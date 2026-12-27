@@ -113,7 +113,7 @@ pub(super) fn visibility<'a>(
     rows: &RowSpace,
     home: &RowSpace,
     aspect: SchemaAspectId,
-) -> impl FnMut(EntityId) -> Result<bool, Error> + 'a {
+) -> impl FnMut(EntityId) -> Result<bool, Error> + use<'a> {
     let mut rows = Draft::new(rows.clone());
     let mut home = Draft::new(home.clone());
     move |id| {

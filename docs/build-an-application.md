@@ -2168,7 +2168,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   The flag also fits the flat `#[worth(query = "..", from = Task, public,
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
-  membership, range or text prefix parameter on its first key.
+  membership, range or text prefix parameter on its first key, or a
+  spatial index has an open box a required `overlaps` parameter reads. A
+  partitioned one also needs its open partition fixed to one value, by a
+  required equality or a constant of the filter, since a membership may
+  name several partitions.
   An open, orderable `unique(number)` or `unique(sku, revision)` also
   qualifies. A bound on `sku` alone can drive the composite lookup.
   A bound on `revision` alone cannot. Every key field must be open.
@@ -2176,8 +2180,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   leading field, shared across queries. The implicit index in
   `QueryPlan::Ordered` takes the name of the first query that needs it.
   An empty membership list matches no rows. The query's `limit` still
-  controls page size. An ordered probe can project every matching candidate
-  before the query sorts the results and applies that limit.
+  controls page size. When an index over open fields also lists the
+  query's leading order keys, a page reads it in order and stops once it
+  has enough visible rows. Otherwise the query projects every matching
+  candidate before it sorts them and applies that limit. A comparison of a
+  field with a constant in `filter`, as in `filter = "status == 1"`, narrows
+  the same way a parameter does.
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed
@@ -2700,7 +2708,7 @@ match live.poll()? {
   A branch switch rebinds the watch. Revocation always takes priority.
 - **Measuring fan-out.** Run
   `cargo nextest run -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
-  One viewer holds 2, 10 and 100 immediate pages for distinct codes,
+  One viewer holds 2, 10 and 100 unpaced pages for distinct codes,
   first as independent watches and then through one `live_streams()`
   controller. Only one page matches the edited row. The test
   counts callbacks, polls every page (including quiet ones) and compares
@@ -2852,7 +2860,8 @@ rows only when there is no gap. `pairs_of_right` starts from the right end of
 a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
 settled. `settled::<I>` and `live_settled::<I>` read a spatial index of the row
-partitioned by one of its key fields, with the same gaps.
+partitioned by one of its key fields, with the same gaps. A live one wakes for
+settled rows that touch its box and for any change to the rows behind a gap.
 
 **Totals are readings.** Do not settle a count or a sum over such rows. A
 total over every owner would tell each reader how much is hidden from them.
@@ -3574,9 +3583,11 @@ durable ledger below for provider operations that must survive restart.
   definer may see as they stood when the firing began, under the authority
   it began with, and writes in the same draft: a recurring task copies its
   template rows. The query refuses a definer that may not enter the
-  branch. The query's whole table, and every grant deciding who sees its
-  rows, joins the attempt's read set. A competing commit that changes
-  either can invalidate the firing. A handler that reads a field can also
+  branch. What decided the page joins the attempt's read set: the part of an index
+  it was read through with the fields read there, or the whole table when no
+  index answers the query, and every grant deciding who sees its
+  rows. A competing commit that changes any of these can invalidate the firing.
+  A row inserted under another key of that index cannot. A handler that reads a field can also
   cross a grant boundary before sealing, including expiry without a new
   commit. In that case the host reports a `ReadSetChanged` conflict.
   On conflict, `tick_schedules` leaves the occurrence due so the next tick

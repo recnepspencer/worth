@@ -41,6 +41,7 @@ compile_error!("worth-expr supports only x86-64, AArch64, and wasm32 targets");
 mod admission;
 mod admitted;
 mod builtins;
+mod conjuncts;
 mod draft;
 mod error;
 mod evaluation;
@@ -57,6 +58,7 @@ mod types;
 mod width;
 
 pub use admitted::AdmittedExpression;
+pub use conjuncts::{BoundComparison, BoundLiteral, OperandBound};
 pub use draft::ExpressionDraft;
 pub use error::{Error, Occurrence, Resource};
 pub use evaluation::{

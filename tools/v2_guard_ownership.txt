@@ -63,31 +63,29 @@ crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
 crates/worth-home/src/lib.rs Home::expected_head expected_head
 crates/worth-home/src/lib.rs Shared InFlight
 crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
-crates/worth-home/src/live.rs live::Home::notify_live Listener Listener Listener
 crates/worth-home/src/live.rs live::Home::observe_watch observe_watch
 crates/worth-home/src/live.rs live::Home::subscribe Listener Subscription
-crates/worth-home/src/live.rs live::Home::subscribe_invalidations DirtySignal Listener Subscription subscribe_invalidations
 crates/worth-home/src/live.rs live::Home::subscribe_range Listener Subscription subscribe_range
 crates/worth-home/src/live.rs live::Home::watch Interest Listener Listener Subscription Subscription Watch observe_watch
 crates/worth-home/src/live.rs live::Interest Interest Listener
-crates/worth-home/src/live.rs live::Listener DirtySignal Listener
+crates/worth-home/src/live.rs live::Listener Listener
 crates/worth-home/src/live.rs live::Live Watch WatchIndex
 crates/worth-home/src/live.rs live::Subscription Subscription
-crates/worth-home/src/live.rs live::Watch Interest Interest Watch
-crates/worth-home/src/live.rs reference DirtySignal EntryWatch
+crates/worth-home/src/live.rs live::Watch Interest Watch
+crates/worth-home/src/live.rs reference EntryWatch
 crates/worth-home/src/live/authority.rs live::authority::WatchIndex WatchIndex
 crates/worth-home/src/live/authority.rs reference WatchIndex
 crates/worth-home/src/live/entry.rs live::entry::EntryWatch EntryWatch Subscription
 crates/worth-home/src/live/entry.rs live::entry::Home::watch_entry EntryWatch EntryWatch watch_entry
 crates/worth-home/src/live/entry.rs reference EntryWatch Subscription WatchIndex
 crates/worth-home/src/live/footprint.rs reference Subscription Subscription
-crates/worth-home/src/live/interest.rs live::interest::Subscription::on_dirty DirtySignal on_dirty on_dirty
+crates/worth-home/src/live/interest.rs live::interest::Subscription::on_dirty on_dirty on_dirty
 crates/worth-home/src/live/interest.rs live::interest::Subscription::poll observe_watch
 crates/worth-home/src/live/interest.rs live::interest::Subscription::share Interest
 crates/worth-home/src/live/interest.rs live::interest::Watch::interest Interest
 crates/worth-home/src/live/interest.rs live::interest::Watch::interests Interest
 crates/worth-home/src/live/interest.rs live::interest::Watch::interests_mut Interest
-crates/worth-home/src/live/interest.rs reference DirtySignal Interest Interest Subscription Subscription Subscription
+crates/worth-home/src/live/interest.rs reference Interest Interest Subscription Subscription Subscription
 crates/worth-home/src/live/posture.rs live::posture::Subscription::assignment_withdrawn assignment_withdrawn
 crates/worth-home/src/live/posture.rs live::posture::Subscription::continuous_posture continuous_posture
 crates/worth-home/src/live/posture.rs live::posture::Subscription::next_posture_boundary next_posture_boundary next_posture_boundary
@@ -153,22 +151,20 @@ crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::set_effect_driver set_eff
 crates/worth-net/src/daemon.rs daemon::WorthNetDaemon::work Worker
 crates/worth-net/src/daemon.rs reference Worker WorthNetDaemon
 crates/worth-net/src/lib.rs reference ReportStatus WorthNetDaemon
-crates/worth-net/src/projection.rs projection::Open ImmediatePages
-crates/worth-net/src/projection.rs projection::Routes ImmediatePages
-crates/worth-net/src/projection.rs projection::Routes::join Slot Slot immediate_pages live_streams next_posture_boundary
+crates/worth-net/src/projection.rs projection::Open LiveStreamController
+crates/worth-net/src/projection.rs projection::Routes LiveStreamController
+crates/worth-net/src/projection.rs projection::Routes::join Slot Slot live_streams
+crates/worth-net/src/projection.rs projection::Routes::register next_posture_boundary
 crates/worth-net/src/projection.rs projection::Slot Slot
 crates/worth-net/src/projection.rs projection::Slot::withdrawn assignment_withdrawn
-crates/worth-net/src/projection.rs reference ImmediatePages Slot
+crates/worth-net/src/projection.rs reference LiveStreamController Slot
 crates/worth-net/src/server.rs reference ReportConnection
 crates/worth-net/src/server.rs server::Enroll ReportConnection
 crates/worth-net/src/server.rs server::WorthNetServer::register_report enroll_reporter
 crates/worth-net/src/server/peer.rs server::peer::Peer::command report
 crates/worth-net/src/server/peer/replica.rs reference ReplicaConnection
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::replica_command ping_outstanding poll
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::ship poll
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping ReplicaConnection ping_outstanding poll
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::receive ping_outstanding ping_outstanding
-crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::send ping_outstanding ping_outstanding take_request
+crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping ReplicaConnection
+crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::send take_request
 crates/worth-net/src/server/peer/reports.rs reference ReportConnection
 crates/worth-net/src/server/peer/reports.rs server::peer::reports::Peer::report report
 crates/worth-net/src/server/peer/reports.rs server::peer::reports::Reporter ReportConnection
@@ -244,7 +240,7 @@ crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::retire_k
 crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::start_archive start_archive start_archive
 crates/worth-query-host/src/kernel/mod.rs reference plan_poll
 crates/worth-query-host/src/kernel/pacer_kernel.rs reference plan_poll
-crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState ImmediatePages LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
+crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
@@ -253,13 +249,11 @@ crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty on_dirty
 crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
-crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages ImmediatePages Subscription
-crates/worth-query-host/src/live/controller.rs live::controller::ImmediatePages::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
-crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor LiveCursor subscribe
-crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::immediate_pages ImmediatePages ImmediatePages immediate_pages subscribe_invalidations
+crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor LiveCursor
+crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::interest Subscription continuous_posture subscribe
 crates/worth-query-host/src/live/controller.rs live::controller::Session::live_streams LiveStreamController LiveStreamController live_streams
-crates/worth-query-host/src/live/controller.rs reference ImmediatePages LiveCursor LiveStreamController LiveStreamController Subscription Watches
+crates/worth-query-host/src/live/controller.rs reference LiveCursor LiveStreamController Subscription Watches
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor LiveCursor Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::attached Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::next_posture_boundary next_posture_boundary next_posture_boundary
@@ -272,13 +266,18 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture c
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
-crates/worth-query-host/src/live/mod.rs reference ImmediatePages LiveCursor LiveStreamController
+crates/worth-query-host/src/live/mod.rs reference LiveCursor LiveStreamController
 crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll
 crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty on_dirty
 crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
 crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
+crates/worth-query-host/src/live/relayed.rs live::relayed::Audience LiveStreamController
+crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage Subscription
+crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::next_posture_boundary next_posture_boundary next_posture_boundary
+crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::open LiveStreamController
+crates/worth-query-host/src/live/relayed.rs reference LiveStreamController Subscription
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
@@ -441,11 +440,7 @@ crates/worth-relational/src/rows/write.rs rows::write::RowSpace::apply project_e
 crates/worth-relational/src/rows/write.rs rows::write::RowSpace::write EffectPosture
 crates/worth-relational/src/view/landing.rs view::landing::ReadView::landing_onto EffectPosture
 crates/worth-relational/src/view/reveal.rs view::reveal::ReadView::reveal_field EffectPosture
-crates/worth-signal/src/delivery/mod.rs reference DirtySignal
-crates/worth-signal/src/delivery/signal.rs delivery::signal::DirtySignal DirtySignal
-crates/worth-signal/src/delivery/signal.rs reference DirtySignal
 crates/worth-signal/src/delivery/window.rs delivery::window::DeliveryWindow::on_dirty on_dirty
-crates/worth-signal/src/lib.rs reference DirtySignal
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::anchor_request anchor_request
 crates/worth-store/src/archive/anchor.rs archive::anchor::VerifiedChain::compare anchor_request
 crates/worth-store/src/archive/chain.rs archive::chain::BackupArchive::check_chain RangeReceipt

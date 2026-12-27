@@ -9,20 +9,19 @@ use worth_authz::{Ability, Audience, Disclosure, FactReader, RowRef};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
-use super::reach::affected;
 use super::{scope_of, BranchRoutes, Live, Subscription, Watch};
 use crate::shown::Transition;
 use crate::{Error, Home};
 use worth_relational::{moves_relation, DbRoot, Facts, Schema, Staged};
-use worth_relational::{named, RowChange, SystemCluster, NO_ITEM};
+use worth_relational::{named, reached, RowChange, SystemCluster};
 use worth_relational::{posture_of, AuthorityPosture};
 
 /// What a delta moved that authorization reads from its branch: the branch
-/// it committed to and the entities whose placements, deciding edges (both
-/// ends) or path-compared fields it changed, ascending.
+/// it committed to, and its changes to placements, deciding edges and
+/// path-compared fields.
 pub(crate) struct Touched<'a> {
     branch: Option<BranchId>,
-    entities: Vec<EntityId>,
+    changes: Vec<&'a RowChange>,
     edges: Vec<&'a RowChange>,
 }
 
@@ -37,22 +36,13 @@ impl<'a> Touched<'a> {
         changes: &'a [RowChange],
     ) -> Self {
         let decides = moves_relation(schema);
-        let mut entities = Vec::new();
-        let mut edges = Vec::new();
-        for change in changes.iter().filter(|change| decides(change)) {
-            if change.key.cluster() == SystemCluster::RelationOut.id() {
-                edges.push(change);
-            }
-            entities.push(change.key.entity());
-            if change.key.item() != NO_ITEM {
-                entities.push(change.key.item());
-            }
-        }
-        entities.sort_unstable();
-        entities.dedup();
+        let changes: Vec<_> = changes.iter().filter(|change| decides(change)).collect();
+        let edges = (changes.iter().copied())
+            .filter(|change| change.key.cluster() == SystemCluster::RelationOut.id())
+            .collect();
         Self {
             branch,
-            entities,
+            changes,
             edges,
         }
     }
@@ -72,13 +62,13 @@ impl Watch {
     pub(super) fn repost(
         &mut self,
         id: u64,
-        routes: &mut BranchRoutes,
+        (schema, routes): (&Schema, &mut BranchRoutes),
         posture: Option<AuthorityPosture>,
         placement_only: bool,
     ) -> bool {
         let moved = posture != Some(self.posture);
         if let Some(posture) = posture {
-            routes.rekey(id, self, posture);
+            routes.rekey(schema, (id, self), posture);
             self.posture = posture;
         }
         if moved {
@@ -97,8 +87,13 @@ impl Watch {
 
     /// Takes `posture` as the audience's now without counting a lag: it
     /// differs from the held one only by what the audience cannot observe.
-    fn adopt(&mut self, id: u64, routes: &mut BranchRoutes, posture: AuthorityPosture) {
-        routes.rekey(id, self, posture);
+    fn adopt(
+        &mut self,
+        id: u64,
+        (schema, routes): (&Schema, &mut BranchRoutes),
+        posture: AuthorityPosture,
+    ) {
+        routes.rekey(schema, (id, self), posture);
         self.posture = posture;
         for (_, listener) in self.interests_mut() {
             listener.readopted = true;
@@ -181,10 +176,10 @@ impl Home {
                 Impact::Reset
             };
             if let (Impact::Hidden, Some(now)) = (impact, now) {
-                watch.adopt(id, routes, now);
+                watch.adopt(id, (&self.shared.schema, routes), now);
             } else if watch.repost(
                 id,
-                routes,
+                (&self.shared.schema, routes),
                 now,
                 matches!(impact, Impact::Placement | Impact::DisclosedEdge),
             ) {
@@ -250,9 +245,6 @@ impl Home {
     /// Whether any readable row gained or lost rights, including field
     /// capabilities. Visible placements and deciding edge writes also
     /// require resync, even when rights stay the same.
-    /// Every changed policy edge has both ends in `touched`, so traversing
-    /// from those seeds reaches the same closure on either side: only
-    /// links between seeds can differ.
     pub(super) fn sees_any(
         &self,
         audience: Audience,
@@ -304,13 +296,13 @@ impl Home {
                 if old.relation_epoch == new.relation_epoch {
                     return Ok(Some(impact));
                 }
-                let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
-                let entities = affected(&facts, policy, &touched.entities);
-                facts.settle()?;
-                let Some(mut entities) = entities else {
+                let sides = (&old.snapshot.rows, &new.snapshot.rows);
+                let keys = touched.changes.iter().map(|change| &change.key);
+                let Some(mut entities) = reached(policy, sides, keys, policy.traversal_budget())?
+                else {
                     return Ok(None);
                 };
-                let sides = [&old.snapshot.rows, &new.snapshot.rows];
+                let sides = [sides.0, sides.1];
                 let settled = (self.shared.schema).settled_from(entities.iter().copied(), sides)?;
                 entities.extend(settled);
                 for entity in entities {
@@ -365,7 +357,7 @@ impl Subscription {
     /// consumes this fence, and a grant boundary needs no commit to trip it.
     pub fn continuous_posture(&self) -> Result<Option<AuthorityPosture>, Error> {
         self.with(|watch| {
-            let current = self.home.posture(self.branch, self.reader)?;
+            let current = self.home.posture(watch.branch, watch.reader)?;
             let interrupted = watch.interest(self.interest)?.interrupted;
             Ok((!interrupted && current == watch.posture).then_some(current))
         })
@@ -375,6 +367,7 @@ impl Subscription {
     /// branch moves with no commit at all; `None` when none lies ahead. A
     /// poll at or after it finds the subscription lagged.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        self.home.next_posture_boundary(self.branch, self.reader)
+        let (branch, reader) = self.with(|watch| Ok((watch.branch, watch.reader)))?;
+        self.home.next_posture_boundary(branch, reader)
     }
 }

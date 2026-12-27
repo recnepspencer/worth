@@ -8,7 +8,7 @@
 //! them, each read as the writer may read it.
 
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
-use worth_id::{EntityId, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, Index, Query,
     WorthEntity, WorthQuery,
@@ -19,7 +19,7 @@ use worth_value::Value;
 use super::Draft;
 use crate::disclose::Pinned;
 use crate::home::{Core, Fenced};
-use crate::query::{self, QueryCall, QueryPage, Window};
+use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::{Error, GroupTotal};
 
@@ -95,10 +95,12 @@ impl<P, A> Draft<'_, P, A> {
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
     /// not among its rows. Refused unless the writer may enter the branch.
-    /// That right, every row of the query's entity and every fact deciding
-    /// whether the writer sees each join the attempt's read set, so a
-    /// commit that changes any of them since refuses this attempt at the
-    /// fence instead of letting it rebase.
+    /// That right joins the attempt's read set with what decided the page:
+    /// the part of an index it was read through, up to its last row, with
+    /// the fields read of each row there, or every row of the entity when
+    /// no index answers the call; and every fact deciding whether the
+    /// writer sees each. A commit that changes any of them since refuses
+    /// this attempt at the fence instead of letting it rebase.
     pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
@@ -117,14 +119,41 @@ impl<P, A> Draft<'_, P, A> {
             }
             .into());
         }
-        self.tx.read_table(Q::From::ENTITY.table())?;
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
             posture: self.view.posture()?.into(),
             view: self.view.revision(self.view.commit())?,
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
-        query::run(&pinned, call)
+        let answer = query::run_reading(&pinned, call);
+        // A refusal met while reading rows tells of rows, too.
+        match &answer {
+            Ok((_, (read, aspects))) => self.record_page(Q::From::ENTITY.table(), read, aspects)?,
+            Err(_) => self.tx.read_table(Q::From::ENTITY.table())?,
+        }
+        answer.map(|(page, _)| page)
+    }
+
+    /// Joins what decided a page to the attempt's read set.
+    fn record_page(
+        &mut self,
+        table: TableId,
+        read: &PageRead,
+        aspects: &[SchemaAspectId],
+    ) -> Result<(), Error> {
+        let mut reader = self.tx.field_reader()?;
+        let rows = match read {
+            PageRead::Table => return Ok(self.tx.read_table(table)?),
+            PageRead::Listed(index, ranges) => {
+                let mut rows = Vec::new();
+                for range in ranges {
+                    rows.extend(reader.list(*index, range.clone())?);
+                }
+                rows
+            }
+            PageRead::Answered(index, query) => reader.probe(*index, query.clone(), None)?,
+        };
+        Ok(reader.observe(&rows, aspects)?)
     }
 }
 

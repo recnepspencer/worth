@@ -5,30 +5,13 @@ use super::*;
 use worth_home::ForkNote;
 use worth_relational::DurabilityPolicy;
 
-fn listener(home: &Home, branch: worth_id::BranchId, rebuild: bool) -> Subscription {
-    if rebuild {
-        home.subscribe_invalidations(branch, principal(READER).into(), || {
-            panic!("the original callback was replaced")
-        })
-        .unwrap()
-    } else {
-        home.subscribe(branch, principal(READER)).unwrap()
-    }
-}
-
 #[test]
 fn failed_disclosure_during_a_posture_callback_owes_a_second_pass() {
-    for rebuild in [false, true] {
-        check_interrupt_overlap(rebuild);
-    }
-}
-
-fn check_interrupt_overlap(rebuild: bool) {
     let (home, node) = indexed(RebacPolicy::new().with_traversal_budget(0));
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let page = listener(&home, fork, rebuild);
+    let page = home.subscribe(fork, principal(READER)).unwrap();
     page.narrow(by_label(1)).unwrap();
     let gate = Arc::new(Gate::default());
     gate.arm();
@@ -64,14 +47,8 @@ fn check_interrupt_overlap(rebuild: bool) {
 
 #[test]
 fn replacing_or_retiring_a_callback_can_drop_its_sibling() {
-    for rebuild in [false, true] {
-        check_sibling_drop(rebuild);
-    }
-}
-
-fn check_sibling_drop(rebuild: bool) {
     let (home, node) = world();
-    let owner = listener(&home, MAIN, rebuild);
+    let owner = home.subscribe(MAIN, principal(READER)).unwrap();
     let sibling = owner.share().unwrap();
     let seen = woken(&sibling);
     assert_eq!(Arc::strong_count(&seen), 2);
@@ -110,15 +87,10 @@ fn check_sibling_drop(rebuild: bool) {
 }
 
 #[test]
-fn immediate_rebuilds_coalesce_data_but_still_receive_authority_interrupts() {
+fn unread_data_coalesces_but_never_hides_an_authority_interrupt() {
     let (home, node) = world();
-    let calls = Arc::new(AtomicUsize::new(0));
-    let count = calls.clone();
-    let page = home
-        .subscribe_invalidations(MAIN, principal(READER).into(), move || {
-            count.fetch_add(1, Ordering::SeqCst);
-        })
-        .unwrap();
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    let calls = woken(&page);
     let edit = |n| {
         home.act(MAIN, |tx| tx.put(node, NOTE, vec![Value::text(n)]))
             .unwrap()
@@ -135,7 +107,7 @@ fn immediate_rebuilds_coalesce_data_but_still_receive_authority_interrupts() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(page.continuous_posture().unwrap().is_none());
     let polled = page.poll().unwrap();
-    assert_eq!(polled.lagged, 3);
+    assert_eq!(polled.lagged, 1);
     assert!(polled.changes.is_empty());
     edit("three");
     assert_eq!(calls.load(Ordering::SeqCst), 3);

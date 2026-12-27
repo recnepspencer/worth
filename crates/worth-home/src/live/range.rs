@@ -1,6 +1,5 @@
 //! Dispatch on disclosed images at both heads. Any uncertainty is local
 //! to the changed position unless the authority of the group changed.
-use super::registration::Route;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use worth_ptree::Crossing;
@@ -11,12 +10,12 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_ptree::Interval;
 use worth_value::{Timestamp, Value};
 
-use super::registration::{Destination, Postures, Tree};
+use super::registration::{Destination, Route, Routes, Tree};
 use super::release::moved;
 use super::{Home, Live, Touched};
 use worth_relational::DbRoot;
 use worth_relational::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
-use worth_relational::{posture_of, Reader};
+use worth_relational::{posture_of, AuthorityPosture, Reader};
 
 /// An `Int` field range a subscription narrows to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,7 +25,7 @@ pub(super) struct FieldRange {
 }
 
 impl FieldRange {
-    pub(super) fn route(self, schema: &Schema, reader: Reader) -> Option<Box<Route>> {
+    pub(super) fn routes(&self, schema: &Schema, reader: Reader) -> Option<Routes> {
         let (aspect, field) = self.key;
         let range = Value::Int(*self.bounds.lower())..=Value::Int(*self.bounds.upper());
         let selector = Selector::Keys {
@@ -41,6 +40,7 @@ impl FieldRange {
             selector,
             None,
         )
+        .map(Routes::from)
     }
 
     /// Whether the audience observes the watched field of `row`, and its
@@ -62,7 +62,8 @@ fn members(tree: &Tree) -> impl Iterator<Item = Destination> + '_ {
 }
 
 /// The ordered union of matching destinations. A membership expansion
-/// references a single list of uncertain positions shared by the tree.
+/// references a single list of uncertain positions shared by the tree, one
+/// from each table whose selector could not decide its rows.
 #[derive(Default)]
 pub(super) struct Matches {
     pub(super) widened: u64,
@@ -72,8 +73,10 @@ pub(super) struct Matches {
 #[derive(Default)]
 pub(super) struct Coverage {
     positions: Vec<usize>,
-    shared: Option<Rc<[usize]>>,
+    shared: Vec<Rc<[usize]>>,
     full: bool,
+    /// It watches a home record this delta wrote.
+    pub(super) recorded: bool,
 }
 
 impl Coverage {
@@ -85,14 +88,16 @@ impl Coverage {
         if self.full {
             return changes;
         }
-        let shared = self.shared.as_deref().unwrap_or_default();
-        let positions = if self.positions.is_empty() {
-            shared
-        } else {
-            self.positions.extend_from_slice(shared);
-            self.positions.sort_unstable();
-            self.positions.dedup();
-            &self.positions
+        let positions = match self.shared.as_slice() {
+            [only] if self.positions.is_empty() => only,
+            lists => {
+                for list in lists {
+                    self.positions.extend_from_slice(list);
+                }
+                self.positions.sort_unstable();
+                self.positions.dedup();
+                &self.positions[..]
+            }
         };
         selected.clear();
         selected.extend(positions.iter().filter_map(|&i| changes.get(i)).cloned());
@@ -114,11 +119,15 @@ impl Matches {
     fn expand(&mut self, tree: &Tree, shared: &Rc<[usize]>) {
         for id in members(tree) {
             let coverage = self.destinations.entry(id).or_default();
-            if coverage.shared.is_none() {
+            if coverage.shared.is_empty() {
                 self.widened += 1;
-                coverage.shared = Some(Rc::clone(shared));
             }
+            coverage.shared.push(Rc::clone(shared));
         }
+    }
+
+    pub(super) fn recorded(&mut self, id: Destination) {
+        self.destinations.entry(id).or_default().recorded = true;
     }
 
     fn full(&mut self, id: Destination) {
@@ -145,7 +154,7 @@ impl Live {
         for &id in &routes.unrouted {
             hits.full(id);
         }
-        if routes.groups.is_empty() {
+        if routes.groups.is_empty() && routes.tables.is_empty() {
             return hits;
         }
         let mut tables = BTreeMap::<TableId, ChangedRows>::new();
@@ -154,7 +163,8 @@ impl Live {
             let placement = moved(change);
 
             if (change.key.cluster() < RESERVED_CLUSTERS || placement)
-                && routes.groups.contains_key(&entity.table())
+                && (routes.groups.contains_key(&entity.table())
+                    || routes.tables.contains_key(&entity.table()))
             {
                 tables
                     .entry(entity.table())
@@ -165,10 +175,20 @@ impl Live {
             }
         }
         for (table, rows) in tables {
+            for &id in routes.tables.get(&table).into_iter().flatten() {
+                let held = &mut hits.destinations.entry(id).or_default().positions;
+                held.extend(rows.values().flatten());
+            }
             if let Some(groups) = routes.groups.get(&table) {
-                for (&(reader, aspect), postures) in groups {
+                let held: Vec<_> = groups.iter().collect();
+                for alike in held.chunk_by(|(a, _), (b, _)| (a.0, a.1) == (b.0, b.1)) {
+                    let Some(&(&(reader, source, _), _)) = alike.first() else {
+                        continue;
+                    };
+                    let postures = alike.iter().map(|&(&(_, _, held), tree)| (held, tree));
+                    let postures: Vec<_> = postures.collect();
                     let audience = at.map(|at| reader.on(branch, at));
-                    hits.route(home, roots, audience, (aspect, postures), &rows, changes);
+                    hits.route(home, roots, audience, (source, &postures), &rows, changes);
                 }
             }
         }
@@ -184,7 +204,7 @@ impl Matches {
         home: &Home,
         roots: (&DbRoot, &DbRoot),
         audience: Option<Audience>,
-        (aspect, postures): (SelectorSource, &Postures),
+        (source, postures): (SelectorSource, &[(AuthorityPosture, &Tree)]),
         rows: &ChangedRows,
         changes: &[RowChange],
     ) {
@@ -211,7 +231,8 @@ impl Matches {
                         return Ok(None);
                     }
                 }
-                let Some(tree) = postures.get(&published) else {
+                let mut held = postures.iter();
+                let Some(&(_, tree)) = held.find(|(posture, _)| *posture == published) else {
                     return Ok(None);
                 };
 
@@ -224,7 +245,7 @@ impl Matches {
                     disclosure: after,
                 };
                 for (&entity, positions) in rows {
-                    let values = probes((&left, &right), entity, aspect, &home.shared.schema);
+                    let values = probes((&left, &right), entity, source, &home.shared.schema);
                     match values {
                         Some(values) => self.add(tree, values, positions),
                         None => uncertain.extend_from_slice(positions),
@@ -235,7 +256,7 @@ impl Matches {
             .ok()
             .flatten()
         });
-        for (&held, tree) in postures {
+        for &(held, tree) in postures {
             if Some(held) != stable {
                 for id in members(tree) {
                     let coverage = self.destinations.entry(id).or_default();

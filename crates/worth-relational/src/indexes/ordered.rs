@@ -23,7 +23,8 @@ pub(crate) fn key_over_budget() -> Error {
     })
 }
 
-pub(super) fn entity_bounds() -> (EntityId, EntityId) {
+/// The least and the greatest row an entry of any key may name.
+pub(crate) fn entity_bounds() -> (EntityId, EntityId) {
     (
         EntityId::new(TableId::new(0), 0, 0),
         EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX),

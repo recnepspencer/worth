@@ -2,7 +2,7 @@
 //! re-enters itself, and never loses a wake.
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 pub(super) type Callback = dyn Fn() + Send + Sync;
@@ -21,14 +21,13 @@ const AGAIN: u8 = 2;
 /// One atomic holds the whole state, so every raise and every finishing
 /// run is ordered in its single modification order: a raise either starts a
 /// run, or moves a run in progress to `AGAIN`, which that run observes when
-/// it tries to finish. No wake can fall between the two.
-#[derive(Clone)]
-pub struct DirtySignal(Arc<Signal<Callback>>);
-
-// Keep the callback and the atomic in one allocation, including for
-// rebuild-only subscribers with no retained data or delivery cursor.
+/// it tries to finish. No wake can fall between the two. The callback and
+/// the atomics share one allocation.
 pub(super) struct Signal<F: ?Sized> {
     state: AtomicU8,
+    /// Set by every raise before the callback hears of it, and cleared only
+    /// through [`DirtySignal::take`].
+    dirty: AtomicBool,
     callback: F,
 }
 
@@ -44,27 +43,17 @@ impl Drop for Unwinding<'_> {
     }
 }
 
-impl DirtySignal {
-    /// A callback for consumers that rebuild on invalidation alone.
-    pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Signal::new(callback))
-    }
-
-    /// Capture a wake now and notify after releasing the caller's locks.
-    pub fn wake(&self) -> Wakes {
-        Wakes(vec![self.0.clone()])
-    }
-}
-
 impl Signal<Callback> {
     pub(super) fn new(callback: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Signal {
             state: AtomicU8::new(IDLE),
+            dirty: AtomicBool::new(true),
             callback,
         })
     }
 
     fn raise(&self) {
+        self.dirty.store(true, Ordering::Release);
         // AcqRel: the run that takes this wake acquires every write the
         // publisher made before raising it.
         let mut seen = self.state.load(Ordering::Acquire);
@@ -101,6 +90,30 @@ impl Signal<Callback> {
             }
         }
         guard.0 = None;
+    }
+}
+
+/// A dirty callback with no [`DeliveryWindow`](crate::DeliveryWindow) behind
+/// it, for a reader that re-reads its source and needs only to know that
+/// something moved. It costs one allocation, whatever is published.
+#[derive(Clone)]
+pub struct DirtySignal(Arc<Signal<Callback>>);
+
+impl DirtySignal {
+    /// Dirty from the start: its reader has read nothing yet.
+    pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Signal::new(callback))
+    }
+
+    /// Whether it was raised since the last take. Take it before reading
+    /// the source, so a move during the read leaves it dirty.
+    pub fn take(&self) -> bool {
+        self.0.dirty.swap(false, Ordering::AcqRel)
+    }
+
+    /// The wake that marks this dirty, then runs its callback.
+    pub fn wake(&self) -> Wakes {
+        Wakes(vec![self.0.clone()])
     }
 }
 

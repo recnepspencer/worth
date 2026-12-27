@@ -169,10 +169,24 @@ impl LiveCursor {
     /// its posture moves; `wake` should only schedule a poll.
     pub(crate) fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let wakes = self.wakes.clone();
-        let wake: Wake = Arc::new(move || {
+        self.rouse(Arc::new(move || {
             wakes.fetch_add(1, Ordering::Relaxed);
             wake();
-        });
+        }))
+    }
+
+    /// Narrows the cursor to `footprint` and calls `wake` whenever something
+    /// of it, or the reader's posture, moves.
+    pub(super) fn listen_to(
+        &mut self,
+        footprint: WatchFootprint,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        self.narrow(footprint)?;
+        self.rouse(Arc::new(wake))
+    }
+
+    fn rouse(&self, wake: Wake) -> Result<(), Error> {
         let mut registered = self.wake.lock()?;
         arm(self.subscription()?, &wake)?;
         let displaced = registered.replace(wake);
@@ -190,6 +204,7 @@ impl LiveCursor {
         let subscription = self.subscription.as_ref().ok_or(Error::LiveClosed)?;
         let stream = Arc::downgrade(subscription);
         let host = Arc::downgrade(&self.core);
+        let (branch, reader) = (self.branch, self.reader);
         // The window serializes wakes with each other. Keep its first wake
         // behind the initial drain too, so that drain cannot consume a
         // revocation while the callback holds pending heads.
@@ -202,7 +217,6 @@ impl LiveCursor {
             let (Some(stream), Some(core)) = (stream.upgrade(), host.upgrade()) else {
                 return;
             };
-            let (branch, reader) = stream.audience();
             let mut pending = VecDeque::new();
             loop {
                 // Drain even while denied so a later grant cannot release old data.
@@ -218,7 +232,7 @@ impl LiveCursor {
                 } else if batch.lagged > 0 {
                     return;
                 } else {
-                    pending.extend(batch.changes.iter().map(|c| c.notice));
+                    pending.extend(batch.changes.iter().map(|c| **c));
                 }
                 if pending.len() > core.config.engine.live_limit().get() {
                     return;

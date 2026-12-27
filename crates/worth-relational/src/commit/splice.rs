@@ -14,7 +14,10 @@ use crate::{
     effects::{effect_key, EffectIntent, EffectState, AUDIT_DESTINATION},
     git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot},
     pages::Spilled,
-    rows::{CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED},
+    rows::{
+        CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, RowKey, SystemCluster, AUTHORED,
+        KEYED_RECORD_TABLE,
+    },
     schema::InvariantSetDigest,
     Error,
 };
@@ -94,6 +97,25 @@ impl Staged {
             Step::Graph(_) | Step::Ref(..) | Step::Derived(..) => false,
         })
     }
+    /// Where the keyed home records the delta writes or deletes are stored.
+    pub fn home_records(&self) -> impl Iterator<Item = RowKey> + '_ {
+        (self.steps.iter())
+            .filter_map(|step| match step {
+                Step::Home { writes, .. } => Some(writes),
+                Step::DropPlane(_)
+                | Step::Graph(_)
+                | Step::Ref(..)
+                | Step::Derived(..)
+                | Step::Fork(..)
+                | Step::Incarnation(_) => None,
+            })
+            .flatten()
+            .map(|write| write.key)
+            .filter(|key| {
+                key.cluster() == SystemCluster::Records.id()
+                    && key.entity().table() == KEYED_RECORD_TABLE
+            })
+    }
     pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {
         self.steps.iter().filter_map(|step| {
             if let Step::Fork(worth_id::BranchTransition { branch, .. }, _) = step {
@@ -103,7 +125,7 @@ impl Staged {
             }
         })
     }
-    pub fn installs_plane(&self, key: crate::rows::RowKey) -> bool {
+    pub fn installs_plane(&self, key: RowKey) -> bool {
         self.opened().any(|branch| {
             key == crate::constraints::protection_key(branch)
                 || key == crate::constraints::approval_groups_key(branch)

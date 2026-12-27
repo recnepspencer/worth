@@ -104,7 +104,7 @@ between two evaluations; the mutant negating it):
   A9 `Tx::move_scope` (crates/worth-relational/src/commit/tx_scope.rs) replaces the
      directory while leaving a same-cluster bundle intact. `footprint::judged`
      (crates/worth-home/src/live/footprint.rs) retains the directory change and
-     `Home::observed_rows` (crates/worth-home/src/live/release.rs) discloses the
+     `Home::observes` (crates/worth-home/src/live/release.rs) judges the
      departure and arrival at their respective scopes.
      The environment supplies visibility at each scope. The directory
      mutant drops both halves. `directory_vector_conforms` reaches enter,
@@ -1436,7 +1436,7 @@ Assumptions & Code-Path Map
   replays those observations.
 * scope_move_disclosure covers the uncertain placement case: a directory
   move reaches the footprint even without a physical presence change
-  (Matches::route, footprint::judged), and Home::observed_rows
+  (Matches::route, footprint::judged), and Home::observes
   in crates/worth-home/src/live/release.rs checks presence at each head's own scope.
   scope_vector_conforms reaches exit, entry, exit and a hidden move,
   replayed by crates/worth-query-host/tests/suite/live_footprints/placements.rs in
@@ -1614,11 +1614,7 @@ Assumptions & Code-Path Map
   source table. A stale posture covers the entire batch for that group.
   The two sides receive the same release decision, including failure.
   clockVector in crates/worth-home/tests/suite/live_and_naming.rs binds a
-  failed wall clock, wake and poll lag. The first_disclosure law applies to
-  observed references after scope choice (crates/worth-home/src/live/release.rs,
-  Home::observed_rows). interleavedVector in
-  crates/worth-home/tests/suite/live_footprints/shared.rs covers a same-scope
-  cluster change.
+  failed wall clock, wake and poll lag.
 * Live::matched, Matches::route, probes and with_live_disclosures supply
   the per-entity probes for one branch (crates/worth-home/src/live/range.rs). Table,
   reader including purpose, aspect and held digest partition the trees.
@@ -1942,20 +1938,6 @@ theorem range_release_cases :
 
 def clockVector : List Nat := [1,1,2,3]
 theorem clock_vector_conforms : clockTrace = clockVector := by decide
-
--- observed_rows first resolves scope moves, then discloses program
--- changes. A physical cluster change within one scope has no move
--- entry. Use the first disclosed reference for each logical entity.
-def releasedEntities (refs : List Nat) := refs.eraseDups
-
-theorem first_disclosure (e : Nat) (rest : List Nat) :
-    releasedEntities (e :: rest) =
-      e :: releasedEntities (rest.filter fun x => !x == e) := by
-  exact List.eraseDups_cons
-
-def interleavedVector : List Nat := [0,1]
-theorem interleaved_vector_conforms :
-    releasedEntities [0,0,1,0,0] = interleavedVector := by decide
 
 -- Charge each group, entered node and inverse callback before union.
 -- Each destination lookup pays for watch and interest. The caller

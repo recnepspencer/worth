@@ -21,6 +21,11 @@ pub struct PageCursor {
 }
 
 impl PageCursor {
+    /// The position of the last row returned.
+    pub fn position(&self) -> &SortKey {
+        &self.key
+    }
+
     /// The cursor's position as bytes. The order is not among them: whoever
     /// hands the bytes out binds the order and presents it again to
     /// [`PageCursor::from_bytes`].

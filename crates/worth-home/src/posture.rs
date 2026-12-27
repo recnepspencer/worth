@@ -195,9 +195,7 @@ impl Home {
                     wakes.push(self.shared.posture.publish(change));
                 }
             }
-            if self.shared.revisions.observed() {
-                wakes.push(self.shared.revisions.publish(()));
-            }
+            wakes.extend(self.publish_lanes(next.lanes));
         }
         Ok(())
     }

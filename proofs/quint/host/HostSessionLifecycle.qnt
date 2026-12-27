@@ -942,10 +942,9 @@ module HostSessionLifecycle {
 // checks the paced page rebuilt on resync. This projection checks that no
 // old window item escapes and no grant-era delivery becomes current again.
 // Home::notify_live and Home::live_postures_moved capture wakes under lock.
-// Wakes::notify raises them later, even after close. DirtySignal uses
-// Signal::raise and Signal::run (crates/worth-signal/src/delivery/signal.rs) for
-// both window subscribers and invalidation-only listeners. The latter
-// stutter on retained data and use the same callback projection. A run returns
+// Wakes::notify raises them later, even after close, through
+// Signal::raise and Signal::run (crates/worth-signal/src/delivery/signal.rs).
+// Every listener subscribes to a window. A run returns
 // normally (progress assumption). Ignore callback panic, thread fairness,
 // allocation, clock failures before admission and subscriber replacement.
 // DeliveryWindow::publish/poll (crates/worth-signal/src/delivery/window.rs) own the

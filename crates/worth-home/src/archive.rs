@@ -27,14 +27,16 @@ impl Home {
     ) -> Result<ArchiveStatus, Error> {
         let covered = self.shown_range(self.cover_held_tail()?)?;
         let root = self.writer()?.root.clone();
-        dst.archive_step(&covered, limit, |records| {
+        let status = dst.archive_step(&covered, limit, |records| {
             let mut refs = BlobCharges::new();
             for record in records {
                 let logged = Reachability::logged(record.payload())?;
                 refs.extend(Reachability::suffix(&root, &logged.delta)?);
             }
-            Ok(refs)
-        })
+            Ok::<_, Error>(refs)
+        })?;
+        self.log_covered();
+        Ok(status)
     }
 
     pub fn end_archive(

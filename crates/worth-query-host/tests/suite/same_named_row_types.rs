@@ -3,7 +3,7 @@
 //! fields) or the forged row (the sensor's declaration over other fields).
 //! Such a query is refused at each door before it reads, records a read or
 //! admits a memo footprint: a pinned snapshot's query, a query inside an
-//! action, a memo reading's query and a stream controller's immediate
+//! action, a memo reading's query and a stream controller's relayed
 //! pages. The query over the sensor itself reads it at each.
 
 use std::sync::Arc;
@@ -102,12 +102,12 @@ fn a_memo_query_over_a_same_named_row_type_refuses_before_admitting_its_footprin
 }
 
 #[test]
-fn immediate_pages_of_a_query_over_a_same_named_row_type_do_not_open() {
+fn a_relayed_page_of_a_query_over_a_same_named_row_type_does_not_open() {
     through(|editor, which| {
-        let pages = Arc::new(editor.live_streams()?.immediate_pages(|| {})?);
+        let streams = Arc::new(editor.live_streams()?);
         with_query!(which, |q| {
-            let mut next = pages.page(q)?;
-            next(None).map(|(_, rows, _)| rows.len())
+            let mut page = streams.relayed(q, || {})?;
+            page.evaluate(None).map(|(_, rows)| rows.len())
         })
     });
 }

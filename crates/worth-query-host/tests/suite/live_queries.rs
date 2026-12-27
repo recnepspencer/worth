@@ -289,16 +289,13 @@ fn the_projection_byte_budget_charges_visible_candidates_only() {
         Some(ExecutionStop::BudgetExceeded)
     );
     assert_eq!(live(&outsider, Pace::immediate()).poll(), Seen::Rows(0));
+    // An ordinary page spends the same budget.
+    let page = |session: &Session<Cad>| session.pin().unwrap().query(PartsByName);
     assert_eq!(
-        editor
-            .pin()
-            .unwrap()
-            .query(PartsByName)
-            .unwrap()
-            .rows()
-            .len(),
-        1
+        page(&editor).err().and_then(|error| error.stop()),
+        Some(ExecutionStop::BudgetExceeded)
     );
+    assert_eq!(page(&outsider).unwrap().rows().len(), 0);
 }
 mod routing;
 

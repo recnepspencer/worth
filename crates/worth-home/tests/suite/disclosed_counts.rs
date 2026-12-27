@@ -54,13 +54,16 @@ fn a_set_field_the_reader_may_not_read_counts_no_disclosed_row() {
 }
 
 #[test]
-fn overlapping_ordered_ranges_charge_each_candidate_once_and_disclose_only_visible_rows() {
+fn an_ordered_scan_charges_and_discloses_only_the_rows_it_shows() {
     use std::num::NonZeroU64;
     use std::ops::Bound::Included;
     use worth_exec::{
         issue_root_work, uncancellable_token, ChargedBytes, ExecutionBudget,
         ExecutionRequestPolicy, ExecutionStop,
     };
+
+    use worth_relational::OrderedScan;
+    use worth_value::KeyRange;
 
     let schema = Schema::builder()
         .table(NODE)
@@ -98,15 +101,20 @@ fn overlapping_ordered_ranges_charge_each_candidate_once_and_disclose_only_visib
         budget,
         uncancellable_token(),
     );
+    let scan = OrderedScan {
+        index: LEVEL,
+        ranges: &[KeyRange::of(&range).unwrap()],
+        reverse: false,
+        after: None,
+        limit: None,
+        aspects: &[LEVEL],
+        bytes,
+    };
     let rows = batch
-        .ordered_fields(
-            LEVEL,
-            &[range.clone(), range],
-            &[LEVEL],
-            Some((&work, bytes)),
-        )
+        .scan_ordered(&scan, &work)
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .into_rows();
     assert_eq!(work.ledger().work_units(), 1);
     assert_eq!(work.ledger().charged_bytes(), bytes);
     let refused = batch

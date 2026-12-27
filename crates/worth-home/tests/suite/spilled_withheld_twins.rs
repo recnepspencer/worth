@@ -208,13 +208,7 @@ fn wakes(twin: &mut Twin) -> Vec<String> {
         let (changes, lagged) = told(subscription);
         let told: Vec<_> = changes
             .iter()
-            .map(|change| {
-                (
-                    change.notice.branch,
-                    twin.named(&change.notice.head),
-                    &change.rows,
-                )
-            })
+            .map(|change| (change.branch, twin.named(&change.head)))
             .collect();
         seen.push(format!("{told:?} {lagged}"));
     }

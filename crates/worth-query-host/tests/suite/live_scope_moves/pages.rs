@@ -1,9 +1,11 @@
 //! Tied rows keep their places on every live page when one of them moves.
 
+use std::sync::Arc;
+
 use worth_query_host::{GrantTarget, Pace, QueryPlan, ScopeKey, MAIN};
 
 use super::super::fixture::{grant, Held, Seen, VIEWER};
-use super::views::{changes, immediate, Source};
+use super::views::{changes, relayed, Source};
 use super::{
     shown, visible, world, FirstOfCode, Item, Kind, Lowest, OfCode, World, DENIED, HIDDEN, LIMIT,
     SEEN,
@@ -143,7 +145,7 @@ fn moves_between_unreadable_scopes_are_unobservable() {
     world.tied(5, SEEN[0]);
     let hidden = world.tied(3, HIDDEN);
     let reader = &world.reader;
-    let streams = reader.live_streams().unwrap();
+    let streams = Arc::new(reader.live_streams().unwrap());
     let mut live = Held::new(
         reader
             .live(Lowest, Pace::immediate())
@@ -151,7 +153,7 @@ fn moves_between_unreadable_scopes_are_unobservable() {
             .fold(Item::RANK),
     );
     let mut views = Source::Shared(&streams).views(1);
-    views.push(immediate(&streams).unwrap());
+    views.push(relayed(&streams).unwrap());
     let observe = || {
         let first = Kind::Lowest.after(reader, None).unwrap();
         let next = first.next().unwrap().clone();

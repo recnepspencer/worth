@@ -134,6 +134,23 @@ pub enum DisclosureInput {
     Inert,
 }
 
+/// Which durable work a cluster's rows decide, so a write of one wakes
+/// only the drivers of that work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorkInput {
+    /// None.
+    Idle,
+    /// When a schedule next fires.
+    Schedules,
+    /// When an effect next dispatches.
+    Effects,
+    SchedulesAndEffects,
+    /// When a lease next expires.
+    Leases,
+    /// When a keyed record next expires.
+    Expiries,
+}
+
 /// One cluster's laws.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
@@ -145,6 +162,7 @@ pub struct ClusterSpec {
     pub endpoints: RowEndpoints,
     pub disclosure: DisclosureInput,
     pub(crate) inert_write: InertWrite,
+    pub work: WorkInput,
 }
 
 impl ClusterSpec {
@@ -158,6 +176,7 @@ impl ClusterSpec {
         endpoints: RowEndpoints::Entity,
         disclosure: DisclosureInput::Inert,
         inert_write: InertWrite::Forbidden,
+        work: WorkInput::Idle,
     };
 
     /// The laws of `cluster`, if it is an application cluster or a

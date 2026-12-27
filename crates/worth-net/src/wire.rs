@@ -15,12 +15,17 @@ pub(crate) fn encode(frame: &WorthFrame) -> Result<Vec<u8>, Error> {
     Ok([len.to_be_bytes().as_slice(), &data].concat())
 }
 
+/// Bytes in motion, costing a parked connection one pointer.
+pub(crate) type Transit = Option<Box<Vec<u8>>>;
+
 /// A partial plaintext frame, zeroed whenever it is cleared or dropped.
 #[derive(Default)]
-pub(crate) struct Decoder(Vec<u8>);
+pub(crate) struct Decoder(Transit);
 impl Drop for Decoder {
     fn drop(&mut self) {
-        self.0.zeroize();
+        if let Some(held) = &mut self.0 {
+            held.zeroize();
+        }
     }
 }
 impl Decoder {
@@ -31,13 +36,14 @@ impl Decoder {
     ) -> Result<Vec<F>, Error> {
         let mut frames = Vec::new();
         let mut rest = input;
+        let held = self.0.get_or_insert_default();
         while !rest.is_empty() {
-            if self.0.len() < 2 {
-                let (prefix, tail) = rest.split_at(rest.len().min(2 - self.0.len()));
-                self.0.extend_from_slice(prefix);
+            if held.len() < 2 {
+                let (prefix, tail) = rest.split_at(rest.len().min(2 - held.len()));
+                held.extend_from_slice(prefix);
                 rest = tail;
             }
-            let Some((prefix, _)) = self.0.split_first_chunk::<2>() else {
+            let Some((prefix, _)) = held.split_first_chunk::<2>() else {
                 break;
             };
             let len = usize::from(u16::from_be_bytes(*prefix));
@@ -45,16 +51,16 @@ impl Decoder {
                 return Err(Error::Invalid);
             }
             let size = len + 2;
-            let (part, tail) = rest.split_at(rest.len().min(size - self.0.len()));
-            self.0.extend_from_slice(part);
+            let (part, tail) = rest.split_at(rest.len().min(size - held.len()));
+            held.extend_from_slice(part);
             rest = tail;
-            if self.0.len() == size {
-                frames.push(decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
-                self.0.zeroize();
+            if held.len() == size {
+                frames.push(decode(held.get(2..).ok_or(Error::Invalid)?)?);
+                held.zeroize();
             }
         }
-        if self.0.is_empty() {
-            self.0 = Vec::new();
+        if held.is_empty() {
+            self.0 = None;
         }
         Ok(frames)
     }

@@ -165,6 +165,8 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             }
         };
         quote!(::worth_query_decl::ParamDecl::overlaps::<#from,#ty,_>(#name,#target,#partition))
+    } else if membership {
+        quote!(::worth_query_decl::ParamDecl::member::<#from, #ty, _>(#name, #target))
     } else {
         quote! {
             ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::CompareOp::#op)

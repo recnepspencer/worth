@@ -1,10 +1,11 @@
-//! One region posting per selected interval, under the live registry lock.
+//! Where each query is posted, under the live registry lock: one region
+//! posting per selected interval, and one per table it reads whole.
 use super::{AuthorityPosture, Reader, Subscription, Watch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use worth_id::TableId;
 use worth_ptree::{HeapNodeStore, RegionEdit, RegionIndex};
-use worth_relational::{RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
+use worth_relational::{RowKey, RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Destination {
@@ -22,13 +23,15 @@ impl Subscription {
 }
 
 pub(super) type Tree = RegionIndex<RowRegions, Destination>;
-pub(super) type Postures = BTreeMap<AuthorityPosture, Tree>;
-type Groups = BTreeMap<(Reader, SelectorSource), Postures>;
+/// The posture sits in the key, so a reader's one posture costs no map.
+type Groups = BTreeMap<(Reader, SelectorSource, AuthorityPosture), Tree>;
 
 #[derive(Default)]
 pub(super) struct BranchRoutes {
     pub(super) unrouted: BTreeSet<Destination>,
     pub(super) groups: BTreeMap<TableId, Groups>,
+    /// Queries told of any changed row of a table they read.
+    pub(super) tables: BTreeMap<TableId, BTreeSet<Destination>>,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -46,29 +49,94 @@ impl Route {
         table: TableId,
         selector: Selector,
         watch: Option<&WatchFootprint>,
-    ) -> Option<Box<Self>> {
+    ) -> Option<Self> {
         let source = selector.source(schema, table, watch)?;
-        Some(Box::new(Self {
+        Some(Self {
             table,
             reader,
             source,
             selector,
-        }))
+        })
+    }
+}
+
+/// Every table one query reads: those its selectors narrow, and those any
+/// changed row of which concerns it. A query of no table is posted nowhere.
+#[derive(Clone, Default, Eq, PartialEq)]
+pub(super) struct Routes {
+    selected: Box<[Route]>,
+    tables: Box<[TableId]>,
+}
+
+impl From<Route> for Routes {
+    fn from(route: Route) -> Self {
+        Self {
+            selected: Box::new([route]),
+            tables: Box::default(),
+        }
+    }
+}
+
+impl Routes {
+    pub(super) fn of(schema: &Schema, reader: Reader, watch: &WatchFootprint) -> Self {
+        let (mut narrowed, mut whole) = (Vec::new(), Vec::new());
+        for table in watch.tables() {
+            let selected = watch
+                .selector(table)
+                .and_then(|s| Route::new(schema, reader, table, s.clone(), Some(watch)));
+            match selected {
+                Some(route) => narrowed.push(route),
+                None => whole.push(table),
+            }
+        }
+        Self {
+            selected: narrowed.into_boxed_slice(),
+            tables: whole.into_boxed_slice(),
+        }
+    }
+}
+
+/// Watched home records, which belong to no branch.
+#[derive(Default)]
+pub(super) struct RecordRoutes(BTreeMap<RowKey, BTreeSet<Destination>>);
+
+impl RecordRoutes {
+    pub(super) fn replace(
+        &mut self,
+        id: Destination,
+        old: Option<&WatchFootprint>,
+        next: Option<&WatchFootprint>,
+    ) {
+        for record in old.into_iter().flat_map(WatchFootprint::home_records) {
+            if let Some(held) = self.0.get_mut(&record) {
+                held.remove(&id);
+                if held.is_empty() {
+                    self.0.remove(&record);
+                }
+            }
+        }
+        for record in next.into_iter().flat_map(WatchFootprint::home_records) {
+            self.0.entry(record).or_default().insert(id);
+        }
+    }
+
+    pub(super) fn watching(&self, record: RowKey) -> impl Iterator<Item = Destination> + '_ {
+        self.0.get(&record).into_iter().flatten().copied()
     }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) struct Posting<'a>(Option<&'a Route>, AuthorityPosture);
+pub(super) struct Posting<'a>(Option<&'a Routes>, AuthorityPosture);
 
 impl<'a> Posting<'a> {
-    pub(super) fn of(route: Option<&'a Route>, posture: AuthorityPosture) -> Self {
-        Self(route, posture)
+    pub(super) fn of(routes: Option<&'a Routes>, posture: AuthorityPosture) -> Self {
+        Self(routes, posture)
     }
 }
 
 impl BranchRoutes {
     pub(super) fn is_empty(&self) -> bool {
-        self.unrouted.is_empty() && self.groups.is_empty()
+        self.unrouted.is_empty() && self.groups.is_empty() && self.tables.is_empty()
     }
 
     pub(super) fn replace(
@@ -81,73 +149,89 @@ impl BranchRoutes {
             return;
         }
         // Retire first: two selectors may occupy the same lower bound.
-        if let Some(Posting(route, held)) = old {
-            if let Some(route) = route {
-                let key = (route.reader, route.source);
-                if let Some(groups) = self.groups.get_mut(&route.table) {
-                    if let Some(postures) = groups.get_mut(&key) {
-                        if let Some(tree) = postures.get_mut(&held) {
-                            let Ok(updated) = tree.edit_batch(
-                                route
-                                    .selector
-                                    .regions()
-                                    .into_iter()
-                                    .map(|r| RegionEdit::Remove(id, r)),
-                            );
-                            *tree = updated;
-                            if tree.is_empty() {
-                                postures.remove(&held);
-                            }
+        match old {
+            Some(Posting(Some(routes), held)) => {
+                for route in &routes.selected {
+                    self.retire(id, route, held);
+                }
+                for table in &routes.tables {
+                    if let Some(whole) = self.tables.get_mut(table) {
+                        whole.remove(&id);
+                        if whole.is_empty() {
+                            self.tables.remove(table);
                         }
-                        if postures.is_empty() {
-                            groups.remove(&key);
-                        }
-                    }
-                    if groups.is_empty() {
-                        self.groups.remove(&route.table);
                     }
                 }
-            } else {
+            }
+            Some(Posting(None, _)) => {
                 self.unrouted.remove(&id);
             }
+            None => {}
         }
-        if let Some(Posting(route, held)) = next {
-            if let Some(route) = route {
-                let tree = self
-                    .groups
-                    .entry(route.table)
-                    .or_default()
-                    .entry((route.reader, route.source))
-                    .or_default()
-                    .entry(held)
-                    .or_insert_with(|| Tree::new(HeapNodeStore::new()));
-                let Ok(updated) = tree.edit_batch(
-                    route
-                        .selector
-                        .regions()
-                        .into_iter()
-                        .map(|r| RegionEdit::Put(id, r)),
-                );
-                *tree = updated;
-            } else {
+        match next {
+            Some(Posting(Some(routes), held)) => {
+                for route in &routes.selected {
+                    self.post(id, route, held);
+                }
+                for &table in &routes.tables {
+                    self.tables.entry(table).or_default().insert(id);
+                }
+            }
+            Some(Posting(None, _)) => {
                 self.unrouted.insert(id);
             }
+            None => {}
         }
     }
 
-    pub(super) fn rekey(&mut self, id: u64, watch: &Watch, next: AuthorityPosture) {
+    fn retire(&mut self, id: Destination, route: &Route, held: AuthorityPosture) {
+        let key = (route.reader, route.source, held);
+        let Some(groups) = self.groups.get_mut(&route.table) else {
+            return;
+        };
+        if let Some(tree) = groups.get_mut(&key) {
+            let regions = route.selector.regions().into_iter();
+            let Ok(updated) = tree.edit_batch(regions.map(|r| RegionEdit::Remove(id, r)));
+            *tree = updated;
+            if tree.is_empty() {
+                groups.remove(&key);
+            }
+        }
+        if groups.is_empty() {
+            self.groups.remove(&route.table);
+        }
+    }
+
+    fn post(&mut self, id: Destination, route: &Route, held: AuthorityPosture) {
+        let tree = self
+            .groups
+            .entry(route.table)
+            .or_default()
+            .entry((route.reader, route.source, held))
+            .or_insert_with(|| Tree::new(HeapNodeStore::new()));
+        let regions = route.selector.regions().into_iter();
+        let Ok(updated) = tree.edit_batch(regions.map(|r| RegionEdit::Put(id, r)));
+        *tree = updated;
+    }
+
+    pub(super) fn rekey(
+        &mut self,
+        schema: &Schema,
+        (id, watch): (u64, &Watch),
+        next: AuthorityPosture,
+    ) {
         if watch.posture == next {
             return;
         }
         for (interest, query) in watch.interests() {
-            if let Some(route) = query.route.as_deref() {
+            if let Some(routes) = &query.routes(schema, watch.reader) {
                 self.replace(
                     Destination {
                         watch: id,
                         interest,
                     },
-                    Some(Posting::of(Some(route), watch.posture)),
-                    Some(Posting::of(Some(route), next)),
+                    Some(Posting::of(Some(routes), watch.posture)),
+                    Some(Posting::of(Some(routes), next)),
                 );
             }
         }

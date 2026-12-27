@@ -35,7 +35,6 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("a range wakes on another table", "t == x.table &&\n      (if v.stable", "true &&\n      (if v.stable"),
     ("a failed clock loses the narrowed wake", "let failed := fun d fp => (release fp", "let failed := fun d (fp : Option Footprint) => if fp.isSome then 0 else (release fp"),
     ("a narrowed empty judgment lags", "if ys.isEmpty then none else some ys", "some ys"),
-    ("interleaved entities repeated", "List Nat) := refs.eraseDups", "List Nat) := refs"),
     ("redundant walk of every registration",
      "traverse (searches index b xs) ++",
      "traverse (index (fun _ => true)) ++ traverse (searches index b xs) ++"),

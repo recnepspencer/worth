@@ -69,6 +69,9 @@ fn follows_random_edits(seed: u64) {
     assert_eq!(board.groups, regions(&viewer));
     let mut born = 0;
     let (mut sparse, mut dense) = (0, 0);
+    // A commit moving no row the query admits wakes nothing, so the next
+    // evaluation reads its rows too.
+    let mut unread = 0;
     for round in 0..40 {
         let edits = match round % 8 {
             7 => 16,
@@ -77,6 +80,7 @@ fn follows_random_edits(seed: u64) {
         commit(&editor, |w| {
             (0..edits).try_for_each(|_| edit(w, &mut draws, &mut rows, &mut born))
         });
+        unread += edits as u64;
         let evaluations = board.live.stats().evaluations;
         let frame = board.poll();
         assert_eq!(board.groups, regions(&viewer), "seed {seed} round {round}");
@@ -85,12 +89,13 @@ fn follows_random_edits(seed: u64) {
             assert_eq!(frame, Frame::Quiet, "a commit changing nothing it reads");
             continue;
         }
+        let edits = std::mem::take(&mut unread);
         if stats.used_bulk_rebuild {
             dense += 1;
             continue;
         }
         sparse += 1;
-        assert!(stats.last_rows_touched <= edits as u64);
+        assert!(stats.last_rows_touched <= edits);
         assert!(stats.last_buckets_touched <= 2 * stats.last_rows_touched);
         if stats.last_buckets_touched == 0 {
             assert_eq!(frame, Frame::Quiet, "no bucket moved, nothing told");

@@ -20,36 +20,36 @@ fn watch(world: &World) -> Subscription {
     watch
 }
 
-/// The rows one poll tells of, and what it missed.
-fn poll(watch: &Subscription) -> (Vec<EntityId>, u64) {
+/// How many commits one poll tells of, and what it missed.
+fn poll(watch: &Subscription) -> (usize, u64) {
     let (changes, lagged) = told(watch);
-    let rows = changes.iter().flat_map(|change| change.rows.iter());
-    (rows.map(|row| row.entity()).collect(), lagged)
+    (changes.len(), lagged)
 }
 
-const QUIET: (Vec<EntityId>, u64) = (Vec::new(), 0);
+const QUIET: (usize, u64) = (0, 0);
+const TOLD: (usize, u64) = (1, 0);
 
 #[test]
 fn a_witness_leaving_or_returning_tells_the_row_and_nothing_else() {
     let world = world(false);
-    let row = world.pair();
+    world.pair();
     world.admit(&[OWNERS[0], OWNERS[1], OWNERS[2], APART]);
     let watch = watch(&world);
     let place = |scope| world.act(|tx| tx.move_scope(world.parts[1], scope));
     place(APART);
     assert_eq!(poll(&watch), QUIET, "the reader still sees all of it");
     place(DENIED);
-    assert_eq!(poll(&watch), (vec![row], 0));
+    assert_eq!(poll(&watch), TOLD);
     assert!(world.settled().is_empty());
     world.act(|tx| meet(tx, world.parts, 8));
     assert_eq!(poll(&watch), QUIET, "a hidden row changed");
     place(OWNERS[1]);
-    assert_eq!(poll(&watch), (vec![row], 0));
+    assert_eq!(poll(&watch), TOLD);
     world.act(|tx| {
         meet(tx, world.parts, 9)?;
         tx.move_scope(world.parts[1], APART)
     });
-    assert_eq!(poll(&watch), (vec![row], 0), "moved and rewritten at once");
+    assert_eq!(poll(&watch), TOLD, "moved and rewritten at once");
 }
 
 #[test]
@@ -83,7 +83,7 @@ fn a_watch_of_one_value_drops_the_row_only_if_it_holds_that_value() {
         ];
         tx.put(parts[0], MEETS, fields.to_vec())
     });
-    let row = world.pair();
+    world.pair();
     world.admit(&OWNERS);
     let ranged = |low, high| {
         let range = (low, high);
@@ -99,10 +99,10 @@ fn a_watch_of_one_value_drops_the_row_only_if_it_holds_that_value() {
         field: 0,
         ranges: vec![KeyRange::of(&(Value::Int(7)..=Value::Int(7))).unwrap()],
     };
-    equal.narrow(footprint.select(seven)).unwrap();
+    equal.narrow(footprint.select(PAIR, seven)).unwrap();
     world.act(|tx| tx.move_scope(parts[2], DENIED));
-    assert_eq!(poll(&holds), (vec![row], 0));
-    assert_eq!(poll(&equal), (vec![row], 0));
+    assert_eq!(poll(&holds), TOLD);
+    assert_eq!(poll(&equal), TOLD);
     assert_eq!(poll(&misses), QUIET);
 }
 
