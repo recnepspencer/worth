@@ -163,7 +163,7 @@ impl ReadView {
         let mut source = self;
         let record = source.record(name)?.ok_or(Error::UnknownName(name))?;
         let shown = source.visible(&record)?;
-        match record.kind == kind && record.is_born() && shown {
+        match record.verifies(kind, name) && shown {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),
         }
@@ -209,15 +209,13 @@ impl ReadView {
     /// Resolve with the host producer's declared holder gate.
     pub fn resolve_admitting<E: From<Error>>(
         &self,
-        held: EntityName,
+        held: PersistentNameId,
         selection: NameSelection<'_>,
         admit: &dyn Fn(EntityId) -> Result<(), E>,
     ) -> Result<ResolvedName<EntityId>, E> {
         let mut source = Admitted { view: self, admit };
-        let raw = resolve_raw(&mut source, OfEntity::TAG, held.id(), selection)?;
-        Ok(typed::<OfEntity>(
-            raw.ok_or(Error::UnknownName(held.id()))?,
-        )?)
+        let raw = resolve_raw(&mut source, OfEntity::TAG, held, selection)?;
+        Ok(typed::<OfEntity>(raw.ok_or(Error::UnknownName(held))?)?)
     }
 
     /// Compare only the disclosed answers. Missing and withheld names

@@ -4,6 +4,7 @@
 
 mod boundaries;
 mod branches;
+mod deletion;
 mod details;
 mod hidden;
 mod inserts;

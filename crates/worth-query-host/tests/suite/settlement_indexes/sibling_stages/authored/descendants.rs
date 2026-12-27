@@ -20,8 +20,13 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn pipeline(disk: &RamDisk, [prices, expansions, comparisons]: [Calls; 3]) -> Home<Pipeline> {
-    Home::<Pipeline>::builder(RamMedia::new(disk), config())
+pub(super) fn pipeline(
+    disk: &RamDisk,
+    workers: usize,
+    [prices, expansions, comparisons]: [Calls; 3],
+) -> Home<Pipeline> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    Home::<Pipeline>::builder(RamMedia::new(disk), config().workers(policy))
         .produce_rows::<Price, Task>(move |r, id, rows| {
             let value = r.field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);
@@ -93,7 +98,7 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
             .each_ref()
             .map(|c| std::mem::take(&mut *c.lock().unwrap()))
     };
-    let home = pipeline(&disk, calls.clone());
+    let home = pipeline(&disk, 1, calls.clone());
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let ((parent, child), _) = s
@@ -120,7 +125,7 @@ fn explicit_stages_follow_the_rank_of_an_authored_child_through_two_emissions() 
     home.checkpoint()?;
     drop(s);
     drop(home);
-    let home = pipeline(&disk, calls.clone());
+    let home = pipeline(&disk, 1, calls.clone());
     let s = home.session(who)?;
     assert_eq!(answers(&s), [vec![6], vec![6], vec![4]]);
     assert_eq!(take().map(|v| v.len()), [0; 3]);

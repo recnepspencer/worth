@@ -77,6 +77,7 @@ mod suite {
     mod derived_necessity;
     mod derived_recovery;
     mod derived_rollups;
+    mod diff_scope_walk_equivalence;
     mod disclosed_counts;
     mod disclosed_lineage;
     mod disclosed_reads;
@@ -107,6 +108,7 @@ mod suite {
     mod index_batches;
     mod index_vectors;
     mod inherited_rights;
+    mod isolated_delete_locality;
     mod kept_links;
     mod kept_references;
     mod keyed_outputs;
@@ -139,10 +141,12 @@ mod suite {
     mod preview_release_faults;
     mod producer_fences;
     mod quint_traces;
+    mod rank_fence_locality;
     mod readiness_twins;
     mod recovery_scaling;
     mod refusal_twins;
     mod refused_reopen;
+    mod reinstalled_rule_reconciliation;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;
@@ -154,7 +158,9 @@ mod suite {
     mod rule_rollout;
     mod schedule_firing;
     mod scope_move;
+    mod scoped_locality_and_rollback;
     mod speculative_discard_lanes;
+    mod speculative_read_faults;
     mod spilled_backups;
     mod spilled_disclosure;
     mod spilled_index_wakeups;

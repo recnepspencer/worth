@@ -1,27 +1,28 @@
 //! Wake deferred targets on point, range, output and index changes.
 use super::persist::{Read, Settled};
-use super::state::{deferred_fault, DerivedState, Target};
+use super::state::{deferred_fault, ChildSpec, DerivedState, Target};
 use crate::rows::{RowChange, RowKey, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 use worth_id::EntityId;
 use worth_signal::NodeId;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl DerivedState {
     /// A reader waking before its inputs must retry their producers in
     /// the same graph. Otherwise an unavailable output looks undeclared.
-    fn take_with_inputs(&mut self, mut pending: Vec<Target>) -> BTreeSet<Target> {
-        let mut reached = BTreeSet::new();
+    /// A keyed child wakes with the key and payload it settled for.
+    fn take_with_inputs(&mut self, mut pending: Vec<Target>) -> BTreeMap<Target, ChildSpec> {
+        let mut reached = BTreeMap::new();
         if pending.is_empty() {
             return reached;
         }
         let deferred = Arc::make_mut(&mut self.deferred);
         while let Some(target) = pending.pop() {
             if let Some(held) = deferred.remove(&target) {
-                reached.insert(target);
+                reached.insert(target, held.settled.child.clone());
                 pending.extend(held.settled.inputs());
             }
         }
@@ -56,9 +57,9 @@ impl DerivedState {
         schema: &Schema,
         changes: &[&RowChange],
         crossed: &BTreeSet<Target>,
-    ) -> Vec<Target> {
+    ) -> BTreeMap<Target, ChildSpec> {
         if self.deferred.is_empty() {
-            return Vec::new();
+            return BTreeMap::new();
         }
         let touched = |settled: &Settled| {
             changes
@@ -75,7 +76,7 @@ impl DerivedState {
                     && change.key.cluster() == SystemCluster::Directory.id()
             })
         };
-        let overwritten = |(decl, entity): Target| {
+        let overwritten = |Target(decl, entity, _): Target| {
             let output = schema.numbered(decl).ok().map(|d| d.output);
             changes.iter().any(|change| {
                 branch(change, entity)
@@ -95,26 +96,24 @@ impl DerivedState {
             })
             .map(|(target, _)| *target)
             .collect();
-        let woken = self.take_with_inputs(woken);
-        let mut declare = Vec::with_capacity(woken.len());
-        for target in woken {
-            self.touch(target);
-            if !deleted(target.1) {
-                declare.push(target);
-            }
-        }
-        declare
+        let mut woken = self.take_with_inputs(woken);
+        woken.keys().for_each(|target| self.touch(*target));
+        woken.retain(|target, _| !deleted(target.1));
+        woken
     }
 
     /// Wake deferred targets that read any output of these nodes so they
     /// settle in the pass that changed it.
-    pub(crate) fn wake_readers_of(&mut self, nodes: impl Iterator<Item = NodeId>) -> Vec<Target> {
+    pub(crate) fn wake_readers_of(
+        &mut self,
+        nodes: impl Iterator<Item = NodeId>,
+    ) -> BTreeMap<Target, ChildSpec> {
         if self.deferred.is_empty() {
-            return Vec::new();
+            return BTreeMap::new();
         }
         let outputs: Vec<_> = nodes.filter_map(|node| self.output_of(node)).collect();
         if outputs.is_empty() {
-            return Vec::new();
+            return BTreeMap::new();
         }
         let woken: Vec<Target> = self
             .deferred
@@ -127,8 +126,8 @@ impl DerivedState {
             .map(|(target, _)| *target)
             .collect();
         let woken = self.take_with_inputs(woken);
-        woken.iter().for_each(|target| self.touch(*target));
-        woken.into_iter().collect()
+        woken.keys().for_each(|target| self.touch(*target));
+        woken
     }
 }
 

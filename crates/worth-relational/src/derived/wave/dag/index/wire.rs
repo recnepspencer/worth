@@ -24,7 +24,7 @@ impl FootprintIndex {
                 ));
             }
         }
-        Ok((!layers.is_empty()).then_some(FootprintWire { binding, layers }))
+        Ok(Some(FootprintWire { binding, layers }))
     }
 
     pub(crate) fn take(
@@ -42,8 +42,10 @@ impl FootprintIndex {
                 let reverse = take_tree(lanes, incoming)?;
                 if compatible {
                     index.layers.insert(stage, Layer { by_id, reverse });
-                    index.rebuild = false;
                 }
+            }
+            if compatible {
+                index.rebuild = false;
             }
         }
         Ok(index)

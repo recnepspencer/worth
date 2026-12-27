@@ -1,11 +1,98 @@
 //! Feeding committed row changes to a head's indexes.
 
-use worth_id::ScopeKey;
+use std::sync::Arc;
+
+use worth_id::{EntityId, SchemaAspectId, ScopeKey};
+use worth_value::Value;
 
 use crate::indexes::{IndexSet, IndexedChange};
-use crate::rows::{directory_key, Atom, DirectoryRow, RowChange, RowSpace, StoredCell};
+use crate::pages::Pages;
+use crate::rows::{directory_key, Atom, DirectoryRow, RowChange, RowKey, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
+
+/// One materialized before/after change ready to feed into an [`IndexSet`].
+pub(super) struct MaterializedChange {
+    pub(super) key: RowKey,
+    pub(super) owners: [Option<EntityId>; 2],
+    pub(super) before: Option<Arc<[Value]>>,
+    pub(super) after: Option<Arc<[Value]>>,
+    pub(super) text_scope: Option<ScopeKey>,
+}
+
+impl MaterializedChange {
+    pub(super) fn as_indexed(&self) -> IndexedChange<'_> {
+        IndexedChange {
+            owners: self.owners,
+            key: &self.key,
+            before: self.before.as_deref(),
+            after: self.after.as_deref(),
+            text_scope: self.text_scope,
+        }
+    }
+}
+
+/// Shared before/after index-change builder used by both commit index feeding
+/// (`feed_indexes_matching`) and ordered-prefix advancement (`advance_prefix`).
+#[derive(Default)]
+pub(super) struct IndexChanges {
+    entries: Vec<MaterializedChange>,
+}
+
+impl IndexChanges {
+    pub(super) fn push(&mut self, entry: MaterializedChange) {
+        self.entries.push(entry);
+    }
+
+    pub(super) fn push_cells(
+        &mut self,
+        pages: &Pages,
+        key: RowKey,
+        owners: [Option<EntityId>; 2],
+        (before, after): (Option<&StoredCell>, Option<&StoredCell>),
+        text_scope: Option<ScopeKey>,
+    ) -> Result<(), Error> {
+        self.push(MaterializedChange {
+            key,
+            owners,
+            before: materialize_opt(pages, before)?,
+            after: materialize_opt(pages, after)?,
+            text_scope,
+        });
+        Ok(())
+    }
+
+    /// Retires old keys before installing destination keys, then applies all
+    /// accumulated changes to `indexes` for declarations matching `include`.
+    pub(super) fn apply(
+        &self,
+        indexes: &mut IndexSet,
+        schema: &Schema,
+        include: impl Fn(&IndexDecl) -> bool,
+    ) -> Result<(), Error> {
+        let mut watched: Vec<_> = self
+            .entries
+            .iter()
+            .map(MaterializedChange::as_indexed)
+            .collect();
+        // A rekey has two physical rows but one posting per entity and
+        // value. Retire old keys before installing any destination keys,
+        // even when the destination cluster sorts first.
+        watched.sort_by_key(|change| change.after.is_some());
+        indexes.apply(schema, &watched, include)
+    }
+}
+
+pub(super) fn materialize_opt(
+    pages: &Pages,
+    cell: Option<&StoredCell>,
+) -> Result<Option<Arc<[Value]>>, Error> {
+    cell.map(|c| c.materialize(pages)).transpose()
+}
+
+pub(super) fn aspect_at(key: RowKey, aspect: SchemaAspectId) -> RowKey {
+    RowKey::new(key.scope(), key.cluster(), key.entity(), aspect)
+}
 
 /// The disclosure scope of the entity `change` belongs to, from whichever
 /// side still has its directory row.
@@ -43,8 +130,8 @@ pub(crate) fn feed_indexes_matching(
     if changes.is_empty() || !schema.indexes().iter().any(&include) {
         return Ok(indexes);
     }
-    let mut images = Vec::new();
-    let text = |key: &crate::rows::RowKey| {
+    let mut batch = IndexChanges::default();
+    let text = |key: &RowKey| {
         schema
             .indexes()
             .iter()
@@ -63,12 +150,7 @@ pub(crate) fn feed_indexes_matching(
             if schema.index_owner(aspect) != Some(change.key.aspect()) {
                 continue;
             }
-            let key = crate::rows::RowKey::new(
-                change.key.scope(),
-                change.key.cluster(),
-                change.key.entity(),
-                aspect,
-            );
+            let key = aspect_at(change.key, aspect);
             if keys.insert(key)
                 && let Some(before) = rows.0.get(&key)?
             {
@@ -87,50 +169,30 @@ pub(crate) fn feed_indexes_matching(
         }
         let mut owners = [None, None];
         if let Some(owner) = schema.index_owner(change.key.aspect()) {
-            let key = crate::rows::RowKey::new(
-                change.key.scope(),
-                change.key.cluster(),
-                change.key.entity(),
-                owner,
-            );
+            let key = aspect_at(change.key, owner);
             for (at, space) in owners.iter_mut().zip([rows.0, rows.1]) {
                 *at = space
                     .get(&key)?
                     .and_then(|atom| crate::rows::named(atom.cell()));
             }
         }
-        // An index reads values, so a spilled field it watches is loaded here.
-        let image = |cell: Option<&StoredCell>| {
-            cell.map(|cell| cell.materialize(rows.1.pages()))
-                .transpose()
-        };
         // Measured membership uses both projection images. Neither side's
         // visibility can be inferred from the surviving directory row.
-        let scope = text(&change.key).then(|| scope_of(rows, change));
-        let before = image(change.before.as_ref().map(Atom::cell))?;
-        images.push((
+        let scope = text(&change.key)
+            .then(|| scope_of(rows, change))
+            .transpose()?;
+        batch.push_cells(
+            rows.1.pages(),
+            change.key,
             owners,
-            change,
-            before,
-            image(change.after.as_ref())?,
-            scope.transpose()?,
-        ));
+            (
+                change.before.as_ref().map(Atom::cell),
+                change.after.as_ref(),
+            ),
+            scope,
+        )?;
     }
-    let mut watched = Vec::with_capacity(images.len());
-    for (owners, change, before, after, text_scope) in &images {
-        watched.push(IndexedChange {
-            owners: *owners,
-            key: &change.key,
-            before: before.as_deref(),
-            after: after.as_deref(),
-            text_scope: *text_scope,
-        });
-    }
-    // A rekey has two physical rows but one posting per entity and
-    // value. Retire old keys before installing any destination keys,
-    // even when the destination cluster sorts first.
-    watched.sort_by_key(|change| change.after.is_some());
-    indexes.apply(schema, &watched, include)?;
+    batch.apply(&mut indexes, schema, include)?;
     Ok(indexes)
 }
 

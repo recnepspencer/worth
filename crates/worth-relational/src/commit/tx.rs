@@ -11,7 +11,7 @@ use super::{
     tx_stored::stored_cell,
 };
 use crate::{
-    constraints::{check_shape, reclaim, Facts, Observes},
+    constraints::{check_shape, reclaim, sync_isolated_refs, sync_noncanonical, Facts, Observes},
     effects::EffectIntent,
     git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
     indexes::IndexSet,
@@ -226,6 +226,7 @@ impl Tx {
             return Err(Error::Schema("the entity already exists on this branch"));
         }
         let placement = DirectoryRow { cluster, scope };
+        sync_noncanonical(&self.schema, &mut self.rows, entity, None, Some(placement))?;
         self.rows.place(entity, None, placement)
     }
     /// How many rows `cluster` holds as this action sees it, answered from
@@ -263,6 +264,13 @@ impl Tx {
             aspect,
             (before.as_ref(), Some(&after)),
         )?;
+        sync_isolated_refs(
+            &self.schema,
+            &mut self.rows,
+            entity,
+            aspect,
+            (before.as_ref(), Some(&after)),
+        )?;
         self.note_endpoints(aspect);
         self.rows.put(key, after)
     }
@@ -288,6 +296,13 @@ impl Tx {
             &mut self.rows,
             entity,
             placement,
+            aspect,
+            (before.as_ref(), None),
+        )?;
+        sync_isolated_refs(
+            &self.schema,
+            &mut self.rows,
+            entity,
             aspect,
             (before.as_ref(), None),
         )?;
@@ -342,7 +357,7 @@ impl Tx {
             rows,
             indexes,
             derived: None,
-            cold: None,
+            derived_meta: None,
             sealed_changes: Some(changes),
         })
     }

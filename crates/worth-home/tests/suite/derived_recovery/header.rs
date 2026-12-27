@@ -72,6 +72,7 @@ fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
         (16, vec![1, 1], false),
         (16, vec![0], false),
         (16, vec![], false),
+        (16, vec![], true),
         (24, vec![0, 1], false),
     ] {
         let header = (1_u64, ([7_u8; 32], (worth_id::Stamp::ZERO, flags)));
@@ -95,7 +96,7 @@ fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
             .into_vec();
         bytes[..8].copy_from_slice(&HeadWire::FINGERPRINT.wire_tag().to_le_bytes());
         let head = decode_admitted::<HeadWire>(&bytes, DecodeBudget::STORED);
-        if flags == 16 && stages == [0, 1] && !tamper {
+        if flags == 16 && (stages == [0, 1] || stages.is_empty()) && !tamper {
             assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
         } else {
             assert!(matches!(head, Err(worth_value::Error::OutOfRange { .. })));

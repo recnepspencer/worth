@@ -9,11 +9,15 @@
 //! History stores reversible changes, so a move needs no producer calls.
 
 mod advance;
+mod backing;
 mod blobs;
 mod checkpoint;
+mod children;
 mod crossings;
 mod deferred;
 mod delta;
+mod edge_deltas;
+mod edge_store;
 mod fault;
 mod footprint;
 mod heads;
@@ -21,23 +25,24 @@ mod naming;
 mod part;
 mod parts;
 mod persist;
-mod postings;
 mod read_wire;
 mod recorded;
 mod region_wire;
 mod report;
 mod rewind;
 mod state;
-mod subset;
+mod target;
 pub(crate) mod wave;
 
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
 pub use checkpoint::{put_heads, take_heads, HeadWire};
+pub(crate) use crossings::crossings;
 pub(crate) use delta::DerivedDelta;
 pub(crate) use fault::signal;
 pub use heads::BranchDerived;
 pub use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use state::{DerivedState, Target};
+pub(crate) use state::DerivedState;
+pub(crate) use target::Target;

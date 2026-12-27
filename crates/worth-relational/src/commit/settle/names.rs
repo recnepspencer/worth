@@ -6,7 +6,7 @@
 
 use super::wakes::Wakes;
 use super::{Stages, Tx};
-use crate::commit::emissions::{Boundary, Pending};
+use crate::commit::emissions::{witnessed, Boundary, Pending};
 use crate::derived::wave::Visible;
 use crate::schema::Schema;
 use crate::Error;
@@ -42,6 +42,11 @@ impl Stages<'_> {
         names: &mut Pending,
         wakes: &mut Wakes,
     ) -> Result<Option<bool>, Error> {
+        if std::mem::take(&mut self.state.unowned_rows)
+            && self.advance(tx, |tx, s| s.reconcile_ownership(tx, names))?
+        {
+            return Ok(Some(false));
+        }
         let last = Boundary::default();
         wakes.before(&self.state, names.settles(&last));
         self.advance(tx, |tx, _| {
@@ -59,5 +64,21 @@ impl Stages<'_> {
         }
         self.advance(tx, |tx, _| names.settle(tx, &last))?;
         Ok(self.pending(tx)?.then_some(true))
+    }
+
+    /// Compares what rebuilt keyed children emit with the rows their
+    /// subjects own, once every one of them has settled.
+    fn reconcile_ownership(&self, tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
+        let schema = tx.schema.clone();
+        for (target, _) in self.state.all_targets() {
+            let decl = schema.numbered(target.0)?;
+            if !target.is_child()
+                && decl.has_children()
+                && let Some(rows) = self.state.child_rows(target)?
+            {
+                witnessed::retire_unowned(tx, decl, target.1, &rows, names)?;
+            }
+        }
+        Ok(())
     }
 }

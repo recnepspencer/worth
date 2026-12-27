@@ -116,6 +116,11 @@ pub(super) fn transact<P, R, E: From<Error>>(
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
+    /// Identity of the home whose governance records this attempt reads.
+    pub fn home_id(&self) -> worth_id::HomeId {
+        self.core.rel.home_id()
+    }
+
     /// Fence an external worker's right to read its live dispatch on the
     /// original line, including branch deletion and rewind.
     /// Returns the claim generation tracked through this commit.

@@ -11,6 +11,7 @@
 )]
 
 mod suite {
+    mod authority_lane_scaling;
     mod checkpoint_flush;
     mod large_page_bodies;
     mod lease_counters;
@@ -32,4 +33,5 @@ mod suite {
     mod producer_fences;
     mod purpose_bound_acting;
     mod released_reads;
+    mod retired_surfaces;
 }

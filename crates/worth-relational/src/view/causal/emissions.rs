@@ -1,7 +1,8 @@
 //! Emitted fields share their writer's distance. Their own readers
 //! continue from the field key, including readers of another row set.
 use super::{signal, CausalBudget, DerivedState, Disclosure, Error, ReadView, Reads, RowKey};
-use crate::rows::{ownership, source_record, EmissionSource};
+use crate::derived::Target;
+use crate::rows::{ownership, source_record, EmissionSource, OwnershipRow, Scope, SystemCluster};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl ReadView {
@@ -55,19 +56,43 @@ impl ReadView {
                     continue;
                 }
                 outputs.insert(out, depth);
-                let Some((_, decl)) = self.schema.producer(out.aspect()) else {
+                let Some((decl_num, decl)) = self.schema.producer(out.aspect()) else {
                     continue;
                 };
-                if decl.emission_tables().is_empty()
-                    || self.disclosed_key((out.entity(), out.aspect()), access)? != Some(out)
-                {
+                if decl.emission_tables().is_empty() {
                     continue;
                 }
+                let is_child_node = out.scope() == Scope::Volatile
+                    && out.cluster() == SystemCluster::Emissions.id();
+                if is_child_node {
+                    if self
+                        .disclosed_key((out.entity(), out.aspect()), access)?
+                        .is_none()
+                    {
+                        continue;
+                    }
+                } else if self.disclosed_key((out.entity(), out.aspect()), access)? != Some(out) {
+                    continue;
+                }
+                let child_locals = if is_child_node {
+                    Some(emitted_locals_of_child(
+                        state,
+                        Target::child(decl_num, out.entity(), out.item()),
+                    )?)
+                } else {
+                    None
+                };
                 let range = ownership(out.entity(), out.aspect()).items_range();
-                self.rows().scan_while(&range, |entry, _| {
+                self.rows().scan_while(&range, |entry, cell| {
                     let child = entry.item();
                     if !decl.emission_tables().contains(&child.table()) {
                         return Ok(true);
+                    }
+                    if let Some(locals) = &child_locals {
+                        let owned = OwnershipRow::decode(cell.cell())?;
+                        if !locals.contains(&(child.table().get(), owned.key)) {
+                            return Ok(true);
+                        }
                     }
                     for aspect in self.schema.aspect_ids() {
                         if self.schema.produces(aspect) {
@@ -87,4 +112,25 @@ impl ReadView {
         }
         Ok(outputs)
     }
+}
+
+fn emitted_locals_of_child(
+    state: &DerivedState,
+    root_child: Target,
+) -> Result<BTreeSet<crate::schema::Local>, Error> {
+    let mut locals = BTreeSet::new();
+    let mut pending = vec![root_child];
+    while let Some(target) = pending.pop() {
+        let Some(node) = state.node_of(target) else {
+            continue;
+        };
+        if let Some(Ok((_, emitted))) = state.graph.peek(node).map_err(signal)? {
+            locals.extend(emitted.rows.keys().cloned());
+            let sub_depth = target.depth().saturating_add(1);
+            for key in emitted.children.keys() {
+                pending.push(Target::slot(target.0, target.1, sub_depth, key.as_bytes()));
+            }
+        }
+    }
+    Ok(locals)
 }

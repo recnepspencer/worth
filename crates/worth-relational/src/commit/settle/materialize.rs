@@ -1,5 +1,5 @@
 use crate::commit::{emissions, Tx};
-use crate::constraints::{check_shape, move_claims, Held, Observation};
+use crate::constraints::{check_shape, move_claims, sync_isolated_refs, Held, Observation};
 use crate::derived::{signal, DerivedState};
 use crate::rows::{aspect_key, locate, Scope};
 use crate::schema::ProducerFailure;
@@ -18,9 +18,10 @@ use worth_signal::NodeId;
 /// field is already its reference, and sealing stores its bytes.
 pub(super) fn materialize(
     tx: &mut Tx,
-    state: &DerivedState,
+    state: &mut DerivedState,
     settled: &[NodeId],
     names: &mut emissions::Pending,
+    canonical: bool,
 ) -> Result<(), Error> {
     let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
     let mut rows = Vec::with_capacity(settled.len());
@@ -29,9 +30,10 @@ pub(super) fn materialize(
     while !waiting.is_empty() {
         let mut later = Vec::new();
         for node in &waiting {
-            let Some((decl, entity)) = state.target_of(*node) else {
+            let Some(target) = state.target_of(*node) else {
                 continue;
             };
+            let (decl, entity) = (target.0, target.1);
             // Another set of the wave may still take over a row or its root.
             if names.leaving(tx, entity)? {
                 later.push(*node);
@@ -67,6 +69,23 @@ pub(super) fn materialize(
                 ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
                 ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
             })?;
+            let Some(placement) = locate(&mut tx.rows, entity)? else {
+                continue;
+            };
+            if target.is_child() {
+                let emitted = emitted.clone();
+                let prev = state.swap_prior_rows(target, emitted.rows.clone())?;
+                let gone = emissions::witnessed::materialize_child(
+                    tx, declared, entity, &prev, &emitted, names,
+                )?;
+                if canonical
+                    && gone != 0
+                    && let Some(hook) = &declared.on_retract
+                {
+                    hook(gone);
+                }
+                continue;
+            }
             // A rank posting belongs only to the graph's produced-key index.
             if state
                 .output_of(*node)
@@ -74,10 +93,7 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            let Some(placement) = locate(&mut tx.rows, entity)? else {
-                continue;
-            };
-            if declared.keyed() {
+            if declared.keyed() && !declared.has_children() {
                 emissions::materialize(tx, declared, entity, placement, emitted, names)?;
             }
             let key = aspect_key(placement, entity, aspect);
@@ -93,10 +109,10 @@ pub(super) fn materialize(
             }
             tx.note_endpoints(aspect);
             if !tx.schema.unique().is_empty() && !tx.schema.emitted(entity.table()) {
-                released.push((entity, placement, aspect, current));
+                released.push((entity, placement, aspect, current.clone()));
                 taken.push((entity, placement, aspect, after.clone()));
             }
-            rows.push((key, after));
+            rows.push((key, current, after));
         }
         if later.len() == waiting.len() {
             break;
@@ -106,9 +122,18 @@ pub(super) fn materialize(
     emissions::erase_unclaimed(tx, names)?;
     let observes = tx.previewer.as_ref();
     move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
-    for (key, after) in rows {
+    for (key, before, after) in rows {
+        if locate(&mut tx.rows, key.entity())?.is_none() {
+            continue;
+        }
+        sync_isolated_refs(
+            &tx.schema,
+            &mut tx.rows,
+            key.entity(),
+            key.aspect(),
+            (before.as_ref(), after.as_ref()),
+        )?;
         match after {
-            _ if locate(&mut tx.rows, key.entity())?.is_none() => {}
             Some(after) => tx.rows.put(key, after)?,
             None => tx.rows.delete(key)?,
         }

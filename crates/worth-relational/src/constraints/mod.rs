@@ -26,6 +26,7 @@ mod links;
 mod membership;
 mod moved;
 pub(crate) use links::check_replayed_links;
+mod noncanonical;
 mod references;
 mod row_denies;
 mod rules;
@@ -58,8 +59,10 @@ pub(crate) use integrity::check_referential_integrity;
 pub use integrity::stands;
 pub use membership::MembershipClosure;
 pub use moved::Moved;
+pub(crate) use noncanonical::sync_noncanonical;
 pub(crate) use references::check_unreferenced;
 pub use rules::check_shape;
+pub(crate) use rules::sync_isolated_refs;
 pub(crate) use unique::{move_claims, reclaim, Held};
 pub use unique::{preview_sees, reclaim_merged, Observation, Observes};
 
@@ -78,7 +81,7 @@ pub(crate) fn check_stage(
     schema: &Schema,
     draft: &mut Draft,
     changes: &[RowChange],
-    spine: TransitionLaws,
+    (spine, reconciled, markers_ready): (TransitionLaws, bool, bool),
     (floors, access, work): (FloorCheck<'_>, RuleAccess<'_>, &worth_exec::Work),
     previewer: Option<&Observes>,
 ) -> Result<(), Error> {
@@ -164,7 +167,7 @@ pub(crate) fn check_stage(
         }
     }
     if isolation {
-        rules::check_departed(schema, draft, &departed)?;
+        rules::check_departed(schema, draft, &departed, reconciled)?;
     }
     if spine.co_disclosure.enforced() {
         let placed = disclosure::Placed {
@@ -177,12 +180,22 @@ pub(crate) fn check_stage(
     if !invariants {
         return Ok(());
     }
+    if reconciled && !markers_ready && !schema.invariants().is_empty() {
+        noncanonical::rebuild_noncanonical(schema, draft)?;
+    }
     let touched = followed::Touched {
         rows: &rows,
         added: &added,
         removed: &removed,
     };
-    scoped::check_scoped(schema, draft, &touched, floors, access, work)
+    scoped::check_scoped(
+        schema,
+        draft,
+        &touched,
+        (floors, reconciled && markers_ready),
+        access,
+        work,
+    )
 }
 
 /// Runs the whole-branch check `transition`'s reconcile law demands of
@@ -251,6 +264,7 @@ fn check_all(
         }
         unique::reclaim_all(schema, draft, &entities)?;
     }
+    noncanonical::rebuild_noncanonical(schema, draft)?;
     if spine.co_disclosure.enforced() {
         disclosure::check_every_class(schema, draft, &entities)?;
     }

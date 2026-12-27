@@ -3,6 +3,8 @@
 //! output it read, it settles in that same commit, before any output is
 //! materialized: the commit never publishes it stale.
 
+mod keyed_child;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -151,13 +153,23 @@ const BUDGET: CausalBudget = CausalBudget {
 };
 
 fn reopen_damaged(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId) {
-    let directory = directory(name);
-    let _ = fs::remove_dir_all(&directory);
-    fs::create_dir_all(&directory).unwrap();
+    let answer = |home: &Home, copier| read(home, copier, COPIED);
+    reopen_damaged_with(&directory(name), || items(mode), answer)
+}
+
+/// Reopens a home whose fallback row alone sits on a damaged page. The
+/// fallback's 7 reached `answer` before, and nothing of it is lost.
+fn reopen_damaged_with(
+    directory: &Path,
+    schema: impl Fn() -> Schema,
+    answer: impl Fn(&Home, EntityId) -> Result<i64, Error>,
+) -> (Home, EntityId, EntityId) {
+    let _ = fs::remove_dir_all(directory);
+    fs::create_dir_all(directory).unwrap();
     let open = || {
         Home::open(
-            FsMedia::open(&directory).unwrap(),
-            items(mode),
+            FsMedia::open(directory).unwrap(),
+            schema(),
             config(&clock()),
         )
         .map(|(home, _)| home)
@@ -180,20 +192,20 @@ fn reopen_damaged(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId) {
                 Ok((source, copier, fallback))
             })
             .unwrap();
-        assert_eq!(read(&home, items.1, COPIED).unwrap(), 7);
+        assert_eq!(answer(&home, items.1).unwrap() % 1_000, 7);
         home.checkpoint().unwrap();
         items
     };
-    let damaged = slot_where(&directory, || {
+    let damaged = slot_where(directory, || {
         open().is_ok_and(|home| {
             read(&home, source, VALUE).is_ok()
-                && read(&home, copier, COPIED).is_ok()
+                && answer(&home, copier).is_ok()
                 && read(&home, fallback, VALUE)
                     .is_err_and(|error| matches!(error, Error::Store(StoreError::Corrupt { .. })))
         })
     })
     .expect("a page holds the fallback's row alone");
-    flip_slot(&directory, damaged);
+    flip_slot(directory, damaged);
 
     (open().unwrap(), source, copier)
 }

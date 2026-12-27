@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledShape};
+use worth_value::InlineBytes;
 
 use super::state::{DerivedState, Target};
 use crate::regions::{RowRegion, RowRegions};
@@ -18,6 +19,8 @@ use crate::Error;
 pub(crate) struct DerivedParts {
     pub(super) revision: Stamp,
     pub(super) nodes: Vec<(Target, Option<Settled>)>,
+    /// Unsettled child specs carried across in-memory graph extensions.
+    pub(super) child_specs: BTreeMap<Target, (InlineBytes, InlineBytes)>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,6 +40,8 @@ pub struct Settlement {
     pub(super) tolerant: Stamp,
     pub(super) anchor: Option<Produced>,
     pub(super) reads: Vec<Read>,
+    /// Dynamic child `(key, payload)` for keyed child targets; `None` for roots.
+    pub(super) child: Option<(InlineBytes, InlineBytes)>,
 }
 
 /// A materialized target whose inputs could not be checked on reopen.
@@ -91,10 +96,20 @@ impl DerivedState {
     /// Every target, with the settled state of each the graph can export.
     pub(super) fn export(&self) -> DerivedParts {
         let mut settled = self.by_node(self.graph.export_settled());
+        let mut child_specs = BTreeMap::new();
         let mut nodes: Vec<_> = self
             .all_targets()
             .into_iter()
-            .map(|(target, node)| (target, settled.remove(&node)))
+            .map(|(target, node)| {
+                let part = settled.remove(&node);
+                if part.is_none()
+                    && target.is_child()
+                    && let Some(spec) = self.child_spec(node)
+                {
+                    child_specs.insert(target, spec);
+                }
+                (target, part)
+            })
             .collect();
         nodes.extend(
             self.deferred
@@ -107,6 +122,7 @@ impl DerivedState {
         DerivedParts {
             revision: self.revision(),
             nodes,
+            child_specs,
         }
     }
 
@@ -143,7 +159,7 @@ impl DerivedState {
             let deferred = Arc::make_mut(&mut state.deferred);
             for (target, part) in &parts.nodes {
                 if let (Some(fault), Some(settled)) = (faults.remove(target), part) {
-                    let output = match super::subset::output(schema, rows, *target) {
+                    let output = match super::advance::output(schema, rows, *target) {
                         Ok(key) => Some(key),
                         Err(Error::Store(_)) => None,
                         Err(err) => return Err(err),
@@ -162,18 +178,15 @@ impl DerivedState {
         }
         let mut kept = Vec::with_capacity(parts.nodes.len());
         for (target, settled) in &parts.nodes {
-            match settled {
-                Some(settled) => {
-                    if state.deferred.contains_key(target) {
-                        continue;
-                    }
-                    let node = state.declare(schema, rows, *target)?;
-                    kept.push((*target, node, settled));
-                }
-                None => {
-                    state.declare(schema, rows, *target)?;
-                }
+            if settled.is_some() && state.deferred.contains_key(target) {
+                continue;
             }
+            let child = match settled {
+                Some(settled) => settled.child.clone(),
+                None => parts.child_specs.get(target).cloned(),
+            };
+            let node = state.declare(schema, rows, *target, child)?;
+            kept.extend(settled.as_ref().map(|settled| (*target, node, settled)));
         }
         let fallen = fallen_readers(&kept);
         if !fallen.is_empty() && state.deferred.is_empty() {
@@ -206,7 +219,7 @@ impl DerivedState {
                 return Err(Error::Corrupt("derived target stamps or edges"));
             }
         }
-        state.changed_targets.clear();
+        state.changed_targets = Default::default();
         Ok(state)
     }
 
@@ -235,6 +248,7 @@ impl DerivedState {
             tolerant: node.changed_beyond_tolerance,
             anchor: node.anchor,
             reads,
+            child: self.child_spec(node.node),
         })))
     }
 

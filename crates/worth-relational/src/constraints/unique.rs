@@ -278,6 +278,7 @@ pub fn reclaim_merged(
             }
             continue;
         }
+        super::noncanonical::sync_noncanonical(schema, draft, entity, old, new)?;
         if let Some(placement) = old {
             let rows = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
             draft.scan_committed(&rows, |key, fields| {
@@ -295,5 +296,6 @@ pub fn reclaim_merged(
             })?;
         }
     }
-    move_claims(schema, draft, (&released, &taken), observes)
+    move_claims(schema, draft, (&released, &taken), observes)?;
+    super::rules::move_isolated_refs(schema, draft, (&released, &taken))
 }

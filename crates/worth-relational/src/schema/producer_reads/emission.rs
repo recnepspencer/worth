@@ -30,9 +30,8 @@ pub(crate) enum PlannedName {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {
-    /// What each callback read and decided is graph state, never fields on
-    /// a disclosed row.
-    pub(crate) decisions: BTreeMap<InlineBytes, InlineBytes>,
+    /// Dynamic keyed child nodes published by this node (`child_key -> payload`).
+    pub(crate) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(crate) rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
     pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
     pub(crate) names: BTreeMap<Local, PlannedName>,
@@ -40,21 +39,25 @@ pub(crate) struct Emissions {
 
 impl Emissions {
     pub(crate) fn is_empty(&self) -> bool {
-        self.rows.is_empty() && self.links.is_empty() && self.names.is_empty()
+        self.children.is_empty()
+            && self.rows.is_empty()
+            && self.links.is_empty()
+            && self.names.is_empty()
     }
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 3);
-    const MIN_WIRE_BYTES: usize = 12;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 4);
+    const MIN_WIRE_BYTES: usize = 16;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.children)?;
         out.write(&self.rows)?;
         out.write(&self.links)?;
         out.write(&self.names)
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
-            decisions: BTreeMap::new(),
+            children: input.read()?,
             rows: input.read()?,
             links: input.read()?,
             names: input.read()?,
@@ -188,6 +191,7 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("a previous emission failed"));
         }
         self.emission_failed = true;
+        self.owns_rows()?;
         if self.schema.emitter(table) != Some(self.output)
             || self.schema.witnessed(table) != witnesses.is_some()
             || self.emitted.rows.contains_key(&(table.get(), key.clone()))
@@ -209,6 +213,17 @@ impl DerivedReads<'_, '_> {
         }
         self.emitted.rows.insert((table.get(), key), row);
         self.emission_failed = false;
+        Ok(())
+    }
+
+    /// Each row of a producer with keyed children belongs to one child and
+    /// leaves with it, so nothing would retire a row its root emitted.
+    fn owns_rows(&self) -> Result<(), Unproduced> {
+        if self.children_own_rows {
+            return Err(Unproduced::refused(
+                "only its keyed children emit a producer's rows",
+            ));
+        }
         Ok(())
     }
 
@@ -238,6 +253,7 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("invalid emission"));
         }
         self.emission_failed = true;
+        self.owns_rows()?;
         let relation = self
             .schema
             .relation(kind)

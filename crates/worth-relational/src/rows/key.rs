@@ -211,6 +211,14 @@ system_clusters! {
     /// Expiring keyed records ordered by `(expiry_ts, record_key)`.
     RecordExpiries = 37 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden, Expiries;
+    /// Reverse index of entity references held in partition-isolated aspects:
+    /// `(target, aspect, source)` -> empty cell.
+    IsolatedRefs = 38 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
+    /// Marker rows for non-class entities placed outside `cluster_of(scope)`:
+    /// `(entity, PRESENCE)` -> empty cell.
+    Noncanonical = 39 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
 }
 
 impl SystemCluster {
@@ -251,6 +259,15 @@ pub struct RowKey {
 }
 
 impl RowKey {
+    pub(crate) const MIN: Self = Self::new(Scope::Branch, 0, NO_ITEM, SchemaAspectId::new(0));
+    pub(crate) const MAX: Self = Self::new(
+        Scope::Volatile,
+        u64::MAX,
+        LAST_ENTITY,
+        SchemaAspectId::new(u32::MAX),
+    )
+    .with_item(LAST_ENTITY);
+
     pub const fn new(scope: Scope, cluster: u64, entity: EntityId, aspect: SchemaAspectId) -> Self {
         Self {
             scope,

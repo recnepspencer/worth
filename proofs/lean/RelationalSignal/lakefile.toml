@@ -1,0 +1,9 @@
+name = "RelationalSignal"
+version = "0.1.0"
+defaultTargets = ["RelationalSignal", "PostCheckpointEquivalence"]
+
+[[lean_lib]]
+name = "PostCheckpointEquivalence"
+
+[[lean_lib]]
+name = "RelationalSignal"

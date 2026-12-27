@@ -214,3 +214,63 @@ impl RowRead for RowCursor<'_> {
         Ok(())
     }
 }
+
+impl super::Draft {
+    /// Walks up to `limit` live keyed records in `space` matching `prefix`
+    /// after `after`, joining this draft's read set and merging staged writes.
+    pub(crate) fn scan_keyed_records(
+        &mut self,
+        space: &str,
+        prefix: &[u8],
+        after: Option<RowKey>,
+        limit: usize,
+        now: Option<worth_value::Timestamp>,
+    ) -> Result<
+        (
+            Vec<(RowKey, worth_value::InlineBytes, Vec<worth_value::Value>)>,
+            Option<RowKey>,
+        ),
+        Error,
+    > {
+        use super::keyed_record::{
+            keyed_record_prefix_range, keyed_row_parts, next_keyed_record_key,
+        };
+        if limit == 0 {
+            return Ok((Vec::new(), None));
+        }
+        let base = keyed_record_prefix_range(space, prefix);
+        let start = match after {
+            Some(prev) => match next_keyed_record_key(prev) {
+                Some(next) => next.max(*base.start()),
+                None => return Ok((Vec::new(), None)),
+            },
+            None => *base.start(),
+        };
+        if start > *base.end() {
+            return Ok((Vec::new(), None));
+        }
+        let pages = self.base().pages().clone();
+        let mut items = Vec::with_capacity(limit.min(256));
+        let mut has_more = false;
+        self.scan_while(&(start..=*base.end()), false, |key, cell| {
+            let Some((ukey, expiry, payload)) =
+                keyed_row_parts(Some(cell.materialize(&pages)?.to_vec()))?
+            else {
+                return Ok(true);
+            };
+            if !ukey.as_bytes().starts_with(prefix)
+                || matches!((now, expiry), (Some(at), Some(exp)) if exp <= at)
+            {
+                return Ok(true);
+            }
+            if items.len() == limit {
+                has_more = true;
+                return Ok(false);
+            }
+            items.push((*key, ukey, payload));
+            Ok(true)
+        })?;
+        let next = has_more.then(|| items.last().map(|(k, _, _)| *k)).flatten();
+        Ok((items, next))
+    }
+}

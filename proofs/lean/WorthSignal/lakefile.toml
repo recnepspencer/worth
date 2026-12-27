@@ -1,0 +1,6 @@
+name = "WorthSignal"
+version = "0.1.0"
+defaultTargets = ["WorthSignal"]
+
+[[lean_lib]]
+name = "WorthSignal"

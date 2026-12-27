@@ -48,7 +48,7 @@ impl PluginHost {
                     return Err(Error::PluginConflict);
                 }
                 require_publisher(&record, &manifest)?;
-                return record.installed(home);
+                return record.installed(g.home_id());
             }
             claim(home, g, &manifest, 1, 0, &[])
         })?;
@@ -66,7 +66,7 @@ impl PluginHost {
         let pending = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             require_publisher(&record, &manifest)?;
-            let old = record.installed(home)?;
+            let old = record.installed(g.home_id())?;
             if old.state() != PluginState::Active {
                 return Err(Error::PluginInactive);
             }
@@ -93,7 +93,7 @@ impl PluginHost {
             if record.publisher() != publisher.key_id().to_bytes() {
                 return Err(Error::ManifestRefused);
             }
-            let old = record.installed(home)?;
+            let old = record.installed(g.home_id())?;
             if old.state() != PluginState::Suspended {
                 return Err(Error::PluginInactive);
             }
@@ -125,7 +125,7 @@ impl PluginHost {
             let mut record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let generation = record.generation();
             if record.state()? != PluginState::Suspended {
-                disable(home, g, &record.installed(home)?)?;
+                disable(home, g, &record.installed(g.home_id())?)?;
                 record.set(PluginState::Suspended);
                 record.save(g)?;
             }
@@ -146,7 +146,7 @@ impl PluginHost {
         }
         home.govern_read(|g| {
             g.record::<PluginRecord>(&key(id, sequence)?)?
-                .map(|r| r.installed(home))
+                .map(|r| r.installed(g.home_id()))
                 .transpose()
         })
     }
@@ -233,7 +233,7 @@ fn claim<P: PluginProgram>(
 ) -> Result<InstalledPlugin, Error> {
     let principal = g.set_principal(&names(home, manifest.plugin_id(), generation).key, false)?;
     let record = PluginRecord::installing(manifest, principal, generation, sequence, recovery)?;
-    let pending = record.installed(home)?;
+    let pending = record.installed(g.home_id())?;
     record.save(g)?;
     Ok(pending)
 }

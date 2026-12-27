@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 
-use super::{Catalog, DerivedDecl};
+use super::{Catalog, DerivedDecl, DerivedOutput, DerivedReads, Unproduced};
 use crate::Error;
 
 /// One joined index and what the engine reads of its rows.
@@ -58,6 +58,44 @@ impl DerivedDecl {
 
     pub fn pair_inputs(&self) -> Option<&PairInputs> {
         self.pairs.as_deref()
+    }
+
+    pub fn has_children(&self) -> bool {
+        self.child_producer.is_some()
+    }
+
+    #[must_use]
+    pub fn with_children(
+        mut self,
+        child: impl for<'r, 'g> Fn(
+                &mut DerivedReads<'r, 'g>,
+                EntityId,
+                &[u8],
+                &[u8],
+            ) -> Result<DerivedOutput, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        self.child_producer = Some(Arc::new(child));
+        self
+    }
+
+    /// Hears each canonical evaluation of a keyed child: its key, whether its
+    /// output came out equal, and how many reads it repeated unchanged.
+    #[must_use]
+    pub fn on_child_settled(
+        mut self,
+        hook: impl Fn(&[u8], bool, u64) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_child_settled = Some(Arc::new(hook));
+        self
+    }
+
+    #[must_use]
+    pub fn on_retract(mut self, hook: impl Fn(u64) + Send + Sync + 'static) -> Self {
+        self.on_retract = Some(Arc::new(hook));
+        self
     }
 }
 

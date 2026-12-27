@@ -1,7 +1,11 @@
 //! Drain a refined stage or an authored chain. Emitted subjects join
 //! their root before it releases dependents.
+mod front;
 mod prefix;
-use super::{ranked::staged, Error, NodeId, Publication, Schema, Stages, Target, Work};
+mod waits;
+use super::{
+    publish::staged, ready::OrderedReady, Error, NodeId, Publication, Schema, Stages, Target, Work,
+};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
@@ -48,9 +52,9 @@ impl Stages<'_> {
 }
 
 #[derive(Default)]
-struct Frontier {
+struct Frontier<'a> {
     stage: Option<u16>,
-    prefix: BTreeSet<Item>,
+    prefix: Option<&'a front::Front>,
     rescan: bool,
     roots: BTreeMap<Item, u64>,
     pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
@@ -58,9 +62,12 @@ struct Frontier {
     completed: BTreeMap<Target, Item>,
     preview: Option<Observes>,
     blocked: BTreeSet<Target>,
+    /// Every node this dispatch took up, for the ready set to drop once
+    /// settled.
+    taken: Vec<NodeId>,
 }
 
-impl Frontier {
+impl Frontier<'_> {
     fn enqueue(
         &mut self,
         stages: &mut Stages<'_>,
@@ -92,7 +99,7 @@ impl Frontier {
                             }
                         }
                     }
-                    if !self.prefix.contains(&item) || stage < current {
+                    if !self.prefix.is_some_and(|p| p.admits(item)) || stage < current {
                         self.rescan |= stages.entered.is_some();
                         continue;
                     }
@@ -175,10 +182,12 @@ impl Frontier {
 }
 
 impl Publication<'_> {
+    /// Dispatches `nodes` and, in a refined schema, the ranked nodes of the
+    /// ready prefix. `ready` drops what settled.
     pub(super) fn dag(
         &mut self,
         stages: &mut Stages<'_>,
-        nodes: Vec<NodeId>,
+        (mut nodes, ready): (Vec<NodeId>, &mut OrderedReady),
         work: &Work,
         prefix: &mut Prefix,
     ) -> Result<(), Error> {
@@ -188,15 +197,21 @@ impl Publication<'_> {
             ..Default::default()
         };
         if schema.refined() {
-            self.select_prefix(stages, &nodes, work, &mut queue, prefix)?;
+            let preview = queue.preview.as_ref();
+            let (stage, ranked) = self.select_prefix(stages, ready, work, preview, prefix)?;
+            nodes.extend(ranked);
+            queue.stage = Some(stage);
         }
+        let Prefix { discovered, front } = prefix;
+        queue.prefix = Some(front);
         let stage = queue.stage.unwrap_or_default();
+        queue.taken.extend_from_slice(&nodes);
         queue.enqueue(stages, &schema, nodes)?;
         stages.entered = Some(Vec::new());
 
         while !queue.rescan && !queue.roots.is_empty() {
             let (mut dag, count) = stages.state.footprints.plan(
-                (&schema, Some(stage), &prefix.discovered),
+                (&schema, Some(stage), discovered),
                 (self.tx.rows.base(), &stages.materialized.1),
                 &queue.roots,
                 &mut stages.projected,
@@ -204,9 +219,10 @@ impl Publication<'_> {
                 &|id| preview_sees(queue.preview.as_ref(), id),
             )?;
             self.report.footprint_updates += count;
-            self.drain(stages, work, &mut queue, &mut dag, &mut prefix.discovered)?;
+            self.drain(stages, work, &mut queue, &mut dag, discovered)?;
         }
         stages.entered = None;
+        ready.leave(&stages.state, &queue.taken);
         Ok(())
     }
 
@@ -214,7 +230,7 @@ impl Publication<'_> {
         &mut self,
         stages: &mut Stages<'_>,
         work: &Work,
-        queue: &mut Frontier,
+        queue: &mut Frontier<'_>,
         dag: &mut Dag,
         discovered: &mut Discoveries,
     ) -> Result<(), Error> {
@@ -242,6 +258,7 @@ impl Publication<'_> {
                 if nodes.is_empty() {
                     continue;
                 }
+                queue.taken.extend_from_slice(&nodes);
                 let indexes = staged(&stages.indexes)?;
                 let width = nodes.len().min(work.policy().max_workers().get());
                 if ranked {
@@ -273,6 +290,8 @@ impl Publication<'_> {
                 executed.extend(members.values().copied());
                 let defer = ranked.then_some(&mut refusals);
                 if !self.publish(stages, accepted, Vec::new(), defer)? {
+                    // The graph grew under new nodes.
+                    stages.reseeded = true;
                     let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
                     let pending = stages
                         .state
@@ -318,7 +337,9 @@ impl Publication<'_> {
                         stages.state.graph.reschedule(&[node]).map_err(signal)?;
                         queue.rescan = true;
                     } else {
-                        queue.rescan |= !self.publish(stages, vec![node], Vec::new(), None)?;
+                        let grew = !self.publish(stages, vec![node], Vec::new(), None)?;
+                        stages.reseeded |= grew;
+                        queue.rescan |= grew;
                     }
                 }
             }

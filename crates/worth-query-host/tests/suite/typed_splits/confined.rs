@@ -236,3 +236,81 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
     let divided = observe();
     assert_eq!([moved, divided], [baseline.clone(), baseline]);
 }
+
+#[test]
+fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let (s, name, [root, a, b]) = setup(&home);
+    let reader = principal(&home, "supplier", VIEWER);
+    let secret = ScopeKey::__from_raw_storage(3);
+    grant(
+        &home,
+        ("private", s.principal()),
+        EDITOR,
+        GrantTarget::Scope(secret),
+    );
+    edit(&s, |w| {
+        for row in [root, a, b] {
+            w.move_scope(row, secret)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let key = name.id().to_bytes();
+    let reading = Reading::for_rows(&key, &[]).with_dynamic_reads();
+    let pin = home.session(reader).unwrap().pin().unwrap();
+    let confined = pin.produce::<Locate>(Reading::self_contained_untracked(&key), |r| {
+        r.resolve_stored_name(key, NameSelection::AllDescendants)?;
+        Ok(1)
+    });
+    assert!(matches!(confined, Err(Error::OutsideFootprint { .. })));
+    let result = home
+        .produce_persisted::<Locate>(&pin, reading, |r| {
+            let refusal = r
+                .resolve_stored_name(key, NameSelection::AllDescendants)
+                .unwrap_err();
+            assert!(matches!(refusal, Error::Relational(e)
+            if matches!(*e, worth_relational::Error::UnknownName(id) if id.to_bytes() == key)));
+            Ok(0)
+        })
+        .unwrap();
+    assert_eq!(result, 0);
+    drop(pin);
+    split(&s, name, a, b, false);
+    edit(&s, |w| {
+        w.delete(a)?;
+        w.delete(b)
+    })
+    .unwrap();
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    let home = open(&disk);
+    let pin = home.session(reader).unwrap().pin().unwrap();
+    assert_eq!(
+        home.produce_persisted::<Locate>(&pin, reading, |_| panic!(
+            "private changes woke the reader"
+        ))
+        .unwrap(),
+        0
+    );
+    grant(
+        &home,
+        ("disclose", reader),
+        VIEWER,
+        GrantTarget::Scope(secret),
+    );
+    let pin = home.session(reader).unwrap().pin().unwrap();
+    assert_eq!(
+        home.produce_persisted::<Locate>(&pin, reading, |r| {
+            assert!(matches!(
+                r.resolve_stored_name(key, NameSelection::AllDescendants)?,
+                ResolvedName::Retired { .. }
+            ));
+            Ok(1)
+        })
+        .unwrap(),
+        1
+    );
+}

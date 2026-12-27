@@ -4,7 +4,9 @@
 use worth_id::EntityId;
 
 use super::tx::Tx;
-use crate::constraints::{deletion_set, preview_sees, reclaim};
+use crate::constraints::{
+    deletion_set, preview_sees, reclaim, sync_isolated_refs, sync_noncanonical,
+};
 use crate::naming::{NameHolder, RelationEdge};
 use crate::rows::{directory_key, incident, locate, ClusterSpec, Edge, OnDelete, RowKey, PRESENCE};
 use crate::Error;
@@ -172,21 +174,31 @@ impl Tx {
             authored(&key)?;
             self.note_endpoints(key.aspect());
             // Emitted claims move together from committed to final images.
-            if key.aspect() != PRESENCE && !emitted {
-                reclaim(
+            if key.aspect() != PRESENCE {
+                sync_isolated_refs(
                     &self.schema,
                     &mut self.rows,
                     entity,
-                    placement,
                     key.aspect(),
                     (Some(&before), None),
                 )?;
+                if !emitted {
+                    reclaim(
+                        &self.schema,
+                        &mut self.rows,
+                        entity,
+                        placement,
+                        key.aspect(),
+                        (Some(&before), None),
+                    )?;
+                }
             }
             self.rows.delete(key)?;
         }
         let followed = self.unlink(entity, emitted)?;
         let directory = directory_key(entity);
         authored(&directory)?;
+        sync_noncanonical(&self.schema, &mut self.rows, entity, Some(placement), None)?;
         self.rows.delete(directory)?;
         Ok(followed)
     }

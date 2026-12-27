@@ -35,7 +35,7 @@ Modeled Rust paths under crates/worth-relational/src
   FootprintDag.kahn_serial, honest callbacks cover all actual conflicts.
 * crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::sync_keys selects the
   authoritative after-image on WAL and history moves, through
-  crates/worth-relational/src/derived/parts.rs ColdParts::advance_footprints. crates/worth-relational/src/derived/wave/dag/index/wire.rs
+  crates/worth-relational/src/derived/heads.rs BranchDerived::advance_footprints. crates/worth-relational/src/derived/wave/dag/index/wire.rs
   FootprintIndex::take retains compatible images or rebuilds on demand
   (skip-log, wrong-undo and stale-version mutants). Compatible images
   assume intact pages. The conformance vector uses the two projected

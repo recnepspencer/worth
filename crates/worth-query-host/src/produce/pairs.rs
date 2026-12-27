@@ -1,6 +1,6 @@
-//! Each left row owns the settled rows of the pairs it is the left end of.
-//! The engine finds the pairs; a callback is handed one and reads only what
-//! whoever sees that pair sees.
+//! Each left row owns dynamic keyed child nodes for the pairs it is the left
+//! end of: one `Decide(right)` node per matched partner and, when the row
+//! declares a restricted detail payload, a `Detail(right)` sub-child node.
 mod join;
 
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ use worth_query_decl::{
 use worth_relational::{DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced};
 use worth_value::Value;
 
-use super::replay::{self, Fetch};
+use super::fetch::{self, DirectRead, ReadOp};
 use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
@@ -81,16 +81,27 @@ impl ProducerRegistry {
         });
         let install = Box::new(
             move |program: &ProgramDecl, layouts: &Layouts, indexes: &LoweredIndexes| {
-                let inputs = Inputs::lower::<W>(program, layouts, indexes)?;
+                let inputs = Arc::new(Inputs::lower::<W>(program, layouts, indexes)?);
                 let table = inputs.left.row.table;
                 let aspect = aspect_id(W::NAME, "pairs", 0);
                 let (meter, links) = (inputs.meter.clone(), inputs.links.clone());
                 let binding = inputs.binding()?;
+                let (parent_in, child_in) = (inputs.clone(), inputs);
                 let run = callbacks.clone();
+                let (cut_meter, ret_meter) = (meter.clone(), meter.clone());
                 let derived = DerivedDecl::tracked(aspect, move |reads, left| {
-                    join::settle::<W>(reads, &inputs, left, &run)?;
+                    join::spawn_partners(reads, &parent_in, left)?;
                     Ok(DerivedOutput::Absent)
                 })
+                .with_children(move |reads, left, key, payload| {
+                    join::settle_child::<W>(reads, &child_in, left, key, payload, &run)?;
+                    Ok(DerivedOutput::Absent)
+                })
+                .on_child_settled(move |key, equal, repeated| {
+                    let decided = key.first() == Some(&join::TAG_DECIDE);
+                    cut_meter.settled(equal && decided, repeated);
+                })
+                .on_retract(move |count| ret_meter.add_retracted(count))
                 .emits(W::Row::SETTLED.layout().table())
                 .pairs(binding);
                 Ok(super::settled::output(
@@ -141,12 +152,11 @@ impl Inputs {
         let links = pair.linked.iter().map(|input| {
             let field = aspect_of(layouts, input.field())?;
             let relation = input.relation().kind().get();
-            let back = None;
             Ok((
                 *input,
                 LinkedInput {
                     relation,
-                    back,
+                    back: None,
                     field,
                 },
             ))
@@ -162,7 +172,6 @@ impl Inputs {
         })
     }
 
-    /// Everything about this join a home's settled rows rest on.
     fn binding(&self) -> Result<PairInputs, Error> {
         let aspects = |fields: &[FieldId]| {
             let fields = fields.iter().map(|&id| aspect_of(&self.layouts, id));
@@ -182,7 +191,6 @@ impl Inputs {
         })
     }
 
-    /// The fields of the row that name its ends.
     fn sides(&self) -> [usize; 2] {
         use worth_query_decl::SettledKey::{Pair, Path};
         match self.pair.row.key() {
@@ -194,8 +202,9 @@ impl Inputs {
 }
 
 fn layout<'l>(layouts: &'l Layouts, name: &'static str) -> Result<&'l EntityLayout, Error> {
-    let layout = layouts.get(&TableId::derive(name));
-    layout.ok_or(Error::Undeclared { name })
+    layouts
+        .get(&TableId::derive(name))
+        .ok_or(Error::Undeclared { name })
 }
 
 fn aspect_of(layouts: &Layouts, field: FieldId) -> Result<SchemaAspectId, Error> {
@@ -203,7 +212,6 @@ fn aspect_of(layouts: &Layouts, field: FieldId) -> Result<SchemaAspectId, Error>
 }
 
 impl Joined {
-    /// The box field, if entries meet by one, and the key fields.
     fn placed(&self) -> (Option<usize>, Vec<usize>) {
         match self.plan {
             IndexPlan::Spatial {
@@ -243,12 +251,10 @@ impl Joined {
     }
 }
 
-/// What one callback may read: the declared fields of rows whose witnesses
-/// are all the pair's, and released projections linked from them.
 struct Access<'a> {
     inputs: &'a Inputs,
     restricted: bool,
-    fetch: &'a mut Fetch<'a>,
+    read: &'a mut DirectRead<'a>,
 }
 
 impl Access<'_> {
@@ -262,12 +268,12 @@ impl Access<'_> {
             || (self.restricted && pair.detail_reads.contains(&field.id()));
         let layout = layout(&self.inputs.layouts, E::ROW_NAME).map_err(refusal)?;
         if !declared || !layout.holds_fields_of::<E>() {
-            return replay::denied(self.fetch);
+            return fetch::denied(self.read);
         }
         let Value::Entity(row) = row.to_value().map_err(refusal)? else {
-            return replay::denied(self.fetch);
+            return fetch::denied(self.read);
         };
-        Ok(replay::field(self.fetch, layout, row, field)?.0)
+        Ok(fetch::field(self.read, layout, row, field)?.0)
     }
 
     fn linked<R: WorthRelation, T: FieldType, const I: u16>(
@@ -277,16 +283,15 @@ impl Access<'_> {
     ) -> Result<Option<T>, Unproduced> {
         let input = ProducerDecl::linked_field::<R, T, I>(field);
         match self.inputs.links.iter().find(|(d, _)| *d == input) {
-            Some((_, link)) => replay::linked(self.fetch, from.id(), *link),
-            None => replay::denied(self.fetch),
+            Some((_, link)) => fetch::linked(self.read, from.id(), *link),
+            None => fetch::denied(self.read),
         }
     }
 }
 
 /// What decides one pair: declared open fields of either end, or of a
 /// settled or authored row whose witnesses are all the pair's, and released
-/// projections along declared links. It has no probe and no scan, so no
-/// answer can tell of a third row its reader may not see.
+/// projections along declared links.
 pub struct PairReads<'a, W: WorthPairProducer> {
     access: Access<'a>,
     producer: PhantomData<fn() -> W>,
@@ -299,7 +304,6 @@ pub struct DetailReads<'a, W: WorthPairProducer> {
 }
 
 impl<W: WorthPairProducer> PairReads<'_, W> {
-    /// A declared open field. An undeclared one refuses the commit.
     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         row: E::Ref,
@@ -326,7 +330,6 @@ impl<W: WorthPairProducer> DetailReads<'_, W> {
         self.ends.1
     }
 
-    /// A declared field, open or restricted.
     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         row: E::Ref,

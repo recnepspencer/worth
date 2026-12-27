@@ -207,7 +207,7 @@ impl Home {
         }
     }
 
-    /// Visible births reset streams just like hidden edges moving into sight.
+    /// Visible class births and deletions reset streams even at a stable epoch.
     pub(super) fn class_placements(
         &self,
         live: &mut Live,
@@ -290,8 +290,9 @@ impl Home {
                         }
                     }
                 }
-                // At a stable epoch only new children can have deciding
-                // edges. Those were checked above, so skip their siblings.
+                // At a stable epoch only children entering or leaving the
+                // class with their rows can change deciding edges. Both
+                // images were checked above, so skip their siblings.
                 if old.relation_epoch == new.relation_epoch {
                     return Ok(Some(impact));
                 }

@@ -4038,6 +4038,17 @@ explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
 Read transitions with `PluginHost::audit` from 1 through the current
 `sequence()`. Each manifest's `signed_bytes()` can be verified again.
 
+To rebuild a catalog after reopening the owner home, call
+`PluginHost::visit_installations(&home, page_size, |p| catalog.push(p))?`
+with a `std::num::NonZeroU8` page size and an empty catalog. One read-only
+snapshot yields each current installation once, including installing and
+suspended plugins. The page size counts audit records too. The host skips
+them and continues scanning. Use the catalog only after the call succeeds.
+While a writer holds the directory, use `Home::open_read_only` and call
+`PluginHost::visit_isolated_installations(&snapshot, page_size, |p| catalog.push(p))?`.
+The same rules apply. Reopen the snapshot to see later changes. Only the
+writable home can open a session to act as an active plugin.
+
 **Two front doors.** `buyer_server` mounts the provider's `/auth` and
 OAuth routes and admits browser-session tokens. `integration_server`
 mounts `/jobs/complete`, `/webhooks/erp` and `/webhooks/erp-price`, plus an
@@ -4106,4 +4117,8 @@ staged sync variant on its certification relay. The seven provider checks
 and six admission checks all pass. On protected `MAIN`, staging and a
 landing without quorum leave the head unchanged. A distinct reviewer's
 approval lets the lead land the intake. A zombie variant that writes through
-its own session fails the zombie check alone.
+its own session fails the zombie check alone. A plugin without webhooks,
+delegated jobs or an effect driver of its own implements
+`WorkloadAdmissionBench` instead: `check_workload_admission_plugin` runs the
+four admission checks that apply, an expired lease and a cancellation, and
+reports the rest as `NotApplicable`.

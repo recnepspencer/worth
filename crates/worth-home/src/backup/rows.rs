@@ -44,7 +44,9 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
         | SystemCluster::Memberships
         | SystemCluster::DisclosureScopes
         | SystemCluster::SpentNonces
-        | SystemCluster::LeaseExpiries => {
+        | SystemCluster::LeaseExpiries
+        | SystemCluster::IsolatedRefs
+        | SystemCluster::Noncanonical => {
             if !fields.is_empty() {
                 return Err(Error::Corrupt("nonempty marker row"));
             }

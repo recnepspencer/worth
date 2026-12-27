@@ -57,6 +57,8 @@ fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Wr
 #[derive(Default)]
 pub(crate) struct Discoveries {
     pub(crate) edges: BTreeSet<(Item, Item)>,
+    /// The edges found since the prefix last looked.
+    pub(crate) fresh: Vec<(Item, Item)>,
     retry: Vec<Target>,
 }
 
@@ -74,6 +76,7 @@ impl Discoveries {
         if self.edges.insert((writer, reader)) {
             let bytes = std::mem::size_of::<(Item, Item)>();
             work.charge(1, ChargedBytes::new(worth_id::usize_to_u64(bytes)))?;
+            self.fresh.push((writer, reader));
             self.retry.extend(retry);
         }
         Ok(())

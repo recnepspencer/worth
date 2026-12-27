@@ -6,42 +6,36 @@
 //! Cloning forks it in O(1): the graph, its source tree and both maps are
 //! persistent and share every page until one side writes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, SettledRead, Signal, SourceId};
+use worth_value::InlineBytes;
 
 use super::fault::signal;
 use super::persist::Deferred;
+pub(crate) use super::target::{Target, TargetSet};
 use crate::indexes::Probes;
 use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
-    directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
+    directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, StoredCell, SystemCluster,
 };
-use crate::schema::{
-    decl_numbers, row_layout, DerivedReads, ProbeRows, Produced, RowStore, Schema,
-};
+use crate::schema::{row_layout, DerivedReads, Local, ProbeRows, Produced, RowStore, Schema};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore, RowRegions>;
 pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, RowRegions>;
 
-/// One output: the index of its declaration and the entity it belongs to.
-pub(crate) type Target = (u32, EntityId);
-
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
-/// Each node's target and the output row it produces.
-type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound), Count, HeapNodeStore>;
+/// Each node's target, output row, bound evaluator, and optional dynamic child spec.
+pub(crate) type ChildSpec = Option<(InlineBytes, InlineBytes)>;
+type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound, ChildSpec), Count, HeapNodeStore>;
 type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
-            Option<(
-                &RowSpace,
-                &crate::indexes::IndexSet,
-                Option<&crate::schema::Emissions>,
-            )>,
+            Option<(&RowSpace, &crate::indexes::IndexSet)>,
         ) -> Result<(Produced, Probes), worth_signal::Pending>
         + Send
         + Sync,
@@ -58,8 +52,25 @@ pub struct DerivedState {
     /// Settled targets a reopen could not check against unreadable pages:
     /// declared only once a commit touches what they read.
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
-    pub(super) subset: Option<Box<super::subset::Subset>>,
-    pub(crate) changed_targets: BTreeSet<Target>,
+    pub(super) backing: Option<Box<super::backing::Backing>>,
+    /// What the head settled for each target, or `None` for a graph
+    /// rebuilt from rows, which knows no child its parents had published.
+    pub(super) settled_head: Option<super::parts::PartsTree>,
+    /// Whether rows that keyed children emitted may outlive the graph that
+    /// knew them, until a settlement compares both.
+    pub(crate) unowned_rows: bool,
+    /// Targets declared, forgotten or settled since the last capture.
+    pub(crate) changed_targets: TargetSet,
+    /// Targets woken by a region crossing in the current commit, so
+    /// undeclared-footprint speculation avoids running them ahead of an
+    /// earlier unsettled rank in the same cluster.
+    pub(crate) crossed_targets: TargetSet,
+    /// Nodes forgotten since the ready set last looked.
+    pub(crate) departed: Vec<NodeId>,
+    /// In-flight parent -> child membership and child -> emitted rows caches
+    /// for dynamic keyed child nodes during one commit's settlement waves.
+    pub(super) prior_children: BTreeMap<Target, BTreeMap<InlineBytes, InlineBytes>>,
+    pub(super) prior_rows: BTreeMap<Target, BTreeMap<Local, BTreeMap<u32, StoredCell>>>,
     /// The stages whose names later producers wait for.
     pub(super) held: super::wave::Hold,
 }
@@ -82,8 +93,14 @@ impl DerivedState {
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
-            subset: None,
+            backing: None,
+            settled_head: None,
+            unowned_rows: false,
             changed_targets: Default::default(),
+            crossed_targets: Default::default(),
+            departed: Vec::new(),
+            prior_children: Default::default(),
+            prior_rows: Default::default(),
             held: Default::default(),
         })
     }
@@ -95,7 +112,8 @@ impl DerivedState {
     pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(schema, rows)?;
         for target in targets_of(schema, rows)? {
-            state.declare(schema, rows, target)?;
+            state.unowned_rows |= schema.numbered(target.0)?.has_children();
+            state.declare(schema, rows, target, None)?;
         }
         Ok(state)
     }
@@ -124,14 +142,28 @@ impl DerivedState {
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         report.phases += 1;
-        if canonical && self.schema.tracing_settlement() {
+        if canonical {
             for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
                 for &node in nodes {
-                    if let Some(target) = self.target_of(node) {
-                        self.schema.count(target, |s| {
-                            s.executions += 1;
-                            s.early_cutoffs += u64::from(equal);
-                        });
+                    if let Some(target) = self.target_of(node).filter(|t| t.is_child())
+                        && let Ok(decl) = self.schema.numbered(target.0)
+                        && let Some(hook) = &decl.on_child_settled
+                        && let Some((key, _)) = self.child_spec(node)
+                    {
+                        hook(key.as_bytes(), equal, self.repeated_reads(target, node));
+                    }
+                }
+            }
+            if self.schema.tracing_settlement() {
+                for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)]
+                {
+                    for &node in nodes {
+                        if let Some(target) = self.target_of(node) {
+                            self.schema.count((target.0, target.1), |s| {
+                                s.executions += 1;
+                                s.early_cutoffs += u64::from(equal);
+                            });
+                        }
                     }
                 }
             }
@@ -154,13 +186,29 @@ impl DerivedState {
 
     /// Whether `target` settles rows disclosed by their witnesses, or is an
     /// output of such a row, as the key of an index over several fields is.
-    pub(super) fn witnesses(&self, (decl, subject): Target) -> bool {
-        self.schema.settles_witnessed(decl) || self.schema.witnessed(subject.table())
+    pub(crate) fn witnesses(&self, target: Target) -> bool {
+        self.schema.settles_witnessed(target.0) || self.schema.witnessed(target.1.table())
     }
 
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)
+    }
+
+    pub(crate) fn crossed(&self, node: NodeId) -> bool {
+        self.target_of(node)
+            .is_some_and(|target| self.crossed_targets.contains(&target))
+    }
+
+    pub(crate) fn child_spec(&self, node: NodeId) -> Option<(InlineBytes, InlineBytes)> {
+        let Ok(found) = self.targets.get(&node);
+        found.and_then(|found| found.3.clone())
+    }
+
+    /// Every loaded node (root and dynamic children) of `(decl, entity)`.
+    pub(crate) fn nodes_of_entity(&self, decl: u32, entity: EntityId, out: &mut Vec<NodeId>) {
+        let range = Target::subtree_range(decl, entity);
+        let Ok(_) = self.nodes.visit(range, |_| true, |_, n| out.push(*n));
     }
 
     pub(super) fn bound(&self, node: NodeId) -> Result<Bound, Error> {
@@ -183,46 +231,69 @@ impl DerivedState {
         all
     }
 
-    /// Declares the unsettled node computing `target`, the producer of its
-    /// output row: `rows` place the target's entity, which must exist.
+    /// Declares a dynamic keyed child node with its `(key, payload)` spec.
+    pub(crate) fn declare_child(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        target: Target,
+        key: InlineBytes,
+        payload: InlineBytes,
+    ) -> Result<NodeId, Error> {
+        self.declare(schema, rows, target, Some((key, payload)))
+    }
+
+    /// Declares the unsettled node computing `target` (root when `child` is
+    /// `None`, or a dynamic keyed child node with `(key, payload)`).
     pub(crate) fn declare(
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
         target: Target,
+        child: ChildSpec,
     ) -> Result<NodeId, Error> {
-        let (decl, entity) = target;
+        let Target(decl, entity, _) = target;
+        if target.is_child() != child.is_some() {
+            return Err(Error::Corrupt("missing dynamic child spec"));
+        }
         let declared = schema.numbered(decl)?;
-        let placement = rows
-            .get(&directory_key(entity))?
-            .map(|atom| DirectoryRow::decode(atom.cell()))
-            .transpose()?
-            .ok_or(Error::UnknownEntity(entity))?;
-        let output = super::advance::output_key(schema, rows, declared, placement, entity)?;
+        let output = if target.is_child() {
+            RowKey::new(
+                Scope::Volatile,
+                SystemCluster::Emissions.id(),
+                entity,
+                declared.output(),
+            )
+            .with_item(target.2)
+        } else {
+            let placement = rows
+                .get(&directory_key(entity))?
+                .map(|atom| DirectoryRow::decode(atom.cell()))
+                .transpose()?
+                .ok_or(Error::UnknownEntity(entity))?;
+            super::advance::output_key(schema, rows, declared, placement, entity)?
+        };
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let (deferred, pages) = (Arc::clone(&self.deferred), rows.pages().clone());
-        // Both lanes use the same bound subject. A wave supplies only the
-        // accepted roots and receives the probe work. The regions a probe read
-        // are recorded with its other reads.
+        let child_input = child.clone();
         let bound: Bound = Arc::new(move |reads, roots| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
             let reads = (reads, &pages);
             let reader =
                 DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
             let mut probes = Probes::default();
-            let value = if let Some((rows, indexes, prior)) = roots.filter(|_| producer.indexed > 0)
-            {
+            let spec = child_input
+                .as_ref()
+                .map(|(k, p)| (k.as_bytes(), p.as_bytes()));
+            let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
                 let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
                     let view = (&schema, indexes, rows);
                     let lane = Lane::of(aspect, owner);
                     RowRegion::select(view, lane, query, limit, output, &mut probes)
                 };
-                reader
-                    .with_prior(prior)
-                    .with_probe(&mut probe)
-                    .evaluate(&producer)?
+                reader.with_probe(&mut probe).evaluate(&producer, spec)?
             } else {
-                reader.evaluate(&producer)?
+                reader.evaluate(&producer, spec)?
             };
             Ok((value, probes))
         });
@@ -235,10 +306,8 @@ impl DerivedState {
             .add(node.produces(source, output, output_row))
             .map_err(signal)?;
         let Ok(nodes) = self.nodes.insert(target, node);
-        let Ok(targets) = self.targets.insert(node, (target, output, bound));
+        let Ok(targets) = self.targets.insert(node, (target, output, bound, child));
         (self.nodes, self.targets) = (nodes, targets);
-        // A declared target settles from its node, never from a deferred
-        // state.
         if self.deferred.contains_key(&target) {
             Arc::make_mut(&mut self.deferred).remove(&target);
         }
@@ -270,6 +339,7 @@ impl DerivedState {
         };
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
+        self.departed.push(node);
         self.touch(target);
         if self.node_of(target) == Some(node) {
             let Ok(nodes) = self.nodes.remove(&target);
@@ -287,7 +357,7 @@ pub(super) fn deferred_fault(
         return None;
     }
     let (decl, _) = schema.producer(key.aspect())?;
-    held.get(&(decl, key.entity()))
+    held.get(&Target::root(decl, key.entity()))
         .map(|part| part.fault.clone())
 }
 
@@ -302,11 +372,6 @@ fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
 /// Every target `rows` hold: each declaration with each entity of its
 /// table, from the entity directory.
 fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
-    let decls = schema.derived();
-    let tables = decls
-        .iter()
-        .map(|decl| schema.derived_table(decl))
-        .collect::<Result<Vec<_>, Error>>()?;
     let mut targets = Vec::new();
     let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
     let mut corrupt = None;
@@ -314,10 +379,8 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
         if let Err(error) = DirectoryRow::decode(row.cell()) {
             corrupt.get_or_insert(error);
         }
-        for (decl, table) in decl_numbers(&tables) {
-            if key.entity().table() == *table {
-                targets.push((decl, key.entity()));
-            }
+        for (decl, _) in schema.derived_for_table(key.entity().table()) {
+            targets.push(Target::root(decl, key.entity()));
         }
     })?;
     if let Some(error) = corrupt {

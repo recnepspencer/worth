@@ -70,6 +70,7 @@ impl Diagnostics {
             footprint_skips,
             probe_candidates,
             probe_hits,
+            footprint_directory_scans,
         } = self.lowered.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats {
             executions,
@@ -77,6 +78,7 @@ impl Diagnostics {
             footprint_skips,
             probe_candidates,
             probe_hits,
+            footprint_directory_scans,
             ..Default::default()
         })
     }

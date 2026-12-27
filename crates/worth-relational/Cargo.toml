@@ -23,5 +23,8 @@ worth-schema.workspace = true
 lz4_flex.workspace = true
 zeroize.workspace = true
 
+[dev-dependencies]
+trybuild.workspace = true
+
 [lints]
 workspace = true
