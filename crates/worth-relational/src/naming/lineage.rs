@@ -96,6 +96,18 @@ pub struct EntityLineage<T> {
     pub successors: Vec<EntityName>,
 }
 
+impl<T> EntityLineage<T> {
+    /// The same lineage of the row `entity` names in the facade's terms.
+    pub fn of<U>(self, entity: U) -> EntityLineage<U> {
+        EntityLineage {
+            entity,
+            name: self.name,
+            parents: self.parents,
+            successors: self.successors,
+        }
+    }
+}
+
 impl EntityLineage<worth_id::EntityId> {
     pub(crate) fn visible<S: super::LineageSource>(
         source: &mut S,

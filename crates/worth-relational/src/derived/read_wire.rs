@@ -1,7 +1,7 @@
 //! Ordered dependency records for the journal and checkpoint. A producer
 //! often reads several fields of one physical row in succession. Carry the
 //! common key once, only right after another row read, while retaining every logical aspect and observation.
-use super::persist::Read;
+use super::recorded::{Read, Scan};
 use crate::rows::RowKey;
 use std::sync::Arc;
 use worth_id::SchemaAspectId;
@@ -38,18 +38,12 @@ fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
             out.write(key)?;
             out.write(seen)
         }
-        Read::Range {
-            low,
-            high,
-            part,
-            count,
-            newest,
-        } => {
+        Read::Range(scan) => {
             out.write_tag_u8(1);
-            out.write(low)?;
-            out.write(high)?;
-            out.write(part)?;
-            out.write(&(*count, *newest))
+            out.write(&scan.low)?;
+            out.write(&scan.high)?;
+            out.write(&scan.part)?;
+            out.write(&(scan.count, scan.newest))
         }
         Read::Output {
             target,
@@ -97,13 +91,13 @@ pub(super) fn get_read(
         1 => {
             let (low, high, part) = (input.read()?, input.read()?, input.read()?);
             let (count, newest) = input.read()?;
-            Read::Range {
+            Read::Range(Box::new(Scan {
                 low,
                 high,
                 part,
                 count,
                 newest,
-            }
+            }))
         }
         2 => {
             let (target, row) = (input.read()?, input.read()?);

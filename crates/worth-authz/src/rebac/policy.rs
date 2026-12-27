@@ -2,7 +2,7 @@
 //! multi-hop paths grant or deny them, and how much traversal one decision
 //! may do.
 
-use worth_id::SchemaAspectId;
+use worth_id::{SchemaAspectId, TableId};
 
 use super::abilities::AbilityTable;
 use super::path::{Hop, PathEffect, PathRule};
@@ -37,6 +37,9 @@ pub const DEFAULT_TRAVERSAL_BUDGET: usize = 65_536;
 pub struct RebacPolicy {
     abilities: AbilityTable,
     inheriting: Vec<RelationKind>,
+    /// Each inheriting relation after the one table it leaves, ascending;
+    /// `None` where no schema has said.
+    leaving: Vec<(Option<TableId>, RelationKind)>,
     conflicts: Vec<(RelationKind, Rights)>,
     paths: Vec<PathRule>,
     traversal_budget: usize,
@@ -54,6 +57,7 @@ impl RebacPolicy {
         Self {
             abilities: AbilityTable::default(),
             inheriting: Vec::new(),
+            leaving: Vec::new(),
             conflicts: Vec::new(),
             paths: Vec::new(),
             traversal_budget: DEFAULT_TRAVERSAL_BUDGET,
@@ -90,7 +94,23 @@ impl RebacPolicy {
     pub fn inherit_through(mut self, relation: RelationKind) -> Self {
         if let Err(at) = self.inheriting.binary_search(&relation) {
             self.inheriting.insert(at, relation);
+            let unknown = (None, relation);
+            let at = self.leaving.partition_point(|known| *known < unknown);
+            self.leaving.insert(at, unknown);
         }
+        self
+    }
+
+    /// States the one table each inheriting relation leaves, as `source`
+    /// knows it, so that a walk asks an entity only for the relations it
+    /// can have. The schema that answers must refuse an edge from any other
+    /// table: such an edge conveys nothing.
+    #[must_use]
+    pub fn leaving(mut self, source: impl Fn(RelationKind) -> Option<TableId>) -> Self {
+        for (table, relation) in &mut self.leaving {
+            *table = source(*relation);
+        }
+        self.leaving.sort_unstable();
         self
     }
 
@@ -133,6 +153,19 @@ impl RebacPolicy {
     /// The inheriting relations, ascending.
     pub fn inheriting(&self) -> &[RelationKind] {
         &self.inheriting
+    }
+
+    /// The inheriting relations an entity of `table` can point through.
+    pub(super) fn inheriting_from(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = RelationKind> + '_ {
+        [None, Some(table)].into_iter().flat_map(move |source| {
+            let first = self.leaving.partition_point(|&(from, _)| from < source);
+            let rest = self.leaving.get(first..).unwrap_or_default().iter();
+            rest.take_while(move |&&(from, _)| from == source)
+                .map(|&(_, relation)| relation)
+        })
     }
 
     /// The conflict-of-interest rules, ascending by relation.

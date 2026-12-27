@@ -35,7 +35,7 @@ use worth_relational::{BranchRef, CommitGraph, RowSpace};
 pub(super) fn flush(
     root: &DbRoot,
     clock: i64,
-    declarations: Declarations,
+    declarations: &Declarations,
     isolation: Option<[u8; 32]>,
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages
@@ -47,7 +47,7 @@ pub(super) fn flush(
 pub(super) fn flush_replica(
     root: &DbRoot,
     clock: i64,
-    declarations: Declarations,
+    declarations: &Declarations,
     writer: worth_store::ReplicaPageWriter,
 ) -> Result<PageRef, Error> {
     root.pages.flushing_with(writer, || {
@@ -59,13 +59,14 @@ pub(super) fn flush_replica(
 fn encode_flush(
     root: &DbRoot,
     clock: i64,
-    declarations: Declarations,
+    declarations: &Declarations,
     isolation: Option<[u8; 32]>,
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     let mut out = Outgoing::new(&root.pages);
     let heads = root.derived.checkpoint_heads();
     let manifest = Manifest {
         declarations: declarations.binding,
+        relations: declarations.relations.to_vec(),
         incarnation: root.incarnation.get(),
         authority_clock: clock,
         next_branch: root.next_branch,
@@ -98,7 +99,7 @@ pub(super) struct Opened {
 pub(super) fn open_manifest(
     pages: &Pages,
     top: PageRef,
-    declarations: Declarations,
+    declarations: &Declarations,
     isolation: Option<[u8; 32]>,
 ) -> Result<Opened, Error> {
     let (body, links) = read_body(pages, top)?;
@@ -113,7 +114,7 @@ pub(super) fn open_manifest(
             manifest
         }
     };
-    declarations.require(manifest.declarations)?;
+    declarations.require(manifest.declarations, &manifest.relations)?;
     if !manifest
         .branches
         .windows(2)
@@ -160,7 +161,7 @@ pub(super) fn load(
     pages: &Pages,
     home: HomeId,
     roots: &[PageRef],
-    declarations: Declarations,
+    declarations: &Declarations,
     isolation: Option<[u8; 32]>,
 ) -> Result<Option<(DbRoot, i64)>, Error> {
     let Some(top) = roots.first() else {
@@ -198,7 +199,7 @@ pub(super) fn seed(
     isolation: Option<[u8; 32]>,
     (root, clock): (&DbRoot, i64),
     blobs: &worth_store::BlobStore,
-    declarations: Declarations,
+    declarations: &Declarations,
 ) -> Result<PageRef, Error> {
     super::blob_gc::seed_blobs(root, blobs, store.blobs())?;
     let (body, links) = flush(root, clock, declarations, isolation)?;
@@ -344,7 +345,7 @@ impl Home {
         let (body, links) = flush(
             base,
             self.shared.clock.maintenance_floor(),
-            self.shared.declarations,
+            &self.shared.declarations,
             None,
         )?;
         let top = write_body(store.pages(), &body, &links)?;
@@ -354,7 +355,7 @@ impl Home {
             None if poll => store.try_checkpoint(&[top], lsn)?,
             None => store.checkpoint(&[top], lsn)?,
         };
-        let opened = open_manifest(&base.pages, top, self.shared.declarations, None)?;
+        let opened = open_manifest(&base.pages, top, &self.shared.declarations, None)?;
         let derived = opened.derived.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,

@@ -83,7 +83,7 @@ fn rebuild(
     roots: &[PageRef],
     records: &[RecoveredRecord],
     schema: &Schema,
-    declarations: Declarations,
+    declarations: &Declarations,
     home: worth_id::HomeId,
 ) -> Result<Rebuilt, Error> {
     if roots.is_empty() && reader.checkpoint_lsn() != 0 {
@@ -139,7 +139,7 @@ pub(super) fn replay_prefix(
     (mut root, mut clock): (DbRoot, i64),
     records: &[RecoveredRecord],
     schema: &Schema,
-    declarations: Declarations,
+    declarations: &Declarations,
     from_checkpoint: bool,
     archive_after: Option<u64>,
 ) -> Result<Replay, Error> {
@@ -151,12 +151,13 @@ pub(super) fn replay_prefix(
     for record in records {
         let logged = Reachability::logged(record.payload())?;
         if let RootDelta::Incarnation {
+            relations,
             declarations: stored,
             bootstrap,
             ..
         } = &logged.delta
         {
-            declarations.require(*stored)?;
+            declarations.require(*stored, relations)?;
             if bound && bootstrap.is_some() {
                 return Err(Error::Corrupt("owner enrollment after declaration binding"));
             }
@@ -246,7 +247,7 @@ impl Home {
         let (store, recovered) =
             Store::open_admitted(source, config.store(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, declarations, config.home)
+                rebuild(reader, roots, records, &schema, &declarations, config.home)
             })?;
         let Rebuilt {
             root,
@@ -303,11 +304,7 @@ impl Home {
         let pass = admit::<OpenOp>(&self.shared.admission)?;
         self.publish_home(&pass, LaneSet::none(), |_, _| {
             Ok::<_, Error>(Some((
-                RootDelta::Incarnation {
-                    number,
-                    declarations: self.shared.declarations.binding,
-                    bootstrap,
-                },
+                self.shared.declarations.incarnation(number, bootstrap),
                 None,
             )))
         })?

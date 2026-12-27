@@ -22,7 +22,7 @@ fn cell(value: &i64, stamp: Stamp) -> Option<Cell> {
 }
 
 /// A graph whose source holds `50` at key 5, settled at stamp 1.
-fn source_of_fifty() -> (CellGraph, SourceId) {
+pub(super) fn source_of_fifty() -> (CellGraph, SourceId) {
     let mut graph = CellGraph::new();
     let mut rows = Table::new(&mut graph);
     let source = rows.source;
@@ -31,14 +31,18 @@ fn source_of_fifty() -> (CellGraph, SourceId) {
     (graph, source)
 }
 
-fn row_reader(
+pub(super) fn row_reader(
     source: SourceId,
 ) -> worth_signal::Signal<worth_signal::SignalFamily<u64, i64, Cell>> {
     over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)))
 }
 
 /// Declares a producer of key 5 with `value` and settles, between commits.
-fn produce(graph: &mut CellGraph, source: SourceId, value: i64) -> worth_signal::SettleReport<i64> {
+pub(super) fn produce(
+    graph: &mut CellGraph,
+    source: SourceId,
+    value: i64,
+) -> worth_signal::SettleReport<i64> {
     let input = graph.add_input(value).expect("input");
     let producer = over_cells(move |reads| Ok(*reads.get(input)?));
     graph

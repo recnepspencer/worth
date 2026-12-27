@@ -7,7 +7,7 @@ use crate::{
 };
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
-use worth_relational::{splice, DbRoot, LogPosition, RootDelta, Staged};
+use worth_relational::{splice, DbRoot, LogPosition, Staged};
 use worth_store::{AppendFailure, Error as StoreError, Store};
 
 pub(super) enum Failure {
@@ -82,11 +82,10 @@ impl Batch {
     /// Splice the incarnation the eager open would have published, with
     /// its maintenance clock. Gestures and bootstraps never defer.
     fn open(&mut self, home: &Home) -> Result<(), Error> {
-        let delta = RootDelta::Incarnation {
-            number: home.incarnation(),
-            declarations: home.shared.declarations.binding,
-            bootstrap: None,
-        };
+        let delta = home
+            .shared
+            .declarations
+            .incarnation(home.incarnation(), None);
         let mut prepared = home.prepare_delta(
             &self.root,
             &crate::lanes::LaneSet::none(),

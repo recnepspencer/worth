@@ -12,7 +12,7 @@ use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::flags::Flags;
-use crate::graph::hot::ChangeStamps;
+use crate::graph::hot::{Brought, ChangeStamps};
 use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
@@ -217,6 +217,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         slot.value = Some(value);
         if let Some(hot) = self.branch.hot.get_mut(input) {
             hot.stamps = ChangeStamps::at(revision);
+            hot.brought = Brought::default();
         }
         seeds.extend(self.branch.dependents.of(input));
     }

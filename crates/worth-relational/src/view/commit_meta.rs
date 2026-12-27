@@ -73,7 +73,7 @@ impl ReadView {
             return Ok(CommitLog::default());
         };
         let mut cursor = match after {
-            None => Some(self.selected.clone()),
+            None => Some(self.selected.commit().clone()),
             Some(after) => match self.root.branch_commit(self.branch, after) {
                 Ok(node) => self.first_parent(&node)?,
                 Err(Error::UnknownCommit(_)) => None,

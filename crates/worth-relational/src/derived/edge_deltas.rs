@@ -3,7 +3,7 @@
 use worth_signal::EdgeDelta;
 
 use super::delta::{Entry, Replacement};
-use super::persist::Read;
+use super::recorded::Read;
 use super::target::Target;
 use crate::regions::{RowRegion, RowRegions};
 use crate::rows::RowKey;
@@ -95,7 +95,7 @@ fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
         .iter()
         .filter_map(|read| match read {
             Read::Row { key, .. } | Read::Output { row: key, .. } => Some((key, key)),
-            Read::Range { low, high, .. } => Some((low, high)),
+            Read::Range(scan) => Some((&scan.low, &scan.high)),
             Read::Region { .. } => None,
         })
         .collect();

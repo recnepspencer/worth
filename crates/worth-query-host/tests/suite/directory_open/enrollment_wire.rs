@@ -43,10 +43,13 @@ fn only_canonical_genesis_can_enroll() {
     let [scope, branch] = grants();
     let record = incarnation("ordered", &[scope, branch]);
     assert_eq!(record, incarnation("reversed", &[branch, scope]));
-    // Column fingerprint, authority clock, tag, incarnation, declarations.
-    const OPTION: usize = 8 + 8 + 1 + 8 + 64;
+    // Column fingerprint, authority clock, tag, incarnation, the count and
+    // three words of the one declared relation, declarations.
+    const RELATIONS: usize = 8 + 8 + 1 + 8;
+    const OPTION: usize = RELATIONS + 4 + 3 * 4 + 64;
     const STANDING: usize = OPTION + 1 + 4;
     assert_eq!(record[16], 1);
+    assert_eq!(record[RELATIONS..RELATIONS + 4], 1_u32.to_le_bytes());
     assert_eq!(record[OPTION], 1);
     assert_eq!(record[OPTION + 1..STANDING], 3_u32.to_le_bytes());
     assert_eq!(record[STANDING], 1); // Home scope
