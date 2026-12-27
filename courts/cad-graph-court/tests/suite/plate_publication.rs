@@ -1,0 +1,328 @@
+//! A plate drilled in batches and edited hole by hole. Every hole is a
+//! ranked feature that publishes a cavity, which trims itself into strips,
+//! and each strip reads the outputs of the strips around it, so one commit
+//! settles many emission stages and later ones reach what earlier ones
+//! only read. The part tallies all of it.
+use std::sync::Arc;
+
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, CursorKey, DerivedReport, Emit, Error, ExecutionRequestPolicy, Grant,
+    GrantTarget, Home, HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run,
+    ScopeKey, Session, Timestamp, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "plate.part")]
+pub struct Part {
+    pub number: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plate.feature", disclosed_with = Part)]
+pub struct Feature {
+    pub part: EntityRef<Part>,
+    pub position: u64,
+    pub area: SpatialBox<2>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plate.cavity", disclosed_with = Part)]
+pub struct Cavity {
+    pub part: EntityRef<Part>,
+    pub area: SpatialBox<2>,
+    pub label: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plate.strip", disclosed_with = Part)]
+pub struct Strip {
+    pub part: EntityRef<Part>,
+    pub area: SpatialBox<2>,
+    pub label: u64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "plate.cavities", on = Cavity, spatial(area))]
+pub struct Cavities;
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "plate.strips", on = Strip, spatial(area))]
+pub struct Strips;
+
+#[derive(WorthProducer)]
+#[worth(producer = "plate.place", evaluation = fresh, output = SpatialBox<2>, reads(Feature, Cavity),
+ required, rank = Feature::POSITION, owner = Feature::PART, stage = 0)]
+pub struct Place;
+#[derive(WorthProducer)]
+#[worth(producer = "plate.machine", evaluation = fresh, output = u64, reads(Feature, Cavity),
+ emits(Cavity), required, rank = Feature::POSITION, owner = Feature::PART, footprint = Place)]
+pub struct Machine;
+#[derive(WorthProducer)]
+#[worth(producer = "plate.trim", evaluation = fresh, output = u64, reads(Cavity), emits(Strip), required)]
+pub struct Trim;
+#[derive(WorthProducer)]
+#[worth(producer = "plate.grade", evaluation = fresh, output = u64, reads(Strip), required)]
+pub struct Grade;
+#[derive(WorthProducer)]
+#[worth(producer = "plate.finish", evaluation = fresh, output = u64, reads(Strip), required)]
+pub struct Finish;
+
+#[derive(WorthProducer)]
+#[worth(producer = "plate.tally", evaluation = fresh, output = u64, reads(Part, Cavity), required)]
+pub struct Tally;
+#[derive(WorthProducer)]
+#[worth(producer = "plate.ledger", evaluation = fresh, output = u64, reads(Part, Strip), required)]
+pub struct Ledger;
+
+#[derive(WorthAction)]
+#[worth(action = "plate.edit", writes(Part, Feature))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Plate;
+    name: "plate.program",
+    entities: [Part, Feature, Cavity, Strip],
+    indexes: [Cavities, Strips],
+    actions: [Edit],
+    producers: [Place, Machine, Trim, Grade, Finish, Tally, Ledger],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+const COLUMNS: u64 = 10;
+const STRIPS: u64 = 4;
+/// Past the gap between holes, so a strip reads those of its neighbours.
+const REACH: f64 = 7.;
+
+fn plate() -> SpatialBox<2> {
+    SpatialBox::new([-10., -10.], [90., 90.]).unwrap()
+}
+
+fn square(x: f64, y: f64, side: f64) -> SpatialBox<2> {
+    SpatialBox::new([x, y], [x + side, y + side]).unwrap()
+}
+
+fn hole(at: u64) -> SpatialBox<2> {
+    square((at % COLUMNS) as f64 * 8., (at / COLUMNS) as f64 * 8., 2.)
+}
+
+fn open(workers: usize) -> Home<Plate> {
+    let config = HomeConfig::new(
+        HomeId::from_bytes([0xA7; 16]),
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(10_000))),
+        CursorKey::new([0xD1; 32]),
+    )
+    .workers(ExecutionRequestPolicy::Automatic(
+        workers.try_into().unwrap(),
+    ));
+    Home::<Plate>::builder(RamMedia::new(&RamDisk::new()), config)
+        .footprint(Feature::POSITION, |rank| match rank {
+            0 => Footprint::All,
+            _ => Footprint::Keys(Vec::new()),
+        })
+        .stage_footprint::<Machine>(1, |b| {
+            Footprint::SpatialBox3D {
+                scope: None,
+                min: [b.min()[0], b.min()[1], 0.],
+                max: [b.max()[0], b.max()[1], 1.],
+            }
+            .into()
+        })
+        .produce::<Place, Feature>(|r, id| {
+            let own = r.field(id, Feature::AREA)?;
+            if r.rank()? != Some(0) {
+                let part = r.field(id, Feature::PART)?;
+                let probe = IndexProbe::overlapping(own).unwrap();
+                for hit in r.probe_earlier::<Cavities>(part, &probe)? {
+                    r.field(hit, Cavity::LABEL)?;
+                }
+            }
+            Ok(own)
+        })
+        .produce_rows::<Machine, Feature>(|r, id, rows| {
+            let part = r.field(id, Feature::PART)?;
+            let area = r.produced::<Place, _>(id)?.unwrap();
+            let mut label = r.rank()?.unwrap();
+            for hit in r.probe_earlier::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())? {
+                label += r.field(hit, Cavity::LABEL)?;
+            }
+            rows.put(b"cavity", Cavity { part, area, label })?;
+            Ok(label)
+        })
+        .produce_rows::<Trim, Cavity>(|r, id, rows| {
+            let part = r.field(id, Cavity::PART)?;
+            let area = r.field(id, Cavity::AREA)?;
+            let label = r.field(id, Cavity::LABEL)?;
+            if label != 0 {
+                for at in 0..STRIPS {
+                    let y = area.min()[1] + at as f64 * 0.5;
+                    let area =
+                        SpatialBox::new([area.min()[0], y], [area.max()[0], y + 0.5]).unwrap();
+                    rows.put(&at.to_be_bytes(), Strip { part, area, label })?;
+                }
+            }
+            Ok(label)
+        })
+        .produce::<Grade, Strip>(|r, id| Ok(r.field(id, Strip::LABEL)? + 1))
+        .produce::<Finish, Strip>(|r, id| {
+            let part = r.field(id, Strip::PART)?;
+            let area = r.field(id, Strip::AREA)?;
+            let [x, y] = area.min();
+            let [u, v] = area.max();
+            let near = SpatialBox::new([x - REACH, y - REACH], [u + REACH, v + REACH]).unwrap();
+            let hits = r.probe_owned::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
+            let mut sum = hits.len() as u64 + r.field(id, Strip::LABEL)?;
+            for hit in hits {
+                sum += r.produced::<Grade, _>(hit)?.unwrap_or(0);
+            }
+            Ok(sum)
+        })
+        .produce::<Tally, Part>(|r, id| {
+            let mut sum = 0;
+            for hit in r.probe_owned::<Cavities>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+                sum += r.produced::<Trim, _>(hit)?.unwrap_or(0);
+            }
+            Ok(sum)
+        })
+        .produce::<Ledger, Part>(|r, id| {
+            let mut sum = 0;
+            for hit in r.probe_owned::<Strips>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+                sum += r.produced::<Finish, _>(hit)?.unwrap_or(0);
+            }
+            Ok(sum)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn designer(home: &Home<Plate>) -> Session<Plate> {
+    let gov = home.governance();
+    let who = gov.register_principal(b"designer").unwrap();
+    let on = |rights: &[Ability], name: &[u8], target| {
+        let grant = Grant::allow(gov.grant_id(name), who, Rights::of(rights), target);
+        gov.grant(&grant).unwrap();
+    };
+    use Ability::{Commit, Enter, Read, Write};
+    on(
+        &[Read, Write, Enter, Commit],
+        b"main",
+        GrantTarget::Branch(MAIN),
+    );
+    on(
+        &[Read, Write],
+        b"scope",
+        GrantTarget::Scope(ScopeKey::DEFAULT),
+    );
+    home.session(who).unwrap()
+}
+
+type Hole = EntityRef<Feature>;
+
+fn drill(s: &Session<Plate>, part: EntityRef<Part>, holes: &[(u64, SpatialBox<2>)]) -> Vec<Hole> {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        let insert = |&(at, area)| {
+            d.insert(Feature {
+                part,
+                position: at + 1,
+                area,
+            })
+        };
+        holes.iter().map(insert).collect::<Result<Vec<_>, Error>>()
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+fn stock(s: &Session<Plate>) -> EntityRef<Part> {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        let part = d.insert(Part { number: 1 })?;
+        let area = SpatialBox::new([-10., -10.], [810., 410.]).unwrap();
+        d.insert(Feature {
+            part,
+            position: 0,
+            area,
+        })?;
+        Ok(part)
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        d.set(hole, Feature::AREA, to)
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .1
+    .derived()
+}
+
+/// What the part and each hole settled on.
+fn outcome(s: &Session<Plate>, part: EntityRef<Part>, holes: &[Hole]) -> (Vec<u64>, Vec<u64>) {
+    let pin = s.pin().unwrap();
+    let totals = [
+        pin.produced::<Tally, _>(part).unwrap(),
+        pin.produced::<Ledger, _>(part).unwrap(),
+    ];
+    let cut = |hole: &Hole| pin.produced::<Machine, _>(*hole).unwrap().unwrap();
+    (
+        totals.map(Option::unwrap).to_vec(),
+        holes.iter().map(cut).collect(),
+    )
+}
+
+/// Holes moved onto a neighbour, off the grid and back, each while the rest
+/// of the plate stands.
+fn moves() -> [(usize, SpatialBox<2>); 4] {
+    [
+        (11, square(9.5, 9., 2.)),
+        (27, square(60., 60., 2.)),
+        (12, square(9., 9.5, 2.)),
+        (11, hole(11)),
+    ]
+}
+
+#[test]
+fn a_plate_edited_in_place_settles_as_one_drilled_where_it_ended() {
+    let mut areas: Vec<_> = (0..40).map(|at| (at, hole(at))).collect();
+    let edited = |workers| {
+        let home = open(workers);
+        let s = designer(&home);
+        let part = stock(&s);
+        let holes: Vec<_> = (areas.chunks(8))
+            .flat_map(|batch| drill(&s, part, batch))
+            .collect();
+        for (at, to) in moves() {
+            relocate(&s, holes[at], to);
+        }
+        outcome(&s, part, &holes)
+    };
+    let (serial, parallel) = (edited(1), edited(4));
+    for (at, to) in moves() {
+        areas[at].1 = to;
+    }
+    let home = open(1);
+    let s = designer(&home);
+    let part = stock(&s);
+    let holes = drill(&s, part, &areas);
+    assert_eq!(serial, outcome(&s, part, &holes));
+    assert_eq!(parallel, serial);
+}
+
+#[test]
+fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
+    let home = open(1);
+    let s = designer(&home);
+    let part = stock(&s);
+    let areas: Vec<_> = (0..20).map(|at| (at, hole(at))).collect();
+    let holes = drill(&s, part, &areas);
+    // The cavity keeps its label, so the tally it wakes answers as before,
+    // while its strips go on to reach their neighbours and the ledger.
+    let to = square(8.5, 0.5, 2.);
+    let report = relocate(&s, holes[1], to);
+    assert!(report.settlement_waves > 2, "{report:?}");
+    assert_eq!(report.cut_off, 1, "{report:?}");
+}

@@ -175,7 +175,7 @@ impl<'a> Authorizer<'a> {
 
     /// The entities `entity` inherits from directly, appended to `out`.
     pub(crate) fn parents_of(&self, entity: EntityId, out: &mut Vec<EntityId>) {
-        for &relation in self.policy.inheriting() {
+        for relation in self.policy.inheriting_from(entity.table()) {
             self.facts.related(entity, relation, out);
         }
     }

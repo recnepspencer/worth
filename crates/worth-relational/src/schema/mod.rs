@@ -323,6 +323,9 @@ impl SchemaBuilder {
         stages::bind(&mut catalog)?;
         linked::bind(&mut catalog)?;
         validate(&catalog)?;
+        // `constraints::laws` refuses an edge that leaves any other table.
+        catalog.policy = std::mem::take(&mut catalog.policy)
+            .leaving(|kind| Some(catalog.relations.get(&kind.get())?.from()));
         stages::bind_lookup(&mut catalog)?;
         for relation in catalog.relations.values() {
             if let Some((field, optional)) = relation.linked_field() {
