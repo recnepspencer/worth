@@ -13,7 +13,9 @@
 //! sends, lost replies and power losses, and [`check_admission_plugin`]
 //! certifies a plugin that admits work: its driver, then that no stale,
 //! revoked, out-of-order or forked result lands and that it reads nothing
-//! outside its purpose.
+//! outside its purpose. [`check_workload_admission_plugin`] certifies a
+//! plugin that only runs jobs, as a workload principal and without
+//! webhooks, and reports the checks that do not apply to it as such.
 //!
 //! ```
 //! # use std::sync::Arc;
@@ -72,10 +74,12 @@ pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
 pub use live::{LiveFrame, LiveReport, LiveWork};
 pub use provider::{
-    check_admission_plugin, check_provider, AdmissionCheck, AdmissionFault, AdmissionFinding,
-    AdmissionLease, AdmissionPluginBench, AdmissionReport, AdmissionWorld, ProviderBench,
-    ProviderCheck, ProviderFault, ProviderFinding, ProviderReport, QuarantineObservation,
-    SandboxProvider,
+    check_admission_plugin, check_provider, check_workload_admission_plugin, AdmissionCheck,
+    AdmissionFault, AdmissionFinding, AdmissionLease, AdmissionPluginBench, AdmissionReport,
+    AdmissionWorld, Inapplicable, ProviderBench, ProviderCheck, ProviderFault, ProviderFinding,
+    ProviderReport, QuarantineObservation, SandboxProvider, WorkloadAdmissionBench,
+    WorkloadAdmissionCheck, WorkloadAdmissionFault, WorkloadAdmissionOutcome,
+    WorkloadAdmissionReport, WorkloadAdmissionStatus, WorkloadAdmissionWorld,
 };
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,

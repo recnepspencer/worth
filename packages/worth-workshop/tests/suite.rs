@@ -22,5 +22,6 @@ mod suite {
     mod sso_messages;
     mod suspension;
     mod wire;
+    mod workload_certification;
     mod zombie_leases;
 }

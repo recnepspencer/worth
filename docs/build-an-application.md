@@ -4103,4 +4103,8 @@ staged sync variant on its certification relay. The seven provider checks
 and six admission checks all pass. On protected `MAIN`, staging and a
 landing without quorum leave the head unchanged. A distinct reviewer's
 approval lets the lead land the intake. A zombie variant that writes through
-its own session fails the zombie check alone.
+its own session fails the zombie check alone. A plugin without webhooks,
+delegated jobs or an effect driver of its own implements
+`WorkloadAdmissionBench` instead: `check_workload_admission_plugin` runs the
+four admission checks that apply, an expired lease and a cancellation, and
+reports the rest as `NotApplicable`.
