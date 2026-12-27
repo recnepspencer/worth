@@ -72,6 +72,11 @@ impl<P> LiveStreamController<P> {
         &self.core
     }
 
+    /// The fixed audience every query on it reads as.
+    pub(super) fn audience(&self) -> (BranchId, Reader) {
+        (self.branch, self.reader)
+    }
+
     /// One more interest on the shared audience watch, told of nothing
     /// until it is narrowed to what its query reads. A watch whose reader's
     /// authority has moved serves only the interests that saw it move.

@@ -30,17 +30,12 @@ impl<Q: WorthQuery> ProjectionStream<Q> {
     }
 }
 
-type Poll =
-    Box<dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send>;
-type Open<P> =
-    dyn Fn(&[u8], &Arc<LiveStreamController<P>>, Arc<Waker>) -> Result<Stream, Error> + Send + Sync;
-/// One stream as opened: its fence, when its reader's authority next moves
-/// with no commit, and how to evaluate it.
-struct Stream {
-    fence: LiveDelivery,
-    boundary: Option<Timestamp>,
-    poll: Poll,
-}
+type Open<P> = dyn Fn(&[u8], &Arc<LiveStreamController<P>>, Arc<Waker>) -> Result<Box<Stream>, Error>
+    + Send
+    + Sync;
+/// Evaluates one query's page, whatever its row type, and answers the
+/// fence that evaluation stands behind.
+type Poll = dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send;
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
     /// One live watch per audience: one principal acting for two purposes
@@ -71,11 +66,14 @@ impl<P: 'static> Routes<P> {
             Box::new(move |params, shared, waker| {
                 let query = decode(params).ok_or(Error::Invalid)?;
                 let page = shared.relayed(query, move || drop(waker.wake()))?;
-                Ok(Stream {
+                Ok(Box::new(Stream {
                     fence: page.delivery(),
                     boundary: page.next_posture_boundary()?,
+                    hash: None,
+                    sequence: 0,
+                    resume: None,
                     poll: projection(page, recent.clone()),
-                })
+                }))
             }),
         );
         Ok(())
@@ -99,19 +97,23 @@ impl<P: 'static> Routes<P> {
             }
         };
         let stream = open(params, &shared, waker.clone())?;
-        Ok(Slot {
-            fence: stream.fence,
-            boundary: stream.boundary,
-            poll: stream.poll,
-            hash: None,
-        })
+        Ok(Slot { stream })
     }
 }
+/// A peer's stream, parked behind one pointer.
 pub(crate) struct Slot {
+    pub stream: Box<Stream>,
+}
+/// One stream, in a single allocation with the page it tells.
+pub(crate) struct Stream<S: ?Sized = Poll> {
     fence: LiveDelivery,
+    /// When its reader's authority next moves with no commit.
     pub boundary: Option<Timestamp>,
-    poll: Poll,
     pub hash: Option<[u8; 32]>,
+    pub sequence: u64,
+    /// The page a resuming peer already holds, until the first answer.
+    pub resume: Option<Box<[u8; 32]>>,
+    poll: S,
 }
 pub(crate) struct Snapshot {
     pub page: Data,
@@ -120,24 +122,24 @@ pub(crate) struct Snapshot {
 }
 impl Slot {
     pub fn withdrawn(&self) -> bool {
-        self.fence.assignment_withdrawn().unwrap_or(false)
+        self.stream.fence.assignment_withdrawn().unwrap_or(false)
     }
     pub fn authorized(&self) -> bool {
-        matches!(self.fence.posture(), Ok(Some(_)))
+        matches!(self.stream.fence.posture(), Ok(Some(_)))
     }
     pub fn wake_deadline(&self) -> Option<Timestamp> {
-        self.fence.wake_deadline()
+        self.stream.fence.wake_deadline()
     }
     pub fn evaluate(&mut self, reset: bool) -> Result<Option<Snapshot>, Error> {
-        let (update, fence) = (self.poll)(reset)?;
-        self.fence = fence;
+        let (update, fence) = (self.stream.poll)(reset)?;
+        self.stream.fence = fence;
         if !self.authorized() {
             return Err(Error::Unauthorized);
         }
-        let Some(next) = update.filter(|next| reset || self.hash != Some(next.hash)) else {
+        let Some(next) = update.filter(|next| reset || self.stream.hash != Some(next.hash)) else {
             return Ok(None);
         };
-        self.hash = Some(next.hash);
+        self.stream.hash = Some(next.hash);
         Ok(Some(next))
     }
 }
@@ -325,14 +327,15 @@ fn fields<'a, Q: WorthQuery>(
 fn projection<P: 'static, Q: WorthQuery>(
     mut relayed: RelayedPage<P, Q>,
     recent: Pool<Q::From>,
-) -> Poll {
+) -> impl FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send {
     let mut page = Page {
         rows: Baseline::new(recent),
         ids: Box::default(),
         next: 0,
     };
-    Box::new(move |reset| {
-        let (frame, rows, fence) = relayed.evaluate(page.rows.current())?;
-        Ok((page.update::<Q>(frame, rows, reset)?, fence))
-    })
+    move |reset| {
+        let (frame, rows) = relayed.evaluate(page.rows.current())?;
+        let update = page.update::<Q>(frame, rows, reset)?;
+        Ok((update, relayed.delivery()))
+    }
 }

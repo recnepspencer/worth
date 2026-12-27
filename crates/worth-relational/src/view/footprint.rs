@@ -52,7 +52,10 @@ impl WatchFootprint {
     /// Narrows which rows of `table` schedule the consumer; its other
     /// tables still schedule it on any row. The release fence and view diff
     /// judge all watched fields either way.
-    pub fn select(mut self, table: TableId, selector: super::Selector) -> Self {
+    pub fn select(mut self, table: TableId, mut selector: super::Selector) -> Self {
+        if let super::Selector::Keys { ranges, .. } = &mut selector {
+            ranges.shrink_to_fit();
+        }
         let mut held = self.selectors.into_vec();
         held.retain(|(other, _)| *other != table);
         held.push((table, selector));

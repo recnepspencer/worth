@@ -227,7 +227,7 @@ pub fn relayed(streams: &Arc<LiveStreamController<Moves>>) -> Result<View, Error
     let mut rows: Option<Vec<_>> = None;
     let turn = move |woken, session: &Session<Moves>| {
         if woken {
-            let (frame, now, _) = page.evaluate(rows.as_deref()).unwrap();
+            let (frame, now) = page.evaluate(rows.as_deref()).unwrap();
             if let Frame::Reset(_) | Frame::Delta(_) = frame {
                 rows = Some(now.into_iter().map(Arc::new).collect());
             }

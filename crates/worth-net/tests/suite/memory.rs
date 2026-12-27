@@ -194,10 +194,10 @@ fn profile(distinct: bool, multi: bool, budget: i64) -> Test {
 
 /// A page's own interest is posted by the rows it reads, so commits
 /// elsewhere never evaluate it, and a page of many rows keeps them.
-const SHARED_WATCH: i64 = 3584;
+const SHARED_WATCH: i64 = 3200;
 /// A reader sharing no watch also keeps its authority and the posting tree
 /// its disclosures route through.
-const OWN_WATCH: i64 = 4608;
+const OWN_WATCH: i64 = 4224;
 
 #[test]
 fn distinct_principals_park_within_the_budget_of_their_own_watches() -> Test {

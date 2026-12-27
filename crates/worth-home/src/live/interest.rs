@@ -7,13 +7,14 @@ use super::{
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use worth_relational::Schema;
-use worth_signal::{Delivery, DeliveryWindow, Wakes};
+use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Wakes};
 
 /// One subscription's changes, resets and silent posture adoption at one instant.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Polled {
-    /// Changes it may observe; none once it missed any.
+    /// Changes it may observe; none once it missed any, nor for a
+    /// subscription that only [rereads](Subscription::reread_on).
     pub changes: Vec<Arc<CommitNotice>>,
     /// Disclosed heads retained only when visible placements alone reset rows.
     pub placement_notices: Option<Vec<CommitNotice>>,
@@ -34,6 +35,20 @@ impl Listener {
         let mut window = DeliveryWindow::new(capacity);
         let subscriber = window.subscribe();
         Self::Changes(Box::new((window, subscriber)))
+    }
+
+    /// Retains `change` if anyone will read it, and answers the wake owed.
+    fn publish(&mut self, change: CommitNotice) -> Option<Wakes> {
+        match self {
+            Self::Entry => None,
+            Self::Changes(stream) => Some(stream.0.publish(change)),
+            Self::Dirty { signal, told } => (!std::mem::replace(told, true)).then(|| signal.wake()),
+        }
+    }
+
+    fn reread(&mut self, signal: DirtySignal) -> Self {
+        let told = false;
+        std::mem::replace(self, Self::Dirty { signal, told })
     }
 }
 
@@ -60,12 +75,17 @@ impl Interest {
         }
     }
 
+    pub(super) fn publish(&mut self, change: CommitNotice) -> Option<Wakes> {
+        self.listener.publish(change)
+    }
+
     // The sole subscriber lives as long as its window. An interrupt must
     // reach it even if a data publish has already consumed the dirty edge.
     pub(super) fn wake(&self) -> Option<Wakes> {
         match &self.listener {
             Listener::Entry => None,
             Listener::Changes(stream) => stream.0.wake(stream.1).ok().filter(|w| !w.is_empty()),
+            Listener::Dirty { signal, .. } => Some(signal.wake()),
         }
     }
 
@@ -77,12 +97,18 @@ impl Interest {
         let readopted = std::mem::take(&mut self.readopted)
             .then_some(posture)
             .filter(|_| lagged == 0);
-        let Listener::Changes(stream) = &mut self.listener else {
-            return Ok(Polled {
-                lagged,
-                readopted,
-                ..Polled::default()
-            });
+        let stream = match &mut self.listener {
+            Listener::Changes(stream) => stream,
+            unread @ (Listener::Entry | Listener::Dirty { .. }) => {
+                if let Listener::Dirty { told, .. } = unread {
+                    *told = false;
+                }
+                return Ok(Polled {
+                    lagged,
+                    readopted,
+                    ..Polled::default()
+                });
+            }
         };
         let (window, subscriber) = stream.as_mut();
         match window.poll(*subscriber)? {
@@ -147,11 +173,6 @@ impl Subscription {
         f(watch)
     }
 
-    /// The fixed audience bound to this subscription at admission.
-    pub fn audience(&self) -> (worth_id::BranchId, super::Reader) {
-        (self.branch, self.reader)
-    }
-
     /// Add an independently paced query to this watch. Initially empty,
     /// it starts receiving rows when narrowed to its own footprint.
     pub fn share(&self) -> Result<Self, Error> {
@@ -169,9 +190,9 @@ impl Subscription {
             original.range.clone(),
             Listener::changes(self.home.shared.config.live_capacity),
         );
-        delivery.footprint = Some(Box::default());
-        let routes = delivery.routes(&self.home.shared.schema, self.reader);
-        ranges.entry(self.branch).or_default().replace(
+        delivery.footprint = Some(Arc::default());
+        let routes = delivery.routes(&self.home.shared.schema, watch.reader);
+        ranges.entry(watch.branch).or_default().replace(
             Destination {
                 watch: self.id,
                 interest,
@@ -184,8 +205,6 @@ impl Subscription {
         Ok(Self {
             home: self.home.clone(),
             id: self.id,
-            branch: self.branch,
-            reader: self.reader,
             interest,
         })
     }
@@ -203,9 +222,22 @@ impl Subscription {
                     window.on_dirty(*subscriber, callback)?;
                     Ok(held)
                 }
+                // Its signal carries the callback already.
+                Listener::Dirty { .. } => Err(Error::Poisoned),
             }
         })?;
         // A captured subscription can take the live lock in its destructor.
+        drop(displaced);
+        Ok(())
+    }
+
+    /// Raise `signal` as [`on_dirty`](Self::on_dirty) would call back, and
+    /// retain no changes from now on: its reader re-reads the head, and its
+    /// polls tell it lags alone.
+    pub fn reread_on(&self, signal: DirtySignal) -> Result<(), Error> {
+        let displaced =
+            self.with(|watch| Ok(watch.interest(self.interest)?.listener.reread(signal)))?;
+        // As above, a displaced callback retires outside the live lock.
         drop(displaced);
         Ok(())
     }
@@ -221,8 +253,9 @@ impl Subscription {
             ..
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        let routes = ranges.entry(self.branch).or_default();
-        let state = self.home.observe_watch(self.branch, self.reader, false);
+        let (branch, reader) = (watch.branch, watch.reader);
+        let routes = ranges.entry(branch).or_default();
+        let state = self.home.observe_watch(branch, reader, false);
         let posture = authority.update(self.id, watch, state.ok());
         watch.repost(self.id, (&self.home.shared.schema, routes), posture, false);
         let adopted = watch.posture;
@@ -244,7 +277,7 @@ impl Drop for Subscription {
         let Some(watch) = watches.get_mut(&self.id) else {
             return;
         };
-        let posture = watch.posture;
+        let (branch, reader, posture) = (watch.branch, watch.reader, watch.posture);
         let retired = watch.position(self.interest);
         let retired = retired.map(|at| watch.interests.remove(at).1);
         // Queries that left keep no room on a watch that outlives them.
@@ -262,16 +295,16 @@ impl Drop for Subscription {
         records.replace(self.destination(), watched, None);
         if let Some(query) = &retired
             && !matches!(query.listener, Listener::Entry)
-            && let Some(routes) = live.ranges.get_mut(&self.branch)
+            && let Some(routes) = live.ranges.get_mut(&branch)
         {
-            let held = query.routes(&self.home.shared.schema, self.reader);
+            let held = query.routes(&self.home.shared.schema, reader);
             routes.replace(
                 self.destination(),
                 Some(Posting::of(held.as_ref(), posture)),
                 None,
             );
             if routes.is_empty() {
-                live.ranges.remove(&self.branch);
+                live.ranges.remove(&branch);
             }
         }
         // User callbacks may own handles whose destructors take this lock.

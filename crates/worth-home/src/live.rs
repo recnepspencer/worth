@@ -2,10 +2,11 @@
 //! registry and writer locks, after checking disclosure at both heads.
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, SchemaAspectId};
 use worth_ptree::Interval;
-use worth_signal::{DeliveryWindow, SubscriberId, Wakes};
+use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
 
 use super::Home;
 use crate::Error;
@@ -46,12 +47,19 @@ pub struct CommitNotice {
 enum Listener {
     Entry,
     Changes(Box<(DeliveryWindow<CommitNotice>, SubscriberId)>),
+    /// Told that something moved, never what: it retains no notices.
+    Dirty {
+        signal: DirtySignal,
+        /// A publication already owes its wake; the next poll rearms it.
+        told: bool,
+    },
 }
 
 struct Interest {
     range: Option<Box<FieldRange>>,
-    // A whole-audience watch never narrows to a query footprint.
-    footprint: Option<Box<WatchFootprint>>,
+    // A whole-audience watch never narrows to a query footprint. Alike
+    // queries on one watch share theirs.
+    footprint: Option<Arc<WatchFootprint>>,
     listener: Listener,
     lagged: u64,
     // Visible placements without rights loss reset row projections without invalidating heads.
@@ -103,8 +111,6 @@ pub struct Subscription {
     home: Home,
     id: u64,
     interest: u64,
-    branch: BranchId,
-    reader: Reader,
 }
 
 impl Home {
@@ -204,8 +210,6 @@ impl Home {
             home: self.clone(),
             id,
             interest: id,
-            branch,
-            reader,
         })
     }
 
@@ -303,15 +307,12 @@ impl Home {
                 self.disclosed_change(audience, range, roots, relevant, told)
             });
             match observed {
-                Ok(Some(change)) => match &mut interest.listener {
-                    Listener::Entry => {}
-                    Listener::Changes(stream) => {
-                        let wake = stream.0.publish(change);
-                        if !interrupted.contains_key(&destination.watch) {
-                            wakes.push(wake);
-                        }
+                Ok(Some(change)) => {
+                    let wake = interest.publish(change);
+                    if !interrupted.contains_key(&destination.watch) {
+                        wakes.extend(wake);
                     }
-                },
+                }
                 Ok(None) => {}
                 Err(_) => {
                     interest.lagged += 1;

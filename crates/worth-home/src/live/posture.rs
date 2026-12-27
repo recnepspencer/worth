@@ -356,7 +356,7 @@ impl Subscription {
     /// consumes this fence, and a grant boundary needs no commit to trip it.
     pub fn continuous_posture(&self) -> Result<Option<AuthorityPosture>, Error> {
         self.with(|watch| {
-            let current = self.home.posture(self.branch, self.reader)?;
+            let current = self.home.posture(watch.branch, watch.reader)?;
             let interrupted = watch.interest(self.interest)?.interrupted;
             Ok((!interrupted && current == watch.posture).then_some(current))
         })
@@ -366,6 +366,7 @@ impl Subscription {
     /// branch moves with no commit at all; `None` when none lies ahead. A
     /// poll at or after it finds the subscription lagged.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        self.home.next_posture_boundary(self.branch, self.reader)
+        let (branch, reader) = self.with(|watch| Ok((watch.branch, watch.reader)))?;
+        self.home.next_posture_boundary(branch, reader)
     }
 }

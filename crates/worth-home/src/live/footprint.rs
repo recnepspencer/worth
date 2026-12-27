@@ -11,6 +11,7 @@
 //! Authority posture has its own wake path, which no footprint narrows.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::EntityId;
 
@@ -56,21 +57,29 @@ impl Subscription {
             ..
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        let posture = watch.posture;
+        let (branch, reader, posture) = (watch.branch, watch.reader, watch.posture);
+        let footprint = (watch.interests())
+            .filter_map(|(_, sibling)| sibling.footprint.as_ref())
+            .find(|held| ***held == footprint)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(footprint));
         let interest = watch.interest(self.interest)?;
         if interest.range.is_none() {
             let schema = &self.home.shared.schema;
-            let held = interest.routes(schema, self.reader);
-            let next = Routes::of(schema, self.reader, &footprint);
-            ranges.entry(self.branch).or_default().replace(
+            let held = interest.routes(schema, reader);
+            let next = Routes::of(schema, reader, &footprint);
+            ranges.entry(branch).or_default().replace(
                 self.destination(),
                 Some(Posting::of(held.as_ref(), posture)),
                 Some(Posting::of(Some(&next), posture)),
             );
         }
-        let held = interest.footprint.get_or_insert_default();
-        records.replace(self.destination(), Some(held), Some(&footprint));
-        **held = footprint;
+        records.replace(
+            self.destination(),
+            interest.footprint.as_deref(),
+            Some(&footprint),
+        );
+        interest.footprint = Some(footprint);
         Ok(())
     }
 }

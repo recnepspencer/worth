@@ -36,7 +36,9 @@ mod ids;
 mod kernel;
 mod time;
 
-pub use delivery::{Delivery, DeliveryCursor, DeliveryWindow, SharedWindow, SubscriberId, Wakes};
+pub use delivery::{
+    Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
+};
 pub use edge::{
     EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Landing, Lineage,
     Obligation, ObligationPool, ObligationTicket, OnceFlightTable, OnceFlightTicket,

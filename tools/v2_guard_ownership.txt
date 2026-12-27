@@ -63,7 +63,6 @@ crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
 crates/worth-home/src/lib.rs Home::expected_head expected_head
 crates/worth-home/src/lib.rs Shared InFlight
 crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
-crates/worth-home/src/live.rs live::Home::notify_live Listener Listener
 crates/worth-home/src/live.rs live::Home::observe_watch observe_watch
 crates/worth-home/src/live.rs live::Home::subscribe Listener Subscription
 crates/worth-home/src/live.rs live::Home::subscribe_range Listener Subscription subscribe_range
@@ -277,7 +276,7 @@ crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
 crates/worth-query-host/src/live/relayed.rs live::relayed::Audience LiveStreamController
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage Subscription
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::next_posture_boundary next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::open LiveStreamController on_dirty
+crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::open LiveStreamController
 crates/worth-query-host/src/live/relayed.rs reference LiveStreamController Subscription
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey

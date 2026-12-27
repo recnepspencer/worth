@@ -2,11 +2,11 @@
 //! graph and no ranked index between evaluations, only an interest in what
 //! its query reads, so a commit elsewhere costs its consumer nothing.
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use worth_home::Subscription;
 use worth_query_decl::{QueryParam, WorthQuery};
+use worth_signal::DirtySignal;
 
 use super::admitted::Admitted;
 use super::delta::evaluate_page;
@@ -24,8 +24,8 @@ pub struct RelayedPage<P, Q> {
     /// after the subscription, which it then forgets.
     audience: Audience<P>,
     params: Box<[QueryParam]>,
-    /// Set by every wake, before the consumer hears of it.
-    dirty: Arc<AtomicBool>,
+    /// Raised by every wake, before the consumer hears of it.
+    dirty: DirtySignal,
     /// Held only while a refused evaluation waits to be tried again.
     active: Option<Arc<Demand>>,
     query: PhantomData<fn() -> Q>,
@@ -40,7 +40,7 @@ impl<P> Drop for Audience<P> {
 }
 
 type Prior<'a, E> = Option<&'a [Arc<DisclosedEntity<E>>]>;
-type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>, LiveDelivery);
+type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>);
 
 impl<P, Q: WorthQuery> RelayedPage<P, Q> {
     pub(super) fn open(
@@ -52,15 +52,11 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
         query::registered::<Q>(core)?;
         let params = query.into_params()?.into_boxed_slice();
         let footprint = query::footprint(core, &Q::QUERY, &params, Serves::Page(&[]))?;
-        let subscription = audience.interest()?;
-        subscription.narrow(footprint)?;
-        let dirty = Arc::new(AtomicBool::new(true));
-        let mark = dirty.clone();
         // Armed before the first evaluation, so no commit falls between.
-        subscription.on_dirty(move || {
-            mark.store(true, Ordering::Release);
-            wake();
-        })?;
+        let dirty = DirtySignal::new(wake);
+        let subscription = audience.interest()?;
+        subscription.reread_on(dirty.clone())?;
+        subscription.narrow(footprint)?;
         Ok(Self {
             subscription,
             audience: Audience(audience.clone()),
@@ -71,14 +67,19 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
         })
     }
 
-    /// The fence every relayed evaluation stands behind.
+    /// The fence the last evaluation stands behind, and the deadline of the
+    /// retry a refused one waits for.
     pub fn delivery(&self) -> LiveDelivery {
-        LiveDelivery(Arc::downgrade(&self.subscription), Weak::new())
+        let demand = self.active.as_ref().map(Arc::downgrade);
+        LiveDelivery(
+            Arc::downgrade(&self.subscription),
+            demand.unwrap_or_default(),
+        )
     }
 
     /// The next instant the reader's authority moves with no commit.
     pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
-        let (branch, reader) = self.subscription.audience();
+        let (branch, reader) = self.audience.0.audience();
         self.audience.0.core().open_view(branch, reader, None)?;
         Ok(self.subscription.next_posture_boundary()?)
     }
@@ -87,7 +88,7 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
     /// first use. A Reset or Delta supplies the replacement baseline from
     /// the same evaluation. Quiet and Pending leave it untouched. Prior rows
     /// are only compared, never used to admit or populate a result.
-    /// Use the returned delivery fence for authority and graph deadlines.
+    /// Then ask [`delivery`](Self::delivery) for authority and graph deadlines.
     /// Rows alike under the query's declared order keep the places `prior`
     /// gives them and newcomers follow by their selected values, never by
     /// row handle, so a consumer that relays the page without handles
@@ -95,16 +96,15 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
     /// has no cursor, since cursors resume in handle order.
     pub fn evaluate(&mut self, prior: Prior<'_, Q::From>) -> Result<Evaluated<Q::From>, Error> {
         let core = self.audience.0.core();
-        let dirty = self.dirty.swap(false, Ordering::AcqRel);
+        let dirty = self.dirty.take();
         let changed = dirty || (prior.is_none() && self.active.is_none());
-        let mut fence = self.delivery();
         if !changed && self.active.is_none() {
-            return Ok((Frame::Quiet, Vec::new(), fence));
+            return Ok((Frame::Quiet, Vec::new()));
         }
         let demand = (self.active).get_or_insert_with(|| Arc::new(Demand::new(Pace::immediate())));
         let mut held = None;
         let frame = demand.poll(core, crate::kernel::PollPlan::Paced { changed }, || {
-            let (branch, reader) = self.subscription.audience();
+            let (branch, reader) = self.audience.0.audience();
             core.open_view(branch, reader, None)?;
             // Drained before the head is read, which rearms the wake.
             self.subscription.poll()?;
@@ -124,14 +124,12 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
             };
             evaluate_page::<P, Q>(&(core.clone(), branch, reader), &mut state)
         });
-        if demand.next_wake().is_some() {
-            fence.1 = Arc::downgrade(demand);
-        } else {
+        if demand.next_wake().is_none() {
             self.active = None;
         }
         let frame = frame?;
         if matches!(frame, Frame::Pending { .. } | Frame::Quiet) {
-            return Ok((frame, Vec::new(), fence));
+            return Ok((frame, Vec::new()));
         }
         let Some(Held::Page { rows, .. }) = held else {
             return Err(Error::LiveClosed);
@@ -141,6 +139,6 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
             .cloned()
             .map(|(id, slots)| DisclosedEntity::new(id, slots))
             .collect();
-        Ok((frame, rows, fence))
+        Ok((frame, rows))
     }
 }

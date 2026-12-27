@@ -107,7 +107,7 @@ fn a_relayed_page_of_a_query_over_a_same_named_row_type_does_not_open() {
         let streams = Arc::new(editor.live_streams()?);
         with_query!(which, |q| {
             let mut page = streams.relayed(q, || {})?;
-            page.evaluate(None).map(|(_, rows, _)| rows.len())
+            page.evaluate(None).map(|(_, rows)| rows.len())
         })
     });
 }

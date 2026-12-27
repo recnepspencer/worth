@@ -1794,8 +1794,8 @@ write, keepalive or pending-answer deadline.
 
 The parked-subscriber test charges the connection slab and retained Rust
 allocations. A one-row page of a reader who shares a watch parks within 3 KiB.
-A 16-row page there parks within 3.5 KiB, and a reader with a watch of its own
-within 4.5 KiB. Each page keeps its own footprint and index posting, so a
+A 16-row page there parks within 3.2 KiB, and a reader with a watch of its own
+within 4.2 KiB. Each page keeps its own footprint and index posting, so a
 commit it does not read never evaluates it. These limits exclude native
 AWS-LC allocations and allocator overhead. Measure process RSS separately with warmed connections
 before sizing a deployment.

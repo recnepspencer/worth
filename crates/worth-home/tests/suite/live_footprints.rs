@@ -8,6 +8,7 @@
 
 mod interrupts;
 mod records;
+mod rereading;
 mod shared;
 
 use std::sync::atomic::{AtomicUsize, Ordering};

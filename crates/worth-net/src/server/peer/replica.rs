@@ -179,7 +179,7 @@ impl Peer {
     ) -> Result<(), Error> {
         if matches!(
             self.role,
-            super::ServerPeerRole::Stream { .. } | super::ServerPeerRole::Reports(_)
+            super::ServerPeerRole::Stream(_) | super::ServerPeerRole::Reports(_)
         ) {
             return Err(Error::Invalid);
         }
