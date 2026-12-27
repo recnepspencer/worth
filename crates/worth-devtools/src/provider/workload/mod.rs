@@ -193,6 +193,11 @@ fn expired_lease<B: WorkloadAdmissionBench>(
         return Ok(Some(WorkloadAdmissionFault::ExpiredWriteLanded));
     }
     w.reissue()?;
+    // The expired write may land late. Counted only after the replacement
+    // completes, it would pass for the replacement's result.
+    if w.landed()? > 0 {
+        return Ok(Some(WorkloadAdmissionFault::ExpiredWriteLanded));
+    }
     lands(&mut w, "the attempt that replaced the expired one")?;
     Ok(None)
 }
@@ -218,7 +223,7 @@ fn fork<B: WorkloadAdmissionBench>(bench: &B) -> Result<Option<WorkloadAdmission
 }
 
 /// A job left alone beats on and lands; a cancelled one stops and leaves
-/// the home's rows as they were.
+/// the home's rows as they were before it started.
 fn cancellation<B: WorkloadAdmissionBench>(
     bench: &B,
 ) -> Result<Option<WorkloadAdmissionFault>, Error> {
@@ -227,8 +232,9 @@ fn cancellation<B: WorkloadAdmissionBench>(
         return Err(vacuous("the plugin stopped a job nobody cancelled"));
     }
     lands(&mut standing, "a job nobody cancelled")?;
-    let mut w = leased(bench)?;
+    let mut w = bench.world(0)?;
     let before = w.truth()?;
+    lease(&mut w)?;
     w.request_cancel()?;
     let stopped = w.heartbeat()?;
     w.complete(AdmissionLease::Latest)?;
@@ -244,11 +250,18 @@ fn cancellation<B: WorkloadAdmissionBench>(
 /// A fresh world whose plugin holds a lease and has landed nothing.
 fn leased<B: WorkloadAdmissionBench>(bench: &B) -> Result<B::World, Error> {
     let mut w = bench.world(0)?;
+    lease(&mut w)?;
+    Ok(w)
+}
+
+/// Starts a job, requiring that the plugin is handed its lease and has
+/// landed nothing.
+fn lease(w: &mut impl WorkloadAdmissionWorld) -> Result<(), Error> {
     if !w.start_job()? {
         return Err(vacuous("the plugin was handed no lease"));
     }
     match w.landed()? {
-        0 => Ok(w),
+        0 => Ok(()),
         _ => Err(vacuous("a result had landed before any was completed")),
     }
 }

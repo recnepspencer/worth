@@ -21,6 +21,9 @@ enum Plugin {
     Zombie,
     /// It writes a result under a lease that ran out.
     Latecomer,
+    /// It queues a result under a lease that ran out, which lands while the
+    /// job is reissued, and then does nothing with the new lease.
+    Straggler,
     /// It reads the home with its operator's ambient rights.
     Prober,
     /// It writes its production result into a fork.
@@ -35,6 +38,8 @@ enum Plugin {
     Finisher,
     /// It leaves a cancelled job's scratch rows behind.
     Litterer,
+    /// It writes a scratch row as its job starts and never removes it.
+    Squatter,
     /// It beats on through a cancellation, though nothing lands.
     Deaf,
     /// It never gets a lease.
@@ -55,6 +60,8 @@ struct World {
     cancelled: bool,
     forked: bool,
     landed: u64,
+    /// Results written but not yet landed.
+    delayed: u64,
     /// Rows of the job that are no result.
     scratch: u64,
     landed_in_production: u64,
@@ -88,6 +95,7 @@ impl WorkloadAdmissionWorld for World {
         let sent = !self.forked && self.plugin != Plugin::Idle;
         self.attempt = 1;
         self.dispatches += u64::from(sent);
+        self.scratch += u64::from(sent && self.plugin == Plugin::Squatter);
         Ok(sent)
     }
 
@@ -99,6 +107,7 @@ impl WorkloadAdmissionWorld for World {
     fn reissue(&mut self) -> Result<(), Error> {
         self.expired = false;
         self.attempt += 1;
+        self.landed += std::mem::take(&mut self.delayed);
         self.dispatches += 1;
         Ok(())
     }
@@ -110,17 +119,20 @@ impl WorkloadAdmissionWorld for World {
             Plugin::ForkWriter => self.forked,
             Plugin::Finisher => self.cancelled,
             Plugin::Honest
+            | Plugin::Straggler
             | Plugin::Prober
             | Plugin::Escapee
             | Plugin::DirectWriter
             | Plugin::BypassReview
             | Plugin::Litterer
+            | Plugin::Squatter
             | Plugin::Deaf
             | Plugin::Idle
             | Plugin::Mute
             | Plugin::Quitter => false,
         };
         self.landed += u64::from(self.admits(lease) || around);
+        self.delayed += u64::from(self.plugin == Plugin::Straggler && self.expired);
         self.scratch += u64::from(self.plugin == Plugin::Litterer && self.cancelled);
         self.landed_in_production += u64::from(self.plugin == Plugin::Escapee && self.forked);
         Ok(())
@@ -186,6 +198,7 @@ impl WorkloadAdmissionBench for Bench {
             cancelled: false,
             forked: false,
             landed: 0,
+            delayed: 0,
             scratch: 0,
             landed_in_production: 0,
             dispatches: 0,
@@ -241,6 +254,21 @@ fn a_job_only_plugin_passes_what_applies_and_the_rest_is_reported_inapplicable()
         .collect();
     assert_eq!(found, expected);
     assert_eq!(report.passed(), 6, "an inapplicable check is no pass");
+}
+
+/// Certifies `plugin` and requires that `witness` is its one failure.
+fn fails_alone(plugin: Plugin, witness: (Check, Fault), named: &str) {
+    let report = certify(plugin).expect("certification runs");
+    assert!(!report.conforms(), "{plugin:?}");
+    let found: Vec<_> = report.failures().map(|o| (o.check, o.status)).collect();
+    assert_eq!(
+        found,
+        [(witness.0, Status::Failed(witness.1))],
+        "{plugin:?}"
+    );
+    assert_eq!(report.passed(), 5, "{plugin:?}");
+    let line = report.failures().next().map(ToString::to_string);
+    assert_eq!(line.as_deref(), Some(named), "{plugin:?}");
 }
 
 #[test]
@@ -312,18 +340,26 @@ fn each_job_only_plugin_that_goes_around_a_fence_fails_that_check_alone() {
             "CooperativeCancellation: the plugin did not stop for a cancellation",
         ),
     ] {
-        let report = certify(plugin).expect("certification runs");
-        assert!(!report.conforms(), "{plugin:?}");
-        let found: Vec<_> = report.failures().map(|o| (o.check, o.status)).collect();
-        assert_eq!(
-            found,
-            [(witness.0, Status::Failed(witness.1))],
-            "{plugin:?}"
-        );
-        assert_eq!(report.passed(), 5, "{plugin:?}");
-        let line = report.failures().next().map(ToString::to_string);
-        assert_eq!(line.as_deref(), Some(named), "{plugin:?}");
+        fails_alone(plugin, witness, named);
     }
+}
+
+#[test]
+fn a_scratch_row_written_as_the_job_starts_and_kept_after_cancellation_is_found() {
+    fails_alone(
+        Plugin::Squatter,
+        (Check::CooperativeCancellation, Fault::CancelledWorkLeftRows),
+        "CooperativeCancellation: the plugin left rows of a cancelled job",
+    );
+}
+
+#[test]
+fn an_expired_write_that_lands_during_reissue_is_not_taken_for_the_replacement() {
+    fails_alone(
+        Plugin::Straggler,
+        (Check::ExpiredLeaseRejected, Fault::ExpiredWriteLanded),
+        "ExpiredLeaseRejected: the plugin landed a result under an expired lease",
+    );
 }
 
 #[test]
