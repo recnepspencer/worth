@@ -51,6 +51,7 @@ mod suite {
     mod capability_probes;
     mod causal_inspection;
     mod changed_row_rules;
+    mod cold_formula_causes;
     mod cold_formula_sibling_writes;
     mod commit_accounts;
     mod compile_fences;

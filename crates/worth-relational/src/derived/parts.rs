@@ -8,11 +8,12 @@ use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
 
+use super::fault::signal;
 use super::footprint::Footprint;
 use super::part::Part;
 use super::persist::{Settled, Settlement};
 use super::read_wire::{get_read, put_reads};
-use super::state::Target;
+use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 use crate::regions::RowRegion;
 use crate::rows::{RowKey, StoredCell};
@@ -49,6 +50,30 @@ impl PageCodec for Settled {
 
     fn unwire(wire: Settled, _: &mut Incoming<'_>) -> Result<Self, Error> {
         Ok(wire)
+    }
+}
+
+/// Whether `produced` can be a settled output. A failed, denied or
+/// out-of-order read ends a producer before its later inputs, so what it
+/// recorded is not all it reads.
+fn settles(produced: &Produced) -> bool {
+    match produced {
+        Ok(_) | Err(ProducerFailure::Refused(_)) => true,
+        Err(
+            ProducerFailure::Store(_) | ProducerFailure::Undisclosed | ProducerFailure::Order(_),
+        ) => false,
+    }
+}
+
+impl DerivedState {
+    /// Whether every output this graph holds is a settled one.
+    pub(crate) fn all_settled(&self) -> Result<bool, Error> {
+        for (_, node) in self.all_targets() {
+            if !self.graph.peek(node).map_err(signal)?.is_none_or(settles) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
