@@ -3,7 +3,7 @@
 //! changes to them, and a view diff bounded by one reads and counts nothing
 //! else.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
@@ -73,6 +73,10 @@ impl WatchFootprint {
     pub fn home_record(mut self, record: RowKey) -> Self {
         include(&mut self.home_records, record);
         self
+    }
+
+    pub(crate) fn aspects(&self) -> impl Iterator<Item = (TableId, SchemaAspectId)> + '_ {
+        self.aspects.iter().copied()
     }
 
     pub fn tables(&self) -> impl Iterator<Item = TableId> + '_ {
@@ -175,5 +179,43 @@ impl WatchFootprint {
             &mut keys,
         )?;
         Ok(keys)
+    }
+}
+
+impl ReadView {
+    /// Compare a table projection and individual rows in one bounded diff.
+    pub fn same_projection(
+        &self,
+        old: &ReadView,
+        rows: &BTreeMap<EntityId, BTreeSet<SchemaAspectId>>,
+        tables: &BTreeMap<TableId, BTreeSet<SchemaAspectId>>,
+    ) -> Result<bool, Error> {
+        use std::ops::ControlFlow;
+        let mut watch = WatchFootprint::new();
+        for (table, selected) in tables
+            .iter()
+            .map(|(&t, s)| (t, s))
+            .chain(rows.iter().map(|(r, s)| (r.table(), s)))
+        {
+            for &aspect in selected {
+                watch = watch.with(table, aspect);
+            }
+        }
+        let mut same = true;
+        self.changed_aspect_pages(old, Some(&watch), 4096, |page| {
+            for row in page {
+                if rows
+                    .get(&row.entity)
+                    .into_iter()
+                    .chain(tables.get(&row.entity.table()))
+                    .any(|fields| fields.contains(&row.aspect))
+                {
+                    same = false;
+                    return Ok::<_, Error>(ControlFlow::Break(()));
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(same)
     }
 }

@@ -123,9 +123,9 @@ pub use git::{
 };
 pub use indexes::text_policy;
 pub use readings::{
-    reads_installed, Candidate, DecodedRead, ReadSession, ReadSource, ReadingId, ReadingKey,
-    ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
-    StoredReads,
+    reads_installed, Candidate, DecodedRead, PageRoutes, ReadSession, ReadSource, ReadingId,
+    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
+    Standing, StoredReads,
 };
 pub use regions::RowRegions;
 mod keyed;

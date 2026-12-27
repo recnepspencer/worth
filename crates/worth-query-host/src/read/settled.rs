@@ -117,9 +117,9 @@ pub(super) fn partitioned<'l>(
 pub(crate) struct Partition<'l> {
     lowered: &'l Lowered,
     layout: &'l EntityLayout,
-    by: &'l Settling,
-    side: usize,
-    key: EntityId,
+    pub(super) by: &'l Settling,
+    pub(super) side: usize,
+    pub(super) key: EntityId,
     predicate: Predicate,
 }
 
@@ -165,6 +165,7 @@ impl<'l> Partition<'l> {
         &self,
         view: &ReadView,
         rows: Option<&[EntityId]>,
+        routes: &mut worth_relational::PageRoutes,
     ) -> Result<SettledPage<R>, Error> {
         let every: Vec<_> = (0..self.layout.slots.len()).collect();
         let selection = (self.layout, every.as_slice());
@@ -181,7 +182,12 @@ impl<'l> Partition<'l> {
             row.matches(&self.predicate)
                 .then(|| (id, row.slots().clone()))
         });
-        let gaps = coverage(view, self.lowered, (self.by.table, &[self.side], self.key))?;
+        let gaps = coverage(
+            view,
+            self.lowered,
+            (self.by.table, &[self.side], self.key),
+            routes,
+        )?;
         SettledPage::disclosed(view, self.by, hits.collect(), gaps)
     }
 }
@@ -196,7 +202,7 @@ impl<P> PinnedSnapshot<P> {
     {
         let pin = self.pinned()?;
         let partition = Partition::of(&pin.core.lowered, I::INDEX.name(), probe)?;
-        pin.read(|view| partition.page(view, None))
+        pin.read(|view| partition.page(view, None, &mut Default::default()))
     }
 }
 

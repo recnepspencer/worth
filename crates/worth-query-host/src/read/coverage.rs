@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{ReadView, WatchFootprint};
+use worth_relational::{PageRoutes, ReadView, WatchFootprint};
 use worth_value::Value;
 
 use crate::schema::{End, Lowered, Settling, UndecidedReason};
@@ -48,6 +48,7 @@ struct Asked {
 /// The gaps of one page, and what is still to be asked for them.
 struct Search<'a> {
     view: &'a ReadView,
+    routes: &'a mut PageRoutes,
     lowered: &'a Lowered,
     asked: Vec<Asked>,
     seen: BTreeSet<Asked>,
@@ -63,6 +64,7 @@ pub(super) fn coverage(
     view: &ReadView,
     lowered: &Lowered,
     (table, sides, key): (TableId, &[usize], EntityId),
+    routes: &mut PageRoutes,
 ) -> Result<Vec<Gap>, Error> {
     let asked = sides.iter().map(|&side| Asked {
         table,
@@ -71,6 +73,7 @@ pub(super) fn coverage(
     let mut search = Search {
         view,
         lowered,
+        routes,
         asked: asked.collect(),
         seen: BTreeSet::new(),
         followed: BTreeSet::new(),
@@ -87,7 +90,8 @@ pub(super) fn coverage(
 }
 
 impl Search<'_> {
-    fn entity(&self, row: EntityId, field: SchemaAspectId) -> Result<Option<EntityId>, Error> {
+    fn entity(&mut self, row: EntityId, field: SchemaAspectId) -> Result<Option<EntityId>, Error> {
+        self.routes.field(row, field);
         let cell = self.view.get(row, field)?;
         let value = cell.as_ref().and_then(|cell| cell.field(0)?.value());
         let Some(Value::Entity(id)) = value else {
@@ -103,6 +107,7 @@ impl Search<'_> {
         else {
             return Ok(());
         };
+        self.routes.posting(by.gap(side), key);
         let value = Value::Entity(key);
         for row in self.view.ordered(by.gap(side), 0, value.clone()..=value)? {
             if self.names(by, row, asked)? {
@@ -124,7 +129,7 @@ impl Search<'_> {
     }
 
     /// Whether `row` stands where every side asked for says.
-    fn names(&self, by: &Settling, row: EntityId, asked: &Asked) -> Result<bool, Error> {
+    fn names(&mut self, by: &Settling, row: EntityId, asked: &Asked) -> Result<bool, Error> {
         for (&side, &key) in &asked.sides {
             let field = *by.sides.get(side).ok_or_else(corrupt)?;
             if self.entity(row, field)? != Some(key) {
@@ -166,6 +171,7 @@ impl Search<'_> {
             if !self.followed.insert(row) {
                 continue;
             }
+            self.routes.field(row, by.status());
             let Some(gap) = undecided(self.view, by, row)? else {
                 continue;
             };
@@ -189,8 +195,10 @@ impl Search<'_> {
     fn ancestors(&mut self) -> Result<(), Error> {
         for ((table, root), below) in std::mem::take(&mut self.below) {
             let by = self.lowered.settling(table).ok_or_else(corrupt)?;
+            self.routes.posting(by.gap(0), root);
             let value = Value::Entity(root);
             for row in self.view.ordered(by.gap(0), 0, value.clone()..=value)? {
+                self.routes.field(row, by.status());
                 let gap = undecided(self.view, by, row)?.ok_or_else(corrupt)?;
                 let next = below.range(gap.key.clone()..).next();
                 if next.is_some_and(|path| path.starts_with(&gap.key)) {

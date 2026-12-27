@@ -138,7 +138,10 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
             assert_eq!(warmed, (vec![0, 1, 2, 3, 4, 50], vec![5]));
             assert!(home.media_counters().writes > writes, "the memo landed");
             let again = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
-            assert_eq!(ran.take(), [0], "the new memo serves the candidate too");
+            assert!(
+                ran.take().is_empty(),
+                "the candidate kept both cold answers"
+            );
             assert_eq!(again, first);
             Ok(first)
         })
@@ -346,4 +349,47 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
     assert_eq!(home.memo_stats().unwrap(), before);
     assert_eq!(read(), [7]);
     assert!(ran.take().is_empty());
+}
+
+#[test]
+fn one_staged_diff_serves_all_readings_of_the_same_basis() {
+    let (home, merger, _, parts) = workspace();
+    let ran = Ran::default();
+    ran.persist(&home, &merger.pin().unwrap(), &parts);
+    ran.take();
+    let before = home.diagnostics().reading_stats();
+    let seen = merger
+        .preview_act::<Edit, _, _>(
+            merger.principal(),
+            None,
+            |w| w.set(parts[3], Part::X, 33),
+            |_, pin| ran.positions(&parts, |r, x| pin.produce::<PartCount>(r, x)),
+        )
+        .unwrap();
+    assert_eq!(seen, [0, 1, 2, 33, 4, 5]);
+    assert_eq!(ran.take(), [3]);
+    let diffs = home.diagnostics().reading_stats().preview_diffs - before.preview_diffs;
+    assert_eq!(diffs, 1);
+}
+
+#[test]
+fn repeated_cold_demands_in_one_inspection_execute_once() {
+    let (_, merger, _, parts) = workspace();
+    let ran = Ran::default();
+    merger
+        .preview_act::<Edit, _, _>(
+            merger.principal(),
+            None,
+            |w| w.set(parts[0], Part::X, 42),
+            |_, pin| {
+                for _ in 0..8 {
+                    let seen = ran.positions(&parts[..1], |r, x| pin.produce::<PartCount>(r, x))?;
+                    assert_eq!(seen, [42]);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    let calls = ran.take();
+    assert_eq!(calls, [0]);
 }

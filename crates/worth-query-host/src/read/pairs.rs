@@ -6,7 +6,7 @@ use worth_id::EntityId;
 use worth_query_decl::{
     Declares, EndRef, FieldType, PairProducer, WorthBinaryValue, WorthPairProducer, WorthSettledRow,
 };
-use worth_relational::ReadView;
+use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
 use super::coverage::{corrupt, coverage, Gap};
@@ -77,12 +77,15 @@ impl PairsOf {
         view: &ReadView,
         lowered: &Lowered,
         by: &Settling,
+        routes: &mut PageRoutes,
     ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
         let end = Value::Entity(self.end);
         let named = |aspect| view.ordered(aspect, 0, end.clone()..=end.clone());
         let mut ids = BTreeSet::new();
         for &side in self.sides() {
-            ids.extend(named(*by.sides.get(side).ok_or_else(corrupt)?)?);
+            let aspect = *by.sides.get(side).ok_or_else(corrupt)?;
+            routes.posting(aspect, self.end);
+            ids.extend(named(aspect)?);
         }
         for &side in self.sides() {
             for undecided in named(by.gap(side))? {
@@ -92,11 +95,12 @@ impl PairsOf {
         let ids: Vec<_> = ids.into_iter().collect();
         let mut rows = Vec::new();
         for (row, slots) in disclose_rows(view, lowered.layout(by.table)?, &ids)? {
-            if self.reaches(view, lowered, (by, row.entity()))? {
+            if self.reaches(view, lowered, (by, row.entity()), routes)? {
+                routes.row(row.entity());
                 rows.push((row.entity(), slots));
             }
         }
-        let gaps = coverage(view, lowered, (by.table, self.sides(), self.end))?;
+        let gaps = coverage(view, lowered, (by.table, self.sides(), self.end), routes)?;
         Ok((rows, gaps))
     }
 
@@ -108,6 +112,7 @@ impl PairsOf {
         view: &ReadView,
         lowered: &Lowered,
         (by, pair): (&Settling, EntityId),
+        routes: &mut PageRoutes,
     ) -> Result<bool, Error> {
         let Some(clearance) = self.within.map(f64::from_bits) else {
             return Ok(true);
@@ -123,6 +128,7 @@ impl PairsOf {
                 return Err(corrupt());
             };
             let layout = lowered.layout(index.table)?;
+            routes.field(*row, layout.aspect_of(field)?);
             let shown = disclose_fields(view, (layout, &[field]), &[*row])?;
             let area = shown.first().and_then(|(_, slots)| slots.get(field));
             let Some(Some(DisclosedField::Value(area))) = area else {
@@ -151,7 +157,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
-        self.paired::<W>(&PairsOf::new::<W>(Side::Left, end.to_value()?, None)?)
+        let asked = PairsOf::new::<W>(Side::Left, end.to_value()?, None)?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
     }
 
     /// The same from the right end, for a join of two different row types.
@@ -162,7 +169,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
-        self.paired::<W>(&PairsOf::new::<W>(Side::Right, end.to_value()?, None)?)
+        let asked = PairsOf::new::<W>(Side::Right, end.to_value()?, None)?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
     }
 
     /// The pairs of `end` whose boxes are no further apart than `clearance`.
@@ -177,12 +185,14 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<PairProducer, W>,
     {
         let end = end.to_value()?;
-        self.paired::<W>(&PairsOf::new::<W>(Side::Left, end, Some(clearance))?)
+        let asked = PairsOf::new::<W>(Side::Left, end, Some(clearance))?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
     }
 
     pub(crate) fn paired<W: WorthPairProducer>(
         &self,
         asked: &PairsOf,
+        routes: &mut PageRoutes,
     ) -> Result<SettledPage<W::Row>, Error> {
         let pin = self.pinned()?;
         let lowered = &pin.core.lowered;
@@ -190,7 +200,7 @@ impl<P> PinnedSnapshot<P> {
         let by = by.filter(|by| by.producer == W::NAME);
         let by = by.ok_or(Error::Undeclared { name: W::NAME })?;
         pin.read(|view| {
-            let (rows, gaps) = asked.answer(view, lowered, by)?;
+            let (rows, gaps) = asked.answer(view, lowered, by, routes)?;
             SettledPage::disclosed(view, by, rows, gaps)
         })
     }

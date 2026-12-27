@@ -1,7 +1,10 @@
 //! The head a sealed commit would publish, read before (and instead of)
 //! publishing it: its delta applied in memory to the root it began on.
 
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+
+pub(crate) type PreviewDiffs = Mutex<BTreeMap<CommitId, Arc<BTreeSet<crate::RowKey>>>>;
 
 use worth_authz::Audience;
 
@@ -40,6 +43,7 @@ impl ReadView {
         self.certified = keeps_epoch(&self.schema, &changes);
         self.access = None;
         self.merged = true;
+        self.preview_diffs = Default::default();
         Arc::make_mut(&mut self.head).snapshot = snapshot;
         self.selected = Selected::new(self.head.clone());
         Ok(self)

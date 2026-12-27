@@ -36,6 +36,7 @@ pub(super) struct Backing {
     /// holds all of them with their reads, to defer whatever stands on it.
     pub(super) damaged: bool,
     reached: BTreeSet<Target>,
+    seed_visits: u64,
 }
 
 impl BranchDerived {
@@ -56,6 +57,7 @@ impl BranchDerived {
             checked: BTreeSet::new(),
             damaged: false,
             reached: BTreeSet::new(),
+            seed_visits: 0,
         };
         let refs: Vec<_> = changes.iter().collect();
         backing.seed(schema, rows, &refs)?;
@@ -135,7 +137,8 @@ impl Backing {
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
-        self.bind_prefixes(schema, next)?;
+        self.bind_prefixes(schema, next, &entered.readers)?;
+        self.seed_visits += usize_to_u64(entered.readers.len());
         for (_, target) in entered.readers {
             self.load(target)?;
         }
@@ -143,12 +146,17 @@ impl Backing {
     }
 
     /// A woken ranked reader may scan a prefix it never read before.
-    fn bind_prefixes(&mut self, schema: &Schema, rows: &RowSpace) -> Result<(), Error> {
+    fn bind_prefixes(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        readers: &[(usize, Target)],
+    ) -> Result<(), Error> {
         if self.head.tree.len() > SMALL_RANK_PARTITION {
             return Ok(());
         }
         let mut subjects = BTreeSet::new();
-        for target in &self.reached {
+        for (_, target) in readers {
             if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. })
                 && rows.get(&directory_key(target.1))?.is_some()
             {
@@ -258,6 +266,10 @@ impl Backing {
 }
 
 impl DerivedState {
+    pub(crate) fn seed_visits(&self) -> u64 {
+        self.backing.as_ref().map_or(0, |b| b.seed_visits)
+    }
+
     pub(crate) fn loaded_targets(&self) -> u64 {
         let Some(backing) = &self.backing else {
             return 0;

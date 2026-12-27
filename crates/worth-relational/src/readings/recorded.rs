@@ -3,6 +3,10 @@ use crate::{RowKey, Scope, SystemCluster, PRESENCE};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
+mod page;
+pub use page::PageRoutes;
+pub(super) use page::Route;
+
 type Aspects = BTreeSet<SchemaAspectId>;
 type Name = &'static str;
 
@@ -63,7 +67,8 @@ pub enum RecordedRead {
     },
     Coverage {
         producer: Name,
-        partition: Option<Vec<u8>>,
+        partition: Option<(usize, EntityId)>,
+        routes: PageRoutes,
     },
     Index {
         index: Name,
@@ -80,6 +85,7 @@ pub enum RecordedRead {
     /// The settled pairs of one end, with the coverage of their page.
     Pairs {
         producer: Name,
+        routes: PageRoutes,
         operands: Vec<u8>,
     },
 }
@@ -107,7 +113,7 @@ impl RecordedReads {
             .collect();
         (self.coarsening() == mask).then_some(self)
     }
-    // Directory changes cross the name and coverage routes. Pair operands
+    // A moved witness regrounds its rows and crosses their postings. Pair operands
     // let the host compare the entire disclosed page, including its gaps.
     // Coarsened coverage lacks those operands and keeps the epoch fence.
     pub(super) fn compares_placements(&self) -> bool {
@@ -203,8 +209,12 @@ impl RecordedRead {
                 projected,
                 ..
             } => 16 + operands.len() + 4 * projected.len(),
-            Self::Coverage { partition, .. } => 16 + partition.as_ref().map_or(0, Vec::len),
-            Self::Pairs { operands, .. } => 16 + operands.len(),
+            Self::Coverage {
+                partition, routes, ..
+            } => 16 + usize::from(partition.is_some()) * 24 + routes.bytes(),
+            Self::Pairs {
+                operands, routes, ..
+            } => 16 + operands.len() + routes.bytes(),
             Self::Output { .. } | Self::Neighbours { .. } | Self::Relation { .. } => 32,
         };
         bytes.div_ceil(64)
@@ -272,10 +282,16 @@ impl RecordedRead {
             Self::Query {
                 table, projected, ..
             } => merge(table, projected),
-            Self::Coverage { producer, .. } | Self::Pairs { producer, .. } => {
+            Self::Coverage {
+                producer, routes, ..
+            }
+            | Self::Pairs {
+                producer, routes, ..
+            } => {
                 out.insert(Self::Coverage {
                     producer,
                     partition: None,
+                    routes: routes.widen(),
                 });
             }
             Self::Resolution(..)
@@ -322,75 +338,14 @@ impl RecordedRead {
                     post(edge(*relation, Some((*owner, *incoming))));
                 }
             }
-            Self::Coverage { .. } | Self::Pairs { .. } => post(coverage()),
+            Self::Coverage {
+                partition, routes, ..
+            } => routes.route(partition.is_none(), post),
+            Self::Pairs { routes, .. } => routes.route(false, post),
         }
     }
 }
 
-// Logical keys in a private source. The cluster distinguishes row, table,
-// direction and coverage, independently of the changed row's placement.
-fn field(row: Option<EntityId>, table: TableId, aspect: SchemaAspectId) -> RowKey {
-    RowKey::new(
-        Scope::Branch,
-        u64::from(row.is_none()),
-        row.unwrap_or(EntityId::new(table, 0, 0)),
-        aspect,
-    )
-}
-fn whole(row: Option<EntityId>, table: TableId) -> RowKey {
-    RowKey::new(
-        Scope::Branch,
-        6 + u64::from(row.is_none()),
-        row.unwrap_or(EntityId::new(table, 0, 0)),
-        PRESENCE,
-    )
-}
-fn columns(row: Option<EntityId>, table: TableId, aspects: &Aspects, mut post: impl FnMut(RowKey)) {
-    if aspects.is_empty() {
-        post(whole(row, table));
-        return;
-    }
-    post(field(row, table, PRESENCE));
-    for &aspect in aspects {
-        post(field(row, table, aspect));
-    }
-}
-fn edge(relation: u32, owner: Option<(EntityId, bool)>) -> RowKey {
-    let (cluster, id) = owner.map_or((2, crate::rows::NO_ITEM), |(id, incoming)| {
-        (3 + u64::from(incoming), id)
-    });
-    RowKey::new(Scope::Branch, cluster, id, SchemaAspectId::new(relation))
-}
-// A successor or its owner may move independently of the held name.
-// Cross the graph route without keeping private lineage keys in the memo.
-fn names() -> RowKey {
-    RowKey::new(Scope::Branch, 8, crate::rows::NO_ITEM, PRESENCE)
-}
-fn coverage() -> RowKey {
-    RowKey::new(Scope::Branch, 5, crate::rows::NO_ITEM, PRESENCE)
-}
-pub(super) fn changed(keys: impl Iterator<Item = RowKey>) -> BTreeSet<RowKey> {
-    let mut result = BTreeSet::new();
-    for key in keys {
-        if crate::is_lineage_row(&key)
-            || key.cluster() == SystemCluster::NameHolders.id()
-            || key.cluster() == SystemCluster::Directory.id()
-        {
-            result.insert(names());
-        }
-        let id = key.entity();
-        let relation = key.aspect().get();
-        let incoming = key.cluster() == SystemCluster::RelationIn.id();
-        if incoming || key.cluster() == SystemCluster::RelationOut.id() {
-            result.insert(edge(relation, None));
-            result.insert(edge(relation, Some((id, incoming))));
-        } else {
-            for row in [Some(id), None] {
-                result.insert(field(row, id.table(), key.aspect()));
-                result.insert(whole(row, id.table()));
-            }
-        }
-        result.insert(coverage());
-    }
-    result
-}
+mod routing;
+pub(super) use routing::changed;
+use routing::*;

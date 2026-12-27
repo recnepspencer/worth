@@ -55,7 +55,8 @@ impl Demand {
     }
 }
 
-const LAYOUT: u64 = 2;
+// Page observations now carry reverse routes. Older generations are cache misses.
+const LAYOUT: u64 = 3;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();

@@ -1,6 +1,7 @@
 //! The fields of a canonical observation. Keep operands for disclosed
 //! comparisons and the exact route for registration after a cold hit.
 mod names;
+mod page;
 
 use super::RecordedRead as Read;
 use crate::{Error, StoredCell};
@@ -126,23 +127,32 @@ impl Read {
                 ]);
                 columns(out, projected);
             }
-            Read::Pairs { producer, operands } => out.extend([
-                Text("pairs".into()),
-                Text((*producer).into()),
-                bytes(operands)?,
-            ]),
+            Read::Pairs {
+                producer,
+                operands,
+                routes,
+            } => {
+                out.extend([
+                    Text("pairs".into()),
+                    Text((*producer).into()),
+                    bytes(operands)?,
+                ]);
+                routes.encode(out);
+            }
             Read::Coverage {
                 producer,
                 partition,
+                routes,
             } => {
                 out.extend([
                     Text("coverage".into()),
                     Text((*producer).into()),
                     Bool(partition.is_some()),
                 ]);
-                if let Some(key) = partition {
-                    out.push(bytes(key)?);
+                if let Some((side, key)) = partition {
+                    out.extend([UInt(usize_to_u64(*side)), Entity(*key)]);
                 }
+                routes.encode(out);
             }
         }
         Ok(())
@@ -321,21 +331,8 @@ impl<'a> StoredReads<'a> {
                     projected,
                 })
             }
-            ReadSource::Pairs => {
-                let operands = self.bytes()?;
-                name.map(|producer| Read::Pairs { producer, operands })
-            }
-            ReadSource::Coverage => {
-                let partition = if self.flag()? {
-                    Some(self.bytes()?)
-                } else {
-                    None
-                };
-                name.map(|producer| Read::Coverage {
-                    producer,
-                    partition,
-                })
-            }
+            ReadSource::Pairs => self.pairs(name)?,
+            ReadSource::Coverage => self.coverage(name)?,
         };
         Some(read.map_or(DecodedRead::Uninstalled, DecodedRead::Installed))
     }

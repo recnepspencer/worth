@@ -259,6 +259,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     // The one scheduler also looks at rows the writer may not see.
     if !schema.has_witnessed_rows() {
         report.scheduler_visits = ready.visits;
+        report.seed_visits = stages.state.seed_visits();
     }
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {

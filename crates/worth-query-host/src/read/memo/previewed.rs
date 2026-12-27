@@ -14,22 +14,6 @@ use crate::memo::{Answer, Answers, Cached};
 use crate::read::PinnedSnapshot;
 use crate::Error;
 
-/// `reading`'s committed memo, if it is still valid on the rows of
-/// `disclosure`. Reads the slot and writes nothing, so it needs no leave to
-/// persist. A candidate that moves its relation epoch has no memo: landing
-/// it would start an epoch nothing was computed at.
-fn recall(
-    pinned: &Pinned,
-    named @ (decl, _): (ProducerDecl, [u8; 32]),
-    reading: &Reading<'_>,
-    disclosure: &MemoDisclosure,
-) -> Result<Option<Cached>, Error> {
-    if !disclosure.view.epoch_certified() {
-        return Ok(None);
-    }
-    Slot::open(pinned, named, reading, disclosure.clone())?.lookup(pinned, decl)
-}
-
 /// A released preview's answer to `key` whose reads stand here unchanged,
 /// with everything below it there. The caller still checks its witnesses.
 fn candidate(pinned: &Pinned, disclosure: &MemoDisclosure, key: ReadingKey) -> Option<Answers> {
@@ -97,10 +81,18 @@ impl<P> PinnedSnapshot<P> {
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = disclosure.key(identity);
         let reusable = !decl.requires_fresh_occurrence();
-        if reusable {
+        if reusable && disclosure.view.epoch_certified() {
+            if let Some(local) = pinned.kept(&key)
+                && let Some(view) = disclosure.relying(pinned, &local)?
+            {
+                call.evidence.get_mut().hit(&local, view);
+                return Ok(decode_atomic(&local.value).map_err(Error::from)?);
+            }
             let committed = match dependencies::preview(pinned, &disclosure, identity)? {
                 Some(answer) => Some(answer),
-                None => recall(pinned, (decl, identity), &reading, &disclosure)?.map(Arc::new),
+                None => Slot::open(pinned, (decl, identity), &reading, disclosure.clone())?
+                    .lookup(pinned, decl)?
+                    .map(Arc::new),
             };
             let missed = committed.is_none().then_some(key);
             let earlier = missed.and_then(|key| candidate(pinned, &disclosure, key));

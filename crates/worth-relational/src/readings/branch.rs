@@ -249,6 +249,7 @@ impl Branch {
         &mut self,
         head: CommitId,
         changes: &[RowChange],
+        rows: &RowSpace,
         areas: Vec<crate::regions::RowCrossing>,
     ) -> Result<u64, Error> {
         self.position += 1;
@@ -262,7 +263,7 @@ impl Branch {
             self.positions.remove(&old);
         }
         let mut marked = BTreeSet::new();
-        for key in recorded::changed(changes.iter().map(|change| change.key)) {
+        for key in recorded::changed(changes, rows)? {
             let impact = self
                 .graph
                 .impact(
@@ -330,63 +331,4 @@ impl Drop for Branch {
     }
 }
 
-/// Frozen reverse edges for an unpublished attempt. Only this private
-/// frontier is advanced and the branch's confirmation history is untouched.
-pub struct Preview {
-    graph: ReadingGraph,
-    id: ReadingId,
-    signal: NodeId,
-    basis: CommitId,
-}
-
-impl Readings {
-    pub fn preview(&self, key: &ReadingKey, tried: &[ReadingId]) -> Option<Preview> {
-        let branch = self.branches.get(&key.branch)?;
-        let node = *branch.candidates(key).find(|&&node| {
-            branch.nodes.get(&node).is_some_and(|n| {
-                n.live.load(Ordering::Acquire)
-                    && !tried
-                        .iter()
-                        .any(|id| id.node == node && id.generation == n.generation)
-            })
-        })?;
-        let n = branch.nodes.get(&node)?;
-        Some(Preview {
-            graph: branch.graph.clone(),
-            signal: n.signal,
-            id: ReadingId {
-                branch: key.branch,
-                node,
-                generation: n.generation,
-            },
-            basis: n.basis,
-        })
-    }
-}
-
-impl Preview {
-    pub fn candidate(&self) -> (ReadingId, CommitId) {
-        (self.id, self.basis)
-    }
-    pub fn advance(self, old: &ReadView, staged: &ReadView) -> Result<ReadsToCompare, Error> {
-        let changes = crate::commit::diff_rows(old.rows(), staged.rows())?;
-        let held = self
-            .graph
-            .peek(self.signal)
-            .map_err(signal)?
-            .ok_or(Error::Poisoned)?;
-        if !held.1.is_empty() {
-            return Ok(ReadsToCompare::All);
-        }
-        let mut crossed = BTreeSet::new();
-        for key in recorded::changed(changes.iter().map(|change| change.key)) {
-            if let Some(reads) = held.0.get(&key) {
-                crossed.extend(reads);
-                if crossed.len() > 64 {
-                    return Ok(ReadsToCompare::All);
-                }
-            }
-        }
-        Ok(ReadsToCompare::Crossed(crossed))
-    }
-}
+mod preview;

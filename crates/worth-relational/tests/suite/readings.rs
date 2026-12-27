@@ -1,5 +1,7 @@
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{ReadSession, RecordedRead as Read, RecordedReads};
+use worth_relational::{
+    PageRoutes, ReadSession, RecordedRead as Read, RecordedReads, WatchFootprint,
+};
 
 fn record(count: u32, read: impl Fn(u32) -> Read) -> RecordedReads {
     let mut session = ReadSession::default();
@@ -11,6 +13,14 @@ fn record(count: u32, read: impl Fn(u32) -> Read) -> RecordedReads {
 
 const TABLE: TableId = TableId::new(7);
 const HEIGHT: SchemaAspectId = SchemaAspectId::new(9);
+
+fn page(key: Option<EntityId>) -> PageRoutes {
+    let mut routes = PageRoutes::recording(&WatchFootprint::new().with(TABLE, HEIGHT));
+    if let Some(key) = key {
+        routes.posting(HEIGHT, key);
+    }
+    routes
+}
 
 #[test]
 fn only_overflow_coarsens_rows_and_output_columns() {
@@ -99,23 +109,27 @@ fn query_and_coverage_overflow_retain_their_scope() {
         }]
     );
     let reads = record(65537, |i| Read::Coverage {
+        routes: page(Some(EntityId::new(TABLE, u64::from(i), 1))),
         producer: "bounds",
-        partition: Some(i.to_le_bytes().to_vec()),
+        partition: Some((0, EntityId::new(TABLE, u64::from(i), 1))),
     });
     assert_eq!(
         reads.reads(),
         [Read::Coverage {
+            routes: page(None),
             producer: "bounds",
             partition: None
         }]
     );
     let reads = record(65537, |i| Read::Pairs {
+        routes: page(Some(EntityId::new(TABLE, u64::from(i), 1))),
         producer: "near",
         operands: i.to_le_bytes().to_vec(),
     });
     assert_eq!(
         reads.reads(),
         [Read::Coverage {
+            routes: page(None),
             producer: "near",
             partition: None
         }]
@@ -214,8 +228,9 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
                     projected,
                 },
                 6 => Read::Coverage {
+                    routes: page(Some(row)),
                     producer: "path",
-                    partition: Some(operands),
+                    partition: Some((0, row)),
                 },
                 7 => Read::Index {
                     index: "area",
@@ -228,6 +243,7 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
                 },
                 9 => Read::Relation { relation: id },
                 10 => Read::Pairs {
+                    routes: page(Some(row)),
                     producer: "pair",
                     operands,
                 },
