@@ -14,7 +14,8 @@ use worth_jobs::{
     PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
@@ -32,6 +33,11 @@ pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
+/// Every parcel the reader may see.
+#[derive(WorthQuery)]
+#[worth(query = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
+pub struct Parcels;
+
 #[derive(WorthAction)]
 #[worth(action = "relay.ship", writes(Parcel, JobRun), effect = external)]
 pub struct Ship {}
@@ -42,6 +48,7 @@ worth_program! {
     version: 1,
     entities: [Parcel],
     records: [JobRun, PluginRecord],
+    queries: [Parcels],
     actions: [Ship, Receive],
     effects: [JobDispatch<ReviewedSync>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -144,7 +151,7 @@ impl WorthJob for ReviewedSync {
     type Admit = Receive;
 }
 
-fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::InstalledPlugin> {
+pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::InstalledPlugin> {
     let mut spec = erp_sync_manifest("reviewed-sync", w.sync.connector.key().verifying_key());
     spec.admission = PluginAdmission::of(ReviewedSync::ADMISSION);
     spec.webhooks.clear();
@@ -159,7 +166,7 @@ fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::InstalledPl
     Ok(plugin)
 }
 
-fn reviewers(
+pub(super) fn reviewers(
     home: &Home<Relay>,
 ) -> Test<(
     worth_query_host::Session<Relay>,

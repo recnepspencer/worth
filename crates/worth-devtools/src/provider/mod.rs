@@ -10,6 +10,7 @@ mod admission;
 mod observer;
 mod sandbox;
 mod trial;
+mod workload;
 
 use std::fmt;
 
@@ -20,6 +21,11 @@ pub use admission::{
     AdmissionPluginBench, AdmissionReport, AdmissionWorld, QuarantineObservation,
 };
 pub use sandbox::SandboxProvider;
+pub use workload::{
+    check_workload_admission_plugin, Inapplicable, WorkloadAdmissionBench, WorkloadAdmissionCheck,
+    WorkloadAdmissionFault, WorkloadAdmissionOutcome, WorkloadAdmissionReport,
+    WorkloadAdmissionStatus, WorkloadAdmissionWorld,
+};
 
 use crate::Error;
 use observer::Observer;

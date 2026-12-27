@@ -174,6 +174,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
     let edits = items(definition(MODEL, "edits"));
     let answers = items(definition(MODEL, "answers"));
     assert_eq!(edits.len(), answers.len());
+    let posture = s.pin().unwrap().disclosure_fingerprint().unwrap();
     let mut moving = None;
     // Each floor already holds its initial answer without the moving room.
     let mut seen = std::collections::BTreeSet::new();
@@ -198,6 +199,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
         });
         let [one, two, wake_one, wake_two]: [u64; 4] = numbers(expected).try_into().unwrap();
         let pin = s.pin().unwrap();
+        assert_eq!(pin.disclosure_fingerprint().unwrap(), posture, "{action}");
         let after = stats();
         for (i, (key, count, wakes)) in [(1, one, wake_one), (2, two, wake_two)]
             .into_iter()
@@ -214,11 +216,9 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             if wakes == 0 {
                 assert_eq!(change.footprint_skips, 0, "{action} floor {key}");
             }
-            // Removing the co-disclosure edge also advances the authorization
-            // epoch. Memo reuse cannot cross it, even for an unaffected probe.
-            // A settlement wake can return to a previously observed projection.
-            let new_match = floor == key && start <= 100 && seen.insert((key, start));
-            let runs = u64::from(floor == 0 || new_match);
+            // Deletion restores floor one's cached miss and leaves floor
+            // two's hit intact. Only a new matching projection needs a memo run.
+            let runs = u64::from(floor == key && start <= 100 && seen.insert((key, start)));
             assert_eq!(memo(&home, &s, key), (count, runs), "{action} floor {key}");
         }
         let mut ran = std::mem::take(&mut *calls.lock().unwrap());

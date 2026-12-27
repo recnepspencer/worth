@@ -304,7 +304,11 @@ plugin for its purpose and hands out no governance, home storage or raw
 home. `worth-devtools::check_admission_plugin` certifies a plugin: the
 seven provider checks on its driver, then that no zombie lease, revoked
 delegation, out-of-order event or environment fork lands its work and that
-it reads nothing outside its purpose. `proofs/lean/AdmissionSoundness`
+it reads nothing outside its purpose. `check_workload_admission_plugin`
+certifies a staged plugin that only runs jobs as a workload principal: the
+checks that need an effect driver, a webhook or a delegation are reported
+as not applicable, and an expired lease and a cancelled job are checked
+too. `proofs/lean/AdmissionSoundness`
 proves the four laws those checks test: plugin view non-interference
 (`PluginS8`), sequence-guarded ingress (`MonotonicIngress`), staging
 quarantine (`StagingQuarantine`) and fenced admission
