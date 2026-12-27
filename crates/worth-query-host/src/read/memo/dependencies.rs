@@ -3,6 +3,7 @@
 mod columns;
 use super::predicates::Probe;
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use crate::memo::stored::Demand;
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use columns::Columns;
@@ -75,10 +76,12 @@ pub(super) fn resident(
     }
 }
 
+/// An answer a branch this one forked from holds, now kept as `demand`. Those
+/// it demanded are left behind: their slots are that branch's own.
 pub(super) fn fork(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    key: ReadingKey,
+    (key, demand): (ReadingKey, Demand),
 ) -> Option<Cached> {
     let graph = pinned.core.rel.readings();
     let candidates = graph.lock().ok()?.ancestors(&key, &disclosure.view);
@@ -106,7 +109,11 @@ pub(super) fn fork(
         )
         .unwrap_or(false)
         {
-            return Some(cached.at(disclosure.commit()));
+            return Some(Cached {
+                demand,
+                demands: Default::default(),
+                ..cached.at(disclosure.commit())
+            });
         }
     }
     None
@@ -362,7 +369,7 @@ pub(super) fn preview(
     if !disclosure.view.epoch_certified() {
         return Ok(None);
     }
-    let key = ReadingKey::new(identity, disclosure.posture.bytes(), &disclosure.view);
+    let key = disclosure.key(identity);
     let mut tried = Vec::new();
     loop {
         let Some(private) = pinned.core.rel.readings().lock()?.preview(&key, &tried) else {

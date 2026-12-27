@@ -23,6 +23,7 @@ mod bounds;
 mod disclosure;
 mod landing;
 mod mismatches;
+mod nested;
 mod revisions;
 
 #[derive(Clone, Debug, PartialEq, WorthSchema)]

@@ -207,6 +207,13 @@ lands leaves nothing to retire. Reading again runs the producer when
   was already there;
 - a typed ancestor (`try_produce`) refused, for everything below it.
 
+`produce_persisted` saves nested answers the same way whenever it finds an
+answer that was only in memory: one a plain `produce` left there, or one a
+preview reused. If a nested answer its causes lead through is gone from memory
+and disk, it runs the producer again instead of saving it with causes missing.
+On a new branch it runs that one producer again too, and the nested ones only
+where their reads differ, since each branch saves its own.
+
 ## Reopening a memo
 
 A saved row starts with the slot binding, branch, commit and generation

@@ -1,10 +1,8 @@
 //! What a preview computes, held until everything it read is released.
-use std::sync::{Arc, PoisonError};
-
-use worth_relational::ReadingKey;
+use std::sync::PoisonError;
 
 use super::{Fence, Pinned};
-use crate::memo::{include, Answer};
+use crate::memo::Answers;
 use crate::Error;
 
 impl Pinned {
@@ -19,11 +17,11 @@ impl Pinned {
         }
     }
 
-    /// Holds `answer` of this preview, and what it demanded, for its release.
-    pub(crate) fn keep(&self, key: ReadingKey, answer: &Arc<Answer>) {
+    /// Holds `answers` of this preview for its release.
+    pub(crate) fn keep(&self, answers: Answers) {
         if let Some(kept) = &self.kept {
             let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
-            include(&mut kept, key, answer);
+            kept.extend(answers);
         }
     }
 

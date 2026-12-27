@@ -7,74 +7,75 @@ use std::sync::Arc;
 use worth_query_decl::{decode_atomic, Declares, Producer, ProducerDecl, WorthProducer};
 use worth_relational::{ReadingKey, ReadsToCompare};
 
-use super::persisted::{recall, Slot};
-use super::{dependencies, publication::Pending, Call, Confined, MemoDisclosure, Reading};
+use super::persisted::Slot;
+use super::{dependencies, Call, Confined, MemoDisclosure, Reading};
 use crate::disclose::Pinned;
-use crate::memo::{include, Answer, Answers, Cached};
+use crate::memo::{Answer, Answers, Cached};
 use crate::read::PinnedSnapshot;
 use crate::Error;
 
-/// A released preview's answer to `key` whose reads stand here unchanged.
-/// The caller still checks its witnesses.
-fn candidate(pinned: &Pinned, disclosure: &MemoDisclosure, key: ReadingKey) -> Option<Arc<Answer>> {
+/// `reading`'s committed memo, if it is still valid on the rows of
+/// `disclosure`. Reads the slot and writes nothing, so it needs no leave to
+/// persist. A candidate that moves its relation epoch has no memo: landing
+/// it would start an epoch nothing was computed at.
+fn recall(
+    pinned: &Pinned,
+    named @ (decl, _): (ProducerDecl, [u8; 32]),
+    reading: &Reading<'_>,
+    disclosure: &MemoDisclosure,
+) -> Result<Option<Cached>, Error> {
+    if !disclosure.view.epoch_certified() {
+        return Ok(None);
+    }
+    Slot::open(pinned, named, reading, disclosure.clone())?.lookup(pinned, decl)
+}
+
+/// A released preview's answer to `key` whose reads stand here unchanged,
+/// with everything below it there. The caller still checks its witnesses.
+fn candidate(pinned: &Pinned, disclosure: &MemoDisclosure, key: ReadingKey) -> Option<Answers> {
     if !disclosure.view.epoch_certified() {
         return None;
     }
-    let kept = pinned.core.memo.lock().ok()?.previewed(&key);
-    let stands = |(basis, answer): (Arc<_>, Arc<Answer>)| {
-        let reads = &answer.cached.reads;
+    let previews = pinned.core.memo.lock().ok()?.previewed(&key);
+    let stands = |(basis, kept): (Arc<_>, Arc<Answers>)| {
+        let reads = &kept.get(&key)?.cached.reads;
         dependencies::compare(pinned, disclosure, reads, &basis, &ReadsToCompare::All)
             .unwrap_or(false)
-            .then_some(answer)
+            .then_some(kept)
     };
-    kept.into_iter().find_map(stands)
+    let kept = previews.into_iter().find_map(stands)?;
+    let (mut found, mut next) = (Answers::new(), vec![key]);
+    while let Some(key) = next.pop() {
+        if let Some(answer) = kept.get(&key)
+            && found.insert(key, answer.clone()).is_none()
+        {
+            let below = answer.cached.demands.iter();
+            next.extend(below.map(|demand| disclosure.key(demand.identity)));
+        }
+    }
+    Some(found)
 }
 
-/// The answer a published pin adopts, with what it demanded.
+/// The answer a published pin adopts, and the ones below it: their reads
+/// are among its own, and those stand.
 pub(super) fn adopt(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     key: ReadingKey,
 ) -> Option<(Cached, Answers)> {
-    let answer = candidate(pinned, disclosure, key)?;
-    let cached = answer.cached.at(disclosure.commit());
-    Some((cached, answer.children.clone()))
-}
-
-/// Stages everything below an adopted answer as if it had been computed
-/// here: its parent took in all their reads, and those stand.
-pub(super) fn carry(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    children: Answers,
-    persist: bool,
-    pending: &mut Pending,
-) -> Result<(), Error> {
-    let mut below = Answers::new();
-    for (key, child) in &children {
-        include(&mut below, *key, child);
-    }
-    for (key, child) in below {
-        let cached = Arc::new(child.cached.at(disclosure.commit()));
-        if pending.reserve(pinned, key, &cached, &mut Default::default())? {
-            if persist {
-                let slot = Slot::bound(child.binding, child.output, disclosure.clone());
-                (pending.saves).stage(slot, child.decl, disclosure, cached.clone());
-            }
-            pending.resident.insert(key, cached);
-        }
-    }
-    Ok(())
+    let mut found = candidate(pinned, disclosure, key)?;
+    let cached = found.remove(&key)?.cached.at(disclosure.commit());
+    Some((cached, found))
 }
 
 impl Call {
-    /// Leaves `answer` to the parent, and to the preview unless a typed
-    /// ancestor may still refuse.
-    fn preview(&mut self, pinned: &Pinned, key: ReadingKey, answer: Arc<Answer>) {
+    /// Leaves `answers` to the preview, once no typed ancestor may refuse.
+    fn preview(&mut self, pinned: &Pinned, answers: Answers) {
+        let kept = &mut self.evidence.get_mut().pending.previewed;
+        kept.extend(answers);
         if !self.inherited.deferred {
-            pinned.keep(key, &answer);
+            pinned.keep(std::mem::take(kept));
         }
-        self.evidence.get_mut().pending.previewed = Answers::from([(key, answer)]);
     }
 }
 
@@ -94,47 +95,41 @@ impl<P> PinnedSnapshot<P> {
     {
         let pinned = &self.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
-        let key = ReadingKey::new(identity, disclosure.posture.bytes(), &disclosure.view);
+        let key = disclosure.key(identity);
         let reusable = !decl.requires_fresh_occurrence();
         if reusable {
             let committed = match dependencies::preview(pinned, &disclosure, identity)? {
                 Some(answer) => Some(answer),
-                None => recall(pinned, decl, &reading, &disclosure)?.map(Arc::new),
+                None => recall(pinned, (decl, identity), &reading, &disclosure)?.map(Arc::new),
             };
             let missed = committed.is_none().then_some(key);
             let earlier = missed.and_then(|key| candidate(pinned, &disclosure, key));
-            if let Some(cached) = committed.or_else(|| Some(earlier.as_ref()?.cached.clone()))
+            if let Some(cached) =
+                committed.or_else(|| Some(earlier.as_ref()?.get(&key)?.cached.clone()))
                 && let Some(view) = disclosure.relying(pinned, &cached)?
             {
                 pinned.note_recall();
                 call.evidence.get_mut().hit(&cached, view);
-                if let Some(answer) = earlier {
-                    call.preview(pinned, key, answer);
+                if let Some(answers) = earlier {
+                    call.preview(pinned, answers);
                 }
                 return Ok(decode_atomic(&cached.value).map_err(Error::from)?);
             }
         }
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
-        if reusable
-            && pinned.records()
-            && !evidence.incomplete
-            && let Some(cached) = evidence.complete(pinned, value, (disclosure.commit(), None))?
-        {
+        if reusable && pinned.records() && !evidence.incomplete {
+            let from = (disclosure.commit(), None);
+            let slot = Slot::open(pinned, (decl, identity), &reading, disclosure)?;
+            let Some(cached) = evidence.complete(pinned, value, slot.demand, from)? else {
+                return Ok(output);
+            };
             let memo = &pinned.core.memo;
             let charge =
                 (memo.lock().map_err(Error::from)?).reserve(&cached, &mut evidence.recording);
-            if let Some(charge) = charge {
-                let slot = Slot::open(pinned, decl, &reading, disclosure)?;
-                let answer = Answer {
-                    cached,
-                    decl,
-                    binding: slot.binding,
-                    output: slot.output,
-                    children: std::mem::take(&mut evidence.pending.previewed),
-                    _charge: charge,
-                };
-                call.preview(pinned, key, Arc::new(answer));
+            if let Some(_charge) = charge {
+                let answer = Arc::new(Answer { cached, _charge });
+                call.preview(pinned, Answers::from([(key, answer)]));
             }
         }
         Ok(output)

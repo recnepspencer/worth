@@ -352,14 +352,15 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
             &pin,
             Reading::for_rows(b"parent", &[]),
             |parent| {
-                for key in [b"child-a", b"child-b"] {
+                for (held, key) in [(1, b"child-a"), (2, b"child-b")] {
                     parent.produce::<Cloth, _, _>(Reading::for_rows(key, &[id.id()]), |child| {
                         weave(child, id)
                     })?;
                     assert_eq!(
                         (stats().nodes, stats().staged, stats().read_units),
-                        // One staged child and the parent's deduplicated read.
-                        (0, 1, 2)
+                        // One staged child, the parent's deduplicated read and
+                        // what it holds to find each child again.
+                        (0, 1, 2 + 2 * held)
                     );
                 }
                 assert_eq!(stats().not_admitted, 1);

@@ -18,7 +18,10 @@ pub struct RecipeStamp {
 /// An empty column set requests the whole row.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RecordedRead {
-    Resolution(worth_value::PersistentNameId, crate::ResolutionSelection),
+    Resolution(
+        worth_value::PersistentNameId,
+        crate::naming::ResolutionSelection,
+    ),
     HeldName(EntityId),
     Row {
         row: EntityId,
@@ -173,13 +176,13 @@ impl RecordedRead {
             Self::HeldName(_) => 16,
             Self::Resolution(_, selection) => {
                 32 + match selection {
-                    crate::ResolutionSelection::BoundedByCarriers(ids) => 16 * ids.len(),
-                    crate::ResolutionSelection::TypedSide {
+                    crate::naming::ResolutionSelection::BoundedByCarriers(ids) => 16 * ids.len(),
+                    crate::naming::ResolutionSelection::TypedSide {
                         context, column, ..
                     } => context.len() + column.len(),
-                    crate::ResolutionSelection::Exact
-                    | crate::ResolutionSelection::AllDescendants
-                    | crate::ResolutionSelection::KeepSide(_) => 8,
+                    crate::naming::ResolutionSelection::Exact
+                    | crate::naming::ResolutionSelection::AllDescendants
+                    | crate::naming::ResolutionSelection::KeepSide(_) => 8,
                 }
             }
             Self::Row { aspects, .. }

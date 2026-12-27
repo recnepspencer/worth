@@ -80,7 +80,7 @@ const CAUSES: CausalBudget = CausalBudget {
 };
 
 /// Why the total is what it is, and what a change to a side reaches.
-fn causes(
+pub(super) fn causes(
     pin: &PinnedSnapshot<Mill>,
     ids: &[Id],
 ) -> (DerivedCauseTree<FieldId>, ImpactReport<FieldId>) {

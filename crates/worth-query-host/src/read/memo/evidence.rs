@@ -8,11 +8,12 @@ use worth_authz::Rights;
 use worth_home::ReleaseFence;
 use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::ProducerDecl;
-use worth_relational::ReadView;
+use worth_relational::{ReadView, ReadingKey};
 
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{stored::Input, Cached, Witness};
+use crate::memo::stored::{Demand, Input};
+use crate::memo::{Cached, Witness};
 use crate::Error;
 
 #[derive(Default)]
@@ -23,6 +24,9 @@ pub(super) struct Evidence {
     witness_units: usize,
     /// Direct causal inputs, recorded only while the call is traced.
     pub(super) inputs: Arc<BTreeSet<Input>>,
+    /// The finished reading itself, and what it demanded.
+    pub(super) demand: Option<Demand>,
+    demands: Arc<BTreeSet<Demand>>,
     pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -32,12 +36,16 @@ pub(super) struct Evidence {
 
 impl Evidence {
     pub(super) fn account(&mut self, pinned: &Pinned) {
-        let total = self.session.units() + self.witness_units + Input::units(self.inputs.len());
+        let total = self.session.units()
+            + self.witness_units
+            + Input::units(self.inputs.len())
+            + Demand::units(self.demands.len());
         if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
             self.incomplete = true;
             self.session = Default::default();
             self.witnesses = Default::default();
             self.inputs = Default::default();
+            self.demands = Default::default();
             self.recording = Default::default();
         }
     }
@@ -68,6 +76,9 @@ impl Evidence {
         if let Some((id, index)) = output {
             self.inputs = Arc::new(BTreeSet::from([Input::Child(id, index)]));
         }
+        if let Some(demand) = self.demand {
+            self.demands = Arc::new(BTreeSet::from([demand]));
+        }
         self
     }
     fn witness(&mut self, pinned: &Pinned, witness: Witness) {
@@ -97,6 +108,9 @@ impl Evidence {
         if !demand.inputs.is_empty() {
             Arc::make_mut(&mut self.inputs).extend(demand.inputs.iter().copied());
         }
+        if !demand.demands.is_empty() {
+            Arc::make_mut(&mut self.demands).extend(demand.demands.iter().copied());
+        }
         self.account(pinned);
         for witness in demand.witnesses.iter().cloned() {
             self.witness(pinned, witness);
@@ -106,6 +120,7 @@ impl Evidence {
         self.completed = Some(cached.reads.clone());
         self.witnesses = cached.witnesses.clone();
         self.inputs = cached.inputs.clone();
+        self.demand = Some(cached.demand);
         self.cached.push(view);
     }
     pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
@@ -131,6 +146,7 @@ impl Evidence {
         &mut self,
         pinned: &Pinned,
         value: worth_value::Value,
+        demand: Demand,
         (from, publication): (CommitId, Option<u64>),
     ) -> Result<Option<Arc<Cached>>, Error> {
         let cached = Cached {
@@ -142,7 +158,10 @@ impl Evidence {
             reads: Arc::new(std::mem::take(&mut self.session).finish()),
             witnesses: self.witnesses.clone(),
             inputs: self.inputs.clone(),
+            demand,
+            demands: self.demands.clone(),
         };
+        self.demand = Some(demand);
         self.completed = Some(cached.reads.clone());
         if cached.units() > 65536 {
             self.incomplete = true;
@@ -184,6 +203,10 @@ impl MemoDisclosure {
     pub(super) fn capture(pinned: &Pinned) -> Result<Self, Error> {
         let (posture, view) = pinned.disclosed()?;
         Ok(Self { posture, view })
+    }
+
+    pub(super) fn key(&self, identity: [u8; 32]) -> ReadingKey {
+        ReadingKey::new(identity, self.posture.bytes(), &self.view)
     }
 
     /// An answer found valid here may leave out a row that only the head

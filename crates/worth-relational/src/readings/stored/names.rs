@@ -1,9 +1,8 @@
 //! Durable operands of a disclosed name resolution. Variable-size operands
 //! use spillable fields so a carrier list cannot exhaust the row's slots.
-use super::reads::Fields;
-use crate::Error;
+use super::StoredReads;
+use crate::{naming::ResolutionSelection as Selection, Error};
 use worth_id::EntityId;
-use worth_relational::ResolutionSelection as Selection;
 use worth_value::{InlineBytes, Value};
 
 pub(super) fn encode(selection: &Selection, row: &mut Vec<Value>) -> Result<(), Error> {
@@ -29,8 +28,8 @@ pub(super) fn encode(selection: &Selection, row: &mut Vec<Value>) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn decode(fields: &mut Fields<'_>) -> Option<Selection> {
-    let operand = |fields: &mut Fields<'_>| {
+pub(super) fn decode(fields: &mut StoredReads<'_>) -> Option<Selection> {
+    let operand = |fields: &mut StoredReads<'_>| {
         let Value::Bytes(bytes) = fields.0.split_off_first()? else {
             return None;
         };

@@ -7,8 +7,9 @@ reads only what it recorded (Computed), which Confined enforces, and a parent
 records what its children did, which Evidence::merge does.
 Modeled Rust paths: crates/worth-query-host/src/read/memo/dependencies.rs
 resident, compare and fork, crates/worth-query-host/src/read/memo/previewed.rs
-candidate, adopt and carry, crates/worth-query-host/src/disclose/pinned/kept.rs
-release_kept, and crates/worth-query-host/src/memo/store.rs MemoStats.
+candidate and adopt, crates/worth-query-host/src/read/memo/nested.rs find,
+crates/worth-query-host/src/disclose/pinned/kept.rs release_kept, and
+crates/worth-query-host/src/memo/store.rs MemoStats.
 Unmodeled Rust paths: grant evaluation, IO failures, waiting, which preview
 the budget lets go of first, and witnesses, which WitnessProjection models.
 -/
