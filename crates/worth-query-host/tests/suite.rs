@@ -174,6 +174,7 @@ mod suite {
     mod secret_reveal;
     mod settlement_indexes;
     mod shadow_row_types;
+    mod shared_causal_graphs;
     mod spatial_and_each_indexes;
     mod spatial_partition;
     mod speculative_branches_at_close;

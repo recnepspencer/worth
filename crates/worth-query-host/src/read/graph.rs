@@ -195,7 +195,7 @@ impl<P> PinnedSnapshot<P> {
         self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
     }
 
-    fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
         &self,
         sources: &[EntityRef<S>],
         direction: EdgeDirection,

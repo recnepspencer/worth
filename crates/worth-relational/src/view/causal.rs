@@ -123,12 +123,17 @@ pub struct ImpactReport<F = SchemaAspectId> {
 }
 
 impl ReadView {
+    /// The derived graph every causal read of this pin answers from.
+    fn causal_state(&self) -> Result<std::sync::Arc<DerivedState>, Error> {
+        self.selected.graph(|| self.open_graph())
+    }
+
     /// A retained snapshot has its own graph. On a cold head use the
     /// checkpoint's parts. History or replay can leave unsettled nodes;
     /// settle those on a private fork, never publishing a change.
     /// Gates placed under other classes than the program's are rebuilt
     /// first, and the graph with them, as a commit would rebuild them.
-    fn causal_state(&self) -> Result<DerivedState, Error> {
+    fn open_graph(&self) -> Result<DerivedState, Error> {
         let gated = crate::naming::gated(&self.schema, self.rows())?;
         let rows = gated.as_ref().unwrap_or(self.rows());
         let mut state = match (&self.selected.snapshot.derived, &gated) {

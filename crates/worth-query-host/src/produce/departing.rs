@@ -71,12 +71,7 @@ fn decode<E: WorthEntity>(
     row: DepartingRow,
 ) -> Result<Departing<E>, Unproduced> {
     let entity = EntityRef::new(row.entity).map_err(refusal)?;
-    let lineage = row.lineage.map(|l| EntityLineage {
-        entity,
-        name: l.name,
-        parents: l.parents,
-        successors: l.successors,
-    });
+    let lineage = row.lineage.map(|lineage| lineage.of(entity));
     let mut cells = row.fields.into_iter();
     let mut fields = Vec::with_capacity(layout.slots.len());
     for (slot, field) in layout.slots.iter().zip(layout.fields) {
