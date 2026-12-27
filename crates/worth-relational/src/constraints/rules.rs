@@ -238,7 +238,7 @@ fn check_departed_scan(
         })?;
         for (entity, fields) in placed {
             let placement = DirectoryRow::decode(&fields)?;
-            check_rows_of(schema, draft, (entity, placement), isolated, &names)?;
+            check_rows_of(schema, draft, (entity, placement), isolated, names)?;
         }
     }
     Ok(())
