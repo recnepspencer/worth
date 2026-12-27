@@ -107,27 +107,29 @@ fn joined(
 /// The departing row each subject held under a key.
 pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
 
+/// A writer's final rows and the roots awaiting the pool's landed lineage.
+#[derive(Clone, Default)]
+pub(super) struct Set {
+    pub(super) rows: Owned,
+    pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
+    pub(super) renewals: Option<Box<super::write::Renewals>>,
+}
+
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
     /// The departing row each subject held under a key.
     pub(super) departing: Departing,
     /// Each subject's rows and their names, as its last wave left them.
-    pub(super) plans: BTreeMap<EntityId, (Owned, BTreeMap<Local, PlannedName<NameSpec>>)>,
+    pub(super) plans: BTreeMap<EntityId, Set>,
     /// The rank each subject's writer runs at.
     pub(super) ranks: BTreeMap<EntityId, u64>,
 }
 
 impl Pending {
-    pub(super) fn plan(
-        &mut self,
-        (writer, rank): (RowKey, u64),
-        owner: EntityId,
-        rows: Owned,
-        plans: BTreeMap<Local, PlannedName<NameSpec>>,
-    ) {
+    pub(super) fn plan(&mut self, (writer, rank): (RowKey, u64), owner: EntityId, set: Set) {
         let pool = self.pools.entry((writer.aspect(), owner)).or_default();
-        (pool.plans).insert(writer.entity(), (rows, plans));
+        pool.plans.insert(writer.entity(), set);
         pool.ranks.insert(writer.entity(), rank);
     }
 }
@@ -166,7 +168,11 @@ impl Pool {
         let named = held(tx, id)?.is_some();
         let in_place = named && *keeper == local.1;
         let at = |key: &InlineBytes| (local.0, key.clone());
-        let (rows, _) = (self.plans.get(&subject)).ok_or(Error::Naming("missing set"))?;
+        let rows = &self
+            .plans
+            .get(&subject)
+            .ok_or(Error::Naming("missing set"))?
+            .rows;
         let mut others = absorbed.iter().chain((!in_place).then_some(keeper));
         if let Some(settled) = settled.filter(|_| named) {
             if others.any(|key| rows.contains_key(&at(key))) {
@@ -209,7 +215,8 @@ impl Pool {
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
         let mut used = BTreeSet::new();
-        for (&subject, (rows, plans)) in &self.plans {
+        for (&subject, set) in &self.plans {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, &id) in rows {
                 let stood = settled.get(&id).map(|stood| &stood.merge);
                 let stands = match plans.get(local) {

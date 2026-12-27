@@ -5,10 +5,11 @@
 use super::import::{slot_in, source_name, source_slot, Remap};
 use super::names::{parents, Pool};
 use super::{Error, Local, Settled, Tx};
-use crate::naming::{held_by, lineage_key, LineageOp, NameHolder, NameState, Naming, Record};
-use crate::rows::{KeptMerge, RowSpace};
-use crate::schema::PlannedName;
-mod drafted;
+use crate::naming::{
+    held_by, is_lineage_row, lineage_key, LineageOp, NameHolder, NameState, Naming, Record,
+};
+use crate::rows::{KeptMerge, RowKey, RowSpace};
+use crate::schema::{PlannedName, Schema};
 mod frontier;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -22,7 +23,69 @@ fn record(source: &RowSpace, name: PersistentNameId) -> Result<Record, Error> {
     Record::decode(row.cell())
 }
 
-pub(super) use drafted::Drafted;
+/// What the names of one pool led to in a draft.
+#[derive(Clone, Default)]
+struct Consumed {
+    absorbed: Absorbed,
+    /// Names that split, merged into a new name, or were born and retired.
+    ended: Vec<PersistentNameId>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Drafted {
+    pools: BTreeMap<(SchemaAspectId, EntityId), Consumed>,
+    /// Consumed names this commit has landed. Names settle again whenever a
+    /// producer read one, and landing a name again would wake it forever.
+    landed: BTreeSet<PersistentNameId>,
+}
+
+impl Drafted {
+    pub(super) fn read(
+        keys: &BTreeSet<RowKey>,
+        (target, source): (&RowSpace, &RowSpace),
+        schema: &Schema,
+    ) -> Result<Self, Error> {
+        let mut drafted = Self::default();
+        for key in keys.iter().filter(|key| is_lineage_row(key)) {
+            let Some(row) = source.get(key)? else {
+                continue;
+            };
+            let gone = Record::decode(row.cell())?;
+            let (Some(owner), NameState::Retired { last_holder }) = (gone.owner, &gone.state)
+            else {
+                continue;
+            };
+            let NameHolder::Entity(id) = last_holder else {
+                continue;
+            };
+            let Some(output) = schema.emitter(id.table()) else {
+                continue;
+            };
+            let into = match (gone.op, &*gone.successors) {
+                // A birth may come and go between two uses of one key.
+                // No live successor reaches it. Carry only new roots here,
+                // never retire a name the target already knows.
+                (_, []) if !gone.parents.is_empty() || target.get(key)?.is_some() => continue,
+                (LineageOp::Merge, &[into]) => Some(into),
+                _ => None,
+            };
+            let consumed = drafted.pools.entry((output, owner)).or_default();
+            match into {
+                Some(into) if !record(source, into)?.parents.contains(&gone.name) => {
+                    (consumed.absorbed.entry(into).or_default()).push(gone.name);
+                }
+                _ => consumed.ended.push(gone.name),
+            }
+        }
+        Ok(drafted)
+    }
+
+    /// The pools whose names the draft consumed. A landing settles them even
+    /// where it changes no row.
+    pub(super) fn pools(&self) -> impl Iterator<Item = (SchemaAspectId, EntityId)> + '_ {
+        self.pools.keys().copied()
+    }
+}
 
 /// What one pool takes from a draft's lineage.
 #[derive(Default)]
@@ -89,11 +152,10 @@ impl Pool {
             landed: Landed::default(),
         };
         if let Some(consumed) = from.drafted.pools.get(&(output, owner)) {
-            let (absorbed, ended) = consumed.by_successor();
-            for (name, gone) in absorbed {
-                landing.absorption(n, output, name, &gone)?;
+            for (name, gone) in &consumed.absorbed {
+                landing.absorption(n, output, *name, gone)?;
             }
-            for name in ended {
+            for &name in &consumed.ended {
                 if landing.lost(n, name)? {
                     landing.pending.push(name);
                 }
@@ -113,8 +175,17 @@ impl Pool {
         (output, settled): (SchemaAspectId, &Settled),
     ) -> Result<(), Error> {
         let mut judged = BTreeSet::new();
-        for (&subject, (rows, plans)) in &self.plans {
+        for (&subject, set) in &self.plans {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, &id) in rows {
+                // A delayed birth has no parents to follow in the draft.
+                if set
+                    .renewals
+                    .as_ref()
+                    .is_some_and(|w| w.rows.names.contains_key(local))
+                {
+                    continue;
+                }
                 let named = n.schema.disclosed_output(id.table());
                 let Some(origin) = landing.from.origin(id).filter(|_| named) else {
                     continue;

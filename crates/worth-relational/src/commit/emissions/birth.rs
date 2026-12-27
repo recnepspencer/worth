@@ -3,14 +3,12 @@
 use super::import::source_name;
 use super::names::birth_name;
 use super::{Emissions, Error, Local, Tx};
-use crate::naming::{NameSpec, Record};
+use crate::naming::NameSpec;
 use crate::rows::RowKey;
 use crate::schema::{Occurrence, PlannedName};
 use crate::Transition;
 use std::collections::BTreeMap;
-use worth_id::{derive, Domain, EntityId, SchemaAspectId, ScopeKey};
-
-type PoolKey = (SchemaAspectId, EntityId);
+use worth_id::{derive, Domain, EntityId, ScopeKey};
 
 pub(super) fn bind(
     tx: &mut Tx,
@@ -25,7 +23,7 @@ pub(super) fn bind(
                 PlannedName::Birth(NameSpec::new(*scheme, key.as_bytes()))
             }
             PlannedName::Birth((scheme, Occurrence::Renewable(key))) => {
-                let spec = available(tx, (writer.aspect(), owner), scope, *scheme, key.as_bytes())?;
+                let spec = available(tx, owner, scope, *scheme, key.as_bytes())?;
                 check_incoming(tx, writer, local, &spec)?;
                 PlannedName::Birth(spec)
             }
@@ -60,7 +58,7 @@ fn check_incoming(tx: &Tx, writer: RowKey, local: &Local, spec: &NameSpec) -> Re
 
 fn available(
     tx: &mut Tx,
-    pool: PoolKey,
+    owner: EntityId,
     scope: ScopeKey,
     scheme: u32,
     occurrence: &[u8],
@@ -74,19 +72,17 @@ fn available(
     let spec = |ordinal| NameSpec::from_digest(scheme, digest).discriminator(ordinal);
     let mut taken = |ordinal| {
         let name = birth_name(&spec(ordinal));
-        let drafted = tx.imported.retirement(pool, name)?;
+        // Only the transaction's lineage counts. Pool::carry has already
+        // resolved any draft at the boundary, including dropped splits.
         tx.with_naming(|n| {
-            let visible = |r: &Record| r.owner == Some(pool.1) && r.scopes == [scope];
-            for record in n.read(name)?.into_iter().chain(drafted) {
-                if visible(&record)
-                    && !record.successors.is_empty()
-                    && !n.unobserved(&record)?
-                    && n.is_disclosed(&record)?
-                {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+            let Some(record) = n.read(name)? else {
+                return Ok(false);
+            };
+            Ok(record.owner == Some(owner)
+                && record.scopes == [scope]
+                && !record.successors.is_empty()
+                && !n.unobserved(&record)?
+                && n.is_disclosed(&record)?)
         })
     };
     // Consumption is permanent. Bracket the end of the consumed prefix,

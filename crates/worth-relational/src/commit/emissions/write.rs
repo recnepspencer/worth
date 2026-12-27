@@ -1,0 +1,267 @@
+//! Materialize independent slots first. On import, renewable roots
+//! and links that may reference them wait for its actual lineage landing.
+use super::names::{Departing, Pool, Set};
+use super::{
+    birth, inherited, links, move_descendants, placement, previous, relocate, slots, witnessed,
+    writers, DerivedDecl, DirectoryRow, EmissionSource, Emissions, Error, Owned, Pending, RootRank,
+    RowKey, Tx,
+};
+use crate::constraints::{check_shape, sync_isolated_refs};
+use crate::rows::{aspect_key, ownership, require, source_record, PRESENCE};
+use crate::schema::{Occurrence, PlannedName};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use worth_id::{EntityId, SchemaAspectId, TableId};
+
+#[derive(Clone, Copy)]
+struct Context {
+    writer: RowKey,
+    owner: EntityId,
+    at: DirectoryRow,
+    rank: Option<RootRank>,
+}
+
+#[derive(Clone)]
+pub(super) struct Renewals {
+    context: Context,
+    pub(super) rows: Emissions,
+}
+
+/// Writes one subject's set. An omitted row is unclaimed until any set of
+/// the settlement claims it, and only then keeps its links. So neither the
+/// order of a wave's subjects nor that of its waves decides what returns.
+pub(in crate::commit) fn materialize(
+    tx: &mut Tx,
+    decl: &DerivedDecl,
+    subject: EntityId,
+    at: DirectoryRow,
+    rows: &Emissions,
+    names: &mut Pending,
+) -> Result<(), Error> {
+    if decl.witnessed {
+        return witnessed::materialize(tx, decl, subject, rows, names);
+    }
+    let writer = ownership(subject, decl.output());
+    let owner = match tx.schema.classes().child(subject.table()) {
+        Some(class) => crate::constraints::owner_of(&mut tx.rows, subject, class.via, at)?,
+        None => subject,
+    };
+    let rank = inherited(tx, subject, decl, at)?;
+    let context = Context {
+        writer,
+        owner,
+        at,
+        rank,
+    };
+    let (ready, renewals) = context.partition(tx, rows);
+    let (mut set, old) = context.write(tx, names, &ready, None)?;
+    if renewals.is_none() {
+        links::replace(tx, decl, subject, &set.rows, rows)?;
+    }
+    for (local, child) in old {
+        // A delayed birth may retain its slot. A superseded holder must
+        // leave now so landing sees exactly the surviving ownership rows.
+        if rows.rows.contains_key(&local)
+            && tx
+                .imported
+                .slot(writer, &local)
+                .is_none_or(|next| next == child)
+        {
+            set.rows.insert(local, child);
+        } else {
+            names.depart(tx, writer, local, child)?;
+        }
+    }
+    set.renewals = renewals;
+    (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
+    names.plan((writer, rank.map_or(0, |r| r.rank)), owner, set);
+    Ok(())
+}
+
+impl Context {
+    fn partition<'a>(
+        self,
+        tx: &Tx,
+        rows: &'a Emissions,
+    ) -> (Cow<'a, Emissions>, Option<Box<Renewals>>) {
+        let mut ready = Cow::Borrowed(rows);
+        if tx.imported.source.is_none() {
+            return (ready, None);
+        }
+        let mut later = Emissions::default();
+        for (local, plan) in &rows.names {
+            if matches!(plan, PlannedName::Birth((_, Occurrence::Renewable(_)))) {
+                let rest = ready.to_mut();
+                later.rows.extend(rest.rows.remove_entry(local));
+                later.names.extend(rest.names.remove_entry(local));
+            }
+        }
+        if later.names.is_empty() {
+            return (ready, None);
+        }
+        later.links = std::mem::take(&mut ready.to_mut().links);
+        (
+            ready,
+            Some(Box::new(Renewals {
+                context: self,
+                rows: later,
+            })),
+        )
+    }
+
+    /// Each row image is written exactly once, with a bound name plan.
+    fn write(
+        self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        rows: &Emissions,
+        departures: Option<&Departing>,
+    ) -> Result<(Set, Owned), Error> {
+        let Self {
+            writer,
+            owner,
+            at,
+            rank,
+        } = self;
+        let subject = writer.entity();
+        let source = EmissionSource { subject, rank }.cell();
+        let plans = birth::bind(tx, (writer, owner), at.scope, rows)?;
+        let mut set = Set {
+            plans,
+            ..Set::default()
+        };
+        self.claim(tx, names, rows, &set, departures)?;
+        let mut old = slots(tx, writer, &mut names.settled)?;
+        for (local, fields) in &rows.rows {
+            let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
+            let child = match old.remove(local) {
+                Some(child) => {
+                    let before = require(&mut tx.rows, child)?;
+                    if before != place {
+                        relocate(tx, child, before, place)?;
+                    }
+                    if before.cluster == place.cluster {
+                        // The image replaces all writer fields. Outputs of
+                        // downstream producers still belong to their nodes.
+                        for (prior, before) in tx.rows.entity_rows(child, place)? {
+                            let aspect = prior.aspect();
+                            if aspect != PRESENCE
+                                && !fields.contains_key(&aspect.get())
+                                && !tx.schema.produces(aspect)
+                            {
+                                tx.note_endpoints(aspect);
+                                let pair = (Some(&before), None);
+                                sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
+                                tx.rows.delete(prior)?;
+                            }
+                        }
+                    }
+                    child
+                }
+                None => {
+                    let table = TableId::new(local.0);
+                    let child = if rank.is_some() && tx.schema.rank_field(table).is_some() {
+                        tx.mint_ranked(table, subject, writer.aspect())
+                    } else {
+                        tx.mint(table, place.scope)
+                    };
+                    tx.rows.place(child, None, place)?;
+                    names.hold(tx, writer, local, child)?;
+                    child
+                }
+            };
+            links::disclose(tx, child, owner)?;
+            set.rows.insert(local.clone(), child);
+            let record = source_record(child);
+            let prior = tx.rows.get(&record)?;
+            if prior.as_ref() != Some(&source) {
+                tx.rows.put(record, source.clone())?;
+                if let (Some(root), Some(_)) = (rank, prior) {
+                    let outputs = writers(tx, child);
+                    move_descendants(tx, outputs, root)?;
+                }
+            }
+            for (&aspect, fields) in fields {
+                let aspect = SchemaAspectId::new(aspect);
+                let key = aspect_key(place, child, aspect);
+                let before = tx.rows.get(&key)?;
+                if before.as_ref() != Some(fields) {
+                    check_shape(&tx.schema, child, aspect, fields)?;
+                    tx.note_endpoints(aspect);
+                    let pair = (before.as_ref(), Some(fields));
+                    sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
+                    tx.rows.put(key, fields.clone())?;
+                }
+            }
+        }
+
+        Ok((set, old))
+    }
+
+    /// Claim all returning holders before allocating any new identities.
+    fn claim(
+        self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        rows: &Emissions,
+        set: &Set,
+        departures: Option<&Departing>,
+    ) -> Result<(), Error> {
+        let Self {
+            writer, owner, at, ..
+        } = self;
+        let held = previous(tx, writer)?;
+        let mut claimed = BTreeSet::new();
+        for (local, fields) in &rows.rows {
+            let imported = tx.imported.slot(writer, local);
+            if let Some(&child) = held.get(local) {
+                if imported.is_none_or(|next| next == child) {
+                    continue;
+                }
+                // Release a superseded base occurrence through the ordinary
+                // handoff so its links and lineage settle with every departure.
+                names.depart(tx, writer, local.clone(), child)?;
+            }
+            let plan = set.plans.get(local);
+            let child = match birth::restored(tx, plan)?.or(imported) {
+                None => names.left(tx, (writer, owner), local, plan, departures)?,
+                child => child,
+            };
+            if let Some(child) = child {
+                if child.table().get() != local.0 {
+                    return Err(Error::Naming("restored name changed table"));
+                }
+                if !claimed.insert(child) {
+                    return Err(Error::Schema("emitted identity already exists"));
+                }
+                let place = placement(tx, child.table(), fields, (owner, at))?;
+                names.claim(tx, writer, child, place)?;
+                names.hold(tx, writer, local, child)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Pool {
+    /// The only decision about which retirements count was made by carry.
+    /// All holder choices below read the resulting transaction rows.
+    pub(super) fn bind_renewals(&mut self, tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
+        let schema = tx.schema.clone();
+        for set in self.plans.values_mut() {
+            let Some(waiting) = set.renewals.take() else {
+                continue;
+            };
+            let Renewals { context, rows } = *waiting;
+            let writer = context.writer;
+            let (bound, _) = context.write(tx, names, &rows, Some(&self.departing))?;
+            set.rows.extend(bound.rows);
+            set.plans.extend(bound.plans);
+            let (_, decl) = schema
+                .producer(writer.aspect())
+                .ok_or(Error::Corrupt("missing emitted writer"))?;
+            links::replace(tx, decl, writer.entity(), &set.rows, &rows)?;
+        }
+        Ok(())
+    }
+}
