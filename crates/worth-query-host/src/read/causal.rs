@@ -2,7 +2,9 @@
 
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{Declares, Entity, EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
-use worth_relational::{CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport};
+use worth_relational::{
+    CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport, ReadView,
+};
 
 use super::PinnedSnapshot;
 use crate::home::Core;
@@ -44,12 +46,7 @@ impl<P> PinnedSnapshot<P> {
         let lineage = self
             .pinned()?
             .read(|view| Ok(view.lineage_of(entity.id())?))?;
-        Ok(lineage.map(|lineage| EntityLineage {
-            entity,
-            name: lineage.name,
-            parents: lineage.parents,
-            successors: lineage.successors,
-        }))
+        Ok(lineage.map(|lineage| lineage.of(entity)))
     }
 
     /// The declared fields a derived or evaluated value depends on.
@@ -63,20 +60,14 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Entity, E>,
     {
         let core = &self.pinned()?.core;
-        let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         // Admission follows stored formula text to rule out cycles.
         // Only reads of evaluated values are edges of the value chain.
         let project = |table, aspect| {
             let field = field_of(core, table, aspect)?;
             (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
         };
-        self.pinned()?.read(|view| {
-            Ok(view.why_derived(
-                entity.id(),
-                CausalField::new(aspect, &project)
-                    .with_memos(super::memo::trace::read(self.pinned()?, view)?),
-                budget,
-            )?)
+        self.caused::<E, _>(field.index(), &project, |view, field| {
+            view.why_derived(entity.id(), field, budget)
         })
     }
 
@@ -92,15 +83,26 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Entity, E>,
     {
         let core = &self.pinned()?.core;
-        let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         let project = |table, aspect| field_of(core, table, aspect);
-        self.pinned()?.read(|view| {
-            Ok(view.impact(
-                entity.id(),
-                CausalField::new(aspect, &project)
-                    .with_memos(super::memo::trace::read(self.pinned()?, view)?),
-                budget,
-            )?)
+        self.caused::<E, _>(field.index(), &project, |view, field| {
+            view.impact(entity.id(), field, budget)
+        })
+    }
+
+    /// `ask` about field `index` of an `E` and the durable readings valid
+    /// for this reader now.
+    fn caused<E: WorthEntity, T>(
+        &self,
+        index: usize,
+        project: &dyn Fn(TableId, SchemaAspectId) -> Option<FieldId>,
+        ask: impl Fn(&ReadView, CausalField<'_, FieldId>) -> Result<T, worth_relational::Error>,
+    ) -> Result<T, Error> {
+        let pinned = self.pinned()?;
+        let aspect = value_aspect(&pinned.core, E::ENTITY.table(), index)?;
+        pinned.read(|view| {
+            let memos = super::memo::trace::read(pinned, view)?;
+            let field = CausalField::new(aspect, project).with_memos(memos);
+            Ok(ask(view, field)?)
         })
     }
 }

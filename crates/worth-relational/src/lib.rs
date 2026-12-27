@@ -77,7 +77,6 @@ pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
-pub use schema::SettlementStats;
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
     ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, EmittedEndpoint,
@@ -87,6 +86,7 @@ pub use schema::{
     PairEnd, PairInputs, PathInputs, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
     SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
+pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,

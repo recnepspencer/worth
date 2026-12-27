@@ -11,12 +11,13 @@ use worth_ptree::{CountAndMaxStamp, RegionLaw};
 use crate::graph::{
     bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
     dependency::Dep,
-    hot::ChangeStamps,
+    hot::{Brought, ChangeStamps},
     node::{EvaluationMode, NodeId},
     regions::CrossingEvidence,
     settled::{SettledNode, SettledParts, SettledRead},
     settled_acyclic::acyclic,
     source::SourceId,
+    standing::{Standing, Upstream},
     Graph,
 };
 use crate::{Error, StoreFault};
@@ -67,6 +68,37 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.hydrate(parts, Upstream::Hydrated)
     }
 
+    /// [`Graph::hydrate_settled_subset`] for a graph that has moved on: it
+    /// starts more nodes of the history this graph itself continues, at
+    /// its own revision, beside those it holds. It costs what `parts` holds,
+    /// whatever the graph's size, and no node already here is evaluated,
+    /// renumbered or marked by it.
+    ///
+    /// A node of `parts` may also read a node outside them that hydration
+    /// started and that still stands settled here, whatever was committed
+    /// since, at the change stamps the reader saw: a verified output, or a
+    /// recomputed one left equal, keeps the stamps it came with. An output
+    /// that changed or was first evaluated here does not stand, nor does an
+    /// input declared or written here, even at the same stamp: the graph
+    /// that settled `parts` may have changed it at that revision to another
+    /// value. Nor does a marked, held, async or temporally gated node. Row
+    /// and range reads must see the rows this graph holds now. Refuses with
+    /// no effect as [`Graph::hydrate_settled`] does, and at any other
+    /// revision.
+    ///
+    /// A caller that knows what a commit reaches can start a node with no
+    /// reads, for its output alone. No commit marks it, so the caller must
+    /// name it here again, with the same output and tolerance anchor and
+    /// with the reads it settled on, before it commits a change to any of
+    /// them. Reads that lead back to the node through what this graph
+    /// evaluated since are refused.
+    pub fn extend_settled(
+        &mut self,
+        parts: SettledParts<K, V, G>,
+    ) -> Result<(), StoreFault<N::Error>> {
+        self.hydrate(parts, Upstream::Settled)
+    }
+
     /// Record producer-value lookups that miss in a partially declared
     /// graph. The owner must resolve these against its cold producer index
     /// before accepting an evaluation (a miss records no source row).
@@ -114,7 +146,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         upstream: Upstream,
     ) -> Result<(), StoreFault<N::Error>> {
         let revision = parts.revision;
-        if revision < self.branch.revision {
+        let moves = upstream == Upstream::Settled && revision != self.branch.revision;
+        if moves || revision < self.branch.revision {
             return Err(Error::StaleStamp {
                 current: self.branch.revision,
                 presented: revision,
@@ -123,7 +156,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
         let mut named = BTreeMap::new();
         for settled in &parts.nodes {
-            self.admit_node(settled, revision)?;
+            self.admit_node(settled, revision, upstream)?;
             if named.insert(settled.node.index(), settled).is_some() {
                 return Err(Error::InvalidSettled { node: settled.node }.into());
             }
@@ -142,39 +175,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 return Err(Error::InvalidSettled { node: settled.node }.into());
             }
         }
-        Ok(acyclic(&parts.nodes)?)
-    }
-
-    /// How `node`, read by a node being hydrated, stands: as the parts
-    /// settle it, or, where `standing` admits it, as an earlier hydration
-    /// at the same revision left it; `None` if neither.
-    fn standing_of<'a>(
-        &'a self,
-        node: NodeId,
-        standing: &Standing<'a, K, V, G>,
-    ) -> Option<(Option<&'a V>, ChangeStamps)> {
-        if let Some(settled) = standing.named.get(&node.index()) {
-            let stamps = ChangeStamps {
-                exact: settled.changed,
-                tolerant: settled.changed_beyond_tolerance,
-            };
-            return (settled.node == node).then_some((settled.value.as_ref(), stamps));
-        }
-        let still_at_revision =
-            standing.upstream == Upstream::Hydrated && standing.revision == self.branch.revision;
-        if !still_at_revision || self.check(node).is_err() {
-            return None;
-        }
-        let stands = self.branch.hydrated.stands(standing.revision, node.index());
-        let slot = self.branch.slots.get(node.index())?;
-        let stamps = self.stamps(node.index());
-        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), stamps))
+        acyclic(&parts.nodes)?;
+        Ok(self.restated_acyclic(&parts.nodes)?)
     }
 
     fn admit_node(
         &self,
         settled: &SettledNode<K, V, G>,
         revision: Stamp,
+        upstream: Upstream,
     ) -> Result<(), StoreFault<N::Error>> {
         let node = settled.node;
         self.check(node)?;
@@ -200,7 +209,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                         .branch
                         .slots
                         .get(node.index())
-                        .is_none_or(|slot| slot.evaluated)
+                        .is_none_or(|slot| slot.evaluated && !self.restates(settled, upstream))
                     || derived.mode() == EvaluationMode::Async
                     || derived.temporal.is_some() =>
             {
@@ -226,7 +235,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         };
         let open = self
             .standing_of(predicate, standing)
-            .is_some_and(|(value, _)| value.is_some_and(holds));
+            .is_some_and(|predicate| predicate.value.is_some_and(holds));
         let read_first = matches!(
             settled.reads.first(),
             Some(SettledRead::Node { node, tolerant: false, .. }) if *node == predicate
@@ -250,13 +259,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 seen,
                 tolerant,
             } => {
-                let stamp = self
+                let shown = self
                     .standing_of(*node, standing)
-                    .map(|(_, stamps)| match tolerant {
-                        true => stamps.tolerant,
-                        false => stamps.exact,
-                    });
-                match stamp == Some(*seen) && *node != reader {
+                    .is_some_and(|stands| stands.shown_at(*seen, *tolerant));
+                match shown && *node != reader {
                     true => Ok(()),
                     false => invalid,
                 }
@@ -331,30 +337,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     exact: settled.changed,
                     tolerant: settled.changed_beyond_tolerance,
                 };
+                hot.brought = Brought::WHOLE;
                 hot.forwarded = false;
             }
             self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);
         }
     }
-}
-
-/// Which nodes outside the parts a hydrated node may read.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Upstream {
-    /// None: every node read names a node of the parts.
-    Parts,
-    /// Nodes an earlier hydration admitted at the parts' revision, while
-    /// the branch is still at it.
-    Hydrated,
-}
-
-/// What a node read during admission may see: the parts by node, and what
-/// else `upstream` admits.
-struct Standing<'a, K, V, G: RegionLaw> {
-    named: BTreeMap<usize, &'a SettledNode<K, V, G>>,
-    upstream: Upstream,
-    revision: Stamp,
 }
 
 /// The dependency `read` records.

@@ -6,7 +6,8 @@ use worth_ptree::Summary;
 
 use super::advance::is_directory;
 use super::part::Part;
-use super::persist::{Read, Settled};
+use super::persist::Settled;
+use super::recorded::Read;
 use super::state::Target;
 use crate::pages::{Incoming, Outgoing, PageCodec};
 use crate::rows::{RowChange, RowKey};
@@ -68,7 +69,8 @@ impl Footprint {
                 }
                 // Even a part scan observes the count and newest stamp of
                 // the entire physical range, including empty results.
-                Read::Range { low, high, .. } => {
+                Read::Range(scan) => {
+                    let (low, high) = (&scan.low, &scan.high);
                     if low.scope() != high.scope() || low.cluster() != high.cluster() {
                         found.ranges = u128::MAX;
                     } else {

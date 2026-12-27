@@ -3,7 +3,8 @@
 //! so replay and a rebased writer retain the same undo evidence.
 use super::advance::output;
 use super::heads::BranchDerived;
-use super::persist::{Read, Settled, Settlement};
+use super::persist::{Settled, Settlement};
+use super::recorded::Read;
 use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
 use crate::rows::{
@@ -115,12 +116,13 @@ impl DerivedDelta {
                 changes.push((target, pair));
             }
         }
+        changes.shrink_to_fit();
         // Compact only on equality with the decoder, including every
         // read stamp and the order and multiplicity of edges. Check the
         // read-shape match first so implicit never re-reads a dropped key.
         let row_key = |r: &Read| match r {
             Read::Row { key, .. } => Some(*key),
-            Read::Output { .. } | Read::Range { .. } | Read::Region { .. } => None,
+            Read::Output { .. } | Read::Range(_) | Read::Region { .. } => None,
         };
         let compact = changes.iter().all(|(_, (old, new))| {
             let Some((k, new)) = new else {
@@ -194,11 +196,8 @@ impl DerivedDelta {
                 shift(&mut s.tolerant);
                 for read in &mut s.reads {
                     match read {
-                        Read::Row { seen, .. } | Read::Range { newest: seen, .. } => {
-                            if let Some(stamp) = seen {
-                                shift(stamp);
-                            }
-                        }
+                        Read::Row { seen, .. } => seen.iter_mut().for_each(&shift),
+                        Read::Range(scan) => scan.newest.iter_mut().for_each(&shift),
                         Read::Output { seen, .. } => shift(seen),
                         Read::Region { .. } => {}
                     }

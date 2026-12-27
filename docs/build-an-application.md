@@ -719,7 +719,10 @@ Alongside `HomeId`, recovery requires the same declared program name,
 ordered index slots and derived output ordinals. A different name returns
 `REL_SCHEMA` with `incompatible program name`, even with identical layouts.
 A direct relational schema without a name is a distinct installation.
-Compatible releases may change the program version. Memo reuse and rule
+Every relation the Home was written under must still join the same entities,
+or the open returns `incompatible relation declarations`, because rights
+inherit along stored edges. A release may add relations, not drop or redirect
+one. Compatible releases may change the program version. Memo reuse and rule
 rollout still apply their own checks. Deployment remains responsible for
 the code behind extractors and producers.
 

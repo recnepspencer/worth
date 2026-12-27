@@ -79,6 +79,7 @@ mod slot;
 mod source;
 mod stage;
 mod staging;
+mod standing;
 mod storage;
 mod wave;
 

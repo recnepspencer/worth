@@ -147,6 +147,7 @@ mod suite {
     mod refusal_twins;
     mod refused_reopen;
     mod reinstalled_rule_reconciliation;
+    mod relation_endpoints;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;
@@ -160,6 +161,7 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod scoped_locality_and_rollback;
+    mod shared_causal_graphs;
     mod speculative_discard_lanes;
     mod speculative_read_faults;
     mod spilled_backups;

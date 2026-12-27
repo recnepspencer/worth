@@ -221,7 +221,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// Whether `node`'s own state can be exported, whatever it reads.
-    fn exports_alone(&self, node: usize) -> bool {
+    pub(super) fn exports_alone(&self, node: usize) -> bool {
         if self.schema.is_removed(node) {
             return false;
         }

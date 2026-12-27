@@ -3,13 +3,12 @@
 //! [`extend_cone_with_store`] over [`PagedEdgeStore`].
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
-use worth_signal::{extend_cone_with_store, EdgeSeed, EdgeStore, NodeId, SettledRead};
+use worth_id::usize_to_u64;
+use worth_signal::{extend_cone_with_store, EdgeSeed, EdgeStore};
 
-use super::advance::{advance_marking, declare_for, is_directory, output, replacements};
-use super::fault::signal;
+use super::advance::{declare_for, is_directory, output, replacements};
 use super::heads::BranchDerived;
-use super::persist::{DerivedParts, Settled};
+use super::persist::{load_reads, DerivedParts, Settled};
 use super::state::{DerivedState, Target};
 use crate::regions::RowRegions;
 use crate::rows::{directory_key, RowChange, RowKey, RowSpace, Scope};
@@ -21,8 +20,21 @@ const SMALL_RANK_PARTITION: usize = 8;
 #[derive(Clone)]
 pub(super) struct Backing {
     pub(super) head: BranchDerived,
-    rows: RowSpace,
+    pub(super) rows: RowSpace,
+    /// The targets in the forward cone, each with all it read.
     pub(super) loaded: BTreeMap<Target, Settled>,
+    /// Targets only read, each with its output alone. Nothing changes one
+    /// until a cone reaches it, and the walk over the head's edges finds it
+    /// before the commit that could mark it.
+    pub(super) outputs: BTreeMap<Target, Settled>,
+    /// What the working graph has not started yet, or not with its reads.
+    pub(super) fresh: BTreeMap<Target, Settled>,
+    /// Targets whose reads could be loaded, or were found `damaged`, with
+    /// everything they stand on.
+    checked: BTreeSet<Target>,
+    /// A page behind a checked target could not be loaded. The graph then
+    /// holds all of them with their reads, to defer whatever stands on it.
+    pub(super) damaged: bool,
     reached: BTreeSet<Target>,
     seed_visits: u64,
 }
@@ -40,6 +52,10 @@ impl BranchDerived {
             head: self.clone(),
             rows: rows.0.clone(),
             loaded: BTreeMap::new(),
+            outputs: BTreeMap::new(),
+            fresh: BTreeMap::new(),
+            checked: BTreeSet::new(),
+            damaged: false,
             reached: BTreeSet::new(),
             seed_visits: 0,
         };
@@ -50,7 +66,7 @@ impl BranchDerived {
 }
 
 impl Backing {
-    fn seed(
+    pub(super) fn seed(
         &mut self,
         schema: &Schema,
         rows: (&RowSpace, &RowSpace),
@@ -114,22 +130,19 @@ impl Backing {
             }
         }
         let prior_rows = &self.rows;
-        let impact = extend_cone_with_store(
+        let entered = extend_cone_with_store(
             &self.head.edges,
             &seeds,
             &mut self.reached,
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
-        // The cone walk already excluded readers reached by earlier stages.
-        let readers: Vec<_> = impact
-            .readers
-            .into_iter()
-            .map(|(_, target)| target)
-            .collect();
-        self.bind_prefixes(schema, next, &readers)?;
-        self.seed_visits += usize_to_u64(readers.len());
-        self.load(readers)
+        self.bind_prefixes(schema, next, &entered.readers)?;
+        self.seed_visits += usize_to_u64(entered.readers.len());
+        for (_, target) in entered.readers {
+            self.load(target)?;
+        }
+        self.check(schema)
     }
 
     /// A woken ranked reader may scan a prefix it never read before.
@@ -137,13 +150,13 @@ impl Backing {
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
-        readers: &[Target],
+        readers: &[(usize, Target)],
     ) -> Result<(), Error> {
         if self.head.tree.len() > SMALL_RANK_PARTITION {
             return Ok(());
         }
         let mut subjects = BTreeSet::new();
-        for target in readers {
+        for (_, target) in readers {
             if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. })
                 && rows.get(&directory_key(target.1))?.is_some()
             {
@@ -175,33 +188,72 @@ impl Backing {
         for Target(_, subject, _) in earlier {
             declare_for(schema, subject, &mut inputs)?;
         }
-        self.load(inputs)
+        inputs.into_iter().try_for_each(|input| self.hold(input))
     }
 
-    fn load(&mut self, mut pending: Vec<Target>) -> Result<(), Error> {
+    /// Loads a target a cone entered with its reads, and the outputs of
+    /// what it read.
+    fn load(&mut self, target: Target) -> Result<(), Error> {
+        if self.loaded.contains_key(&target) {
+            return Ok(());
+        }
+        let settled = self.settled(target)?;
+        for input in settled.inputs() {
+            self.hold(input)?;
+        }
+        self.outputs.remove(&target);
+        self.fresh.insert(target, settled.clone());
+        self.loaded.insert(target, settled);
+        Ok(())
+    }
+
+    /// Loads the output of a target something reads.
+    pub(super) fn hold(&mut self, target: Target) -> Result<(), Error> {
+        if !self.holds(&target) {
+            let output = self.settled(target)?.output_only();
+            self.fresh.insert(target, output.clone());
+            self.outputs.insert(target, output);
+        }
+        Ok(())
+    }
+
+    /// Loads every page behind what is `fresh`, through all it stands on:
+    /// an output whose inputs can no longer be read is not built upon. The
+    /// graph starts none of that history while it can all be read.
+    pub(super) fn check(&mut self, schema: &Schema) -> Result<(), Error> {
+        let mut pending: Vec<_> = self.fresh.keys().copied().collect();
         while let Some(target) = pending.pop() {
-            if let std::collections::btree_map::Entry::Vacant(slot) = self.loaded.entry(target) {
-                let settled = self
-                    .head
-                    .tree
-                    .get(&target)?
-                    .ok_or(Error::Corrupt("missing derived target"))?
-                    .load()?;
+            if self.checked.insert(target) {
+                let settled = self.settled(target)?;
+                self.damaged = self.damaged || !readable(schema, &self.rows, target, &settled)?;
                 pending.extend(settled.inputs());
-                slot.insert(settled);
+            }
+        }
+        if self.damaged {
+            for target in self.checked.clone() {
+                self.load(target)?;
             }
         }
         Ok(())
     }
 
-    fn hydrate(self: Box<Self>, schema: &Schema) -> Result<DerivedState, Error> {
+    pub(super) fn holds(&self, target: &Target) -> bool {
+        self.loaded.contains_key(target) || self.outputs.contains_key(target)
+    }
+
+    fn settled(&self, target: Target) -> Result<Settled, Error> {
+        let part = self.head.tree.get(&target)?;
+        part.ok_or(Error::Corrupt("missing derived target"))?.load()
+    }
+
+    pub(super) fn hydrate(mut self: Box<Self>, schema: &Schema) -> Result<DerivedState, Error> {
+        self.fresh.clear();
+        let held = self.loaded.iter().chain(&self.outputs);
+        let mut nodes: Vec<_> = held.map(|(t, s)| (*t, Some(s.clone()))).collect();
+        nodes.sort_unstable_by_key(|(t, _)| *t);
         let parts = DerivedParts {
             revision: self.head.revision,
-            nodes: self
-                .loaded
-                .iter()
-                .map(|(t, s)| (*t, Some(s.clone())))
-                .collect(),
+            nodes,
             child_specs: BTreeMap::new(),
         };
         let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
@@ -223,163 +275,32 @@ impl DerivedState {
             return 0;
         };
         if !self.schema.has_witnessed_rows() {
-            return usize_to_u64(backing.loaded.len());
+            return usize_to_u64(backing.loaded.len() + backing.outputs.len());
         }
         // A witnessed output loads inputs its writer may not see: count only
         // targets reachable from the writer's own outputs.
         let mut pending: Vec<_> = backing.reached.iter().copied().collect();
         let mut own = BTreeSet::new();
         while let Some(target) = pending.pop() {
-            if !self.witnesses(target)
-                && let Some(settled) = backing.loaded.get(&target)
-                && own.insert(target)
-            {
-                pending.extend(settled.inputs());
+            if !self.witnesses(target) && backing.holds(&target) && own.insert(target) {
+                let read = backing.loaded.get(&target).into_iter();
+                pending.extend(read.flat_map(|settled| settled.inputs()));
             }
         }
         usize_to_u64(own.len())
     }
+}
 
-    /// Extend the working graph when emissions reach readers outside the
-    /// initial authored cone.
-    pub(crate) fn admit_outputs(
-        &mut self,
-        schema: &Schema,
-        (before, after): (&RowSpace, &RowSpace),
-        (prior, outputs): (&[RowChange], &[&RowChange]),
-        clock: u64,
-        observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    ) -> Result<bool, Error> {
-        let Some(mut backing) = self.backing.take() else {
-            return Ok(false);
-        };
-        let count = backing.loaded.len();
-        backing.seed(schema, (before, after), outputs)?;
-        let mut rebuilt = false;
-        if count != backing.loaded.len() {
-            if self.has_unsettled() && !schema.staged_indexes() {
-                let rows = backing.rows.clone();
-                *self = advance_marking(
-                    backing.hydrate(schema)?,
-                    schema,
-                    &rows,
-                    prior,
-                    clock,
-                    observes,
-                )?
-                .0;
-                return Ok(true);
-            }
-            self.extend_at(schema, before, &backing)?;
-            rebuilt = true;
-        }
-        self.graph.track_unbound_producers();
-        self.backing = Some(backing);
-        Ok(rebuilt)
-    }
-
-    fn extend_at(
-        &mut self,
-        schema: &Schema,
-        before: &RowSpace,
-        backing: &Backing,
-    ) -> Result<(), Error> {
-        let mut parts = self.export();
-        parts.nodes.extend(
-            backing
-                .loaded
-                .iter()
-                .filter(|&(t, _)| {
-                    self.node_of(*t).is_none()
-                        && !self.deferred.contains_key(t)
-                        && !self.changed_targets.contains(t)
-                })
-                .map(|(t, s)| (*t, Some(s.clone()))),
-        );
-        parts.nodes.sort_unstable_by_key(|(t, _)| *t);
-        let mut expanded = Self::hydrated(schema, before, &parts)?;
-        expanded.footprints = self.footprints.clone();
-        expanded.held = std::mem::take(&mut self.held);
-        expanded.settled_head = self.settled_head.take();
-        expanded.changed_targets = std::mem::take(&mut self.changed_targets);
-        expanded.crossed_targets = std::mem::take(&mut self.crossed_targets);
-        expanded.prior_children = std::mem::take(&mut self.prior_children);
-        expanded.prior_rows = std::mem::take(&mut self.prior_rows);
-        *self = expanded;
-        Ok(())
-    }
-
-    /// Admit any outputs demanded by a changed pointer or scan that were not
-    /// in the initial cone.
-    pub(crate) fn expand(
-        &mut self,
-        schema: &Schema,
-        replay: Option<&[RowChange]>,
-        accepted: Option<&RowSpace>,
-        nodes: &[NodeId],
-        clock: u64,
-        observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    ) -> Result<bool, Error> {
-        let Some(mut backing) = self.backing.take() else {
-            return Ok(false);
-        };
-        let mut wanted = BTreeSet::new();
-        for key in self.graph.take_unbound_producers() {
-            if let Some(target) = backing.head.edges.owners.get(&key)? {
-                wanted.insert(*target);
-            }
-        }
-        for &node in nodes {
-            for read in self.graph.recorded_reads(node).map_err(signal)? {
-                match read {
-                    SettledRead::Row { key, .. }
-                        if key.bundled() && schema.produces(key.aspect()) =>
-                    {
-                        if let Some(target) = backing.head.edges.owners.get(&key)? {
-                            wanted.insert(*target);
-                        }
-                    }
-                    SettledRead::Range {
-                        low, high, part, ..
-                    } if low.scope() == Scope::Volatile
-                        || part.is_none_or(|p| schema.produces(p.aspect())) =>
-                    {
-                        backing.head.edges.demanded(low, high, part, &mut wanted)?;
-                    }
-                    SettledRead::Row { .. }
-                    | SettledRead::Range { .. }
-                    | SettledRead::Region { .. }
-                    | SettledRead::Node { .. } => {}
-                }
-            }
-        }
-        let needed = wanted
-            .iter()
-            .any(|target| !backing.loaded.contains_key(target));
-        let Some(changes) = replay.filter(|_| needed) else {
-            self.graph.track_unbound_producers();
-            self.backing = Some(backing);
-            return Ok(needed);
-        };
-        backing.load(wanted.into_iter().collect())?;
-        if let Some(head) = accepted {
-            self.graph.reschedule(nodes).map_err(signal)?;
-            self.extend_at(schema, head, &backing)?;
-            self.graph.track_unbound_producers();
-            self.backing = Some(backing);
-            return Ok(true);
-        }
-        backing.head.footprints = self.footprints.clone();
-        let rows = backing.rows.clone();
-        *self = advance_marking(
-            backing.hydrate(schema)?,
-            schema,
-            &rows,
-            changes,
-            clock,
-            observes,
-        )?
-        .0;
-        Ok(true)
+/// Whether every page that admitting `target` reads can be loaded.
+fn readable(
+    schema: &Schema,
+    rows: &RowSpace,
+    target: Target,
+    settled: &Settled,
+) -> Result<bool, Error> {
+    match output(schema, rows, target).and_then(|_| load_reads(rows, settled)) {
+        Ok(()) => Ok(true),
+        Err(Error::Store(_)) => Ok(false),
+        Err(error) => Err(error),
     }
 }

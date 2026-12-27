@@ -9,11 +9,12 @@ use worth_store::StoreSource;
 use super::HomeBuilder;
 use crate::config::HomeConfig;
 use crate::home::{backup, Core};
+use crate::schema::Lowered;
 use crate::{Error, HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
 
 struct RecoveryProgram {
     program: ProgramDecl,
-    lowered: crate::schema::Lowered,
+    lowered: Lowered,
     config: worth_home::HomeConfig,
     identity: (HomeId, [u8; 32], [u8; 32]),
 }
@@ -24,34 +25,28 @@ impl<P: WorthProgram> HomeBuilder<P> {
     pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
         let path = self.snapshot_path()?;
         self.schedules.admit()?;
+        let (program, lowered, config) = self.archived()?;
+        let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
+        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        Ok(IsolatedHome::new(core))
+    }
+
+    /// The program as a home that runs none of its handlers installs it.
+    fn archived(&self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
-        let config = self
-            .config
-            .relational()
-            .archive_program(program.name(), program.version());
-        let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
-        Ok(IsolatedHome::new(Core::attach(
-            rel,
-            program,
-            Arc::new(lowered),
-            self.config,
-        )?))
+        let config = (self.config.relational()).archive_program(program.name(), program.version());
+        Ok((program, lowered, config))
     }
 
     fn snapshot_path(&self) -> Result<&std::path::Path, Error> {
+        let refused = |reason| Err(Error::unsupported("open_read_only", reason));
         if !matches!(self.owner, Ok(None)) || self.recovery.is_some() {
-            return Err(Error::unsupported(
-                "open_read_only",
-                "requires an existing standalone home",
-            ));
+            return refused("requires an existing standalone home");
         }
         let StoreSource::Directory(path, worth_store::DirectoryMode::ExistingOnly) = &self.source
         else {
-            return Err(Error::unsupported(
-                "open_read_only",
-                "requires an existing directory",
-            ));
+            return refused("requires an existing directory");
         };
         Ok(path)
     }
@@ -102,12 +97,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
         } = self.isolated_program()?;
         let rel =
             worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
-        Ok(IsolatedHome::new(Core::attach(
-            rel,
-            program,
-            Arc::new(lowered),
-            self.config,
-        )?))
+        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        Ok(IsolatedHome::new(core))
     }
 
     fn isolated_program(&self) -> Result<RecoveryProgram, Error> {
@@ -121,12 +112,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             "recovery_source",
             "supply the parent Home and deployment",
         ))?;
-        let program = ProgramDecl::of::<P>()?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
-        let config = self
-            .config
-            .relational()
-            .archive_program(program.name(), program.version());
+        let (program, lowered, config) = self.archived()?;
         let release = backup::release(&program, deployment);
         Ok(RecoveryProgram {
             program,

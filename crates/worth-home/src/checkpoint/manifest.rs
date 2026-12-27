@@ -1,7 +1,9 @@
 //! Checkpoint manifest wire encoding.
 
 use worth_id::{usize_to_u64, HomeIncarnation, Stamp};
-use worth_relational::{BranchRef, CommitGraph, DeclarationBinding, GrantWire, HeadWire, TreeWire};
+use worth_relational::{
+    BranchRef, CommitGraph, DeclarationBinding, GrantWire, HeadWire, RelationEnds, TreeWire,
+};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
@@ -12,6 +14,8 @@ use super::reference::{get_reference, put_reference};
 /// links, in field order.
 pub(super) struct Manifest {
     pub(super) declarations: DeclarationBinding,
+    /// Every relation the retained edges were written under.
+    pub(super) relations: Vec<RelationEnds>,
     pub(super) incarnation: u64,
     /// The latest authority-clock reading handed out before the checkpoint,
     /// in unix micros: a reopened home's clock never reads earlier.
@@ -33,10 +37,11 @@ fn corrupt(what: &'static str) -> ValueError {
 impl WorthBinaryValue for Manifest {
     // Bind the cold commit tree's index format at the admission boundary.
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.manifest", 18)
+        TypeFingerprint::__derived_new("worth.relational.manifest", 19)
             .__derived_field("commit_node", CommitGraph::PAGE_FORMAT)
             .__derived_field("grants", Vec::<GrantWire>::FINGERPRINT)
             .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
+            .__derived_field("relations", Vec::<RelationEnds>::FINGERPRINT)
             .__derived_field("incarnation", u64::FINGERPRINT)
             .__derived_field("authority_clock", i64::FINGERPRINT)
             .__derived_field("next_branch", u64::FINGERPRINT)
@@ -44,10 +49,11 @@ impl WorthBinaryValue for Manifest {
             .__derived_field("commit_ids", TreeWire::<u64>::FINGERPRINT)
             .__derived_field("commits", TreeWire::<u64>::FINGERPRINT)
             .__derived_field("derived", Vec::<HeadWire>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = DeclarationBinding::MIN_WIRE_BYTES + 8 + 8 + 8 + 8 + 3 + 4;
+    const MIN_WIRE_BYTES: usize = DeclarationBinding::MIN_WIRE_BYTES + 4 + 8 + 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&self.declarations)?;
+        out.write(&self.relations)?;
         out.write(&(self.incarnation, self.next_branch))?;
         out.write(&self.authority_clock)?;
         out.write(&usize_to_u64(self.branches.len()))?;
@@ -63,6 +69,7 @@ impl WorthBinaryValue for Manifest {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         let declarations = input.read()?;
+        let relations = input.read()?;
         let (incarnation, next_branch) = input.read()?;
         let authority_clock = input.read()?;
         let mut branches = Vec::new();
@@ -74,6 +81,7 @@ impl WorthBinaryValue for Manifest {
         }
         Ok(Self {
             declarations,
+            relations,
             incarnation,
             authority_clock,
             next_branch,
