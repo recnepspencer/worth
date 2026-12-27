@@ -11,7 +11,7 @@ use worth_ptree::{CountAndMaxStamp, RegionLaw};
 use crate::graph::{
     bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
     dependency::Dep,
-    hot::ChangeStamps,
+    hot::{Brought, ChangeStamps},
     node::{EvaluationMode, NodeId},
     regions::CrossingEvidence,
     settled::{SettledNode, SettledParts, SettledRead},
@@ -74,17 +74,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// whatever the graph's size, and no node already here is evaluated,
     /// renumbered or marked by it.
     ///
-    /// A node of `parts` may also read a node outside them that stands
-    /// settled here now, hydrated or evaluated, at the change stamps the
-    /// reader saw: one history gives an output one value per change stamp.
-    /// A marked, held, async or temporally gated node does not stand, nor
-    /// does one that has changed since. Nor does one that changed, or was
-    /// first evaluated, after a producer took over a key read here or a
-    /// host rescheduled a reader, until a later revision changes it: those
-    /// move outputs without advancing the revision, so the stamp may name
-    /// another value to the reader. Row and range reads must see the
-    /// rows this graph holds now. Refuses with no effect as
-    /// [`Graph::hydrate_settled`] does, and at any other revision.
+    /// A node of `parts` may also read a node outside them that hydration
+    /// started and that still stands settled here, whatever was committed
+    /// since, at the change stamps the reader saw: a verified output, or a
+    /// recomputed one left equal, keeps the stamps it came with. An output
+    /// that changed or was first evaluated here does not stand, nor does an
+    /// input declared or written here, even at the same stamp: the graph
+    /// that settled `parts` may have changed it at that revision to another
+    /// value. Nor does a marked, held, async or temporally gated node. Row
+    /// and range reads must see the rows this graph holds now. Refuses with
+    /// no effect as [`Graph::hydrate_settled`] does, and at any other
+    /// revision.
     ///
     /// A caller that knows what a commit reaches can start a node with no
     /// reads, for its output alone. No commit marks it, so the caller must
@@ -337,6 +337,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     exact: settled.changed,
                     tolerant: settled.changed_beyond_tolerance,
                 };
+                hot.brought = Brought::WHOLE;
                 hot.forwarded = false;
             }
             self.branch.marks.set(node, false);

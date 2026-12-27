@@ -109,7 +109,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         // Those readers change between commits: no node hydration started
         // stands as its exporter settled it any more.
         if !seeds.is_empty() {
-            self.branch.hydrated.move_within(self.branch.revision);
+            self.branch.hydrated.forget();
         }
         let revision = self.branch.revision;
         let declared = self.mark_seeds(revision, &seeds);

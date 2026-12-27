@@ -193,11 +193,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         if let (Some(slot), Some(hot)) = (branch.slots.get_mut(node), branch.hot.get_mut(node)) {
             let before = hot.stamps;
             if let Some(beyond) = change.settle(slot, hot, &mut branch.scratch, value, report) {
-                let ambiguous = branch.hydrated.moved_within(change.now);
-                hot.ambiguous.exact = ambiguous;
-                if beyond {
-                    hot.ambiguous.tolerant = ambiguous;
-                }
+                hot.brought.exact = false;
+                hot.brought.tolerant &= !beyond;
                 CrossingEvidence::publish(&mut slot.crossings);
                 self.push_moved(
                     node,

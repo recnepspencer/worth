@@ -52,7 +52,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             return Ok(Vec::new());
         }
         self.branch.scratch.wave_snapshot.take();
-        self.branch.hydrated.move_within(self.branch.revision);
+        self.branch.hydrated.forget();
         for &node in &seeds {
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.recompute = true;

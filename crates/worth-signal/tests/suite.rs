@@ -19,6 +19,7 @@ mod suite {
     mod edge_flights;
     mod edge_obligations;
     mod explain_causes;
+    mod extension_upstream;
     mod flight_elections;
     mod joint;
     mod lean_scheduler_vectors;

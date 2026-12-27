@@ -26,20 +26,28 @@ impl ChangeStamps {
     }
 }
 
-/// Which of a node's change stamps were set after nodes moved within that
-/// revision, so that a reader settled elsewhere may have seen another
-/// output at the same stamp. Readers here recompute instead of trusting it.
+/// Which of a node's change stamps came with its output from hydration, and
+/// so name the output a reader settled in the same history saw. A stamp set
+/// here does not: the graph that settled the reader may have changed the
+/// output at the same revision to another value. None does by default.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) struct Ambiguous {
+pub(super) struct Brought {
     pub(super) exact: bool,
     pub(super) tolerant: bool,
+}
+
+impl Brought {
+    pub(super) const WHOLE: Self = Self {
+        exact: true,
+        tolerant: true,
+    };
 }
 
 /// One node's scheduling state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Hot {
     pub(super) stamps: ChangeStamps,
-    pub(super) ambiguous: Ambiguous,
+    pub(super) brought: Brought,
     /// Advisory: at least one more than the height of every node this node
     /// was once found waiting on. Raised only when an evaluation is blocked
     /// on a dirty upstream node, never recomputed for a cone, so a wrong
@@ -55,7 +63,7 @@ impl Hot {
     pub(super) fn new(stamp: Stamp) -> Self {
         Self {
             stamps: ChangeStamps::at(stamp),
-            ambiguous: Ambiguous::default(),
+            brought: Brought::default(),
             height: 0,
             forwarded: false,
         }
@@ -74,11 +82,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             .map_or(ChangeStamps::at(self.branch.revision), |hot| hot.stamps)
     }
 
-    pub(super) fn ambiguous(&self, node: usize) -> Ambiguous {
+    pub(super) fn brought(&self, node: usize) -> Brought {
         self.branch
             .hot
             .get(node)
-            .map_or(Ambiguous::default(), |hot| hot.ambiguous)
+            .map_or(Brought::default(), |hot| hot.brought)
     }
 
     pub(super) fn height(&self, node: usize) -> u32 {

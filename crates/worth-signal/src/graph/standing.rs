@@ -8,7 +8,7 @@ use worth_ptree::RegionLaw;
 
 use crate::graph::{
     bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
-    hot::{Ambiguous, ChangeStamps},
+    hot::{Brought, ChangeStamps},
     node::NodeId,
     settled::SettledNode,
     slot::Slot,
@@ -19,16 +19,16 @@ use crate::graph::{
 pub(super) struct Stands<'a, V> {
     pub(super) value: Option<&'a V>,
     stamps: ChangeStamps,
-    ambiguous: Ambiguous,
+    brought: Brought,
 }
 
 impl<V> Stands<'_, V> {
     /// Whether a reader that saw the output change at `seen` saw this
-    /// output: the stamp is the one it changed at, and names no other.
+    /// output: the one that came here with that stamp.
     pub(super) fn shown_at(&self, seen: Stamp, tolerant: bool) -> bool {
         match tolerant {
-            true => self.stamps.tolerant == seen && !self.ambiguous.tolerant,
-            false => self.stamps.exact == seen && !self.ambiguous.exact,
+            true => self.stamps.tolerant == seen && self.brought.tolerant,
+            false => self.stamps.exact == seen && self.brought.exact,
         }
     }
 }
@@ -41,8 +41,8 @@ pub(super) enum Upstream {
     /// Nodes an earlier hydration admitted at the parts' revision, while
     /// the branch is still at it.
     Hydrated,
-    /// Nodes settled in this graph as it stands, the parts being more of
-    /// its own history at its own revision.
+    /// Nodes hydration brought that stand settled in this graph, the parts
+    /// being more of the same history at its own revision.
     Settled,
 }
 
@@ -74,7 +74,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             return (settled.node == node).then_some(Stands {
                 value: settled.value.as_ref(),
                 stamps,
-                ambiguous: Ambiguous::default(),
+                brought: Brought::WHOLE,
             });
         }
         if standing.revision != self.branch.revision || self.check(node).is_err() {
@@ -93,7 +93,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         stands.then(|| Stands {
             value: slot.value.as_ref(),
             stamps: self.stamps(at),
-            ambiguous: self.ambiguous(at),
+            brought: self.brought(at),
         })
     }
 

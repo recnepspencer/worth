@@ -3,7 +3,7 @@
 //! hydration admitted at the same revision. Reopened in pieces, the graph
 //! then invalidates exactly as its exporter does; parts it refuses leave it
 //! exactly as it was. A graph that has moved on takes in more of its own
-//! history the same way, beside the nodes it evaluated itself.
+//! history the same way, over the hydrated nodes that still stand.
 
 use worth_ptree::{HeapNodeStore, PTree};
 use worth_signal::{
@@ -221,21 +221,25 @@ fn refused_subsets_change_nothing() {
     );
 }
 
-/// A plant that evaluated `band`, `sum` and `gated` itself; `tail`, which
-/// reads `sum`, has not started.
+/// A plant that hydrated `sum` with all it reads and evaluated `gated`
+/// itself; `tail`, which reads `sum`, has not started.
 fn moved_on(live: &Plant) -> Plant {
     let mut cold = Plant::reopened(live, 2);
-    let started = live.graph.export_settled_nodes([live.rate, live.cell]);
+    let started = [live.rate, live.cell, live.band, live.sum];
+    let started = live.graph.export_settled_nodes(started);
     cold.graph.hydrate_settled_subset(started).expect("hydrate");
     cold.graph.settle_eager(&serial()).expect("settle");
-    assert_eq!((cold.runs(), cold.graph.marked()), (3, vec![cold.tail]));
+    assert_eq!((cold.runs(), cold.graph.marked()), (1, vec![cold.tail]));
     cold
 }
 
 #[test]
-fn an_extension_starts_a_reader_of_what_the_graph_evaluated_itself() {
+fn an_extension_starts_a_reader_of_a_hydrated_node_that_commits_left_standing() {
     let mut live = Plant::exporting();
     let mut cold = moved_on(&live);
+    for plant in [&mut live, &mut cold] {
+        plant.commit(3, |plant, batch| plant.rows.put(25, 0).stage(batch, 3));
+    }
     let tail = live.graph.export_settled_nodes([live.tail]);
     assert!(cold.graph.hydrate_settled_subset(tail.clone()).is_err());
     cold.graph.extend_settled(tail).expect("extend");
@@ -244,7 +248,7 @@ fn an_extension_starts_a_reader_of_what_the_graph_evaluated_itself() {
 
     live.runs();
     for plant in [&mut live, &mut cold] {
-        plant.commit(3, |plant, batch| {
+        plant.commit(4, |plant, batch| {
             batch.set(plant.rate, 7);
         });
         assert_eq!(plant.graph.marked(), [plant.tail]);
@@ -288,7 +292,8 @@ fn an_extension_refuses_what_does_not_stand_here() {
         refuse(&mut moved_on(&live), parts, error);
     }
     // A node evaluated here already has the reads it made.
-    let mut cold = moved_on(&live);
+    let mut cold = Plant::reopened(&live, 2);
+    cold.graph.settle_eager(&serial()).expect("settle");
     let band = live.graph.export_settled_nodes([live.band]);
     refuse(&mut cold, band, Error::InvalidSettled { node: live.band });
 }
