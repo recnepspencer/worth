@@ -117,7 +117,7 @@ pub(crate) struct ReplayedLog {
 /// Replays `name`; `None` when its header is missing or corrupt.
 pub(super) fn replay(media: &dyn Media, name: &str) -> Result<Option<ReplayedLog>, Error> {
     let log_len = media.stat(name)?.unwrap_or(0);
-    let Scanned::Whole { kind, body, end } = scan_at(media, name, 0, log_len)? else {
+    let Scanned::Whole { kind, body, end } = scan_at(media, name, 0, log_len, MAGIC)? else {
         return Ok(None);
     };
     let Some((lease, epoch)) = (kind == KIND_HEADER)
@@ -128,7 +128,7 @@ pub(super) fn replay(media: &dyn Media, name: &str) -> Result<Option<ReplayedLog
     };
     let mut record = LeaseRecord::new(lease, epoch);
     let mut at = end;
-    while let Scanned::Whole { kind, body, end } = scan_at(media, name, at, log_len)? {
+    while let Scanned::Whole { kind, body, end } = scan_at(media, name, at, log_len, MAGIC)? {
         let Some(ids) = (kind == KIND_REFS).then(|| decode_refs(&body)).flatten() else {
             break;
         };

@@ -85,8 +85,7 @@ pub(crate) fn decode_segment_header(name: &str, bytes: &[u8], home: HomeId) -> R
     let Some(checked) = segment_header(bytes) else {
         return Err(Error::corrupt(name, 0, "segment header is torn"));
     };
-    let mut reader = LeReader::checked(name, checked)?;
-    reader.expect(SEGMENT_MAGIC, "not a WRSTWAL1 segment")?;
+    let mut reader = LeReader::versioned(name, checked, SEGMENT_MAGIC)?;
     let found = HomeId::from_bytes(reader.array()?);
     if found != home {
         return Err(Error::ForeignHome {

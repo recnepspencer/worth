@@ -128,8 +128,7 @@ impl Manifest {
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
-        let mut reader = LeReader::checked(MANIFEST_NAME, bytes)?;
-        reader.expect(MAGIC, "unsupported manifest format")?;
+        let mut reader = LeReader::versioned(MANIFEST_NAME, bytes, MAGIC)?;
         let home = HomeId::from_bytes(reader.array()?);
         let epoch = reader.u32()?;
         let recovery_cut = reader.u64()?;
