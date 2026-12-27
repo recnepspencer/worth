@@ -86,7 +86,7 @@ impl Pending {
         tx: &mut Tx,
         (writer, owner): (RowKey, EntityId),
         local: &Local,
-        plan: Option<&PlannedName>,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
     ) -> Result<Option<EntityId>, Error> {
         let pool = self.pools.get(&(writer.aspect(), owner));
         let left = pool.and_then(|p| p.departing.get(local)?.get(&writer.entity()));
@@ -96,7 +96,7 @@ impl Pending {
         Ok(match (plan, held(tx, child)?) {
             (Some(plan), Some(name)) => {
                 let merge = self.settled.get(&child).map(|s| &s.merge);
-                continues(tx, writer.entity(), name, local, plan, merge)?.then_some(child)
+                continues(tx, name, local, plan, merge)?.then_some(child)
             }
             _ => Some(child),
         })

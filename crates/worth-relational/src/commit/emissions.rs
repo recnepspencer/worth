@@ -1,6 +1,7 @@
 //! Diff one complete set against the current branch. The ownership rows
 //! participate in the same snapshot, read fence and log as their children.
 
+mod birth;
 mod boundary;
 mod handoff;
 mod import;
@@ -263,15 +264,11 @@ pub(super) fn materialize(
     };
     let rank = inherited(tx, subject, decl, at)?;
     let source = EmissionSource { subject, rank }.cell();
+    let plans = birth::bind(tx, (writer, owner), at.scope, rows)?;
     let held = previous(tx, writer)?;
     let mut claimed = BTreeSet::new();
     for (local, fields) in &rows.rows {
-        let imported = tx
-            .imported
-            .slots
-            .get(&writer)
-            .and_then(|set| set.get(local))
-            .copied();
+        let imported = tx.imported.slot(writer, local);
         if let Some(&child) = held.get(local) {
             if imported.is_none_or(|next| next == child) {
                 continue;
@@ -280,8 +277,8 @@ pub(super) fn materialize(
             // handoff so its links and lineage settle with every departure.
             names.depart(tx, writer, local.clone(), child)?;
         }
-        let plan = rows.names.get(local);
-        let child = match names::restored(tx, subject, plan)?.or(imported) {
+        let plan = plans.get(local);
+        let child = match birth::restored(tx, plan)?.or(imported) {
             None => names.left(tx, (writer, owner), local, plan)?,
             child => child,
         };
@@ -366,7 +363,7 @@ pub(super) fn materialize(
         names.depart(tx, writer, local, child)?;
     }
     (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
-    names.plan((writer, rank.map_or(0, |r| r.rank)), owner, current, rows);
+    names.plan((writer, rank.map_or(0, |r| r.rank)), owner, current, plans);
     Ok(())
 }
 

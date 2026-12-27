@@ -19,7 +19,7 @@ use worth_id::{EntityId, SchemaAspectId};
 pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
-    pub(super) slots: BTreeMap<RowKey, Owned>,
+    slots: BTreeMap<RowKey, Owned>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
     /// What the source forked from.
@@ -284,6 +284,10 @@ pub(super) fn source_name(
 }
 
 impl Remap {
+    pub(super) fn slot(&self, writer: RowKey, local: &Local) -> Option<EntityId> {
+        self.slots.get(&writer)?.get(local).copied()
+    }
+
     /// Whether the source split or merged names away.
     pub(in crate::commit) fn consumes(&self) -> bool {
         self.drafted.pools().next().is_some()

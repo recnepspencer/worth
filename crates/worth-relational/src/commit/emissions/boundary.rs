@@ -45,7 +45,7 @@ impl Boundary {
 }
 
 /// The disclosure owner whose pool the rows `subject` emits settle in.
-pub(super) fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
+fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
     let Some(via) = (tx.schema.classes().child(subject.table())).map(|class| class.via) else {
         return Ok(subject);
     };
@@ -263,15 +263,13 @@ impl Pool {
         &self,
         tx: &mut Tx,
         (subject, local, id): (EntityId, &super::Local, EntityId),
-        plan: &PlannedName,
+        plan: &PlannedName<crate::naming::NameSpec>,
         (settled, kept): (&Settled, &BTreeSet<PersistentNameId>),
     ) -> Result<Lineage, Error> {
         let named = held(tx, id)?.is_some();
         let needs: Vec<_> = match plan {
-            PlannedName::Birth(scheme, occurrence) => {
-                let wait = !named
-                    && !kept.is_empty()
-                    && kept.contains(&birth_name(&occurrence.spec(tx, subject, *scheme)?));
+            PlannedName::Birth(spec) => {
+                let wait = !named && !kept.is_empty() && kept.contains(&birth_name(spec));
                 return Ok((wait, Vec::new()));
             }
             PlannedName::Retire => return Ok((false, Vec::new())),

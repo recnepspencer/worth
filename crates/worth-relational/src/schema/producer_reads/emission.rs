@@ -25,8 +25,8 @@ pub(crate) enum Occurrence {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum PlannedName {
-    Birth(u32, Occurrence),
+pub(crate) enum PlannedName<B = (u32, Occurrence)> {
+    Birth(B),
     Split(InlineBytes, worth_schema::SplitKey),
     Merge(BTreeSet<InlineBytes>),
     /// The key whose name stays, then the keys it absorbs.
@@ -103,12 +103,12 @@ impl WorthBinaryValue for PlannedName {
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
-            Self::Birth(scheme, Occurrence::Authored(key)) => {
+            Self::Birth((scheme, Occurrence::Authored(key))) => {
                 out.write_tag_u8(0);
                 out.write(scheme)?;
                 out.write(key)
             }
-            Self::Birth(scheme, Occurrence::Renewable(key)) => {
+            Self::Birth((scheme, Occurrence::Renewable(key))) => {
                 out.write_tag_u8(5);
                 out.write(scheme)?;
                 out.write(key)
@@ -137,14 +137,14 @@ impl WorthBinaryValue for PlannedName {
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         match input.read_tag_u8()? {
-            0 => Ok(Self::Birth(
+            0 => Ok(Self::Birth((
                 input.read()?,
                 Occurrence::Authored(input.read()?),
-            )),
-            5 => Ok(Self::Birth(
+            ))),
+            5 => Ok(Self::Birth((
                 input.read()?,
                 Occurrence::Renewable(input.read()?),
-            )),
+            ))),
             1 => Ok(Self::Split(
                 input.read()?,
                 worth_schema::SplitKey {
@@ -326,7 +326,7 @@ impl DerivedReads<'_, '_> {
         self.plan(
             table,
             key,
-            PlannedName::Birth(scheme, Occurrence::Authored(occurrence)),
+            PlannedName::Birth((scheme, Occurrence::Authored(occurrence))),
         )
     }
 
@@ -350,7 +350,7 @@ impl DerivedReads<'_, '_> {
         self.plan(
             table,
             key,
-            PlannedName::Birth(scheme, Occurrence::Renewable(occurrence)),
+            PlannedName::Birth((scheme, Occurrence::Renewable(occurrence))),
         )
     }
 
