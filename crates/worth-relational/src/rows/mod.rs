@@ -16,6 +16,7 @@ mod grants;
 mod graph;
 pub use grants::GrantWire;
 mod key;
+mod keyed_record;
 mod lease_expiry;
 mod memo;
 mod read;
@@ -54,6 +55,11 @@ pub(crate) use key::InertWrite;
 pub use key::RESERVED_CLUSTERS;
 pub use key::{cluster_of, PRESENCE};
 pub use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
+pub use keyed_record::{
+    cell_expiry, decode_expiry_target, expiry_of_key, keyed_fields, keyed_fields_at,
+    keyed_record_key, keyed_record_prefix_range, keyed_row, keyed_row_parts, record_expiry_range,
+    KEYED_RECORD_TABLE,
+};
 pub(crate) use lease_expiry::expiry_key;
 pub use read::RowRead;
 pub(crate) use read::{Committed, RowCursor};

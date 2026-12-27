@@ -14,6 +14,14 @@ use worth_relational::{
     RowSpace,
 };
 
+/// Home-owned record writes computed on the exact publication root and landed
+/// commit inside the same WAL frame as a ref publication or branch deletion.
+pub type PublicationWrite = std::sync::Arc<
+    dyn Fn(&worth_relational::DbRoot, CommitId) -> Result<Vec<worth_relational::LoggedWrite>, Error>
+        + Send
+        + Sync,
+>;
+
 /// What one publication applies beside its landing, and the row stamps on
 /// the target it rests on.
 #[derive(Clone)]
@@ -21,6 +29,7 @@ pub(crate) struct Edits {
     pub(crate) reader: Reader,
     pub(crate) edits: Vec<PublicationEdit>,
     pub(crate) expected: Vec<(EntityId, Option<Stamp>)>,
+    pub(crate) commit_writes: Vec<PublicationWrite>,
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Publication {
@@ -92,6 +101,13 @@ impl Publication {
                     .u64(
                         BranchSharingRow::of(protection.unwrap_or(BranchProtection::open())).bits(),
                     ),
+                PublicationEdit::CloseMergedSource {
+                    source,
+                    merged_into,
+                } => hash
+                    .framed(b"close-merged-source")
+                    .u64(source.get())
+                    .u64(merged_into.get()),
             };
         }
         for (entity, stamp) in expected {

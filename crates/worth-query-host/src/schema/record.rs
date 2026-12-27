@@ -111,6 +111,11 @@ impl HomeLayout {
                 "a record is looked up by one value of each declared key field",
             ));
         }
+        match key {
+            [Value::Bytes(raw)] => return Ok(raw.as_bytes().to_vec()),
+            [Value::Text(text)] => return Ok(text.as_bytes().to_vec()),
+            _ => {}
+        }
         let mut bytes = Vec::new();
         for value in key {
             let column = encode_column(value)?;

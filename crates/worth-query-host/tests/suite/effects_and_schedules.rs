@@ -69,6 +69,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
         destination: 7,
         operation,
         payload: EffectPayload::Inline(bytes),
+        max_sends: None,
     }
 }
 

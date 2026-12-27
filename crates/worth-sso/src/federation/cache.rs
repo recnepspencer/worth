@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     claims::TokenClaims, framing::UnverifiedToken, key_id::KeyId, policy::TokenPolicy, Error,
-    HybridVerifyingKey,
+    HybridVerifyingKey, PrincipalCutoff,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -57,6 +57,15 @@ struct Cache {
     state: RwLock<State>,
 }
 
+struct PendingEpoch {
+    epoch: u64,
+    page_count: u32,
+    issued_at: Timestamp,
+    active: BTreeSet<KeyId>,
+    retired: BTreeSet<KeyId>,
+    pages: BTreeMap<u32, (Vec<[u8; 16]>, Vec<PrincipalCutoff>)>,
+}
+
 #[derive(Default)]
 struct State {
     epoch: u64,
@@ -70,6 +79,7 @@ struct State {
     retired: BTreeSet<KeyId>,
     revoked: BTreeSet<[u8; 16]>,
     cutoffs: BTreeMap<Box<[u8]>, u64>,
+    pending: Option<PendingEpoch>,
 }
 
 impl State {
@@ -129,15 +139,24 @@ impl FederatedRevocationCache {
         })))
     }
 
-    /// Verifies `delta` at `now` and, if it holds, replaces what this
-    /// cache knows. Refused, and nothing changes, when either signature
-    /// fails, its signer is not pinned or was retired, its epoch is not
-    /// above the last one, or it was issued `max_staleness` ago or more.
+    /// Verifies single-page `delta` at `now` and, if it holds, replaces what
+    /// this cache knows. Use [`Self::apply_page`] for multi-page epochs.
     pub fn apply(
         &self,
         delta: &SignedRevocationDelta,
         now: Timestamp,
     ) -> Result<RevocationHealth, Error> {
+        self.apply_page(delta, now)?.ok_or(Error::DeltaRefused)
+    }
+
+    /// Verifies one signed delta page at `now`. Single-page epochs commit
+    /// immediately (`Ok(Some(health))`); multi-page epochs stage verified
+    /// pages and commit atomically once every page `0..page_count` arrives.
+    pub fn apply_page(
+        &self,
+        delta: &SignedRevocationDelta,
+        now: Timestamp,
+    ) -> Result<Option<RevocationHealth>, Error> {
         let signer = delta.signer()?;
         let key = self.0.pinned.get(&signer).ok_or(Error::DeltaRefused)?;
         let delta = delta.open(key)?;
@@ -148,27 +167,114 @@ impl FederatedRevocationCache {
         let signer_trusted = !state.retired.contains(&signer)
             && delta.active_kids.contains(&signer)
             && !delta.retired_kids.contains(&signer);
-        if delta.epoch <= state.epoch || stale || !signer_trusted {
+        if delta.epoch <= state.epoch
+            || delta.page_count == 0
+            || delta.page >= delta.page_count
+            || stale
+            || !signer_trusted
+        {
             return Err(Error::DeltaRefused);
         }
         let RevocationDelta {
             epoch,
+            page,
+            page_count,
             revoked_families,
             deactivated_principals,
             active_kids,
             retired_kids,
             issued_at,
         } = delta;
+        let active: BTreeSet<_> = active_kids.into_iter().collect();
+        let retired: BTreeSet<_> = retired_kids.into_iter().collect();
+        if page_count == 1 {
+            if state.pending.as_ref().is_some_and(|p| p.epoch <= epoch) {
+                state.pending = None;
+            }
+            Self::install(
+                &mut state,
+                (epoch, issued_at, now),
+                (active, retired),
+                (revoked_families, deactivated_principals),
+            );
+            return Ok(Some(self.health_of(&state, now)));
+        }
+        let reset = state.pending.as_ref().is_none_or(|p| p.epoch < epoch);
+        if reset {
+            state.pending = Some(PendingEpoch {
+                epoch,
+                page_count,
+                issued_at,
+                active: active.clone(),
+                retired: retired.clone(),
+                pages: BTreeMap::new(),
+            });
+        }
+        let Some(pending) = state.pending.as_mut() else {
+            return Err(Error::DeltaRefused);
+        };
+        if pending.epoch != epoch
+            || pending.page_count != page_count
+            || pending.issued_at != issued_at
+            || pending.active != active
+            || pending.retired != retired
+        {
+            return Err(Error::DeltaRefused);
+        }
+        pending
+            .pages
+            .insert(page, (revoked_families, deactivated_principals));
+        if pending.pages.len() != usize::try_from(page_count).unwrap_or(usize::MAX) {
+            return Ok(None);
+        }
+        let Some(done) = state.pending.take() else {
+            return Err(Error::DeltaRefused);
+        };
+        let mut all_families = Vec::new();
+        let mut all_cutoffs = Vec::new();
+        for (_, (families, cutoffs)) in done.pages {
+            all_families.extend(families);
+            all_cutoffs.extend(cutoffs);
+        }
+        Self::install(
+            &mut state,
+            (done.epoch, done.issued_at, now),
+            (done.active, done.retired),
+            (all_families, all_cutoffs),
+        );
+        Ok(Some(self.health_of(&state, now)))
+    }
+
+    /// Page indices still needed to complete an in-progress multi-page epoch.
+    pub fn missing_pages(&self) -> Vec<u32> {
+        let state = self.read();
+        let Some(pending) = &state.pending else {
+            return Vec::new();
+        };
+        (0..pending.page_count)
+            .filter(|page| !pending.pages.contains_key(page))
+            .collect()
+    }
+
+    fn install(
+        state: &mut State,
+        timing: (u64, Timestamp, Timestamp),
+        keys: (BTreeSet<KeyId>, BTreeSet<KeyId>),
+        entries: (Vec<[u8; 16]>, Vec<crate::PrincipalCutoff>),
+    ) {
+        let (epoch, issued_at, now) = timing;
+        let (active, retired) = keys;
+        let (revoked_families, deactivated_principals) = entries;
         state.epoch = epoch;
         state.verified_at = Some(issued_at.min(now));
         state.issued_at = Some(state.issued_at.map_or(issued_at, |at| at.max(issued_at)));
-        state.retired.extend(retired_kids);
-        state.active = active_kids.into_iter().collect();
+        state.retired.extend(retired);
+        state.active = active;
         state.revoked = revoked_families.into_iter().collect();
-        state.cutoffs = (deactivated_principals.into_iter())
+        state.cutoffs = deactivated_principals
+            .into_iter()
             .map(|c| (c.principal_key, c.sign_outs))
             .collect();
-        Ok(self.health_of(&state, now))
     }
 
     pub fn health(&self, now: Timestamp) -> RevocationHealth {

@@ -5,7 +5,7 @@ use crate::{
     Error, JobAuthority, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, JobStatus,
     SignedJobLease,
 };
-use worth_query_host::{Ability, PrincipalId, Timestamp};
+use worth_query_host::{Ability, EffectStanding, PrincipalId, Timestamp};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -18,12 +18,28 @@ impl<P: JobProgram> JobHost<P> {
     /// The authenticated requester may withdraw its own job while it
     /// can still enter and read the origin. Unknown and foreign jobs agree.
     pub fn cancel(&self, caller: PrincipalId, job: JobId) -> Result<JobStatus, Error> {
+        let key = job.key()?;
         self.0.settle_in(job, |d, run, now| {
             if run.requester()? != caller {
                 return Err(Error::UnknownJob);
             }
             for ability in [Ability::Enter, Ability::Read] {
                 d.require_branch_right(caller, run.origin(), ability)?;
+            }
+            if !run.is_ended() {
+                let id = if run.effect() == 0 {
+                    d.record_effect_id::<JobRun>(&key, run.ordinal())?
+                } else {
+                    run.effect()
+                };
+                match d.origin_effect(id, run.origin())? {
+                    EffectStanding::Parked => return Err(Error::JobEnded),
+                    EffectStanding::Withdrawn => {
+                        run.refuse();
+                        return Err(Error::JobEnded);
+                    }
+                    EffectStanding::Live | EffectStanding::Settled => {}
+                }
             }
             run.cancel(now)?;
             run.status()

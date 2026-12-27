@@ -15,6 +15,8 @@ const SUPERSEDED: u64 = 1;
 const ADMITTED: u64 = 2;
 const REJECTED: u64 = 3;
 const QUARANTINED: u64 = 4;
+/// A stored [`Correlation`]: its effect's id, then its event id.
+const REPLY_BYTES: usize = 40;
 
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
@@ -35,6 +37,23 @@ pub struct WebhookInbox {
     admitted_at: Option<Timestamp>,
     /// The intake branch a staged admission landed it on.
     intake: Option<u64>,
+    /// What an admitted reply answers, from which recovery confirms it: the
+    /// outbound effect's id and event id, or nothing for any other
+    /// delivery. Required, so an entry written without it does not decode
+    /// and is never taken for a delivery that answers nothing.
+    reply: InlineBytes<REPLY_BYTES>,
+}
+
+/// The outbound webhook a reply answers: the effect's ledger id and the
+/// event id its delivery carried, which the ledger's idempotency key for
+/// that effect must reproduce. The reply is recorded in its event's own
+/// admission commit, quarantined on an intake or not, and the effect is
+/// confirmed right after it, or by recovery from the inbox entry.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Correlation {
+    pub effect: u64,
+    pub event: [u8; 32],
 }
 
 /// The highest sequence admitted for one external subject of one
@@ -191,6 +210,7 @@ impl WebhookInbox {
             reason: 0,
             admitted_at: None,
             intake: None,
+            reply: InlineBytes::new([])?,
         })
     }
 
@@ -208,14 +228,38 @@ impl WebhookInbox {
     }
 
     /// Settles the delivery admitted at `at`, on `MAIN` or on intake
-    /// branch `intake`.
-    pub(crate) fn admit(&mut self, at: Timestamp, intake: Option<BranchId>) {
+    /// branch `intake`, persisting any correlated outbound reply target.
+    pub(crate) fn admit(
+        &mut self,
+        at: Timestamp,
+        intake: Option<BranchId>,
+        reply: Option<Correlation>,
+    ) -> Result<(), Error> {
         self.state = match intake {
             Some(_) => QUARANTINED,
             None => ADMITTED,
         };
         self.admitted_at = Some(at);
         self.intake = intake.map(BranchId::get);
+        self.reply = match reply {
+            Some(c) => InlineBytes::new([&c.effect.to_le_bytes()[..], &c.event].concat())?,
+            None => InlineBytes::new([])?,
+        };
+        Ok(())
+    }
+
+    /// Persisted outbound reply correlation recorded at admission, if any.
+    pub(crate) fn reply_correlation(&self) -> Result<Option<Correlation>, Error> {
+        let stored = self.reply.as_bytes();
+        if stored.is_empty() {
+            return Ok(None);
+        }
+        let pair = stored.split_first_chunk::<8>();
+        let (effect, event) = pair.ok_or(Error::Corrupt)?;
+        Ok(Some(Correlation {
+            effect: u64::from_le_bytes(*effect),
+            event: event.try_into().map_err(|_| Error::Corrupt)?,
+        }))
     }
 
     /// The intake branch a staged admission landed the delivery on.

@@ -942,7 +942,7 @@ of a quorum action goes through `act_approved`.
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
   `clear_payload`, `unrelate_identified` and `edge`;
-- aspects and records: `attach`, `detach`, `put_record`, `delete_record`;
+- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(record = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
 - preconditions: `expect_stamp`, `expect_field` (the whole field: every
   member of a set);
@@ -3362,7 +3362,12 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `Error::QuorumRequired` unless a principal other than the lander approved
   the plan. The target's protection decides the merge at its fence either way.
   `land` refuses an intake its record does not name with
-  `Error::UnknownIntake`, and deletes the intake once it merges.
+  `Error::UnknownIntake`, and atomically merges and closes the intake branch
+  in one `RefTransaction` (`close_merged_source`), transitioning the job to
+  `JobStatus::IntakeSettled { disposition: IntakeDisposition::Landed { .. }, .. }`
+  (or `Rejected` via `reject`) while retaining `intake_id` for idempotent
+  worker retries. Preview an intake merge with `Intakes::preview_land` so
+  reviewer approval digests bind the atomic close.
 - **Protected job targets.** Enqueue remains subject to the issuing
   action's normal authorization. Even if direct writes are forbidden at
   delivery or completion, job bookkeeping moves no target head.
@@ -3376,8 +3381,11 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `land` takes the lead’s own `MergeResolutions` via `Some(&choices)`. An undo on the target rewinds its ref,
   so an intake forked before the undo carries the undone rows back as its
   own. Its review shows them, so read the review before approving.
-- **Replies.** A quarantined webhook reply still confirms the outbound
-  webhook it answers, which its sender plainly received.
+- **Replies & outbound signing.** A quarantined or direct webhook reply
+  immediately confirms the outbound effect it answers via
+  `HomeEffectLedger::confirm_effect` right after its admission commit (leaving
+  probes for crash recovery). Connectors sign hybrid webhook requests with the
+  public `worth_jobs::sign_webhook_request` helper.
 
 ## 9. Effects and schedules
 

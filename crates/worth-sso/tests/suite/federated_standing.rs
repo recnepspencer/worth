@@ -137,10 +137,16 @@ fn a_session_across_a_key_rotation_stands_on_its_new_key_and_ends_on_the_retired
             };
 
             let idp = &w.idp.idp;
-            assert_ne!(idp.next_publish_at()?, now(&w)?, "{case:?}");
+            let mut worker = idp.worker()?;
+            while worker.step()? > 0 {}
+            let current = now(&w)?;
+            assert!(
+                worker.wake_deadline().is_some_and(|at| at > current),
+                "{case:?}"
+            );
             idp.retire_signing_key(retiring)?;
-            // A retired key is published at once, like an ended session.
-            assert_eq!(idp.next_publish_at()?, now(&w)?, "{case:?}");
+            // A retired key triggers the scheduled watermark publish immediately.
+            assert!(worker.step()? >= 1, "{case:?}");
             deliver(&w, &cache)?;
             assert_eq!(status(&mut r, &older)?, "401", "{case:?}");
             assert_eq!(status(&mut r, &newer)?, "200", "{case:?}");

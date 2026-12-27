@@ -22,9 +22,18 @@ pub struct MemoRetirement {
     pub more_remaining: bool,
 }
 
-/// What one maintenance turn does: a step of the memo rows, then blobs,
-/// those of the retired rows among them.
+/// What one step of [`HomeStorage::retire_expired_records`] did.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ExpiredRecordRetirement {
+    pub rows_retired: usize,
+    pub more_remaining: bool,
+}
+
+/// What one maintenance turn does: a step of the memo rows, expired records,
+/// then blobs, those of the retired rows among them.
 const MEMO_STEP: MemoSweepLimits = MemoSweepLimits::new(1024, 4096);
+const EXPIRY_STEP: usize = 256;
 const BLOB_STEP: ReclaimLimits = ReclaimLimits::new(64, 4 * 1024 * 1024);
 
 /// Storage maintenance of one home.
@@ -131,10 +140,21 @@ impl<'h> HomeStorage<'h> {
         })
     }
 
+    /// Sweeps up to `limit` expired keyed home records whose expiry timestamp
+    /// is at or before the home's clock.
+    pub fn retire_expired_records(&self, limit: usize) -> Result<ExpiredRecordRetirement, Error> {
+        self.core.require_open()?;
+        let (rows_retired, more_remaining) = self.core.rel.retire_expired_records(limit)?;
+        Ok(ExpiredRecordRetirement {
+            rows_retired,
+            more_remaining,
+        })
+    }
+
     /// One turn of the home's own storage maintenance. A memo row that
-    /// cannot be read does not hold up the blobs. Each half runs only when
-    /// something moved since it last finished, so an idle home's turn
-    /// reads no media and publishes no checkpoint.
+    /// cannot be read does not hold up the blobs. Each part runs only when
+    /// something moved or expired since it last finished, so an idle home's
+    /// turn reads no media and publishes no checkpoint.
     pub(super) fn maintain(&self) -> Result<(), Error> {
         let end = self.core.rel.last_lsn().get();
         let memos = if self.core.memo.lock()?.swept().owed(end) {
@@ -142,10 +162,20 @@ impl<'h> HomeStorage<'h> {
         } else {
             Ok(())
         };
+        let expiries = if self
+            .core
+            .rel
+            .next_record_expiry()?
+            .is_some_and(|at| at <= self.core.now().unwrap_or(worth_value::Timestamp::MIN))
+        {
+            self.retire_expired_records(EXPIRY_STEP).map(drop)
+        } else {
+            Ok(())
+        };
         if self.core.rel.blob_reclaim_due()? {
             self.reclaim_within_budget(BLOB_STEP)?;
         }
-        memos
+        memos.and(expiries)
     }
 
     /// Frames, bytes, hits, misses and evictions of the page cache.

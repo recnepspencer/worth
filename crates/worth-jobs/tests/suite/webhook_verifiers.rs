@@ -6,30 +6,22 @@
 use aws_lc_rs::hmac;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use http::{HeaderMap, HeaderName, HeaderValue};
-use worth_jobs::{Error, HmacAlg, HmacVerifier, HybridWebhookVerifier, InboxStatus, SealedSecret};
+use http::{HeaderMap, HeaderName};
+use worth_jobs::{
+    sign_webhook_request, Error, HmacAlg, HmacVerifier, HybridWebhookVerifier, InboxStatus,
+    SealedSecret,
+};
+use worth_query_host::Timestamp;
 use worth_sso::HybridSigningKey;
 use worth_value::{seal_secret, SecretInput};
 
 use super::webhook_world::{binding, headers, paid, signed, Test, World, SECRET};
 
-const DOMAIN: &[u8] = b"worth.jobs.webhook.v1\0";
-
 /// The Worth headers of event `id` sent at `seconds` over `body`, signed
 /// by `key`.
 fn hybrid(key: &HybridSigningKey, id: &str, seconds: u64, body: &[u8]) -> Test<HeaderMap> {
-    let content = [format!("{id}.{seconds}.").as_bytes(), body].concat();
-    let sig = STANDARD.encode(key.sign_in_domain(DOMAIN, &content)?);
-    let kid = key.key_id();
-    let mut headers = HeaderMap::new();
-    for (name, value) in [
-        ("x-worth-event-id", id.to_owned()),
-        ("x-worth-timestamp", seconds.to_string()),
-        ("x-worth-signature", format!("v1,kid={kid},sig={sig}")),
-    ] {
-        headers.insert(HeaderName::from_static(name), HeaderValue::try_from(value)?);
-    }
-    Ok(headers)
+    let at = Timestamp::from_unix_micros(i64::try_from(seconds)? * 1_000_000);
+    Ok(sign_webhook_request(key, id, at, body)?)
 }
 
 #[test]

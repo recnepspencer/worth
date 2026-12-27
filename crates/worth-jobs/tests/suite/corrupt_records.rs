@@ -31,9 +31,13 @@ use super::world::{
 
 const CORRUPT_STATE: u64 = 0xFE;
 
+fn corrupt(raw: &mut RawJobRun) {
+    raw.state = CORRUPT_STATE;
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
 #[worth(record = "worth.jobs.run", key(job))]
-struct RawJobRun {
+pub(super) struct RawJobRun {
     job: InlineBytes<32>,
     origin: u64,
     ordinal: u64,
@@ -51,7 +55,6 @@ struct RawJobRun {
     grant: Option<InlineBytes<16>>,
     target: Option<InlineBytes<17>>,
     lease: u64,
-    max_attempts: u64,
     state: u64,
     attempt: u64,
     effect: u64,
@@ -59,6 +62,8 @@ struct RawJobRun {
     fenced: u64,
     result: Option<InlineBytes<32>>,
     intake: Option<u64>,
+    pub(super) intake_disposition: u64,
+    merge_commit: Option<InlineBytes<32>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
@@ -79,7 +84,7 @@ struct RawPluginRecord {
 }
 
 worth_program! {
-    struct TamperDesk;
+    pub(super) struct TamperDesk;
     name: "desk",
     version: 1,
     entities: [Rendering, Artifact, Worker, Published],
@@ -105,13 +110,15 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn tamper_job_state<
+/// Rewrites `job`'s stored run on `disk` as `change` leaves it.
+pub(super) fn tamper_job<
     P: worth_query_decl::WorthProgram
         + worth_query_decl::Declares<worth_query_decl::Record, RawJobRun>,
 >(
     disk: &RamDisk,
     cfg: HomeConfig,
     job: worth_jobs::JobId,
+    change: impl Fn(&mut RawJobRun),
 ) -> Test {
     let (tamper, _) = Home::<P>::open(RamMedia::new(disk), cfg)?;
     let key = [Value::Bytes(worth_value::InlineBytes::try_new(
@@ -121,7 +128,7 @@ fn tamper_job_state<
         let mut raw = g
             .record::<RawJobRun>(&key)?
             .ok_or("missing stored JobRun")?;
-        raw.state = CORRUPT_STATE;
+        change(&mut raw);
         g.put_record(raw)?;
         Ok::<_, Box<dyn std::error::Error>>(())
     })?;
@@ -148,7 +155,7 @@ fn unknown_job_status_byte_is_refused_never_decoded_as_dead_lettered_or_closed()
     drop(jobs);
     home.close()?;
     drop(home);
-    tamper_job_state::<TamperDesk>(&disk, world::config(HOME, &clock), job)?;
+    tamper_job::<TamperDesk>(&disk, world::config(HOME, &clock), job, corrupt)?;
 
     let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), world::config(HOME, &clock))?;
     let jobs = JobHost::open(home.clone(), custody.signer()?)?;
@@ -270,7 +277,7 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         .executed()?;
     home.close()?;
     drop(home);
-    tamper_job_state::<TamperMart>(&disk, cfg.clone(), job)?;
+    tamper_job::<TamperMart>(&disk, cfg.clone(), job, corrupt)?;
 
     let (home, _) = Home::<Mart>::open(RamMedia::new(&disk), cfg)?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
@@ -318,7 +325,7 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
     drop(jobs);
     home.close()?;
     drop(home);
-    tamper_job_state::<TamperDesk>(&disk, world::config(HOME, &clock), job)?;
+    tamper_job::<TamperDesk>(&disk, world::config(HOME, &clock), job, corrupt)?;
 
     let (corrupt_home, _) = Home::<Desk>::open(RamMedia::new(&disk), world::config(HOME, &clock))?;
     let target_epoch = corrupt_home.recovery_epoch();

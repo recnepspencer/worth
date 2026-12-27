@@ -35,7 +35,7 @@ fn drain_due_services_all_due_effects_on_a_pre_epoch_clock() {
         .worker()
         .on_effect::<Notice>(move |_, notice| {
             sent.send(notice.ticket).unwrap();
-            DriverOutcome::Completed
+            Ok(DriverOutcome::Completed)
         })
         .on_error(|error| panic!("{error}"))
         .build()

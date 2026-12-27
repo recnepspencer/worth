@@ -21,7 +21,9 @@ use worth_query_decl::{Action, Declares, Writes};
 use worth_query_host::{GrantTarget, Run};
 
 use crate::admission::{book, opened, supersede, Landed, Opened, Reads};
-use crate::inbox::{ExternalCursor, InboxKey, InboxStatus, WebhookInbox, WebhookReply};
+use crate::inbox::{
+    Correlation, ExternalCursor, InboxKey, InboxStatus, WebhookInbox, WebhookReply,
+};
 use crate::ingress::Mount;
 use crate::intake_records::hex;
 use crate::staging::Intake;
@@ -41,7 +43,7 @@ where
         policy: StagingPolicy,
         key: InboxKey,
         event: &H::Event,
-        reply: Option<[u8; 32]>,
+        reply: Option<Correlation>,
     ) -> Result<Landed, Error> {
         self.intakes
             .require_quarantined(policy, self.integration, worth_query_host::MAIN)?;
@@ -104,7 +106,7 @@ where
     fn record(
         &self,
         reads: &Reads,
-        reply: Option<[u8; 32]>,
+        reply: Option<Correlation>,
         intake: &Intake,
     ) -> Result<Landed, Error> {
         let session = self.home.session(self.ingress)?;

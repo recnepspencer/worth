@@ -4,8 +4,11 @@
 //! memberships land together or not at all, and a concurrent change to
 //! any of them runs it again on what that change left.
 use super::{
-    ledger::{Ledger, Writer},
-    records::{bytes, key, FederatedGroup, FederatedName, FederatedUser, GROUP, MEMBERS, PARAM},
+    ledger::{Ledger, Writer, STANDING_RECONCILE},
+    records::{
+        bytes, key, FederatedGroup, FederatedName, FederatedUser, ReconcileStanding, GROUP,
+        MEMBERS, PARAM,
+    },
     roster::enlist,
     subjects::{set_standing, standing},
     IdentityHome,
@@ -190,11 +193,18 @@ impl IdentityHome {
             }
             if !active {
                 propagate(&mut apps, &principal_key, false)?;
+            } else {
+                let revision = STANDING_RECONCILE.bump(g)?;
+                g.send_effect(&ReconcileStanding {
+                    principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                    revision,
+                })?;
             }
             Ok(active)
         })?;
+        drop(apps);
         if active {
-            propagate(&mut apps, &principal_key, true)?;
+            self.drive_standing_reconciliation();
         }
         Ok(())
     }

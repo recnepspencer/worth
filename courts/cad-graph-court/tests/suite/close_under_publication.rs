@@ -132,6 +132,7 @@ fn a_close_during_a_claims_sync_counts_the_claim_and_waits_for_it() {
                 destination: 9,
                 operation: 1,
                 payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                max_sends: None,
             });
             Ok(())
         })

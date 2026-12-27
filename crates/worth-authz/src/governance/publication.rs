@@ -38,6 +38,12 @@ pub enum PublicationEdit {
         branch: BranchId,
         protection: Option<BranchProtection>,
     },
+    /// Closes `source` atomically in the same publication that merges it into
+    /// `merged_into`, checking `Delete` authority inside the merge fence.
+    CloseMergedSource {
+        source: BranchId,
+        merged_into: BranchId,
+    },
 }
 
 /// Every ref edit one publication applies, in the order it was asked for.

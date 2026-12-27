@@ -1,7 +1,8 @@
 use super::{
-    ledger::sign_out,
+    ledger::{sign_out, STANDING_RECONCILE},
     program::{IdentityStore, Record},
     provisioning::propagate,
+    records::ReconcileStanding,
     roster::enlist,
     IdentityHome,
 };
@@ -58,12 +59,16 @@ impl IdentityHome {
     /// it suspended.
     pub fn register_subject(&self, subject: SubjectId) -> Result<PrincipalId, Error> {
         let principal_key = subject.principal_key();
-        let mut apps = self.applications()?;
         let principal = self.0.home.govern(|g| {
             set_standing(g, &principal_key, true)?;
+            let revision = STANDING_RECONCILE.bump(g)?;
+            g.send_effect(&ReconcileStanding {
+                principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                revision,
+            })?;
             Ok::<_, Error>(g.principal_id(&principal_key))
         })?;
-        propagate(&mut apps, &principal_key, true)?;
+        self.drive_standing_reconciliation();
         Ok(principal)
     }
 

@@ -73,13 +73,14 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
-    GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
-    InstalledRelease, IsolatedHome, IssuedWork, MemoRetirement, ObservedValue, PrincipalId,
-    ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection,
-    ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
-    TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
+    ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
+    HomeWork, HomeWorker, InspectionRevision, InstalledRelease, IsolatedHome, IssuedWork,
+    MemoRetirement, ObservedValue, PrincipalId, ProtectedBranch, ReadReplica, ReplicaConnection,
+    ReplicaSite, ReplicaSource, ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker,
+    StandingBinding, StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
+pub use worth_home::{HomeRecord, RecordKey, RecordPage};
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{

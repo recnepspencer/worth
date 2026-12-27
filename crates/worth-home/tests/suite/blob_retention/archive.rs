@@ -351,6 +351,7 @@ fn a_hold_is_charged_the_same_by_a_publication_as_by_the_replay_of_its_record() 
             destination: 3,
             operation: 7,
             payload: EffectPayload::Blob(of(effect, 3)),
+            max_sends: None,
         });
         tx.put_record(principal(4), vec![Value::blob(of(record, 2))])
     })

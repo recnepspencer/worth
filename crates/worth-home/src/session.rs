@@ -136,7 +136,13 @@ impl Submission {
                     },
                 )?);
                 if let Some(edits) = edits {
-                    edits.compose(&self.home, root, self.branch, limits, delta)?;
+                    edits.compose(
+                        &self.home,
+                        root,
+                        (self.branch, Some(*source)),
+                        limits,
+                        delta,
+                    )?;
                 }
             }
         }

@@ -173,6 +173,7 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
             destination: 7,
             operation,
             payload: EffectPayload::Inline(InlineBytes::try_new(vec![1])?),
+            max_sends: None,
         };
         session
             .act::<Notify, _>(Run::Fresh, w.row.id(), None, |draft| {
@@ -236,6 +237,7 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
         destination: 7,
         operation: 0,
         payload: EffectPayload::Inline(InlineBytes::try_new(vec![1])?),
+        max_sends: None,
     };
     w.home
         .session(w.author)?

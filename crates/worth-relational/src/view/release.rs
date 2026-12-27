@@ -32,12 +32,18 @@ impl ReadView {
             .map(|fields| fields.to_vec()))
     }
 
-    /// The fields of program record `key` of `space` on this view's own
-    /// root, as [`Self::home_record`] reads it; a row stored under other
-    /// key bytes is corruption.
+    /// The fields of keyed record `key` of `space` on this view's own root,
+    /// treating an expired record as absent at this view's audience clock.
     pub fn keyed_record(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-        let row = self.home_record(crate::commit::record_id(space, key))?;
-        crate::commit::keyed_fields(row, key)
+        let row_key = crate::rows::keyed_record_key(space, key);
+        let row = self
+            .root
+            .home_rows
+            .get(&row_key)?
+            .map(|row| row.cell().materialize(self.root.home_rows.pages()))
+            .transpose()?
+            .map(|fields| fields.to_vec());
+        crate::rows::keyed_fields_at(row, key, self.audience.at())
     }
 
     /// Whether `digest` is spent in program nonce `space` on this view's
