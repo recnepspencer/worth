@@ -54,16 +54,28 @@ impl<P> Confined<'_, P> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
+        self.resolve_stored_name(name.id().to_bytes(), selection)
+    }
+
+    /// Verify a stored entity name and follow its disclosed lineage under
+    /// the same read restrictions as [`Self::resolve_name`]. A withheld
+    /// root is tracked and refused exactly like an absent one.
+    pub fn resolve_stored_name(
+        &self,
+        bytes: [u8; 32],
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Error> {
+        let name = worth_value::PersistentNameId::from_bytes(bytes);
         self.call.read(|| {
             self.admit_resolution()?;
             let pinned = self.snapshot.pinned()?;
             let admit = |id: EntityId| {
                 self.admit_source(pinned.core.lowered.layout(id.table())?.name, true)
             };
-            self.call.evidence.borrow_mut().observe(
-                pinned,
-                RecordedRead::Resolution(name.id(), selection.into()),
-            );
+            self.call
+                .evidence
+                .borrow_mut()
+                .observe(pinned, RecordedRead::Resolution(name, selection.into()));
             let found = pinned.read(|view| view.resolve_admitting(name, selection, &admit))?;
             for &id in targets(&found) {
                 self.record_row(id);

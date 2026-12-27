@@ -138,7 +138,9 @@ pub(crate) fn resolve_selected<S: LineageSource>(
     let Some(record) = source.record(held)? else {
         return Ok(None);
     };
-    if record.kind != kind
+    // A stored identifier carries no authority. Check its persisted birth
+    // on the same root read used by resolution and memo comparison.
+    if !record.verifies(kind, held)
         || !source.visible(&record)?
         || matches!(selection, ResolutionSelection::TypedSide {scheme, ..} if *scheme != record.scheme)
     {

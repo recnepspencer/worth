@@ -123,8 +123,11 @@ impl Record {
         self.owner
     }
 
-    /// Whether the persisted birth inputs mint exactly this name.
-    pub(crate) fn is_born(&self) -> bool {
+    /// Check the requested identity and kind against the persisted birth.
+    pub(crate) fn verifies(&self, kind: u8, name: PersistentNameId) -> bool {
+        if self.kind != kind || self.name != name {
+            return false;
+        }
         Grammar {
             kind: self.kind,
             scheme: self.scheme,
