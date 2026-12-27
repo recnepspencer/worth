@@ -3,10 +3,8 @@
 //! signs, answers each PQ-signed lease with a completion, and signs every
 //! event it relays. It holds no state of the desk's: the lease is the
 //! whole of what it may land.
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
-use http::{HeaderMap, HeaderName, HeaderValue};
-use worth_jobs::{InstalledPlugin, JobCompletion, SignedJobLease};
+use http::HeaderMap;
+use worth_jobs::{sign_webhook_request, InstalledPlugin, JobCompletion, SignedJobLease};
 use worth_query_decl::{encode_column, WorthBinaryValue};
 use worth_query_host::{InlineBytes, Timestamp};
 use worth_sso::HybridSigningKey;
@@ -14,8 +12,6 @@ use worth_sso::HybridSigningKey;
 use crate::erp::{requires_buyer_review, ErpAck, PriceEvent};
 use crate::Error;
 
-/// The domain every webhook signature is made in.
-const WEBHOOK_DOMAIN: &[u8] = b"worth.jobs.webhook.v1\0";
 /// The RFC 7523 assertion type, form-encoded.
 const JWT_BEARER: &str = "urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer";
 
@@ -70,23 +66,7 @@ impl ErpConnector {
         event: &E,
     ) -> Result<(HeaderMap, Vec<u8>), Error> {
         let body = encode_column(event)?.into_vec();
-        let seconds = at.unix_micros().div_euclid(1_000_000);
-        let content = [format!("{id}.{seconds}.").as_bytes(), &body[..]].concat();
-        let signature = self.key.sign_in_domain(WEBHOOK_DOMAIN, &content)?;
-        let signature = format!(
-            "v1,kid={},sig={}",
-            self.key.key_id(),
-            STANDARD.encode(signature)
-        );
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            ("x-worth-event-id", id.to_owned()),
-            ("x-worth-timestamp", seconds.to_string()),
-            ("x-worth-signature", signature),
-        ] {
-            let value = HeaderValue::try_from(value).map_err(|_| Error::Wire("a header value"))?;
-            headers.insert(HeaderName::from_static(name), value);
-        }
+        let headers = sign_webhook_request(&self.key, id, at, &body)?;
         Ok((headers, body))
     }
 

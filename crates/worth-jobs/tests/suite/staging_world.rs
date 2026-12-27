@@ -288,7 +288,11 @@ impl Staging {
         resolutions: Option<&worth_query_host::MergeResolutions<Desk>>,
     ) -> Test<Approval> {
         let rev = self.session(self.rev)?;
-        let review = rev.branches().preview_merge(intake, resolutions)?;
+        let review = self
+            .w
+            .jobs
+            .intakes()
+            .preview_land(&rev, intake, resolutions)?;
         Ok(rev.branches().approve(review.proposal())?)
     }
 

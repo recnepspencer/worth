@@ -2,7 +2,7 @@
 //! assignment of a strict record and its coverage.
 use super::*;
 use crate::suite::{effect_ledger, fixture::on};
-use worth_home::{DeleteNote, ForkNote};
+use worth_home::{DeleteNote, ForkNote, HomeRecord};
 use worth_relational::{DriverOutcome, DurabilityPolicy, EffectState};
 
 fn setup() -> (Home, Arc<GatedMedia>, Arc<Gate>) {
@@ -137,6 +137,9 @@ fn raw_transaction_writes_cannot_replace_or_erase_registry_rows() {
             );
         }
     }
+    let keyed_id = worth_id::EntityId::new(worth_relational::KEYED_RECORD_TABLE, 1, 0);
+    assert!(tx.put_record(keyed_id, vec![Value::UInt(0)]).is_err());
+    assert!(tx.delete_record(keyed_id).is_err());
     assert!(!home.commit(tx).into_result().unwrap().changed());
     assert_eq!(
         home.home_records().unwrap().named_branch("kept").unwrap(),
@@ -173,4 +176,60 @@ fn a_fused_store_rejects_the_batch_without_assigning_a_position() {
         CommitOutcome::ProvenNoEffect(Error::Poisoned)
     ));
     assert_eq!(home.last_lsn(), start);
+}
+
+#[test]
+fn up_to_date_merge_executes_governance_commit_writes() {
+    struct Marker(u64);
+    impl worth_home::HomeRecord for Marker {
+        const SPACE: &'static str = "worth.record.up-to-date-marker";
+        fn decode(_: &[u8], fields: &[Value]) -> Result<Self, Error> {
+            match fields {
+                [Value::UInt(v)] => Ok(Self(*v)),
+                _ => Err(Error::Corrupt("marker")),
+            }
+        }
+    }
+
+    let (home, _, _) = setup();
+    let actor = principal(1);
+    let mut tx = home.begin(MAIN, None).unwrap();
+    tx.set_principal(actor, true).unwrap();
+    tx.grant(&worth_authz::Grant::allow(
+        worth_id::EntityId::new(worth_id::TableId::new(91), 1, 0),
+        actor,
+        worth_authz::Rights::of(&[
+            worth_authz::Ability::Enter,
+            worth_authz::Ability::Read,
+            worth_authz::Ability::Write,
+            worth_authz::Ability::Commit,
+            worth_authz::Ability::Merge,
+        ]),
+        worth_authz::GrantTarget::Branch(MAIN),
+    ))
+    .unwrap();
+    home.commit(tx).into_result().unwrap();
+    on(&home, MAIN, "base");
+    let side = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    let write = worth_home::keyed_record_write(Marker::SPACE.to_owned(), b"k".to_vec(), |_, _| {
+        Ok(Some(vec![Value::UInt(77)]))
+    });
+    let opts = worth_home::MergeOptions {
+        actor: Some(actor),
+        ..Default::default()
+    };
+    home.ref_transaction(MAIN, worth_relational::Reader::new(actor))
+        .with_commit_write(write)
+        .merge(side, &opts, None)
+        .unwrap();
+    let found = home
+        .home_records()
+        .unwrap()
+        .scan_prefix::<Marker>(b"", None, 8)
+        .unwrap()
+        .items;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].1 .0, 77);
 }

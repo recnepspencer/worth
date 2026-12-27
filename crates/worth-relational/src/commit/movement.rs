@@ -101,3 +101,61 @@ pub fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
         _ => return Err(bad("branch sharing")),
     })
 }
+
+pub(super) fn put_effects(
+    out: &mut ColumnWriter,
+    effects: &[crate::effects::EffectIntent],
+) -> Result<(), Error> {
+    out.write(&u32::try_from(effects.len()).map_err(|_| bad("effect count"))?)?;
+    for effect in effects {
+        out.write(&effect.destination)?;
+        out.write(&effect.operation)?;
+        out.write(&match &effect.payload {
+            crate::effects::EffectPayload::Inline(bytes) => {
+                worth_value::Value::Bytes(bytes.clone())
+            }
+            crate::effects::EffectPayload::Blob(blob) => worth_value::Value::blob(*blob),
+        })?;
+        out.write(&effect.max_sends)?;
+    }
+    Ok(())
+}
+
+pub(super) fn get_effects(
+    input: &mut ColumnReader<'_>,
+) -> Result<Vec<crate::effects::EffectIntent>, Error> {
+    use worth_value::Value;
+    let count: u32 = input.read()?;
+    (0..count)
+        .map(|_| {
+            let (destination, operation) = (input.read()?, input.read()?);
+            let payload = match input.read::<Value>()? {
+                Value::Bytes(bytes) => crate::effects::EffectPayload::Inline(bytes),
+                Value::Blob(blob) => crate::effects::EffectPayload::Blob(*blob),
+                Value::Bool(_)
+                | Value::Int(_)
+                | Value::UInt(_)
+                | Value::Float(_)
+                | Value::Decimal(_)
+                | Value::BigInt(_)
+                | Value::Text(_)
+                | Value::Date(_)
+                | Value::Timestamp(_)
+                | Value::Entity(_)
+                | Value::Name(_)
+                | Value::Secret(_)
+                | Value::Stamp(_) => return Err(bad("effect payload")),
+            };
+            let max_sends: Option<u32> = input.read()?;
+            if max_sends == Some(0) {
+                return Err(bad("effect max sends"));
+            }
+            Ok(crate::effects::EffectIntent {
+                destination,
+                operation,
+                payload,
+                max_sends,
+            })
+        })
+        .collect()
+}

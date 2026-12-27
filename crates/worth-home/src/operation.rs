@@ -44,7 +44,9 @@ pub(super) fn check_owner(root: &DbRoot, key: RowKey) -> Result<(), Error> {
     let current = record(root, owner.current)?;
     if key.aspect().get() != 0
         || (current.dispatch_enabled() && operation_key(root.home, &current) != key)
-        || record(root, owner.anchor)?.intent() != current.intent()
+        || !record(root, owner.anchor)?
+            .intent()
+            .same_operation(current.intent())
     {
         return Err(Error::Corrupt("effect operation owner"));
     }
@@ -124,7 +126,7 @@ pub(super) fn admit(
         return Ok(Some(row.generation().max(owner.floor)));
     }
     let previous = record(root, owner.current)?;
-    if previous.intent() != row.intent() {
+    if !previous.intent().same_operation(row.intent()) {
         return Err(Error::Corrupt("effect owner key"));
     }
     if can_handoff(&previous) {
@@ -177,7 +179,7 @@ pub(super) fn release(
     )?;
     if let Some(id) = successor {
         let mut next = record(root, id)?;
-        if next.waiting_on() != Some(owner.anchor) || next.intent() != row.intent() {
+        if next.waiting_on() != Some(owner.anchor) || !next.intent().same_operation(row.intent()) {
             return Err(Error::Corrupt("effect operation waiter"));
         }
         revise_effect(&mut next, EffectRevision::WakeAfter(row.due_micros()))?;

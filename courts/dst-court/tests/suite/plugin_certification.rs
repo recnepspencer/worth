@@ -82,6 +82,7 @@ impl AdmissionPluginBench for Bench {
                     destination: 1,
                     operation: number,
                     payload,
+                    max_sends: None,
                 })?;
                 Ok(())
             });

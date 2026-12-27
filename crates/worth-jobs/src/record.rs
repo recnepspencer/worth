@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use worth_query_decl::{InlineBytes, WorthRecord};
 use worth_query_host::{
-    BranchId, Derivation, Domain, EntityId, GrantTarget, ScopeKey, Timestamp, Value,
+    BranchId, CommitId, Derivation, Domain, EntityId, GrantTarget, ScopeKey, Timestamp,
 };
 
 use crate::{Error, JobAuthority, WorthJob};
@@ -13,12 +13,17 @@ const PENDING: u64 = 0;
 const RUNNING: u64 = 1;
 const COMPLETED: u64 = 2;
 const REFUSED: u64 = 3;
-const DEAD: u64 = 4;
 const CANCELLING: u64 = 5;
 const CANCELLED: u64 = 6;
 
+const INTAKE_WAITING: u64 = 0;
+const INTAKE_LANDED: u64 = 1;
+const INTAKE_REJECTED: u64 = 2;
+
 mod control;
+mod status;
 pub(crate) mod uploads;
+pub use status::{IntakeDisposition, JobId, JobStatus};
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
@@ -43,7 +48,6 @@ pub struct JobRun {
     target: Option<InlineBytes<17>>,
     /// Each attempt's lease, in microseconds.
     lease: u64,
-    max_attempts: u64,
     state: u64,
     /// The claim generation of the latest attempt issued a lease.
     attempt: u64,
@@ -54,84 +58,13 @@ pub struct JobRun {
     fenced: u64,
     /// The digest of the result that landed.
     result: Option<InlineBytes<32>>,
-    /// The intake branch a staged result landed on.
+    /// The intake branch a staged result landed on (retained across landing
+    /// and rejection for idempotent worker retries).
     intake: Option<u64>,
-}
-
-/// A job's identity: the digest of its branch, kind and its encoded input, as an
-/// effect's idempotency key digests its payload.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct JobId([u8; 32]);
-
-impl JobId {
-    /// The id of the job of kind `J` with `input`.
-    pub fn of<J: WorthJob>(branch: BranchId, input: &J::Input) -> Result<Self, Error> {
-        let encoded = worth_value::encode_column(input)?;
-        Ok(Self::of_encoded::<J>(branch, encoded.as_bytes()))
-    }
-
-    pub(crate) fn of_encoded<J: WorthJob>(branch: BranchId, input: &[u8]) -> Self {
-        Self(
-            Derivation::new(Domain::Effect)
-                .fixed(b"worth.jobs.job\0")
-                .u64(branch.get())
-                .u64(J::DESTINATION)
-                .u64(J::OPERATION)
-                .fixed(input)
-                .finish(),
-        )
-    }
-
-    pub fn to_bytes(self) -> [u8; 32] {
-        self.0
-    }
-
-    pub(crate) fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-
-    /// The key of the job's record.
-    pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::InlineBytes::try_new(
-            self.0.to_vec(),
-        )?)])
-    }
-}
-
-/// Where a job stands.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum JobStatus {
-    /// Enqueued; no attempt has been issued a lease.
-    Pending,
-    /// Attempt `attempt` holds the live lease.
-    Running {
-        attempt: u64,
-        progress: crate::JobProgress,
-    },
-    /// No further writes or extensions. Waiting for acknowledgement or expiry.
-    Cancelling {
-        attempt: u64,
-    },
-    Cancelled {
-        attempt: u64,
-    },
-    /// Attempt `attempt`'s result landed on the origin.
-    Completed {
-        attempt: u64,
-    },
-    /// Attempt `attempt`'s result landed on intake branch `branch`.
-    Quarantined {
-        attempt: u64,
-        branch: BranchId,
-    },
-    /// The origin or dispatch was withdrawn, or authority failed.
-    RefusedAuthority {
-        attempt: u64,
-    },
-    /// Every attempt or question allowed was spent; inspect `effect_id`.
-    DeadLettered {
-        effect_id: u64,
-    },
+    /// Where a staged intake stands (`Waiting`, `Landed`, or `Rejected`).
+    intake_disposition: u64,
+    /// The origin merge commit when the staged intake landed.
+    merge_commit: Option<InlineBytes<32>>,
 }
 
 /// What one live attempt is checked against.
@@ -147,7 +80,6 @@ impl JobRun {
         input: &[u8],
         authority: JobAuthority,
         lease: u64,
-        max_attempts: u32,
     ) -> Result<Self, Error> {
         let runtime = Timestamp::whole_micros(J::MAX_RUNTIME).map_err(|_| Error::InvalidConfig)?;
         crate::job::UploadLimits::of::<J>()?;
@@ -183,7 +115,6 @@ impl JobRun {
             grant,
             target,
             lease,
-            max_attempts: u64::from(max_attempts),
             state: PENDING,
             attempt: 0,
             effect: 0,
@@ -191,6 +122,8 @@ impl JobRun {
             fenced: 0,
             result: None,
             intake: None,
+            intake_disposition: INTAKE_WAITING,
+            merge_commit: None,
         })
     }
 
@@ -220,7 +153,7 @@ impl JobRun {
     }
 
     pub(crate) fn is_ended(&self) -> bool {
-        matches!(self.state, COMPLETED | REFUSED | DEAD | CANCELLED)
+        matches!(self.state, COMPLETED | REFUSED | CANCELLED)
     }
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
@@ -276,10 +209,6 @@ impl JobRun {
             .checked_add_whole_micros(Duration::from_micros(self.runtime))
             .map_err(|_| Error::InvalidConfig)?;
         self.effect = effect;
-        if generation > self.max_attempts {
-            self.state = DEAD;
-            return Ok(Issued::Exhausted);
-        }
         let lease = Duration::from_micros(self.lease);
         self.expires_at = now
             .checked_add_whole_micros(lease)
@@ -293,7 +222,7 @@ impl JobRun {
     /// generation first when its lease has expired.
     pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Result<Probed, Error> {
         Ok(match self.state {
-            COMPLETED | REFUSED | DEAD | CANCELLED => Probed::Ended,
+            COMPLETED | REFUSED | CANCELLED => Probed::Ended,
             CANCELLING if now >= self.expires_at => {
                 self.state = CANCELLED;
                 Probed::Ended
@@ -322,16 +251,69 @@ impl JobRun {
         self.clear_uploads()?;
         self.result = Some(InlineBytes::new(result)?);
         self.intake = intake.map(BranchId::get);
+        self.intake_disposition = INTAKE_WAITING;
+        self.merge_commit = None;
         self.state = COMPLETED;
         Ok(())
     }
 
-    /// The intake branch the job's result landed on, if it was staged.
+    /// The intake branch the job's result landed on, retained across landing
+    /// and rejection for idempotent worker retries.
     pub(crate) fn intake(&self) -> Option<BranchId> {
         (self.state == COMPLETED)
             .then_some(self.intake)
             .flatten()
             .map(BranchId::new)
+    }
+
+    /// The intake branch only while it still waits for review.
+    pub(crate) fn waiting_intake(&self) -> Option<BranchId> {
+        match self.state {
+            COMPLETED if self.intake_disposition == INTAKE_WAITING => {
+                self.intake.map(BranchId::new)
+            }
+            _ => None,
+        }
+    }
+
+    /// Where intake `branch` stands. A code no build writes, or a landing
+    /// without its commit, is corrupt, never still waiting.
+    fn disposition(&self, branch: BranchId) -> Result<IntakeDisposition, Error> {
+        let landed = (self.merge_commit.as_ref()).and_then(|b| b.as_bytes().try_into().ok());
+        match (self.intake_disposition, landed) {
+            (INTAKE_WAITING, _) => Ok(IntakeDisposition::Waiting),
+            (INTAKE_LANDED, Some(commit)) => Ok(IntakeDisposition::Landed {
+                intake_id: branch,
+                merge_commit: CommitId::from_bytes(commit),
+            }),
+            (INTAKE_REJECTED, _) => Ok(IntakeDisposition::Rejected { intake_id: branch }),
+            _ => Err(Error::Corrupt),
+        }
+    }
+
+    /// Records the terminal disposition of a staged job's intake while
+    /// retaining `intake` for idempotent worker retries.
+    pub(crate) fn settle_intake(&mut self, disposition: IntakeDisposition) -> Result<(), Error> {
+        match disposition {
+            IntakeDisposition::Waiting => {
+                self.intake_disposition = INTAKE_WAITING;
+                self.merge_commit = None;
+            }
+            IntakeDisposition::Landed {
+                intake_id,
+                merge_commit,
+            } => {
+                self.intake = Some(intake_id.get());
+                self.intake_disposition = INTAKE_LANDED;
+                self.merge_commit = Some(InlineBytes::new(merge_commit.to_bytes())?);
+            }
+            IntakeDisposition::Rejected { intake_id } => {
+                self.intake = Some(intake_id.get());
+                self.intake_disposition = INTAKE_REJECTED;
+                self.merge_commit = None;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn refuse(&mut self) {
@@ -357,9 +339,16 @@ impl JobRun {
                 attempt: self.attempt,
             },
             COMPLETED => match self.intake() {
-                Some(branch) => JobStatus::Quarantined {
-                    attempt: self.attempt,
-                    branch,
+                Some(branch) => match self.disposition(branch)? {
+                    IntakeDisposition::Waiting => JobStatus::Quarantined {
+                        attempt: self.attempt,
+                        branch,
+                    },
+                    disposition @ (IntakeDisposition::Landed { .. }
+                    | IntakeDisposition::Rejected { .. }) => JobStatus::IntakeSettled {
+                        attempt: self.attempt,
+                        disposition,
+                    },
                 },
                 None => JobStatus::Completed {
                     attempt: self.attempt,
@@ -367,9 +356,6 @@ impl JobRun {
             },
             REFUSED => JobStatus::RefusedAuthority {
                 attempt: self.attempt,
-            },
-            DEAD => JobStatus::DeadLettered {
-                effect_id: self.effect,
             },
             _ => return Err(Error::Corrupt),
         })
@@ -379,7 +365,6 @@ impl JobRun {
 /// What issuing an attempt came to.
 pub(crate) enum Issued {
     Lease(Timestamp),
-    Exhausted,
     Ended,
 }
 

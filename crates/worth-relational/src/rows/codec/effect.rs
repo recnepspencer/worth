@@ -91,6 +91,7 @@ pub struct EffectRow {
     pub(crate) destination: u64,
     pub(crate) operation: u64,
     pub(crate) payload: PayloadCell,
+    pub(crate) max_sends: Option<u32>,
     pub(crate) origin: u64,
     pub(crate) origin_clock: u64,
     pub(crate) claims: u64,
@@ -107,6 +108,7 @@ impl EffectRow {
             destination,
             operation,
             payload,
+            max_sends,
             origin,
             origin_clock,
             claims,
@@ -141,12 +143,15 @@ impl EffectRow {
         if let Some(anchor) = p.waiting_on {
             fields.push(Value::UInt(anchor));
         }
+        if let Some(limit) = max_sends {
+            fields.push(Value::Int(i64::from(limit)));
+        }
         cell(fields)
     }
 
     pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
         let fields = cell.fields()?;
-        let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition), queue @ ..] =
+        let [Value::UInt(id), Value::UInt(destination), Value::UInt(operation), payload, Value::UInt(origin), Value::UInt(origin_clock), Value::UInt(claims), Value::Bool(dispatchable), Value::UInt(state), Value::UInt(incarnation), Value::UInt(claim), Value::UInt(lease_until), Value::UInt(origin_incarnation), Value::UInt(sends), Value::UInt(probes), Value::UInt(revision), Value::UInt(start), Value::UInt(due), Value::UInt(reserved), Value::UInt(policy), Value::UInt(disposition), tail @ ..] =
             fields
         else {
             return Err(Error::Corrupt("effect ledger row"));
@@ -179,10 +184,22 @@ impl EffectRow {
             return Err(corrupt);
         }
         let disposition = EffectDisposition::decode(*disposition)?;
-        let waiting_on = match queue {
-            [] => None,
+        let (waiting_on, max_sends) = match tail {
+            [] => (None, None),
             [Value::UInt(anchor)] if *state == 0 && disposition == EffectDisposition::Waiting => {
-                Some(*anchor)
+                (Some(*anchor), None)
+            }
+            [Value::Int(n)] if *n > 0 => (
+                None,
+                Some(u32::try_from(*n).map_err(|_| Error::Corrupt("effect max sends"))?),
+            ),
+            [Value::UInt(anchor), Value::Int(n)]
+                if *state == 0 && disposition == EffectDisposition::Waiting && *n > 0 =>
+            {
+                (
+                    Some(*anchor),
+                    Some(u32::try_from(*n).map_err(|_| Error::Corrupt("effect max sends"))?),
+                )
             }
             _ => return Err(corrupt),
         };
@@ -202,6 +219,7 @@ impl EffectRow {
             destination: *destination,
             operation: *operation,
             payload,
+            max_sends,
             origin: *origin,
             origin_clock: *origin_clock,
             claims: *claims,

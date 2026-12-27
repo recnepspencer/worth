@@ -5,10 +5,10 @@
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction};
 
 use super::records::{
-    AuthTx, Ceremony, CodeGrant, CookieGrant, Counter, Family, FederatedGroup, FederatedName,
-    FederatedTx, FederatedUser, Federation, KeyRing, OidcCode, Passkey, RecoveryGrant,
-    RefreshGrant, RevocationWatermark, RevocationWindow, SigningKey, StandingEntry, StandingRoster,
-    TotpSeed, Watermark, Workload, WorkloadCert,
+    AllWatermarks, AuthTx, Ceremony, CodeGrant, CookieGrant, Counter, Family, FederatedGroup,
+    FederatedName, FederatedTx, FederatedUser, Federation, KeyRing, OidcCode, Passkey,
+    ReconcileStanding, RecoveryGrant, RefreshGrant, RevocationEntry, RevocationWatermark,
+    SigningKey, StandingEntry, TotpSeed, Watermark, Workload, WorkloadCert,
 };
 
 /// Writes the identity home's records. Only this crate runs it.
@@ -31,18 +31,22 @@ use super::records::{
         CookieGrant,
         Workload,
         WorkloadCert,
-        RevocationWindow,
+        RevocationEntry,
         Federation,
         FederatedTx,
         FederatedUser,
         FederatedName,
         FederatedGroup,
         StandingEntry,
-        StandingRoster,
         Watermark
     )
 )]
 pub(crate) struct Record {}
+
+/// Scheduled action publishing the identity home's signed revocation watermark.
+#[derive(WorthAction)]
+#[worth(action = "worth.sso.publish_watermark", writes(Counter, Watermark))]
+pub(crate) struct PublishWatermark {}
 
 // Everything the identity home keeps.
 worth_program! {
@@ -53,11 +57,12 @@ worth_program! {
         Family, RefreshGrant, CodeGrant, SigningKey, KeyRing,
         Counter, Passkey, Ceremony, RecoveryGrant, TotpSeed,
         AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
-        RevocationWindow, Federation, FederatedTx, FederatedUser,
-        FederatedName, FederatedGroup, StandingEntry, StandingRoster,
+        RevocationEntry, Federation, FederatedTx, FederatedUser,
+        FederatedName, FederatedGroup, StandingEntry,
     ],
-    actions: [Record],
-    queries: [RevocationWatermark],
+    actions: [Record, PublishWatermark],
+    effects: [ReconcileStanding],
+    queries: [RevocationWatermark, AllWatermarks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 

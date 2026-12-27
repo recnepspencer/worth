@@ -165,7 +165,9 @@ impl MergeInputs {
         landing: Option<&Draft>,
     ) -> Result<Vec<RowRef>, Error> {
         let judged = Changes::merging(self, landing).authority_keys(schema, keys)?;
-        touched_rows(&judged, [head, &self.source])
+        // Review the same authorities as landing. A witnessed row has no
+        // rights of its own, so each contributor must be readable instead.
+        Ok(Writes::merging(schema, &judged, [head, &self.source])?.touched())
     }
 }
 

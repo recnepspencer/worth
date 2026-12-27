@@ -55,6 +55,7 @@ fn send(id: BlobId) -> EffectIntent {
         destination: 3,
         operation: 7,
         payload: EffectPayload::Blob(reference(id)),
+        max_sends: None,
     }
 }
 

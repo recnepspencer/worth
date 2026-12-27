@@ -4,7 +4,9 @@ mod suite {
     mod admission_trace;
     mod attempt_custody;
     mod authority;
+    mod corrupt_intakes;
     mod corrupt_records;
+    mod effect_ledger_integration;
     mod epochs;
     mod feature_jobs;
     mod formal_vectors;

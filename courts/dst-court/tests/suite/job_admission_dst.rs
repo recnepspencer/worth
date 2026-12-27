@@ -204,7 +204,11 @@ fn apply(w: &mut World, op: Op) {
                 .intakes()
                 .reject(INTAKE, &session, intake)
                 .expect("a rejection");
-            close(w, intake);
+            close(
+                w,
+                intake,
+                worth_jobs::IntakeDisposition::Rejected { intake_id: intake },
+            );
             w.coverage.note("intake rejected");
         }
     }
@@ -218,9 +222,10 @@ fn land(w: &mut World, i: usize, approved: bool) {
     let live = w.live();
     let approval = approved.then(|| {
         let rev = live.home.session(rev).expect("a session");
-        let review = rev
-            .branches()
-            .preview_merge(intake, none)
+        let review = live
+            .jobs
+            .intakes()
+            .preview_land(&rev, intake, none)
             .expect("a review");
         rev.branches()
             .approve(review.proposal())
@@ -239,19 +244,30 @@ fn land(w: &mut World, i: usize, approved: bool) {
         w.coverage.note("unapproved landing refused");
         return;
     }
-    landed.expect("an approved landing");
-    close(w, intake);
+    let merge_commit = landed
+        .expect("an approved landing")
+        .commit()
+        .expect("merge commit");
+    close(
+        w,
+        intake,
+        worth_jobs::IntakeDisposition::Landed {
+            intake_id: intake,
+            merge_commit,
+        },
+    );
     w.landed += 1;
     w.coverage.note("intake landed under approval");
 }
 
-fn close(w: &mut World, intake: BranchId) {
+fn close(w: &mut World, intake: BranchId, disposition: worth_jobs::IntakeDisposition) {
     let job = w
         .jobs
         .iter()
         .position(|j| j.intake == Some(intake))
         .expect("the intake's job");
     w.jobs[job].closed = true;
+    w.jobs[job].settled = Some(disposition);
     // Exercise both receipt disclosure and refusal before the lease expires.
     let (attempt, pages) = w.jobs[job].landed.expect("a staged result");
     if let Some(i) = w.leases.iter().position(|l| {
@@ -323,12 +339,16 @@ fn check(w: &mut World) {
                 },
             },
             State::Cancelled => JobStatus::Cancelled { attempt: j.attempt },
-            State::Completed => match j.intake {
-                Some(branch) => JobStatus::Quarantined {
+            State::Completed => match (j.intake, j.settled) {
+                (Some(_), Some(disposition)) => JobStatus::IntakeSettled {
+                    attempt: j.landed.expect("landed").0,
+                    disposition,
+                },
+                (Some(branch), None) => JobStatus::Quarantined {
                     attempt: j.landed.expect("landed").0,
                     branch,
                 },
-                None => JobStatus::Completed {
+                (None, _) => JobStatus::Completed {
                     attempt: j.landed.expect("landed").0,
                 },
             },

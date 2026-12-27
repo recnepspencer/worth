@@ -87,6 +87,7 @@ impl AdmissionPluginBench for Bench {
                     destination: 1,
                     operation: number,
                     payload,
+                    max_sends: None,
                 })?;
                 Ok(())
             });
@@ -270,7 +271,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let refusal_moved_main = lead.durable_expected_head()? != before;
     let mut reviewed_result_on_main = false;
     if quorum_refused && !refusal_moved_main {
-        let review = buyer.branches().preview_merge(intake, None)?;
+        let review = jobs.intakes().preview_land(&buyer, intake, None)?;
         let approval = buyer.branches().approve(review.proposal())?;
         jobs.intakes()
             .land(PRICE_INTAKES, &lead, (intake, None), Some(&approval))?;

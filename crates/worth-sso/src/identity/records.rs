@@ -4,9 +4,10 @@
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    BoundedString, InlineBytes, SecretEnvelope, WorthQuery, WorthRecord, WorthSchema,
+    BoundedString, InlineBytes, SecretEnvelope, WorthBinaryValue, WorthQuery, WorthRecord,
+    WorthSchema,
 };
-use worth_query_host::{Error, Timestamp, Value};
+use worth_query_host::{Error, Timestamp, Value, WorthEffect};
 
 /// The longest audience a session names.
 pub(crate) const AUDIENCE: usize = 128;
@@ -39,11 +40,8 @@ pub(crate) const NAME: usize = PROVIDER + 1 + PARAM;
 pub(crate) const WORKLOAD_NAME: usize = 64;
 /// The most delegations one workload holds at once.
 pub(crate) const DELEGATIONS: usize = 64;
-/// The stored revocation window, at most; ending more refuses until its
-/// entries age out.
-pub(crate) const WINDOW_BYTES: usize = 1 << 20;
-/// A signed revocation delta, at most: it is delivered as one row of one
-/// projection frame.
+/// A signed revocation delta page, at most: delivered as one row of one
+/// `worth-net` projection frame (well under the 16 KiB frame cap).
 pub(crate) const SIGNED_DELTA_BYTES: usize = 12 * 1024;
 
 /// An OAuth client id, at most.
@@ -84,7 +82,7 @@ pub(crate) struct RefreshGrant {
 /// An authorization code: what it was issued for, and the family its
 /// exchange began.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.code_grant", key(digest))]
+#[worth(record = "worth.sso.code_grant", key(digest), expiring, ttl_secs = 60)]
 pub(crate) struct CodeGrant {
     pub digest: InlineBytes<48>,
     pub subject: InlineBytes<PRINCIPAL_KEY>,
@@ -139,7 +137,12 @@ pub(crate) struct Passkey {
 
 /// A WebAuthn challenge the home drew, for one ceremony until it expires.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.ceremony", key(challenge))]
+#[worth(
+    record = "worth.sso.ceremony",
+    key(challenge),
+    expiring,
+    ttl_secs = 300
+)]
 pub(crate) struct Ceremony {
     pub challenge: InlineBytes<32>,
     pub kind: u8,
@@ -169,7 +172,7 @@ pub(crate) struct TotpSeed {
 
 /// An authorization request waiting for its user to sign in.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.auth_tx", key(tx))]
+#[worth(record = "worth.sso.auth_tx", key(tx), expiring, ttl_secs = 600)]
 pub(crate) struct AuthTx {
     pub tx: InlineBytes<48>,
     pub client: BoundedString<CLIENT>,
@@ -185,7 +188,7 @@ pub(crate) struct AuthTx {
 /// What an OIDC code binds beyond its session: the client, the exact
 /// redirect, the PKCE challenge and the ID token's nonce.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.oidc_code", key(digest))]
+#[worth(record = "worth.sso.oidc_code", key(digest), expiring, ttl_secs = 60)]
 pub(crate) struct OidcCode {
     pub digest: InlineBytes<48>,
     pub client: BoundedString<CLIENT>,
@@ -196,7 +199,7 @@ pub(crate) struct OidcCode {
 
 /// A browser's cookie: the digest of its grant and the family it holds.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.cookie", key(digest))]
+#[worth(record = "worth.sso.cookie", key(digest), expiring)]
 pub(crate) struct CookieGrant {
     pub digest: InlineBytes<48>,
     pub family: InlineBytes<16>,
@@ -241,7 +244,12 @@ pub(crate) struct Federation {
 
 /// A sign-in sent to an external provider, until its callback returns.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.federated_tx", key(state))]
+#[worth(
+    record = "worth.sso.federated_tx",
+    key(state),
+    expiring,
+    ttl_secs = 600
+)]
 pub(crate) struct FederatedTx {
     pub state: InlineBytes<48>,
     pub provider: BoundedString<PROVIDER>,
@@ -278,48 +286,71 @@ pub(crate) struct FederatedGroup {
     pub members: BTreeSet<InlineBytes<PRINCIPAL_KEY>>,
 }
 
-/// A principal whose standing the identity home has set, and the one
-/// enlisted before it: the list every newly bound application learns the
-/// standing of.
+/// A principal whose standing the identity home has set: enumerated
+/// directly by native home-record prefix scan.
 #[derive(Clone, WorthRecord)]
 #[worth(record = "worth.sso.standing_entry", key(principal))]
 pub(crate) struct StandingEntry {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
-    pub next: Option<InlineBytes<PRINCIPAL_KEY>>,
 }
 
-/// The principal enlisted last, where the list of [`StandingEntry`]s
-/// starts.
+/// One active revocation whose tokens may still be live: keyed by
+/// `b'f' || family_id[16]` (family end) or `b'p' || principal_key` (sign-out
+/// cutoff). Expires automatically once every token it ends has expired.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.standing_roster", key(slot))]
-pub(crate) struct StandingRoster {
-    pub slot: u64,
-    pub first: InlineBytes<PRINCIPAL_KEY>,
+#[worth(record = "worth.sso.revocation_entry", key(entry), expiring)]
+pub(crate) struct RevocationEntry {
+    pub entry: InlineBytes<{ 1 + PRINCIPAL_KEY }>,
+    pub sign_outs: u64,
 }
 
-/// The revocations other homes must still learn of, and when the
-/// watermark was last published.
-#[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.revocation_window", key(slot))]
-pub(crate) struct RevocationWindow {
-    pub slot: u64,
-    pub window: InlineBytes<WINDOW_BYTES>,
+/// Durable reconciliation effect enqueued on principal activation / SCIM
+/// reactivation so bound App Homes converge via idempotent `catch_up`.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "worth.sso.reconcile_standing")]
+pub(crate) struct ReconcileStanding {
+    pub principal: worth_value::InlineBytes,
+    pub revision: u64,
 }
 
-/// The latest signed revocation delta: one row, replaced on each publish.
+impl WorthEffect for ReconcileStanding {
+    const DESTINATION: u64 = 0x5753_534f_5354_4e44;
+    const OPERATION: u64 = 1;
+}
+
+/// One page of the latest signed revocation delta, replaced on each publish.
 // v2-guard: plain-data
 #[derive(Clone, Debug, WorthSchema)]
 #[worth(entity = "worth.sso.watermark")]
 pub struct Watermark {
     pub epoch: i64,
+    pub page: i64,
+    pub page_count: i64,
     pub delta: InlineBytes<SIGNED_DELTA_BYTES>,
 }
 
-/// The identity home's revocation watermark, as App Homes follow it over
-/// `worth-net`.
+/// One page of the identity home's revocation watermark, as App Homes
+/// follow it over `worth-net`.
 #[derive(WorthQuery)]
-#[worth(query = "worth.sso.revocation_watermark", from = Watermark, public, order_by(epoch = desc), select(epoch, delta), limit = 1)]
-pub struct RevocationWatermark;
+#[worth(
+    query = "worth.sso.revocation_watermark",
+    from = Watermark,
+    public,
+    order_by(epoch = desc),
+    select(epoch, page, page_count, delta),
+    limit = 1
+)]
+// v2-guard: plain-data
+pub struct RevocationWatermark {
+    #[worth(on = page)]
+    pub page: i64,
+}
+
+/// Internal query returning all stored watermark rows so each publish
+/// replaces every page of the prior epoch.
+#[derive(WorthQuery)]
+#[worth(query = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
+pub(crate) struct AllWatermarks;
 
 /// The key of a record keyed by one byte string.
 pub(crate) fn key(bytes: &[u8]) -> Result<[Value; 1], Error> {

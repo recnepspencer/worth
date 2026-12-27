@@ -167,6 +167,10 @@ pub enum Error {
     /// Failures in firing order, ending at the first fatal failure.
     /// Worker callbacks receive one entry at a time.
     ScheduleFailures(Vec<(EntityId, Error)>),
+    /// An effect dispatch or reconciliation handler returned an error.
+    EffectHandler {
+        reason: Box<str>,
+    },
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -237,6 +241,7 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Self::EffectHandler { reason } => write!(f, "effect handler failed: {reason}"),
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }

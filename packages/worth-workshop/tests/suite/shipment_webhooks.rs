@@ -82,3 +82,31 @@ fn an_undo_on_main_neither_relands_a_delivery_nor_rewinds_its_cursor() -> Test {
     assert_eq!(shipment(&w)?, (SHIPMENT_DELIVERED, 3));
     Ok(())
 }
+
+#[test]
+fn connector_and_job_admission_authenticate_with_public_webhook_signer() -> Test {
+    let w = World::open()?;
+    w.draft(ORDER)?;
+    let (mut worker, _) = w.worker()?;
+    let event = worth_workshop::ShipmentEvent {
+        number: ORDER,
+        seq: 1,
+        status: SHIPMENT_CONFIRMED,
+    };
+    let body = worth_query_decl::encode_column(&event)?.into_vec();
+    let headers = worth_jobs::sign_webhook_request(
+        w.sync.connector.key(),
+        "evt-public-signer",
+        w.desk.home().clock()?,
+        &body,
+    )?;
+    let received = w.shipments.receive(&headers, &body)?;
+    assert!(matches!(received.status, InboxStatus::Accepted));
+    worker.drain_due()?;
+    assert!(matches!(
+        status(&w, received.key)?,
+        InboxStatus::Admitted { .. }
+    ));
+    assert_eq!(shipment(&w)?, (SHIPMENT_CONFIRMED, 1));
+    Ok(())
+}

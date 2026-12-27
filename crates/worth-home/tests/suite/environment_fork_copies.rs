@@ -66,6 +66,7 @@ fn parent(rows: usize, blobs: u8) -> Parent {
                 destination: 3,
                 operation,
                 payload: EffectPayload::Blob(BlobRef::new(id, id, length)),
+                max_sends: None,
             });
         }
         Ok(())

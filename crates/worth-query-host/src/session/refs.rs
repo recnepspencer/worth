@@ -4,7 +4,7 @@ use crate::{
     Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
     Receipt, RefOrigin, Sharing, Stamp,
 };
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::{Declares, Entity, EntityRef, Permanent, Record, WorthEntity, WorthRecord};
 
 /// A session-bound ref publication. Preview the exact edits before
 /// [`Self::plan_signed_merge`]. Only publication can move the target,
@@ -59,6 +59,34 @@ impl<P> RefTransaction<'_, P> {
         self.sharing.push(branch);
         self.refs = self.refs.set_sharing(branch, sharing);
         self
+    }
+    /// Close `source` atomically in the same publication that merges it into
+    /// this transaction's target branch; checks `Delete` authority inside
+    /// the merge's governance fence.
+    pub fn close_merged_source(mut self, source: BranchId) -> Self {
+        self.refs = self.refs.close_merged_source(source);
+        self
+    }
+
+    /// Atomically read and update permanent keyed record `R` under `key` in
+    /// the same WAL frame as this publication. Requires governance authority
+    /// (`&Home<P>`) matching this session's exact open Home.
+    pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
+        mut self,
+        home: &crate::Home<P>,
+        key: &[crate::Value],
+        update: impl Fn(Option<R>, CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
+    ) -> Result<Self, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        if !std::sync::Arc::ptr_eq(&home.core, &self.door.session.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        let layout = home.core.lowered.home(R::ROW_NAME)?.clone();
+        let hook = crate::home::governance_record_write(layout, key, update)?;
+        self.refs = self.refs.with_commit_write(hook);
+        Ok(self)
     }
     /// Publish only if the newest stamp of `row` on the target is still `stamp`, as
     /// [`PinnedSnapshot::stamp`](crate::PinnedSnapshot::stamp) answered it to this principal;
@@ -170,5 +198,51 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             (self.door.intent.clone(), self.door.proof),
             (choices, heads, expected, approval),
         )
+    }
+}
+
+impl<P> crate::Home<P> {
+    /// Deletes exact `branch` as `session` on this open Home, failing if
+    /// `session` belongs to another Home or lacks `Delete` on `branch`.
+    pub fn delete_branch_by_id(
+        &self,
+        session: &crate::Session<P>,
+        branch: BranchId,
+    ) -> Result<Receipt, Error> {
+        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        SessionBranches::new(session).require(branch, Ability::Delete)?;
+        Ok(self.core.rel.delete_branch(
+            branch,
+            Some(session.principal()),
+            worth_home::DeleteNote::Held,
+        )?)
+    }
+
+    /// Deletes exact `branch` as `session` on this open Home and updates
+    /// permanent keyed record `R` under `key` in the same atomic WAL frame.
+    pub fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
+        &self,
+        session: &crate::Session<P>,
+        branch: BranchId,
+        key: &[crate::Value],
+        update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
+    ) -> Result<Receipt, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        SessionBranches::new(session).require(branch, Ability::Delete)?;
+        let layout = self.core.lowered.home(R::ROW_NAME)?.clone();
+        let hook = crate::home::governance_record_write(layout, key, move |cur, _| update(cur))?;
+        Ok(self.core.rel.delete_branch_with_writes(
+            branch,
+            Some(session.principal()),
+            worth_home::DeleteNote::Held,
+            hook,
+        )?)
     }
 }

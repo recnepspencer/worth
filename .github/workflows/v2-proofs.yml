@@ -457,6 +457,7 @@ jobs:
           refute proofs/quint/sso/token_lifecycle.qnt StampsArrival FailClosedOnStaleness --verify 5
           refute proofs/quint/sso/token_lifecycle.qnt AcceptsRollback RevocationNeverForgotten --verify 5
           refute proofs/quint/sso/token_lifecycle.qnt PrunesEarly FailClosedOnStaleness --verify 5
+          refute proofs/quint/sso/token_lifecycle.qnt PartialEpochInstall AtomicEpochInstall --verify 4
           trace proofs/quint/sso/token_lifecycle.qnt proofs/quint/sso/revocation_federation.itf.json --module RevocationFederationTrace
           EOF
       - name: Jobs external admission, with the jobs host ITF trace replay
@@ -487,6 +488,7 @@ jobs:
           refute proofs/quint/jobs/external_admission.qnt UnrecordedLand QuarantinedNeverTouchesMainWithoutQuorum --verify 5
           refute proofs/quint/jobs/external_admission.qnt NoRankCheck IntakeCapNeverExceeded --verify 6
           refute proofs/quint/jobs/external_admission.qnt NoForkHeadFence QuarantinedResultWrittenOnce --verify 8
+          refute proofs/quint/jobs/external_admission.qnt StrandedSettlement NoStrandedDisposition --verify 8
           trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/external_admission.itf.json --module ExternalAdmissionTrace
           EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay
