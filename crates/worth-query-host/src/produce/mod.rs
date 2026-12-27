@@ -9,6 +9,8 @@
 //! one another producer emits: that writer then settles first.
 
 mod admission;
+mod departing;
+pub use departing::Departing;
 mod fetch;
 mod names;
 mod pairs;

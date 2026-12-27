@@ -281,7 +281,7 @@ pub(super) fn materialize(
             names.depart(tx, writer, local.clone(), child)?;
         }
         let plan = rows.names.get(local);
-        let child = match names::restored(tx, plan)?.or(imported) {
+        let child = match names::restored(tx, subject, plan)?.or(imported) {
             None => names.left(tx, (writer, owner), local, plan)?,
             child => child,
         };

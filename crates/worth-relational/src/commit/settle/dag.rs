@@ -267,8 +267,14 @@ impl Publication<'_> {
                 let state = &mut stages.state;
                 let rows = &stages.materialized.1;
                 let roots = (rows, indexes);
-                let (accepted, waits) =
-                    state.settle_bucket(&nodes, roots, work, self.report, stages.canonical)?;
+                let (accepted, waits) = state.settle_bucket(
+                    &nodes,
+                    roots,
+                    work,
+                    self.report,
+                    stages.canonical,
+                    None,
+                )?;
                 for (node, upstream) in waits {
                     if let Some(target) = state.target_of(node) {
                         if let Some(reader) = members.remove(&target) {

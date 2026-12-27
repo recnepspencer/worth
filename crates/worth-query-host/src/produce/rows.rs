@@ -73,16 +73,30 @@ pub struct NamePlan<E: WorthEntity> {
 
 impl<E: WorthEntity> NamePlan<E> {
     pub fn birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
-        let occurrence = occurrence.to_vec();
+        Self::birth_with::<S>(occurrence, false)
+    }
+
+    /// A terminal birth qualified by disclosure scope. Use the
+    /// same authored occurrence from the first birth onward. Retirement
+    /// restores its holder, but a split or merge that consumed the name
+    /// permanently advances this occurrence to a fresh root.
+    pub fn renewable_birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
+        Self::birth_with::<S>(occurrence, true)
+    }
+
+    fn birth_with<S: WorthNamingScheme<Target = E>>(occurrence: &[u8], renewable: bool) -> Self {
+        let occurrence = InlineBytes::try_new(occurrence);
         Self {
             scheme: Some(S::SCHEME),
             apply: Box::new(move |reads, key| {
-                reads.emit_birth(
-                    E::ENTITY.table(),
-                    key,
-                    worth_id::name_id("scheme", S::SCHEME.name()),
-                    InlineBytes::try_new(occurrence).map_err(refusal)?,
-                )
+                let table = E::ENTITY.table();
+                let scheme = worth_id::name_id("scheme", S::SCHEME.name());
+                let occurrence = occurrence.map_err(refusal)?;
+                if renewable {
+                    reads.emit_renewable_birth(table, key, scheme, occurrence)
+                } else {
+                    reads.emit_birth(table, key, scheme, occurrence)
+                }
             }),
             entity: PhantomData,
         }

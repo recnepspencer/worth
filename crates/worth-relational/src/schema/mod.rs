@@ -33,8 +33,8 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::LinkedInput;
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, Emissions, Local, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore,
-    StoredDerivedOutput,
+    row_layout, Emissions, Local, Occurrence, Parent, PlannedName, ProbeRows, Produced,
+    ProducerFailure, RowStore, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};

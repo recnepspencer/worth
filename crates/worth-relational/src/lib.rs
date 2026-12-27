@@ -51,7 +51,7 @@ pub use commit::{
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::DerivedReport;
+pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -69,9 +69,9 @@ pub use lifecycle::{
     HomeStageSpec, ProtectionCheck, SourceRead,
 };
 pub use naming::{
-    Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
-    NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
-    PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
+    Birth, EntityLineage, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture,
+    NameHolder, NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup,
+    OfRelation, PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
@@ -90,10 +90,9 @@ pub use schema::{
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
-    DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage,
-    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow,
-    OrderedRows, OrderedScan, ReadView, Reader, RevealAuthorization, RevealRequest, RowDiff,
-    Selector, SelectorSource, StepUp, WatchFootprint,
+    DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, ExpectedSharingToken, FieldMerge,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView, Reader,
+    RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

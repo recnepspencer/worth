@@ -10,15 +10,80 @@ use crate::naming::{
     NamingBatch, OfEntity, PersistentName,
 };
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey};
-use crate::schema::PlannedName;
+use crate::schema::{Occurrence, PlannedName};
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{derive, Domain, EntityId, SchemaAspectId};
 use worth_schema::SplitKey;
 use worth_value::{InlineBytes, PersistentNameId};
 
-pub(super) fn restored(tx: &mut Tx, plan: Option<&PlannedName>) -> Result<Option<EntityId>, Error> {
+impl Occurrence {
+    /// Read the same lineage that the birth will settle against. In a
+    /// merge that includes consumption imported by the pool's carry.
+    pub(super) fn spec(
+        &self,
+        tx: &mut Tx,
+        subject: EntityId,
+        scheme: u32,
+    ) -> Result<NameSpec, Error> {
+        let occurrence = match self {
+            Self::Authored(key) => return Ok(NameSpec::new(scheme, key.as_bytes())),
+            Self::Renewable(key) => key.as_bytes(),
+        };
+        let owner = super::boundary::owner_of(tx, subject)?;
+        let scope = crate::rows::require(&mut tx.rows, subject)?.scope;
+        // Separate framed fields make ordinary occurrences disjoint. Only
+        // authored data and the scope qualify the root, never allocated ids.
+        let digest = derive(
+            Domain::Occurrence,
+            &[&scope.get().to_le_bytes(), occurrence],
+        );
+        let spec = |ordinal| NameSpec::from_digest(scheme, digest).discriminator(ordinal);
+        let mut consumed = |ordinal| {
+            tx.with_naming(|n| {
+                let Some(record) = n.read(birth_name(&spec(ordinal)))? else {
+                    return Ok(false);
+                };
+                Ok(record.owner == Some(owner)
+                    && record.scopes == [scope]
+                    && !record.successors.is_empty()
+                    && !n.unobserved(&record)?
+                    && n.is_disclosed(&record)?)
+            })
+        };
+        // Consumption is permanent. Bracket the end of the consumed prefix,
+        // then bisect, without walking the history of earlier incarnations.
+        if !consumed(0)? {
+            return Ok(spec(0));
+        }
+        let (mut lo, mut hi) = (0, 1_u64);
+        while consumed(hi)? {
+            lo = hi;
+            hi = hi
+                .checked_mul(2)
+                .ok_or(Error::Naming("birth occurrences exhausted"))?;
+        }
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if consumed(mid)? {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Ok(spec(hi))
+    }
+}
+
+pub(super) fn restored(
+    tx: &mut Tx,
+    subject: EntityId,
+    plan: Option<&PlannedName>,
+) -> Result<Option<EntityId>, Error> {
     match plan {
-        Some(PlannedName::Birth(s, key)) => tx.retired_holder(&NameSpec::new(*s, key.as_bytes())),
+        Some(PlannedName::Birth(s, key)) => {
+            let spec = key.spec(tx, subject, *s)?;
+            tx.retired_holder(&spec)
+        }
         _ => Ok(None),
     }
 }
@@ -31,9 +96,8 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
     held_by(&mut tx.rows, NameHolder::Entity(id))
 }
 
-pub(super) fn birth_name(scheme: u32, occurrence: &InlineBytes) -> PersistentNameId {
-    let spec = NameSpec::new(scheme, occurrence.as_bytes());
-    grammar_of(OfEntity::TAG, &spec).mint()
+pub(super) fn birth_name(spec: &NameSpec) -> PersistentNameId {
+    grammar_of(OfEntity::TAG, spec).mint()
 }
 
 /// A split needs at least two sides with pairwise distinct labels.
@@ -46,6 +110,7 @@ pub(super) fn complete_split<'a>(mut sides: impl ExactSizeIterator<Item = &'a Sp
 /// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
     tx: &mut Tx,
+    subject: EntityId,
     name: PersistentNameId,
     local: &Local,
     plan: &PlannedName,
@@ -53,7 +118,9 @@ pub(super) fn continues(
 ) -> Result<bool, Error> {
     Ok(match plan {
         PlannedName::Retire => true,
-        PlannedName::Birth(scheme, occurrence) => name == birth_name(*scheme, occurrence),
+        PlannedName::Birth(scheme, occurrence) => {
+            name == birth_name(&occurrence.spec(tx, subject, *scheme)?)
+        }
         PlannedName::Split(_, side) => {
             let record = tx.with_naming(|n| n.record(name))?;
             record.discriminator == Discriminator::Typed(side.clone())
@@ -246,17 +313,17 @@ impl Pool {
                 let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(scheme, occurrence), None) => {
-                        batch.birth(id, NameSpec::new(*scheme, occurrence.as_bytes()));
+                        batch.birth(id, occurrence.spec(tx, subject, *scheme)?);
                     }
                     (PlannedName::Birth(..), Some(_)) => {
                         let name = consume(tx, &mut used, id)?;
-                        if !continues(tx, name, local, plan, None)? {
+                        if !continues(tx, subject, name, local, plan, None)? {
                             return Err(Error::Naming("a surviving key cannot change its birth"));
                         }
                     }
                     (PlannedName::Retire, _) => retired.push(id),
                     (PlannedName::Split(..), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs || !continues(tx, subject, name, local, plan, None)? {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -267,7 +334,7 @@ impl Pool {
                         }
                     }
                     (PlannedName::Merge(_), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs || !continues(tx, subject, name, local, plan, None)? {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }

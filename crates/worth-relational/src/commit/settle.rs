@@ -145,14 +145,16 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             } else {
                 Dispatch::Preview(preview)
             };
+            let parent = crate::schema::Parent::new(&base);
             let stage = ready.next_stage(
                 &mut stages.state,
                 &schema,
-                (&stages.materialized.1, roots),
+                (&stages.materialized.1, roots, &parent),
                 work,
                 publication.report,
                 (std::mem::take(&mut first_blocked), dispatch),
             )?;
+            parent.fence(&mut publication.tx.rows);
             match stage {
                 NextStage::Idle if held => {
                     stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;

@@ -45,7 +45,7 @@ impl Boundary {
 }
 
 /// The disclosure owner whose pool the rows `subject` emits settle in.
-fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
+pub(super) fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
     let Some(via) = (tx.schema.classes().child(subject.table())).map(|class| class.via) else {
         return Ok(subject);
     };
@@ -269,8 +269,9 @@ impl Pool {
         let named = held(tx, id)?.is_some();
         let needs: Vec<_> = match plan {
             PlannedName::Birth(scheme, occurrence) => {
-                let wait =
-                    !named && !kept.is_empty() && kept.contains(&birth_name(*scheme, occurrence));
+                let wait = !named
+                    && !kept.is_empty()
+                    && kept.contains(&birth_name(&occurrence.spec(tx, subject, *scheme)?));
                 return Ok((wait, Vec::new()));
             }
             PlannedName::Retire => return Ok((false, Vec::new())),

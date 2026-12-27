@@ -64,7 +64,6 @@ pub use fresh_auth::StepUp;
 pub use landing::{LandedEdge, LandedOwner, LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
 pub use merge::FieldMerge;
-pub use naming::EntityLineage;
 pub use ordered_scan::{OrderedRows, OrderedScan};
 pub use posture::AuthorityPosture;
 pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};

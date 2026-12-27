@@ -23,7 +23,7 @@ mod visibility;
 
 pub use batch::{MergePosture, NameInput, NamingBatch};
 pub use groups::GroupPart;
-pub use lineage::Lineage;
+pub use lineage::{EntityLineage, Lineage};
 pub use name::{
     EntityName, GroupName, NameHolder, NameKind, NameSpec, OfEntity, OfGroup, OfRelation,
     PersistentName, RelationEdge, RelationName,
