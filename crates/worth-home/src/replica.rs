@@ -176,7 +176,7 @@ impl Replica {
             &Pages::recovering(reader),
             self.home,
             roots,
-            self.declarations,
+            &self.declarations,
             None,
         )?
         .ok_or(Error::Corrupt("missing replica base"))?;
@@ -185,7 +185,7 @@ impl Replica {
             base,
             records,
             &self.schema,
-            self.declarations,
+            &self.declarations,
             true,
             Some(cut),
         )?;
@@ -302,7 +302,7 @@ impl Replica {
             ((*prev.root).clone(), prev.clock),
             std::slice::from_ref(record),
             &self.schema,
-            self.declarations,
+            &self.declarations,
             true,
             Some(prev.point.lsn()),
         )?;
@@ -323,7 +323,7 @@ impl Replica {
                 root: Arc::clone(&pending.root),
                 clock: pending.clock,
             };
-            let declarations = self.declarations;
+            let declarations = &self.declarations;
             if import.reopen_top.is_none() && import.store.should_checkpoint() {
                 let clock = ready.clock;
                 let before_gen = import.store.checkpoint_generation();

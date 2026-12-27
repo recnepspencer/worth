@@ -1,0 +1,108 @@
+//! An edit settles over the outputs it reads, not over how they came about:
+//! the history behind an output that nothing changed is checked to be
+//! readable, and never joins the graph.
+use std::sync::Arc;
+
+use cad_graph_court::allocations_during;
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, CursorKey, DerivedReport, ExecutionRequestPolicy, Grant, GrantTarget, Home,
+    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
+    MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "history.plan")]
+pub struct Plan {
+    pub number: u64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "history.step", disclosed_with = Plan)]
+pub struct Step {
+    pub plan: EntityRef<Plan>,
+    #[worth(weak_ref = "a removed step leaves the later ones standing")]
+    pub after: Option<EntityRef<Step>>,
+    pub size: u64,
+}
+#[derive(WorthProducer)]
+#[worth(producer = "history.total", evaluation = fresh, output = u64, reads(Step), required)]
+pub struct Total;
+#[derive(WorthAction)]
+#[worth(action = "history.edit", writes(Plan, Step))]
+pub struct Edit {}
+worth_program! {
+    pub struct Steps;
+    name: "history.program",
+    entities: [Plan, Step],
+    indexes: [],
+    actions: [Edit],
+    producers: [Total],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
+    let config = HomeConfig::new(
+        HomeId::from_bytes([0xA8; 16]),
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(10_000))),
+        CursorKey::new([0xD2; 32]),
+    )
+    .workers(ExecutionRequestPolicy::Automatic(1.try_into().unwrap()));
+    let home = Home::<Steps>::builder(RamMedia::new(&RamDisk::new()), config)
+        .produce::<Total, Step>(|r, id| {
+            let before = match r.field(id, Step::AFTER)? {
+                Some(before) => r.produced::<Total, _>(before)?.unwrap_or(0),
+                None => 0,
+            };
+            Ok(before + r.field(id, Step::SIZE)?)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let gov = home.governance();
+    let who = gov.register_principal(b"author").unwrap();
+    use Ability::{Commit, Enter, Read, Write};
+    for (rights, target) in [
+        (&[Read, Write, Enter, Commit][..], GrantTarget::Branch(MAIN)),
+        (&[Read, Write][..], GrantTarget::Scope(ScopeKey::DEFAULT)),
+    ] {
+        let name = gov.grant_id(format!("{target:?}").as_bytes());
+        gov.grant(&Grant::allow(name, who, Rights::of(rights), target))
+            .unwrap();
+    }
+    let s: Session<Steps> = home.session(who).unwrap();
+    let last = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let plan = d.insert(Plan { number: 1 })?;
+            let mut after = None;
+            for _ in 0..steps {
+                after = Some(d.insert(Step {
+                    plan,
+                    after,
+                    size: 1,
+                })?);
+            }
+            Ok(after.unwrap())
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    let (report, n) = allocations_during(|| {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(last, Step::SIZE, 5))
+            .and_then(Acted::executed)
+            .unwrap()
+            .1
+            .derived()
+    });
+    (report, n.count)
+}
+
+#[test]
+fn an_edit_settles_over_the_outputs_it_reads_and_none_of_the_history_behind_them() {
+    let (short, near) = edit_last_of(10);
+    let (long, far) = edit_last_of(400);
+    for report in [short, long] {
+        assert_eq!((report.evaluated, report.loaded_targets), (1, 2));
+    }
+    // The trees the edit walks are a level or two deeper.
+    assert!(far <= near + near / 4, "{near} then {far} allocations");
+}

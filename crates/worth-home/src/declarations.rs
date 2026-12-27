@@ -1,6 +1,9 @@
 //! A retained snapshot belongs to one program. Indexes are addressed
-//! by slot, derived targets by (declaration number, entity). Deployment owns
+//! by slot, derived targets by (declaration number, entity), and edges by
+//! relation kind, whose declared ends decide what they mean. Deployment owns
 //! the executable code behind extractors and producers.
+
+use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain};
@@ -8,12 +11,13 @@ use worth_id::{usize_to_u64, Derivation, Domain};
 use crate::Error;
 use worth_relational::decl_numbers;
 use worth_relational::text_policy;
-use worth_relational::DeclarationBinding;
+use worth_relational::{DeclarationBinding, Genesis, RelationEnds, RootDelta};
 use worth_relational::{IndexDecl, Order, Schema};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Declarations {
     pub(super) binding: DeclarationBinding,
+    pub(super) relations: Arc<[RelationEnds]>,
     pub(super) footprints: Option<[u8; 32]>,
 }
 
@@ -189,17 +193,40 @@ impl Declarations {
         }
         Ok(Self {
             binding,
+            relations: schema.relation_ends().into(),
             footprints: present.then(|| digest.finish()),
         })
     }
 
-    pub(super) fn require(self, stored: DeclarationBinding) -> Result<(), Error> {
+    /// The record binding a new incarnation to this program.
+    pub(super) fn incarnation(&self, number: u64, bootstrap: Option<Genesis>) -> RootDelta {
+        RootDelta::Incarnation {
+            number,
+            relations: self.relations.to_vec(),
+            declarations: self.binding,
+            bootstrap,
+        }
+    }
+
+    /// Refuses a home written under another program. The ends of each
+    /// relation it was written under must be declared unchanged. A kind it
+    /// never knew has no edges yet, so a release may add one, but dropping
+    /// one is refused: a later release could declare it between other tables.
+    pub(super) fn require(
+        &self,
+        stored: DeclarationBinding,
+        relations: &[RelationEnds],
+    ) -> Result<(), Error> {
         let (program, layout) = self.binding;
         if program != stored.0 {
             return Err(Error::Schema("incompatible program name"));
         }
         if layout != stored.1 {
             return Err(Error::Schema("incompatible index or derived declarations"));
+        }
+        let declared = |ends| self.relations.binary_search(ends).is_ok();
+        if !relations.iter().all(declared) {
+            return Err(Error::Schema("incompatible relation declarations"));
         }
         Ok(())
     }

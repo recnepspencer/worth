@@ -1,7 +1,8 @@
 //! What one phase's moved rows do to recorded regions: the graph marks its
 //! own readers from the same crossings, a target still deferred is asked
 //! here, and a tracing operator learns which readers stayed clean.
-use super::persist::{Read, Settled};
+use super::persist::Settled;
+use super::recorded::Read;
 use super::state::{DerivedState, Target};
 use crate::regions::{in_reach, Extent, ImageAt, RowCrossing, RowImage, RowRegion};
 use crate::rows::{RowChange, RowSpace};
@@ -34,7 +35,7 @@ fn crossed<'a>(
             .iter()
             .any(|change| change.crosses(region))
             .then_some(&**region),
-        Read::Row { .. } | Read::Range { .. } | Read::Output { .. } => None,
+        Read::Row { .. } | Read::Range(_) | Read::Output { .. } => None,
     })
 }
 

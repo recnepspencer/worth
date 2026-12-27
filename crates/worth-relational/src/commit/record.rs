@@ -8,7 +8,7 @@ use crate::constraints::{ForkGrantCeiling, Genesis};
 use crate::effects::EffectIntent;
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy};
 use crate::rows::LoggedWrite;
-use crate::schema::InvariantSetDigest;
+use crate::schema::{InvariantSetDigest, RelationEnds};
 
 /// How a commit moves its branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,6 +80,8 @@ pub enum RootDelta {
     },
     Incarnation {
         number: u64,
+        /// Every relation edges may be written under from here on.
+        relations: Vec<RelationEnds>,
         declarations: DeclarationBinding,
         bootstrap: Option<Genesis>,
     },
@@ -184,11 +186,13 @@ impl RootDelta {
             }
             Self::Incarnation {
                 number,
+                relations,
                 declarations,
                 bootstrap,
             } => {
                 out.write_tag_u8(1);
                 out.write(number)?;
+                out.write(relations)?;
                 out.write(declarations)?;
                 out.write(bootstrap)
             }
@@ -198,8 +202,9 @@ impl RootDelta {
 
 impl WorthBinaryValue for RootDelta {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.root_delta", 17)
+        TypeFingerprint::__derived_new("worth.relational.root_delta", 18)
             .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
+            .__derived_field("relations", Vec::<RelationEnds>::FINGERPRINT)
             .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
             .__derived_field("commit", CommitRecord::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
@@ -224,6 +229,7 @@ impl WorthBinaryValue for RootDelta {
             }
             1 => Self::Incarnation {
                 number: input.read()?,
+                relations: input.read()?,
                 declarations: input.read()?,
                 bootstrap: input.read()?,
             },
