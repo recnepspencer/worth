@@ -3,6 +3,7 @@
 //! callers that still hold the immutable output.
 mod branch;
 mod recorded;
+mod stored;
 use crate::{commit::Step, DbRoot, Error, ReadView, RowChange, Staged};
 use branch::{Branch, Node};
 pub use recorded::{ReadSession, RecipeStamp, RecordedRead, RecordedReads};
@@ -11,6 +12,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
+pub use stored::{reads_installed, DecodedRead, ReadSource, StoredReads};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_signal::NodeId;
 

@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{dues::Due, persisted::Saves, Cached, Dues};
+use super::{persisted::Saves, Cached};
+use worth_exec::{Due, Dues};
 
 type Key = [u8; 32];
 
@@ -14,6 +15,8 @@ pub(super) struct Pending {
     pub(super) saves: Saves,
     pub(super) resident: BTreeMap<worth_relational::ReadingKey, Arc<Cached>>,
     pub(super) charges: Vec<((Key, u64), Option<Due>)>,
+    /// What this demand leaves a preview to keep.
+    pub(super) previewed: crate::memo::Answers,
 }
 
 impl Pending {
@@ -36,6 +39,7 @@ impl Pending {
         self.saves.merge(other.saves);
         self.resident.extend(other.resident);
         self.charges.extend(other.charges);
+        self.previewed.extend(other.previewed);
     }
 
     pub(super) fn released(mut self, dues: &Dues) -> crate::memo::Staged {

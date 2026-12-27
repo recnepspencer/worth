@@ -8,11 +8,12 @@ use worth_authz::Rights;
 use worth_home::ReleaseFence;
 use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::ProducerDecl;
-use worth_relational::ReadView;
+use worth_relational::{ReadView, ReadingKey};
 
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{stored::Input, Cached, Witness};
+use crate::memo::stored::{Demand, Input};
+use crate::memo::{Cached, Demands, Witness};
 use crate::Error;
 
 #[derive(Default)]
@@ -23,6 +24,9 @@ pub(super) struct Evidence {
     witness_units: usize,
     /// Direct causal inputs, recorded only while the call is traced.
     pub(super) inputs: Arc<BTreeSet<Input>>,
+    /// The finished reading itself, and what it demanded.
+    pub(super) demand: Option<Demand>,
+    demands: Arc<BTreeSet<Demand>>,
     pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -32,29 +36,40 @@ pub(super) struct Evidence {
 
 impl Evidence {
     pub(super) fn account(&mut self, pinned: &Pinned) {
-        let total = self.session.units() + self.witness_units + Input::units(self.inputs.len());
+        let total = self.session.units()
+            + self.witness_units
+            + Input::units(self.inputs.len())
+            + Demand::units(self.demands.len());
         if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
             self.incomplete = true;
             self.session = Default::default();
             self.witnesses = Default::default();
             self.inputs = Default::default();
+            self.demands = Default::default();
             self.recording = Default::default();
         }
     }
     pub(super) fn observe(&mut self, pinned: &Pinned, read: worth_relational::RecordedRead) {
-        if pinned.is_attempt() || self.incomplete {
+        if !pinned.records() || self.incomplete {
             return;
         }
         self.session.observe(read);
         self.account(pinned);
     }
     pub(super) fn input(&mut self, pinned: &Pinned, input: Input) {
-        if pinned.is_attempt() || self.incomplete {
+        if !pinned.records() || self.incomplete {
             return;
         }
         if Arc::make_mut(&mut self.inputs).insert(input) {
             self.account(pinned);
         }
+    }
+    /// Lets go of everything still to be published. A parent that lost a save
+    /// this way could be saved only without it, so it never is.
+    pub(super) fn abandon(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        self.incomplete |= !pending.saves.is_empty();
+        self.demand = None;
     }
     /// What this demand leaves its parent. A named `output` stands for
     /// everything it was computed from.
@@ -67,6 +82,9 @@ impl Evidence {
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
         if let Some((id, index)) = output {
             self.inputs = Arc::new(BTreeSet::from([Input::Child(id, index)]));
+        }
+        if let Some(demand) = self.demand {
+            self.demands = Arc::new(BTreeSet::from([demand]));
         }
         self
     }
@@ -85,7 +103,7 @@ impl Evidence {
         self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
-        if self.incomplete || pinned.is_attempt() {
+        if self.incomplete || !pinned.records() {
             return;
         }
         if let Some(reads) = demand.completed {
@@ -97,6 +115,9 @@ impl Evidence {
         if !demand.inputs.is_empty() {
             Arc::make_mut(&mut self.inputs).extend(demand.inputs.iter().copied());
         }
+        if !demand.demands.is_empty() {
+            Arc::make_mut(&mut self.demands).extend(demand.demands.iter().copied());
+        }
         self.account(pinned);
         for witness in demand.witnesses.iter().cloned() {
             self.witness(pinned, witness);
@@ -106,6 +127,7 @@ impl Evidence {
         self.completed = Some(cached.reads.clone());
         self.witnesses = cached.witnesses.clone();
         self.inputs = cached.inputs.clone();
+        self.demand = Some(cached.demand);
         self.cached.push(view);
     }
     pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
@@ -125,7 +147,42 @@ impl Evidence {
         self.views.extend(own);
     }
 
+    /// The finished reading that answered `value`, unless it took in more
+    /// than one reading may.
+    pub(super) fn complete(
+        &mut self,
+        pinned: &Pinned,
+        value: worth_value::Value,
+        demand: Demand,
+        (from, publication): (CommitId, Option<u64>),
+    ) -> Result<Option<Arc<Cached>>, Error> {
+        let cached = Cached {
+            identity: Default::default(),
+            outside: Default::default(),
+            publication,
+            from,
+            value: Arc::new(value),
+            reads: Arc::new(std::mem::take(&mut self.session).finish()),
+            witnesses: self.witnesses.clone(),
+            inputs: self.inputs.clone(),
+            demand,
+            demands: Demands::Named(self.demands.clone()),
+        };
+        self.demand = Some(demand);
+        self.completed = Some(cached.reads.clone());
+        if cached.units() > 65536 {
+            self.incomplete = true;
+            pinned.core.readings.lock()?.not_admitted += 1;
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(cached)))
+    }
+
+    /// A preview releases every observation itself, once, at its end.
     pub(super) fn release(&self, pinned: &Pinned) -> Result<(), Error> {
+        if pinned.is_attempt() {
+            return Ok(());
+        }
         let observed: Vec<_> = self.views.iter().map(Arc::as_ref).collect();
         let cached: Vec<_> = self.cached.iter().map(Arc::as_ref).collect();
         let fence = ReleaseFence::Memo {
@@ -153,6 +210,10 @@ impl MemoDisclosure {
     pub(super) fn capture(pinned: &Pinned) -> Result<Self, Error> {
         let (posture, view) = pinned.disclosed()?;
         Ok(Self { posture, view })
+    }
+
+    pub(super) fn key(&self, identity: [u8; 32]) -> ReadingKey {
+        ReadingKey::new(identity, self.posture.bytes(), &self.view)
     }
 
     /// An answer found valid here may leave out a row that only the head

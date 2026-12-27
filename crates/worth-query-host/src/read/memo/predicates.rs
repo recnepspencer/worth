@@ -207,7 +207,7 @@ impl<P> Confined<'_, P> {
         let mut evidence = self.call.evidence.borrow_mut();
         if answer.is_ok() {
             let pinned = self.snapshot.pinned()?;
-            if !pinned.is_attempt() && !evidence.incomplete {
+            if pinned.records() && !evidence.incomplete {
                 evidence.incomplete =
                     super::record::predicate(pinned, &mut evidence.session, selector, operands)
                         .is_err();

@@ -71,7 +71,7 @@ pub use lifecycle::{
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
-    PersistentName, RelationEdge, RelationName, ResolutionSelection, ResolvedName, SplitPosture,
+    PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
@@ -124,8 +124,9 @@ pub use git::{
 };
 pub use indexes::text_policy;
 pub use readings::{
-    Candidate, ReadSession, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare,
-    RecipeStamp, RecordedRead, RecordedReads, Standing,
+    reads_installed, Candidate, DecodedRead, ReadSession, ReadSource, ReadingId, ReadingKey,
+    ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
+    StoredReads,
 };
 pub use regions::RowRegions;
 mod keyed;

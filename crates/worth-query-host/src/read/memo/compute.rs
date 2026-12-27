@@ -17,7 +17,7 @@ impl<P> PinnedSnapshot<P> {
         };
         let rows = reading.named_rows();
         let evidence = call.evidence.get_mut();
-        if !pinned.is_attempt() {
+        if pinned.records() {
             super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref())?;
             evidence.account(pinned);
         }
@@ -41,8 +41,7 @@ impl<P> PinnedSnapshot<P> {
             Some(error) => Err(error.into()),
             None => produced,
         };
-        if pinned.is_attempt() {
-            // The preview releases the shared observation at callback exit.
+        if !pinned.records() {
             return produced;
         }
         let evidence = call.evidence.get_mut();

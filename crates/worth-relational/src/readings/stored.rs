@@ -1,10 +1,11 @@
 //! The fields of a canonical observation. Keep operands for disclosed
 //! comparisons and the exact route for registration after a cold hit.
-use crate::Error;
+mod names;
+
+use super::RecordedRead as Read;
+use crate::{Error, StoredCell};
 use std::collections::BTreeSet;
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::ProgramDecl;
-use worth_relational::RecordedRead as Read;
 use worth_value::{InlineBytes, Value};
 
 type Columns = BTreeSet<SchemaAspectId>;
@@ -17,140 +18,158 @@ fn bytes(value: &[u8]) -> Result<Value, Error> {
     Ok(Value::Bytes(InlineBytes::try_new(value)?))
 }
 
-pub(super) fn encode(out: &mut Vec<Value>, read: &Read) -> Result<(), Error> {
-    use Value::{Bool, Entity, Text, UInt};
-    match read {
-        Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
-        Read::Resolution(name, selection) => {
-            out.push(Value::name(*name));
-            super::names::encode(selection, out)?;
-        }
-        Read::Row { row, aspects } => {
-            out.push(Entity(*row));
-            out.extend(aspects.iter().map(|a| UInt(a.get().into())));
-        }
-        Read::Table { table, aspects } => {
-            out.extend([Text("table".into()), UInt(table.get().into())]);
-            columns(out, aspects);
-        }
-        Read::Relation { relation } => {
-            out.extend([Text("relation".into()), UInt((*relation).into())])
-        }
-        Read::Neighbours {
-            relation,
-            owner,
-            incoming,
-            limit,
-        } => out.extend([
-            Text("neighbours".into()),
-            UInt((*relation).into()),
-            Entity(*owner),
-            Bool(*incoming),
-            UInt(usize_to_u64(*limit)),
-        ]),
-        Read::NeighbourBatch {
-            relation,
-            sources,
-            incoming,
-            limit,
-            projected,
-            target,
-        } => {
-            out.extend([
-                Text("batch".into()),
+impl Read {
+    /// Appends the fields of this observation to a stored row.
+    pub fn encode(&self, out: &mut Vec<Value>) -> Result<(), Error> {
+        use Value::{Bool, Entity, Text, UInt};
+        match self {
+            Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
+            Read::Resolution(name, selection) => {
+                out.push(Value::name(*name));
+                names::encode(selection, out)?;
+            }
+            Read::Row { row, aspects } => {
+                out.push(Entity(*row));
+                out.extend(aspects.iter().map(|a| UInt(a.get().into())));
+            }
+            Read::Table { table, aspects } => {
+                out.extend([Text("table".into()), UInt(table.get().into())]);
+                columns(out, aspects);
+            }
+            Read::Relation { relation } => {
+                out.extend([Text("relation".into()), UInt((*relation).into())])
+            }
+            Read::Neighbours {
+                relation,
+                owner,
+                incoming,
+                limit,
+            } => out.extend([
+                Text("neighbours".into()),
                 UInt((*relation).into()),
+                Entity(*owner),
                 Bool(*incoming),
                 UInt(usize_to_u64(*limit)),
-                UInt(target.get().into()),
-                UInt(usize_to_u64(sources.len())),
-            ]);
-            out.extend(sources.iter().copied().map(Entity));
-            columns(out, projected);
-        }
-        Read::Output {
-            producer,
-            row,
-            aspect,
-        } => out.extend([
-            Text("output".into()),
-            Text((*producer).into()),
-            Entity(*row),
-            UInt(aspect.get().into()),
-        ]),
-        Read::Index {
-            index,
-            table,
-            projected,
-        } => {
-            out.extend([
-                Text("index".into()),
-                Text((*index).into()),
-                UInt(table.get().into()),
-            ]);
-            columns(out, projected);
-        }
-        Read::Area {
-            aspect,
-            partition,
-            corners: (lo, hi),
-            index,
-            table,
-            operands,
-            projected,
-        } => {
-            out.extend([
-                Text("area".into()),
-                Text((*index).into()),
-                UInt(table.get().into()),
-                UInt(aspect.get().into()),
-                bytes(partition)?,
-                bytes(operands)?,
-            ]);
-            out.extend(lo.iter().chain(hi).copied().map(UInt));
-            columns(out, projected);
-        }
-        Read::Query {
-            selector,
-            table,
-            operands,
-            projected,
-        } => {
-            out.extend([
-                Text("query".into()),
-                Text((*selector).into()),
-                UInt(table.get().into()),
-                bytes(operands)?,
-            ]);
-            columns(out, projected);
-        }
-        Read::Pairs { producer, operands } => out.extend([
-            Text("pairs".into()),
-            Text((*producer).into()),
-            bytes(operands)?,
-        ]),
-        Read::Coverage {
-            producer,
-            partition,
-        } => {
-            out.extend([
-                Text("coverage".into()),
+            ]),
+            Read::NeighbourBatch {
+                relation,
+                sources,
+                incoming,
+                limit,
+                projected,
+                target,
+            } => {
+                out.extend([
+                    Text("batch".into()),
+                    UInt((*relation).into()),
+                    Bool(*incoming),
+                    UInt(usize_to_u64(*limit)),
+                    UInt(target.get().into()),
+                    UInt(usize_to_u64(sources.len())),
+                ]);
+                out.extend(sources.iter().copied().map(Entity));
+                columns(out, projected);
+            }
+            Read::Output {
+                producer,
+                row,
+                aspect,
+            } => out.extend([
+                Text("output".into()),
                 Text((*producer).into()),
-                Bool(partition.is_some()),
-            ]);
-            if let Some(key) = partition {
-                out.push(bytes(key)?);
+                Entity(*row),
+                UInt(aspect.get().into()),
+            ]),
+            Read::Index {
+                index,
+                table,
+                projected,
+            } => {
+                out.extend([
+                    Text("index".into()),
+                    Text((*index).into()),
+                    UInt(table.get().into()),
+                ]);
+                columns(out, projected);
+            }
+            Read::Area {
+                aspect,
+                partition,
+                corners: (lo, hi),
+                index,
+                table,
+                operands,
+                projected,
+            } => {
+                out.extend([
+                    Text("area".into()),
+                    Text((*index).into()),
+                    UInt(table.get().into()),
+                    UInt(aspect.get().into()),
+                    bytes(partition)?,
+                    bytes(operands)?,
+                ]);
+                out.extend(lo.iter().chain(hi).copied().map(UInt));
+                columns(out, projected);
+            }
+            Read::Query {
+                selector,
+                table,
+                operands,
+                projected,
+            } => {
+                out.extend([
+                    Text("query".into()),
+                    Text((*selector).into()),
+                    UInt(table.get().into()),
+                    bytes(operands)?,
+                ]);
+                columns(out, projected);
+            }
+            Read::Pairs { producer, operands } => out.extend([
+                Text("pairs".into()),
+                Text((*producer).into()),
+                bytes(operands)?,
+            ]),
+            Read::Coverage {
+                producer,
+                partition,
+            } => {
+                out.extend([
+                    Text("coverage".into()),
+                    Text((*producer).into()),
+                    Bool(partition.is_some()),
+                ]);
+                if let Some(key) = partition {
+                    out.push(bytes(key)?);
+                }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
-pub(super) struct Fields<'a>(pub(super) &'a [Value]);
-impl<'a> Fields<'a> {
+/// What is left to read of the fields observations were stored in.
+pub struct StoredReads<'a>(&'a [Value]);
+impl<'a> StoredReads<'a> {
+    pub fn new(fields: &'a [Value]) -> Self {
+        Self(fields)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// Whether the next field is `tag`, which it then takes.
+    pub fn tagged(&mut self, tag: &str) -> bool {
+        let tagged = matches!(self.0.first(), Some(Value::Text(name)) if name.as_ref() == tag);
+        if tagged {
+            self.next();
+        }
+        tagged
+    }
     fn next(&mut self) -> Option<&'a Value> {
         self.0.split_off_first()
     }
-    pub(super) fn uint(&mut self) -> Option<u64> {
+    pub fn uint(&mut self) -> Option<u64> {
         let Value::UInt(n) = self.next()? else {
             return None;
         };
@@ -177,13 +196,13 @@ impl<'a> Fields<'a> {
         };
         Some(b.as_bytes().to_vec())
     }
-    pub(super) fn entity(&mut self) -> Option<EntityId> {
+    pub fn entity(&mut self) -> Option<EntityId> {
         let Value::Entity(id) = self.next()? else {
             return None;
         };
         Some(*id)
     }
-    pub(super) fn len(&mut self) -> Option<usize> {
+    pub fn len(&mut self) -> Option<usize> {
         self.uint()?.try_into().ok()
     }
     fn columns(&mut self) -> Option<Columns> {
@@ -198,7 +217,9 @@ impl<'a> Fields<'a> {
         Some([self.uint()?, self.uint()?, self.uint()?])
     }
 
-    pub(super) fn read(&mut self, p: &ProgramDecl) -> Option<Decoded> {
+    /// The next observation, or `None` where the fields are corrupt.
+    /// `installed` answers the name a source is still declared by.
+    pub fn read(&mut self, installed: &Installed<'_>) -> Option<DecodedRead> {
         // No observation begins with an unsigned integer, so the
         // projected aspects end exactly at the next observation.
         if let [Value::Entity(row), rest @ ..] = self.0 {
@@ -209,20 +230,20 @@ impl<'a> Fields<'a> {
                     return None;
                 }
             }
-            return Some(Decoded::Installed(Read::Row { row: *row, aspects }));
+            return Some(DecodedRead::Installed(Read::Row { row: *row, aspects }));
         }
         if let [Value::Name(name), rest @ ..] = self.0 {
             self.0 = rest;
-            return Some(Decoded::Installed(Read::Resolution(
+            return Some(DecodedRead::Installed(Read::Resolution(
                 **name,
-                super::names::decode(self)?,
+                names::decode(self)?,
             )));
         }
         let tag = self.text()?;
-        if let Some(source) = Source::of(tag) {
-            return self.named(p, source);
+        if let Some(source) = ReadSource::of(tag) {
+            return self.named(installed, source);
         }
-        Some(Decoded::Installed(match tag {
+        Some(DecodedRead::Installed(match tag {
             "held_name" => Read::HeldName(self.entity()?),
             "table" => Read::Table {
                 table: TableId::new(self.id()?),
@@ -250,11 +271,11 @@ impl<'a> Fields<'a> {
             _ => return None,
         }))
     }
-    fn named(&mut self, p: &ProgramDecl, source: Source) -> Option<Decoded> {
-        let name = source.resolve(p, self.text()?);
+    fn named(&mut self, installed: &Installed<'_>, source: ReadSource) -> Option<DecodedRead> {
+        let name = installed(source, self.text()?);
         // Parse every operand even when the declaration has gone.
         let read = match source {
-            Source::Output => {
+            ReadSource::Output => {
                 let row = self.entity()?;
                 let aspect = SchemaAspectId::new(self.id()?);
                 name.map(|producer| Read::Output {
@@ -263,7 +284,7 @@ impl<'a> Fields<'a> {
                     aspect,
                 })
             }
-            Source::Index => {
+            ReadSource::Index => {
                 let table = TableId::new(self.id()?);
                 let projected = self.columns()?;
                 name.map(|index| Read::Index {
@@ -272,7 +293,7 @@ impl<'a> Fields<'a> {
                     projected,
                 })
             }
-            Source::Area => {
+            ReadSource::Area => {
                 let table = TableId::new(self.id()?);
                 let aspect = SchemaAspectId::new(self.id()?);
                 let partition = self.bytes()?;
@@ -289,7 +310,7 @@ impl<'a> Fields<'a> {
                     projected,
                 })
             }
-            Source::Query => {
+            ReadSource::Query => {
                 let table = TableId::new(self.id()?);
                 let operands = self.bytes()?;
                 let projected = self.columns()?;
@@ -300,11 +321,11 @@ impl<'a> Fields<'a> {
                     projected,
                 })
             }
-            Source::Pairs => {
+            ReadSource::Pairs => {
                 let operands = self.bytes()?;
                 name.map(|producer| Read::Pairs { producer, operands })
             }
-            Source::Coverage => {
+            ReadSource::Coverage => {
                 let partition = if self.flag()? {
                     Some(self.bytes()?)
                 } else {
@@ -316,16 +337,21 @@ impl<'a> Fields<'a> {
                 })
             }
         };
-        Some(read.map_or(Decoded::Uninstalled, Decoded::Installed))
+        Some(read.map_or(DecodedRead::Uninstalled, DecodedRead::Installed))
     }
 }
 
-pub(super) enum Decoded {
+/// The name `source` is declared by, if the program still declares it.
+type Installed<'a> = dyn Fn(ReadSource, &str) -> Option<&'static str> + 'a;
+
+pub enum DecodedRead {
     Installed(Read),
     Uninstalled,
 }
 
-enum Source {
+/// What declares the name an observation carries.
+#[derive(Clone, Copy)]
+pub enum ReadSource {
     Output,
     Index,
     Area,
@@ -334,7 +360,7 @@ enum Source {
     Coverage,
 }
 
-impl Source {
+impl ReadSource {
     fn of(tag: &str) -> Option<Self> {
         Some(match tag {
             "output" => Self::Output,
@@ -346,39 +372,17 @@ impl Source {
             _ => return None,
         })
     }
-
-    fn resolve(&self, p: &ProgramDecl, name: &str) -> Option<&'static str> {
-        let parts = p.parts();
-        match self {
-            Self::Output => Some(super::producer(p, name)?.name()),
-            Self::Index | Self::Area => Some(p.indexes().iter().find(|i| i.name() == name)?.name()),
-            Self::Query => Some(parts.queries.iter().find(|q| q.name() == name)?.name()),
-            Self::Pairs => Some(
-                parts
-                    .pair_producers
-                    .iter()
-                    .find(|r| r.name() == name)?
-                    .name(),
-            ),
-            Self::Coverage => parts
-                .path_producers
-                .iter()
-                .map(|r| r.name())
-                .chain(parts.pair_producers.iter().map(|r| r.name()))
-                .find(|n| *n == name),
-        }
-    }
 }
 
 /// After the stamps only tags and declaration names are text. Consume
 /// each name with its tag, even if the name itself is a tag. Other
 /// operands, including spilled bytes, need never be materialized.
-pub(super) fn installed(p: &ProgramDecl, row: &worth_relational::StoredCell, start: usize) -> bool {
+pub fn reads_installed(row: &StoredCell, start: usize, installed: &Installed<'_>) -> bool {
     let mut fields = (start..row.len()).map(|i| row.field(i));
     while let Some(field) = fields.next() {
         if let Some(Value::Text(tag)) = field
-            && let Some(source) = Source::of(tag)
-            && !matches!(fields.next(), Some(Some(Value::Text(name))) if source.resolve(p, name).is_some())
+            && let Some(source) = ReadSource::of(tag)
+            && !matches!(fields.next(), Some(Some(Value::Text(name))) if installed(source, name).is_some())
         {
             return false;
         }

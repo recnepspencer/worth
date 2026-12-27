@@ -358,8 +358,10 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
                     })?;
                     assert_eq!(
                         (stats().nodes, stats().staged, stats().read_units),
-                        // One staged child and the parent's deduplicated read.
-                        (0, 1, 2)
+                        // One staged child, the parent's deduplicated read and
+                        // what it holds to find that child again. The other
+                        // found no room, so the parent will not be saved.
+                        (0, 1, 4)
                     );
                 }
                 assert_eq!(stats().not_admitted, 1);
@@ -379,4 +381,5 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
     assert_eq!(persist(&home, &pin, id), (cloth(1), true));
     assert_eq!(stats().nodes, 1);
 }
+mod memory;
 mod reopen;

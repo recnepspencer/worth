@@ -17,7 +17,7 @@ use super::{
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
-use crate::memo::stored::{self, MemoBinding};
+use crate::memo::stored::{self, Demand, MemoBinding};
 use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
@@ -174,7 +174,7 @@ impl<P> IsolatedHome<P> {
     }
 }
 
-fn reusable(decl: ProducerDecl) -> Result<(), Error> {
+pub(super) fn reusable(decl: ProducerDecl) -> Result<(), Error> {
     if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
         return Err(Error::unsupported(
             decl.name(),
@@ -184,59 +184,54 @@ fn reusable(decl: ProducerDecl) -> Result<(), Error> {
     Ok(())
 }
 
-/// `reading`'s committed memo, if it is still valid on the rows of
-/// `disclosure`. Reads the slot and writes nothing, so it needs no leave to
-/// persist. A candidate that moves its relation epoch has no memo: landing
-/// it would start an epoch nothing was computed at.
-pub(super) fn recall(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-    disclosure: &MemoDisclosure,
-) -> Result<Option<Cached>, Error> {
-    if !disclosure.view.epoch_certified() {
-        return Ok(None);
-    }
-    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl)
-}
-
 #[derive(Clone)]
 pub(super) struct Slot {
-    output: Option<(EntityId, usize)>,
-    id: EntityId,
-    binding: MemoBinding,
-    pub(super) disclosure: MemoDisclosure,
+    pub(super) demand: Demand,
+    disclosure: MemoDisclosure,
 }
 
 impl Slot {
     pub(super) fn open(
         pinned: &Pinned,
-        decl: ProducerDecl,
+        (decl, identity): (ProducerDecl, [u8; 32]),
         reading: &Reading<'_>,
         disclosure: MemoDisclosure,
     ) -> Result<Self, Error> {
-        reusable(decl)?;
-        let binding = super::keys::durable(pinned, decl, reading, &disclosure)?;
-        let id = EntityId::new(
-            SystemTable::HostRecords.table(),
-            digest_u64(&binding),
-            digest_u32_after_u64(&binding),
-        );
-        Ok(Self {
-            id,
-            binding: MemoBinding::new(binding),
+        let demand = Demand {
+            identity,
+            binding: MemoBinding::new(super::keys::durable(pinned, decl, reading, &disclosure)?),
+            producer: decl.name(),
             output: reading.output,
-            disclosure,
-        })
+        };
+        Ok(Self::of(demand, disclosure))
+    }
+
+    pub(super) fn of(demand: Demand, disclosure: MemoDisclosure) -> Self {
+        Self { demand, disclosure }
+    }
+
+    fn id(&self) -> EntityId {
+        let digest = self.demand.binding.as_bytes();
+        EntityId::new(
+            SystemTable::HostRecords.table(),
+            digest_u64(digest),
+            digest_u32_after_u64(digest),
+        )
     }
 
     pub(super) fn backed(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
-        Ok(pinned
-            .core
-            .memo
-            .lock()?
-            .backing
-            .covers(self.binding, cached, pinned.commit()))
+        let backing = &pinned.core.memo.lock()?.backing;
+        Ok(backing.covers(self.demand.binding, cached, pinned.commit()))
+    }
+
+    /// Whether the slot needs no save of `cached`.
+    pub(super) fn holds(
+        &self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        cached: &Cached,
+    ) -> Result<bool, Error> {
+        Ok(self.backed(pinned, cached)? || self.superseding(pinned, decl, cached)?.is_some())
     }
 
     pub(super) fn lookup(
@@ -254,7 +249,7 @@ impl Slot {
             // A concurrent replacement or retirement can invalidate a
             // confirmation between reading the row and checking its inputs.
             if memo.backing.revision == revision {
-                memo.backing.confirm(self.binding, &cached, None);
+                memo.backing.confirm(self.demand.binding, &cached, None);
             }
         }
         Ok(valid.then_some(cached))
@@ -266,9 +261,9 @@ impl Slot {
         pinned.core.readings.lock()?.durable_lookups += 1;
         stored::decode(
             &pinned.core.rel,
-            (self.id, OUTPUT),
+            (self.id(), OUTPUT),
             program,
-            self.binding,
+            self.demand,
             (stored::generation(program, decl), stored::stamp(decl)),
         )
     }
@@ -281,9 +276,14 @@ impl Slot {
     /// The commit of the row that makes a save from `pinned` needless: one
     /// equal to what `pinned` reads, or one in its branch's history that
     /// `pinned` is behind, or was undone from.
-    fn superseding(&self, pinned: &Pinned, save: &Save) -> Result<Option<CommitId>, Error> {
+    fn superseding(
+        &self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        save: &Cached,
+    ) -> Result<Option<CommitId>, Error> {
         let retirement = pinned.core.memo.lock()?.backing.retirement;
-        let Some(cached) = self.row(pinned, save.decl)? else {
+        let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
         let stands = self.stands(pinned, &cached)?;
@@ -298,8 +298,8 @@ impl Slot {
             if memo.backing.retirement == retirement {
                 // Outranking alone settles this pin, never another head.
                 memo.backing.confirm(
-                    self.binding,
-                    &save.cached,
+                    self.demand.binding,
+                    save,
                     (!stands).then_some(pinned.commit()),
                 );
             }
@@ -320,6 +320,10 @@ struct Save {
 }
 
 impl Saves {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
         self.0.extend(other.0);
     }
@@ -332,7 +336,8 @@ impl Saves {
         cached: Arc<Cached>,
     ) {
         if slot.disclosure.same_view(disclosure) {
-            self.0.insert(slot.binding, Save { slot, decl, cached });
+            let binding = slot.demand.binding;
+            self.0.insert(binding, Save { slot, decl, cached });
         }
     }
 }
@@ -356,7 +361,7 @@ impl Slot {
             let Some(claim) = claim else {
                 continue;
             };
-            if let Some(at) = slot.superseding(pinned, &save)? {
+            if let Some(at) = slot.superseding(pinned, save.decl, &save.cached)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
                 let row = stored::encode(
@@ -364,11 +369,12 @@ impl Slot {
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
-                    slot.output
+                    slot.demand
+                        .output
                         .map(|out| (slot.disclosure.posture.bytes(), out)),
                 )?;
                 claims.push((claim, binding, save.cached));
-                writes.push((slot.id, Some(row)));
+                writes.push((slot.id(), Some(row)));
             }
         }
         if !writes.is_empty() {

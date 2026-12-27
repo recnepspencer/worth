@@ -61,6 +61,12 @@ pub(super) fn relation_epoch(
     }
 }
 
+/// Whether landing `changes` leaves its parent's relation epoch standing.
+pub(crate) fn keeps_epoch(schema: &Schema, changes: &[RowChange]) -> bool {
+    let (moved, kept) = (CommitId::from_bytes([1; 32]), CommitId::from_bytes([0; 32]));
+    relation_epoch(schema, changes, (moved, kept)) == kept
+}
+
 /// Build the same batch predicate for epoch advancement and live disclosure.
 /// Both edge halves are candidates, but only inheritance (including every
 /// co-disclosure `via`), conflicts and path hops read an edge as authority.

@@ -3,7 +3,6 @@
 //! output through every cache tier, including coalesced computations.
 mod compute;
 mod dependencies;
-mod dues;
 mod dynamic;
 mod evidence;
 mod failure;
@@ -12,9 +11,11 @@ mod footprint;
 mod keys;
 mod names;
 mod neighbours;
+mod nested;
 mod ordered;
 mod persisted;
 mod predicates;
+mod previewed;
 mod publication;
 mod record;
 mod stats;
@@ -23,17 +24,18 @@ pub(super) mod trace;
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use worth_exec::Dues;
 use worth_query_decl::{decode_atomic, Declares, Producer, WorthProducer};
 
-use dues::Dues;
 use evidence::{Evidence, MemoDisclosure};
 pub use failure::Failure as ProduceError;
 pub use footprint::{Confined, Reading};
 pub use persisted::MemoWriter;
+use persisted::Slot;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
+use crate::memo::{Answers, Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::Error;
 
 /// How many disclosed diffs one page of a comparison buffers. It bounds
@@ -148,7 +150,7 @@ impl<P> PinnedSnapshot<P> {
         let mut evidence = call.evidence.into_inner();
         let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
-            evidence.pending = publication::Pending::default();
+            evidence.abandon();
             output = None;
         }
         (answer, evidence.demanded(W::PRODUCER, output))
@@ -169,30 +171,17 @@ impl<P> PinnedSnapshot<P> {
         reading.nested_trace = call.inherited.trace && reading.output.is_none();
         call.inherited.trace |= reading.output.is_some();
         let identity = call.enter(pinned, decl, &reading)?;
-        // Nested demands come back through this same root. An unpublished
-        // view may answer from a committed memo that its changes leave
-        // valid. It never writes one, advances the branch graph or joins a flight.
+        let named = (decl, identity);
         if pinned.is_attempt() {
-            let disclosure = MemoDisclosure::capture(pinned)?;
-            if !decl.requires_fresh_occurrence()
-                && let Some(cached) = match dependencies::preview(pinned, &disclosure, identity)? {
-                    Some(answer) => Some(answer),
-                    None => persisted::recall(pinned, decl, &reading, &disclosure)?.map(Arc::new),
-                }
-                && disclosure.relying(pinned, &cached)?.is_some()
-            {
-                pinned.note_recall();
-                return Ok(decode_atomic(&cached.value).map_err(Error::from)?);
-            }
-            return self
-                .compute::<W, _>(&disclosure, reading, produce, call)
-                .map(|(_, output)| output);
+            // Nested demands come back through this same root.
+            return self.produce_unpublished::<W, _>(named, reading, produce, call);
         }
         let due = call.inherited.dues.collect(identity);
         let slot = (call.inherited.persist)
             .then(|| {
+                persisted::reusable(decl)?;
                 let disclosure = MemoDisclosure::capture(pinned)?;
-                persisted::Slot::open(pinned, decl, &reading, disclosure)
+                Slot::open(pinned, named, &reading, disclosure)
             })
             .transpose()?;
         pinned
@@ -204,43 +193,58 @@ impl<P> PinnedSnapshot<P> {
         let mut refreshed = false;
         let (disclosure, publication) = loop {
             let disclosure = MemoDisclosure::capture(pinned)?;
-            let key = worth_relational::ReadingKey::new(
-                identity,
-                disclosure.posture.bytes(),
-                &disclosure.view,
-            );
+            let key = disclosure.key(identity);
+            let below = |cached: &_, from| {
+                nested::below(pinned, &disclosure, (slot.as_ref(), decl), cached, from)
+            };
             let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             if disclosure.current(pinned)? {
                 let mut promote = false;
-                let (cached, view) = match lookup {
+                let (cached, view, nested) = match lookup {
                     Some(Lookup::Landed(Landed::Value(value))) => {
                         if value.from != disclosure.commit() {
                             continue;
                         }
                         let view = disclosure.relying(pinned, &value)?;
-                        (value, view)
+                        let Some(nested) = below(&value, Answers::new())? else {
+                            break (disclosure, Some((key, None)));
+                        };
+                        (value, view, nested)
                     }
                     Some(Lookup::Retry | Lookup::Landed(Landed::Saved(_))) => continue,
                     Some(Lookup::Lead(leader)) => {
                         if let Some((value, view)) =
                             dependencies::resident(pinned, &disclosure, key)?
                         {
-                            (leader.recalled(value, false), view)
-                        } else if let Some(mut cached) =
-                            persisted::recall(pinned, decl, &reading, &disclosure)?
-                                .or_else(|| dependencies::fork(pinned, &disclosure, key))
-                        {
+                            let Some(nested) = below(&value, Answers::new())? else {
+                                break (disclosure, Some((key, Some(leader))));
+                            };
+                            (leader.recalled(value, false), view, nested)
+                        } else {
+                            let own = Slot::open(pinned, named, &reading, disclosure.clone())?;
+                            let found = own.lookup(pinned, decl)?.or_else(|| {
+                                dependencies::fork(pinned, &disclosure, (key, own.demand))
+                            });
+                            let Some((mut cached, from)) = found
+                                .map(|cached| (cached, Answers::new()))
+                                .or_else(|| previewed::adopt(pinned, &disclosure, key))
+                            else {
+                                break (disclosure, Some((key, Some(leader))));
+                            };
                             let view = disclosure.relying(pinned, &cached)?;
                             let stable = view.is_some() && !disclosure.fenced_by_another();
                             if stable {
                                 cached.from = disclosure.commit();
                             }
+                            let cached = Arc::new(cached);
+                            let from = if stable { from } else { Answers::new() };
+                            let Some(nested) = below(&cached, from)? else {
+                                break (disclosure, Some((key, Some(leader))));
+                            };
                             promote = stable && call.inherited.deferred;
-                            (leader.recalled(Arc::new(cached), stable && !promote), view)
-                        } else {
-                            break (disclosure, Some((key, Some(leader))));
+                            (leader.recalled(cached, stable && !promote), view, nested)
                         }
                     }
                     None => break (disclosure, Some((key, None))),
@@ -256,26 +260,35 @@ impl<P> PinnedSnapshot<P> {
                         Some(slot) if slot.backed(pinned, &cached)? => None,
                         other => other,
                     };
-                    let pending = &mut call.evidence.get_mut().pending;
-                    let stage = !call.inherited.deferred
+                    let evidence = call.evidence.get_mut();
+                    let pending = &mut evidence.pending;
+                    let held = !call.inherited.deferred
                         || (!promote && slot.is_none())
                         || pending.reserve(pinned, key, &cached, &mut Default::default())?;
-                    if stage && promote && answer.is_ok() {
+                    if held && promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
+                    let deferred = call.inherited.deferred;
+                    let whole =
+                        held && nested::stage(pinned, &disclosure, nested, deferred, pending)?;
+                    evidence.incomplete |= slot.is_some() && !whole;
                     if let (Some(slot), Ok(_)) = (slot, &answer)
-                        && stage
+                        && whole
                         && !disclosure.fenced_by_another()
                     {
                         pending
                             .saves
                             .stage(slot.clone(), decl, &disclosure, cached.clone());
                         if !call.inherited.deferred {
-                            persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))?;
+                            Slot::save(pinned, std::mem::take(&mut pending.saves))?;
                             if !disclosure.current(pinned)? {
                                 continue;
                             }
                         }
+                    }
+                    if !call.inherited.deferred {
+                        let released = std::mem::take(pending).released(&call.inherited.dues);
+                        memo.lock().map_err(Error::from)?.record_staged(released);
                     }
                     if call.inherited.stack.len() > 1 {
                         call.evidence.get_mut().hit(&cached, view);
@@ -299,32 +312,17 @@ impl<P> PinnedSnapshot<P> {
         {
             // Only what is published can be found again without paying.
             let publication = memo.lock().map_err(Error::from)?.touch();
-            let cached = Arc::new(Cached {
-                identity: Default::default(),
-                outside: Default::default(),
-                publication: Some(publication),
-                from: pinned.commit(),
-                value: Arc::new(value),
-                reads: Arc::new(std::mem::take(&mut evidence.session).finish()),
-                witnesses: evidence.witnesses.clone(),
-                inputs: evidence.inputs.clone(),
-            });
-            evidence.completed = Some(cached.reads.clone());
-            if cached.units() > 65536 {
-                evidence.incomplete = true;
-                pinned
-                    .core
-                    .readings
-                    .lock()
-                    .map_err(Error::from)?
-                    .not_admitted += 1;
+            let computed = (pinned.commit(), Some(publication));
+            let own = Slot::open(pinned, named, &reading, disclosure.clone())?;
+            let Some(cached) = evidence.complete(pinned, value, own.demand, computed)? else {
                 return Ok(output);
-            }
+            };
             if call.inherited.deferred
                 && !evidence
                     .pending
                     .reserve(pinned, key, &cached, &mut evidence.recording)?
             {
+                evidence.incomplete = slot.is_some();
                 return Ok(output);
             }
             evidence
@@ -343,9 +341,7 @@ impl<P> PinnedSnapshot<P> {
             }
             let mut pending = std::mem::take(&mut evidence.pending);
             if call.inherited.persist {
-                if let Err(error) =
-                    persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))
-                {
+                if let Err(error) = Slot::save(pinned, std::mem::take(&mut pending.saves)) {
                     evidence.incomplete = true;
                     return Err(error.into());
                 }
@@ -358,10 +354,7 @@ impl<P> PinnedSnapshot<P> {
                 }
                 None => {
                     let mut store = memo.lock().map_err(Error::from)?;
-                    for (child, (value, slot)) in children {
-                        drop(slot);
-                        store.record(child, value);
-                    }
+                    store.record_staged(children);
                     evidence.recording = Default::default();
                     store.record(key, cached);
                 }

@@ -3,6 +3,7 @@
 mod columns;
 use super::predicates::Probe;
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use crate::memo::stored::Demand;
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use columns::Columns;
@@ -75,10 +76,12 @@ pub(super) fn resident(
     }
 }
 
+/// An answer a branch this one forked from holds, now kept as `demand`. Those
+/// it demanded are named for that branch's slots, never for this one's.
 pub(super) fn fork(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    key: ReadingKey,
+    (key, demand): (ReadingKey, Demand),
 ) -> Option<Cached> {
     let graph = pinned.core.rel.readings();
     let candidates = graph.lock().ok()?.ancestors(&key, &disclosure.view);
@@ -107,14 +110,9 @@ pub(super) fn fork(
         .unwrap_or(false)
         {
             return Some(Cached {
-                identity: Default::default(),
-                outside: Default::default(),
-                from: disclosure.commit(),
-                publication: None,
-                reads: cached.reads.clone(),
-                value: cached.value.clone(),
-                witnesses: cached.witnesses.clone(),
-                inputs: cached.inputs.clone(),
+                demand,
+                demands: crate::memo::Demands::unnamed_if(cached.demands.any()),
+                ..cached.at(disclosure.commit())
             });
         }
     }
@@ -230,7 +228,7 @@ fn pages_unchanged(
     })?;
     Ok(same)
 }
-fn compare(
+pub(super) fn compare(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     recorded: &RecordedReads,
@@ -371,7 +369,7 @@ pub(super) fn preview(
     if !disclosure.view.epoch_certified() {
         return Ok(None);
     }
-    let key = ReadingKey::new(identity, disclosure.posture.bytes(), &disclosure.view);
+    let key = disclosure.key(identity);
     let mut tried = Vec::new();
     loop {
         let Some(private) = pinned.core.rel.readings().lock()?.preview(&key, &tried) else {

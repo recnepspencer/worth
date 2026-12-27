@@ -1,10 +1,17 @@
 /- Assumptions & Code-Path Map
-System guarantee: hidden_edit_is_quiet and fork_reuse_is_authorized.
+System guarantee: hidden_edit_is_quiet, fork_reuse_is_authorized,
+adopted_answer_is_fresh, carried_child_is_fresh and adoption_is_noninterfering.
 Assumptions: the view supplies a deterministic disclosed projection. A raw
-crossing can change work even when disclosed content is equal.
+crossing can change work even when disclosed content is equal. A producer
+reads only what it recorded (Computed), which Confined enforces, and a parent
+records what its children did, which Evidence::merge does.
 Modeled Rust paths: crates/worth-query-host/src/read/memo/dependencies.rs
-resident, compare and fork, and crates/worth-query-host/src/memo/store.rs MemoStats.
-Unmodeled Rust paths: grant evaluation, IO failures and waiting.
+resident, compare and fork, crates/worth-query-host/src/read/memo/previewed.rs
+candidate and adopt, crates/worth-query-host/src/read/memo/nested.rs find,
+crates/worth-query-host/src/disclose/pinned/kept.rs release_kept, and
+crates/worth-query-host/src/memo/store.rs MemoStats.
+Unmodeled Rust paths: grant evaluation, IO failures, waiting, which preview
+the budget lets go of first, and witnesses, which WitnessProjection models.
 -/
 namespace ReadingDisclosure
 
@@ -50,5 +57,81 @@ def replayFork (grants : Nat × Nat) : Nat :=
   (fork 1 1 (view grants.1 2) (view grants.2 1)).getD 0
 
 theorem fork_vector : forkVector.map replayFork = [1,0,0,1] := by decide
+
+/-- A head, published or not. `position` is where the log puts it: an
+unpublished head claims the one the next commit takes. -/
+structure Head where
+  position : Nat
+  rows : Nat → Nat
+  grants : Nat → Bool
+
+def Head.reads (h : Head) (row : Nat) : Option Nat :=
+  if h.grants row then some (h.rows row) else none
+
+/-- What a preview computed on `basis`. -/
+structure Kept where
+  posture : Nat
+  released : Bool
+  basis : Head
+  footprint : List Nat
+  value : Nat
+
+def adopt (asked : Nat) (kept : Kept) (now : Head) : Option Nat :=
+  if kept.released && kept.posture == asked &&
+    kept.footprint.all (fun row => kept.basis.reads row == now.reads row)
+  then some kept.value else none
+
+/-- `kept` holds the answer of `run`, which reads its footprint alone. -/
+def Computed (run : (Nat → Option Nat) → Nat) (kept : Kept) : Prop :=
+  kept.value = run kept.basis.reads ∧
+  ∀ a b : Nat → Option Nat, (∀ row ∈ kept.footprint, a row = b row) → run a = run b
+
+theorem adopted_reads_stand (asked : Nat) (kept : Kept) (now : Head) (value : Nat)
+    (accepted : adopt asked kept now = some value) :
+    kept.released = true ∧ kept.posture = asked ∧ value = kept.value ∧
+    ∀ row ∈ kept.footprint, kept.basis.reads row = now.reads row := by
+  simp [adopt] at accepted
+  exact ⟨accepted.1.1.1, accepted.1.1.2, accepted.2.symm, accepted.1.2⟩
+
+theorem adopted_answer_is_fresh (run : (Nat → Option Nat) → Nat) (asked : Nat) (kept : Kept)
+    (now : Head) (value : Nat) (computed : Computed run kept)
+    (accepted : adopt asked kept now = some value) :
+    kept.released = true ∧ kept.posture = asked ∧ value = run now.reads := by
+  obtain ⟨released, posture, same, stand⟩ := adopted_reads_stand asked kept now value accepted
+  exact ⟨released, posture, same.trans (computed.1.trans (computed.2 _ _ stand))⟩
+
+/-- Adopting a parent carries its children without comparing them again. -/
+theorem carried_child_is_fresh (run : (Nat → Option Nat) → Nat) (asked : Nat)
+    (parent child : Kept) (now : Head) (value : Nat) (computed : Computed run child)
+    (basis : child.basis = parent.basis)
+    (merged : ∀ row ∈ child.footprint, row ∈ parent.footprint)
+    (accepted : adopt asked parent now = some value) : child.value = run now.reads := by
+  obtain ⟨_, _, _, stand⟩ := adopted_reads_stand asked parent now value accepted
+  exact computed.1.trans (computed.2 _ _ (fun row read => basis ▸ stand row (merged row read)))
+
+/-- S8: heads that show a reader the same adopt the same. -/
+theorem adoption_is_noninterfering (asked : Nat) (kept : Kept) (a b : Head)
+    (twin : ∀ row, a.reads row = b.reads row) : adopt asked kept a = adopt asked kept b := by
+  simp [adopt, twin]
+
+def previewedHead : Head := ⟨5, fun _ => 10, fun _ => true⟩
+/-- Row 1 is withheld and differs; row 0 is all the producer read. -/
+def withheldHead (hidden : Nat) : Head := ⟨6, fun row => if row = 1 then hidden else 10, (· != 1)⟩
+
+/-- Another commit can take the position the preview claimed, so an equal
+position says nothing; a change to a withheld row reaches no answer. -/
+theorem position_is_no_evidence :
+    adopt 1 ⟨1, true, previewedHead, [0], 100⟩ ⟨5, fun _ => 11, fun _ => true⟩ = none := by decide
+theorem withheld_rows_are_quiet :
+    adopt 1 ⟨1, true, withheldHead 7, [1, 0], 100⟩ (withheldHead 8) = some 100 := by decide
+
+-- Released, the read row left as previewed, the posture left as previewed.
+def adoptVector : List (Nat × Nat × Nat) := [(1,1,1),(0,1,1),(1,0,1),(1,1,0)]
+def replayAdopt : Nat × Nat × Nat → Nat
+  | (released, kept, posture) =>
+    let now : Head := ⟨5, fun _ => if kept = 1 then 10 else 11, fun _ => true⟩
+    (adopt posture ⟨1, released == 1, previewedHead, [0], 1⟩ now).getD 0
+
+theorem adopt_vector : adoptVector.map replayAdopt = [1,0,0,0] := by decide
 
 end ReadingDisclosure

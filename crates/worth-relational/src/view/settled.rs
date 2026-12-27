@@ -8,7 +8,7 @@ use worth_authz::Audience;
 use worth_id::CommitId;
 
 use super::ReadView;
-use crate::commit::{diff_rows, moves_relation, DbRoot, Prepared};
+use crate::commit::{diff_rows, keeps_epoch, DbRoot, Prepared};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -36,7 +36,7 @@ impl ReadView {
     /// with facts about an unpublished head.
     pub fn merged_view(mut self, snapshot: crate::Snapshot) -> Result<Self, Error> {
         let changes = diff_rows(&self.head.snapshot.rows, &snapshot.rows)?;
-        self.certified = !changes.iter().any(moves_relation(&self.schema));
+        self.certified = keeps_epoch(&self.schema, &changes);
         self.access = None;
         self.merged = true;
         Arc::make_mut(&mut self.head).snapshot = snapshot;
@@ -55,6 +55,18 @@ impl ReadView {
     /// start an epoch nothing was computed at.
     pub fn epoch_certified(&self) -> bool {
         self.certified
+    }
+
+    /// These rows under this disclosure, for later reads to be compared
+    /// with. It holds neither the home open nor its blobs in place, and it
+    /// keeps no evidence: nothing is answered through it.
+    pub fn basis(&self) -> Self {
+        Self {
+            access: None,
+            observed: None,
+            held: None,
+            ..self.share()
+        }
     }
 
     /// `commit` of the published history this unpublished head settles

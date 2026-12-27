@@ -2,10 +2,9 @@
 //! answered and recorded exactly as a serial loop over them would be.
 use std::sync::{Mutex, PoisonError};
 
-use worth_exec::Work;
+use worth_exec::{BatchRun, Work};
 use worth_query_decl::{Declares, Producer, WorthProducer};
 
-use super::dues::Run;
 use super::{Confined, Error, Evidence, Inherited, PinnedSnapshot, Reading};
 use crate::memo::MemoStore;
 
@@ -49,7 +48,7 @@ fn unstopped(work: &Work) -> Result<(), Error> {
 #[derive(Default)]
 struct Slot {
     left: Mutex<Option<Evidence>>,
-    run: Run,
+    run: BatchRun,
 }
 
 impl Evidence {

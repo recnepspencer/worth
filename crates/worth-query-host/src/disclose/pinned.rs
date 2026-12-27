@@ -17,9 +17,11 @@ use worth_relational::{EdgeDiff, FieldMerge, ReadView, Reader, RowDiff};
 use worth_store::BlobStore;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
+use crate::memo::Answers;
 use crate::{Error, Unknown};
 
 mod group;
+mod kept;
 
 /// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
@@ -38,6 +40,8 @@ pub(crate) struct Pinned {
     /// Whether an attempt's reading was answered by a durable memo, which
     /// carries no evidence of the rows behind it.
     recalled: AtomicBool,
+    /// What a settled preview computed, until its release.
+    kept: Option<Mutex<Answers>>,
 }
 
 enum Fence {
@@ -68,26 +72,25 @@ impl Pinned {
     /// under the authority the attempt began with for as long as it lives:
     /// the attempt's transaction, not the head, fences that authority.
     pub(crate) fn in_attempt(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
-        let blobs = core.rel.blobs().clone();
-        Self::previewed((core, blobs), fenced, reader)
+        let Fenced { posture, view } = fenced;
+        let source = (core.clone(), core.rel.blobs().clone());
+        Self::fenced_by(source, reader, Fence::Attempt, posture, Arc::new(view))
     }
 
     /// Pins a previewed commit's settled head, never published, disclosed
     /// under the authority it was settled with, as an attempt's view is:
-    /// its blobs read through the preview's in-memory overlay.
+    /// its blobs read through the preview's in-memory overlay. What it
+    /// computes is kept, but for a merge that would start a relation epoch
+    /// as it lands: no later reading is keyed as these are.
     pub(crate) fn previewed(
-        (core, blobs): (Arc<Core>, BlobStore),
-        fenced: Fenced,
+        source: (Arc<Core>, BlobStore),
+        Fenced { posture, view }: Fenced,
         reader: Reader,
     ) -> Self {
-        let Fenced { posture, view } = fenced;
-        Self::fenced_by(
-            (core, blobs),
-            reader,
-            Fence::Attempt,
-            posture,
-            Arc::new(view),
-        )
+        Self {
+            kept: view.epoch_certified().then(Mutex::default),
+            ..Self::fenced_by(source, reader, Fence::Attempt, posture, Arc::new(view))
+        }
     }
 
     fn fenced_by(
@@ -110,6 +113,7 @@ impl Pinned {
             }),
             disclosed_before: AtomicU64::new(0),
             recalled: AtomicBool::new(false),
+            kept: None,
         }
     }
 
@@ -122,18 +126,22 @@ impl Pinned {
         posture: DisclosureFingerprint,
         view: &Arc<ReadView>,
     ) -> Self {
+        let own = match self.records() {
+            true => view.for_answer(),
+            false => view.clone(),
+        };
+        // A preview is released once, for all its producers read: even what
+        // a handled refusal observed stays with `ReleaseFence::Settled`.
+        if self.is_attempt() && !Arc::ptr_eq(&own, view) {
+            let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+            current.earlier.push(own.clone());
+        }
         Self::fenced_by(
             (self.core.clone(), self.blobs.clone()),
             self.reader,
             Fence::Confined(self.clone()),
             posture,
-            // The entire preview is one answer. Keep even handled child
-            // refusals in the view checked by `ReleaseFence::Settled`.
-            if self.is_attempt() {
-                view.clone()
-            } else {
-                view.for_answer()
-            },
+            own,
         )
     }
 

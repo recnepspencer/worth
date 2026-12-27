@@ -3,12 +3,9 @@
 //! the declaration without reading a spilled output.
 
 mod inputs;
-mod names;
-mod reads;
 
 pub(crate) use inputs::{subject, Input};
 
-use reads::Fields;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -16,10 +13,13 @@ use worth_id::{
     usize_to_u64, BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
 };
 use worth_query_decl::{ProducerDecl, ProgramDecl};
-use worth_relational::{MemoStanding, ReadSession, RecipeStamp, RecordedReads, StoredCell};
+use worth_relational::{
+    reads_installed, DecodedRead, MemoStanding, ReadSession, ReadSource, RecipeStamp,
+    RecordedReads, StoredCell, StoredReads as Fields,
+};
 use worth_value::{InlineBytes, Value};
 
-use super::{Cached, Witness};
+use super::{Cached, Demands, Witness};
 use crate::Error;
 
 /// A slot binds recipe, program, posture and footprint. Nonempty direct
@@ -34,6 +34,24 @@ impl MemoBinding {
 
     pub(crate) const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
+    }
+}
+
+/// A reading as one that demanded it knows it: enough to find its answer
+/// again, and the slot that answer is saved in.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct Demand {
+    pub(crate) identity: [u8; 32],
+    pub(crate) binding: MemoBinding,
+    pub(crate) producer: &'static str,
+    pub(crate) output: Option<inputs::Coordinate>,
+}
+
+impl Demand {
+    /// What `held` demands cost a resident answer, in units of 64 bytes.
+    pub(crate) const fn units(held: usize) -> usize {
+        held.saturating_mul(2)
     }
 }
 
@@ -59,11 +77,13 @@ pub(crate) fn encode(
     use Value::{Bytes, Text, UInt};
     // The header already binds the root stamp. Only descendants need
     // independent stamps, including those which recorded no observations.
+    // One of the root's own producer has none but the root's, repeated here:
+    // a row without stamps is a leaf's.
     let children = cached
         .reads
         .recipes()
         .iter()
-        .filter(|r| r.name != decl.name());
+        .filter(|r| cached.demands.any() || r.name != decl.name());
     let mut row = vec![
         Bytes(InlineBytes::from_array(&binding.0)),
         UInt(branch.get()),
@@ -105,7 +125,7 @@ pub(crate) fn encode(
         row.extend(w.needed.1.iter().copied().map(UInt));
     }
     for read in cached.reads.reads() {
-        reads::encode(&mut row, read)?;
+        read.encode(&mut row)?;
     }
     Ok(row)
 }
@@ -119,7 +139,7 @@ pub(crate) fn decode(
     home: &worth_home::Home,
     slot: (EntityId, SchemaAspectId),
     program: &ProgramDecl,
-    binding: MemoBinding,
+    demand: Demand,
     (expected, root): ([u8; 32], RecipeStamp),
 ) -> Result<Option<Cached>, Error> {
     let Some(row) = home.memo(slot.0, slot.1, |cell| digest(cell, 3) == Some(expected))? else {
@@ -129,7 +149,7 @@ pub(crate) fn decode(
     else {
         return Err(corrupt());
     };
-    if bound.as_bytes() != binding.as_bytes() {
+    if bound.as_bytes() != demand.binding.as_bytes() {
         return Ok(None);
     }
     let from = CommitId::from_bytes(at.as_bytes().try_into().map_err(|_| corrupt())?);
@@ -143,6 +163,8 @@ pub(crate) fn decode(
         reads: Arc::new(meta.reads),
         witnesses: Arc::new(meta.witnesses),
         inputs: Arc::new(meta.inputs),
+        demand,
+        demands: Demands::unnamed_if(meta.demanded),
         outside: Default::default(),
         publication: None,
     }))
@@ -152,6 +174,8 @@ pub(crate) struct Metadata {
     pub(crate) reads: RecordedReads,
     pub(crate) witnesses: BTreeSet<Witness>,
     pub(crate) inputs: BTreeSet<Input>,
+    /// Whether it demanded others, which were saved with it.
+    pub(crate) demanded: bool,
 }
 
 /// Inspection needs the same observations as reuse, without loading the result.
@@ -168,21 +192,22 @@ pub(crate) fn metadata(
     if let Some(root) = root {
         session.recipe(root);
     }
-    let Some(start) = recipes(program, |i| tail.get(i), |r| session.recipe(r))? else {
+    let mut demanded = false;
+    let keep = |r| {
+        demanded = true;
+        session.recipe(r);
+    };
+    let Some(start) = recipes(program, |i| tail.get(i), keep)? else {
         return Ok(None);
     };
-    let mut fields = Fields(tail.get(start..).ok_or_else(corrupt)?);
-    let mut witnesses = BTreeSet::new();
-    let mask = if let [Value::Int(mask), rest @ ..] = fields.0 {
-        fields.0 = rest;
-        u8::try_from(*mask).map_err(|_| corrupt())?
-    } else {
-        0
+    let fields = tail.get(start..).ok_or_else(corrupt)?;
+    let (mask, fields) = match fields {
+        [Value::Int(mask), rest @ ..] => (u8::try_from(*mask).map_err(|_| corrupt())?, rest),
+        _ => (0, fields),
     };
-    while let [Value::Text(tag), rest @ ..] = fields.0
-        && tag.as_ref() == "witness"
-    {
-        fields.0 = rest;
+    let mut fields = Fields::new(fields);
+    let mut witnesses = BTreeSet::new();
+    while fields.tagged("witness") {
         let witness = witness(&mut fields).ok_or_else(corrupt)?;
         units += witness.units();
         if units > 65_536 {
@@ -191,9 +216,10 @@ pub(crate) fn metadata(
         witnesses.insert(witness);
     }
 
+    let names = |source, name: &str| declared(program, source, name);
     // Charge encoded observations before streaming union can deduplicate or coarsen them.
-    while !fields.0.is_empty() {
-        let reads::Decoded::Installed(read) = fields.read(program).ok_or_else(corrupt)? else {
+    while !fields.is_empty() {
+        let DecodedRead::Installed(read) = fields.read(&names).ok_or_else(corrupt)? else {
             return Ok(None);
         };
         units += read.units();
@@ -204,6 +230,7 @@ pub(crate) fn metadata(
     }
     Ok(Some(Metadata {
         inputs,
+        demanded,
         witnesses,
         reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
     }))
@@ -312,7 +339,9 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         ) else {
             return MemoStanding::Superseded;
         };
-        if !reads::installed(program, row, 5 + start) {
+        if !reads_installed(row, 5 + start, &|source, name| {
+            declared(program, source, name)
+        }) {
             return MemoStanding::Superseded;
         }
         MemoStanding::Computed {
@@ -326,4 +355,29 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
 pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl> {
     let mut producers = program.parts().producers.iter();
     producers.find(|p| p.name() == name).copied()
+}
+
+/// The declaration of `program` an observation of `source` names.
+fn declared(p: &ProgramDecl, source: ReadSource, name: &str) -> Option<&'static str> {
+    let parts = p.parts();
+    match source {
+        ReadSource::Output => Some(producer(p, name)?.name()),
+        ReadSource::Index | ReadSource::Area => {
+            Some(p.indexes().iter().find(|i| i.name() == name)?.name())
+        }
+        ReadSource::Query => Some(parts.queries.iter().find(|q| q.name() == name)?.name()),
+        ReadSource::Pairs => Some(
+            parts
+                .pair_producers
+                .iter()
+                .find(|r| r.name() == name)?
+                .name(),
+        ),
+        ReadSource::Coverage => parts
+            .path_producers
+            .iter()
+            .map(|r| r.name())
+            .chain(parts.pair_producers.iter().map(|r| r.name()))
+            .find(|n| *n == name),
+    }
 }
