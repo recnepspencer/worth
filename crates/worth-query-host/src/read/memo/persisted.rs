@@ -230,21 +230,40 @@ impl Slot {
         })
     }
 
+    pub(super) fn backed(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
+        Ok(pinned
+            .core
+            .memo
+            .lock()?
+            .backing
+            .covers(self.binding, cached, pinned.commit()))
+    }
+
     pub(super) fn lookup(
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
     ) -> Result<Option<Cached>, Error> {
+        let revision = pinned.core.memo.lock()?.backing.revision;
         let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
         let valid = self.stands(pinned, &cached)?;
+        if valid && !pinned.is_attempt() {
+            let mut memo = pinned.core.memo.lock()?;
+            // A concurrent replacement or retirement can invalidate a
+            // confirmation between reading the row and checking its inputs.
+            if memo.backing.revision == revision {
+                memo.backing.confirm(self.binding, &cached, None);
+            }
+        }
         Ok(valid.then_some(cached))
     }
 
     /// The row in this slot, at whatever commit it was computed.
     fn row(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<Cached>, Error> {
         let program = &pinned.core.program;
+        pinned.core.readings.lock()?.durable_lookups += 1;
         stored::decode(
             &pinned.core.rel,
             (self.id, OUTPUT),
@@ -262,16 +281,29 @@ impl Slot {
     /// The commit of the row that makes a save from `pinned` needless: one
     /// equal to what `pinned` reads, or one in its branch's history that
     /// `pinned` is behind, or was undone from.
-    fn superseding(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<CommitId>, Error> {
-        let Some(cached) = self.row(pinned, decl)? else {
+    fn superseding(&self, pinned: &Pinned, save: &Save) -> Result<Option<CommitId>, Error> {
+        let retirement = pinned.core.memo.lock()?.backing.retirement;
+        let Some(cached) = self.row(pinned, save.decl)? else {
             return Ok(None);
         };
-        let keep = self.stands(pinned, &cached)?
+        let stands = self.stands(pinned, &cached)?;
+        let keep = stands
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
                 .map(|head| head.view.outranks(cached.from, pinned.commit()))
                 .transpose()?
                 .unwrap_or(false);
+        if keep {
+            let mut memo = pinned.core.memo.lock()?;
+            if memo.backing.retirement == retirement {
+                // Outranking alone settles this pin, never another head.
+                memo.backing.confirm(
+                    self.binding,
+                    &save.cached,
+                    (!stands).then_some(pinned.commit()),
+                );
+            }
+        }
         Ok(keep.then_some(cached.from))
     }
 }
@@ -324,7 +356,7 @@ impl Slot {
             let Some(claim) = claim else {
                 continue;
             };
-            if let Some(at) = slot.superseding(pinned, save.decl)? {
+            if let Some(at) = slot.superseding(pinned, &save)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
                 let row = stored::encode(
@@ -335,14 +367,19 @@ impl Slot {
                     slot.output
                         .map(|out| (slot.disclosure.posture.bytes(), out)),
                 )?;
-                claims.push(claim);
+                claims.push((claim, binding, save.cached));
                 writes.push((slot.id, Some(row)));
             }
         }
         if !writes.is_empty() {
+            let retirement = pinned.core.memo.lock()?.backing.retirement;
             pinned.core.rel.memo_put_batch(OUTPUT, &writes)?;
+            let mut memo = pinned.core.memo.lock()?;
+            for (_, binding, cached) in &claims {
+                memo.backing.written(*binding, cached, retirement);
+            }
         }
-        for claim in claims {
+        for (claim, _, _) in claims {
             claim.saved(pinned.commit());
         }
         Ok(())

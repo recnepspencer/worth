@@ -55,6 +55,8 @@ pub(crate) type Samples = BTreeMap<Selection, ProducerStats>;
 pub struct ReadingStats {
     pub marked: u64,
     pub compared: u64,
+    /// Durable slot lookups, including checks before writing a replacement.
+    pub durable_lookups: u64,
     pub admitted: u64,
     pub not_admitted: u64,
     pub nodes: usize,

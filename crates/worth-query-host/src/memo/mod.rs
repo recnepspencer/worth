@@ -1,4 +1,5 @@
 //! Resident values, admission and durable bindings.
+mod backing;
 mod entry;
 mod resident;
 pub(crate) use resident::{Recording, Reservation};

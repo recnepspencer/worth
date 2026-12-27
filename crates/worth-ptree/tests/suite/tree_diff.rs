@@ -183,3 +183,27 @@ fn matching_child_numbers_in_distinct_stores_do_not_skip_entries() {
         [(0, Some(1), Some(2)), (255, Some(255), Some(256))]
     );
 }
+
+#[test]
+fn scoped_diff_skips_unrelated_subtrees_across_different_tree_heights() {
+    let build = |size| {
+        let Ok(tree) =
+            Rows::new(HeapNodeStore::new()).edit_batch((0..size).map(|key| Edit::Put(key, size)));
+        tree
+    };
+    let (small, large) = (build(50), build(20_000));
+    for (a, b) in [(&small, &large), (&large, &small)] {
+        let mut found = Vec::new();
+        let Ok(entered) = a.diff_intersecting(
+            b,
+            |&lo, hi| {
+                [0..=0, 47..=52, 19_999..=19_999]
+                    .iter()
+                    .any(|range| lo <= *range.end() && hi.is_none_or(|k| k >= range.start()))
+            },
+            |key, _, _| found.push(*key),
+        );
+        assert_eq!(found, [0, 47, 48, 49, 50, 51, 52, 19_999]);
+        assert!(entered < changes(a, b).1 / 2);
+    }
+}

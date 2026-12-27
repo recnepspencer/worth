@@ -132,7 +132,11 @@ impl<'h> HomeStorage<'h> {
         let (retired, sweep) =
             (self.core.rel).retire_memos(from.last, limits, retained, standing)?;
         let within = retired.excess == 0;
-        let swept = (self.core.memo.lock()?).sweep_stopped((from, shown), sweep.next(), within);
+        let mut memo = self.core.memo.lock()?;
+        if retired.rows != 0 {
+            memo.backing.retired();
+        }
+        let swept = memo.sweep_stopped((from, shown), sweep.next(), within);
         Ok(MemoRetirement {
             rows_examined: sweep.examined(),
             rows_retired: retired.rows,

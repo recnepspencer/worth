@@ -105,6 +105,30 @@ impl ReadView {
         self.paged((from, keys), page, Some, visit)
     }
 
+    /// Compare just these logical rows through the same two historical
+    /// disclosures as [`Self::changed_aspect_pages`]. Include [`crate::PRESENCE`]
+    /// to observe birth and removal independently of field values.
+    pub fn same_observations(
+        &self,
+        from: &Self,
+        keys: &[(EntityId, SchemaAspectId)],
+    ) -> Result<bool, Error> {
+        let (then, now) = (from.as_then_read(), self.as_then_read());
+        let (from, to) = (then.as_ref().unwrap_or(from), now.as_ref().unwrap_or(self));
+        to.check_audience(from)?;
+        from.disclose(|before| {
+            to.disclose(|after| {
+                let result = to.visit_diffs(
+                    (before, after),
+                    (from.rows(), to.rows()),
+                    &mut keys.iter().copied(),
+                    &mut |_| Ok(ControlFlow::Break(())),
+                )?;
+                Ok(result.is_continue())
+            })
+        })
+    }
+
     /// Names the rows that differ between the two commits, as each was
     /// disclosed [while it was the head](Self::as_then_read), paged as
     /// [`Self::diff_pages`] pages. No later head decides the answer, so it
@@ -177,7 +201,10 @@ impl ReadView {
     ) -> Result<(), E> {
         let (then, now) = (from.as_then_read(), self.as_then_read());
         let (from, to) = (then.as_ref().unwrap_or(from), now.as_ref().unwrap_or(self));
-        let keys = to.differing(from, |key| footprint.is_none_or(|watch| watch.covers(key)))?;
+        let keys = match footprint {
+            Some(watch) => watch.differing(from, to)?,
+            None => to.differing(from, |_| true)?,
+        };
         to.paged((from, keys), page, select, visit)
     }
 
@@ -253,13 +280,7 @@ impl ReadView {
     /// Refuse unrelated audiences before comparing either rows or edges.
     /// Equal filters disclose unchanged data alike at equal placements.
     pub(super) fn same_filter(&self, from: &Self) -> Result<bool, Error> {
-        let (ours, theirs) = (self.audience, from.audience);
-        if self.root.home != from.root.home
-            || ours.principal() != theirs.principal()
-            || ours.purpose() != theirs.purpose()
-        {
-            return Err(Error::ForeignView);
-        }
+        self.check_audience(from)?;
         // Two heads can place a witness apart under one basis.
         if self.schema.has_witnessed_rows() && !self.fenced_alike(from) {
             return Ok(false);
@@ -274,6 +295,17 @@ impl ReadView {
         }
         let bases = (self.disclosure_basis()?, from.disclosure_basis()?);
         Ok(matches!(bases, (Some(a), Some(b)) if a == b))
+    }
+
+    fn check_audience(&self, from: &Self) -> Result<(), Error> {
+        let (ours, theirs) = (self.audience, from.audience);
+        if self.root.home != from.root.home
+            || ours.principal() != theirs.principal()
+            || ours.purpose() != theirs.purpose()
+        {
+            return Err(Error::ForeignView);
+        }
+        Ok(())
     }
 
     /// Whether no third commit decides what differs between the views: each

@@ -137,6 +137,7 @@ pub(crate) fn decode(
         return Ok(None);
     };
     Ok(Some(Cached {
+        identity: Default::default(),
         from,
         value: Arc::new(value.clone()),
         reads: Arc::new(meta.reads),
