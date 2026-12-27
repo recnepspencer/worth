@@ -88,7 +88,7 @@ impl FootprintIndex {
         let mut ids = Vec::new();
         rows.scan(&directory, |key, _| {
             let table = key.entity().table();
-            if schema.rank_field(table).is_some() && !schema.emitted(table) {
+            if schema.rank_field(table).is_some() && !schema.inherits_rank(table) {
                 ids.push(key.entity());
             }
         })?;

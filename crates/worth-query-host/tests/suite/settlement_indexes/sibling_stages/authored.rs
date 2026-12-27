@@ -1,5 +1,6 @@
 use super::*;
 
+mod descendants;
 mod disclosure;
 
 #[derive(WorthSchema)]
