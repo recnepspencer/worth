@@ -4027,6 +4027,14 @@ explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
 Read transitions with `PluginHost::audit` from 1 through the current
 `sequence()`. Each manifest's `signed_bytes()` can be verified again.
 
+To rebuild a catalog after reopening the owner home, call
+`PluginHost::visit_installations(&home, page_size, |p| catalog.push(p))?`
+with a `std::num::NonZeroU8` page size and an empty catalog. One read-only
+snapshot yields each current installation once, including installing and
+suspended plugins. The page size counts audit records too. The host skips
+them and continues scanning. Use the catalog only after the call succeeds.
+Open a session separately to act as an active plugin.
+
 **Two front doors.** `buyer_server` mounts the provider's `/auth` and
 OAuth routes and admits browser-session tokens. `integration_server`
 mounts `/jobs/complete`, `/webhooks/erp` and `/webhooks/erp-price`, plus an

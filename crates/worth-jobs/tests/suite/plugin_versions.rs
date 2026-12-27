@@ -156,6 +156,62 @@ fn upgrades_and_recoveries_never_reactivate_old_leases_sessions_or_workloads() -
 }
 
 #[test]
+fn cold_discovery_crosses_audit_pages_and_returns_each_current_installation_once() -> Test {
+    use std::num::NonZeroU8;
+
+    let w = World::new()?;
+    let disk = RamDisk::new();
+    let open = || Home::<Mart>::open(RamMedia::new(&disk), config(HOME, &w.clock)).map(|x| x.0);
+    let home = open()?;
+    let mut found = Vec::new();
+    PluginHost::visit_installations(&home, NonZeroU8::MIN, |p| found.push(p))?;
+    assert!(found.is_empty());
+
+    let worker = key("worker")?;
+    let version = |v| verified("solver", v, &worker, &w.publisher);
+    let first = PluginHost::install(&home, &w.idp, version(1)?)?;
+    PluginHost::upgrade(&home, &w.idp, first.plugin_id(), version(2)?)?;
+    let other = verified("other", 1, &key("other")?, &w.publisher)?;
+    let stopped = PluginHost::install(&home, &w.idp, other)?;
+    PluginHost::suspend(&home, &w.idp, stopped.plugin_id())?;
+    drop(home);
+    disk.crash();
+
+    let home = open()?;
+    // A one-record page containing a transition has no current installation.
+    PluginHost::visit_installations(&home, NonZeroU8::MIN, |p| found.push(p))?;
+    found.sort_by(|a, b| a.plugin_id().cmp(b.plugin_id()));
+    let summary = found
+        .iter()
+        .map(|p| (p.plugin_id().as_str(), p.manifest().version(), p.state()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        summary,
+        [
+            ("other", 1, PluginState::Suspended),
+            ("solver", 2, PluginState::Active),
+        ]
+    );
+    for plugin in found {
+        let named = PluginHost::record(&home, plugin.plugin_id())?.ok_or("current")?;
+        assert_eq!(
+            plugin.manifest().signed_bytes()?,
+            named.manifest().signed_bytes()?
+        );
+        assert_eq!(plugin.state(), named.state());
+        assert_eq!(plugin.sequence(), named.sequence());
+        assert_eq!(plugin.principal(), named.principal());
+        assert_eq!(plugin.workload(), named.workload());
+    }
+    let old = PluginHost::audit(&home, first.plugin_id(), first.sequence())?.ok_or("old")?;
+    assert_eq!(
+        old.manifest().signed_bytes()?,
+        first.manifest().signed_bytes()?
+    );
+    Ok(())
+}
+
+#[test]
 fn cold_history_pins_the_publisher_version_and_single_use_suspension() -> Test {
     let w = World::new()?;
     let disk = RamDisk::new();
