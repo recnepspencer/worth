@@ -1,4 +1,5 @@
 //! Terminal transitions consume only the replacing writer's parent image.
+//! A landing's image also has the rows only the source holds.
 //! Ownership is local to a subject. A lineage link additionally needs the
 //! owner's gate, including for a parent whose row has already retired.
 use crate::naming::{
@@ -6,7 +7,7 @@ use crate::naming::{
     Record,
 };
 use crate::rows::{aspect_key, locate, out_key, ownership, Draft, OwnershipRow};
-use crate::schema::{DerivedReads, Terminal, Unproduced};
+use crate::schema::{DerivedReads, Holder, Incoming, Standing, Terminal, Unproduced};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -42,11 +43,7 @@ impl LineageSource for Previous<'_> {
 }
 
 impl Previous<'_> {
-    fn departing(
-        &mut self,
-        table: TableId,
-        fields: &[SchemaAspectId],
-    ) -> Result<Vec<DepartingRow>, Error> {
+    fn slots(&mut self, table: TableId) -> Result<Vec<(InlineBytes, EntityId)>, Error> {
         let range = ownership(self.writer.subject, self.writer.output).items_range();
         let mut slots = Vec::new();
         self.rows.scan_while(&range, false, |at, cell| {
@@ -55,7 +52,14 @@ impl Previous<'_> {
             }
             Ok(true)
         })?;
-        slots.sort_unstable();
+        Ok(slots)
+    }
+
+    fn departing(
+        &mut self,
+        slots: Vec<(InlineBytes, EntityId)>,
+        fields: &[SchemaAspectId],
+    ) -> Result<Vec<DepartingRow>, Error> {
         let mut prior = Vec::with_capacity(slots.len());
         for (key, entity) in slots {
             let at = locate(self.rows, entity)?.ok_or(Error::Corrupt("missing emitted row"))?;
@@ -89,16 +93,73 @@ impl Previous<'_> {
     }
 }
 
+/// The rows a landing leaves standing, each read from the side that has it.
+fn standing(
+    rows: &mut Draft,
+    writer: Terminal,
+    (incoming, set): (&Incoming, &Standing),
+    (table, fields): (TableId, &[SchemaAspectId]),
+) -> Result<Vec<DepartingRow>, Error> {
+    let (mut here, mut there) = (Vec::new(), Vec::new());
+    for ((_, key), holder) in set.slots.iter().filter(|((t, _), _)| *t == table.get()) {
+        match *holder {
+            Holder::Target(id) => here.push((key.clone(), id)),
+            Holder::Source { id, .. } => there.push((key.clone(), id)),
+        }
+    }
+    let mut source = Draft::new(incoming.source.clone());
+    let origin = Terminal {
+        owner: set.owner,
+        ..writer
+    };
+    let mut prior = Previous { rows, writer }.departing(here, fields)?;
+    let rows = &mut source;
+    let local = |id| incoming.ids.get(&id).copied().unwrap_or(id);
+    for mut row in (Previous {
+        rows,
+        writer: origin,
+    })
+    .departing(there, fields)?
+    {
+        row.entity = local(row.entity);
+        if let Some(lineage) = &mut row.lineage {
+            lineage.entity = row.entity;
+        }
+        for cell in &mut row.fields {
+            if cell.iter().any(|value| matches!(value, Value::Entity(_))) {
+                let mapped = cell.iter().map(|value| {
+                    if let Value::Entity(id) = value {
+                        return Value::Entity(local(*id));
+                    }
+                    value.clone()
+                });
+                *cell = mapped.collect();
+            }
+        }
+        prior.push(row);
+    }
+    Ok(prior)
+}
+
 impl DerivedReads<'_, '_> {
-    /// The terminal subject's committed rows in exact key order. Only
+    /// The terminal subject's prior rows in exact key order. Only
     /// writer fields can be requested, never derived outputs.
     pub fn departing(
         &mut self,
         table: TableId,
         fields: &[SchemaAspectId],
     ) -> Result<Vec<DepartingRow>, Unproduced> {
-        self.with_parent(table, fields, |rows, writer| {
-            Previous { rows, writer }.departing(table, fields)
+        self.with_parent(table, fields, |rows, writer, incoming| {
+            let mut prior = match incoming {
+                Some(incoming) => standing(rows, writer, incoming, (table, fields))?,
+                None => {
+                    let mut head = Previous { rows, writer };
+                    let slots = head.slots(table)?;
+                    head.departing(slots, fields)?
+                }
+            };
+            prior.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+            Ok(prior)
         })
     }
 }

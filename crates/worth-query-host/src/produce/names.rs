@@ -15,7 +15,8 @@ impl ProducerReads<'_, '_, '_> {
     /// The live persistent name `entity` holds, if it is a row of an
     /// entity the producer reads, disclosed with the subject and named.
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
-        self.admit_named(entity)?;
+        let declared = self.inputs.declared.contains_key(&entity.table());
+        admitted(declared, self.producer)?;
         self.reads.name_of(entity)
     }
 
@@ -73,15 +74,9 @@ impl ProducerReads<'_, '_, '_> {
         let label = self.reads.split_label(scheme, role.tag(), side)?;
         self.resolve_name(name, NameSelection::TypedSide(&label))
     }
-
-    /// Refuses a name holder of an entity the producer's `reads` does not
-    /// declare: the producer reads names only of rows it may read.
-    fn admit_named(&self, holder: EntityId) -> Result<(), Unproduced> {
-        let declared = self.inputs.declared.contains_key(&holder.table());
-        admitted(declared, self.producer)
-    }
 }
 
+/// A producer reads names only of rows whose entity it may read.
 fn admitted(declared: bool, producer: &str) -> Result<(), Unproduced> {
     if declared {
         return Ok(());

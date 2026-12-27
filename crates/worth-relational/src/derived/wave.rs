@@ -96,7 +96,7 @@ impl DerivedState {
                 work,
                 &mut report,
                 false,
-                Some(&Parent::new(roots.0)),
+                Some(&Parent::new(roots.0, None)),
             )?;
             if !accepted.is_empty() {
                 return Ok(accepted);
