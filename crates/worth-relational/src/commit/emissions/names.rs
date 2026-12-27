@@ -3,13 +3,14 @@
 //! a split or merge may spread over sibling subjects. A departed row's
 //! name stays on its holder until then. Local keys are unique only within
 //! a subject: a parent key means the subject's own departing row first.
+use super::import::Remap;
 use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
     NamingBatch, OfEntity, PersistentName,
 };
-use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey};
+use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -115,6 +116,51 @@ pub(super) struct Set {
     pub(super) renewals: Option<Box<super::write::Renewals>>,
 }
 
+impl Set {
+    /// A delayed birth occupies its slot before it has a holder.
+    fn has_slot(&self, local: &Local) -> bool {
+        self.rows.contains_key(local)
+            || self
+                .renewals
+                .as_ref()
+                .is_some_and(|w| w.rows.rows.contains_key(local))
+    }
+
+    /// A draft may have absorbed a sibling's equal key while leaving its
+    /// own row in place. Only that same slot may accompany the landed plan.
+    pub(super) fn check_inputs(
+        &self,
+        local: &Local,
+        keeper: &InlineBytes,
+        absorbed: &BTreeSet<InlineBytes>,
+        draft: Option<(&Remap, &RowSpace, RowKey)>,
+    ) -> Result<(), Error> {
+        for key in absorbed
+            .iter()
+            .chain((keeper != &local.1).then_some(keeper))
+        {
+            let slot = (local.0, key.clone());
+            if !self.has_slot(&slot) {
+                continue;
+            }
+            if let Some((from, source, at)) = draft {
+                let writer = ownership(from.id(at.entity()), at.aspect());
+                let child = from
+                    .slot(writer, &slot)
+                    .or_else(|| self.rows.get(&slot).copied());
+                if let Some(origin) = child.and_then(|id| from.origin(id))
+                    && let Some(row) = source.get(&at.with_item(origin))?
+                    && OwnershipRow::decode(row.cell())?.key == *key
+                {
+                    continue;
+                }
+            }
+            return Err(Error::Naming("a merged row is still in the set"));
+        }
+        Ok(())
+    }
+}
+
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
@@ -168,16 +214,12 @@ impl Pool {
         let named = held(tx, id)?.is_some();
         let in_place = named && *keeper == local.1;
         let at = |key: &InlineBytes| (local.0, key.clone());
-        let rows = &self
+        let set = self
             .plans
             .get(&subject)
-            .ok_or(Error::Naming("missing set"))?
-            .rows;
-        let mut others = absorbed.iter().chain((!in_place).then_some(keeper));
+            .ok_or(Error::Naming("missing set"))?;
         if let Some(settled) = settled.filter(|_| named) {
-            if others.any(|key| rows.contains_key(&at(key))) {
-                return Err(Error::Naming("a merged row is still in the set"));
-            }
+            set.check_inputs(local, keeper, absorbed, None)?;
             if settled.states(keeper, absorbed) {
                 return Ok(settled.clone());
             }

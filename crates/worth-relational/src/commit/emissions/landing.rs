@@ -196,11 +196,12 @@ impl Pool {
                 let held = held_by(n.rows, NameHolder::Entity(id))?;
                 match plans.get(local) {
                     Some(PlannedName::MergeKeeping(keeper, absorbed)) => {
-                        let slot = source_slot(landing.source, (origin, output))?;
-                        let merge = slot.and_then(|(_, slot)| slot.settled);
-                        if let Some(merge) = merge.filter(|m| m.states(keeper, absorbed))
+                        if let Some((at, slot)) = source_slot(landing.source, (origin, output))?
+                            && let Some(merge) = slot.settled.filter(|m| m.states(keeper, absorbed))
                             && settled.get(&id).is_none_or(|here| here.merge != merge)
                         {
+                            let draft = (landing.from, landing.source, at);
+                            set.check_inputs(local, keeper, absorbed, Some(draft))?;
                             landing.settle(name, id, merge);
                         }
                     }
