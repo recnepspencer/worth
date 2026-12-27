@@ -16,7 +16,7 @@ const SUSPENDED: u64 = 2;
 
 /// One installed plugin. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.plugin", key(plugin, slot))]
+#[worth(record = "worth.jobs.plugin", key(plugin, slot), access = "owned")]
 pub struct PluginRecord {
     plugin: InlineBytes<32>,
     slot: u64,

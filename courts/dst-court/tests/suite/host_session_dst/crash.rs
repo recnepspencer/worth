@@ -60,10 +60,14 @@ fn durable(world: &World, (plan, twin): (&Plan, usize)) -> Durable {
 /// Crashes `world` between steps and reopens it, with `faults` planned.
 fn reopen(world: World, (plan, twin): (&Plan, usize), faults: Option<FaultPlan>) -> World {
     let World {
-        disk, clock, ids, ..
+        disk,
+        clock,
+        ids,
+        memo,
+        ..
     } = world;
     disk.crash();
-    let mut world = World::reopen(disk, clock, ids, faults);
+    let mut world = World::reopen(disk, clock, ids, faults, memo);
     if let Some(feature) = plan.feature(twin) {
         let session = world.home.session(ids.editor).expect("a session opens");
         if session.branches().switch(feature).is_ok() {

@@ -150,8 +150,8 @@ impl SharedCounters {
                 let Some(ours) = local.get_mut(origin) else {
                     continue;
                 };
-                if ours.signum() == delta.signum() {
-                    let common = ours.abs().min(delta.abs()) * ours.signum();
+                let common = worth_merge::shared_weight(*ours, *delta);
+                if common != 0 {
                     *self.weights.entry((field, index)).or_default() += common;
                     *delta -= common;
                     *ours -= common;

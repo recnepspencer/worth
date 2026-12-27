@@ -39,10 +39,17 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     let merges = &[Ability::Merge];
     let reader = ("reader merges", world.reader.principal());
     grant(&world.home, reader, merges, GrantTarget::Branch(MAIN));
+    let author = ("author merges", world.author.principal());
+    grant(&world.home, author, merges, GrantTarget::Branch(MAIN));
     let review = reviewed(&world, source);
     let mut live = world.page();
     let before = live.poll();
-    edit(&world.author, |d| meet(d, world.parts));
+    let target = world.pin();
+    world
+        .author
+        .branches()
+        .merge_branch(source, None, None, None)
+        .unwrap();
     let settled = live.poll();
     let pin = world.pin();
     let probe = anywhere(&world);
@@ -69,22 +76,31 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
         live: [before, settled, live.poll()],
         rows_disclosed,
         history: world.clashes(&past),
-        landed: review.0,
-        review: review.1,
+        landed: pin
+            .diff_from(&target)
+            .unwrap()
+            .into_iter()
+            .filter(|row| row.entity.table() == Clash::SETTLED.layout().table())
+            .collect(),
+        review,
     }
 }
 
 /// The merge that would settle the clash, as the reader is shown it.
-fn reviewed(world: &World, source: BranchId) -> (Vec<RowChange>, String) {
+fn reviewed(world: &World, source: BranchId) -> String {
     world.author.branches().switch(source).unwrap();
     edit(&world.author, |d| meet(d, world.parts));
     world.author.branches().switch(MAIN).unwrap();
     let review = world.reader.branches().preview_merge(source, None).unwrap();
-    let landed = format!("{:?} {:?}", review.landed(), review.landed_values());
-    let clash = Clash::SETTLED.layout().table();
-    let rows = review.landed().unwrap().iter();
-    let rows = rows.filter(|row| row.entity.table() == clash).cloned();
-    (rows.collect(), landed)
+    // A merge commit previews authored edits. Its settled rows appear in the published diff.
+    assert!(!review.fast_forward());
+    assert!(review.conflicts().is_empty());
+    assert!(review
+        .landed()
+        .unwrap()
+        .iter()
+        .all(|row| row.entity.table() != Clash::SETTLED.layout().table()));
+    format!("{:?} {:?}", review.landed(), review.landed_values())
 }
 
 #[test]

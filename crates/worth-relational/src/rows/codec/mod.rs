@@ -44,4 +44,4 @@ pub(crate) use schedule::ScheduleRow;
 pub use sharing::BranchSharingRow;
 pub use wire::LoggedWrite;
 pub use witness::{decode_witnesses, settled_from, validate_witness, witness_list};
-pub(crate) use witness::{witness_back, witness_records};
+pub(crate) use witness::{witness_back, witness_basis, witness_records};

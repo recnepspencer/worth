@@ -13,7 +13,7 @@ use std::{
 use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
     DisclosedEntity, DisclosedField, Frame, LiveDelivery, LiveStreamController, PageFrame,
-    PrincipalId, RelayedPage, RowDelta, Session, Timestamp, Value,
+    PrincipalId, PurposeId, RelayedPage, RowDelta, Session, Timestamp, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -43,7 +43,9 @@ struct Stream {
 }
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
-    audiences: BTreeMap<PrincipalId, Weak<LiveStreamController<P>>>,
+    /// One live watch per audience: one principal acting for two purposes
+    /// may be shown different rows, so it never shares a page across them.
+    audiences: BTreeMap<(PrincipalId, Option<PurposeId>), Weak<LiveStreamController<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {
@@ -83,24 +85,21 @@ impl<P: 'static> Routes<P> {
         session: Session<P>,
         path: &str,
         params: &[u8],
-        audience: [u8; 32],
         waker: &Arc<Waker>,
     ) -> Result<Slot, Error> {
-        let principal = session.principal();
+        let audience = (session.principal(), session.purpose());
         let open = self.open.get(path).ok_or(Error::Invalid)?;
         self.audiences.retain(|_, a| a.strong_count() > 0);
-        let shared = match self.audiences.get(&principal).and_then(Weak::upgrade) {
+        let shared = match self.audiences.get(&audience).and_then(Weak::upgrade) {
             Some(shared) => shared,
             None => {
                 let shared = Arc::new(session.live_streams()?);
-                self.audiences.insert(principal, Arc::downgrade(&shared));
+                self.audiences.insert(audience, Arc::downgrade(&shared));
                 shared
             }
         };
         let stream = open(params, &shared, waker.clone())?;
         Ok(Slot {
-            principal,
-            audience,
             fence: stream.fence,
             boundary: stream.boundary,
             poll: stream.poll,
@@ -109,8 +108,6 @@ impl<P: 'static> Routes<P> {
     }
 }
 pub(crate) struct Slot {
-    pub principal: PrincipalId,
-    pub audience: [u8; 32],
     fence: LiveDelivery,
     pub boundary: Option<Timestamp>,
     poll: Poll,

@@ -1,72 +1,27 @@
-//! One shard of the frame cache: a two-tier CLOCK ring of frames.
+//! One shard of the cache: a two-tier CLOCK ring of page frames and
+//! decoded nodes, held under one resident ceiling.
 //!
-//! New frames enter the probation tier. A hit sets the frame's reference
-//! bit; the verified hand (`kernel::clock_probe`) promotes referenced frames
-//! to the protected tier and demotes protected frames that went cold, so a
-//! scan of once-read pages cannot flush the working set. Dirty frames and
-//! frames pinned by a [`crate::PinnedFrame`] are never victims; when every
-//! frame is one of those, the probe fails closed after at most `2 * len`
-//! probes instead of spinning.
+//! New entries enter the probation tier. A hit sets the entry's reference
+//! bit; the verified hand (`kernel::clock_probe`) promotes referenced
+//! entries to the protected tier and demotes protected entries that went
+//! cold, so a passing scan of once-read pages takes the cold entries before
+//! the working set. After each eviction the hand moves past the freed place,
+//! so entries nobody reads again go cold and leave. Dirty frames and frames
+//! pinned by a [`crate::PinnedFrame`] are never victims; when every entry is
+//! one of those, the probe fails closed after at most `2 * len` probes
+//! instead of spinning.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{usize_to_u64, HomeId};
 
-use crate::kernel::{clock_probe, frame_lookup_matches, ClockEntry, GuardIdentity, GuardRange};
-use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
-
-/// A page slot of one home.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct FrameKey {
-    pub(crate) home: HomeId,
-    pub(crate) slot: u64,
-}
-
-struct Frame {
-    key: FrameKey,
-    generation: u64,
-    bytes: Arc<[u8]>,
-    dirty: bool,
-    pins: u32,
-}
-
-impl Frame {
-    fn identity(&self) -> GuardIdentity {
-        identity(self.key.slot, self.generation)
-    }
-
-    fn held(&self) -> bool {
-        self.dirty || self.pins > 0
-    }
-
-    fn size(&self) -> u64 {
-        usize_to_u64(self.bytes.len())
-    }
-
-    /// The bytes this frame charges to the pinned budget: its size while
-    /// any pin holds it.
-    fn pinned_size(&self) -> u64 {
-        if self.pins > 0 {
-            self.size()
-        } else {
-            0
-        }
-    }
-}
-
-/// The identity a frame is filled and looked up under: one page slot at one
-/// generation.
-pub(crate) fn identity(slot: u64, generation: u64) -> GuardIdentity {
-    GuardIdentity {
-        range: GuardRange {
-            arena: 0,
-            offset: slot,
-            length: 1,
-        },
-        generation,
-    }
-}
+use crate::cache::decoded::{Asked, Evicted, Released};
+use crate::cache::entry::{
+    identity, node_key, Entry, EntryKey, Frame, FrameKey, NewFrame, NodeCharge,
+};
+use crate::kernel::{clock_probe, frame_lookup_matches, ClockEntry};
+use crate::{Error, PageRef, StorageBudgetEnvelope, StorageRequest, StorageUsage};
 
 #[derive(Default)]
 pub(crate) struct ShardCounters {
@@ -75,16 +30,18 @@ pub(crate) struct ShardCounters {
     pub(crate) evictions: u64,
     pub(crate) saturations: u64,
     pub(crate) max_probes: usize,
-    pub(crate) last_probes: usize,
 }
 
 pub(super) struct Shard {
     id: usize,
-    frames: Vec<Frame>,
+    entries: Vec<Entry>,
     clock: Vec<ClockEntry>,
-    index: BTreeMap<FrameKey, usize>,
+    index: BTreeMap<EntryKey, usize>,
     hand: usize,
+    /// How many of `entries` are raw frames.
+    pub(crate) frames: usize,
     pub(crate) resident: u64,
+    pub(crate) decoded: u64,
     pub(crate) pinned: u64,
     pub(crate) dirty: u64,
     pub(crate) counters: ShardCounters,
@@ -94,19 +51,17 @@ impl Shard {
     pub(crate) fn new(id: usize) -> Self {
         Self {
             id,
-            frames: Vec::new(),
+            entries: Vec::new(),
             clock: Vec::new(),
             index: BTreeMap::new(),
             hand: 0,
+            frames: 0,
             resident: 0,
+            decoded: 0,
             pinned: 0,
             dirty: 0,
             counters: ShardCounters::default(),
         }
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.frames.len()
     }
 
     /// The frame's bytes, only at the exact generation requested; a frame of
@@ -120,7 +75,7 @@ impl Shard {
             let held = frame.held();
             self.counters.misses += 1;
             if !held {
-                self.evict(at);
+                self.take_out(at);
             }
             return None;
         }
@@ -132,54 +87,35 @@ impl Shard {
         Some(bytes)
     }
 
-    /// Admits a frame, evicting cold frames until it fits the shard budget.
+    /// Admits a frame, evicting cold entries until it fits the shard budget.
     pub(crate) fn insert(
         &mut self,
         envelope: &StorageBudgetEnvelope,
-        key: FrameKey,
-        generation: u64,
-        bytes: Arc<[u8]>,
-        dirty: bool,
+        frame: NewFrame,
+        evicted: &mut Evicted,
     ) -> Result<(), Error> {
-        if let Some(&at) = self.index.get(&key) {
-            self.discard(at)?;
-        }
-        let size = usize_to_u64(bytes.len());
-        let mut probes = 0;
-        while !envelope.admits(&self.usage(), StorageRequest::Resident(size)) {
-            if self.frames.is_empty() {
-                return envelope.admit(&self.usage(), StorageRequest::Resident(size));
-            }
-            let probe = clock_probe(&mut self.clock, self.hand);
-            probes += probe.probes;
-            self.record_probes(probes);
-            match probe.victim {
-                Some(victim) => {
-                    self.evict(victim);
-                    self.counters.evictions += 1;
-                }
-                None => {
-                    self.counters.saturations += 1;
-                    return Err(Error::CacheSaturated {
-                        shard: self.id,
-                        probes: probe.probes,
-                    });
-                }
-            }
-        }
-        self.index.insert(key, self.frames.len());
-        self.clock.push(ClockEntry {
-            pinned: dirty,
-            referenced: false,
-            protected: false,
-        });
-        self.frames.push(Frame {
+        let NewFrame {
             key,
             generation,
             bytes,
             dirty,
-            pins: 0,
-        });
+        } = frame;
+        if let Some(&at) = self.index.get(&EntryKey::Frame(key)) {
+            self.discard(at)?;
+        }
+        let size = usize_to_u64(bytes.len());
+        self.make_room(envelope, StorageRequest::Resident(size), evicted)?;
+        self.push(
+            Entry::Frame(Frame {
+                key,
+                generation,
+                bytes,
+                dirty,
+                pins: 0,
+            }),
+            dirty,
+        );
+        self.frames += 1;
         self.resident += size;
         if dirty {
             self.dirty += size;
@@ -187,14 +123,119 @@ impl Shard {
         Ok(())
     }
 
+    /// Charges a decoded node, evicting cold entries until it fits beside
+    /// the shard's frames.
+    pub(super) fn charge(
+        &mut self,
+        envelope: &StorageBudgetEnvelope,
+        node: NodeCharge,
+        evicted: &mut Evicted,
+    ) -> Result<(), Error> {
+        let bytes = node.bytes;
+        self.make_room(envelope, StorageRequest::Decoded(bytes), evicted)?;
+        self.push(Entry::Node(node), false);
+        self.decoded += bytes;
+        Ok(())
+    }
+
+    /// Drops the charge of a node whose cache is closing.
+    pub(super) fn discharge(&mut self, home: HomeId, cache: u64, page: PageRef) {
+        if let Some(&at) = self.index.get(&node_key(home, cache, page)) {
+            self.take_out(at);
+        }
+    }
+
+    fn push(&mut self, entry: Entry, pinned: bool) {
+        self.index.insert(entry.key(), self.entries.len());
+        self.entries.push(entry);
+        self.clock.push(ClockEntry {
+            pinned,
+            referenced: false,
+            protected: false,
+        });
+    }
+
+    /// Evicts until `request` fits, or refuses once nothing evictable is
+    /// left. A request larger than the whole shard is refused with nothing
+    /// evicted for it.
+    fn make_room(
+        &mut self,
+        envelope: &StorageBudgetEnvelope,
+        request: StorageRequest,
+        evicted: &mut Evicted,
+    ) -> Result<(), Error> {
+        envelope.admit(&StorageUsage::default(), request)?;
+        let mut probes = 0;
+        // Readers can hit nodes as fast as they are spared: each entry earns
+        // at most one reprieve per admission.
+        let mut reprieves = self.entries.len();
+        while !envelope.admits(&self.usage(), request) {
+            let probe = match self.entries.is_empty() {
+                true => return envelope.admit(&self.usage(), request),
+                false => clock_probe(&mut self.clock, self.hand),
+            };
+            probes += probe.probes;
+            self.record_probes(probes);
+            let Some(victim) = probe.victim else {
+                self.counters.saturations += 1;
+                return Err(Error::CacheSaturated {
+                    shard: self.id,
+                    probes: probe.probes,
+                });
+            };
+            if self.give_up(victim, reprieves > 0, evicted) {
+                self.take_out(victim);
+                self.counters.evictions += 1;
+            } else {
+                reprieves -= 1;
+            }
+            self.hand = self.next_place(victim);
+        }
+        Ok(())
+    }
+
+    /// Whether the entry at `at` leaves. A node read since the hand last
+    /// passed is protected instead, as a referenced frame is: its hits mark
+    /// only its typed cache, so the hand learns of them here.
+    fn give_up(&mut self, at: usize, may_spare: bool, evicted: &mut Evicted) -> bool {
+        let Some(Entry::Node(node)) = self.entries.get(at) else {
+            return true;
+        };
+        let asked = if may_spare {
+            Asked::IfUnused
+        } else {
+            Asked::Always
+        };
+        match (node.owner)(node.page, asked) {
+            Released::Kept => {
+                if let Some(entry) = self.clock.get_mut(at) {
+                    entry.protected = true;
+                }
+                false
+            }
+            Released::Gone(node) => {
+                evicted.extend(node);
+                true
+            }
+        }
+    }
+
+    fn next_place(&self, at: usize) -> usize {
+        if at + 1 < self.entries.len() {
+            at + 1
+        } else {
+            0
+        }
+    }
+
     fn record_probes(&mut self, probes: usize) {
-        self.counters.last_probes = probes;
         self.counters.max_probes = self.counters.max_probes.max(probes);
     }
 
     fn usage(&self) -> StorageUsage {
         StorageUsage {
             resident: self.resident,
+            decoded: self.decoded,
             pinned: self.pinned,
             dirty: self.dirty,
             wal_tail: 0,
@@ -202,47 +243,57 @@ impl Shard {
     }
 
     /// The position and frame resident under `key`. The index only names
-    /// positions of `frames`, so a dangling entry reads as not resident.
+    /// positions of `entries`, so a dangling one reads as not resident.
     fn resident(&self, key: &FrameKey) -> Option<(usize, &Frame)> {
-        let &at = self.index.get(key)?;
-        Some((at, self.frames.get(at)?))
+        let &at = self.index.get(&EntryKey::Frame(*key))?;
+        Some((at, self.entries.get(at)?.frame()?))
     }
 
-    /// The frame and its CLOCK entry resident under `key`; `frames` and
+    /// The frame and its CLOCK entry resident under `key`; `entries` and
     /// `clock` always have the same length.
     fn resident_mut(&mut self, key: &FrameKey) -> Option<(&mut Frame, &mut ClockEntry)> {
-        let &at = self.index.get(key)?;
-        self.frames.get_mut(at).zip(self.clock.get_mut(at))
+        let &at = self.index.get(&EntryKey::Frame(*key))?;
+        match self.entries.get_mut(at)? {
+            Entry::Frame(frame) => Some((frame, self.clock.get_mut(at)?)),
+            Entry::Node(_) => None,
+        }
     }
 
     /// Removes a frame that a newer write of the same slot replaces.
     fn discard(&mut self, at: usize) -> Result<(), Error> {
-        if self.frames.get(at).is_some_and(|frame| frame.pins > 0) {
+        let frame = self.entries.get(at).and_then(Entry::frame);
+        if frame.is_some_and(|frame| frame.pins > 0) {
             return Err(Error::PinRefused {
                 reason: "a pinned frame cannot be replaced",
             });
         }
-        self.evict(at);
+        self.take_out(at);
         Ok(())
     }
 
-    fn evict(&mut self, at: usize) {
-        let frame = self.frames.swap_remove(at);
+    /// Removes the entry at `at` and its charges. The last entry takes its
+    /// place, and the hand stays on the ring.
+    fn take_out(&mut self, at: usize) {
+        let entry = self.entries.swap_remove(at);
         self.clock.swap_remove(at);
-        self.index.remove(&frame.key);
-        if let Some(moved) = self.frames.get(at) {
-            self.index.insert(moved.key, at);
+        self.index.remove(&entry.key());
+        if let Some(moved) = self.entries.get(at) {
+            self.index.insert(moved.key(), at);
         }
-        self.resident -= frame.size();
-        if frame.dirty {
-            self.dirty -= frame.size();
+        match entry {
+            Entry::Frame(frame) => {
+                self.frames -= 1;
+                self.resident -= frame.size();
+                if frame.dirty {
+                    self.dirty -= frame.size();
+                }
+                self.pinned -= frame.pinned_size();
+            }
+            Entry::Node(node) => self.decoded -= node.bytes,
         }
-        self.pinned -= frame.pinned_size();
-        self.hand = if self.frames.is_empty() {
-            0
-        } else {
-            at % self.frames.len()
-        };
+        if self.hand >= self.entries.len() {
+            self.hand = 0;
+        }
     }
 
     /// Forgets a frame outright (its page was retired); returns the pinned
@@ -252,15 +303,16 @@ impl Shard {
             return 0;
         };
         let released = frame.pinned_size();
-        self.evict(at);
+        self.take_out(at);
         released
     }
 
     /// Drops every frame of `home`; returns the pinned bytes released.
     pub(crate) fn forget(&mut self, home: HomeId) -> u64 {
         let keys: Vec<FrameKey> = self
-            .frames
+            .entries
             .iter()
+            .filter_map(Entry::frame)
             .filter(|frame| frame.key.home == home)
             .map(|frame| frame.key)
             .collect();
@@ -324,8 +376,9 @@ impl Shard {
 
     /// The bytes of `home`'s dirty frames, by slot.
     pub(crate) fn dirty_frames(&self, home: HomeId) -> Vec<(u64, u64, Arc<[u8]>)> {
-        self.frames
+        self.entries
             .iter()
+            .filter_map(Entry::frame)
             .filter(|frame| frame.dirty && frame.key.home == home)
             .map(|frame| (frame.key.slot, frame.generation, frame.bytes.clone()))
             .collect()

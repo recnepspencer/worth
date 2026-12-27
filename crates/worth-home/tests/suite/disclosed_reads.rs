@@ -9,7 +9,7 @@ use worth_relational::MAIN;
 use worth_value::Value;
 
 use super::fixture::{
-    admit, home, label, labelled, principal, text, BOUNDS, LABEL, NODE, NOTE, READINGS, SCOPE,
+    admit, home, label, labelled, principal, text, BOUNDS, LABEL, NODE, NOTE, SCOPE,
 };
 
 mod ordered;
@@ -121,25 +121,16 @@ fn spatial_queries_see_an_actions_uncommitted_boxes() {
 }
 
 #[test]
-fn ordered_index_and_arena_answer_from_the_committed_head() {
+fn ordered_index_answers_from_the_committed_head() {
     let home = home();
     let reader = principal(8);
     admit(&home, reader, SCOPE, &[Ability::Read]);
-    let (low, high) = (labelled(&home, "low", 2), labelled(&home, "high", 9));
-    home.act(MAIN, |tx| {
-        tx.put(low, READINGS, vec![Value::Int(4), Value::Int(5)])
-    })
-    .unwrap();
+    let (_low, high) = (labelled(&home, "low", 2), labelled(&home, "high", 9));
     let view = home.view(MAIN, reader, None).unwrap();
     assert_eq!(
         view.ordered(LABEL, 1, Value::Int(5)..=Value::Int(10))
             .unwrap(),
         vec![high]
-    );
-    let arena = view.arena(READINGS, 0).unwrap().unwrap();
-    assert_eq!(
-        (arena.entities(), arena.values()),
-        (&[low][..], &[4, 5][..])
     );
 }
 

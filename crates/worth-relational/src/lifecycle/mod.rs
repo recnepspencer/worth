@@ -1,13 +1,13 @@
 //! The lifecycle registry: where a home stands ([`HomeLifecycle`]), the
 //! tables stating how every operation passes through it
-//! ([`CommitLifecycle`], [`HomeOperation`], [`EntityLifecycle`]), the
+//! ([`CommitLifecycle`], [`HomeOperation`]), the
 //! transition registry deciding which spine laws each state transition
 //! obeys ([`Transition::laws`]), and the gate pass every mutating entry
 //! point is admitted with.
 
 mod checks;
 mod commit_table;
-mod entity;
+
 mod home_table;
 mod pass;
 mod stage;
@@ -15,13 +15,9 @@ mod state;
 mod transition;
 
 pub use commit_table::CommitLifecycle;
-pub use entity::{
-    EditConflict, EntityLifecycle, EntityStageSpec, NameStanding, Restoration, Writability,
-};
+
 pub use home_table::HomeOperation;
-pub use stage::{
-    CommitStageSpec, Fence, HomeStageSpec, PrincipalPolicy, ProtectionCheck, SourceRead,
-};
+pub use stage::{CommitStageSpec, Fence, HomeStageSpec, ProtectionCheck, SourceRead};
 pub use state::{HolderCensus, HomeLifecycle};
 
 pub use pass::{

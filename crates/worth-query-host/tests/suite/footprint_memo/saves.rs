@@ -154,14 +154,21 @@ fn a_reader_at_an_older_pin_leaves_the_newer_row_in_the_slot() {
     let older = weaver.pin().unwrap();
     let rows = [id.id()];
     let reading = Reading::for_rows(b"cloth", &rows);
-    let answer = home.produce_persisted::<Cloth>(&older, reading, |reads| {
-        // The slot was empty when this reader looked. It fills meanwhile.
-        spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
-        let newer = weaver.pin()?;
-        let saved = thread::scope(|s| s.spawn(|| persist(&home, &newer, id)).join());
-        assert_eq!(saved.unwrap(), (cloth(2), true));
-        weave(reads, id)
-    });
+    // The old child finishes computing before the new pin demands the
+    // same recipe. Its typed parent still holds the unpublished save.
+    let answer = home.try_produce_persisted::<Cloth, Error>(
+        &older,
+        Reading::for_rows(b"outer", &[]),
+        |reads| {
+            let old = reads.produce::<Cloth, _, _>(reading, |child| weave(child, id))?;
+            // The slot was empty when this reader looked. It fills meanwhile.
+            spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+            let newer = weaver.pin()?;
+            let saved = thread::scope(|s| s.spawn(|| persist(&home, &newer, id)).join());
+            assert_eq!(saved.unwrap(), (cloth(2), true));
+            Ok(old)
+        },
+    );
     assert_eq!(answer.unwrap(), cloth(1));
     drop((older, weaver));
     assert_eq!(reopened(&disk, home, &[id]), [(cloth(2), false)]);
@@ -177,14 +184,21 @@ fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
     let undone = weaver.pin().unwrap();
     let rows = [id.id()];
     let reading = Reading::for_rows(b"cloth", &rows);
-    let answer = home.produce_persisted::<Cloth>(&undone, reading, |reads| {
-        weaver.history().undo()?;
-        spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
-        let head = weaver.pin()?;
-        let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
-        assert_eq!(saved.unwrap(), (cloth(3), true));
-        weave(reads, id)
-    });
+    // The old child finishes computing before the new pin demands the
+    // same recipe. Its typed parent still holds the unpublished save.
+    let answer = home.try_produce_persisted::<Cloth, Error>(
+        &undone,
+        Reading::for_rows(b"outer", &[]),
+        |reads| {
+            let old = reads.produce::<Cloth, _, _>(reading, |child| weave(child, id))?;
+            weaver.history().undo()?;
+            spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
+            let head = weaver.pin()?;
+            let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
+            assert_eq!(saved.unwrap(), (cloth(3), true));
+            Ok(old)
+        },
+    );
     assert_eq!(answer.unwrap(), cloth(2));
     drop((undone, weaver));
     assert_eq!(reopened(&disk, home, &[id]), [(cloth(3), false)]);
@@ -320,3 +334,49 @@ fn batches_that_name_two_slots_in_opposite_orders_write_each_once_and_both_finis
     let standing = [(cloth(100), false), (cloth(101), false)];
     assert_eq!(reopened(&disk, home, &ids), standing);
 }
+
+#[test]
+fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
+    use std::num::NonZeroUsize;
+    use worth_query_host::MemoBudget;
+    let config = config().memo_budget(MemoBudget::entries(NonZeroUsize::MIN));
+    let home = Home::<Loom>::open(RamMedia::new(&RamDisk::new()), config)
+        .unwrap()
+        .0;
+    let weaver = session(&home);
+    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    let pin = weaver.pin().unwrap();
+    let stats = || home.diagnostics().reading_stats();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        home.try_produce_persisted::<Cloth, Error>(
+            &pin,
+            Reading::for_rows(b"parent", &[]),
+            |parent| {
+                for key in [b"child-a", b"child-b"] {
+                    parent.produce::<Cloth, _, _>(Reading::for_rows(key, &[id.id()]), |child| {
+                        weave(child, id)
+                    })?;
+                    assert_eq!(
+                        (stats().nodes, stats().staged, stats().read_units),
+                        // One staged child and the parent's deduplicated read.
+                        (0, 1, 2)
+                    );
+                }
+                assert_eq!(stats().not_admitted, 1);
+                panic!("abandon both children");
+            },
+        )
+    }));
+    let reason = result.unwrap_err();
+    assert_eq!(
+        reason.downcast_ref::<&str>(),
+        Some(&"abandon both children")
+    );
+    assert_eq!(
+        (stats().nodes, stats().staged, stats().read_units),
+        (0, 0, 0)
+    );
+    assert_eq!(persist(&home, &pin, id), (cloth(1), true));
+    assert_eq!(stats().nodes, 1);
+}
+mod reopen;

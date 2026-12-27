@@ -47,7 +47,7 @@ mod gesture;
 mod history;
 mod home;
 mod kernel;
-mod lifecycle;
+
 mod live;
 mod memo;
 mod produce;
@@ -80,13 +80,14 @@ pub use home::{
     ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
     TimeSelection, VerifiedBase, VerifiedPrefix,
 };
-pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
+pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+
 pub use live::{
     Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
     GroupFrame, Grouped, Live, LiveDelivery, LiveSettled, LiveStats, LiveStreamController, Pace,
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats, ProducerStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
     Below, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep, ProducerReads,
     Reached, RowSet, Slot,
@@ -153,10 +154,10 @@ pub use worth_relational::{
     LeaseState, ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
-    AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken,
+    Birth, ConflictKind, DurabilityPolicy, EdgeDirection, EntityName, ExpectedHeadToken,
     ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision,
-    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, PrincipalPolicy, ResolvedName,
-    Sharing, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION, MAIN,
+    MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName, Sharing,
+    Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
@@ -172,10 +173,11 @@ pub use worth_signal::{
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
-    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,
-    DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt,
-    ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaPoint, ReseedReason,
-    ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope, TailFence,
+    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, BlobTransferNeed,
+    BlobTransferOffer, CacheStats, DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk,
+    RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
+    ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor,
+    StorageBudgetEnvelope, TailFence,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

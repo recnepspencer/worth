@@ -207,7 +207,7 @@ fn cherry_picking_a_merge_commit_keeps_the_authors_it_merged_in() {
     home.merge_branch(merged, FEATURE, &options, None).unwrap();
     let merge_commit = home.branch(merged).unwrap().head();
     let by = ReplayAs {
-        actor: principal(CAROL),
+        actor: principal(CAROL).into(),
         source: merged,
     };
     home.cherry_pick(picked, merge_commit, ReplayActor::Principal(by), None)

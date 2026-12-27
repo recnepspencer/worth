@@ -112,7 +112,12 @@ impl Home {
 
     /// Install a root and enqueue its ordered transitions under the same
     /// lock as subscription. Notify only after leaving the writer lane.
-    pub(super) fn install(&self, next: Publication, wakes: &mut Vec<Wakes>) -> Result<(), Error> {
+    pub(super) fn install(
+        &self,
+        next: Publication,
+        events: impl Iterator<Item = crate::TransactionEvent>,
+        wakes: &mut Vec<Wakes>,
+    ) -> Result<(), Error> {
         // Cold class-grant reads are observer work. A failed read must
         // neither poison an appended write nor hold either reader lock.
         let cleared: Vec<_> = next
@@ -148,12 +153,36 @@ impl Home {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
                     self.live_postures_moved(live, transition, &touched, &mut interrupted, wakes);
                 }
+                let step = &transition.staged;
+                let changes = step.branch.and_then(|branch| {
+                    self.with_regrounded(
+                        branch,
+                        (&transition.before, &transition.after),
+                        &step.changes,
+                    )
+                    .ok()
+                });
+                self.shared
+                    .readings
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .publish(
+                        step,
+                        (&transition.before, &transition.after),
+                        &self.shared.schema,
+                        changes.as_deref(),
+                    );
                 self.notify_live(live, transition, &interrupted, wakes);
             }
         }
         {
             let mut published = self.shared.published.write().map_err(|_| Error::Poisoned)?;
             *published = next.root;
+            for event in events {
+                if self.shared.transactions.observed() {
+                    wakes.push(self.shared.transactions.publish(event));
+                }
+            }
             if !cleared.is_empty() && self.shared.reconciliation.observed() {
                 for edge in cleared {
                     wakes.push(self.shared.reconciliation.publish(edge));

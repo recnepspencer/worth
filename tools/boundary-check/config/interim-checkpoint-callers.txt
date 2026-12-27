@@ -1,1 +1,0 @@
-# Retired in M3 C5.2.2: D13 interim application-checkpoint restoration is deleted; zero external callers remain.

@@ -6,7 +6,6 @@ use std::time::Duration;
 use worth_query_decl::{WorthAction, WorthProgram};
 
 use super::Draft;
-use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Home, LeaseGrant, PrincipalId, Timestamp};
 
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
@@ -65,7 +64,7 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
 impl<P> Home<P> {
     /// Earliest unreleased lease expiry strictly after [`Home::clock`].
     pub fn next_lease_expiry(&self) -> Result<Option<Timestamp>, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         Ok(self.core.rel.next_lease_expiry()?)
     }
 }

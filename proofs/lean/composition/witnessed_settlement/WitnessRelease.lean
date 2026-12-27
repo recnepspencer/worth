@@ -13,6 +13,18 @@ Assumptions:
   S3 The policy reads no relation. One that does moves the posture with every
      placement, and then every requirement is asked again.
 
+The same projection covers producer output and authored rows.
+`FieldWrites::insert_witnessed` in crates/worth-relational/src/commit/witnessed.rs
+includes the action subject. `Facts::witnesses` in crates/worth-relational/src/constraints/authority.rs
+reads the canonical list in both cases. `PinnedSnapshot::open_blob` in
+crates/worth-query-host/src/session/blobs.rs calls `with_row` before opening
+bytes. The row gate is `WitnessProjection.witness_conjunction`. The visibility
+premise of `WitnessRelease.twin_worlds_agree` applies to the same conjunction.
+The latter theorem models paths, not blob custody, authoring or merge.
+The public row and blob twins in
+crates/worth-query-host/tests/suite/witnessed_rows/authored.rs exercise this
+composition. The first-witness-only mutant checks the common read gate.
+
 Modeled Rust paths:
   crates/worth-authz/src/disclosure/engine.rs: Disclosure::note,
     DisclosureReads::still_allowed, DisclosureReads::witnesses_still_allowed

@@ -52,6 +52,7 @@ impl ArchiveStart<'_> {
             Lsn::new(self.enrollment.cut),
             Some(self.enrollment),
             false,
+            false,
         )
     }
 }
@@ -118,6 +119,10 @@ impl Store {
     }
     /// Publishes `roots` as the durable page state that reflects every
     /// record through `through`, and retires the WAL before it.
+    ///
+    /// Uses incremental copy-on-write 4 KiB index blocks (`O(changed_blocks)`).
+    /// Call [`Store::reclaim_pages`] for explicit full reachability reclamation
+    /// and index/slot compaction.
     pub fn checkpoint(&self, roots: &[PageRef], through: Lsn) -> Result<CheckpointReceipt, Error> {
         // Serialize generation selection through retirement, but let durable
         // receipts publish while we prepare the checkpoint and clean up.
@@ -125,7 +130,22 @@ impl Store {
             .checkpoints
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.checkpoint_inner(roots, through, None, false)
+        self.checkpoint_inner(roots, through, None, false, false)
+    }
+
+    /// Explicit maintenance pass: runs full reachability reclamation over the
+    /// page table, retires unreachable slots, compacts the CoW index arena,
+    /// truncates `pages/slots.dat`, and publishes `roots` through `through`.
+    pub fn reclaim_pages(
+        &self,
+        roots: &[PageRef],
+        through: Lsn,
+    ) -> Result<CheckpointReceipt, Error> {
+        let _checkpoint = self
+            .checkpoints
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.checkpoint_inner(roots, through, None, false, true)
     }
 
     /// Replica seed polls must yield to an in-flight checkpoint or strict
@@ -140,7 +160,7 @@ impl Store {
             Err(std::sync::TryLockError::WouldBlock) => return Err(Error::OutsideCoverage),
             Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
         };
-        self.checkpoint_inner(roots, through, None, true)
+        self.checkpoint_inner(roots, through, None, true, false)
     }
 
     fn checkpoint_manifest(&self, poll: bool) -> Result<MutexGuard<'_, Manifest>, Error> {
@@ -157,6 +177,7 @@ impl Store {
         through: Lsn,
         start: Option<Enrollment>,
         poll: bool,
+        reclaim: bool,
     ) -> Result<CheckpointReceipt, Error> {
         // A checkpoint publishes this open's manifest: its epoch first.
         self.reserve_epoch()?;
@@ -182,7 +203,12 @@ impl Store {
         drop(manifest);
         self.blobs.persist_index()?;
         let sealed = self.wal.seal()?;
-        let pages = self.pages.checkpoint(roots, generation)?;
+        let pages = if reclaim {
+            self.pages.reclaim(roots, generation)?
+        } else {
+            self.pages.checkpoint(roots, generation)?
+        };
+        let retired_pages = pages.retired;
         let (retired, wal_first_segment) = self.wal.retirement(through.get());
         let previous_index = match self.publish_checkpoint(
             roots,
@@ -204,7 +230,7 @@ impl Store {
         // recovery, which removes it.
         self.wal.forget(&retired);
         self.blobs.checkpointed();
-        let mut deleted = self.pages.published(previous_index);
+        let mut deleted = self.pages.published(previous_index, pages);
         for segment in &retired {
             deleted = deleted.and(self.media.remove(&segment.name()));
         }
@@ -213,7 +239,7 @@ impl Store {
             lsn: through,
             generation,
             retired_segments: retired.len(),
-            retired_pages: pages.retired,
+            retired_pages,
         })
     }
 

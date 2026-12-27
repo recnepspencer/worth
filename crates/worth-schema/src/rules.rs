@@ -1,6 +1,6 @@
 //! Shape, uniqueness and exclusivity rules.
 
-use crate::{AspectDecl, AspectMerge, Error, RelationDecl};
+use crate::{AspectDecl, Error, MergeLaw, RelationDecl};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{SchemaAspectId, TableId};
 
@@ -43,16 +43,16 @@ pub fn validate_shapes(
         if !tables.contains(&decl.table()) {
             return Err(Error::UnknownTable(decl.table()));
         }
-        if decl.manual_rule().is_some()
-            && (decl.width() != 1 || decl.merge() != AspectMerge::ThreeWay)
+        if decl.manual_rule().is_some() != (decl.merge() == MergeLaw::Manual)
+            || (decl.manual_rule().is_some() && decl.width() != 1)
         {
             return Err(Error::Schema(
-                "a manual field is a single-field aspect merged three-way",
+                "a manual field requires one field and a resolution rule",
             ));
         }
         let single = matches!(
             decl.merge(),
-            AspectMerge::Counter { .. } | AspectMerge::LastWriterWins | AspectMerge::PreferRicher
+            MergeLaw::DeltaSum | MergeLaw::LastWriterWins | MergeLaw::PreferRicher
         );
         if single && decl.width() != 1 {
             return Err(Error::Schema(
@@ -88,11 +88,6 @@ pub fn validate_shapes(
                 return Err(Error::UnknownTable(table));
             }
         }
-        if relation.orbit() {
-            return Err(Error::Schema(
-                "orbit laws are not enforced yet; drop `orbit` or model the group as an entity",
-            ));
-        }
         if relation.symmetric() && relation.from() != relation.to() {
             return Err(Error::Schema(
                 "a symmetric relation joins one table to itself",
@@ -102,7 +97,7 @@ pub fn validate_shapes(
             let decl = aspects
                 .get(&endpoints)
                 .ok_or(Error::UnknownAspect(endpoints))?;
-            if decl.width() != 2 || decl.merge() != AspectMerge::ThreeWay || relation.symmetric() {
+            if decl.width() != 2 || decl.merge() != MergeLaw::ThreeWay || relation.symmetric() {
                 return Err(Error::Schema(
                     "an identified relation is directed, its endpoints one two-field three-way aspect",
                 ));

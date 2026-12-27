@@ -54,6 +54,7 @@ impl ReadView {
         let decided = Authorizer::new(&facts, self.schema.policy())
             .access(self.audience)
             .and_then(|access| {
+                let access = access.acting();
                 step.policy
                     .decide(&access, at.row(), step.needed, step.intent, proof, spent)
             });

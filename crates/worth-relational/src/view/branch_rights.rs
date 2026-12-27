@@ -28,7 +28,7 @@ impl ReadView {
         if self.schema.program_name().is_none() {
             return Ok(false);
         }
-        on_branch(&self.root, &self.schema, self.audience, |access| {
+        on_branch(&self.root, &self.schema, self.audience, false, |access| {
             access
                 .has_unrestricted_read_disclosure(home_records, self.schema.has_sensitive_fields())
         })
@@ -79,11 +79,28 @@ impl ReadView {
     /// as one that does not exist, and so does another branch, which its
     /// own view answers for.
     pub fn permits(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
+        self.permits_in(ability, target, false)
+    }
+
+    /// Like [`Self::permits`], deciding what the audience may act on rather
+    /// than disclose: an entity is still located under the full audience,
+    /// while the target ability is checked with [`Access::acting`], so a
+    /// purpose-bound allow opens only disclosing rights.
+    pub fn permits_acting(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
+        self.permits_in(ability, target, true)
+    }
+
+    fn permits_in(
+        &self,
+        ability: Ability,
+        target: GrantTarget,
+        acting: bool,
+    ) -> Result<bool, Error> {
         // A row it may see, or the scope a fresh row would join.
         let row: Result<RowRef, ScopeKey> = match target {
             GrantTarget::Branch(branch) => {
                 return Ok(branch == self.branch
-                    && branch_permits(&self.root, &self.schema, self.audience, ability)?)
+                    && branch_permits(&self.root, &self.schema, self.audience, ability, acting)?)
             }
             GrantTarget::Scope(scope) => Err(scope),
             GrantTarget::Entity(entity) => match self.locate(entity)? {
@@ -97,10 +114,15 @@ impl ReadView {
             return Ok(false);
         }
         match row {
-            Ok(row) => self.disclose(|disclosure| {
-                Ok(disclosure.allows(row, worth_authz::Rights::NONE.with(ability))?)
+            Ok(row) => {
+                let needed = worth_authz::Rights::NONE.with(ability);
+                self.disclose_commit_in(&self.selected, acting, |disclosure| {
+                    Ok(disclosure.allows(row, needed)?)
+                })
+            }
+            Err(scope) => self.on_branch_in(acting, |access| {
+                access.check_scope(ability, scope).is_allowed()
             }),
-            Err(scope) => self.on_branch(|access| access.check_scope(ability, scope).is_allowed()),
         }
     }
 
@@ -119,10 +141,25 @@ impl ReadView {
     }
 
     fn on_branch<T>(&self, decide: impl FnOnce(&Access<'_>) -> T) -> Result<T, Error> {
+        self.on_branch_in(false, decide)
+    }
+
+    fn on_branch_in<T>(
+        &self,
+        acting: bool,
+        decide: impl FnOnce(&Access<'_>) -> T,
+    ) -> Result<T, Error> {
         let home = RowCursor::new(&self.root.home_rows);
         let rows = RowCursor::new(&self.head.snapshot.rows);
         let head = self.head_facts(&home, &rows)?;
-        decide_on_head(&self.root, &self.schema, self.audience, &head, decide)
+        decide_on_head(
+            &self.root,
+            &self.schema,
+            self.audience,
+            &head,
+            acting,
+            decide,
+        )
     }
 }
 
@@ -179,7 +216,7 @@ pub fn require_branch_right(
     ability: Ability,
 ) -> Result<(), Error> {
     match actor {
-        Some(actor) if !branch_permits(root, schema, actor, ability)? => {
+        Some(actor) if !branch_permits(root, schema, actor, ability, false)? => {
             Err(Error::Authz(worth_authz::Error::MissingRight {
                 principal: actor.principal(),
                 ability,
@@ -197,8 +234,12 @@ fn branch_permits(
     schema: &Schema,
     audience: Audience,
     ability: Ability,
+    acting: bool,
 ) -> Result<bool, Error> {
-    Ok(allows(root, schema, audience, ability)? && admits(root, schema, audience, ability)?)
+    Ok(
+        allows(root, schema, audience, ability, acting)?
+            && admits(root, schema, audience, ability)?,
+    )
 }
 
 /// Whether `audience` holds `ability` on its branch itself — through a
@@ -208,8 +249,9 @@ fn allows(
     schema: &Schema,
     audience: Audience,
     ability: Ability,
+    acting: bool,
 ) -> Result<bool, Error> {
-    on_branch(root, schema, audience, |access| {
+    on_branch(root, schema, audience, acting, |access| {
         access.check_branch(ability, audience.branch()).is_allowed()
     })
 }
@@ -252,7 +294,7 @@ fn admits(
         return Ok(false);
     }
     match also {
-        Some(also) => allows(root, schema, audience, also),
+        Some(also) => allows(root, schema, audience, also, false),
         None => Ok(true),
     }
 }
@@ -263,6 +305,7 @@ fn on_branch<T>(
     root: &DbRoot,
     schema: &Schema,
     audience: Audience,
+    acting: bool,
     decide: impl FnOnce(&Access<'_>) -> T,
 ) -> Result<T, Error> {
     let at = root.head(audience.branch())?;
@@ -273,7 +316,10 @@ fn on_branch<T>(
     // never build a closure over every unrelated principal to fork.
     let result = Authorizer::new(&head, schema.policy())
         .access(audience)
-        .map(|access| decide(&access));
+        .map(|access| {
+            let access = if acting { access.acting() } else { access };
+            decide(&access)
+        });
     head.settle()?;
     Ok(result?)
 }
@@ -283,6 +329,7 @@ fn decide_on_head<T>(
     schema: &Schema,
     audience: Audience,
     head: &super::ViewFacts<'_>,
+    acting: bool,
     decide: impl FnOnce(&Access<'_>) -> T,
 ) -> Result<T, Error> {
     let decided = (|| {
@@ -290,6 +337,7 @@ fn decide_on_head<T>(
         let access = Authorizer::new(head, schema.policy())
             .with_membership_closure(membership)
             .access(audience)?;
+        let access = if acting { access.acting() } else { access };
         Ok(decide(&access))
     })();
     head.settle()?;

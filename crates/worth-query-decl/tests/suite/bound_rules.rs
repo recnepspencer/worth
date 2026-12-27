@@ -3,8 +3,8 @@
 //! made for. Its refusals read exactly as a declared rule's do.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, KeyChange, ProgramDecl,
-    RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows, ScopeSelect, StoredRow, Value,
+    worth_program, BranchAuthorization, ChangedKey, ChangedRow, EntityId, Error, InvariantScope,
+    ProgramDecl, RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value,
     Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant,
     WorthRule, WorthSchema,
 };
@@ -223,12 +223,15 @@ fn binding_refused(outcome: Result<impl Sized, Error>, rule: &str) {
 
 #[test]
 fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
-    let change = KeyChange::new(slot(4, 0).entity(), PARTITION).with_parent(bay(2));
+    let change = ChangedRow::new(slot(4, 0).entity(), PARTITION).with_parent(bay(2));
     let bound = RuleDecl::of::<BoundLoad>();
     let declared = RuleDecl::of::<DeclaredLoad>();
     assert_eq!(bound.prepare(&change), declared.prepare(&change));
-    assert_eq!(bound.prepare(&change), Ok(ScopeSelect::ChildrenOf(bay(2))));
-    let scope = ScopeSelect::ChildrenOf(bay(2));
+    assert_eq!(
+        bound.prepare(&change),
+        Ok(InvariantScope::ChildrenOf(bay(2)))
+    );
+    let scope = InvariantScope::ChildrenOf(bay(2));
     let heavy = [slot(1, 6), slot(2, 6)];
     let strict = bound.decided_by(Some(loads(10))).unwrap();
     let refused = strict.check(scope, &heavy, None);
@@ -254,7 +257,7 @@ fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
 #[test]
 fn a_host_bound_rule_never_decides_without_its_binding() {
     let bound = RuleDecl::of::<BoundLoad>();
-    let scope = ScopeSelect::ChildrenOf(bay(2));
+    let scope = InvariantScope::ChildrenOf(bay(2));
     binding_refused(bound.check(scope, &[slot(1, 1)], None), "dock.load");
     binding_refused(bound.decided_by(None), "dock.load");
     binding_refused(RuleDecl::of::<BoundSlots>().decided_by(None), "dock.slots");

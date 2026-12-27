@@ -1,5 +1,6 @@
 //! Write-back and slot wire codec: dirty frames into adjacent runs in `slots.dat`.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{u32_to_usize, usize_to_u64};
@@ -83,6 +84,44 @@ impl Run {
     }
 }
 
+/// Writes `frames` (already snapshotted under the page mutex) to `slots.dat`
+/// completely outside the page mutex, skipping any slot in `retiring`.
+/// Returns the `(slot, generation)` pairs written.
+pub(super) fn write_frames_unlocked(
+    media: &dyn Media,
+    frames: &[(u64, u64, Arc<[u8]>)],
+    retiring: &BTreeSet<u64>,
+) -> Result<Vec<(u64, u64)>, Error> {
+    let mut run = Run::default();
+    let mut written = Vec::with_capacity(frames.len());
+    for (slot, generation, bytes) in frames {
+        if retiring.contains(slot) {
+            continue;
+        }
+        if !run.extends(*slot) {
+            flush_run_unlocked(media, std::mem::take(&mut run), &mut written)?;
+        }
+        run.push(*slot, *generation, bytes)?;
+    }
+    flush_run_unlocked(media, run, &mut written)?;
+    Ok(written)
+}
+
+fn flush_run_unlocked(
+    media: &dyn Media,
+    run: Run,
+    written: &mut Vec<(u64, u64)>,
+) -> Result<(), Error> {
+    if run.pages.is_empty() {
+        return Ok(());
+    }
+    media.write_at(SLOTS_NAME, slot_offset(run.first), &run.bytes)?;
+    for (slot, generation, _) in run.pages {
+        written.push((slot, generation));
+    }
+    Ok(())
+}
+
 impl PagesInner {
     /// Writes every dirty frame of this home into its slot, except pages
     /// waiting to be retired, one write per run of adjacent slots.
@@ -110,13 +149,15 @@ impl PagesInner {
         }
         self.media
             .write_at(SLOTS_NAME, slot_offset(run.first), &run.bytes)?;
-        state.unsynced = true;
+        state.unsynced_seq = state.unsynced_seq.max(state.table.seq().max(1));
         for (slot, generation, len) in run.pages {
-            if let Some(live) = state.table.overlay_live_mut(slot) {
+            if let Some(live) = state.table.overlay_live_mut(slot)
+                && !live.on_media
+            {
                 live.on_media = true;
+                state.dirty_bytes -= len;
             }
             self.pool.mark_clean(self.key(slot), generation);
-            state.dirty_bytes -= len;
         }
         Ok(())
     }

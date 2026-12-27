@@ -13,7 +13,7 @@ use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeSelect,
+    BranchGateDecl, BranchPolicyDecl, EntityRef, InvariantScope, Landing, QuorumExpr, RebacPolicy,
     WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
@@ -45,8 +45,8 @@ pub struct Item {
 #[worth(action = "shop.edit", writes(Item))]
 pub struct Stock {}
 
-fn whole(_: &Landing) -> ScopeSelect {
-    ScopeSelect::Table
+fn whole(_: &Landing) -> InvariantScope {
+    InvariantScope::Table
 }
 
 const PRICED: BranchGateDecl =
@@ -375,3 +375,5 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     assert!(b.land_revert(shown).is_err());
     assert_eq!(s.expected_head().unwrap(), before);
 }
+
+mod initial_sharing;

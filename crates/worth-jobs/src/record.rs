@@ -25,7 +25,7 @@ pub(crate) mod uploads;
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.run", key(job))]
+#[worth(record = "worth.jobs.run", key(job), access = "owned")]
 pub struct JobRun {
     job: InlineBytes<32>,
     origin: u64,

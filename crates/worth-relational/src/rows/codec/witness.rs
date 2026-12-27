@@ -32,8 +32,17 @@ pub fn settled_from(witness: EntityId) -> RangeInclusive<RowKey> {
 pub(crate) fn witness_records(
     settled: EntityId,
     witnesses: &[EntityId],
+    subject: Option<usize>,
 ) -> impl Iterator<Item = (RowKey, StoredCell)> + '_ {
-    let list = cell(witnesses.iter().copied().map(Value::Entity).collect());
+    // The optional subject is an index into the same immutable list.
+    // It confers no disclosure right.
+    let header = subject.map(|i| Value::UInt(worth_id::usize_to_u64(i)));
+    let list = cell(
+        header
+            .into_iter()
+            .chain(witnesses.iter().copied().map(Value::Entity))
+            .collect(),
+    );
     let back = witnesses.iter();
     std::iter::once((witness_list(settled), list))
         .chain(back.map(move |&witness| (witness_back(witness, settled), cell(Vec::new()))))
@@ -41,9 +50,21 @@ pub(crate) fn witness_records(
 
 /// The witnesses a list names, ascending and at least one.
 pub fn decode_witnesses(fields: &StoredCell) -> Result<Vec<EntityId>, Error> {
+    Ok(witness_basis(fields)?.1)
+}
+
+pub(crate) fn witness_basis(
+    fields: &StoredCell,
+) -> Result<(Option<EntityId>, Vec<EntityId>), Error> {
     let corrupt = || Error::Corrupt("settled row witnesses");
     let mut witnesses: Vec<EntityId> = Vec::new();
-    for field in fields.fields()? {
+    let (subject, members) = match fields.fields()? {
+        [Value::UInt(i), members @ ..] => {
+            (Some(usize::try_from(*i).map_err(|_| corrupt())?), members)
+        }
+        members => (None, members),
+    };
+    for field in members {
         let Value::Entity(witness) = field else {
             return Err(corrupt());
         };
@@ -54,7 +75,12 @@ pub fn decode_witnesses(fields: &StoredCell) -> Result<Vec<EntityId>, Error> {
     }
     match witnesses.is_empty() {
         true => Err(corrupt()),
-        false => Ok(witnesses),
+        false => Ok((
+            subject
+                .map(|i| witnesses.get(i).copied().ok_or_else(corrupt))
+                .transpose()?,
+            witnesses,
+        )),
     }
 }
 

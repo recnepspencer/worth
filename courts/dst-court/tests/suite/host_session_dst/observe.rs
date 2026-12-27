@@ -210,7 +210,7 @@ fn read(
 
 /// Whether `doc` exists for the pin's reader, and its memoized size,
 /// which must equal a direct read.
-fn memo(
+pub(super) fn memo(
     pin: &worth_query_host::PinnedSnapshot<Vault>,
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {

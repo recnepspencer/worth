@@ -5,7 +5,6 @@ use worth_query_decl::{
 
 use super::Session;
 use crate::home::{ObservedValue, PrincipalId, ReportStatus};
-use crate::lifecycle::FrontDoorOp;
 use crate::{Error, ReportConnection, Timestamp};
 
 impl<P: WorthProgram> Session<P> {
@@ -20,7 +19,7 @@ impl<P: WorthProgram> Session<P> {
     where
         P: Declares<Observed, C>,
     {
-        self.core.admit(FrontDoorOp::HomeRows)?;
+        self.core.require_open()?;
         if sequence == 0 {
             return Err(Error::InvalidReport);
         }
@@ -44,7 +43,7 @@ impl<P: WorthProgram> Session<P> {
     where
         P: Declares<Observed, C>,
     {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         self.core
             .observation(self.branch()?, self.reader(), subject, None)
     }
@@ -59,7 +58,7 @@ impl<P: WorthProgram> Session<P> {
     where
         P: Declares<Observed, C>,
     {
-        self.core.admit(FrontDoorOp::HomeRows)?;
+        self.core.require_open()?;
         self.core.enroll_reporter(
             self.branch()?,
             self.reader(),

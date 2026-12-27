@@ -7,4 +7,5 @@ pub(super) mod program;
 mod batch;
 mod disclosure;
 mod edge_diff;
+mod projected_reopen;
 mod shapes;

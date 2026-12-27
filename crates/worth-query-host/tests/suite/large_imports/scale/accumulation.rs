@@ -1,6 +1,4 @@
-//! What earlier commits changed is followed table by table. When all of it
-//! together is too much to name, the table being written gives way and the
-//! ones left alone stay warm.
+//! Independent row edges survive imports across several wide tables.
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
@@ -133,7 +131,21 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
     // The next 80,000 are too many, and none of them is a wall or a door.
     import!(&s, Roof, 5_000);
     let roofs = rows.roofs.map(|id| id.id());
-    assert_eq!(reran(&s, &rows), roofs.into(), "only roofs lost track");
+    assert!(
+        reran(&s, &rows).is_empty(),
+        "all six row edges survive the import"
+    );
+    edit(&s, |d| {
+        for roof in rows.roofs {
+            d.set(roof, Roof::B, 1)?;
+        }
+        Ok(())
+    });
+    assert_eq!(
+        reran(&s, &rows),
+        roofs.into(),
+        "only the two changed roofs rerun"
+    );
     assert!(reran(&s, &rows).is_empty());
 
     // Every table is still followed row by row.
@@ -141,5 +153,4 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
     assert_eq!(reran(&s, &rows), [roofs[0]].into());
     edit(&s, |d| d.set(rows.walls[1], Wall::A, 1));
     assert_eq!(reran(&s, &rows), [rows.walls[1].id()].into());
-    assert_eq!(home.memo_stats().unwrap().restarts, 0);
 }

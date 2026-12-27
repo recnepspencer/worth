@@ -12,7 +12,7 @@ use worth_relational::{CommitNode, DbRoot, Facts, RowChange, RowSpace};
 
 impl Home {
     /// `changes` with the settled rows whose witnesses they move.
-    pub(super) fn with_regrounded<'a>(
+    pub(crate) fn with_regrounded<'a>(
         &self,
         branch: BranchId,
         (before, after): (&DbRoot, &DbRoot),

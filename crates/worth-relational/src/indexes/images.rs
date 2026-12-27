@@ -23,6 +23,7 @@ struct Posted {
 impl Posted {
     fn shown(self, lane: Lane, row: EntityId) -> RowImage {
         RowImage {
+            changed: Default::default(),
             lane,
             row,
             spatial_key: self.spatial_key,
@@ -63,7 +64,7 @@ impl Posted {
                 let fields = cell.materialize(rows.pages())?;
                 image_of(schema, &decl, &fields, rows.pages())?
             }
-            IndexDecl::GroupSum { .. } | IndexDecl::Text { .. } | IndexDecl::Arena { .. } => None,
+            IndexDecl::GroupSum { .. } | IndexDecl::Text { .. } => None,
         };
         let Some(at) = at else { return Ok(None) };
         Self::ranked(schema, rows, id, (Vec::new(), at)).map(Some)
@@ -128,7 +129,7 @@ fn image_of(
             .and_then(Value::ordered_key)
             .map(ImageAt::Key),
         IndexDecl::Spatial { .. } => Some(ImageAt::Grid(aabb_of(fields)?)),
-        IndexDecl::Text { .. } | IndexDecl::Arena { .. } | IndexDecl::GroupSum { .. } => None,
+        IndexDecl::Text { .. } | IndexDecl::GroupSum { .. } => None,
     })
 }
 
@@ -248,4 +249,43 @@ pub(crate) fn stage_crossings(
         lanes((aspect, change.key.entity()), change.owners, images, into);
     }
     Ok(())
+}
+
+/// A projected column can change without moving the posting. Produce both
+/// images even for stationary boxes, but only for indexes with readers.
+pub(crate) fn reading_crossings(
+    schema: &Schema,
+    rows: (&RowSpace, &RowSpace),
+    changes: &[RowChange],
+    aspects: impl Iterator<Item = SchemaAspectId>,
+) -> Result<Vec<RowCrossing>, Error> {
+    let mut changed = std::collections::BTreeMap::<EntityId, BTreeSet<_>>::new();
+    for change in changes {
+        changed
+            .entry(change.key.entity())
+            .or_default()
+            .insert(change.key.aspect());
+    }
+    let mut found = Vec::new();
+    for aspect in aspects {
+        let index = schema.aspect(aspect)?;
+        for (&id, columns) in &changed {
+            if id.table() != index.table() {
+                continue;
+            }
+            let image = |space| -> Result<_, Error> {
+                Ok(Posted::boxed(schema, space, id, index)?.map(|post| {
+                    let mut image = post.shown(Lane::Global(aspect), id);
+                    image.changed = columns.clone();
+                    image
+                }))
+            };
+            let before = image(rows.0)?;
+            let after = image(rows.1)?;
+            if before.is_some() || after.is_some() {
+                found.push(Crossing { before, after });
+            }
+        }
+    }
+    Ok(found)
 }

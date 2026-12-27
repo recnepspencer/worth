@@ -10,7 +10,7 @@ use crate::rows::{
 };
 use crate::Error;
 
-/// The witnesses `entity` is recorded with, none for an authored row.
+/// The witnesses `entity` is recorded with, none for an ordinary row.
 fn listed(draft: &mut Draft, entity: EntityId) -> Result<Vec<EntityId>, Error> {
     let list = draft.get(&witness_list(entity))?;
     let list = list.as_ref().map(decode_witnesses).transpose()?;
@@ -22,7 +22,7 @@ fn settled(at: Option<DirectoryRow>) -> bool {
 }
 
 /// A row is in the settled rows' partition exactly while it has witnesses,
-/// so no authored write, merge or replay can put one there.
+/// including after a merge or replay.
 pub(super) fn check_partition(
     draft: &mut Draft,
     entity: EntityId,

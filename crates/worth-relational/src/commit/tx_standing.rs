@@ -3,7 +3,7 @@
 //! effect's. A change to any row read meanwhile refuses the commit at the
 //! fence, so the caller runs again and decides on the new rows.
 
-use worth_authz::{Authorizer, FactReader, GrantTarget, PrincipalStatus, PurposeId};
+use worth_authz::{Ability, Authorizer, FactReader, GrantTarget, PrincipalStatus, PurposeId};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
@@ -119,7 +119,12 @@ impl Tx {
         }
     }
 
-    /// Fence a provider's authority and the dispatch in one read set.
+    /// Fence a provider's authority and the dispatch in one read set, and
+    /// answer the dispatch's claim generation. A principal that may not
+    /// enter and read `origin` is refused that branch right
+    /// ([`worth_authz::Error::MissingRight`]) before the effect is looked
+    /// at, exactly as for a branch that does not exist. One that may learns
+    /// that the dispatch is no longer live ([`Error::EffectClosed`]).
     pub fn require_effect_access(
         &mut self,
         effect: u64,
@@ -130,20 +135,21 @@ impl Tx {
     ) -> Result<u64, Error> {
         self.require_principal_active(principal)?;
         let audience = worth_authz::Audience::new(principal, origin, at).with_purpose(purpose);
-        let closed = || Error::EffectClosed { effect };
         if !self.base.branches.contains_key(&origin) {
-            return Err(closed());
-        }
-        for ability in [worth_authz::Ability::Enter, worth_authz::Ability::Read] {
-            match self.require_branch_access(audience, origin, ability) {
-                Err(Error::Authz(_)) => return Err(closed()),
-                result => result?,
+            return Err(worth_authz::Error::MissingRight {
+                principal,
+                ability: Ability::Enter,
+                target: GrantTarget::Branch(origin),
             }
+            .into());
+        }
+        for ability in [Ability::Enter, Ability::Read] {
+            self.require_branch_access(audience, origin, ability)?;
         }
         if let (EffectStanding::Live, generation) = self.effect_claim(effect, origin)? {
             Ok(generation)
         } else {
-            Err(closed())
+            Err(Error::EffectClosed { effect })
         }
     }
 }

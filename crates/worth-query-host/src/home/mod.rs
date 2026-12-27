@@ -1,8 +1,8 @@
-//! The home: the program lowered onto one relational home, whose holder
-//! census and close fence are the spine's own, and the handles every other
-//! subsystem reaches the spine through.
+//! One lowered program and relational home. The spine owns holder counts
+//! and the close fence shared by all handles.
 
 pub(crate) mod backup;
+mod enumeration;
 mod face;
 mod fenced;
 mod govern;
@@ -21,14 +21,13 @@ mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use worth_authz::BranchOperation;
 use worth_home::{Occurrence, OpenReport};
 use worth_id::BranchId;
 use worth_query_decl::{ActionDecl, ProgramDecl, WorthProgram};
-use worth_relational::{HolderCensus, InitialOwner, Reader, Sharing, Tx, MAIN};
+use worth_relational::{HolderCensus, InitialOwner, Reader, Tx, MAIN};
 use worth_store::{Media, MediaCounterSnapshot, StoreSource};
 use worth_value::Timestamp;
 
@@ -38,7 +37,7 @@ pub use backup::{
 };
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use fenced::{DisclosureFingerprint, InspectionRevision};
-pub(crate) use govern::{lost_race, ATTEMPTS};
+
 pub use govern::{GovernanceTx, ProtectedBranch};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
@@ -50,9 +49,7 @@ pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 
 use crate::config::HomeConfig;
-use crate::diagnostics::{Diagnostics, TransactionLog};
-use crate::lifecycle::FrontDoorOp;
-use crate::memo::{FootprintClock, MemoStats, MemoStore};
+use crate::memo::{MemoStats, MemoStore};
 use crate::produce::ProducerRegistry;
 use crate::schema::Lowered;
 use crate::Error;
@@ -66,13 +63,11 @@ pub(crate) struct Core {
     observations: observed::Channels,
     pub(crate) released_rows: AtomicU64,
     pub(crate) replica: Mutex<replica::Routes>,
-    pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
     /// The tier-two memo's resident outputs, within the configured budget.
-    pub(crate) memo: Mutex<MemoStore>,
-    /// The footprint versions tier-two memo keys are built from.
-    pub(crate) footprints: Mutex<FootprintClock>,
+    pub(crate) readings: Arc<Mutex<crate::ReadingStats>>,
+    pub(crate) memo: Arc<Mutex<MemoStore>>,
     /// The branches whose schedules are ticking now. A tick never overlaps
     /// another of its own branch, as a publication wake re-entering it
     /// would; independent branches tick at once.
@@ -83,40 +78,35 @@ pub(crate) struct Core {
 }
 
 impl Core {
-    /// Admits `op` through its row's fence: once the spine began closing
-    /// (the spine's lifecycle is the only close fence), only an operation
-    /// whose fence admits a closing home passes.
-    pub(crate) fn admit(&self, op: FrontDoorOp) -> Result<(), Error> {
-        match self.rel.is_closing() && !op.admitted_while_closing() {
-            true => Err(worth_relational::Error::HomeClosed.into()),
-            false => Ok(()),
+    /// Refuse new work before callbacks. Each publication rechecks its own fence.
+    pub(crate) fn require_open(&self) -> Result<(), Error> {
+        match worth_relational::Fence::HolderEntry.admits(self.rel.lifecycle()) {
+            false => Err(worth_relational::Error::HomeClosed.into()),
+            true => Ok(()),
         }
     }
 
-    /// The one write door: admits `op`, then opens a transaction on
-    /// `branch`'s head for `actor`'s [`writer`](crate::write::writer),
-    /// whose writes the branch's policy admits at commit. What the writer
-    /// may see it judges through [`Tx::view`](worth_relational::Tx::view),
+    /// The one write door: opens a transaction on
+    /// `branch`'s head for `actor`, whose writes the branch's policy admits
+    /// at commit for no purpose. What the writer may see, for the purpose it
+    /// acts for, it judges through [`Tx::view`](worth_relational::Tx::view),
     /// on the root the transaction began on.
     pub(crate) fn open_tx(
         &self,
         branch: BranchId,
         actor: Reader,
-        op: FrontDoorOp,
     ) -> Result<worth_relational::Tx, Error> {
-        self.admit(op)?;
-        let mut tx = self.rel.begin(branch, Some(actor.principal()))?;
-        tx.set_gate_purpose(actor.purpose());
-        Ok(tx)
+        self.require_open()?;
+        Ok(self.rel.begin(branch, Some(actor))?)
     }
 
-    /// The home-plane door: admits `op`, then opens a transaction bound to
+    /// The home-plane door: opens a transaction bound to
     /// no principal on [`MAIN`]'s head. It is for the home's own rows only
     /// (governance, spent step-up proofs), which no branch history holds,
     /// so its commit moves no branch a reader sees. Every authenticated
     /// write takes [`Core::open_tx`] instead.
-    pub(crate) fn open_home_tx(&self, op: FrontDoorOp) -> Result<worth_relational::Tx, Error> {
-        self.admit(op)?;
+    pub(crate) fn open_home_tx(&self) -> Result<worth_relational::Tx, Error> {
+        self.require_open()?;
         Ok(self.rel.begin(MAIN, None)?)
     }
 
@@ -142,20 +132,6 @@ impl Core {
         operation: BranchOperation,
     ) -> Result<(), Error> {
         Ok(self.rel.protection(branch)?.require(operation, branch)?)
-    }
-
-    /// Gives a branch created as `name` the protection the program's
-    /// branch rules declare for that name.
-    fn protect_as(&self, branch: BranchId, name: &str) -> Result<(), Error> {
-        let protection = self.program.protection_for(name);
-        let sharing = match protection == worth_authz::BranchProtection::open() {
-            true => Sharing::Private,
-            false => Sharing::Shared(protection),
-        };
-        if self.rel.branch(branch)?.sharing() != sharing {
-            self.rel.set_sharing(branch, sharing, None)?;
-        }
-        Ok(())
     }
 
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
@@ -209,7 +185,7 @@ impl<P> Home<P> {
         media: impl Media + 'static,
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         config.check(&self.core.program)?;
         if config.transitions != self.core.config.transitions {
             return Err(Error::unsupported(
@@ -277,12 +253,17 @@ impl Core {
         lowered: Arc<Lowered>,
         config: HomeConfig,
     ) -> Result<Arc<Self>, Error> {
+        let readings = Arc::default();
         let core = Self {
             replica: Mutex::default(),
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
-            memo: Mutex::new(MemoStore::new(config.memo_budget)),
-            footprints: Mutex::new(FootprintClock::default()),
+            readings: Arc::clone(&readings),
+            memo: Arc::new(Mutex::new(MemoStore::new(
+                config.memo_budget,
+                rel.readings(),
+                readings,
+            ))),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
             standing_bindings: Mutex::default(),
@@ -290,16 +271,20 @@ impl Core {
             program,
             lowered,
             config,
-            transactions: Arc::new(Mutex::new(TransactionLog::new())),
             occupied: Occupancy::default(),
         };
         // The main branch is born with the protection the program's rules
         // declare for "main"; an administrator's later change stands.
-        let main = core.rel.branch(MAIN)?;
-        if main.is_live() && main.sharing() == Sharing::Private {
-            core.protect_as(MAIN, "main")?;
-        }
+        core.initialize_main()?;
         Ok(Arc::new(core))
+    }
+
+    fn initialize_main(&self) -> Result<(), Error> {
+        let protection = self.program.protection_for("main");
+        if protection != worth_authz::BranchProtection::open() {
+            self.rel.initialize_main(protection)?;
+        }
+        Ok(())
     }
 }
 
@@ -325,15 +310,6 @@ impl<P> Home<P> {
         &self.core.program
     }
 
-    /// The home's diagnostic feeds.
-    pub fn diagnostics(&self) -> Diagnostics {
-        Diagnostics::new(
-            self.core.rel.dispatch_meter(),
-            self.core.transactions.clone(),
-            self.core.lowered.clone(),
-        )
-    }
-
     /// The home's storage: page cache, budget, blob reclamation and scrub.
     pub fn storage(&self) -> HomeStorage<'_> {
         HomeStorage::new(&self.core)
@@ -347,8 +323,7 @@ impl<P> Home<P> {
 
     /// What the tier-two memo holds and has reused since the home opened.
     pub fn memo_stats(&self) -> Result<MemoStats, Error> {
-        let restarts = self.core.footprints.lock()?.restarts();
-        Ok(self.core.memo.lock()?.stats(restarts))
+        Ok(self.core.memo.lock()?.stats())
     }
 
     /// Stop selected producer measurements and discard their counters.

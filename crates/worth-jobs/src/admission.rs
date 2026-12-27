@@ -176,10 +176,13 @@ pub(crate) enum Opened {
 }
 
 /// The delivery `reads` names as the commit `d` finds it.
-pub(crate) fn opened<P: WebhookProgram, A: WorthAction>(
+pub(crate) fn opened<P: WebhookProgram, A>(
     d: &mut Draft<'_, P, A>,
     reads: &Reads,
-) -> Result<Opened, Error> {
+) -> Result<Opened, Error>
+where
+    A: WorthAction + Writes<WebhookInbox> + Writes<ExternalCursor>,
+{
     let inbox = d
         .record::<WebhookInbox>(&reads.inbox_at)?
         .ok_or(Error::UnknownWebhook)?;

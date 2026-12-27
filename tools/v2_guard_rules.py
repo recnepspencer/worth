@@ -23,7 +23,7 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-store": (frozenset({"worth-id"}), 47_000),
     "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 15_000),
     "worth-schema": (frozenset({
-        "worth-id", "worth-value", "worth-ptree", "worth-authz", "worth-merge"}), 10_000),
+        "worth-id", "worth-value", "worth-ptree", "worth-authz"}), 10_000),
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
         "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 61_154),

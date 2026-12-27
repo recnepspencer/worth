@@ -42,13 +42,17 @@ impl StagedBlobId {
     }
     /// Expiry order lets maintenance bound the number of rows it visits.
     pub fn key(self) -> RowKey {
-        let ordered = self.expires.unix_micros().cast_unsigned() ^ (1 << 63);
+        let ordered = self.expires.sort_rank();
         let entity = EntityId::new(TableId::new(0), ordered, 0);
         RowKey::system(SystemCluster::BlobCustody, entity, PRESENCE).with_item(EntityId::new(
             TableId::new(0),
             self.lease.get(),
             0,
         ))
+    }
+    /// When the upload of the custody row at `key` expires.
+    pub fn expiry_of(key: &RowKey) -> Timestamp {
+        Timestamp::from_unix_micros((key.entity().slot() ^ (1 << 63)).cast_signed())
     }
     pub fn held(
         self,

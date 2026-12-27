@@ -1,7 +1,7 @@
 //! The governance commit fences a generation before any identity work.
 //! A durable Installing record is the retry point between the two homes.
 //! No generation ever uses another's principal, workload or grants.
-use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home};
+use worth_query_host::{EntityId, GovernanceTx, Grant, GrantTarget, Home, Rights};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 
 use super::provision::{grants_of, names, register, retire, Names};
@@ -179,11 +179,15 @@ fn replace<P: PluginProgram>(
             continue;
         }
         g.revoke(held.target(), held.id())?;
-        // Never turn a denial, delegation or conditional grant into a plain allow.
-        if held != Grant::allow(held.id(), old.principal(), held.rights(), held.target()) {
+        // Never turn a denial, delegation or conditional grant into an install's own.
+        if held != narrowed(source, old.principal(), held.rights(), held.target()) {
             continue;
         }
-        let Some(replacement) = next.iter().find(|grant| grant.target() == source.target()) else {
+        let half = |grant: &&Grant| {
+            grant.target() == source.target()
+                && grant.purpose().is_some() == source.purpose().is_some()
+        };
+        let Some(replacement) = next.iter().find(half) else {
             continue;
         };
         let rights = held
@@ -191,15 +195,21 @@ fn replace<P: PluginProgram>(
             .intersect(source.rights())
             .intersect(replacement.rights());
         if !rights.is_empty() {
-            g.grant(&Grant::allow(
-                replacement.id(),
-                pending.principal(),
-                rights,
-                held.target(),
-            ))?;
+            let principal = pending.principal();
+            g.grant(&narrowed(replacement, principal, rights, held.target()))?;
         }
     }
     Ok(pending)
+}
+
+/// Install grant `of` as `principal` holds it on a feature: its `rights`
+/// there, for the same purpose.
+fn narrowed(of: &Grant, principal: EntityId, rights: Rights, target: GrantTarget) -> Grant {
+    let allow = Grant::allow(of.id(), principal, rights, target);
+    match of.purpose() {
+        Some(purpose) => allow.for_purpose(purpose),
+        None => allow,
+    }
 }
 
 fn require_publisher(

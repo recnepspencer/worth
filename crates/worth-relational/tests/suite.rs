@@ -15,6 +15,7 @@ mod suite {
     mod large_page_bodies;
     mod lease_counters;
     mod page_cache;
+    mod readings;
     mod refusal_specs;
     mod signed_receipt;
     mod storage_fingerprints;
@@ -29,5 +30,6 @@ mod suite {
     mod multikey_numbers;
     mod prepared_commit_parity;
     mod producer_fences;
+    mod purpose_bound_acting;
     mod released_reads;
 }

@@ -15,12 +15,13 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
+    AdmitsReader, Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity,
+    WorthRecord, Writes,
 };
 use worth_value::Value;
 
 use super::Draft;
-use crate::schema::{digest_u64, HomeLayout};
+use crate::schema::HomeLayout;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
@@ -91,10 +92,13 @@ impl<P, A> Draft<'_, P, A> {
     /// The read joins the attempt's read set: a commit that changes the
     /// record meanwhile makes the attempt run again on the new head rather
     /// than land over a record it never read. Refused unless the writer may
-    /// read the branch and observe every field of the record.
+    /// read the branch and observe every field of the record. An
+    /// [owned](worth_query_decl::RecordAccess::Owned) record is read only by
+    /// an action declaring that it reads or writes it.
     pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
     {
         let home = self.core.lowered.home(R::ROW_NAME)?.clone();
         let row = self.home_record(&home, key)?;
@@ -177,14 +181,13 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<E>,
     {
         let home = self.home(E::ROW_NAME)?;
-        let digest = Derivation::new(Domain::HomeEntity)
+        let slot = Derivation::new(Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
             .fixed(&self.view.audience().principal().to_le_bytes())
             .fixed(&self.core.now()?.unix_micros().to_le_bytes())
             .u64(worth_id::usize_to_u64(self.log.homes))
-            .finish();
-        let slot = digest_u64(&digest);
-        let id = EntityId::new(home.table, slot >> 1, 0);
+            .slot();
+        let id = EntityId::new(home.table, slot, 0);
         if self.tx.record(id)?.is_some() {
             return Err(Error::unsupported(
                 E::ROW_NAME,

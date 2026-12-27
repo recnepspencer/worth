@@ -47,7 +47,7 @@ fn group_draft_replays_the_prefix_seen_before_losing_and_retrying() {
         match op {
             "start" => {}
             "begin" | "retry" => {
-                pending = Some(home.begin(MAIN, Some(left)).unwrap());
+                pending = Some(home.begin(MAIN, Some(left.into())).unwrap());
                 phase = "open";
             }
             "read7" => {
@@ -58,7 +58,7 @@ fn group_draft_replays_the_prefix_seen_before_losing_and_retrying() {
                     .unwrap()
             }
             "rightRead" => {
-                let mut tx = home.begin(MAIN, Some(right)).unwrap();
+                let mut tx = home.begin(MAIN, Some(right.into())).unwrap();
                 answer = tx.group_total(SUM, owner, 7).unwrap();
                 rival = Some(tx);
             }

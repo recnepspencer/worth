@@ -103,10 +103,11 @@ impl<'a, P, A> EditStage<'a, P, A> {
 // Ordinary actions have a home worker policy and no caller budget or token.
 fn action_work(core: &Core) -> Work {
     issue_root_work(
-        core.config.workers,
+        core.config.engine.worker_policy(),
         unbounded_budget(),
         uncancellable_token(),
     )
+    .reporting(&core.lowered.settlement.helpers)
 }
 
 struct Refused<E>(E);

@@ -1,0 +1,29 @@
+error: bypassable_by requires quorum. Declare a quorum or remove bypassable_by.
+ --> tests/suite/ui/unsupported_declarations.rs:2:47
+  |
+2 | #[worth(action = "bank.pay", writes(Account), bypassable_by = Override)]
+  |                                               ^^^^^^^^^^^^^
+
+error: unknown key `orbit`; this derive accepts: relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable
+ --> tests/suite/ui/unsupported_declarations.rs:6:63
+  |
+6 | #[worth(relation = "bank.next", from = Account, to = Account, orbit)]
+  |                                                               ^^^^^
+
+error: unknown key `valid_from`; this derive accepts: relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable
+  --> tests/suite/ui/unsupported_declarations.rs:10:63
+   |
+10 | #[worth(relation = "bank.link", from = Account, to = Account, valid_from = start)]
+   |                                                               ^^^^^^^^^^
+
+error: unknown key `expires_at`; this derive accepts: relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable
+  --> tests/suite/ui/unsupported_declarations.rs:14:64
+   |
+14 | #[worth(relation = "bank.until", from = Account, to = Account, expires_at = end)]
+   |                                                                ^^^^^^^^^^
+
+error: unknown key `on_split`; this derive accepts: scheme, version, entity, role, split(..)
+  --> tests/suite/ui/unsupported_declarations.rs:18:63
+   |
+18 | #[worth(scheme = "bank.names", entity = Account, role = Role, on_split = keep_parent)]
+   |                                                               ^^^^^^^^

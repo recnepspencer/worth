@@ -350,3 +350,27 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
         unchanged(path, inspect);
     });
 }
+
+#[test]
+fn a_pinned_catalog_withholds_only_the_names_the_writer_withdrew() {
+    in_directory("catalog-withdrawal", |path| {
+        let (home, owner) = create(path);
+        let writer = home.session(owner).unwrap();
+        let kept = writer.branches().create("work/kept").unwrap();
+        let gone = writer.branches().create("work/gone").unwrap();
+        grant(
+            &home,
+            ("remove", owner),
+            &[Ability::Delete],
+            GrantTarget::Branch(gone),
+        );
+        let snapshot = reader(path);
+        assert_eq!(snapshot.list_branches(owner, "work/").unwrap().len(), 2);
+        writer.branches().delete("work/gone").unwrap();
+        writer.branches().create("work/later").unwrap();
+        assert_eq!(
+            snapshot.list_branches(owner, "work/").unwrap(),
+            [("work/kept".to_owned(), kept)]
+        );
+    });
+}

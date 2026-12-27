@@ -87,6 +87,27 @@ pub enum Error {
     UndeclaredRoute,
 }
 
+impl Error {
+    /// What a home refusal of the standing a commit relied on tells the
+    /// worker: a missing right refuses its authority, a dispatch settled,
+    /// parked or withdrawn ended the job, and a lease that lapsed before the
+    /// seal expired. Any other refusal is itself.
+    pub(crate) fn of_standing(self) -> Self {
+        let Self::Home(refused) = self else {
+            return self;
+        };
+        if matches!(refused, worth_query_host::Error::LeaseChanged) {
+            Self::LeaseExpired
+        } else if refused.closed_effect().is_some() {
+            Self::JobEnded
+        } else if refused.kind() == worth_query_host::RefusalKind::Authz {
+            Self::RefusedAuthority
+        } else {
+            Self::Home(refused)
+        }
+    }
+}
+
 impl From<worth_query_host::Error> for Error {
     fn from(error: worth_query_host::Error) -> Self {
         Self::Home(error)

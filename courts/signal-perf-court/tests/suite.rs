@@ -12,6 +12,7 @@ mod suite {
     mod incremental_seam;
     mod node_churn;
     mod reader_forks;
+    mod readings;
     mod shared_reads;
 }
 

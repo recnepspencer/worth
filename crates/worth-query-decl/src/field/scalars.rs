@@ -90,7 +90,7 @@ impl FieldType for CanonicalF32 {
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Float(CanonicalF64::from_f64(f64::from(
             self.to_f32(),
-        ))))
+        ))?))
     }
 
     /// Accepts only values a binary32 holds exactly.
@@ -99,7 +99,7 @@ impl FieldType for CanonicalF32 {
             return Err(kind_mismatch(ValueKind::Float, value));
         };
         match exact_binary32(wide.to_f64()).map(CanonicalF32::from_f32) {
-            Some(narrow) if CanonicalF64::from_f64(f64::from(narrow.to_f32())) == *wide => {
+            Some(narrow) if CanonicalF64::from_f64(f64::from(narrow.to_f32()))? == *wide => {
                 Ok(narrow)
             }
             Some(_) | None => Err(Error::Value(worth_value::Error::OutOfRange {

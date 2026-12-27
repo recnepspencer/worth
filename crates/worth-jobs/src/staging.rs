@@ -19,16 +19,7 @@ use worth_query_host::{
 
 use crate::{Error, StagingPolicy};
 
-/// How often an intake commit runs again when a change races it.
-const RACES: usize = 8;
-
-/// The refusals of a commit that lost a race and wrote nothing.
-const LOST: [&str; 4] = [
-    "REL_HEAD_MOVED",
-    "REL_CONFLICT_READ_SET",
-    "REL_CONFLICT_WRITE_WRITE",
-    "REL_CONFLICT_REWOUND",
-];
+use worth_query_host::DEFAULT_RACE_RETRY_LIMIT;
 
 /// The principal that forks and deletes intakes.
 const STEWARD: &[u8] = b"worth.jobs.intake.steward";
@@ -36,14 +27,13 @@ const STEWARD: &[u8] = b"worth.jobs.intake.steward";
 /// What a staged principal may never hold on the target: a right that writes
 /// it, merges into it, approves for it, changes its protection or breaks
 /// glass on it.
-const ESCAPES: [Ability; 6] = [
-    Ability::Commit,
-    Ability::Write,
-    Ability::Merge,
-    Ability::Approve,
-    Ability::Protect,
-    Ability::BreakGlass,
-];
+const ESCAPES: Rights = Rights::NONE
+    .with(Ability::Commit)
+    .with(Ability::Write)
+    .with(Ability::Merge)
+    .with(Ability::Approve)
+    .with(Ability::Protect)
+    .with(Ability::BreakGlass);
 
 /// What no fork copies to an intake: every branch right but to enter and
 /// delete it, so only its agent's own grant commits there.
@@ -130,20 +120,11 @@ impl<P: WorthProgram> Intakes<P> {
         {
             return Err(Error::InvalidConfig);
         }
-        let reaching = g.grants_reaching(agent)?;
-        let target = GrantTarget::Branch(origin);
-        let deny = Grant::deny(
-            EntityId::from_le_bytes([0; 16]),
-            agent,
-            Rights::NONE,
-            target,
-        );
-        let escapes = |grant: &Grant| {
-            grant.target() == target
-                && grant.effect() != deny.effect()
-                && ESCAPES.iter().any(|&a| grant.rights().contains(a))
-        };
-        match reaching.iter().any(escapes) {
+        let held = g.may_ever_hold(agent)?;
+        let escapes = held.iter().any(|(target, rights)| {
+            *target == GrantTarget::Branch(origin) && !rights.intersect(ESCAPES).is_empty()
+        });
+        match escapes {
             true => Err(Error::StagingOverPrivileged),
             false => Ok(()),
         }
@@ -279,7 +260,7 @@ impl<P: WorthProgram> Intakes<P> {
     /// Runs `commit`, as `agent` on `intake`, only at the intake's fork
     /// head: the head is read before it is found unmoved, so a commit that
     /// landed there since, which only the agent can make, is never made
-    /// again. A change racing it runs it again, at most [`RACES`] times.
+    /// again. A change racing it runs it again, at most [`DEFAULT_RACE_RETRY_LIMIT`] times.
     pub(crate) fn at_fork_head(
         &self,
         intake: &Intake,
@@ -288,22 +269,19 @@ impl<P: WorthProgram> Intakes<P> {
     ) -> Result<(), Error> {
         let steward = self.session()?;
         steward.branches().switch(intake.branch)?;
-        let mut raced = Error::Home(HomeError::HeadMoved {
-            branch: intake.branch,
-        });
-        for _ in 0..RACES {
+        for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let expected = agent.durable_expected_head()?;
             if steward.branches().divergence(intake.origin)?.ahead > 0 {
                 return Ok(());
             }
             match commit(expected) {
-                Err(Error::Home(error)) if LOST.contains(&error.spec().code) => {
-                    raced = Error::Home(error);
-                }
+                Err(Error::Home(error)) if error.is_lost_race() => {}
                 done => return done,
             }
         }
-        Err(raced)
+        Err(Error::Home(HomeError::Contended {
+            attempts: DEFAULT_RACE_RETRY_LIMIT,
+        }))
     }
 
     /// Closes intake `name` to its agent once its record names it, so

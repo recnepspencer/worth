@@ -191,6 +191,7 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
     let b = s.branches();
     let source = b.create("same").unwrap();
     let head = s.pin().unwrap().commit();
+    let feed = home.diagnostics().subscribe_transactions().unwrap();
     let start = b
         .ref_transaction()
         .unwrap()
@@ -198,6 +199,9 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
         .tag(8, None, BranchHead)
         .publish(None)
         .unwrap();
+    let events = feed.poll().unwrap().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!((events[0].lsn, events[0].actor), (start.lsn(), Some(who)));
     assert_eq!(b.tag(MAIN, 8).unwrap(), Some(head));
     assert!(b
         .ref_transaction()

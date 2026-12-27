@@ -13,6 +13,7 @@ impl Home {
     /// `principal`'s standing as the home's rows hold it: `Unknown` for
     /// one never registered.
     pub fn principal_status(&self, principal: EntityId) -> Result<PrincipalStatus, Error> {
+        worth_relational::admit::<worth_relational::PinSnapshotOp>(&self.shared.admission)?;
         self.authority(|facts| facts.principal_status(principal))
     }
 
@@ -48,6 +49,7 @@ impl Home {
         grant: EntityId,
         purpose: Option<PurposeId>,
     ) -> Result<bool, Error> {
+        worth_relational::admit::<worth_relational::PinSnapshotOp>(&self.shared.admission)?;
         let now = self.now()?;
         let policy = self.shared.schema.policy();
         self.authority(|facts| {

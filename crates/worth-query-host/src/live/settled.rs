@@ -5,7 +5,6 @@ use super::{admitted::changed, demand::Demand, Changes, Frame, Pace};
 use crate::{
     disclose::{again, Slots},
     home::Mark,
-    lifecycle::FrontDoorOp,
     read::Partition,
     Error, Gap, IndexProbe, PinnedSnapshot, Session, SettledPage, SettledView,
 };
@@ -48,7 +47,7 @@ impl<P> Session<P> {
     where
         P: Declares<Index, I>,
     {
-        self.core.admit(FrontDoorOp::Live)?;
+        self.core.require_open()?;
         let mut changes = self.changes()?;
         let name = I::INDEX.name();
         let watched = Partition::of(&self.core.lowered, name, &probe)?.watched();
@@ -60,7 +59,7 @@ impl<P> Session<P> {
                 let cursor = &changes.cursor;
                 let snapshot =
                     PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
-                let pinned = snapshot.pinned();
+                let pinned = snapshot.pinned()?;
                 let partition = Partition::of(&pinned.core.lowered, name, &probe)?;
                 again(|| {
                     let (posture, view) = pinned.answer()?;

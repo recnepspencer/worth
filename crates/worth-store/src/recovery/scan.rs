@@ -96,7 +96,7 @@ pub(crate) fn scan_to(
             .map(|v| v.last.lsn)
     });
     for (position, &index) in kept.iter().enumerate() {
-        if trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
+        if !scan.chain.is_empty() && trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
             scan.stale.push(index);
             continue;
         }

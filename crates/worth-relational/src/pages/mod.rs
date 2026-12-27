@@ -10,7 +10,6 @@
 //! copies to another store by remapping its links without decoding it.
 
 mod body;
-mod cache;
 mod codec;
 mod inspect;
 mod node;
@@ -22,12 +21,14 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use worth_ptree::{Eviction, NodeId, NodeStore};
-use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore, RecoveryReader, RootPin, Store};
+use worth_ptree::{Node, NodeId};
+use worth_store::{
+    BlobId, BlobStore, DecodedCache, PageRef, PagedNodeStore, RecoveryReader, ReplicaPageWriter,
+    RootPin, Store,
+};
 use worth_value::BlobRef;
 
 use crate::Error;
-use cache::{Ledger, NodeCache};
 
 pub use body::{read_body, transplant, write_body};
 pub use codec::{put_tree, take_tree, TreeWire};
@@ -66,11 +67,7 @@ struct PagesShared {
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     readers: Mutex<Vec<PendingReader>>,
-    decoded: Arc<Ledger>,
 }
-
-/// The share of the store's resident budget decoded nodes may hold.
-const DECODED_SHARE: u64 = 4;
 
 /// What one checkpoint pass already persisted, so what many commits share
 /// is walked, encoded and written once. The pass drops trees it built, so
@@ -82,30 +79,26 @@ struct Memo {
     by_node: BTreeMap<NodeId, (PageRef, bool)>,
     /// Each page by its body and links, so equal nodes built apart share it.
     by_content: BTreeMap<[u8; 32], PageRef>,
+    /// Scoped, non-escapable replica checkpoint writer; dropped on pass exit.
+    replica_writer: Option<ReplicaPageWriter>,
 }
 
 impl Pages {
     pub(crate) fn new(store: PagedNodeStore) -> Self {
-        let bytes = store.cache_pool().envelope().cache_bytes();
-        Self::build(Backing::Standalone(store), bytes)
+        Self::build(Backing::Standalone(store))
     }
 
     pub fn recovering(reader: RecoveryReader) -> Self {
-        let bytes = reader.cache_bytes();
-        Self::build(
-            Backing::Home {
-                reader,
-                writers: OnceLock::new(),
-            },
-            bytes,
-        )
+        Self::build(Backing::Home {
+            reader,
+            writers: OnceLock::new(),
+        })
     }
 
-    fn build(backing: Backing, bytes: u64) -> Self {
+    fn build(backing: Backing) -> Self {
         Self {
             audit: None,
             shared: Arc::new(PagesShared {
-                decoded: Arc::new(Ledger::new(bytes / DECODED_SHARE)),
                 backing,
                 loads: AtomicU64::new(0),
                 rows: AtomicU64::new(0),
@@ -133,6 +126,21 @@ impl Pages {
                 .map(|(store, _)| store)
                 .ok_or(Error::Schema("cannot persist during recovery")),
         }
+    }
+
+    pub(super) fn write_page(&self, bytes: &[u8], links: &[PageRef]) -> Result<PageRef, Error> {
+        if let Some(memo) = self.memo().as_ref()
+            && let Some(writer) = &memo.replica_writer
+        {
+            return Ok(writer.write(bytes, links)?);
+        }
+        Ok(self.writer()?.write(bytes, links)?)
+    }
+
+    /// Writes a framed body + link tree using the active page writer (or the
+    /// scoped [`ReplicaPageWriter`] during [`Self::flushing_with`]).
+    pub fn write_body(&self, body: &[u8], links: &[PageRef]) -> Result<PageRef, Error> {
+        body::write_body_on(self, body, links)
     }
 
     fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {
@@ -210,9 +218,13 @@ impl Pages {
         }
     }
 
-    /// Bytes of decoded nodes every tree of this home keeps.
-    pub(crate) fn decoded_bytes(&self) -> u64 {
-        self.shared.decoded.held()
+    /// A cache for nodes decoded from these pages, inside the store's own
+    /// memory budget.
+    fn decoded_cache<T: Send + Sync + 'static>(&self) -> DecodedCache<T> {
+        match &self.shared.backing {
+            Backing::Standalone(store) => store.decoded_cache(),
+            Backing::Home { reader, .. } => reader.decoded_cache(),
+        }
     }
 
     /// Nodes persisted (memo hits excluded) so far.
@@ -224,6 +236,24 @@ impl Pages {
     /// share is persisted once. The memo is cleared however the pass ends,
     /// a panic included, so no later pass answers with its pages.
     pub fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
+        self.flushing_inner(None, pass)
+    }
+
+    /// Runs one replica checkpoint flush using a scoped, non-escapable
+    /// [`ReplicaPageWriter`] dropped automatically before this call returns.
+    pub fn flushing_with<R>(
+        &self,
+        writer: ReplicaPageWriter,
+        pass: impl FnOnce() -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.flushing_inner(Some(writer), pass)
+    }
+
+    fn flushing_inner<R>(
+        &self,
+        replica_writer: Option<ReplicaPageWriter>,
+        pass: impl FnOnce() -> Result<R, Error>,
+    ) -> Result<R, Error> {
         struct Cleared<'a>(&'a Pages);
         impl Drop for Cleared<'_> {
             fn drop(&mut self) {
@@ -233,7 +263,10 @@ impl Pages {
         // A failed or copy-only pass never opened its manifest here.
         // Its page handles cannot be protected by the next manifest.
         self.readers().clear();
-        *self.memo() = Some(Memo::default());
+        *self.memo() = Some(Memo {
+            replica_writer,
+            ..Memo::default()
+        });
         let _cleared = Cleared(self);
         pass()
     }
@@ -291,89 +324,14 @@ impl Pages {
 ///
 /// A loaded node is decoded from the store's cached page bytes once and
 /// kept, by page, in this store's decoded-node cache, which every clone
-/// shares; all the caches of a home stay within a quarter of the store's
-/// resident budget, the rest of which is `worth-store`'s frame cache. A
+/// shares. Decoded nodes and page frames share one budget and one eviction
+/// policy, both the store's: `worth_store::SharedCachePool`. A
 /// page that fails its checksum, names a reused slot or does not
 /// decode refuses the read with [`Error::Store`] or [`Error::Corrupt`];
 /// it never reads as an absent row.
 pub struct PagedTreeStore<K, V, S> {
     pages: Pages,
-    decoded: Arc<NodeCache<K, V, S>>,
+    decoded: Arc<DecodedCache<Node<K, V, S, PageRef>>>,
     pin: Option<Arc<RootPin>>,
     types: PhantomData<fn() -> (K, V, S)>,
-}
-
-impl<K, V, S> Clone for PagedTreeStore<K, V, S> {
-    fn clone(&self) -> Self {
-        Self {
-            pages: self.pages.clone(),
-            decoded: self.decoded.clone(),
-            pin: self.pin.clone(),
-            types: PhantomData,
-        }
-    }
-}
-
-impl<K, V, S> PagedTreeStore<K, V, S>
-where
-    K: Send + Sync + 'static,
-    V: Send + Sync + 'static,
-    S: Send + Sync + 'static,
-{
-    /// Trees over `store`'s pages.
-    pub fn new(store: PagedNodeStore) -> Self {
-        Self::over(&Pages::new(store))
-    }
-
-    pub(crate) fn over(pages: &Pages) -> Self {
-        Self {
-            pages: pages.clone(),
-            decoded: NodeCache::new(&pages.shared.decoded),
-            pin: None,
-            types: PhantomData,
-        }
-    }
-}
-
-impl<K, V, S> PagedTreeStore<K, V, S> {
-    /// Queue only weak references: a seed or failed checkpoint may never
-    /// open a manifest. No pending request can keep its home alive.
-    pub(crate) fn when_pinned(&self, eviction: Eviction<K, V, S, Self>)
-    where
-        Self: NodeStore<K, V, S, Handle = PageRef>,
-        K: Send + Sync + 'static,
-        V: Send + Sync + 'static,
-        S: Send + Sync + 'static,
-    {
-        let decoded = Arc::downgrade(&self.decoded);
-        self.pages.readers().push(Box::new(move |pages, pin| {
-            if let Some(decoded) = decoded.upgrade() {
-                eviction.install(
-                    Self {
-                        pages: pages.clone(),
-                        decoded,
-                        pin: Some(pin.clone()),
-                        types: PhantomData,
-                    },
-                    pin,
-                );
-            }
-        }));
-    }
-
-    /// Nodes loaded through this store and every store sharing its pages.
-    pub fn loads(&self) -> u64 {
-        self.pages.loads()
-    }
-
-    /// Nodes written through this store and every store sharing its pages.
-    pub fn persists(&self) -> u64 {
-        self.pages.persists()
-    }
-
-    /// Bytes of decoded nodes this store and every store sharing its
-    /// pages keep.
-    pub fn decoded_bytes(&self) -> u64 {
-        self.pages.decoded_bytes()
-    }
 }

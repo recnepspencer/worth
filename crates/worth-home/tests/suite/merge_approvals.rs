@@ -240,7 +240,7 @@ fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
     }
     let written = home.branch(FEATURE).unwrap().head();
     let by = ReplayAs {
-        actor: principal(BOB),
+        actor: principal(BOB).into(),
         source: FEATURE,
     };
     home.cherry_pick(replay, written, ReplayActor::Principal(by), None)

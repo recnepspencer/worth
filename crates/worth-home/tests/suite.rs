@@ -22,6 +22,7 @@ mod suite {
     mod incremental_diff_and_history;
     mod inert_rollout;
     mod linked_projection;
+    mod logged_canonicality;
     mod signed_merge;
 
     mod access_reuse;
@@ -33,6 +34,7 @@ mod suite {
     mod authority_clock;
     mod authority_instants;
     mod authority_posture;
+    mod blob_collection;
     mod blob_flush_concurrency;
     mod blob_live_set;
     mod blob_reachability;

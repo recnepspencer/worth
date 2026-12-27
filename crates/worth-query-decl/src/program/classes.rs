@@ -48,6 +48,17 @@ fn check_principal(entities: &[EntityDecl], principal: &EntityDecl) -> Result<()
 }
 
 fn check_class(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> {
+    if entity.is_witnessed()
+        && (entity.scope() != RowScope::Branch
+            || entity.is_principal()
+            || entity.owner().is_some()
+            || entity.disclosure_owner().is_some())
+    {
+        return Err(Error::invalid(
+            entity.name(),
+            "witnessed rows are independent branch entities",
+        ));
+    }
     let Some(class) = entity.disclosure_owner() else {
         return Ok(());
     };

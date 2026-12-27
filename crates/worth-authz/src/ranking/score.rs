@@ -84,7 +84,7 @@ where
                 PartitionAccess::Hidden => {}
             }
         }
-        Ok(visible.top(limit))
+        visible.top(limit)
     }
 
     /// A wholly visible partition: its maintained summaries are exactly its
@@ -203,9 +203,9 @@ impl<'q> VisibleCorpus<'q> {
 
     /// Scores every candidate against the visible statistics, then keeps the
     /// best `limit`.
-    fn top(self, limit: usize) -> Vec<RankedRow> {
+    fn top<E>(self, limit: usize) -> Result<Vec<RankedRow>, Error<E>> {
         if self.documents == 0 || self.total_length == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let documents = count_to_f64(self.documents);
         let average_length = count_to_f64(self.total_length) / documents;
@@ -231,18 +231,19 @@ impl<'q> VisibleCorpus<'q> {
                         idf * frequency * (K1 + 1.0) / (frequency + norm)
                     })
                     .fold(0.0, |sum, term| sum + term);
-                RankedRow {
+                Ok(RankedRow {
                     row,
-                    score: CanonicalF64::from_f64(score),
-                }
+                    score: CanonicalF64::from_f64(score)
+                        .map_err(|error| Error::Expression(error.to_string()))?,
+                })
             })
-            .collect();
+            .collect::<Result<_, Error<E>>>()?;
         // Equal scores rank by entity, never by the scope that holds them.
         ranked.sort_by(|left, right| {
             (right.score.cmp(&left.score)).then(left.row.entity().cmp(&right.row.entity()))
         });
         ranked.truncate(limit);
-        ranked
+        Ok(ranked)
     }
 }
 

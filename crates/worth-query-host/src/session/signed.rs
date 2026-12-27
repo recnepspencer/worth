@@ -2,11 +2,10 @@
 use super::{MergeReview, RefTransaction, Session};
 use crate::{
     home::Core,
-    lifecycle::FrontDoorOp,
     read::{PinnedSnapshot, PreviewSnapshot},
     write::{self, ActionRun, Draft, Run},
     Ability, ApprovalDigest, ApprovalProposal, ApprovalReadiness, BranchId, CommitId, EntityId,
-    Error, FreshAuthProof, Stamp, TransactionKind,
+    Error, FreshAuthProof, Stamp,
 };
 use std::{
     marker::PhantomData,
@@ -126,6 +125,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                     }
                     tx.require(right, subject);
                 }
+                tx.bind_action_subject(subject)?;
                 let (_, log) = write::write_in(&session.core, (tx, view), Some(&decl), |d| {
                     draft(d, &A::from_slots(&slots)?)
                 })?;
@@ -234,7 +234,7 @@ impl<P: WorthProgram> Session<P> {
         &self,
         staged: StagedSignedMerge<P>,
     ) -> Result<SignedMergeStatus, Error> {
-        self.core.admit(FrontDoorOp::Act)?;
+        self.core.require_open()?;
         let target = self.branch()?;
         match self
             .core
@@ -242,18 +242,14 @@ impl<P: WorthProgram> Session<P> {
             .publish_signed(target, self.reader(), *staged.preview)?
             .into_result()
         {
-            Ok(receipt) => {
-                self.core
-                    .announce((TransactionKind::Merge, self.principal()), target, &receipt);
-                Ok(
-                    match self.lookup_signed(staged.ticket, staged.digest, false) {
-                        Ok(Err(SignedMergeStatus::Published(r))) if r.target == target => {
-                            SignedMergeStatus::Published(r)
-                        }
-                        _ => SignedMergeStatus::Withheld,
-                    },
-                )
-            }
+            Ok(_) => Ok(
+                match self.lookup_signed(staged.ticket, staged.digest, false) {
+                    Ok(Err(SignedMergeStatus::Published(r))) if r.target == target => {
+                        SignedMergeStatus::Published(r)
+                    }
+                    _ => SignedMergeStatus::Withheld,
+                },
+            ),
             Err(e @ worth_relational::Error::OutcomeUnknown(_)) => {
                 Ok(SignedMergeStatus::Indeterminate(e.into()))
             }
@@ -277,7 +273,7 @@ impl<P: WorthProgram> Session<P> {
         claim: bool,
     ) -> Result<Result<SignedClaim, SignedMergeStatus>, Error> {
         use SignedMergeStatus as Status;
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let target = self.branch()?;
         let Some(fenced) = self.core.try_open_view(target, self.reader(), None)? else {
             return Ok(Err(Status::Withheld));
@@ -311,7 +307,7 @@ impl<P: WorthProgram> Session<P> {
                                 return Ok(Err(Status::Withheld));
                             };
                             if let Some(right) = decl.required_ability()
-                                && !view.permits(
+                                && !view.permits_acting(
                                     right,
                                     worth_authz::GrantTarget::Entity(action.subject),
                                 )?

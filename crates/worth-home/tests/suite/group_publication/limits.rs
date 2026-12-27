@@ -87,7 +87,7 @@ fn renewal_flushes(per_action: usize, expected: u64) {
     let lead = pause(&home, &gate);
     let mut workers = Vec::new();
     for chunk in subjects.chunks(per_action) {
-        let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+        let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
         for &subject in chunk {
             home.renew_lease(&mut tx, subject, 1, Duration::from_secs(10))
                 .unwrap();

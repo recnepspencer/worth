@@ -98,11 +98,13 @@ pub fn function(
 }
 
 pub fn float(value: f64) -> ExpressionValue {
-    ExpressionValue::float64(CanonicalF64::from_f64(value)).expect("fixture floats are finite")
+    ExpressionValue::float64(CanonicalF64::from_f64(value).expect("finite fixture"))
+        .expect("fixture floats are finite")
 }
 
 pub fn meters(value: f64) -> ExpressionValue {
-    ExpressionValue::quantity(CanonicalF64::from_f64(value)).expect("fixture lengths are finite")
+    ExpressionValue::quantity(CanonicalF64::from_f64(value).expect("finite fixture"))
+        .expect("fixture lengths are finite")
 }
 
 pub fn int(value: i128) -> ExpressionValue {

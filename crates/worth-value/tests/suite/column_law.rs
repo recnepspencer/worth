@@ -14,7 +14,9 @@ fn value() -> impl Strategy<Value = Value> {
         any::<bool>().prop_map(Value::Bool),
         any::<i64>().prop_map(Value::Int),
         any::<u64>().prop_map(Value::UInt),
-        any::<u64>().prop_map(|bits| Value::Float(CanonicalF64::from_bits(bits))),
+        any::<u64>().prop_filter_map("finite", |bits| CanonicalF64::from_bits(bits)
+            .ok()
+            .map(Value::Float)),
         (-10i128.pow(20)..10i128.pow(20), 0u8..=18).prop_map(
             |(coefficient, scale)| Value::decimal(Decimal::new(coefficient, scale).unwrap())
         ),

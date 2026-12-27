@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::helping::{Handoff, HelperThreads};
 use crate::kernel;
 use crate::pool::Workers;
 
@@ -16,6 +17,7 @@ use crate::pool::Workers;
 #[derive(Clone, Debug)]
 pub(crate) struct WorkerLease {
     team: Option<Arc<Team>>,
+    reported: Option<HelperThreads>,
 }
 
 struct Team {
@@ -62,7 +64,12 @@ impl WorkerLease {
                     growth: Mutex::new(0),
                 })
             }),
+            reported: None,
         }
+    }
+
+    pub(crate) fn report_to(&mut self, threads: &HelperThreads) {
+        self.reported = Some(threads.clone());
     }
 
     /// Takes up to `wanted` spare helpers, as many as are free now, held
@@ -81,6 +88,7 @@ impl WorkerLease {
                 Ok(_) => {
                     return Some(Helpers {
                         team,
+                        handoff: Handoff::new(self.reported.clone()),
                         held,
                         needed: team.capacity - remaining,
                     })
@@ -95,13 +103,14 @@ impl WorkerLease {
 /// included.
 pub(crate) struct Helpers<'l> {
     team: &'l Team,
+    pub(crate) handoff: Handoff,
     held: usize,
     needed: usize,
 }
 
 impl Helpers<'_> {
     /// Grow to cover every outstanding permit, including parents waiting
-    /// for nested forks. Never hold the growth lock across a callback.
+    /// for nested work. Never hold the growth lock across a callback.
     pub(crate) fn scope<'a, R>(&self, run: impl FnOnce(&scoped_thread_pool::Scope<'a>) -> R) -> R {
         self.team.workers(self.needed).0.scoped(run)
     }

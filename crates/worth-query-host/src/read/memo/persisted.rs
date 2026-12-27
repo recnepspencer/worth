@@ -2,9 +2,9 @@
 //! [`MemoWriter`]. One spine memo row per
 //! recipe, audience and footprint stores the full binding, the branch and
 //! commit it was computed at, the declaration that wrote it and the typed
-//! output. The resident clock is disposable: after a restart, advance from
-//! that saved commit by the same disclosed diff as a resident reading. If
-//! it cannot be checked, recompute.
+//! output. After a restart, compare every observation against the saved
+//! commit before installing a resident graph node. Recompute when the
+//! comparison cannot be made.
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
@@ -13,15 +13,12 @@ use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
 
 use super::{
-    dependencies,
-    keys::{footprint, recipe},
-    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
+    dependencies, Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
-use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
-use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -135,7 +132,7 @@ impl<P> MemoWriter<P> {
 
     fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
         let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        admit(&core, snapshot.pinned(), decl)
+        admit(&core, snapshot.pinned()?, decl)
     }
 }
 
@@ -147,7 +144,7 @@ fn persisting() -> Inherited {
 }
 
 fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
-    core.admit(FrontDoorOp::Compute)?;
+    core.require_open()?;
     if !Arc::ptr_eq(core, &pinned.core) {
         return Err(Error::unsupported(
             decl.name(),
@@ -172,7 +169,7 @@ impl<P> IsolatedHome<P> {
     where
         P: Declares<Producer, W>,
     {
-        admit(&self.home.core, snapshot.pinned(), W::PRODUCER)?;
+        admit(&self.home.core, snapshot.pinned()?, W::PRODUCER)?;
         snapshot.produce::<W>(reading, produce)
     }
 }
@@ -200,11 +197,12 @@ pub(super) fn recall(
     if !disclosure.view.epoch_certified() {
         return Ok(None);
     }
-    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl, reading)
+    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl)
 }
 
 #[derive(Clone)]
 pub(super) struct Slot {
+    output: Option<(EntityId, usize)>,
     id: EntityId,
     binding: MemoBinding,
     pub(super) disclosure: MemoDisclosure,
@@ -218,15 +216,7 @@ impl Slot {
         disclosure: MemoDisclosure,
     ) -> Result<Self, Error> {
         reusable(decl)?;
-        let program = &pinned.core.program;
-        let recipe = recipe(decl, reading, disclosure.posture)
-            .framed(program.name().as_bytes())
-            .u64(u64::from(program.version()))
-            .fixed(&disclosure.view.relation_epoch().to_bytes());
-        // Constant versions identify the footprint independently of the
-        // process-local clock. The saved commit supplies the real versions.
-        let base = Versions::fresh(CommitId::from_bytes([0; 32]));
-        let binding = footprint(pinned, decl, reading, &base, recipe)?.finish();
+        let binding = super::keys::durable(pinned, decl, reading, &disclosure)?;
         let id = EntityId::new(
             SystemTable::HostRecords.table(),
             digest_u64(&binding),
@@ -235,6 +225,7 @@ impl Slot {
         Ok(Self {
             id,
             binding: MemoBinding::new(binding),
+            output: reading.output,
             disclosure,
         })
     }
@@ -243,49 +234,39 @@ impl Slot {
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
-        reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+        let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
-        let valid = self.stands(pinned, (decl, reading), &cached)?;
+        let valid = self.stands(pinned, &cached)?;
         Ok(valid.then_some(cached))
     }
 
     /// The row in this slot, at whatever commit it was computed.
-    fn row(&self, pinned: &Pinned) -> Result<Option<Cached>, Error> {
-        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
-        Ok(row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row)))
+    fn row(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<Cached>, Error> {
+        let program = &pinned.core.program;
+        stored::decode(
+            &pinned.core.rel,
+            (self.id, OUTPUT),
+            program,
+            self.binding,
+            (stored::generation(program, decl), stored::stamp(decl)),
+        )
     }
 
-    /// Reopening a footprint can cross a revocation. Validate before
-    /// decoding and again at handoff, as for a resident candidate.
-    fn stands(
-        &self,
-        pinned: &Pinned,
-        direct: (ProducerDecl, &Reading<'_>),
-        cached: &Cached,
-    ) -> Result<bool, Error> {
-        Ok(dependencies::valid(
-            pinned,
-            &self.disclosure,
-            (cached.from, &cached.dependencies),
-            Some(direct),
-        )? && self.disclosure.current(pinned)?)
+    fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
+        Ok(dependencies::durable(pinned, &self.disclosure, cached)?
+            && self.disclosure.current(pinned)?)
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one
     /// equal to what `pinned` reads, or one in its branch's history that
     /// `pinned` is behind, or was undone from.
-    fn superseding(
-        &self,
-        pinned: &Pinned,
-        direct: (ProducerDecl, &Reading<'_>),
-    ) -> Result<Option<CommitId>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+    fn superseding(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<CommitId>, Error> {
+        let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
-        let keep = self.stands(pinned, direct, &cached)?
+        let keep = self.stands(pinned, &cached)?
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
                 .map(|head| head.view.outranks(cached.from, pinned.commit()))
@@ -301,11 +282,8 @@ impl Slot {
 pub(super) struct Saves(std::collections::BTreeMap<MemoBinding, Save>);
 
 struct Save {
-    output: Option<(EntityId, usize)>,
     slot: Slot,
     decl: ProducerDecl,
-    rows: Option<Vec<EntityId>>,
-    relation: Option<&'static str>,
     cached: Arc<Cached>,
 }
 
@@ -318,22 +296,11 @@ impl Saves {
         &mut self,
         slot: Slot,
         decl: ProducerDecl,
-        reading: &Reading<'_>,
         disclosure: &MemoDisclosure,
         cached: Arc<Cached>,
     ) {
         if slot.disclosure.same_view(disclosure) {
-            self.0.insert(
-                slot.binding,
-                Save {
-                    slot,
-                    decl,
-                    output: reading.output,
-                    rows: reading.named_rows(),
-                    relation: reading.relation,
-                    cached,
-                },
-            );
+            self.0.insert(slot.binding, Save { slot, decl, cached });
         }
     }
 }
@@ -346,24 +313,18 @@ impl Slot {
         let mut claims = Vec::new();
         let mut writes = Vec::new();
         for (binding, save) in saves.0 {
-            // Only rows and projection affect the direct dependency check.
-            let reading = Reading {
-                rows: save.rows.as_deref(),
-                relation: save.relation,
-                ..Reading::for_rows(&[], &[])
-            };
-            let (slot, direct) = (&save.slot, (save.decl, &reading));
+            let slot = &save.slot;
             let claim = loop {
                 match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
                     Lookup::Lead(claim) => break Some(claim),
                     Lookup::Landed(Landed::Saved(at)) if at == pinned.commit() => break None,
-                    Lookup::Landed(_) | Lookup::Resident(_) | Lookup::Retry => {}
+                    Lookup::Landed(_) | Lookup::Retry => {}
                 }
             };
             let Some(claim) = claim else {
                 continue;
             };
-            if let Some(at) = slot.superseding(pinned, direct)? {
+            if let Some(at) = slot.superseding(pinned, save.decl)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
                 let row = stored::encode(
@@ -371,13 +332,8 @@ impl Slot {
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
-                    save.output
-                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
-                    &Dependency::Reading {
-                        producer: save.decl.name(),
-                        relation: save.relation,
-                        rows: save.rows,
-                    },
+                    slot.output
+                        .map(|out| (slot.disclosure.posture.bytes(), out)),
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

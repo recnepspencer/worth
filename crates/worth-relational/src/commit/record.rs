@@ -22,7 +22,7 @@ pub enum Advance {
 // v2-guard: plain-data
 pub struct CommitRecord {
     pub branch: BranchId,
-    pub(crate) kind: CommitKind,
+    pub kind: CommitKind,
     pub advance: Advance,
     /// Immutable input to a merge or pick (only merges extend graph/clock).
     pub(crate) source: Option<CommitId>,

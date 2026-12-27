@@ -209,6 +209,19 @@ impl Home {
         })
     }
 
+    pub fn readings(&self) -> std::sync::Arc<std::sync::Mutex<worth_relational::Readings>> {
+        self.shared.readings.clone()
+    }
+    pub fn track_readings(&self, branch: BranchId) -> Result<(), Error> {
+        let _guard = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let root = self.root()?;
+        self.shared
+            .readings
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .track(&root, branch)
+    }
+
     /// Tells every subscription that can observe a row or home record the
     /// delta changed, from `before` to `after`.
     pub(super) fn notify_live(

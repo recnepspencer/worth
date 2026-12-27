@@ -2,6 +2,7 @@
 //! all three. To anyone else every door answers as if it never settled.
 
 mod access_table;
+mod authored;
 mod coverage;
 mod live_pages;
 mod memos;
@@ -23,6 +24,7 @@ use worth_query_host::{
 };
 
 use super::fixture::{config, entrant, grant, Seen};
+use authored::{Chunk, Chunks};
 
 const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
 /// Two more places: one the reader may be granted and one it never is.
@@ -104,17 +106,18 @@ pub struct ClashCount;
 pub struct Report;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.edit", writes(Part))]
+#[worth(action = "yard.edit", writes(Part, Chunk))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Yard;
     name: "yard.core",
-    entities: [Part],
+    entities: [Part, Chunk],
     indexes: [Spots, HeldParts, Contacts, ClashAreas],
     settled: [Contact, Clash],
     pair_producers: [Touch, Meet],
-    actions: [Edit],
+    actions: [Edit, Sign],
+    queries: [Chunks],
     producers: [ClashCount, Report],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -295,3 +298,13 @@ impl Page {
         Seen::Rows(self.rows.len())
     }
 }
+
+const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "yard.sign", writes(Part, Chunk), quorum=APPROVAL)]
+pub struct Sign {}

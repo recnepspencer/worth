@@ -21,7 +21,7 @@ use worth_value::Value;
 impl Home {
     /// Sample the contiguous end under the writer. Manifest waits and WAL
     /// maintenance run only after the writer has been released.
-    pub(super) fn shown_end(&self) -> Result<u64, Error> {
+    pub fn shown_end(&self) -> Result<u64, Error> {
         let writer = self.writer()?;
         if self.lifecycle() == worth_relational::HomeLifecycle::Closed {
             return Err(Error::HomeClosed);
@@ -158,7 +158,7 @@ pub(super) fn load_base(
     deployment: [u8; 32],
     release: [u8; 32],
     schema: &Schema,
-    inspection: (RecoveryLimits, Option<worth_store::BlobStore>),
+    inspection: (RecoveryLimits, Option<worth_store::BlobReadView>),
 ) -> Result<(DbRoot, CheckpointReport), Error> {
     let (limits, blobs) = inspection;
     let cut = base.receipt().cut;

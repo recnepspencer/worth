@@ -177,6 +177,17 @@ pub trait WorthAction: 'static {
 // v2-guard: law-trait
 pub trait Composes<A: WorthAction>: WorthAction {}
 
+/// The action may read the rows of `T`: every type its
+/// `writes(..)` or `reads(..)` names. A draft reads an
+/// [owned](crate::RecordAccess::Owned) record only as such an action.
+#[diagnostic::on_unimplemented(
+    message = "action `{Self}` does not declare that it reads `{T}`, an owned record",
+    label = "only an action declaring this record reads it",
+    note = "add `{T}` to the action's `#[worth(reads(..))]` or `#[worth(writes(..))]`"
+)]
+// v2-guard: law-trait
+pub trait Reads<T: ?Sized>: 'static {}
+
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
 /// its `writes(..)` names, so a draft of the action writing anything else
@@ -187,7 +198,7 @@ pub trait Composes<A: WorthAction>: WorthAction {}
     note = "add `{T}` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it"
 )]
 // v2-guard: law-trait
-pub trait Writes<T: ?Sized>: 'static {}
+pub trait Writes<T: ?Sized>: Reads<T> {}
 
 /// The action may write field `F` (its declared position) of entity `E`:
 /// `#[worth(writes(Account::LABEL))]` implements it for that field alone,

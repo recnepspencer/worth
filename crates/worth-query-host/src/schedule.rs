@@ -15,7 +15,6 @@ use worth_relational::{SchedulePosture, Tx};
 use worth_signal::Tick;
 
 use crate::home::{Core, Handler, Home, ScheduleRegistry};
-use crate::lifecycle::FrontDoorOp;
 use crate::write::{action_id, schedulable, write_in, Draft};
 use crate::Error;
 
@@ -151,13 +150,13 @@ impl Core {
 impl<P> Home<P> {
     /// Primaries start running. Separate environment Homes start paused.
     pub fn schedule_posture(&self) -> Result<SchedulePosture, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+        self.core.require_open()?;
         Ok(self.core.rel.schedule_posture()?)
     }
 
     /// Changes timer admission durably without enabling any provider.
     pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+        self.core.require_open()?;
         Ok(self.core.rel.set_schedule_posture(posture)?)
     }
 
@@ -174,7 +173,7 @@ impl<P> Home<P> {
         &self,
         tick: impl Into<ScheduleTick<'a, Error>>,
     ) -> Result<Vec<Fired>, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+        self.core.require_open()?;
         let mut tick = tick.into();
         let _ticking = self.core.begin_tick(tick.branch)?;
         let (fault, mut first) = (Fault::default(), None);
@@ -221,7 +220,7 @@ impl<P> Home<P> {
     /// A new schedule needs an immediate tick to persist its origin.
     /// Otherwise return the first outstanding occurrence on `branch`.
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+        self.core.require_open()?;
         Ok(self.core.rel.next_wake(branch)?)
     }
 }

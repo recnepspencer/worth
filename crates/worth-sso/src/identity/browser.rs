@@ -2,15 +2,16 @@
 //! refresh token, so no script sees a grant. The cookie mints short access
 //! tokens until its family ends; it never rotates, so tabs never race.
 use super::{
-    ledger::{ended, Ledger},
+    ledger::Ledger,
     records::{bytes, key, CookieGrant, Family},
+    revocation::Login,
     sessions::{begin, draw_family_id, Terms},
     subjects::require_active,
     IdentityHome,
 };
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
 use std::time::Duration;
-use worth_query_host::{PrincipalStatus, Timestamp};
+use worth_query_host::Timestamp;
 
 /// A browser's access token, minted from its cookie.
 pub(crate) struct BrowserAccess {
@@ -71,8 +72,7 @@ impl IdentityHome {
         let grant = grant.ok_or(Error::UnknownGrant)?;
         let family = session.read::<Family>(&key(grant.family.as_bytes())?)?;
         let family = family.ok_or(Error::UnknownGrant)?;
-        let active = self.standing_of(family.subject.as_bytes())? == PrincipalStatus::Active;
-        if !active || now >= family.refresh_expires_at || ended(&mut session, &family)? {
+        if !Login::Held(&family).stands(&mut session, now, |_, key| self.is_active(key))? {
             return Err(Error::FamilyRevoked);
         }
         Ok((family, now))

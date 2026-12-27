@@ -1,6 +1,6 @@
 name = "relational_signal"
 version = "0.1.0"
-defaultTargets = ["RelationalSignalComposition", "RouteWriteSets", "RegionCrossing"]
+defaultTargets = ["RelationalSignalComposition", "RouteWriteSets", "RegionCrossing", "ReadingMarks"]
 
 [[lean_lib]]
 name = "RelationalSignalComposition"
@@ -10,3 +10,6 @@ name = "RouteWriteSets"
 
 [[lean_lib]]
 name = "RegionCrossing"
+
+[[lean_lib]]
+name = "ReadingMarks"

@@ -72,14 +72,14 @@ fn refused(outcome: &CommitOutcome) -> bool {
 fn an_edge_a_write_adds_does_not_admit_that_write() {
     let home = home();
     let (victim, parent) = victim_and_allowed_parent(&home);
-    let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(WRITER).into())).unwrap();
     tx.relate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
     let outcome = home.commit(tx);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.relate(OWNS, victim, parent))
         .unwrap();
-    let mut owned = home.begin(MAIN, Some(principal(WRITER))).unwrap();
+    let mut owned = home.begin(MAIN, Some(principal(WRITER).into())).unwrap();
     relabel(&mut owned, victim).unwrap();
     assert!(
         home.commit(owned).is_committed(),
@@ -91,14 +91,14 @@ fn an_edge_a_write_adds_does_not_admit_that_write() {
 fn an_edge_a_write_removes_does_not_lift_a_denial_from_that_write() {
     let home = home();
     let (victim, parent) = victim_under_denied_parent(&home);
-    let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(WRITER).into())).unwrap();
     tx.unrelate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
     let outcome = home.commit(tx);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.unrelate(OWNS, victim, parent))
         .unwrap();
-    let mut freed = home.begin(MAIN, Some(principal(WRITER))).unwrap();
+    let mut freed = home.begin(MAIN, Some(principal(WRITER).into())).unwrap();
     relabel(&mut freed, victim).unwrap();
     assert!(
         home.commit(freed).is_committed(),
@@ -215,7 +215,7 @@ fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
     admit(&home, controller, FOREIGN, &[Ability::Read, Ability::Write]);
     home.act(MAIN, |tx| tx.set_principal(subject, true))
         .unwrap();
-    let mut tx = home.begin(MAIN, Some(controller)).unwrap();
+    let mut tx = home.begin(MAIN, Some(controller.into())).unwrap();
     let ttl = std::time::Duration::from_secs(1);
     let grant = home
         .acquire_lease(&mut tx, subject, controller, None, ttl)
@@ -228,7 +228,7 @@ fn an_ownership_edge_confined_to_a_fork_grants_no_home_lease_rights() {
     home.act(MAIN, |tx| lifecycle(tx, actor, fork)).unwrap();
     home.act(fork, |tx| tx.relate(OWNS, subject, parent))
         .unwrap();
-    let mut tx = home.begin(fork, Some(actor)).unwrap();
+    let mut tx = home.begin(fork, Some(actor.into())).unwrap();
     assert!(tx.permits(Ability::Write, subject).unwrap());
     assert_eq!(
         tx.view().unwrap().lease(subject),

@@ -52,6 +52,7 @@ fn a_writer_cannot_be_registered_with_a_scalar_callback() {
 }
 
 // Hand-written marker implementations must not confer ownership.
+impl worth_query_decl::Reads<Line> for Edit {}
 impl worth_query_decl::Writes<Line> for Edit {}
 impl<const I: u16> worth_query_decl::WritesField<Line, I> for Edit {}
 impl worth_query_decl::WorthOwned for Line {

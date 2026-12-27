@@ -12,7 +12,14 @@ pub enum Error {
 }
 impl From<worth_http::Error> for Error {
     fn from(e: worth_http::Error) -> Self {
-        Self::Edge(e)
+        // The refusals both edges raise alike keep one name here.
+        if let worth_http::Error::Host(e) = e {
+            Self::Host(e)
+        } else if matches!(e, worth_http::Error::Unauthorized) {
+            Self::Unauthorized
+        } else {
+            Self::Edge(e)
+        }
     }
 }
 impl From<worth_query_host::Error> for Error {

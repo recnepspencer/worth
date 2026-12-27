@@ -9,20 +9,19 @@ use worth_home::{Receipt, Reconciled, ReconciliationStatus};
 use worth_id::BranchId;
 
 use crate::home::Home;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 impl<P> Home<P> {
     /// Where this home's branches stand against its program's row rules.
     pub fn reconciliation_status(&self) -> Result<ReconciliationStatus, Error> {
-        self.core.admit(FrontDoorOp::Reconcile)?;
+        self.core.require_open()?;
         Ok(self.core.rel.reconciliation_status()?)
     }
 
     /// A [`Reconciled`] edge each time the fleet's last pending
     /// branch is reconciled or deleted.
     pub fn watch_reconciliation(&self) -> Result<worth_signal::DeliveryCursor<Reconciled>, Error> {
-        self.core.admit(FrontDoorOp::Reconcile)?;
+        self.core.require_open()?;
         Ok(self.core.rel.watch_reconciliation()?)
     }
 
@@ -30,7 +29,7 @@ impl<P> Home<P> {
     /// all hold, records the branch reconciled as one commit; refused with
     /// the first broken rule. A reconciled branch publishes nothing.
     pub fn reconcile_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
-        self.core.admit(FrontDoorOp::Reconcile)?;
+        self.core.require_open()?;
         Ok(self.core.rel.reconcile_branch(branch)?)
     }
 }

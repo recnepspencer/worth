@@ -8,9 +8,10 @@ use worth_value::PersistentNameId;
 
 use super::ReadView;
 use crate::naming::{
-    disclosed, held, holder_disclosed, lineage_record, resolve_raw, typed, EntityName, GroupName,
-    Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows, NameSelection, NameState,
-    OfEntity, OfGroup, PersistentName, Record, RelationEdge, RelationName, ResolvedName,
+    disclosed, held, holder_disclosed, lineage_record, resolve_raw, resolve_selected, typed,
+    EntityName, GroupName, Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows,
+    NameSelection, NameState, OfEntity, OfGroup, PersistentName, Record, RelationEdge,
+    RelationName, ResolutionSelection, ResolvedName,
 };
 use crate::rows::{RowKey, StoredCell};
 use crate::Error;
@@ -176,5 +177,62 @@ impl ReadView {
             Some(record) if record.kind == OfGroup::TAG => self.members_of(&record),
             _ => Err(Error::UnknownName(group.id())),
         }
+    }
+}
+
+/// Only disclosed holders cross the producer's read-set gate.
+struct Admitted<'a, E> {
+    view: &'a ReadView,
+    admit: &'a dyn Fn(EntityId) -> Result<(), E>,
+}
+
+impl<E: From<Error>> LineageSource for Admitted<'_, E> {
+    type Fault = E;
+
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, E> {
+        let record = self.view.record(name)?;
+        if let Some(found) = &record
+            && let NameHolder::Entity(id) = found.state.holder()
+            && self.view.visible(found)?
+        {
+            (self.admit)(id)?;
+        }
+        Ok(record)
+    }
+
+    fn visible(&mut self, record: &Record) -> Result<bool, E> {
+        Ok(self.view.visible(record)?)
+    }
+}
+
+impl ReadView {
+    /// Resolve with the host producer's declared holder gate.
+    pub fn resolve_admitting<E: From<Error>>(
+        &self,
+        held: EntityName,
+        selection: NameSelection<'_>,
+        admit: &dyn Fn(EntityId) -> Result<(), E>,
+    ) -> Result<ResolvedName<EntityId>, E> {
+        let mut source = Admitted { view: self, admit };
+        let raw = resolve_raw(&mut source, OfEntity::TAG, held.id(), selection)?;
+        Ok(typed::<OfEntity>(
+            raw.ok_or(Error::UnknownName(held.id()))?,
+        )?)
+    }
+
+    /// Compare only the disclosed answers. Missing and withheld names
+    /// both resolve to None before the public UnknownName conversion.
+    pub fn same_resolution(
+        &self,
+        other: &Self,
+        name: PersistentNameId,
+        selection: &ResolutionSelection,
+    ) -> Result<bool, Error> {
+        let answer = |mut view: &Self| {
+            resolve_selected(&mut view, OfEntity::TAG, name, selection)?
+                .map(typed::<OfEntity>)
+                .transpose()
+        };
+        Ok(answer(self)? == answer(other)?)
     }
 }

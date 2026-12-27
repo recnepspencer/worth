@@ -55,7 +55,7 @@ fn streams_of_one_reader_wake_apart_yet_all_end_with_its_authority() -> Test {
     let mut s = Server::new(
         w.home.clone(),
         server.trust(&keys)?,
-        |_| Some(b"reader".to_vec()),
+        |_| Some(super::keys::caller(b"reader")),
         [11; 32],
         8,
     )?;

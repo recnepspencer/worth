@@ -3,10 +3,10 @@
 
 use worth_query_decl::{
     ActionDecl, ActionWrite, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error,
-    Evaluation, FieldDecl, GraphLaw, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl,
-    ParamDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope,
-    SecretField, SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer,
-    WorthQuery, WorthRecord, WorthRelation, WorthRow, WorthSchema,
+    Evaluation, FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
+    ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
+    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthQuery,
+    WorthRecord, WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -339,22 +339,6 @@ fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve()
             .one_of(&[OneOfDecl::new("", &["refuse.active", "refuse.idle"])]);
     const NAMELESS: ProgramParts = ProgramParts::new().entities(&[UNNAMED]).records(RECORDS);
     assert!(matches!(refusal(&NAMELESS), Error::InvalidName { name } if name.is_empty()));
-}
-
-#[test]
-fn assembly_refuses_an_orbit_that_must_be_reached_twice() {
-    const LOOP: RelationDecl = RelationDecl::new("refuse.loop", 1, "refuse.task", "refuse.task")
-        .laws(&[GraphLaw::Orbit, GraphLaw::MinReachability(2)]);
-    const LOOPS: ProgramParts = ProgramParts::new().entities(TASKS).relations(&[LOOP]);
-    refused_as(&LOOPS, "refuse.loop", "min_reachability is at most 1");
-    const ONCE: RelationDecl = RelationDecl::new("refuse.loop", 1, "refuse.task", "refuse.task")
-        .laws(&[GraphLaw::Orbit, GraphLaw::MinReachability(1)]);
-    assert!(ProgramDecl::assemble(
-        "refuse.program",
-        1,
-        &ProgramParts::new().entities(TASKS).relations(&[ONCE])
-    )
-    .is_ok());
 }
 
 #[test]

@@ -50,6 +50,7 @@ mod tx_naming;
 mod tx_scope;
 mod tx_standing;
 mod tx_stored;
+mod witnessed;
 
 pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;

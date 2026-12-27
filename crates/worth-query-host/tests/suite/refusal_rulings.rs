@@ -92,6 +92,8 @@ every_variant! {
     Error::ScheduleFailures(_) => Error::ScheduleFailures(Vec::new()),
     Error::LiveClosed => Error::LiveClosed,
     Error::NoMergeContribution => Error::NoMergeContribution,
+    Error::AccessDenied { .. } => Error::AccessDenied { record: "r" },
+    Error::UnconfinedRead => Error::UnconfinedRead,
 }
 
 #[test]

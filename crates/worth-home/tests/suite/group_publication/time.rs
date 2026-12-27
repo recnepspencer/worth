@@ -70,7 +70,7 @@ fn stepped(home: &Home, single: bool) -> Tx {
     let admission = policy
         .admit(&proof, &challenge, home.clock().unwrap(), |_| false)
         .unwrap();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.spend_fresh_auth(actor, intent, admission).unwrap();
     tx
 }
@@ -176,7 +176,7 @@ fn a_clock_outage_cannot_seize_a_lease_fire_work_or_disclose() {
     let (home, source) = setup();
     let subject = fixture(&home)[0];
     let actor = principal(1);
-    let mut takeover = home.begin(MAIN, Some(actor)).unwrap();
+    let mut takeover = home.begin(MAIN, Some(actor.into())).unwrap();
     let renewal = renewal(&home, subject);
     let issued = home.view(MAIN, actor, None).unwrap();
     let provider = effect_ledger::provider(DriverOutcome::Completed);

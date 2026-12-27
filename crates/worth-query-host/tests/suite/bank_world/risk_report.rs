@@ -192,8 +192,12 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
             .unwrap();
         assert_eq!(result, limit - 100);
     }
-    let misses = stats(Some(reading)).since(before);
-    assert_eq!((misses.executions, misses.memo_misses), (3, 3));
+    // Restoring the initial limit of 500 reuses the reopened variant.
+    let changes = stats(Some(reading)).since(before).since(hits);
+    assert_eq!(
+        (changes.executions, changes.memo_misses, changes.memo_hits),
+        (2, 2, 1)
+    );
     let other = home
         .session(super::super::fixture::entrant(&home, "other"))
         .unwrap();

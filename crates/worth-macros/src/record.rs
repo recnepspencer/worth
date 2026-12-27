@@ -9,7 +9,7 @@ use crate::field_index;
 use crate::fields::{emit_row, named_fields, position};
 use crate::schema::row_scope;
 
-const KEYS: &str = "record, version, aspect_of, scope, key(..)";
+const KEYS: &str = "record, version, aspect_of, scope, key(..), access";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -19,9 +19,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let indexes = field_index::take(&name, &mut fields, false)?.builder();
     let row = emit_row(ident, &name, version, &mut fields, false)?;
+    let mut owned = false;
     let (placement, aspect) = match attrs.take("aspect_of")? {
         Some(entry) => {
-            for extra in ["scope", "key"] {
+            for extra in ["scope", "key", "access"] {
                 if let Some(extra) = attrs.take(extra)? {
                     return Err(Error::new(
                         extra.span(),
@@ -37,6 +38,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
         None => {
             let scope = row_scope(&mut attrs, "home")?;
+            owned = is_owned(&mut attrs)?;
             let key = attrs.take("key")?.ok_or_else(|| {
                 Error::new(attrs.span(), "a keyed record names its key: add `key(field, ...)`, or `aspect_of = Entity` for an aspect")
             })?;
@@ -52,6 +54,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     attrs.finish(KEYS)?;
+    let (access, narrowed) = match owned {
+        true => (quote!(Owned), quote!(.owned())),
+        false => (quote!(BranchRead), TokenStream::new()),
+    };
     Ok(quote! {
         #row
         impl ::worth_query_decl::WorthRecord for #ident {
@@ -60,9 +66,27 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 const VERSION: u16 = <#ident as ::worth_query_decl::WorthRow>::VERSION;
                 ::worth_query_decl::RecordDecl::#placement
                     .fields(<#ident as ::worth_query_decl::WorthRow>::FIELDS)
+                    #narrowed
                     #indexes
             };
+            type Access = ::worth_query_decl::#access;
         }
         #aspect
     })
+}
+
+/// Whether `access = "owned"` is given; `access = "branch_read"` is what a
+/// record without the key has.
+fn is_owned(attrs: &mut Attrs) -> Result<bool> {
+    let Some(entry) = attrs.take("access")? else {
+        return Ok(false);
+    };
+    match entry.str()?.as_str() {
+        "owned" => Ok(true),
+        "branch_read" => Ok(false),
+        _ => Err(Error::new(
+            entry.span(),
+            "access is `\"branch_read\"` (a session holding `Read` on its branch reads it) or `\"owned\"` (only an action declaring `reads(..)` or `writes(..)` of it does)",
+        )),
+    }
 }

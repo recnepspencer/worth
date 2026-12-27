@@ -19,7 +19,6 @@ use super::preview::Staging;
 use super::{Acted, Draft};
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// An idempotency key: windowed by the instant its caller first issued
@@ -115,10 +114,9 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    core.admit(FrontDoorOp::KeyedRun)?;
-    let principal = actor.principal();
-    let mut run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
-        .requiring(action.required());
+    core.require_open()?;
+    let mut run =
+        KeyedRun::new(branch, actor, key.raw, request, key.issued()).requiring(action.required());
     if staging.is_some() {
         run = run.staged();
     }
@@ -128,7 +126,6 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     let attempt = || -> Result<T, Refused<E>> {
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
-            tx.set_gate_purpose(actor.purpose());
             let view = basis.insert(tx.view()?);
             let drafted = action.draft(core, (tx, &*view), &mut write);
             drafted.map_err(Refused::Caller)
@@ -136,7 +133,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
         let acted = match outcome? {
             KeyedOutcome::Executed(answer, landed) => match landed {
                 Landed::Published(receipt) => {
-                    let committed = super::act::landed(core, (branch, actor), receipt, attempts);
+                    let committed = super::act::landed(branch, receipt, attempts);
                     Acted::Executed(answer, committed)
                 }
                 Landed::Staged(preview) => {

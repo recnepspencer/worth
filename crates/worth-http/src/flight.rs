@@ -2,17 +2,14 @@
 //! threads. The flight table decides who leads, who waits and what is
 //! served; this wrapper only blocks the callers that wait, and completes
 //! the attempt of a leader that is gone so none of them waits on it.
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use worth_query_host::{
     try_tick_of, CancellationToken, FlightLook, FlightPolicy, FlightTable, FlightTicket, Tick,
     Timestamp,
 };
 
-/// How long a waiter sleeps between looks at its leader, and how many
-/// such sleeps may pass without any completion before it gives up.
-const LOOK: Duration = Duration::from_millis(50);
-const QUIET_LOOKS: u32 = 600;
+const WAIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// Why a flight served no value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,14 +25,12 @@ pub enum Unserved {
 /// Each key's value, fetched once for every caller that needs it.
 pub struct SingleFlight<K, V: Clone + PartialEq + Send + Sync> {
     table: Mutex<FlightTable<K, V>>,
-    landed: Condvar,
 }
 
 impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
     pub fn new(policy: FlightPolicy) -> Self {
         Self {
             table: Mutex::new(FlightTable::new(policy)),
-            landed: Condvar::new(),
         }
     }
 
@@ -44,11 +39,8 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
     /// other caller waits for it, or is served a value already held, stale
     /// or fresh.
     ///
-    /// Every key shares one condition variable, so a completion wakes the
-    /// waiters of all keys; each looks again and those still waiting sleep
-    /// on. Such a wake costs a waiter none of its patience: it rechecks
-    /// `cancel` at least every 50 ms and gives up once 30 s pass with no
-    /// completion at all, both as [`Unserved::Unavailable`].
+    /// Waiters wake when their attempt lands or their token stops.
+    /// An attempt still outstanding after 30 seconds is unavailable.
     ///
     /// The leader's `cancel` does not stop its `fetch`: `fetch` must watch
     /// the token itself. A fetch that errs, or a leader that unwinds,
@@ -75,8 +67,7 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
         fetch: &mut dyn FnMut() -> Option<V>,
     ) -> Result<V, Unserved> {
         let mut table = self.lock()?;
-        let mut quiet = 0;
-        while quiet < QUIET_LOOKS {
+        loop {
             if cancel.is_cancelled() {
                 return Err(Unserved::Unavailable);
             }
@@ -92,17 +83,17 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
                     let fetched = fetch();
                     table = leading.complete(fetched)?;
                 }
-                FlightLook::Wait => {
-                    let waited = self.landed.wait_timeout(table, LOOK);
-                    let (guard, waited) = waited.map_err(|_| Unserved::Unavailable)?;
-                    table = guard;
-                    quiet += u32::from(waited.timed_out());
+                FlightLook::Wait(landing) => {
+                    drop(table);
+                    if !landing.wait_unless_cancelled(cancel, WAIT_LIMIT) {
+                        return Err(Unserved::Unavailable);
+                    }
+                    table = self.lock()?;
                 }
                 FlightLook::Unsatisfied => return Err(Unserved::Unsatisfied),
                 FlightLook::Unavailable => return Err(Unserved::Unavailable),
             }
         }
-        Err(Unserved::Unavailable)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, FlightTable<K, V>>, Unserved> {
@@ -118,7 +109,6 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
     ) -> Result<MutexGuard<'_, FlightTable<K, V>>, Unserved> {
         let mut table = self.lock()?;
         table.complete(ticket, fetched).ok();
-        self.landed.notify_all();
         Ok(table)
     }
 }

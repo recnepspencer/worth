@@ -2,7 +2,10 @@
 
 mod laws;
 
-pub use laws::{ContinuityRule, DeleteRule, GraphBreach, GraphLaw, MergeLaw};
+pub use laws::{
+    ChangedRow, ContinuityRule, DeleteRule, EdgeDirection, GraphBreach, GraphLaw, InvariantScope,
+    MergeLaw, RefMove, MAX_FOLLOW_HOPS,
+};
 
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 use crate::{Error, Value, ValueKind};

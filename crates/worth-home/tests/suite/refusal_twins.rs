@@ -70,7 +70,7 @@ fn reverting(scopes: &[ScopeKey], emitted: Emitted) -> &'static str {
         assert_eq!(driven.unwrap().dispatched, 1);
     }
     let by = ReplayActor::Principal(ReplayAs {
-        actor,
+        actor: actor.into(),
         source: MAIN,
     });
     match home.revert_commit(MAIN, written.commit().unwrap(), by, None) {
@@ -200,7 +200,7 @@ fn answered(
     actor: EntityId,
     asks: impl FnOnce(&mut Tx) -> Result<(), Error>,
 ) -> &'static str {
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     let outcome = match asks(&mut tx) {
         Ok(()) => home.commit(tx).into_result().map(drop),
         Err(refused) => Err(refused),
@@ -324,7 +324,7 @@ fn a_group_of_unread_rows_never_says_whether_it_was_dissolved() {
             role: 0,
             members: vec![member],
         };
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         [
             revealed(tx.dissolve_group(group)),
             revealed(tx.regroup(&[group], &[part])),

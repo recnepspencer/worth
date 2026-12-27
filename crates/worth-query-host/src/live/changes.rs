@@ -8,7 +8,6 @@ use worth_value::Timestamp;
 
 use super::{Frame, LiveCursor};
 use crate::home::{discloses_alike, Mark};
-use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
 use crate::{Error, Unknown};
 
@@ -24,7 +23,7 @@ impl<P> Session<P> {
     /// follows the session onto any branch it later stands on.
     pub fn changes(&self) -> Result<Changes, Error> {
         let (branch, reader) = (self.branch()?, self.reader());
-        self.core.admit(FrontDoorOp::Subscribe)?;
+        self.core.require_open()?;
         let cursor = LiveCursor::open(&self.core, (branch, reader), self.standing())?;
         let seen = self.core.open_view(branch, reader, None)?.mark();
         Ok(Changes {

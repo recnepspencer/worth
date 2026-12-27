@@ -4,7 +4,7 @@
 //! action writes only the rows and fields it declares.
 
 use super::{Draft, Run, WriteLog};
-use crate::{home::Core, lifecycle::FrontDoorOp, Error};
+use crate::{home::Core, Error};
 use std::sync::Arc;
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
@@ -47,7 +47,7 @@ impl<'a> ActionRun<'a> {
         approved: Option<&'a worth_home::ApprovalProposal>,
         mode: Run,
     ) -> Result<Self, Error> {
-        core.admit(FrontDoorOp::Act)?;
+        core.require_open()?;
         if let Some(rule) = decl.approval_rule()
             && approved.is_none()
         {
@@ -79,12 +79,12 @@ impl<'a> ActionRun<'a> {
         {
             return Ok(run);
         }
-        let view = core.open_view(branch, super::writer(actor), None)?.view;
+        let view = core.open_view(branch, actor, None)?.view;
         if matches!(mode, Run::Keyed { .. }) {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
-            let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
+            let permitted = view.permits_acting(ability, GrantTarget::Entity(subject))?;
             Self::decide(&decl, subject, permitted, actor.principal())?;
         }
         let admission = match decl.fresh_auth_policy() {
@@ -162,6 +162,7 @@ impl<'a> ActionRun<'a> {
     ) -> Result<R, E> {
         let principal = view.audience().principal();
         self.seal(core, tx)?;
+        tx.bind_action_subject(self.subject).map_err(Error::from)?;
         let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
         self.fence(tx, principal)?;
         super::note(core, tx, principal, log.summary).map_err(Error::from)?;

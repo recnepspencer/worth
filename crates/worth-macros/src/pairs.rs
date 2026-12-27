@@ -27,7 +27,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|pad| quote!(.padded(#pad)));
     let reads = attrs.optional_names("reads")?;
     let detail = attrs.optional_names("detail_reads")?;
-    let linked = attrs.linked()?;
+    let linked = attrs.linked(false)?;
     attrs.finish(
         "pairs, version, left = Index, right = Index, row, pad, reads(..), detail_reads(..), linked(..)",
     )?;

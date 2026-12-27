@@ -47,7 +47,7 @@ pub fn escape(
     )?;
     if let Some(unbounded) = escaped.or(door) {
         let _config = config.max_job_budget(unbounded);
-        let _job = session.compute_job("unbounded", unbounded)?;
+        let _job = session.compute_job(unbounded)?;
     }
     Ok(())
 }

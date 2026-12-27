@@ -11,12 +11,12 @@ use worth_jobs::{
     Error, GrantSpec, JobAuthority, JobStatus, PluginHost, PluginId, PluginManifest, PluginState,
 };
 use worth_query_host::{
-    Ability, Disclosed, GrantTarget, ManualClock, PurposeId, Rights, Run, Timestamp, MAIN,
+    Ability, Disclosed, Grant, GrantTarget, ManualClock, PurposeId, Rights, Run, Timestamp, MAIN,
 };
 use worth_sso::{WorkloadKind, WorkloadSpec};
 use worth_value::{Clock, MonotonicInstant};
 
-use super::plugin_mart::Vault;
+use super::plugin_mart::{Orders, Vault};
 use super::plugin_world::{
     key, spec, ShipOrder, SyncOrder, Synced, Test, World, ENDPOINT, ERP, SHIPPING, VAULT,
 };
@@ -215,8 +215,19 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
         Ok(d.in_scope(VAULT).insert(Vault { owner: 1, code: 42 })?)
     })?;
     assert_eq!(session.pin()?.view(row)?.code.present(), Some(42));
-    for other in [SHIPPING, PurposeId::new(99)] {
-        let elsewhere = w.home.session(principal)?.with_purpose(Some(other));
+    // Granted the rows of the branch for every purpose, it enters and reads
+    // them for another one too: the field alone stays withheld there.
+    let g = w.home.governance();
+    let (main, vault) = (GrantTarget::Branch(MAIN), GrantTarget::Scope(VAULT));
+    for (id, ability, target) in [
+        (&b"enter"[..], Ability::Enter, main),
+        (&b"rows"[..], Ability::Read, vault),
+    ] {
+        let rights = Rights::of(&[ability]);
+        g.grant(&Grant::allow(g.grant_id(id), principal, rights, target))?;
+    }
+    for other in [None, Some(SHIPPING), Some(PurposeId::new(99))] {
+        let elsewhere = w.home.session(principal)?.with_purpose(other);
         let seen = elsewhere.pin()?.view(row)?;
         assert_eq!(
             (seen.owner, seen.code),
@@ -224,12 +235,42 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
             "{other:?}"
         );
     }
+    g.revoke(main, g.grant_id(b"enter"))?;
+    g.revoke(vault, g.grant_id(b"rows"))?;
     PluginHost::suspend(&w.home, &w.idp, plugin.installed.plugin_id())?;
     assert!(w
         .home
         .govern_read(|tx| tx.grants_held_by(principal))?
         .is_empty());
-    let _ = MAIN;
+    Ok(())
+}
+
+/// A plugin's code cannot reuse its principal for a purpose its publisher
+/// never signed: its branch, its orders and its catalog all close.
+#[test]
+fn a_plugins_principal_reads_nothing_for_another_purpose() -> Test {
+    let w = World::new()?;
+    let erp = w.install("erp", ERP, 0x4552_5001)?;
+    let session = PluginHost::open_session(&w.home, erp.installed.plugin_id())?;
+    session.act::<Synced, _>(Run::Fresh, |d| super::plugin_world::land(d, &order(7, 1)))?;
+    let principal = erp.installed.principal();
+    let rows = |purpose| -> Test<usize> {
+        let session = w.home.session(principal)?.with_purpose(purpose);
+        Ok(session.pin()?.query(Orders)?.rows().len())
+    };
+    assert_eq!(rows(Some(ERP))?, 1);
+    for other in [None, Some(SHIPPING)] {
+        assert!(rows(other).is_err(), "{other:?} enters the branch");
+    }
+    // Entering for every purpose still discloses no order it was granted.
+    let g = w.home.governance();
+    let enter = Rights::of(&[Ability::Enter, Ability::Read]);
+    let main = GrantTarget::Branch(MAIN);
+    g.grant(&Grant::allow(g.grant_id(b"enter"), principal, enter, main))?;
+    for other in [None, Some(SHIPPING)] {
+        assert_eq!(rows(other)?, 0, "{other:?} reads the orders");
+    }
+    assert_eq!(rows(Some(ERP))?, 1);
     Ok(())
 }
 

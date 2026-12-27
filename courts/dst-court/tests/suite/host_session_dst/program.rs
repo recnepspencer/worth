@@ -136,13 +136,14 @@ pub fn intent(operation: u64) -> EffectIntent {
 pub fn builder(
     media: impl worth_query_host::Media + 'static,
     clock: &Arc<ManualClock>,
+    memo: worth_query_host::MemoBudget,
 ) -> HomeBuilder<Vault> {
     let config = HomeConfig::new(
         HOME,
         clock.clone(),
         worth_query_host::CursorKey::new([9; 32]),
     );
-    configured(media, config)
+    configured(media, config.memo_budget(memo))
 }
 
 pub(super) fn configured(

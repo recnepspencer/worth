@@ -16,7 +16,7 @@ use crate::rows::{
 use crate::schema::{DerivedDecl, Emissions, Local};
 use crate::Error;
 
-const PLACE: DirectoryRow = DirectoryRow {
+pub(in crate::commit) const PLACE: DirectoryRow = DirectoryRow {
     cluster: cluster_of(ScopeKey::WITNESSED),
     scope: ScopeKey::WITNESSED,
 };
@@ -90,7 +90,7 @@ pub(super) fn materialize(
             let (key, settled) = (local.1.clone(), None);
             let slot = OwnershipRow { key, settled };
             tx.rows.put(writer.with_item(row), slot.cell())?;
-            for (key, record) in witness_records(row, &witnesses) {
+            for (key, record) in witness_records(row, &witnesses, None) {
                 tx.rows.put(key, record)?;
             }
         }
@@ -125,7 +125,15 @@ pub(super) fn retire(tx: &mut Tx, writer: RowKey, row: EntityId) -> Result<(), E
     let witnesses = listed(tx, row)?.ok_or(Error::Corrupt("settled row witnesses"))?;
     erase(tx, row)?;
     tx.rows.delete(writer.with_item(row))?;
-    for (key, _) in witness_records(row, &witnesses) {
+    forget(tx, row, &witnesses)
+}
+
+pub(in crate::commit) fn forget(
+    tx: &mut Tx,
+    row: EntityId,
+    witnesses: &[EntityId],
+) -> Result<(), Error> {
+    for (key, _) in witness_records(row, witnesses, None) {
         tx.rows.delete(key)?;
     }
     Ok(())

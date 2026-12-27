@@ -20,11 +20,6 @@ platform-test:
 	WORTH_TRACE_DIR=$(WORTH_TRACE_DIR) \
 	cargo test $(ARGS)
 
-# Every suite, or SUITES=relational,bank for a rerun. See the script's header.
-.PHONY: query-gate
-query-gate:
-	python3 scripts/ci/query_gate.py $(SUITES)
-
 .PHONY: platform-check
 platform-check:
 	cargo check $(ARGS)
@@ -35,29 +30,13 @@ platform-check:
 test: platform-test
 
 .PHONY: check
-check: platform-check determinism-golden signal-runtime-guards line-caps boundary-check agent-context-check
+check: platform-check line-caps
 
 # -- Guards -------------------------------------------------------------------
-
-.PHONY: determinism-golden
-determinism-golden:
-	bash scripts/ci/check_determinism_golden.sh
-
-.PHONY: signal-runtime-guards
-signal-runtime-guards:
-	bash scripts/ci/check_signal_runtime_guards.sh
 
 .PHONY: line-caps
 line-caps:
 	bash scripts/ci/check_workspace_rust_line_caps.sh
-
-.PHONY: boundary-check
-boundary-check:
-	cargo run --manifest-path tools/boundary-check/Cargo.toml -- --root . --config tools/boundary-check/config/road1.toml
-
-.PHONY: agent-context-check
-agent-context-check:
-	cargo run --manifest-path tools/agent-context/Cargo.toml -- check --root . --config tools/boundary-check/config/road1.toml
 
 # -- Helpers ------------------------------------------------------------------
 

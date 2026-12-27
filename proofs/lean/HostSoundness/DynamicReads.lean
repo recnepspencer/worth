@@ -3,8 +3,8 @@ System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
 In crates/worth-query-host/src/read/memo/dynamic.rs, Confined::track_row and
 dynamic_ids record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
-kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs valid compares ordered prefixes
-on both sides (deletion mutant) and crates/worth-query-host/src/read/memo/keys.rs changed_since advances row
+kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs compare compares ordered prefixes
+on both sides (deletion mutant) and crates/worth-query-host/src/read/memo/dependencies.rs Columns::unchanged compares row
 versions on disclosed changes. Assume complete row diffs, retained pins,
 faithful dependency encoding and deterministic producers. A failed diff
 forces recomputation outside this model. Nat encodes an entire disclosed

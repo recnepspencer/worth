@@ -42,7 +42,7 @@ fn a_live_window_sleeps_through_edits_outside_its_box_and_wakes_for_a_coverage_g
         Ok((root, step(2)?, step(42)?))
     });
     let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
-    let mut live = (session.live_settled::<PlacedAreas>(probe, Pace::immediate())).unwrap();
+    let mut live = (session.live_settled::<ProjectedAreas>(probe, Pace::immediate())).unwrap();
     let Frame::Reset(page) = live.poll().unwrap() else {
         panic!("missing first page")
     };

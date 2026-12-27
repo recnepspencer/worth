@@ -2,7 +2,6 @@
 
 use super::additive_set::SetEntry;
 use super::field::FieldOutcome;
-use crate::algebra::signed_delta::{at_most, SignedDelta};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -12,7 +11,7 @@ verus! {
     pub open spec fn effectively_equal(left: FieldOutcome, right: FieldOutcome) -> bool {
         match (left, right) {
             (FieldOutcome::Count(left), FieldOutcome::Count(right)) =>
-                left.value() == right.value(),
+                left == right,
             (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => left@ == right@,
             (FieldOutcome::Count(_), _) | (FieldOutcome::Entries(_), _)
             | (_, FieldOutcome::Count(_)) | (_, FieldOutcome::Entries(_)) => false,
@@ -61,17 +60,11 @@ verus_loop_fn! {
 }
 
 verus_fn! {
-    fn same_count(left: SignedDelta, right: SignedDelta) -> (same: bool);
-    ensures { same == (left.value() == right.value()), }
-    body { at_most(left, right) && at_most(right, left) }
-}
-
-verus_fn! {
     fn same_outcome(left: &FieldOutcome, right: &FieldOutcome) -> (same: bool);
     ensures { same == effectively_equal(*left, *right), }
     body {
         match (left, right) {
-            (FieldOutcome::Count(left), FieldOutcome::Count(right)) => same_count(*left, *right),
+            (FieldOutcome::Count(left), FieldOutcome::Count(right)) => *left == *right,
             (FieldOutcome::Entries(left), FieldOutcome::Entries(right)) => {
                 same_entries(left, right)
             }

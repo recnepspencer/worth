@@ -25,8 +25,6 @@ pub enum HomeLifecycle {
 }
 
 impl HomeLifecycle {
-    pub const ALL: &'static [Self] = &[Self::Open, Self::Closing, Self::Sealed, Self::Closed];
-
     const fn rank(self) -> u8 {
         match self {
             Self::Open => 0,

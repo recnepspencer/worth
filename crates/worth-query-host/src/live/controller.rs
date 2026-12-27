@@ -76,7 +76,7 @@ impl<P> LiveStreamController<P> {
     /// until it is narrowed to what its query reads. A watch whose reader's
     /// authority has moved serves only the interests that saw it move.
     pub(super) fn interest(&self) -> Result<Arc<Subscription>, Error> {
-        self.core.admit(crate::lifecycle::FrontDoorOp::Live)?;
+        self.core.require_open()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let mut queries = self.queries.lock()?;
         queries.retain(|q| q.strong_count() != 0);

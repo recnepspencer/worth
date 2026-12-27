@@ -1,17 +1,23 @@
-//! `SharedCachePool`: the physical frame cache, shareable across homes.
+//! `SharedCachePool`: the cache of page frames and decoded nodes, shareable
+//! across homes.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use worth_id::{usize_to_u64, HomeId};
 
-use crate::cache::shard::{FrameKey, Shard};
+use crate::cache::decoded::Evicted;
+use crate::cache::entry::{FrameKey, NewFrame};
+use crate::cache::shard::Shard;
 use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
 
 /// How many independently locked shards the cache has.
 pub const CACHE_SHARDS: usize = 16;
 
-/// The physical frame cache: 16 independently locked two-tier CLOCK shards
-/// holding page frames keyed by `(HomeId, page slot)`.
+/// The cache: 16 independently locked two-tier CLOCK shards holding page
+/// frames keyed by `(HomeId, page slot)`, and beside them the nodes each
+/// [`crate::DecodedCache`] decoded from those pages. Frames and nodes share
+/// one ceiling, `cache_bytes`, and one eviction policy.
 ///
 /// Every store gets a private pool by default. Pass one pool to many stores
 /// (`StoreConfig::with_cache_pool`) and a thousand tenant homes in one process
@@ -31,6 +37,7 @@ struct PoolInner {
     envelope: StorageBudgetEnvelope,
     shards: [Mutex<Shard>; CACHE_SHARDS],
     pinned: Mutex<u64>,
+    decoded_caches: AtomicU64,
 }
 
 /// A snapshot of the cache's occupancy and behaviour.
@@ -38,13 +45,16 @@ struct PoolInner {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CacheStats {
     pub frames: usize,
+    /// Bytes of page frames. With `decoded_bytes`, at most `cache_bytes`.
     pub resident_bytes: u64,
+    /// Bytes of decoded nodes, over every home of the pool.
+    pub decoded_bytes: u64,
     pub pinned_bytes: u64,
     pub dirty_bytes: u64,
     pub hits: u64,
     pub misses: u64,
     pub evictions: u64,
-    /// Admissions refused because a shard held no evictable frame.
+    /// Admissions refused because a shard held nothing evictable.
     pub saturations: u64,
     /// The most probes any single admission spent.
     pub max_probes: usize,
@@ -60,6 +70,7 @@ impl SharedCachePool {
                 envelope,
                 shards,
                 pinned: Mutex::new(0),
+                decoded_caches: AtomicU64::new(0),
             }),
         }
     }
@@ -82,15 +93,16 @@ impl SharedCachePool {
         };
         for shard in &self.inner.shards {
             let shard = lock(shard);
-            stats.frames += shard.len();
+            stats.frames += shard.frames;
             stats.resident_bytes += shard.resident;
+            stats.decoded_bytes += shard.decoded;
             stats.dirty_bytes += shard.dirty;
             stats.hits += shard.counters.hits;
             stats.misses += shard.counters.misses;
             stats.evictions += shard.counters.evictions;
             stats.saturations += shard.counters.saturations;
             stats.max_probes = stats.max_probes.max(shard.counters.max_probes);
-            stats.max_shard_frames = stats.max_shard_frames.max(shard.len());
+            stats.max_shard_frames = stats.max_shard_frames.max(shard.frames);
         }
         stats
     }
@@ -99,28 +111,33 @@ impl SharedCachePool {
         lock(&self.inner.pinned)
     }
 
+    /// An id no other decoded cache of this pool has had.
+    pub(super) fn next_decoded_cache(&self) -> u64 {
+        self.inner.decoded_caches.fetch_add(1, Ordering::Relaxed)
+    }
+
     fn shard(&self, key: FrameKey) -> MutexGuard<'_, Shard> {
+        self.shard_for(key.home, key.slot)
+    }
+
+    /// The shard a page slot's frame and decoded nodes live in.
+    pub(super) fn shard_for(&self, home: HomeId, slot: u64) -> MutexGuard<'_, Shard> {
         let shards = &self.inner.shards;
         let [first, ..] = shards;
         // `shard_index` is a residue modulo `CACHE_SHARDS`, so it always
         // names one of the shards and the first is never substituted.
-        lock(shards.get(shard_index(key.home, key.slot)).unwrap_or(first))
+        lock(shards.get(shard_index(home, slot)).unwrap_or(first))
     }
 
     pub(crate) fn lookup(&self, key: FrameKey, generation: u64) -> Option<Arc<[u8]>> {
         self.shard(key).lookup(key, generation)
     }
 
-    pub(crate) fn insert(
-        &self,
-        key: FrameKey,
-        generation: u64,
-        bytes: Arc<[u8]>,
-        dirty: bool,
-    ) -> Result<(), Error> {
+    /// Admits a frame. The caller drops `evicted` once it holds no lock a
+    /// decoded node's drop could take: its page table's above all.
+    pub(crate) fn insert(&self, frame: NewFrame, evicted: &mut Evicted) -> Result<(), Error> {
         let envelope = self.inner.envelope.for_shard();
-        self.shard(key)
-            .insert(&envelope, key, generation, bytes, dirty)
+        self.shard(frame.key).insert(&envelope, frame, evicted)
     }
 
     pub(crate) fn mark_clean(&self, key: FrameKey, generation: u64) {
@@ -134,9 +151,10 @@ impl SharedCachePool {
         }
     }
 
-    /// Drops every frame of `home`. A fresh open of a home owns no frame an
-    /// earlier open left behind: one that crashed or closed with unwritten
-    /// frames would otherwise hold them dirty, unevictable, for good.
+    /// Drops every frame of `home`; decoded nodes go with their own cache.
+    /// A fresh open of a home owns no frame an earlier open left behind: one
+    /// that crashed or closed with unwritten frames would otherwise hold
+    /// them dirty, unevictable, for good.
     pub(crate) fn forget(&self, home: HomeId) {
         let released: u64 = self
             .inner
@@ -191,7 +209,7 @@ impl SharedCachePool {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -67,7 +67,7 @@ fn a_transaction_view_outlives_its_transaction_and_the_last_branch() {
     let blobs = home.blobs();
     let id = blobs.put(b"a").unwrap();
     let (node, _) = insert_blob(&home, branch, id);
-    let tx = home.begin(branch, Some(who)).unwrap();
+    let tx = home.begin(branch, Some(who.into())).unwrap();
     let view = tx.view().unwrap();
     home.delete_branch(branch, None, worth_home::DeleteNote::None)
         .unwrap();
@@ -224,7 +224,7 @@ fn a_refused_field_write_leaves_the_same_ticket_available_in_the_draft() {
     let mut upload = home.begin_upload(who).unwrap();
     upload.push(b"retry").unwrap();
     let ticket = upload.commit().unwrap();
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     let node = tx.create(NODE, 0, SCOPE).unwrap();
     assert!(matches!(
         tx.bind_blob(node, LENGTH, ticket),

@@ -55,6 +55,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "p.length :: p", "p"),
     ("budget: admission allows one byte over the limit", "StoreBudgetEnvelope.lean",
      "held + more ≤ limit)", "held + more ≤ limit + 1)"),
+    ("budget: decoded nodes are admitted beside a full cache", "StoreBudgetEnvelope.lean",
+     "| .decoded bytes => (u.resident + u.decoded, bytes, e.cache)", "| .decoded bytes => (u.decoded, bytes, e.cache)"),
     ("budget: a pin is charged to the dirty budget", "StoreBudgetEnvelope.lean",
      "| .pin bytes => { u with pinned := u.pinned + bytes }", "| .pin bytes => { u with dirty := u.dirty + bytes }"),
     ("budget: envelope leaves no room for clean frames", "StoreBudgetEnvelope.lean",
@@ -139,6 +141,24 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  | .withheld => (some .withheld, [])\n  | .sealed => (some .sealed, [])",
      "  | .withheld => ((materialize store field).1.map fun _ => .withheld, (materialize store field).2)\n"
      "  | .sealed => ((materialize store field).1.map fun _ => .sealed, (materialize store field).2)"),
+    ("cow: stage index root before dirty blocks sync", "CowIndexRecovery.lean",
+     "(synced : allSynced s.syncedBlocks p.nextPtrs)",
+     "(synced : allSynced s.arena.length p.nextPtrs)"),
+    ("cow: overwrite block in place instead of appending CoW block", "CowIndexRecovery.lean",
+     "arena := s.arena ++ [⟨group, value⟩]",
+     "arena := s.arena.set 0 ⟨group, value⟩"),
+    ("cow: syncBlocks advances past arena length", "CowIndexRecovery.lean",
+     "CowStep s { s with syncedBlocks := s.arena.length }",
+     "CowStep s { s with syncedBlocks := s.arena.length + 1 }"),
+    ("replica: retire WAL ahead of continuity base", "CowIndexRecovery.lean",
+     "walFirst := s.durable + 1",
+     "walFirst := s.durable + 2"),
+    ("replica: double manifest write per imported record", "CowIndexRecovery.lean",
+     "{ s with durable := s.walTip, manifestWrites := s.manifestWrites + 1 }",
+     "{ s with durable := s.walTip, manifestWrites := s.manifestWrites + 2 }"),
+    ("replica: crash drops durable WAL tip below durable manifest", "CowIndexRecovery.lean",
+     "def replicaCrashRecover (s : ReplicaState) : ReplicaState :=\n  { s with walTip := s.durable }",
+     "def replicaCrashRecover (s : ReplicaState) : ReplicaState :=\n  { s with walTip := s.base }"),
 ]
 
 

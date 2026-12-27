@@ -2,6 +2,7 @@
 //! cover all of them. Target writes retain each endpoint's role, even
 //! when the same row is also edited or linked by a different relation.
 
+mod witnessed;
 use super::merge_inputs::MergeInputs;
 use crate::Error;
 use std::{
@@ -18,16 +19,21 @@ use worth_relational::{
 /// already have dropped the edge, but a resolution that restores it or
 /// transfers the name must still pass normal authorization.
 pub(crate) struct Changes<'a> {
-    bases: &'a [RowSpace],
-    source: &'a RowSpace,
+    pub(super) bases: &'a [RowSpace],
+    authored: Option<&'a BTreeSet<worth_id::EntityId>>,
+    pub(super) source: &'a RowSpace,
     landing: Option<&'a Draft>,
 }
 impl<'a> Changes<'a> {
     pub(crate) fn between([before, after]: [&'a RowSpace; 2]) -> Self {
+        Self::from_bases(std::slice::from_ref(before), after)
+    }
+    pub(crate) fn from_bases(bases: &'a [RowSpace], source: &'a RowSpace) -> Self {
         Self {
-            bases: std::slice::from_ref(before),
-            source: after,
+            bases,
+            source,
             landing: None,
+            authored: None,
         }
     }
     pub(crate) fn merging(inputs: &'a MergeInputs, landing: Option<&'a Draft>) -> Self {
@@ -35,7 +41,12 @@ impl<'a> Changes<'a> {
             bases: &inputs.bases,
             source: &inputs.source,
             landing,
+            authored: Some(&inputs.authored),
         }
+    }
+    pub(super) fn with_authored(mut self, rows: &'a BTreeSet<worth_id::EntityId>) -> Self {
+        self.authored = Some(rows);
+        self
     }
     fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
         if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {
@@ -69,7 +80,11 @@ impl<'a> Changes<'a> {
     ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
         let mut judged = Cow::Borrowed(keys);
         for key in keys {
-            if schema.emitted_row(key) || self.cleanup(schema, key)? {
+            if schema.emitted_row(key)
+                || self.retired(schema, key)?
+                || self.restored(schema, key)?
+                || self.cleanup(schema, key)?
+            {
                 judged.to_mut().remove(key);
             }
         }
@@ -240,7 +255,12 @@ impl Writes {
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],
     ) -> Result<(), Error> {
+        let mut actions = BTreeSet::new();
         visit(keys, sides, |row, target, holder| {
+            if schema.authored_witnesses(row.entity().table()) {
+                actions.insert(row.entity());
+                return;
+            }
             let ability =
                 target.and_then(|kind| schema.relation(kind).ok()?.required_target_ability());
             let needed = self.required.entry(row).or_insert(Rights::NONE);
@@ -248,7 +268,26 @@ impl Writes {
             if holder || ability.is_some() {
                 *needed = needed.with(Ability::Read);
             }
-        })
+        })?;
+        for row in actions {
+            for side in sides {
+                if let Some((subject, witnesses)) = side.witnessed_action(row)? {
+                    for witness in witnesses {
+                        for placement in sides {
+                            if let Some(at) = placement.placement(witness)? {
+                                let at = RowRef::new(witness, at.scope);
+                                let rights = self.required.entry(at).or_insert(Rights::NONE);
+                                *rights = rights.with(Ability::Read);
+                                if subject == witness {
+                                    *rights = rights.with(Ability::Write);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     pub(super) fn touched(&self) -> Vec<RowRef> {
         self.required.keys().copied().collect()

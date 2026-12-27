@@ -15,7 +15,6 @@ use worth_relational::{DelegatedChange, MAIN};
 
 use super::Session;
 use crate::home::PrincipalId;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// The governance a session's principal may exercise itself: only a
@@ -33,11 +32,20 @@ impl<'s, P> DelegatedGovernance<'s, P> {
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
         let session = self.session;
         session.core.require_live(session.branch()?)?;
-        let op = FrontDoorOp::DelegatedGovernance;
-        let mut tx = (session.core).open_tx(MAIN, session.reader(), op)?;
-        tx.govern(change)?;
-        session.core.rel.commit(tx).into_result()?;
-        Ok(())
+        for _ in 0..crate::DEFAULT_RACE_RETRY_LIMIT {
+            let mut tx = session.core.open_tx(MAIN, session.reader())?;
+            tx.govern(change)?;
+            let outcome = session.core.rel.commit(tx);
+            if let worth_home::CommitOutcome::ProvenNoEffect(error) = &outcome
+                && error.is_lost_race()
+            {
+                continue;
+            }
+            return outcome.into_result().map(drop).map_err(Error::from);
+        }
+        Err(Error::Contended {
+            attempts: crate::DEFAULT_RACE_RETRY_LIMIT,
+        })
     }
 
     /// The grant id `label` names in this home, as

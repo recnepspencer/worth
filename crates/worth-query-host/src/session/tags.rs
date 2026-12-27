@@ -5,7 +5,6 @@ use worth_authz::Ability;
 use worth_id::{BranchId, CommitId};
 
 use super::SessionBranches;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// A compare-and-swap on one tag. Creation expects an empty slot.
@@ -20,7 +19,7 @@ impl<P> SessionBranches<'_, P> {
     /// The commit in `slot`, or none when empty or outside this branch's
     /// history. A hidden branch refuses exactly like a missing branch.
     pub fn tag(&self, branch: BranchId, slot: u32) -> Result<Option<CommitId>, Error> {
-        self.core().admit(FrontDoorOp::Branches)?;
+        self.core().require_open()?;
         let opened = self.core().open_view(branch, self.session.reader(), None)?;
         self.core()
             .release_through(&opened.view, || opened.view.branch_tag(slot))

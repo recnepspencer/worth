@@ -1,5 +1,5 @@
 //! A logic netlist: cells joined by an acyclic drive relation, a placement
-//! aspect indexed on a spatial grid, coupled required producers, a
+//! aspect and spatially indexed cells, coupled required producers, a
 //! merge-only report and blob-backed waveforms.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,12 +42,12 @@ pub enum CellKind {
 pub struct Cell {
     pub kind: CellKind,
     pub name: PersistentNameId,
+    pub footprint: SpatialBox<2>,
 }
 
 #[derive(WorthRecord)]
 #[worth(record = "netlist.cell.placement", aspect_of = Cell)]
 pub struct Placement {
-    pub footprint: SpatialBox<2>,
     pub layer: u8,
 }
 
@@ -97,7 +97,7 @@ pub struct TimingSlack;
 pub struct MergeReport;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "netlist.placement_grid", on = Placement, spatial(footprint))]
+#[worth(index = "netlist.placement_grid", on = Cell, spatial(footprint))]
 pub struct PlacementGrid;
 
 #[derive(WorthMultikeyIndex)]
@@ -109,7 +109,7 @@ pub struct WaveformTags;
 pub struct WaveformsByCell;
 
 #[derive(WorthAction)]
-#[worth(action = "netlist.place", writes(Placement))]
+#[worth(action = "netlist.place", writes(Cell, Placement))]
 pub struct Place {
     pub cell: EntityRef<Cell>,
     pub footprint: SpatialBox<2>,
@@ -169,11 +169,11 @@ fn netlist_indexes_cover_spatial_set_and_ordered_keys() {
     assert!(matches!(
         PlacementGrid::INDEX.kind(),
         IndexKind::Spatial {
-            field: 0,
+            field: 2,
             partition: None
         }
     ));
-    assert_eq!(PlacementGrid::INDEX.on(), "netlist.cell.placement");
+    assert_eq!(PlacementGrid::INDEX.on(), "netlist.cell");
     assert!(matches!(
         WaveformTags::INDEX.kind(),
         IndexKind::Each { field: 2, .. }

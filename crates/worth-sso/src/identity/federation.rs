@@ -217,6 +217,11 @@ impl IdentityHome {
         Ok(self.0.home.governance().find_principal(principal_key)?.1)
     }
 
+    /// Whether the principal `principal_key` names is active.
+    pub(super) fn is_active(&self, principal_key: &[u8]) -> Result<bool, Error> {
+        Ok(self.standing_of(principal_key)? == PrincipalStatus::Active)
+    }
+
     /// Admits the user a verified sign-in names: registers it when it is
     /// new, refuses it once deactivated, and, when `provider` syncs
     /// groups, moves its memberships to the groups the sign-in claims, all

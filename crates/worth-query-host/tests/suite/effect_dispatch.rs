@@ -375,3 +375,17 @@ fn configuration_rejects_a_horizon_beyond_the_authority_clock_range() {
         .effect_retry(policy)
         .is_err());
 }
+
+#[test]
+fn a_provider_can_report_while_close_waits_for_a_session() {
+    let clock = clock();
+    let (home, session, _) = ops(&clock);
+    enqueue(&session, 1);
+    let ledger = home.effects();
+    let pin = dispatch_one(&ledger, DriverOutcome::Uncertain);
+    assert!(home.close().is_err());
+    assert!(ledger.due_effects(1).is_err());
+    ledger.report(pin, ReconcileOutcome::Confirmed).unwrap();
+    drop(session);
+    home.close().unwrap();
+}

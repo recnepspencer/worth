@@ -75,6 +75,14 @@ impl Settling {
     }
 }
 
+impl super::Lowered {
+    /// What the settled producer `name` writes.
+    pub(crate) fn settled_by(&self, name: &'static str) -> Result<&Settling, Error> {
+        let by = self.settling.values().find(|by| by.producer == name);
+        by.ok_or(Error::Undeclared { name })
+    }
+}
+
 type Layouts = BTreeMap<TableId, EntityLayout>;
 
 /// Every settled producer of `parts`, by the table of its rows.

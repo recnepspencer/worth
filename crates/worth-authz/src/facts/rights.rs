@@ -4,6 +4,7 @@
 use std::fmt;
 
 use super::ability::{Ability, AbilityId};
+use super::{Grant, GrantEffect, GrantTarget};
 
 /// A set of [`Ability`] values: a mask of the built-in abilities and the
 /// domain abilities by ascending canonical [`AbilityId`].
@@ -52,6 +53,25 @@ impl Rights {
         .with(Ability::Protect)
         .with(Ability::BreakGlass)
         .with(Ability::Delete);
+
+    /// The abilities that change a row, a head or a protection. An allow
+    /// bound to a purpose never opens one: a purpose is why a caller reads,
+    /// never why it may write.
+    pub(crate) const CHANGING: Self = Self::NONE
+        .with(Ability::Write)
+        .with(Ability::Merge)
+        .with(Ability::Approve)
+        .with(Ability::Commit)
+        .with(Ability::Protect)
+        .with(Ability::BreakGlass)
+        .with(Ability::Delete);
+
+    /// The abilities that only disclose.
+    pub const DISCLOSING: Self = Self::NONE
+        .with(Ability::Read)
+        .with(Ability::ReadSensitive)
+        .with(Ability::Reveal)
+        .with(Ability::Enter);
 
     /// The set holding exactly `abilities`.
     ///
@@ -330,4 +350,25 @@ const fn merge(
 /// therefore applies to every older pinned read at once.
 pub fn effective_rights(selected: Rights, current_head: Rights) -> Rights {
     selected.intersect(current_head)
+}
+
+/// What each allow among `grants` may ever open on its target, in the order
+/// given: at some instant, for some purpose, whatever a deny takes today. A
+/// grant that opens nothing for its purpose is left out. A quarantine or a
+/// least-privilege check decides on this, never on what stands at one
+/// instant.
+pub fn may_ever_hold<'g>(
+    grants: impl IntoIterator<Item = &'g Grant>,
+) -> Vec<(GrantTarget, Rights)> {
+    (grants.into_iter())
+        .filter(|grant| grant.effect() == GrantEffect::Allow)
+        .map(|grant| {
+            let opens = match grant.purpose() {
+                None => grant.rights(),
+                Some(_) => grant.rights().without(Rights::CHANGING),
+            };
+            (grant.target(), opens)
+        })
+        .filter(|(_, opens)| !opens.is_empty())
+        .collect()
 }

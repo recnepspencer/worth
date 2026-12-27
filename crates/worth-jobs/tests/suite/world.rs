@@ -52,15 +52,19 @@ pub struct Request {}
 
 /// Attaches a rendered quote: the job's admission.
 #[derive(WorthAction)]
-#[worth(action = "desk.attach", writes(Rendering, Artifact, JobRun))]
+#[worth(
+    action = "desk.attach",
+    writes(Rendering, Artifact, Worker, Published, JobRun)
+)]
 pub struct Attach {}
 
+use super::attempt_custody::{Published, Worker};
 use super::worker_control::{Artifact, Export};
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering,Artifact],
+    entities: [Rendering,Artifact,Worker,Published],
     records: [JobRun],
     queries: [Renderings],
     actions: [Request, Attach],

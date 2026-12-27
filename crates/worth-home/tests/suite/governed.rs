@@ -242,7 +242,7 @@ pub(crate) fn act_as(
     (branch, who): (BranchId, u64),
     action: impl FnOnce(&mut Tx) -> Result<(), Error>,
 ) -> Result<Option<CommitId>, Error> {
-    let mut tx = home.begin(branch, Some(principal(who)))?;
+    let mut tx = home.begin(branch, Some(principal(who).into()))?;
     action(&mut tx)?;
     Ok(home.commit(tx).into_result()?.commit())
 }

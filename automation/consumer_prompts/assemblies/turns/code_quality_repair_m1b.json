@@ -1,7 +1,0 @@
-{
-  "kind": "assembly",
-  "parts": [
-    { "asset_id": "turns/m1b_code_quality_repair" },
-    { "asset_id": "handoff/read_findings" }
-  ]
-}

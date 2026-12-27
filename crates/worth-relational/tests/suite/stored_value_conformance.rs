@@ -58,7 +58,7 @@ fn every_kind() -> Vec<Value> {
         Value::Bool(true),
         Value::Int(1),
         Value::UInt(1),
-        Value::Float(CanonicalF64::from_bits(1)),
+        Value::Float(CanonicalF64::from_bits(1).expect("finite fixture")),
         Value::Date(CivilDate::from_days_since_unix_epoch(1)),
         Value::Timestamp(Timestamp::from_unix_micros(1)),
         Value::Entity(EntityId::new(TableId::new(6), 7, 1)),

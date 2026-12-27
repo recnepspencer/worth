@@ -17,6 +17,8 @@ worth-id.workspace = true
 worth-ptree.workspace = true
 worth-signal.workspace = true
 worth-value.workspace = true
+worth-query-host.workspace = true
+worth-query-decl.workspace = true
 
 # The court installs a counting global allocator, which needs `unsafe impl
 # GlobalAlloc`; worth-signal itself stays `#![forbid(unsafe_code)]`.

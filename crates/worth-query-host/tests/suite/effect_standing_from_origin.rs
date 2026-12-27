@@ -2,11 +2,12 @@
 //! sent, inside its own attempt: the ledger row and the actor's right to
 //! enter `MAIN` join its read set, so a settlement or a revocation landing
 //! before the seal runs it again and refuses it. An actor that may not
-//! enter the origin learns nothing: it is refused exactly as for an
-//! effect that was never sent.
+//! enter the origin is refused for that right, alike whether or not the
+//! effect was ever sent; one that may enter it is told the effect closed.
 
+use worth_authz::Error::MissingRight;
 use worth_query_host::{
-    Acted, BranchId, EntityId, Error, Grant, GrantTarget, Home, Run, Session, MAIN,
+    Ability, Acted, BranchId, EntityId, Error, Grant, GrantTarget, Home, Run, Session, MAIN,
 };
 
 use super::effect_standing_races::{spine, Finishes};
@@ -63,6 +64,23 @@ fn closed(effect: u64) -> worth_relational::Error {
     worth_relational::Error::EffectClosed { effect }
 }
 
+/// Refused for a right to read `origin`, which `who` does not hold.
+fn barred(refused: Result<(), Error>, who: EntityId, origin: BranchId) -> bool {
+    let Err(Error::Authz(missing)) = refused else {
+        return false;
+    };
+    let MissingRight {
+        principal,
+        ability,
+        target,
+    } = *missing
+    else {
+        return false;
+    };
+    (principal, target) == (who, GrantTarget::Branch(origin))
+        && matches!(ability, Ability::Enter | Ability::Read)
+}
+
 /// A principal holding editor rights on `branch` alone.
 fn outsider(home: &Home<Ops>, branch: BranchId) -> EntityId {
     let g = home.governance();
@@ -84,7 +102,8 @@ fn a_live_effect_of_the_origin_passes_and_any_other_refuses_alike() {
         closed(id + 1)
     );
     let unknown = BranchId::new(u64::MAX);
-    assert_eq!(spine(decide(&session, (id, unknown), || {}).0), closed(id));
+    let refused = decide(&session, (id, unknown), || {}).0;
+    assert!(barred(refused, session.principal(), unknown));
     home.effects().drive_effects(&Finishes, 1).unwrap();
     assert_eq!(spine(decide(&session, (id, MAIN), || {}).0), closed(id));
 }
@@ -93,14 +112,16 @@ fn a_live_effect_of_the_origin_passes_and_any_other_refuses_alike() {
 fn an_origin_the_actor_may_not_enter_refuses_as_an_unsent_effect() {
     let refusal = |unsent: Option<u64>| {
         let (home, _, intake, id) = forked_twin(unsent);
-        let session = home.session(outsider(&home, intake)).unwrap();
+        let who = outsider(&home, intake);
+        let session = home.session(who).unwrap();
         session.branches().switch(intake).unwrap();
         let (refused, runs) = decide(&session, (id, MAIN), || {});
-        (format!("{refused:?}"), runs, id)
+        let told = format!("{refused:?}");
+        assert!(barred(refused, who, MAIN), "{told}");
+        (told, runs, id)
     };
     let live = refusal(None);
     assert_eq!(live, refusal(Some(live.2)));
-    assert!(live.0.contains("EffectClosed"), "{}", live.0);
 }
 
 #[test]
@@ -120,7 +141,8 @@ fn revoking_entry_to_the_origin_mid_attempt_reruns_and_refuses() {
         g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"oncall@main"))
             .unwrap();
     });
-    assert_eq!((spine(refused), runs), (closed(id), 2));
+    assert_eq!(runs, 2);
+    assert!(barred(refused, session.principal(), MAIN));
     // The fork kept its own copy of the grant: only the origin closed.
     assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
 }
@@ -153,7 +175,8 @@ fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
             .delete("sending")
             .unwrap();
     });
-    assert_eq!((spine(refused), runs), (closed(id), 2));
+    assert_eq!(runs, 2);
+    assert!(barred(refused, actor.principal(), branch));
 }
 
 #[test]

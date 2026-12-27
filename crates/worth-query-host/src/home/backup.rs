@@ -22,7 +22,6 @@ pub(crate) fn lower(
     Lowered::lower(
         program,
         governed.policy().clone(),
-        #[cfg(debug_assertions)]
         producers.settlement.clone(),
         (config.transitions, &outputs, rules),
     )
@@ -49,7 +48,7 @@ impl<P: WorthProgram> InstalledRelease<P> {
         let program = ProgramDecl::of::<P>()?;
         let lowered = lower(&program, &P::authorization(), config, bound)?;
         Ok(Self {
-            home: config.home,
+            home: config.engine.id(),
             deployment,
             release: release(&program, deployment),
             schema: lowered.schema,

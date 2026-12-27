@@ -92,6 +92,7 @@ impl Home {
         let schema = &self.shared.schema;
         let protection = schema.enforced(facts.protection(branch, reference.sharing.protection()));
         let mut admitted_at = None;
+        limits.publication = Some((branch, by.map(Reader::principal)));
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {

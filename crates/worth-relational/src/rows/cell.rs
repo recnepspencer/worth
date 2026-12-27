@@ -320,13 +320,14 @@ impl Atom {
     pub fn stamp(&self) -> Stamp {
         self.stamp
     }
-
+    pub fn authored(&self) -> bool {
+        self.stamp.seq().get() & u64::from(Phase::MAX) == u64::from(AUTHORED)
+    }
     pub fn cell(&self) -> &StoredCell {
         &self.cell
     }
 
-    /// Whether two atoms are one version: one stamp and one cell, compared
-    /// by pointer before by value.
+    /// Compare one version by stamp, then cell identity or value.
     pub(crate) fn same(&self, other: &Atom) -> bool {
         self.stamp == other.stamp && (self.cell.shares(&other.cell) || self.cell == other.cell)
     }

@@ -21,7 +21,7 @@ use crate::schema::InvariantSetDigest;
 use crate::Error;
 
 /// The most commits one ancestry walk may visit.
-pub(super) const WALK_BUDGET: usize = 1 << 22;
+pub const WALK_BUDGET: usize = 1 << 22;
 
 /// Branch rows and indexes. A prepared snapshot also carries the
 /// settlement until publication transfers it into the branch catalog.

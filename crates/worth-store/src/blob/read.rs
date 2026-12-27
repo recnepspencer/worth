@@ -217,6 +217,7 @@ impl BlobStore {
             .media
             .atomic_replace(&format!("{QUARANTINE_DIR}/{}", hex(chunk)), frame)?;
         state.index.remove_chunk(chunk);
+        state.index.touched();
         Ok(())
     }
 }

@@ -46,7 +46,7 @@ impl Peer {
         session.branches().switch(branch).map_err(refusal)?;
         // Use the original connection deadline. Delayed handshakes and
         // buffered heartbeats cannot buy an extension by arriving late.
-        let audience = report::audience(&identity.fingerprint, name);
+        let audience = report::audience(&identity.audience, name);
         let cursor = Lease {
             sequence: 1,
             until: self.until,

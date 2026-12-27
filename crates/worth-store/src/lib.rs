@@ -49,13 +49,14 @@ mod kernel;
 mod little_endian;
 mod manifest;
 mod media;
+mod page_ref;
 mod pages;
 mod recovery;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
 pub use replica::{
-    ExportCursor, HeldParts, ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason,
-    REPLICA_PART_BYTES,
+    BlobNeedResume, ExportCursor, HeldParts, ReplicaPageWriter, ReplicaResume, ReplicaStore,
+    ReplicaTransfer, ReseedReason, REPLICA_PART_BYTES,
 };
 mod store;
 mod wal;
@@ -63,22 +64,27 @@ mod wal;
 pub use archive::{
     AnchorRequest, ArchivePlan, AuditInterval, AuditPackage, AuditSigner, BackupArchive, BackupCut,
     BackupParts, BackupReceipt, BackupRequest, RecoveryLimits, RecoveryPoint, SignedAnchor,
-    VerifiedChain, VerifiedCheckpoint,
+    VerifiedBase, VerifiedChain, VerifiedCheckpoint,
 };
 pub use backup_id::BackupId;
 pub use blob::{
-    BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits,
-    ReclaimReport, ScrubReport,
+    BlobId, BlobInventory, BlobPin, BlobReadView, BlobReader, BlobStore, BlobSweep,
+    BlobTransferNeed, BlobTransferOffer, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport,
+    ScrubReport,
 };
 pub use cache::{
-    CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
+    CacheStats, DecodedCache, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage,
+    CACHE_SHARDS,
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use cluster::{
     AppendReply, AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore,
     PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
-pub use config::{StoreConfig, DEFAULT_MAX_COMMIT_BYTES, MAX_PROTOCOL_COMMIT_BYTES};
+pub use config::{
+    ReplicaConfig, StoreConfig, DEFAULT_MAX_COMMIT_BYTES, DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
+    MAX_PROTOCOL_COMMIT_BYTES,
+};
 pub use crc32c::crc32c;
 pub use durability::{
     AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit, TailFence,
@@ -91,7 +97,8 @@ pub use media::{
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, ReaderExclusion, SyncStrength,
     WriterLease,
 };
-pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
+pub use page_ref::PageRef;
+pub use pages::{PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{
     ArchiveControl, CoveredRange, DurableRange, SnapshotDirectory, Store, StoreSource,

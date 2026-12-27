@@ -73,7 +73,7 @@ impl World {
 
     fn lease(&mut self, branch: BranchId) -> Result<(), Error> {
         let subject = *self.leasable.last().unwrap();
-        let mut tx = self.home.begin(branch, Some(self.actor))?;
+        let mut tx = self.home.begin(branch, Some(self.actor.into()))?;
         let ttl = Duration::from_secs(60);
         (self.home).acquire_lease(&mut tx, subject, self.actor, None, ttl)?;
         self.home.commit(tx).into_result()?;

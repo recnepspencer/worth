@@ -109,6 +109,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
 
     let head = merger.pin().unwrap().commit();
     let stats = home.memo_stats().unwrap();
+    let before = home.diagnostics().reading_stats();
     let review = merger.branches().preview_merge(feature, None).unwrap();
     let seen = review
         .with_candidate(&review.resolutions(), |candidate| {
@@ -116,6 +117,11 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
             let first = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
             assert_eq!(ran.take(), [0, 5], "only what moved since its memo");
             assert_eq!(home.memo_stats()?, stats);
+            let after = home.diagnostics().reading_stats();
+            assert_eq!(
+                (after.marked, after.admitted, after.nodes),
+                (before.marked, before.admitted, before.nodes)
+            );
             assert_eq!(home.media_counters().writes, writes);
             // Another reader warms the same home meanwhile.
             let warmed = std::thread::scope(|scope| {
@@ -214,6 +220,7 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     ran.take();
     let writes = home.media_counters().writes;
     let stats = home.memo_stats().unwrap();
+    let before = home.diagnostics().reading_stats();
     let seen = merger.preview_act::<Edit, _, _>(
         merger.principal(),
         None,
@@ -224,6 +231,11 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     assert_eq!(ran.take(), [3]);
     assert_eq!(home.media_counters().writes, writes);
     assert_eq!(home.memo_stats().unwrap(), stats);
+    let after = home.diagnostics().reading_stats();
+    assert_eq!(
+        (after.marked, after.admitted, after.nodes),
+        (before.marked, before.admitted, before.nodes)
+    );
 }
 
 #[test]
@@ -307,4 +319,31 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
     };
     assert_eq!(preview(kept), (7, 0));
     assert_eq!(preview(refiled), (-1, 1), "the merge hides the doc");
+}
+
+#[test]
+fn preview_reuses_an_older_variant_without_changing_branch_state() {
+    let (home, merger, _, parts) = workspace();
+    let ran = Ran::default();
+    let read = || {
+        ran.positions(&parts[..1], |r, x| merger.pin()?.produce::<PartCount>(r, x))
+            .unwrap()
+    };
+    assert_eq!(read(), [0]);
+    edit(&merger, MAIN, |w| w.set(parts[0], Part::X, 7));
+    assert_eq!(read(), [7]);
+    assert_eq!(ran.take(), [0, 0]);
+    let before = home.memo_stats().unwrap();
+    let seen = merger
+        .preview_act::<Edit, _, _>(
+            merger.principal(),
+            None,
+            |w| w.set(parts[0], Part::X, 0),
+            |_, pin| ran.positions(&parts[..1], |r, x| pin.produce::<PartCount>(r, x)),
+        )
+        .unwrap();
+    assert_eq!(seen, [0]);
+    assert_eq!(home.memo_stats().unwrap(), before);
+    assert_eq!(read(), [7]);
+    assert!(ran.take().is_empty());
 }

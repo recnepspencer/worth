@@ -14,6 +14,6 @@ pub use grant::{Grant, GrantEffect, GrantParts, GrantTarget};
 pub use purpose::PurposeId;
 pub use reader::{FactReader, PrincipalStatus, Witnessing};
 pub(crate) use rights::find;
-pub use rights::{effective_rights, Rights};
+pub use rights::{effective_rights, may_ever_hold, Rights};
 pub use rows::{FieldRef, RelationKind, RowRef};
 pub(crate) use value_order::compare_values;

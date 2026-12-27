@@ -17,7 +17,6 @@ use worth_relational::{
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, TypeFingerprint};
 
 use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
-use crate::lifecycle::FrontDoorOp;
 use crate::{Draft, Error};
 
 /// An inline provider message. Declare the payload with `WorthBinaryValue`
@@ -254,39 +253,39 @@ impl HomeEffectLedger<'_> {
         driver: &dyn EffectDriver,
         limit: usize,
     ) -> Result<DriveReport, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.drive_effects(driver, limit)?)
     }
 
     /// Up to `limit` pending effects this home may dispatch, in lane order.
     pub fn due_effects(&self, limit: usize) -> Result<Vec<EffectRecord>, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.due_effects(limit)?)
     }
 
     /// Effect `id` as the ledger records it.
     pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.effect(id)?)
     }
 
     /// Earliest authority-clock deadline across enabled lanes.
     pub fn next_due(&self) -> Result<Option<crate::Timestamp>, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.next_due()?)
     }
     pub fn dead_letters(&self, after: Option<u64>, limit: u16) -> Result<Vec<EffectRecord>, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.dead_letters(after, limit)?)
     }
     pub fn resume_probe(&self, id: u64, expected_generation: u64) -> Result<Receipt, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.resume_probe(id, expected_generation)?)
     }
     /// Correlate a completion only. A lookup pin accepts only Confirmed.
     /// Capture Dispatch::pin or Probe::pin before I/O for negative evidence.
     pub fn effect_pin(&self, id: u64, key: &crate::IdempotencyKey) -> Result<EffectPin, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.effect_pin(id, key)?)
     }
 
@@ -297,14 +296,13 @@ impl HomeEffectLedger<'_> {
         pin: EffectPin,
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
         Ok(self.core.rel.report(pin, outcome)?)
     }
 
     /// Which effects this home may dispatch: live unless set otherwise.
     /// An environment fork starts inert.
     pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.effect_posture()?)
     }
 
@@ -312,7 +310,7 @@ impl HomeEffectLedger<'_> {
     /// to dispatch, or holding the home's effects back. An effect the
     /// posture does not admit is never due.
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
-        self.core.admit(FrontDoorOp::Effects)?;
+        self.core.require_open()?;
         Ok(self.core.rel.set_effect_posture(posture)?)
     }
 }

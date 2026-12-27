@@ -20,13 +20,12 @@ use worth_value::Timestamp;
 
 use super::admitted::Admitted;
 use super::delta::RowDelta;
-use super::fold::{Bucket, FoldTree};
+use super::fold::{Bucket, Fold};
 use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
 use crate::kernel::plan_poll;
-use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
 use crate::session::{LiveId, PageRows, Session, Watches};
@@ -81,7 +80,7 @@ impl<P> Session<P> {
     where
         P: Declares<Query, Q>,
     {
-        self.core.admit(FrontDoorOp::Live)?;
+        self.core.require_open()?;
         let audience = (self.branch()?, self.reader());
         Live::open(
             LiveCursor::open(&self.core, audience, self.standing())?,
@@ -129,12 +128,12 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         self,
         field: FieldRef<Q::From, T, I>,
     ) -> Live<P, Q, Folded> {
-        self.refold(true, FoldTree::of(field.index()))
+        self.refold(true, Fold::of(field.index()))
     }
 
     /// The live query, its page kept when `ranked`, folding by `fold` and
     /// watching what it reads from now on; it starts afresh.
-    pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
+    pub(super) fn refold<G>(self, ranked: bool, fold: Fold) -> Live<P, Q, G> {
         self.demand.clear();
         let mut live = Live {
             id: self.id,
@@ -251,7 +250,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             wakes_delivered: self.changes.cursor.wakes(),
             last_rows_touched: touched.rows,
             last_buckets_touched: touched.buckets,
-            fold_work: self.admitted.fold().map_or(0, FoldTree::work),
+            fold_work: self.admitted.fold().map_or(0, Fold::work),
             used_bulk_rebuild: touched.rebuilt,
         }
     }
@@ -309,7 +308,7 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
-    let pinned = snapshot.pinned();
+    let pinned = snapshot.pinned()?;
     let folding = state.admitted.folding();
     let serves = state.admitted.serves(&folding);
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
@@ -329,7 +328,7 @@ impl<P, Q, F> Live<P, Q, F> {
         first: bool,
         awaiting: bool,
     ) -> Result<(super::cursor::Moved, crate::kernel::PollPlan), Error> {
-        changes.cursor.core().admit(FrontDoorOp::Live)?;
+        changes.cursor.core().require_open()?;
         let moved = changes.cursor.poll()?;
         Ok((
             moved,

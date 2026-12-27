@@ -102,7 +102,7 @@ fn a_revocation_committed_meanwhile_refuses_the_write_it_admitted() {
     let home = home();
     let writer = principal(1);
     let grant = admit(&home, writer, SCOPE, &[Ability::Read, Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     label(&mut tx, "by writer", 1);
     home.act(MAIN, |tx| {
         tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
@@ -117,7 +117,7 @@ fn a_write_without_the_write_ability_is_refused() {
     let home = home();
     let reader = principal(2);
     admit(&home, reader, SCOPE, &[Ability::Read]);
-    let mut tx = home.begin(MAIN, Some(reader)).unwrap();
+    let mut tx = home.begin(MAIN, Some(reader.into())).unwrap();
     label(&mut tx, "not allowed", 1);
     assert!(matches!(
         home.commit(tx),
@@ -139,7 +139,7 @@ fn a_memo_write_never_restores_a_concurrently_revoked_grant() {
     home.memo_put(node, SchemaAspectId::new(1), Some(vec![Value::Int(42)]))
         .unwrap();
     assert_eq!(
-        home.memo(node, SchemaAspectId::new(1)).unwrap(),
+        home.memo(node, SchemaAspectId::new(1), |_| true).unwrap(),
         Some(vec![Value::Int(42)])
     );
     assert!(home
@@ -189,7 +189,7 @@ fn a_transaction_judges_visibility_on_the_root_it_began_on() {
     admit(&home, writer, SCOPE, &[Ability::Read, Ability::Write]);
     home.act(MAIN, |tx| lifecycle(tx, writer, MAIN)).unwrap();
     let before = labelled(&home, "before", 1);
-    let tx = home.begin(MAIN, Some(writer)).unwrap();
+    let tx = home.begin(MAIN, Some(writer.into())).unwrap();
     let after = labelled(&home, "after", 2);
     let view = tx.view().unwrap();
     assert_eq!(view.commit(), tx.base_head());
@@ -208,7 +208,7 @@ fn a_matching_stamp_allows_an_authenticated_write_to_publish() {
     let actor = principal(1);
     admit(&home, actor, SCOPE, &[Ability::Read, Ability::Write]);
     let node = labelled(&home, "observed", 1);
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     let stamp = tx.view().unwrap().stamp(node).unwrap().unwrap();
     tx.expect_stamp(node, Some(stamp));
     tx.put(node, LABEL, vec![text("observed"), Value::Int(2)])
@@ -240,7 +240,7 @@ fn a_stale_stamp_refuses_the_write_with_the_failed_entity() {
     })
     .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.expect_stamp(node, Some(stamp));
     tx.put(node, LABEL, vec![text("observed"), Value::Int(3)])
         .unwrap();

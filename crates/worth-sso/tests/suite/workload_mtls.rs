@@ -2,12 +2,18 @@
 //! over PQ-mTLS: the identity home's network service admits a peer only
 //! by the leaf certificate a registered, unrevoked workload holds, and
 //! the frames it streams feed an App Home's cache.
-use super::{federation::STALE, fixture::*};
+use super::{
+    federation::STALE,
+    fixture::*,
+    sso_world::World,
+    workloads::{access, assertion, bearer, exchange, spec, workload_key, PURPOSE},
+};
 use rustls::{
     pki_types::{CertificateDer, PrivatePkcs8KeyDer},
     NamedGroup, RootCertStore,
 };
 use std::time::Duration;
+use worth_http::HttpAuthenticator;
 use worth_net::{
     ConnectionId, Error as NetError, WorthFrame, WorthNetClient, WorthNetServer, LIVE,
 };
@@ -98,6 +104,59 @@ fn read(idp: &Idp, c: &mut Client, s: &mut Server, id: ConnectionId) -> Test<Wor
         [frame] => Ok(frame.clone()),
         frames => Err(format!("{} frames", frames.len()).into()),
     }
+}
+
+/// A workload is one caller on both transports: the same directory key,
+/// purpose and kind of login, ended by the same revocation. Only how long
+/// its credential lasts differs, a token's or its registration's.
+#[test]
+fn a_workload_is_the_same_caller_over_http_and_over_mtls() -> Test {
+    let w = World::open()?;
+    let idp = w.sso.identity();
+    let (tls, key) = (Keys::new()?, workload_key()?);
+    let print = CertFingerprint::of(tls.cert.as_ref());
+    idp.register_workload(spec("by-token", key.verifying_key().clone())?)?;
+    idp.register_workload(spec("by-certificate", print)?)?;
+    let now = w.app.clock()?;
+    let signed = assertion(&key, "by-token", 1, now)?;
+    let headers = bearer(&access(&exchange(&w, &signed, "")?)?)?;
+    let http = w.sso.authenticator();
+    let by_token = http.verify(&headers, now)?;
+    let by_certificate = idp
+        .workload_for_certificate(tls.cert.as_ref())
+        .ok_or("a workload")?;
+    for (caller, name) in [(&by_token, "by-token"), (&by_certificate, "by-certificate")] {
+        let key = format!("worth:workload:{name}").into_bytes();
+        assert_eq!(
+            (&caller.principal_key[..], caller.purpose),
+            (&key[..], Some(PURPOSE))
+        );
+        assert!(
+            caller.session_id.is_some() && caller.is_unexpired(now),
+            "{name}"
+        );
+        assert!(http.is_session_active(caller, now), "{name}");
+        idp.revoke_workload(name)?;
+        assert!(!http.is_session_active(caller, now), "{name}");
+    }
+    assert_eq!(idp.workload_for_certificate(tls.cert.as_ref()), None);
+    Ok(())
+}
+
+/// A certificate names its workload only while the login it was registered
+/// under stands, though the registration itself is never revoked.
+#[test]
+fn a_certificate_names_nobody_once_its_principal_is_deactivated() -> Test {
+    let idp = Idp::new()?;
+    let peer = Keys::new()?;
+    register(&idp, SERVICE, WorkloadKind::Service, &peer)?;
+    let named = || idp.idp.workload_for_certificate(peer.cert.as_ref());
+    let caller = named().ok_or("a workload")?;
+    let g = idp.home.governance();
+    let (principal, _) = g.find_principal(&caller.principal_key)?;
+    g.deactivate_principal(principal)?;
+    assert_eq!(named(), None);
+    Ok(())
 }
 
 fn refused(result: Test<(ConnectionId, Client, WorthFrame)>) -> Option<NetError> {

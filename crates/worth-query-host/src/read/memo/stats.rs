@@ -1,5 +1,5 @@
 use super::keys::{footprint, recipe};
-use super::{MemoDisclosure, Pinned, PinnedSnapshot, Reading, Versions};
+use super::{MemoDisclosure, Pinned, PinnedSnapshot, Reading};
 use crate::memo::{ProducerStats, Selection};
 use crate::{Error, Home};
 use std::sync::Arc;
@@ -14,15 +14,7 @@ fn selection(
 ) -> Result<Selection, Error> {
     let digest = reading
         .map(|r| {
-            let versions = Versions::fresh(CommitId::from_bytes([0; 32]));
-            footprint(
-                pinned,
-                decl,
-                r,
-                &versions,
-                recipe(decl, r, disclosure.posture),
-            )
-            .map(|key| key.finish())
+            footprint(pinned, decl, r, recipe(decl, r, disclosure.posture)).map(|key| key.finish())
         })
         .transpose()?;
     Ok((
@@ -45,7 +37,7 @@ impl<P> Home<P> {
         P: Declares<Producer, W>,
     {
         let decl = super::keys::fresh_producer(W::PRODUCER)?;
-        let pinned = snapshot.pinned();
+        let pinned = snapshot.pinned()?;
         if !Arc::ptr_eq(&self.core, &pinned.core) {
             return Err(Error::unsupported(decl.name(), "foreign snapshot"));
         }

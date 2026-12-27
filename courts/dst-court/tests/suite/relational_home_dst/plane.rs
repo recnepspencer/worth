@@ -241,7 +241,7 @@ pub(super) fn keyed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             "branch admin",
         )?;
     }
-    let run = KeyedRun::new(branch, ADMIN, key, request, issued);
+    let run = KeyedRun::new(branch, ADMIN.into(), key, request, issued);
     let mut ran = 0;
     let outcome = attempt_after(
         sim.home().run_with_key(run, |tx| {

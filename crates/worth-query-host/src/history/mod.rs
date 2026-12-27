@@ -4,8 +4,8 @@
 //! that head, so an edit — by this principal or any other, a batch, keyed
 //! run, merge or adopted gesture alike — lands on the branch itself and
 //! only ends the branch's in-place redo. No principal is ever moved off a
-//! branch it shares. Every move is O(1): redo steps one group in place, and a
-//! checkout, a choice or a bookmark switches lines without walking.
+//! branch it shares. Finding futures checks ancestry on one snapshot. Selecting
+//! a line switches to its head without replaying its history.
 //! A line is forked as a line of its source's own history, so a branch
 //! that forbids branching still keeps its history, and its record lands in
 //! the fork's own delta. `RecentSteps(n)` keeps the `n` newest lines and
@@ -117,55 +117,18 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
     Ok(())
 }
 
-/// Every line whose next step continues from `current`'s head and that
-/// `visible` admits: `current` itself when it can redo in place, every
-/// line at that head that can redo, and every line that forked at that
-/// head and moved on — but not a line holding exactly the future
-/// `current` redoes to.
+/// Offer each reachable future once, preferring the current line.
 pub(crate) fn redo_choices(
     core: &Core,
     current: BranchId,
     visible: &dyn Fn(BranchId) -> Result<bool, Error>,
 ) -> Result<Vec<BranchId>, Error> {
-    let reference = core.rel.branch(current)?;
-    let (head, tip) = (reference.head(), reference.redo_tip());
     let mut choices = Vec::new();
-    // Each future is offered once, by the oldest visible line leading to it.
-    let mut futures: Vec<CommitId> = Vec::new();
-    if let Some(tip) = tip
-        && visible(current)?
-    {
-        choices.push(current);
-        futures.push(tip);
-    }
-    let recorded = lines::lines(core)?;
-    let own = recorded.iter().find(|line| line.line() == current);
-    let mut candidates: Vec<BranchId> = (recorded.iter())
-        .flat_map(|line| [line.line(), line.parent()])
-        .collect();
-    candidates.sort_unstable();
-    candidates.dedup();
-    for branch in candidates {
-        if branch == current {
-            continue;
-        }
-        let Ok(other) = core.rel.branch(branch) else {
-            continue;
-        };
-        let forked_here = (recorded.iter())
-            .any(|line| line.line() == branch && line.forked_at() == head)
-            || own.is_some_and(|own| own.parent() == branch && own.forked_at() == head);
-        let at_head = other.head() == head && other.redo_tip().is_some();
-        let moved_on = forked_here && other.head() != head;
-        let future = match at_head {
-            true => other.redo_tip(),
-            false => moved_on.then(|| other.head()),
-        };
-        if let Some(future) = future.filter(|future| !futures.contains(future))
-            && visible(branch)?
-        {
-            futures.push(future);
-            choices.push(branch);
+    let mut seen = std::collections::BTreeSet::new();
+    for (line, future) in core.rel.home_records()?.redo_futures(current)? {
+        if !seen.contains(&future) && visible(line)? {
+            seen.insert(future);
+            choices.push(line);
         }
     }
     Ok(choices)

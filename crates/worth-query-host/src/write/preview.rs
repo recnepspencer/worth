@@ -19,7 +19,6 @@ use worth_value::Timestamp;
 use super::action::{action_intent, ActionRun};
 use super::{Acted, Draft, Run};
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use crate::Error;
 
@@ -98,7 +97,7 @@ pub(super) fn fresh<P, A, W, T, E: From<Error>>(
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, E>,
     staging: &mut Staging<'_, W, T, E>,
 ) -> Result<T, E> {
-    let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+    let mut tx = core.open_tx(branch, actor)?;
     let view = tx.view().map_err(Error::from)?;
     let answer = action.release_after(core, Some(&view), || {
         let written = action.draft(core, (&mut tx, &view), write)?;

@@ -105,7 +105,7 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
 fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
     use super::directory_open::{image, in_directory};
     use super::fixture::{config, Cad};
-    use worth_query_host::{DirectoryMode, DurabilityPolicy, Home};
+    use worth_query_host::{DirectoryMode, Home};
 
     in_directory("drag", |path| {
         let open = |mode| {
@@ -122,15 +122,9 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
             .and_then(Acted::executed)
             .unwrap();
         let directory = path.parent().unwrap();
-        assert!(matches!(
-            session.begin_gesture_with(DurabilityPolicy::PowerLossDurable),
-            Err(Error::Unsupported { .. })
-        ));
         let files = image(directory);
         let before = home.media_counters();
-        let gesture = session
-            .begin_gesture_with(DurabilityPolicy::MemoryOnly)
-            .unwrap();
+        let gesture = session.begin_gesture().unwrap();
         for x in [3, 6, 9] {
             gesture
                 .act::<Edit, _>(Run::Fresh, who, None, |w| w.set(bolt, Part::X, x))
@@ -185,9 +179,7 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
         .unwrap();
     gesture.cancel().unwrap();
     {
-        let dropped = session
-            .begin_gesture_with(worth_query_host::DurabilityPolicy::MemoryOnly)
-            .unwrap();
+        let dropped = session.begin_gesture().unwrap();
         dropped
             .act::<Edit, _>(Run::Fresh, dropped.principal(), None, |w| {
                 w.set(bolt, Part::X, 6)

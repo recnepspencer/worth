@@ -26,8 +26,6 @@ pub enum IndexDecl {
         aspect: SchemaAspectId,
         field: usize,
     },
-    /// A dense per-cluster arena of an aspect's `Int` fields, by entity slot.
-    Arena { aspect: SchemaAspectId },
     /// Closed intervals from field `low` to field `high` of an aspect, each
     /// found by any point it contains.
     Interval {
@@ -58,7 +56,6 @@ impl IndexDecl {
             | Self::Ordered { aspect, .. }
             | Self::Spatial { aspect }
             | Self::Text { aspect, .. }
-            | Self::Arena { aspect }
             | Self::Interval { aspect, .. }
             | Self::Multikey { aspect } => aspect,
         }
@@ -81,7 +78,7 @@ pub fn validate_indexes(
                 decl.width() == 7 && decl.index_sources().len() == 2
             }
             IndexDecl::Spatial { .. } => decl.width() >= 6,
-            IndexDecl::Arena { .. } | IndexDecl::Multikey { .. } => decl.width() >= 1,
+            IndexDecl::Multikey { .. } => decl.width() >= 1,
             IndexDecl::Interval { low, high, .. } => low < decl.width() && high < decl.width(),
         };
         if !fits {

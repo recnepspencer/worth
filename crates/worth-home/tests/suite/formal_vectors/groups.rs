@@ -174,7 +174,7 @@ fn pocket_floor_vectors_preserve_member_images_and_check_combined_groups() {
         lean_vector(lean,"floorVector").try_into().unwrap();
     let (home, owner, [first, second, _]) = seeded(&RamDisk::new());
     assert_eq!(total(&home, owner, 7), (3, i128::from(credit + hold)));
-    let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
     tx.put(first, BUCKET, vec![Value::Int(8)]).unwrap();
     assert_eq!(
         tx.group_total(super::super::group_summary::SUM, owner, 7)

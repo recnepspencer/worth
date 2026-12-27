@@ -40,7 +40,7 @@ fn a_publication_names_the_lanes_it_moved_and_wakes_once_until_they_are_taken() 
     assert!(moved.intersects(WorkLaneMask::LOG));
     assert!(!moved.intersects(WorkLaneMask::HOME_WORK));
 
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     home.acquire_lease(&mut tx, subject, actor, None, Duration::from_secs(1))
         .unwrap();
     home.commit(tx).into_result().unwrap();

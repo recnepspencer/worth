@@ -69,11 +69,17 @@ fn admitting_a_named_row_costs_the_same_in_a_tenfold_footprint() {
 }
 
 #[test]
-fn a_change_too_large_to_name_reruns_its_own_table_and_leaves_the_others_warm() {
-    let (home, editor, reader) = graph_home();
-    let (node, tag) = graph_edit(&editor, |w| {
+fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
+    let (_home, editor, reader) = graph_home();
+    let (node, tag, other) = graph_edit(&editor, |w| {
         let node = nodes(w, ScopeKey::DEFAULT, 1)?[0];
-        Ok((node, w.insert(Tag { name: text("old") })?))
+        Ok((
+            node,
+            w.insert(Tag { name: text("old") })?,
+            w.insert(Tag {
+                name: text("initial"),
+            })?,
+        ))
     });
     let observe = || {
         let ran = Cell::new([false; 2]);
@@ -85,7 +91,7 @@ fn a_change_too_large_to_name_reruns_its_own_table_and_leaves_the_others_warm() 
             })
             .unwrap();
         let name = pin
-            .produce::<Degree>(Reading::for_rows(b"tag", &[tag.id()]), |c| {
+            .produce::<Degree>(Reading::for_rows(b"tag", &[tag.id(), other.id()]), |c| {
                 ran.set([ran.get()[0], true]);
                 Ok(u64::from(c.view(tag)?.name.as_str() == "old"))
             })
@@ -99,9 +105,14 @@ fn a_change_too_large_to_name_reruns_its_own_table_and_leaves_the_others_warm() 
             (0..10_000).try_for_each(|_| w.insert(Tag { name: text("new") }).map(drop))
         });
     }
-    assert_eq!(observe(), ([false, true], 0, 1), "only tags lost track");
+    assert_eq!(
+        observe(),
+        ([false, false], 0, 1),
+        "the import left both rows alone"
+    );
+    graph_edit(&editor, |w| w.set(other, Tag::NAME, text("changed")));
+    assert_eq!(observe(), ([false, true], 0, 1), "only the tag changed");
     assert_eq!(observe(), ([false, false], 0, 1));
     graph_edit(&editor, |w| w.set(node, Node::LABEL, text("moved")));
     assert_eq!(observe(), ([true, false], 1, 1));
-    assert_eq!(home.memo_stats().unwrap().restarts, 0);
 }

@@ -63,7 +63,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
 RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
-SPILLS = "7"  # a long field written, checkpointed, deleted and swept takes 7 steps
+SPILLS = "8"  # a long field written, checkpointed, deleted and swept takes 8 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -111,6 +111,7 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("DropSpillFromLiveTrace", "RowsResolve", False, SPILLS),
     ("DropDerivedSettledRoot", "SettledResolve", False, SPILLS),
     ("ReleaseSpillPinBeforePublish", "PendingResolve", False, SPILLS),
+    ("ForgetReleasedPins", "RowsResolve", False, SPILLS),
     ("Examines", "WitnessedExtendsExpected", True, "7"),
     ("TrustsPackage", "WitnessedExtendsExpected", False, "2"),
     ("Archives", "Safe", True, "8"),
@@ -143,6 +144,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
     ("SpillsColumns", "witnessReclaimed", SPILLS),
     ("SpillsColumns", "witnessColdSettledKept", SPILLS),
+    ("SpillsColumns", "witnessNamedDuringSweep", SPILLS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
     ("Examines", "witnessRolloverPending", "5"),
     ("Archives", "witnessPartialDoubleCrash", "8"),
@@ -273,10 +275,12 @@ def rows() -> list[Row]:
             args = ["refute", str(MODELS), module, invariant, "--verify", steps]
             table.append(("refute", module, invariant, args, "refuted", f"Apalache {steps} steps"))
     for module, scenario, steps in WITNESSES:
-        depth = "24" if module == "Recovers" else STEPS
-        # A reopen after a finished create is about 1 run in 1000; 50000 runs
-        # keep the simulator from missing it by chance (5000 missed it).
-        samples = "50000" if scenario == "witnessReopen" else SAMPLES
+        depth = "24" if module in ("Recovers", "SpillsColumns") else STEPS
+        # A reopen after a finished create is about 1 run in 1000, and the
+        # split sweep in SpillsColumns reaches witnessNamedDuringSweep in about
+        # 1 run in 700 at depth 24; 50000 runs keep the simulator from missing
+        # either by chance (5000 x 14 missed all three SpillsColumns witnesses).
+        samples = "50000" if scenario == "witnessReopen" or module == "SpillsColumns" else SAMPLES
         args = ["witness", str(MODELS), module, scenario, "--samples", samples, "--steps", depth,
                 "--verify", steps]
         table.append(("witness", module, scenario, args, "reached", f"quint run {samples} samples x {depth} steps; Apalache {steps} steps"))

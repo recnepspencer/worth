@@ -136,7 +136,15 @@ fn disclosed_predicate_changes_match_the_proved_vector_across_reopen() {
     const MODEL: &str =
         include_str!("../../../../../proofs/lean/HostSoundness/CacheRefinement.lean");
     let disk = RamDisk::new();
-    let home = open(&disk);
+    // The Lean trace compares only the preceding answer for each of the
+    // two predicates. Keep exactly those two slots across this script.
+    let budget = worth_query_host::MemoBudget::entries(2.try_into().unwrap());
+    let open_pair = || {
+        Home::<Shop>::open(RamMedia::new(&disk), config().memo_budget(budget))
+            .unwrap()
+            .0
+    };
+    let home = open_pair();
     let actor = principal(&home, "editor", EDITOR);
     let editor = home.session(actor).unwrap();
     edit(&editor, |d| {
@@ -148,7 +156,7 @@ fn disclosed_predicate_changes_match_the_proved_vector_across_reopen() {
     drop(editor);
     home.close().unwrap();
     drop(home);
-    let home = open(&disk);
+    let home = open_pair();
     let editor = home.session(actor).unwrap();
     assert_eq!(observe(&home, &editor), [(0, 0), (0, 12)]);
     edit(&editor, |d| d.insert(Note { number: 7 }));
@@ -279,7 +287,8 @@ fn persisted_matches_survive_reopen_and_only_changed_projections_move() {
     edit(&editor, |d| d.set(id, Solid::AREA, solid(0., 5).area));
     assert_eq!(observe(&home, &editor), [(1, 0), (0, 12344)]);
     edit(&editor, |d| d.set(id, Solid::AREA, solid(0., 4).area));
-    assert_eq!(observe(&home, &editor), [(1, 4), (0, 12344)]);
+    // The first spatial variant is valid again.
+    assert_eq!(observe(&home, &editor), [(0, 4), (0, 12344)]);
     // The posting stays put but the disclosed row returned by the probe changes.
     edit(&editor, |d| d.set(id, Solid::HEIGHT, 3));
     assert_eq!(observe(&home, &editor), [(1, 3), (1, 12334)]);
@@ -375,4 +384,5 @@ fn predicate_permission_is_separate_from_direct_rows_and_field_only_memos() {
 
 mod causes;
 mod exhaustive;
+mod hidden;
 mod typed;

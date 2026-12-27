@@ -12,6 +12,7 @@ mod admission;
 mod names;
 mod pairs;
 mod paths;
+mod settled;
 pub use pairs::{DetailReads, PairReads};
 pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
@@ -80,7 +81,6 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
-    #[cfg(debug_assertions)]
     pub(crate) settlement: Arc<crate::schema::Settlement>,
     settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
@@ -217,12 +217,6 @@ impl ProducerRegistry {
         } = registration;
         let name = decl.name();
         self.admit(program, decl, subject)?;
-        if !decl.automatic_stage() && !decl.upstream().is_empty() {
-            return Err(Error::unsupported(
-                name,
-                "after requires automatic ranked stages",
-            ));
-        }
         if !program.parts().producers.contains(decl)
             || (*production == Production::Scalar) != decl.emitted().next().is_none()
         {
@@ -327,13 +321,10 @@ impl ProducerRegistry {
             .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         let run = run.clone();
-        #[cfg(debug_assertions)]
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
-            #[cfg(debug_assertions)]
-            let _scope = settlement.enter();
-            run(&mut reads, entity)
+            settlement.confine(refusal, || run(&mut reads, entity))
         })
         .with_version(decl.version());
         for (_, input) in linked {

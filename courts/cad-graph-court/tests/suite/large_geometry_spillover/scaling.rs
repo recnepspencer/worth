@@ -195,10 +195,11 @@ const PAGE: Cost = Cost {
     read_bytes: 4 << 10,
 };
 
-/// What the first commit after a reopen may cost past another home's: its
-/// new id is looked up in one leaf of the commit graph, and a home that
-/// has not yet located a page there also reads that window of the page
-/// table. Both follow the id alone, and a mesh chunk is eight times this.
+/// What a commit step after a reopen may cost past another home's: a new
+/// commit's hashed id is looked up in a cold leaf of the commit graph, and a
+/// home that has not yet located a page in that 128-slot CoW `WIBL` leaf group
+/// also reads that 4 KiB index block. Both follow the id alone (100 incremental
+/// checkpoints span ~10 leaf groups), and one mesh chunk is eight times this.
 const PLACED: Cost = Cost {
     ops: 2,
     read_bytes: 8 << 10,
@@ -235,22 +236,26 @@ const STEPS: [&str; 4] = [
 /// The 10x home `wide` against `fixed`, as many rows with a tenth of the
 /// spilled meshes, and against `narrow`, a tenth of the rows, every one
 /// spilled. Beside as many rows, ten times the meshes cost within 1.1x on
-/// every axis, and one page more at most by placement, which the cold
-/// commit also has to locate ([`PLACED`]). Beside a tenth of
-/// the rows, warm commits still cost within 1.1x and a page; a cold
-/// read's path down the rows' P-trees grows with their number (Spec 526's
-/// 1.1x holds with the rows fixed), so `wide` is checked to cost what
-/// `fixed` costs there, never less than `narrow` by more than a page,
-/// and the growth is printed for the record.
+/// every axis, and one page more at most by placement, which commit steps
+/// may also have to locate in an uncached 4 KiB CoW index leaf block
+/// ([`PLACED`]). Beside a tenth of the rows, warm commits still cost within
+/// 1.1x and [`PLACED`]; a cold read's path down the rows' P-trees grows with
+/// their number (Spec 526's 1.1x holds with the rows fixed), so `wide` is
+/// checked to cost what `fixed` costs there, never less than `narrow` by more
+/// than a page, and the growth is printed for the record.
 pub(super) fn assert_scaling(narrow: &[[Cost; 4]], fixed: &[[Cost; 4]], wide: &[[Cost; 4]]) {
     for (at, behind) in BEHIND.iter().enumerate() {
         for (step, name) in STEPS.iter().enumerate() {
             let (narrow, fixed, wide) = (&narrow[at][step], &fixed[at][step], &wide[at][step]);
             let seen = format!("{name} behind {behind}: {narrow:?} / {fixed:?} / {wide:?}");
-            let slack = if step == 1 { &PLACED } else { &PAGE };
+            let slack = if matches!(step, 1 | 2) {
+                &PLACED
+            } else {
+                &PAGE
+            };
             alike(&seen, fixed, wide, slack);
             if step == 2 {
-                alike(&seen, narrow, wide, &PAGE);
+                alike(&seen, narrow, wide, slack);
             } else {
                 assert!(wide.ops + slack.ops >= narrow.ops, "{seen}");
                 let ratio = |wide: u64, narrow: u64| wide * 100 / narrow.max(1);

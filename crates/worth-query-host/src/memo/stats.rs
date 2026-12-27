@@ -42,3 +42,18 @@ impl ProducerStats {
 
 pub(crate) type Selection = (&'static str, [u8; 32], CommitId, Option<[u8; 32]>);
 pub(crate) type Samples = BTreeMap<Selection, ProducerStats>;
+
+/// Operator observations of raw invalidation and admission work.
+/// These counts can include changes hidden from individual readers.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReadingStats {
+    pub marked: u64,
+    pub compared: u64,
+    pub admitted: u64,
+    pub not_admitted: u64,
+    pub nodes: usize,
+    pub staged: usize,
+    pub read_units: usize,
+    pub held_outside: usize,
+}

@@ -169,7 +169,6 @@ REGISTRY = ROOT / "crates/worth-home/src/record_edit.rs"
 REGISTRY_SPACE = re.compile(r"\b(?:const|static)\s+\w+\s*:\s*&\s*(?:'static\s+)?str\s*=\s*([^;]*);")
 PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
 HOST_METADATA: dict[str, str] = {
-    "worth.host.compute-checkpoint": "a managed compute job's own resumable progress",
     "worth.host.history-line": "the history tree's named lines",
     "worth.host.bookmark": "bookmarks a user placed on history",
     "worth.host.history-boundary": "where a history line's retained steps begin",

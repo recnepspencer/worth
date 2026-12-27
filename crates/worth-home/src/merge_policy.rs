@@ -122,6 +122,11 @@ impl Home {
         publication: &Publication,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
+        // A witness can come and go entirely between heads. Keep unadmitted
+        // source edits off the target's first-parent history for undo and revert.
+        if schema.has_authored_witnesses() {
+            return Ok(true);
+        }
         let reconciled = root.reference(source)?.reconciled;
         if !schema.unique().is_empty() && !reconciled.covers(schema.invariant_digest()) {
             return Ok(true);

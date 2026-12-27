@@ -194,7 +194,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
-        let pin = self.pinned();
+        let pin = self.pinned()?;
         let partition = Partition::of(&pin.core.lowered, I::INDEX.name(), probe)?;
         pin.read(|view| partition.page(view, None))
     }

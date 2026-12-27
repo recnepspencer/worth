@@ -9,6 +9,7 @@ use worth_query_host::{
     RamDisk, RamMedia, ResolvedName, Run, ScopeKey, Session, SplitPosture, MAIN,
 };
 
+mod confined;
 mod identity;
 mod movements;
 
@@ -55,9 +56,13 @@ pub struct Other;
 #[worth(action = "lot.edit", writes(Parcel))]
 pub struct Edit {}
 
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(producer = "lot.locate", evaluation = fresh, output = u64, reads(Parcel))]
+pub struct Locate;
+
 worth_program! {
     pub struct Lots;
-    name: "lot.plan", entities: [Parcel], actions: [Edit], naming: [Names, Other],
+    name: "lot.plan", entities: [Parcel], actions: [Edit], producers: [Locate], naming: [Names, Other],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

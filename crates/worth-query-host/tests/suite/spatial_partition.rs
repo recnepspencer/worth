@@ -175,6 +175,8 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
     let answers = items(definition(MODEL, "answers"));
     assert_eq!(edits.len(), answers.len());
     let mut moving = None;
+    // Each floor already holds its initial answer without the moving room.
+    let mut seen = std::collections::BTreeSet::new();
     for (action, expected) in edits.into_iter().zip(answers) {
         let [floor, start]: [u64; 2] = numbers(action).try_into().unwrap();
         let area = cube(start as f64 / 10.);
@@ -214,7 +216,9 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             }
             // Removing the co-disclosure edge also advances the authorization
             // epoch. Memo reuse cannot cross it, even for an unaffected probe.
-            let runs = if floor == 0 { 1 } else { wakes };
+            // A settlement wake can return to a previously observed projection.
+            let new_match = floor == key && start <= 100 && seen.insert((key, start));
+            let runs = u64::from(floor == 0 || new_match);
             assert_eq!(memo(&home, &s, key), (count, runs), "{action} floor {key}");
         }
         let mut ran = std::mem::take(&mut *calls.lock().unwrap());

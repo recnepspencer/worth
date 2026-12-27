@@ -123,6 +123,9 @@ pub(crate) struct BlobsState {
     /// Blobs committed since the last checkpoint: no caller's live set
     /// covers them yet, so collection keeps them.
     pub(crate) young: BTreeSet<BlobId>,
+    /// What each open [`crate::BlobSweep`] keeps besides its live set.
+    pub(super) sweeps: BTreeMap<u64, BTreeSet<BlobId>>,
+    pub(super) next_sweep: u64,
     pub(crate) scrub_cursor: Option<ChunkId>,
     pub(crate) index: BlobIndex,
     /// Present only on an in-memory overlay store; avoids `RamMedia` framing.
@@ -160,6 +163,8 @@ impl BlobsState {
             archive_pins: BTreeMap::new(),
             leases,
             young: BTreeSet::new(),
+            sweeps: BTreeMap::new(),
+            next_sweep: 0,
             scrub_cursor: None,
             index,
             overlay: None,
@@ -286,8 +291,7 @@ impl BlobStore {
         let mut state = self.inner.state()?;
         let is_overlay = state.overlay.is_some();
         let open = state
-            .leases
-            .remove(&lease)
+            .forget_lease(lease)
             .ok_or(Error::LeaseMissing { lease: lease.get() })?;
         drop(state);
         if is_overlay || open.log == LeaseLog::NeedsRewrite {

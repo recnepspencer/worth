@@ -10,7 +10,7 @@ const SHARED: ScopeKey = ScopeKey::DEFAULT;
 #[derive(Debug, Eq, PartialEq, WorthProjection)]
 #[worth(of = Node)]
 pub(super) struct Label {
-    label: BoundedString<16>,
+    pub(super) label: BoundedString<16>,
 }
 
 #[derive(WorthProjection)]
@@ -264,13 +264,13 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
     let visible = observe(false);
     assert_eq!(
         visible,
-        [(0, 1), (0, 1), (0, 1), (1, 2), (1, 3), (0, 4), (1, 5)]
+        [(0, 1), (0, 1), (0, 1), (1, 2), (1, 3), (0, 3), (1, 4)]
     );
     assert_eq!(observe(true), visible);
 }
 
 #[test]
-fn a_high_degree_projection_moves_its_owners_and_restarts_no_clock() {
+fn a_high_degree_projection_moves_its_owners() {
     let (home, editor, reader) = graph_home();
     let hub = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
     let loner = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
@@ -324,15 +324,72 @@ fn a_high_degree_projection_moves_its_owners_and_restarts_no_clock() {
         .unwrap()
     };
     assert_eq!(direct(), 1);
-    let before = home.memo_stats().unwrap();
     edit(&editor, |w| w.set(hub, Node::LABEL, text("before")));
     assert_eq!(direct(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
     assert_eq!(projected(), 0);
     edit(&editor, |w| w.set(hub, Node::LABEL, text("after")));
     assert_eq!(direct(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
     assert_eq!(projected(), 1);
     assert_eq!(alone(), 0, "an owner without the neighbor stays warm");
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
+}
+
+#[test]
+fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
+    use super::super::fixture::{observed, Memo};
+    let (home, editor, reader) = graph_home();
+    let v = edit(&editor, |w| nodes(w, SHARED, 3));
+    edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+    let ids = [v[0].id()];
+    let read = |batch: bool| {
+        observed(&home, || {
+            let pin = reader.pin().unwrap();
+            let reading = Reading::for_relation_owners(Link::RELATION, &ids);
+            if batch {
+                pin.produce::<Degree>(reading, |c| {
+                    Ok(u64::from(
+                        c.neighbors_many::<Link, Label>(&[v[0]], 1)?.truncated(),
+                    ))
+                })
+                .unwrap()
+            } else {
+                pin.produce::<Degree>(
+                    Reading::for_relation_owners(Link::RELATION, &[v[0].id(), v[2].id()]),
+                    |c| Ok(c.neighbors::<Link>(v[0], 1)?.len() as u64),
+                )
+                .unwrap()
+            }
+        })
+    };
+    assert_eq!(read(true), (0, Memo::Produced));
+    assert_eq!(read(false), (1, Memo::Produced));
+    edit(&editor, |w| w.relate::<Link>(v[0], v[2]));
+    assert_eq!(read(true), (1, Memo::Produced));
+    assert_eq!(read(false), (1, Memo::Reused));
+}
+
+#[test]
+fn a_named_answer_is_caused_by_the_neighbours_projected_in_either_direction() {
+    let (home, editor, reader) = graph_home();
+    let v = edit(&editor, |w| {
+        let v = nodes(w, SHARED, 4)?;
+        w.relate::<Link>(v[0], v[1])?;
+        w.relate::<Link>(v[2], v[0])?;
+        Ok(v)
+    });
+    let pin = reader.pin().unwrap();
+    let reading = Reading::whole_tables(b"named").publishes(v[3], Node::LABEL);
+    home.produce_persisted::<Degree>(&pin, reading, |c| {
+        c.neighbors_many::<Link, Label>(&v[..1], 5)?;
+        c.neighbors_in_many::<Link, Label>(&v[..1], 5)?;
+        Ok(2)
+    })
+    .unwrap();
+    let budget = worth_query_host::CausalBudget {
+        max_nodes: 8,
+        max_depth: 2,
+    };
+    let caused = |id| pin.impact(id, Node::LABEL, budget).unwrap().derived;
+    let named = [(v[3].id(), Node::LABEL.id())];
+    assert_eq!([caused(v[1]), caused(v[2])], [named, named]);
+    assert!(caused(v[0]).is_empty());
 }

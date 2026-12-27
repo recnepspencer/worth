@@ -332,3 +332,47 @@ fn fork_vector_replays_as_isolated_branches() {
         assert_eq!(read(&fork), after.numbers(), "{case:?}");
     }
 }
+
+#[test]
+fn the_graph_reports_each_crossing_even_while_the_reading_is_dirty() {
+    use worth_signal::{CausalBudget, ImpactSeed};
+    let model =
+        include_str!("../../../../proofs/lean/composition/relational_signal/ReadingMarks.lean");
+    let path = model
+        .lines()
+        .find(|line| line.starts_with("def crossingVector "))
+        .unwrap();
+    let keys = numbers(path.split_once(":=").unwrap().1);
+    let mut graph = CellGraph::new();
+    let mut table = Table::new(&mut graph);
+    let source = table.source;
+    let node = graph
+        .add(
+            over_cells(move |reads| {
+                let x = reads.row(source, &0)?.map_or(0, |row| row.value);
+                let y = reads.row(source, &1)?.map_or(0, |row| row.value);
+                Ok(x + y)
+            })
+            .lazy(),
+        )
+        .unwrap();
+    table.put(0, 0);
+    table.put(1, 1);
+    table.commit(&mut graph, 1).unwrap();
+    graph.get(node, &serial()).unwrap();
+    assert_eq!(keys.len(), 3);
+    for (revision, (key, value)) in (2..).zip(keys.into_iter().zip([3, 0, 9])) {
+        let impact = graph
+            .impact(
+                &[ImpactSeed::Row(source, key)],
+                CausalBudget {
+                    max_depth: 1,
+                    max_nodes: 1,
+                },
+            )
+            .unwrap();
+        assert!(impact.readers.iter().any(|(_, id)| *id == node));
+        table.put(key, value);
+        table.commit(&mut graph, revision).unwrap();
+    }
+}

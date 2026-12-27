@@ -4,8 +4,7 @@ use crate::Error;
 use std::collections::BTreeSet;
 use worth_id::SchemaAspectId;
 use worth_relational::{
-    directory_key, is_lineage_row, ClusterSpec, Record, RowKey, RowMergeMode, RowSpace, Schema,
-    RESERVED_CLUSTERS,
+    directory_key, is_lineage_row, Record, RowKey, RowSpace, Schema, RESERVED_CLUSTERS,
 };
 
 pub(super) fn select(
@@ -18,7 +17,7 @@ pub(super) fn select(
     let mut merged = BTreeSet::new();
     for key in keys {
         let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-        if schema.emitted_row(key) || output || ClusterSpec::of(key)?.merge != RowMergeMode::Raw {
+        if schema.emitted_row(key) || output || !schema.merges_raw(key)? {
             continue;
         }
         if is_lineage_row(key) && generated(key, heads)? {

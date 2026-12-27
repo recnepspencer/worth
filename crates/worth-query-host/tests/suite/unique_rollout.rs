@@ -106,7 +106,13 @@ fn reconciling_refuses_untouched_rows_that_share_a_new_unique_value() {
 #[test]
 fn a_reconciled_branch_claims_every_untouched_row() {
     let (home, _) = rolled_out(&[7, 8]);
-    home.reconcile_branch(MAIN).unwrap();
+    let feed = home.subscribe_transactions().unwrap();
+    let receipt = home.reconcile_branch(MAIN).unwrap();
+    let (events, missed) = feed.poll().unwrap();
+    assert_eq!((events.len(), missed), (1, 0));
+    assert_eq!(events[0].kind, worth_home::TransactionKind::Reconcile);
+    assert_eq!(events[0].commit, receipt.commit());
+    assert_eq!(events[0].lsn, receipt.lsn());
     breaks_uniqueness(home.act(MAIN, |tx| file(tx, 8)));
     home.act(MAIN, |tx| file(tx, 9)).unwrap();
 }

@@ -175,7 +175,7 @@ fn a_draft_lease_cannot_fence_a_holder_when_reservation_fails() {
     drop(home);
     let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 1, CrashBefore);
     let home = faulty(&disk, plan);
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     home.acquire_lease(&mut tx, subject, actor, None, Duration::from_secs(5))
         .unwrap();
     unchanged(&home);

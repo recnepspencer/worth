@@ -46,6 +46,22 @@ fn publish(store: &Store, version: u64, leaves: u64) {
     store.checkpoint(&[root], covered.lsn()).unwrap();
 }
 
+/// Publishes a checkpoint whose one root links to `leaves` pages of `version`,
+/// running explicit reachability reclamation so snapshot-released slots return.
+fn publish_reclaiming(store: &Store, version: u64, leaves: u64) {
+    let pages = store.pages();
+    let children: Vec<PageRef> = (0..leaves)
+        .map(|leaf| pages.write(&page(version, leaf), &[]).unwrap())
+        .collect();
+    let root = pages.write(&version.to_le_bytes(), &children).unwrap();
+    let covered = store
+        .commit(&version.to_le_bytes(), StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    store.reclaim_pages(&[root], covered.lsn()).unwrap();
+}
+
 /// A snapshot that has read nothing but what its open needs.
 struct Reader {
     store: Store,
@@ -88,13 +104,13 @@ fn slots_len(dir: &Path) -> u64 {
 fn a_cold_snapshot_outlives_every_later_checkpoint_and_returns_its_space() {
     let dir = scratch_dir("snapshot-outlives-checkpoints");
     let writer = open(&dir);
-    publish(&writer, 1, LEAVES);
+    publish_reclaiming(&writer, 1, LEAVES);
     let first = Reader::open(&dir).unwrap();
-    publish(&writer, 2, LEAVES);
-    publish(&writer, 3, LEAVES);
+    publish_reclaiming(&writer, 2, LEAVES);
+    publish_reclaiming(&writer, 3, LEAVES);
     let third = Reader::open(&dir).unwrap();
     for version in 4..8 {
-        publish(&writer, version, LEAVES);
+        publish_reclaiming(&writer, version, LEAVES);
     }
     assert_eq!(first.version(), Ok(1));
     assert_eq!(third.version(), Ok(3));
@@ -107,12 +123,12 @@ fn a_cold_snapshot_outlives_every_later_checkpoint_and_returns_its_space() {
     let held = slots_len(&dir);
     assert!(held < 6 * (LEAVES + 1) * 4_096, "{held}");
     drop(first);
-    publish(&writer, 8, LEAVES);
+    publish_reclaiming(&writer, 8, LEAVES);
     assert_eq!(indexes(&dir), 2);
     assert_eq!(third.version(), Ok(3));
     drop(third);
     for version in 9..12 {
-        publish(&writer, version, LEAVES);
+        publish_reclaiming(&writer, version, LEAVES);
     }
     assert_eq!(indexes(&dir), 1);
     assert!(slots_len(&dir) <= held);
@@ -181,22 +197,22 @@ fn a_writer_keeps_committing_past_readers_that_opened_an_index_and_never_shared_
 fn slots_cut_from_the_tail_are_neither_truncated_nor_rewritten_under_a_snapshot() {
     let dir = scratch_dir("snapshot-tail");
     let writer = open(&dir);
-    publish(&writer, 1, LEAVES);
+    publish_reclaiming(&writer, 1, LEAVES);
     let held = Reader::open(&dir).unwrap();
     // The live pages move to the front, so the index drops the long tail.
-    publish(&writer, 2, 2);
-    publish(&writer, 3, 2);
+    publish_reclaiming(&writer, 2, 2);
+    publish_reclaiming(&writer, 3, 2);
     assert_eq!(held.version(), Ok(1));
     // Then the table grows back over the slots it dropped.
-    publish(&writer, 4, 2 * LEAVES);
+    publish_reclaiming(&writer, 4, 2 * LEAVES);
     drop(writer);
     let writer = open(&dir);
-    publish(&writer, 5, 2 * LEAVES);
+    publish_reclaiming(&writer, 5, 2 * LEAVES);
     let (tail, grown) = (Reader::open(&dir).unwrap(), slots_len(&dir));
     assert_eq!((held.version(), tail.version()), (Ok(1), Ok(5)));
     drop((held, tail));
     for version in 6..9 {
-        publish(&writer, version, 2);
+        publish_reclaiming(&writer, version, 2);
     }
     assert!(
         slots_len(&dir) < grown / 10,

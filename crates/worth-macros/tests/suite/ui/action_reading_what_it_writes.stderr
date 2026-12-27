@@ -1,0 +1,5 @@
+error: this record is already declared; `writes(..)` declares the read too
+ --> tests/suite/ui/action_reading_what_it_writes.rs:2:38
+  |
+2 | #[worth(action = "acme.place", reads(Order), writes(Order))]
+  |                                      ^^^^^

@@ -330,7 +330,7 @@ pub(super) fn require_index(
     for unique in entity.unique_decls() {
         let fields = unique.fields;
         let probe = IndexDecl::new(query.name(), entity.name(), IndexKind::Ordered { fields });
-        if narrows(&[probe]) && probe.validate(entity.field_decls()).is_ok() {
+        if narrows(&[probe]) && probe.validate(entity).is_ok() {
             indexes.push(probe);
             return Ok(());
         }
