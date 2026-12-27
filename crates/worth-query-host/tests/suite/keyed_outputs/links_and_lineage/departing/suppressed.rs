@@ -58,7 +58,7 @@ fn holding() -> World {
     start_with(home, 1)
 }
 
-fn merged(w: &World, source: worth_query_host::BranchId) -> Vec<History> {
+pub(super) fn merged(w: &World, source: worth_query_host::BranchId) -> Vec<History> {
     let b = w.s.branches();
     let review = b.preview_merge(source, None).unwrap();
     assert!(!review.fast_forward());

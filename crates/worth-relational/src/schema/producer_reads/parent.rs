@@ -112,18 +112,23 @@ pub(super) enum Image {
 
 impl<'r> DerivedReads<'r, '_> {
     /// Merged inputs may ask for less than the source had already made.
-    /// The target's own slots then decide, as they would for an edit.
+    /// The target's own slots then decide, as they would for an edit. Only
+    /// what a callback may refuse or emit is judged again. A failure it
+    /// cannot catch stands.
     pub(super) fn produce(
         &mut self,
         decl: &DerivedDecl,
         child: Option<(&[u8], &[u8])>,
     ) -> Result<DerivedOutput, Unproduced> {
         let result = self.run(decl, child);
-        let incomplete = self.undisclosed || self.pending.is_some() || self.fault.is_some();
-        if self.image != Image::Standing || incomplete {
+        let uncaught = self.undisclosed
+            || self.pending.is_some()
+            || self.fault.is_some()
+            || self.standing.is_some();
+        if self.image != Image::Standing || uncaught {
             return result;
         }
-        let refused = result.is_err() || self.emission_failed || self.standing.is_some();
+        let refused = result.is_err() || self.emission_failed;
         let landed = self.incoming().map(|(_, set)| set.admits(&self.emitted));
         if !refused && landed != Some(false) {
             return result;
@@ -131,7 +136,6 @@ impl<'r> DerivedReads<'r, '_> {
         self.image = Image::Opening;
         self.emitted = Default::default();
         self.emission_failed = false;
-        self.standing = None;
         self.run(decl, child)
     }
 

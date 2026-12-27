@@ -1,6 +1,7 @@
 //! The same order can be whole before or after a reunion. Its current
 //! inputs alone cannot say which slot to keep or which name to consume.
 mod kept_merges;
+mod overlaps;
 mod renewals;
 mod reunions;
 mod suppressed;

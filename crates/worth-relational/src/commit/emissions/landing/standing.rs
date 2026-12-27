@@ -4,23 +4,12 @@
 //! wins, and a name both moved leaves the writer to the target's head.
 use super::{record, Error, Landing, Remap, RowKey, RowSpace, Tx};
 use crate::commit::emissions::{boundary::owner_of, import::source_name, previous};
-use crate::naming::{lineage_key, Record};
+use crate::naming::{lineage_key, lineage_record, Record};
 use crate::schema::{Holder, Incoming, Local, Standing};
 use crate::Transition;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
-
-/// Where a source row's name stands against the target's history.
-enum Descent {
-    /// The target moved this name, or one it descends from.
-    Diverged,
-    /// The target dropped the row and the source left it alone.
-    Dropped,
-    Incoming {
-        descends: bool,
-    },
-}
 
 impl Tx {
     /// A pick or inverse replays one change against the target's rows, so
@@ -88,14 +77,14 @@ impl Remap {
     }
 
     /// The slots `writer` has once the source's names land, or none if the
-    /// target's head already says as much as both histories do.
+    /// target's head decides: the source brings nothing or both diverged.
     fn slots_after(
         &self,
         tx: &mut Tx,
         source: &RowSpace,
         (writer, landed): (RowKey, &BTreeMap<Local, EntityId>),
     ) -> Result<Option<BTreeMap<Local, Holder>>, Error> {
-        let mut slots = BTreeMap::new();
+        let (mut slots, mut names) = (BTreeMap::new(), Vec::new());
         for (local, &lands) in landed {
             let Some(id) = self.origin(lands) else {
                 continue;
@@ -103,12 +92,10 @@ impl Remap {
             let Some(name) = source_name(source, id)? else {
                 continue;
             };
-            match self.descent(tx, source, name)? {
-                Descent::Diverged => return Ok(None),
-                Descent::Dropped => {}
-                Descent::Incoming { descends } => {
-                    slots.insert(local.clone(), Holder::Source { id, descends });
-                }
+            names.push(name);
+            if self.brings(tx, name)? {
+                let descends = !record(source, name)?.parents.is_empty();
+                slots.insert(local.clone(), Holder::Source { id, descends });
             }
         }
         if slots.is_empty() {
@@ -116,7 +103,9 @@ impl Remap {
         }
         let head = tx.rows.base().clone();
         for (local, id) in previous(tx, writer)? {
-            let gone = match source_name(&head, id)? {
+            let name = source_name(&head, id)?;
+            names.extend(name);
+            let gone = match name {
                 Some(name) => consumed(source, name)?,
                 None => false,
             };
@@ -124,33 +113,56 @@ impl Remap {
                 slots.entry(local).or_insert(Holder::Target(id));
             }
         }
-        Ok(Some(slots))
+        Ok((!self.diverged(tx, source, names)?).then_some(slots))
     }
 
-    /// Follows `name` back to what the target knows of its lineage.
-    fn descent(
+    /// Whether only the source moved the row that holds `name` there.
+    fn brings(&self, tx: &mut Tx, name: PersistentNameId) -> Result<bool, Error> {
+        let here = tx.with_naming(|n| Landing::prior(n, name))?;
+        here.map_or(Ok(true), |here| {
+            Ok(!here.state.is_live() && here.successors.is_empty() && self.unmoved(&here)?)
+        })
+    }
+
+    /// Whether both histories moved one name apart. Follows `names` back to
+    /// what the branches still shared: equal parts can come of unequal
+    /// splits, so a name both sides know does not settle its parents.
+    fn diverged(
         &self,
         tx: &mut Tx,
-        source: &RowSpace,
-        name: PersistentNameId,
-    ) -> Result<Descent, Error> {
-        let mut descends = false;
-        let (mut next, mut seen) = (vec![name], BTreeSet::from([name]));
+        mut source: &RowSpace,
+        names: Vec<PersistentNameId>,
+    ) -> Result<bool, Error> {
+        let pools = &self.drafted.pools;
+        let absorbs = |name| pools.values().any(|pool| pool.absorbed.contains_key(&name));
+        let mut seen: BTreeSet<_> = names.iter().copied().collect();
+        let mut next = names;
         while let Some(at) = next.pop() {
-            let there = record(source, at)?;
-            descends |= !there.parents.is_empty();
-            let Some(here) = tx.with_naming(|n| Landing::prior(n, at))? else {
-                next.extend(there.parents.into_iter().filter(|&n| seen.insert(n)));
-                continue;
-            };
-            if !here.successors.is_empty() && here.successors != there.successors {
-                return Ok(Descent::Diverged);
+            let here = tx.with_naming(|n| Landing::prior(n, at))?;
+            let there = lineage_record(&mut source, at)?;
+            if let (Some(here), Some(there)) = (&here, &there)
+                && !here.successors.is_empty()
+                && here.successors != there.successors
+                && (!there.successors.is_empty() || absorbs(at))
+            {
+                return Ok(true);
             }
-            if at == name && (here.state.is_live() || !self.unmoved(&here)?) {
-                return Ok(Descent::Dropped);
+            if !self.shared(at)? {
+                let parents = [here, there].into_iter().flatten().flat_map(|r| r.parents);
+                next.extend(parents.filter(|&n| seen.insert(n)));
             }
         }
-        Ok(Descent::Incoming { descends })
+        Ok(false)
+    }
+
+    /// Whether a base already had `name`, and so all that led to it.
+    fn shared(&self, name: PersistentNameId) -> Result<bool, Error> {
+        for base in &self.bases {
+            if base.get(&lineage_key(name))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether the target left the name as some base had it.
