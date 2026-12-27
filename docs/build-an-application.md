@@ -656,6 +656,8 @@ For inspection alongside a writer, use
 producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It creates and writes no file.
+Use `snapshot.can(principal, branch, ability, target)?` to check a permission
+without opening a session. Branch targets select their own branch.
 Its `produce_persisted` answers from a durable [memo](memoization.md) still
 valid for the reader and keeps a miss in memory.
 It selects the last published durable prefix, excluding pending writes and

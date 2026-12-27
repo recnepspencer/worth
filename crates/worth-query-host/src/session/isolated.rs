@@ -1,7 +1,7 @@
 //! The read-only front door for immutable checkpoints.
 use crate::{
-    BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error, IsolatedHome,
-    MergeReview, PinnedSnapshot, PrincipalId, Unknown, MAIN,
+    Ability, BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error,
+    GrantTarget, IsolatedHome, MergeReview, PinnedSnapshot, PrincipalId, Unknown, MAIN,
 };
 use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
 use worth_relational::Reader;
@@ -23,6 +23,36 @@ impl<P> IsolatedHome<P> {
     /// Only a successful pin exposes its principal, never directory standing.
     pub fn inspect_named(&self, key: &[u8]) -> Result<PinnedSnapshot<P>, Error> {
         self.inspect(self.home.core.lowered.schema.principal_named(key))
+    }
+
+    /// Probe as a purpose-free [session](crate::Session::can) without opening one.
+    /// Rows and scopes use `branch`. A branch target names its own branch.
+    /// Hidden, absent and withheld targets answer false. A positive answer
+    /// grants no authority to act.
+    ///
+    /// Closing consumes the isolated handle.
+    /// ```compile_fail,E0382
+    /// use worth_query_host::{Ability, GrantTarget, IsolatedHome, PrincipalId, MAIN};
+    /// fn closed<P>(home: IsolatedHome<P>, who: PrincipalId) {
+    ///     home.close().unwrap();
+    ///     let _ = home.can(who, MAIN, Ability::Enter, GrantTarget::Branch(MAIN));
+    /// }
+    /// ```
+    pub fn can(
+        &self,
+        principal: PrincipalId,
+        branch: BranchId,
+        ability: Ability,
+        target: GrantTarget,
+    ) -> Result<bool, Error> {
+        match self
+            .home
+            .core
+            .may(Reader::new(principal), || Ok(branch), ability, target)
+        {
+            Err(Error::ReleaseUnavailable) => Ok(false),
+            answer => answer,
+        }
     }
 
     /// Named branches this principal may enter, in name order.

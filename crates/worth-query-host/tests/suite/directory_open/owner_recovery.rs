@@ -194,7 +194,10 @@ fn interruptions_inside_open_preserve_only_complete_enrollment() {
 
 #[test]
 fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
-    use worth_query_host::{ArchivePlan, BackupArchive, BackupRequest, HomeId, RecoveryLimits};
+    use worth_query_host::{
+        Ability, ArchivePlan, BackupArchive, BackupRequest, GrantTarget, HomeId, RecoveryLimits,
+        MAIN,
+    };
     in_directory("protected-recovery", |path| {
         let (home, _) = Home::<ProtectedDrive>::directory(path, CreateOnly, config(HOME))
             .initial_owner(b"owner", grants())
@@ -251,6 +254,12 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
                     tip.through()
                 }
             );
+            let owner = home.governance().find_principal(b"owner").unwrap().0;
+            let target = GrantTarget::Branch(MAIN);
+            super::read_only::unchanged(&child, || {
+                assert!(restored.can(owner, MAIN, Ability::Fork, target).unwrap());
+                assert!(!restored.can(owner, MAIN, Ability::Delete, target).unwrap());
+            });
             restored.close().unwrap();
             let reopened = builder(ExistingOnly)
                 .recovery_source(HOME, request.deployment)
