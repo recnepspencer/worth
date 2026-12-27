@@ -86,7 +86,10 @@ fn a_refused_settlement_keeps_the_explanation_of_the_standing_output() {
     enters(&mut graph, source, 2, 25);
     assert_eq!(graph.why_changed(reader).unwrap(), standing);
     let refused = graph.settle_eager(&serial()).unwrap_err();
-    assert!(matches!(refused, Error::UnknownNode { .. }));
+    assert!(matches!(
+        refused,
+        worth_signal::StoreFault::Domain(Error::UnknownNode { .. })
+    ));
     assert_eq!(graph.why_changed(reader).unwrap(), standing);
 
     // The refused crossing is still owed, and explains the retry.

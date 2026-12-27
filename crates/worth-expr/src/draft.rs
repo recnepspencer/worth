@@ -4,8 +4,8 @@
 
 use super::error::{ExpressionResult, Resource};
 use super::profile::{check_limit, AdmissionMeter, ExpressionProfile};
-use super::syntax::SyntaxTree;
 use super::syntax::{parse_source, SyntaxLimits};
+use super::syntax::{SyntaxNode, SyntaxTree};
 use super::width::usize_to_u64;
 
 /// Unchecked expression syntax. Reading it bounds structure; nothing is
@@ -43,6 +43,40 @@ impl ExpressionDraft {
             tree,
             source_bytes: Some(source_bytes),
         })
+    }
+
+    /// Direct field names on a free operand, before type checking. A caller
+    /// can project a record schema before admission. Only the admitted
+    /// expression decides whether the operand was also used whole.
+    pub fn projected_fields(
+        &self,
+        operand: &str,
+    ) -> ExpressionResult<std::collections::BTreeSet<&str>> {
+        let mut fields = std::collections::BTreeSet::new();
+        let mut pending: Vec<_> = self.tree.root().into_iter().collect();
+        while let Some(id) = pending.pop() {
+            let node = self.tree.node(id)?;
+            if let SyntaxNode::Field { base, field } = node
+                && let SyntaxNode::Name(name) = self.tree.node(*base)?
+                && name.single() == Some(operand)
+            {
+                fields.insert(field.as_ref());
+            }
+            // The binder shadows the operand in its body only.
+            if let SyntaxNode::Let { binder, value, .. }
+            | SyntaxNode::Comprehension {
+                binder,
+                base: value,
+                ..
+            } = node
+                && binder.as_ref() == operand
+            {
+                pending.push(*value);
+            } else {
+                pending.extend(node.children());
+            }
+        }
+        Ok(fields)
     }
 
     /// Re-checks the structural ceilings the draft was read under against

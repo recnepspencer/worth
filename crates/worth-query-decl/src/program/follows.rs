@@ -3,7 +3,7 @@
 
 use super::assemble::Catalog;
 use crate::{
-    BranchGateDecl, Error, FieldDecl, FollowDecl, FollowDirection, FollowHop, RowScope,
+    BranchGateDecl, EdgeDirection, Error, FieldDecl, FollowDecl, FollowHop, RowScope,
     MAX_FOLLOW_HOPS,
 };
 
@@ -69,8 +69,9 @@ fn check_hop(
             list: "relations",
         })?;
     let joins = match hop.direction() {
-        FollowDirection::Targets => (relation.from(), relation.to()),
-        FollowDirection::Sources => (relation.to(), relation.from()),
+        EdgeDirection::Out => (relation.from(), relation.to()),
+        EdgeDirection::Both => return Err(Error::invalid(name, "a follow takes one direction")),
+        EdgeDirection::In => (relation.to(), relation.from()),
     };
     if joins != (from, hop.neighbor()) {
         return Err(Error::invalid(
@@ -115,8 +116,8 @@ pub(super) fn check_gate(catalog: &Catalog<'_>, gate: &BranchGateDecl) -> Result
         }
         for (at, hop) in follow.hops().enumerate() {
             let holder = match hop.direction() {
-                FollowDirection::Targets => at,
-                FollowDirection::Sources => at + 1,
+                EdgeDirection::Out => at,
+                EdgeDirection::Both | EdgeDirection::In => at + 1,
             };
             if holder != 0 && holder != follow.depth() {
                 return Err(Error::invalid(

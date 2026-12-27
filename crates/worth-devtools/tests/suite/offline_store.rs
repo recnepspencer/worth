@@ -202,3 +202,17 @@ fn offline_commands_refuse_a_directory_a_live_home_holds() {
         "a released home inspects again: {inspected:?}"
     );
 }
+
+#[test]
+fn error_source_exposes_wrapped_store_and_host_errors() {
+    use std::error::Error as StdError;
+    let store = Error::from(worth_store::Error::ReadOnlySnapshot);
+    assert!(
+        store.source().is_some(),
+        "Store error must expose .source()"
+    );
+    assert!(store.to_string().contains("read-only snapshot"));
+    let host = Error::from(worth_query_host::Error::ForeignView);
+    assert!(host.source().is_some(), "Host error must expose .source()");
+    assert!(Error::Poisoned.source().is_none());
+}

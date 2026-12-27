@@ -233,7 +233,6 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.home-entity.v1",
     "worth.volatile-entity.v1",
     "worth.action.v1",
-    "worth.compute-job.v1",
     "worth.cursor.v1",
     "worth.reveal.v1",
     "worth.secret.digest.v1",
@@ -365,5 +364,14 @@ fn archive_prefix_matches_little_endian_sha256_vectors() {
             180, 143, 175, 241, 145, 90, 234, 125, 81, 191, 254, 7, 43, 185, 59, 230, 91, 225, 63,
             22, 56, 18, 79, 136, 54, 228, 170, 50, 40, 153, 28, 140
         ]
+    );
+}
+
+#[test]
+fn encode_hex_formats_every_byte_as_two_lowercase_hex_digits() {
+    assert_eq!(worth_id::encode_hex(&[]), "");
+    assert_eq!(
+        worth_id::encode_hex(&[0x00, 0x09, 0x0a, 0x1f, 0xfe, 0xff]),
+        "00090a1ffeff"
     );
 }

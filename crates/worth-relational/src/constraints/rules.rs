@@ -13,7 +13,7 @@ use crate::rows::{
     aspect_key, cell, cluster_of, directory_range, locate, DirectoryRow, Draft, RowKey, RowSpace,
     Scope, StoredCell, SystemCluster, PRESENCE,
 };
-use crate::schema::{AspectMerge, PartitionRule, Schema};
+use crate::schema::{MergeLaw, PartitionRule, Schema};
 use crate::Error;
 
 /// Marker key for a non-class entity placed outside `cluster_of(scope)`.
@@ -195,9 +195,12 @@ pub fn check_shape(
         });
     }
     let fits = match decl.merge() {
-        AspectMerge::AdditiveSet => true,
-        AspectMerge::Counter { .. } => fields.len() == 1,
-        AspectMerge::ThreeWay | AspectMerge::LastWriterWins | AspectMerge::PreferRicher => {
+        MergeLaw::AdditiveSet => true,
+        MergeLaw::DeltaSum => fields.len() == 1,
+        MergeLaw::Manual
+        | MergeLaw::ThreeWay
+        | MergeLaw::LastWriterWins
+        | MergeLaw::PreferRicher => {
             fields.len() == decl.width() || (fields.is_empty() && decl.width() == 1)
         }
     };
@@ -208,7 +211,7 @@ pub fn check_shape(
             found: fields.len(),
         });
     }
-    if let AspectMerge::Counter { minimum, maximum } = decl.merge() {
+    if let Some((minimum, maximum)) = decl.counter_bounds() {
         let in_range = matches!(
             fields.inline(),
             Some([Value::Int(count)]) if (minimum..=maximum).contains(count)

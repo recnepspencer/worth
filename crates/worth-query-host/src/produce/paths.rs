@@ -3,7 +3,7 @@ mod walk;
 use super::replay::{self, exact, Fetch, Request};
 use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
-    schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate, ProducedOutput},
+    schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate},
     Error,
 };
 use std::{
@@ -17,9 +17,7 @@ use worth_query_decl::{
     ProgramDecl, SettledKey, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation,
     WorthSettledRow,
 };
-use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, LinkedInput, Unproduced,
-};
+use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, LinkedInput, Unproduced};
 use worth_value::Value;
 
 /// The current step, its decided parent, and the ordered route including this step.
@@ -57,6 +55,7 @@ struct Inputs {
     members: SchemaAspectId,
     start: SchemaAspectId,
     partition: u16,
+    terminal: Option<u16>,
     output: EntityLayout,
 }
 impl ProducerRegistry {
@@ -70,7 +69,7 @@ impl ProducerRegistry {
         let decide: Arc<Decide<W>> = Arc::new(decide);
         let install: Install = Box::new(move |program, layouts, indexes| {
             let inputs = Inputs::lower::<W>(program, layouts, indexes)?;
-            let meter = Some(inputs.meter.clone());
+            let meter = inputs.meter.clone();
             let links = inputs.links.clone();
             let table = W::Root::ENTITY.table();
             let aspect = aspect_id(W::NAME, "paths", 0);
@@ -81,6 +80,7 @@ impl ProducerRegistry {
                 row_version: inputs.path.row.layout().version(),
                 depth: inputs.path.max_depth,
                 partition: inputs.partition,
+                terminal: inputs.terminal,
                 fields: inputs
                     .path
                     .reads
@@ -95,27 +95,23 @@ impl ProducerRegistry {
                     .collect::<Result<_, Error>>()?,
             };
             let run = decide.clone();
-            let mut derived = DerivedDecl::tracked(aspect, move |reads, root| {
+            let derived = DerivedDecl::tracked(aspect, move |reads, root| {
                 walk::settle::<W>(reads, &inputs, root, &*run)?;
                 Ok(DerivedOutput::Absent)
             })
             .emits(W::Row::SETTLED.layout().table())
             .with_version(W::PATHS.version)
             .paths(binding);
-            for (_, link) in links {
-                derived = derived.linked_input(link);
-            }
-            Ok(ProducedOutput {
-                meter,
-                producer: W::NAME,
+            Ok(super::settled::output(
+                W::NAME,
                 table,
-                aspect: AspectDecl::field(aspect, table, worth_authz::FieldPolicy::Open),
+                aspect,
+                meter,
+                links,
                 derived,
-            })
+            ))
         });
-        if self.settled.insert(W::NAME, install).is_some() {
-            self.twice.get_or_insert(W::NAME);
-        }
+        self.install_settled(W::NAME, install);
     }
 }
 
@@ -126,7 +122,11 @@ impl Inputs {
         indexes: &LoweredIndexes,
     ) -> Result<Self, Error> {
         let path = W::PATHS;
-        let SettledKey::Path { root: partition } = path.row.key() else {
+        let SettledKey::Path {
+            root: partition,
+            terminal,
+        } = path.row.key()
+        else {
             return Err(Error::unsupported(
                 W::NAME,
                 "a path row is keyed by its root",
@@ -188,6 +188,7 @@ impl Inputs {
             members,
             start,
             partition,
+            terminal,
             output,
         })
     }

@@ -2,7 +2,7 @@
 //! Spend-once facts (a used grant, an ended family, a retired key, a
 //! counter step) are program nonces, which a restore re-applies even when
 //! it rewinds the records.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
     BoundedString, InlineBytes, SecretEnvelope, WorthQuery, WorthRecord, WorthSchema,
 };
@@ -97,14 +97,13 @@ pub(crate) struct CodeGrant {
 }
 
 /// A signing key's sealed seeds and the classical keys allowed to sign
-/// for it.
+/// for it, keyed by each algorithm's explicit wire bit.
 #[derive(Clone, WorthRecord)]
 #[worth(record = "worth.sso.signing_key", key(key))]
 pub(crate) struct SigningKey {
     pub key: InlineBytes<32>,
     pub seeds: SecretEnvelope,
-    pub eddsa_interop: Option<InlineBytes<32>>,
-    pub es256_interop: Option<InlineBytes<65>>,
+    pub interop: BTreeMap<u8, InlineBytes<65>>,
 }
 
 /// The ring: its active key and every key it ever held.

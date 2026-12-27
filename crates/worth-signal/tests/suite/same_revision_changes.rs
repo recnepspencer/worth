@@ -189,7 +189,9 @@ fn subset_hydration_after_a_producer_is_declared_refuses_a_stale_reader_of_hydra
     // it no longer shows the graph, though the stamps still agree.
     assert_eq!(
         cold.hydrate_settled_subset(only(down)),
-        Err(Error::InvalidSettled { node: down })
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: down
+        }))
     );
     assert_eq!(cold.get(down, &serial()).expect("get"), Some(&8));
 }

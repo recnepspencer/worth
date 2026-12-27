@@ -2,9 +2,9 @@
 //! principal, the intent, the coverage and a nonce the home drew, turned
 //! into a [`FreshAuthProof`] by the only authenticator that checks it.
 use super::{
-    passkeys::{answer, assert_passkey, PasskeyAssertion, STEP_UP},
+    passkeys::{answer, assert_passkey, STEP_UP},
     subjects::require_active,
-    IdentityHome,
+    IdentityHome, PasskeyAssertion,
 };
 use crate::{
     webauthn::ceremony::{Demands, RelyingParty},

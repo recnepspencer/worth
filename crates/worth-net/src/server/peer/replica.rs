@@ -55,7 +55,11 @@ impl Shipping {
             {
                 match self.route.acknowledge(&source, &msg.data, self.pending) {
                     Ok(()) => {}
-                    Err(worth_query_host::Error::OutsideCoverage) => self.retired = true,
+                    Err(worth_query_host::Error::Store(error))
+                        if *error == worth_query_host::StoreError::OutsideCoverage =>
+                    {
+                        self.retired = true
+                    }
                     Err(_) => return Err(Error::Unauthorized),
                 }
                 if self.pending.take().is_some() {
@@ -107,7 +111,9 @@ impl Shipping {
                     return self.sealed.control(PING, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
-                Err(worth_query_host::Error::OutsideCoverage) => {
+                Err(worth_query_host::Error::Store(error))
+                    if *error == worth_query_host::StoreError::OutsideCoverage =>
+                {
                     if resume.is_empty() {
                         return Ok(None);
                     }

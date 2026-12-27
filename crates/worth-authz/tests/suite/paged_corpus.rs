@@ -3,8 +3,8 @@
 //! on the heap; a store failure refuses the call and changes nothing.
 
 use worth_authz::{
-    Ability, Audience, Authorizer, Disclosure, Error, FieldPolicy, GrantTarget, RankedRow,
-    RebacPolicy, ScopedCorpus, TextDocument,
+    Ability, Audience, Authorizer, Disclosure, FieldPolicy, GrantTarget, RankedRow, RebacPolicy,
+    ScopedCorpus, StoreFault, TextDocument,
 };
 
 use super::page_store::{Fault, PageStore};
@@ -79,7 +79,7 @@ const QUERIES: [&[&str]; 4] = [
 ];
 
 fn rankings<N>(
-    rank: impl Fn(&[&str], &Disclosure<'_>, usize) -> Result<Vec<RankedRow>, Error<N>>,
+    rank: impl Fn(&[&str], &Disclosure<'_>, usize) -> Result<Vec<RankedRow>, StoreFault<N>>,
 ) -> Vec<Vec<RankedRow>>
 where
     N: std::fmt::Debug,
@@ -164,7 +164,7 @@ fn a_store_failure_refuses_the_call_and_leaves_the_corpus_unchanged() {
         .expect("cold");
     store.fail_loads_after(0);
     let refused = ScopedCorpus::from_cold_roots(FieldPolicy::Open, store.clone(), roots.clone());
-    assert_eq!(refused.err(), Some(Error::CorpusStore(Fault::Injected)));
+    assert_eq!(refused.err(), Some(StoreFault::Storage(Fault::Injected)));
     store.heal();
     let mut corpus =
         ScopedCorpus::from_cold_roots(FieldPolicy::Open, store.clone(), roots).expect("reopen");
@@ -184,7 +184,7 @@ fn a_store_failure_refuses_the_call_and_leaves_the_corpus_unchanged() {
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
     let ranked = corpus.rank(&["alpha"], &Disclosure::at_head(access), 5);
-    assert_eq!(ranked, Err(Error::CorpusStore(Fault::Injected)));
+    assert_eq!(ranked, Err(StoreFault::Storage(Fault::Injected)));
     store.heal();
     assert_eq!(
         rankings(|q, d, l| corpus.rank(q, d, l)),

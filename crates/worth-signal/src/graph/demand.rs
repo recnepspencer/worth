@@ -12,7 +12,7 @@ use super::dependency::Dep;
 use super::obligation::Phase;
 use super::report::SettleReport;
 use super::Graph;
-use crate::Error;
+use crate::StoreFault;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
@@ -53,7 +53,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub(super) fn settle_waits(
         &mut self,
         handoff: Option<(&Work, &mut SettleReport<V>)>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         if self.branch.obligations.is_empty() && !self.branch.obligations.has_cancellations() {
             return Ok(());
         }

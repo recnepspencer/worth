@@ -77,7 +77,7 @@ impl IndexSet {
                 IndexSlot::Interval(idx) => idx.0.tree().is_empty(),
                 IndexSlot::Multikey(idx) => idx.entities.is_empty(),
                 IndexSlot::Ordered(index) => index.0.is_empty(),
-                IndexSlot::Arena(_) | IndexSlot::GroupSum(_) | IndexSlot::Text(_) => {
+                IndexSlot::GroupSum(_) | IndexSlot::Text(_) => {
                     return Err(Error::Schema("unexpected partition type"))
                 }
             };

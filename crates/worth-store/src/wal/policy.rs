@@ -2,6 +2,14 @@
 
 use crate::Error;
 
+/// Whether a WAL reservation is ordinary traffic or a maintenance cut
+/// (incarnation or closing discard) that may use the archive hold reserve.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdmissionClass {
+    Normal,
+    Maintenance,
+}
+
 /// How large a cohort one leader writes before it syncs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WalGroupCommitPolicy {

@@ -239,7 +239,10 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
         let before = cold.export_settled();
         let mut bad = parts.clone();
         corrupt(&mut bad);
-        assert_eq!(cold.hydrate_settled(bad), refusal);
+        assert_eq!(
+            cold.hydrate_settled(bad),
+            refusal.map_err(worth_signal::StoreFault::Domain)
+        );
         assert_eq!(cold.export_settled(), before, "{refusal:?} left state");
         let report = cold.settle_eager(&serial()).expect("settle");
         assert_eq!(report.evaluated(), 6, "{refusal:?}");
@@ -252,6 +255,9 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
     inputs
         .nodes
         .retain(|settled| settled.shape == SettledShape::Input);
-    assert_eq!(cold.hydrate_settled(inputs), invalid(reopened.level));
+    assert_eq!(
+        cold.hydrate_settled(inputs),
+        invalid(reopened.level).map_err(worth_signal::StoreFault::Domain)
+    );
     assert_eq!(cold.peek(reopened.level).expect("level"), Some(&5));
 }

@@ -243,7 +243,12 @@ fn a_lazy_request_with_unconfirmed_demand_starts_with_the_latest_input() {
         let work = crate::budgeted(ExecutionRequestPolicy::Serial, units);
         let result = branch.settle_eager(&work);
         let report = if units < 3 {
-            assert!(matches!(result, Err(worth_signal::Error::Work(_))));
+            assert!(matches!(
+                result,
+                Err(worth_signal::StoreFault::Domain(worth_signal::Error::Work(
+                    _
+                )))
+            ));
             assert_eq!(branch.export_obligations()[0].next_attempt, 0);
             branch.settle_eager(&serial()).unwrap()
         } else {

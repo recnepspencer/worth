@@ -129,9 +129,12 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
         let fields = properties(&route.projection.fields, true);
         let row = object(json!({"id":{"type":"string"},"fields":object(fields.clone())}));
         live.insert(route.live.clone(), page(route.path, &row, &fields));
-        paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"responses":{
+        paths.insert(route.path.to_owned(),json!({"get":{"operationId":route.slug,"parameters":[
+            {"in":"query","name":"cursor","schema":{"type":"string","pattern":"^[A-Za-z0-9_-]+$"}},
+            {"in":"query","name":"limit","schema":{"type":"integer","minimum":1,"maximum":1000}}
+        ],"responses":{
             "200":{"description":"Disclosed page","headers":{"ETag":{"required":true,"schema":{"type":"string"}}},
-                "content":{"application/json":{"schema":{"type":"array","items":row}}}},
+                "content":{"application/json":{"schema":object(json!({"rows":{"type":"array","items":row},"next_cursor":{"type":["string","null"]}}))}}},
             "default":refusal
         }}}));
     }

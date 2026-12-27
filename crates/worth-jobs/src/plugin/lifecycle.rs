@@ -124,7 +124,7 @@ impl PluginHost {
         let generation = home.govern(|g| {
             let mut record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let generation = record.generation();
-            if record.state() != PluginState::Suspended {
+            if record.state()? != PluginState::Suspended {
                 disable(home, g, &record.installed(home)?)?;
                 record.set(PluginState::Suspended);
                 record.save(g)?;
@@ -302,7 +302,7 @@ fn activate<P: PluginProgram>(
 ) -> Result<(), Error> {
     home.govern(|g| {
         let mut record = read(g, manifest.plugin_id())?.ok_or(Error::UnknownPlugin)?;
-        match record.state() {
+        match record.state()? {
             _ if record.generation() != generation || !record.records(manifest.digest()) => {
                 return Err(Error::PluginConflict)
             }

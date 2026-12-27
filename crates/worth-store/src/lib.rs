@@ -70,7 +70,7 @@ pub use backup_id::BackupId;
 pub use blob::{
     BlobId, BlobInventory, BlobPin, BlobReadView, BlobReader, BlobStore, BlobSweep,
     BlobTransferNeed, BlobTransferOffer, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport,
-    ScrubReport,
+    ScrubReport, CHUNK_BYTES as BLOB_CHUNK_BYTES,
 };
 pub use cache::{
     CacheStats, DecodedCache, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage,
@@ -91,7 +91,9 @@ pub use durability::{
 };
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
-pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
+pub use manifest::{
+    ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole, MANIFEST_NAME,
+};
 pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, ReaderExclusion, SyncStrength,
@@ -103,6 +105,6 @@ pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{
     ArchiveControl, CoveredRange, DurableRange, SnapshotDirectory, Store, StoreSource,
 };
-pub use wal::WalGroupCommitPolicy;
+pub use wal::{AdmissionClass, WalGroupCommitPolicy, WAL_DIR};
 pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
 pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

@@ -49,7 +49,7 @@ impl PluginHost {
         let installed = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let installed = record.installed(home)?;
-            if record.state() != PluginState::Active {
+            if record.state()? != PluginState::Active {
                 return Err(Error::PluginInactive);
             }
             g.require_principal_active(installed.principal())?;

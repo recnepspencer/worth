@@ -5,7 +5,7 @@
 use super::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use super::evaluate::{Interrupt, Outcome};
 use super::{Graph, NodeId, Pending, Reads, SettleReport};
-use crate::Error;
+use crate::{Error, StoreFault};
 use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::Stamp;
@@ -46,7 +46,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// Runs settled fresh readers again though nothing they read changed: a
     /// host schedules a retry once an output they need is ready. A changed
     /// input never arrives this way. Its commit marks every reader.
-    pub fn reschedule(&mut self, readers: &[NodeId]) -> Result<Vec<NodeId>, Error<N::Error>> {
+    pub fn reschedule(&mut self, readers: &[NodeId]) -> Result<Vec<NodeId>, Error> {
         let seeds = self.fresh_nodes(readers)?;
         if seeds.is_empty() {
             return Ok(Vec::new());
@@ -61,7 +61,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         Ok(self.mark_seeds(self.revision(), &seeds).entered().to_vec())
     }
 
-    fn fresh_nodes(&self, nodes: &[NodeId]) -> Result<Vec<usize>, Error<N::Error>> {
+    fn fresh_nodes(&self, nodes: &[NodeId]) -> Result<Vec<usize>, Error> {
         let mut found = Vec::with_capacity(nodes.len());
         for &node in nodes {
             self.check(node)?;
@@ -88,7 +88,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         nodes: &[NodeId],
         work: &Work,
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
-    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
+    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), StoreFault<N::Error>> {
         let wave = super::wave::Wave::new();
         let outcomes = self.run_wave(nodes, work, compute, &wave, |_| {})?;
         self.apply_wave(outcomes.into_iter())
@@ -103,7 +103,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         nodes: &[NodeId],
         work: &Work,
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
-    ) -> Result<EvaluatedWave<K, V, R, N, G, T>, Error<N::Error>> {
+    ) -> Result<EvaluatedWave<K, V, R, N, G, T>, StoreFault<N::Error>> {
         let observed = super::wave::Speculation::new();
         let mut wave = super::wave::Wave::new();
         wave.speculation = Some(&observed);
@@ -128,7 +128,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
         wave: &'g super::wave::Wave<'g, K, R>,
         mut skip: impl FnMut(NodeId),
-    ) -> Result<Vec<Attempt<K, V, T, G>>, Error<N::Error>> {
+    ) -> Result<Vec<Attempt<K, V, T, G>>, StoreFault<N::Error>> {
         let mut ready = self.fresh_nodes(nodes)?;
         ready.retain(|&node| {
             let marked = self.branch.marks[node];
@@ -213,12 +213,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub fn accept_wave<T>(
         &mut self,
         wave: EvaluatedWave<K, V, R, N, G, T>,
-    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
+    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), StoreFault<N::Error>> {
         if !self.admissible(&wave) {
             return Err(Error::StaleStamp {
                 current: self.revision(),
                 presented: wave.at.revision,
-            });
+            }
+            .into());
         }
         let result = self.apply_wave(wave.outcomes.into_iter())?;
         if let Some(missing) = &mut self.branch.scratch.unbound {
@@ -233,7 +234,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     fn apply_wave<T>(
         &mut self,
         mut outcomes: impl Iterator<Item = Attempt<K, V, T, G>>,
-    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
+    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), StoreFault<N::Error>> {
         let savepoint = self.savepoint();
         let mut report = SettleReport::default();
         let mut records = Vec::new();

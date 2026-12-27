@@ -41,24 +41,13 @@ impl Error {
 
     /// The [`HomeId`] found in storage on a `STORE_FOREIGN_HOME` refusal.
     pub fn foreign_home(&self) -> Option<HomeId> {
-        if let Self::Store(error) = self {
-            return foreign(error);
-        }
-        let Self::Relational(error) = self else {
-            return None;
-        };
-        if let Rel::Store(error) = error.as_ref() {
-            return foreign(error);
+        if let Self::Store(error) = self
+            && let worth_store::Error::ForeignHome { found, .. } = error.as_ref()
+        {
+            return Some(*found);
         }
         None
     }
-}
-
-fn foreign(error: &worth_store::Error) -> Option<HomeId> {
-    if let worth_store::Error::ForeignHome { found, .. } = error {
-        return Some(*found);
-    }
-    None
 }
 
 fn gate_of(error: &Rel) -> Option<GateId> {

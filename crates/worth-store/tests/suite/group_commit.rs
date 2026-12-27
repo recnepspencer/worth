@@ -340,12 +340,16 @@ fn torn_second_frame_above_the_floor_recovers_only_the_complete_first_change() {
     );
     let (store, _) = Store::open(RamMedia::with_faults(&disk, plan), config(1)).unwrap();
     assert!(matches!(
-        store.assign_with_blobs(&[], &[], false),
+        store.assign_with_blobs(&[], &[], worth_store::AdmissionClass::Normal),
         Err(AppendFailure::Rejected(_))
     ));
     assert_eq!(store.last_lsn(), floor.lsn());
     let group = store
-        .assign_with_blobs(&[b"xxxx", b"yyyy"], &[], false)
+        .assign_with_blobs(
+            &[b"xxxx", b"yyyy"],
+            &[],
+            worth_store::AdmissionClass::Normal,
+        )
         .unwrap();
     assert_eq!(group.lsn().get(), floor.lsn().get() + 2);
     assert!(store.make_durable(group).is_err());

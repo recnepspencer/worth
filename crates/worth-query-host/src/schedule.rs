@@ -256,9 +256,13 @@ impl Error {
     }
     /// The home can no longer serve requests.
     pub fn is_fatal(&self) -> bool {
-        use worth_store::Error as Store;
-        matches!(self, Self::Store(e) if matches!(**e, Store::Crashed | Store::Poisoned))
-            || matches!(self, Self::Relational(e) if e.is_fatal())
-            || matches!(self, Self::ScheduleFailures(failures) if failures.iter().any(|(_, cause)| cause.is_fatal()))
+        matches!(
+            self,
+            Self::Store(e) if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
+        ) || matches!(self, Self::Relational(e) if e.is_fatal())
+            || matches!(
+                self,
+                Self::ScheduleFailures(failures) if failures.iter().any(|(_, cause)| cause.is_fatal())
+            )
     }
 }

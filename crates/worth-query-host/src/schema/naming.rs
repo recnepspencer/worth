@@ -1,6 +1,6 @@
 //! A declared naming scheme, lowered to the relational scheme it names.
 
-use worth_query_decl::{NamedKind, NamingSchemeDecl, ProgramDecl};
+use worth_query_decl::{NamingSchemeDecl, ProgramDecl};
 use worth_relational::NamingScheme;
 
 use crate::Error;
@@ -13,12 +13,7 @@ pub(crate) fn lower_scheme(
     if scheme.split_rules().is_empty() {
         return Ok(NamingScheme::new(worth_id::name_id("scheme", name)));
     }
-    let NamedKind::Entity(target) = scheme.kind() else {
-        return Err(Error::unsupported(
-            name,
-            "only entity naming schemes are lowered",
-        ));
-    };
+    let target = scheme.entity();
     let entity = program
         .entity(target)
         .ok_or(Error::Undeclared { name: target })?;

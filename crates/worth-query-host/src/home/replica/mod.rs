@@ -46,7 +46,7 @@ impl ReplicaSite {
             || key == [0; 32]
             || !matches!(ability, Ability::Custom(_))
         {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(Self {
             deployment,
@@ -86,13 +86,13 @@ impl ReplicaSite {
     }
     fn bind(&self, home: HomeId, program: &ProgramDecl) -> Result<ReplicaBinding, Error> {
         let Ability::Custom(replicate) = self.ability else {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         };
         if !program.parts().abilities.iter().any(|set| {
             set.abilities()
                 .any(|(id, name)| id == replicate && name == "replicate")
         }) {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         let release = backup::release(program, self.deployment);
         let lineage = worth_home::recovery_lineage(home, self.deployment);
@@ -151,14 +151,14 @@ impl ReplicaSite {
     fn authorize(&self, core: &Core, principal: PrincipalId) -> Result<(), Error> {
         core.require_open()?;
         if core.rel.principal_status(principal)? != crate::PrincipalStatus::Active {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         let view = core.open_view(MAIN, Reader::new(principal), None)?;
         if !view
             .view
-            .permits(self.ability, self.target(core.config.home))?
+            .permits(self.ability, self.target(core.config.engine.id()))?
         {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(())
     }
@@ -171,7 +171,7 @@ pub struct ReplicaSource<'a, P> {
 }
 impl<P: WorthProgram> Home<P> {
     pub fn replica_source(&self, site: ReplicaSite) -> Result<ReplicaSource<'_, P>, Error> {
-        let binding = site.bind(self.core.config.home, &self.core.program)?;
+        let binding = site.bind(self.core.config.engine.id(), &self.core.program)?;
         Ok(ReplicaSource {
             home: self,
             site,
@@ -217,7 +217,7 @@ impl<P> ReplicaSource<'_, P> {
         }
         let resume = ReplicaResume::from_bytes(bytes)?;
         if self.token(resume.point, resume.is_whole()) != resume.token {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(Some(resume))
     }
@@ -287,12 +287,16 @@ impl<P> ReadReplica<P> {
     /// Receives one authenticated packet and returns the durable point:
     /// `None` until a base installs.
     pub fn receive(&self, packet: &[u8]) -> Result<Option<ReplicaPoint>, Error> {
-        let (token, rest) = packet.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
-        let (tag, data) = rest.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+        let (token, rest) = packet
+            .split_first_chunk::<32>()
+            .ok_or(worth_store::Error::ReplicaRole)?;
+        let (tag, data) = rest
+            .split_first_chunk::<32>()
+            .ok_or(worth_store::Error::ReplicaRole)?;
         if packet.len() > Self::MAX_TRANSFER
             || *tag != self.site().import_tag(self.channel(), *token, data)
         {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(self.inner.rel.receive(data, *token)?)
     }

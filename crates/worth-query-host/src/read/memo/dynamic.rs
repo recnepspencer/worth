@@ -5,7 +5,7 @@ use worth_query_decl::{
     BlobSlot, ClassChild, Declares, Entity, EntityRef, FieldRef, Relation, WorthEntity,
     WorthRelation, WorthRow,
 };
-use worth_relational::WalkDirection;
+use worth_relational::EdgeDirection;
 
 impl<P> Confined<'_, P> {
     fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
@@ -98,9 +98,9 @@ impl<P> Confined<'_, P> {
                 },
             );
             let direction = if incoming {
-                WalkDirection::In
+                EdgeDirection::In
             } else {
-                WalkDirection::Out
+                EdgeDirection::Out
             };
             self.adjacent_ids::<R, E>(owner, direction, limit)
         })

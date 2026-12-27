@@ -14,7 +14,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
 use crate::rows::{named, out_key, Edge, RowKey, RowSpace, Scope, SystemCluster};
-use crate::schema::WalkDirection;
+use crate::schema::EdgeDirection;
 use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
 
@@ -261,7 +261,7 @@ impl ReadView {
                     });
                 }
             }
-            hops.push((relation, WalkDirection::Both));
+            hops.push((relation, EdgeDirection::Both));
         }
         self.disclose(|disclosure| {
             let mut reader = Disclosed::over(self.rows(), disclosure);
@@ -280,7 +280,7 @@ impl ReadView {
     /// `(distance, EntityId)` order. Empty when no root is visible.
     pub fn walk(
         &self,
-        (relation, direction): (u32, WalkDirection),
+        (relation, direction): (u32, EdgeDirection),
         roots: &[EntityId],
         limit: WalkLimit,
     ) -> Result<Walked, Error> {
@@ -295,7 +295,7 @@ impl ReadView {
     /// `from` is not visible.
     pub fn adjacent(
         &self,
-        (relation, direction): (u32, WalkDirection),
+        (relation, direction): (u32, EdgeDirection),
         from: EntityId,
         rows: usize,
     ) -> Result<Walked, Error> {
@@ -309,7 +309,7 @@ impl ReadView {
     /// determine whether another visible pair exists.
     pub fn adjacent_many(
         &self,
-        route: (u32, WalkDirection),
+        route: (u32, EdgeDirection),
         sources: &[EntityId],
         rows: usize,
     ) -> Result<(Vec<(EntityId, EntityId)>, bool), Error> {
@@ -317,7 +317,7 @@ impl ReadView {
             // A single directed range already orders distinct neighbors.
             // Bound the scan itself before adjacent collects its level.
             // Both directions can contain the same neighbor twice.
-            if route.1 != WalkDirection::Both {
+            if route.1 != EdgeDirection::Both {
                 reader.remaining = Some(rows);
             }
             let mut pairs = Vec::new();
@@ -353,7 +353,7 @@ impl ReadView {
     pub fn reaches(&self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
         let walked = self.over_relation(relation, |reader| {
             let stop = (WalkLimit::UNBOUNDED, Some(to));
-            breadth_first(reader, (relation, WalkDirection::Out), &[from], stop)
+            breadth_first(reader, (relation, EdgeDirection::Out), &[from], stop)
         })?;
         Ok(walked.steps().iter().any(|(_, entity)| *entity == to))
     }

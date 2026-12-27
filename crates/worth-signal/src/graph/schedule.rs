@@ -23,7 +23,7 @@ use crate::graph::evaluate::Interrupt;
 use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::time::TemporalState;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
@@ -35,7 +35,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         work: &Work,
         report: &mut SettleReport<V>,
         buffers: &mut Buffers,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         work.checkpoint()?;
         let mut fed = 0;
         let result = self
@@ -46,7 +46,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 self.branch.frontier.clear();
                 self.sweep(report, &mut buffers.stack);
             }
-            Err(Error::Work(_)) => {
+            Err(StoreFault::Domain(Error::Work(_))) => {
                 let Buffers { ready, levels, .. } = buffers;
                 let unvisited = ready.drain(..).chain(levels.drain());
                 self.branch.frontier.keep_since(fed, unvisited);
@@ -65,7 +65,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         report: &mut SettleReport<V>,
         buffers: &mut Buffers,
         fed: &mut usize,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let Buffers {
             ready,
             stack,

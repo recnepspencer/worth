@@ -67,7 +67,7 @@ fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -
         .map(|(at, child)| (at, [u8::try_from(at).unwrap()], *child))
         .collect();
     let mut spent = 0;
-    let job = s.compute_job("shared", budget(units, 1 << 20)).unwrap();
+    let job = s.compute_job(budget(units, 1 << 20)).unwrap();
     let ran = job.run(|ctx| {
         let parent = |c: &Confined<'_, Assembly>| {
             let answers = c.produce_ordered::<Measure, _>(
@@ -167,7 +167,7 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
         let (_home, s) = assembly(workers(count));
         let ahead = AtomicBool::new(false);
         let mut spent = 0;
-        let job = s.compute_job("fallback", budget(units, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(units, 1 << 20)).unwrap();
         let ran = job.run(|ctx| {
             let work = ctx.work();
             let answer = ctx.snapshot().produce::<Report>(report(), |c| {
@@ -227,7 +227,7 @@ fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let evicted = || home.memo_stats().unwrap().evictions > 0;
     let mut spent = 0;
-    let job = s.compute_job("evicted", budget(units, 1 << 20)).unwrap();
+    let job = s.compute_job(budget(units, 1 << 20)).unwrap();
     let ran = job.run(|ctx| {
         let answer = ctx.snapshot().produce::<Report>(report(), |c| {
             let answers = c.produce_ordered::<Measure, _>(
@@ -296,7 +296,7 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
         })
     };
     let mut spent = 0;
-    let job = s.compute_job("replaced", budget(units, 1 << 20)).unwrap();
+    let job = s.compute_job(budget(units, 1 << 20)).unwrap();
     let ran = job.run(|ctx| {
         let answer = ctx.snapshot().produce::<Report>(report(), |c| {
             let answers = c.produce_ordered::<Measure, _>(

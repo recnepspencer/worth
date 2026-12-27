@@ -9,18 +9,16 @@
 mod suite {
     mod budgets;
     mod cancellation;
+    mod density;
     mod exec_vectors;
     mod execution_stops;
     mod feature_waves;
-    mod fork_join;
     mod helper_threads;
     mod map_ordered;
     mod nested_budgets;
     mod ordered_boundaries;
     mod persistent_workers;
     mod reduce;
-    mod reduction_prefix;
-    mod reduction_tree;
     mod span_accounting;
     mod wave_settlement;
     mod worker_lease;

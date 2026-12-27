@@ -165,7 +165,7 @@ fn change_digest(name: &str, inputs: &super::ChangeInputs) -> [u8; 32] {
 /// and table, then the reads. A one-hop path names what a one-hop follow
 /// always named.
 fn follow_words(follow: &InvariantFollow) -> Vec<u32> {
-    let out = |hop: &FollowHop| u32::from(hop.direction == crate::WalkDirection::Out);
+    let out = |hop: &FollowHop| u32::from(hop.direction == crate::EdgeDirection::Out);
     let mut words = Vec::new();
     let later = u32::try_from(follow.hops.len().saturating_sub(1)).unwrap_or(u32::MAX);
     for (at, hop) in follow.hops.iter().enumerate() {

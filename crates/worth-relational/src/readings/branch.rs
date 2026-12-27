@@ -74,8 +74,8 @@ impl Node {
 }
 impl Branch {
     pub(super) fn candidates(&self, key: &ReadingKey) -> impl Iterator<Item = &NodeId> {
-        let names = key.for_names();
-        let extra = (names != *key).then_some(names);
+        let unbound = key.across_placements();
+        let extra = (unbound != *key).then_some(unbound);
         std::iter::once(*key)
             .chain(extra)
             .filter_map(|k| self.variants.get(&k))

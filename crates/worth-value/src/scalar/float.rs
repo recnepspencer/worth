@@ -41,6 +41,20 @@ pub struct CanonicalF64(u64);
 impl CanonicalF64 {
     pub const ZERO: Self = Self(0);
 
+    /// Unsigned key preserving the total order of IEEE-754 binary64 bits.
+    pub const fn sort_rank_bits(bits: u64) -> u64 {
+        if bits >> 63 == 0 {
+            bits ^ (1 << 63)
+        } else {
+            !bits
+        }
+    }
+
+    /// Unsigned key preserving the total order of canonical finite floats.
+    pub const fn sort_rank(self) -> u64 {
+        Self::sort_rank_bits(self.0)
+    }
+
     pub fn from_f64(value: f64) -> Result<Self, crate::Error> {
         if !value.is_finite() {
             return Err(crate::Error::OutOfRange {

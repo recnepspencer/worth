@@ -1,7 +1,7 @@
 //! Feed the actual election outcomes and branch counters to ReadingTrace.
 use crate::suite::fixture::{config, open_on, principal, PartCount, EDITOR};
 use worth_query_host::{Ability, MemoBudget, RamDisk, RamMedia, Reading, MAIN};
-use worth_signal::{Error, FlightTable, Joined, Once};
+use worth_signal::{Error, Joined, OnceFlightTable};
 
 #[test]
 fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
@@ -17,7 +17,7 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
             r#"    {{ "op": "{op}", "value": {value}, "nodes": {nodes}, "staged": {staged} }}"#
         ));
     };
-    let mut table = FlightTable::<&str, usize, Once<u32>>::once();
+    let mut table = OnceFlightTable::<&str, usize, u32>::new();
     let Joined::Lead(first) = table.join(&"produce", 1).unwrap() else {
         panic!()
     };

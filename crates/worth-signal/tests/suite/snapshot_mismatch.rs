@@ -46,7 +46,11 @@ fn assert_refused(graph: &mut CellGraph, table: &Table, rows: Rows, changes: Vec
     batch.rows(table.source, rows, changes);
     let refused = graph.commit(stamp(2), batch);
     assert!(
-        matches!(refused, Err(Error::SnapshotMismatch { source }) if source == table.source),
+        matches!(
+            refused,
+            Err(worth_signal::StoreFault::Domain(Error::SnapshotMismatch { source }))
+                if source == table.source
+        ),
         "{refused:?}"
     );
     assert_eq!(graph.revision(), stamp(1));

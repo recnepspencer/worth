@@ -1,5 +1,5 @@
 //! What a refused reveal tells its caller to authenticate afresh for.
-use worth_query_host::{GrantTarget, IntentDigest};
+use worth_query_host::{encode_hex, GrantTarget, IntentDigest};
 
 /// The step-up a request needs: one intent over the subjects it covers.
 /// A route that demands one answers `401` with
@@ -56,12 +56,8 @@ impl StepUpChallenge {
         let coverage = Self::canonical_coverage(&self.coverage);
         format!(
             "WorthStepUp intent=\"{}\", coverage=\"{}\"",
-            hex(self.intent.as_bytes()),
-            hex(&coverage)
+            encode_hex(self.intent.as_bytes()),
+            encode_hex(&coverage)
         )
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

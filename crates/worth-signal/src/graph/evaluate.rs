@@ -14,7 +14,7 @@ use crate::graph::node::{Compute, Timing};
 use crate::graph::reads::{Pending, Reads, Wait};
 use crate::graph::Graph;
 use crate::time::{Gate, Temporal, TemporalState, Tick};
-use crate::Error;
+use crate::{Error, StoreFault};
 use worth_ptree::RegionLaw;
 
 /// What evaluating a node decided. Applying it is a separate, serial step.
@@ -67,12 +67,18 @@ pub(super) struct Verification {
 pub(crate) enum Interrupt<E> {
     /// A node it reads must settle first.
     Blocked(usize),
-    Failed(Error<E>),
+    Failed(StoreFault<E>),
 }
 
-impl<E> From<Error<E>> for Interrupt<E> {
-    fn from(error: Error<E>) -> Self {
+impl<E> From<StoreFault<E>> for Interrupt<E> {
+    fn from(error: StoreFault<E>) -> Self {
         Self::Failed(error)
+    }
+}
+
+impl<E> From<Error> for Interrupt<E> {
+    fn from(error: Error) -> Self {
+        Self::Failed(StoreFault::Domain(error))
     }
 }
 
@@ -128,7 +134,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         if !predicate || (derived.temporal.is_some() && temporal.is_none()) {
             return Ok(Outcome {
                 verdict: Verdict::Held {
-                    deps: Some(reads.finish().map_err(Error::SourceRead)?),
+                    deps: Some(reads.finish().map_err(StoreFault::Storage)?),
                     hold: Hold::Closed,
                 },
                 timing: derived.temporal.map(|_| (TemporalState::default(), None)),
@@ -191,7 +197,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         // A failed row read refuses the evaluation, whatever the
         // computation made of the `Pending` it was handed.
         let inherited_hold = reads.inherited_hold;
-        let deps = reads.finish().map_err(Error::SourceRead)?;
+        let deps = reads.finish().map_err(StoreFault::Storage)?;
         let value = resolve(result)?;
         let verdict = if deferred {
             Verdict::Held {

@@ -72,10 +72,16 @@ impl<W: WorthPathProducer> Route<'_, W> {
             .chain(self.trail.iter().map(|s| s.id()))
             .chain([self.root.id()])
             .collect();
-        if self.trail.len() > usize::from(self.inputs.path.max_depth) {
-            return self.emit(reads, witnesses, Err(UndecidedReason::TooDeep));
+        let too_deep = self.trail.len() > usize::from(self.inputs.path.max_depth);
+        let declared = if !too_deep || self.inputs.terminal.is_some() {
+            reads.path_inner(step.id(), self.inputs.path.inward.kind().get())?
+        } else {
+            None
+        };
+        if too_deep {
+            return self.emit(reads, witnesses, declared, Err(UndecidedReason::TooDeep));
         }
-        let mut next = reads.path_inner(step.id(), self.inputs.path.inward.kind().get())?;
+        let mut next = declared;
         let mut answer = if ancestor {
             Err(UndecidedReason::Ancestor)
         } else {
@@ -92,6 +98,20 @@ impl<W: WorthPathProducer> Route<'_, W> {
                 Err(reason) => Err(UndecidedReason::Refused(reason)),
             }
         };
+        // Stopping descent keeps this step's target. Substitution replaces it.
+        let terminal = next.or(declared);
+        if self.inputs.terminal.is_some()
+            && let Some(id) = terminal
+            && declared != terminal
+            && !reads.path_target_exists(id)?
+        {
+            return self.emit(
+                reads,
+                witnesses,
+                None,
+                Err(UndecidedReason::MissingTerminal),
+            );
+        }
         if let Some(inner) = next {
             if self.containers.contains(&inner) {
                 answer = Err(UndecidedReason::Cycle);
@@ -99,7 +119,7 @@ impl<W: WorthPathProducer> Route<'_, W> {
                 self.expand(reads, inner, answer.as_ref().ok(), answer.is_err())?;
             }
         }
-        self.emit(reads, witnesses, answer)
+        self.emit(reads, witnesses, terminal, answer)
     }
 
     /// Runs the callback, or answers from its last run. A substituted or
@@ -157,36 +177,33 @@ impl<W: WorthPathProducer> Route<'_, W> {
     fn emit(
         &mut self,
         reads: &mut DerivedReads<'_, '_>,
-        witnesses: BTreeSet<EntityId>,
-        answer: Result<OpenOf<W::Row>, UndecidedReason>,
+        mut witnesses: BTreeSet<EntityId>,
+        terminal: Option<EntityId>,
+        mut answer: Result<OpenOf<W::Row>, UndecidedReason>,
     ) -> Result<(), Unproduced> {
         let path = self.inputs.path;
         let layout = &self.inputs.output;
         let root = Value::Entity(self.root.id());
+        let owner = self.inputs.terminal.zip(terminal).map(|(at, id)| {
+            witnesses.insert(id);
+            (usize::from(at), Value::Entity(id))
+        });
+        if self.inputs.terminal.is_some() && owner.is_none() && answer.is_ok() {
+            answer = Err(UndecidedReason::MissingTerminal);
+        }
         let key = self.key()?;
         self.stats.undecided += u64::from(answer.is_err());
-        let mut fields = Vec::new();
         let slots = match answer {
-            Ok(open) => W::Row::open_slots(open).map_err(refusal)?,
-            Err(reason) => {
-                fields.push((aspect_id(path.name(), "gap", 0), vec![root.clone()]));
-                fields.push((
-                    aspect_id(path.name(), "status", 0),
-                    vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
-                ));
-                vec![None; layout.slots.len()]
-            }
+            Ok(open) => Ok(W::Row::open_slots(open).map_err(refusal)?),
+            Err(reason) => Err(reason),
         };
-        for (i, (slot, value)) in layout.slots.iter().zip(slots).enumerate() {
-            let value = if i == usize::from(self.inputs.partition) {
-                Some(&root)
-            } else {
-                value.as_ref()
-            };
-            if let Some(value) = value {
-                fields.push((slot.aspect, slot.cell(value).map_err(refusal)?));
-            }
-        }
-        reads.emit_witnessed(layout.table, key, fields, witnesses)
+        super::super::settled::emit_settled(
+            reads,
+            (path.name(), layout),
+            key,
+            std::iter::once((usize::from(self.inputs.partition), root)).chain(owner),
+            slots,
+            witnesses,
+        )
     }
 }

@@ -248,8 +248,10 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
     let first = commit();
     assert!(first.is_fatal(), "{first:?}");
     assert!(
-        matches!(&first, worth_query_host::Error::Relational(e)
-        if matches!(**e, Rel::Store(worth_store::Error::Crashed))),
+        matches!(
+            &first,
+            worth_query_host::Error::Store(e) if matches!(**e, worth_store::Error::Crashed)
+        ),
         "{first:?}"
     );
     let next = commit();
@@ -282,8 +284,10 @@ fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
     // answer that might have landed.
     let first = commit(1);
     assert!(
-        matches!(&first, Err(Error::Relational(e))
-        if matches!(**e, Rel::Store(worth_store::Error::Crashed))),
+        matches!(
+            &first,
+            Err(Error::Store(e)) if matches!(**e, worth_store::Error::Crashed)
+        ),
         "{first:?}"
     );
     let next = commit(2);

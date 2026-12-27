@@ -164,7 +164,7 @@ fn restore(
     };
     let report = RestoreReport {
         prefix,
-        destination: home.home,
+        destination: home.engine.id(),
         destination_epoch: rel.epoch().get(),
         release: identity.2,
     };

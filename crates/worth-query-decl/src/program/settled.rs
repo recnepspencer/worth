@@ -7,12 +7,12 @@ use crate::{
 };
 use std::marker::PhantomData;
 
-/// The fields the engine fills before any callback runs, so an undecided
-/// row still has them.
+/// Engine-supplied join fields. An undecided row retains every known key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettledKey {
-    /// A path is its root and every step in traversal order.
-    Path { root: u16 },
+    /// The root and ordered steps identify a path. Its optional terminal
+    /// field names the resolved inward target when one exists.
+    Path { root: u16, terminal: Option<u16> },
     /// A pair is its two ends.
     Pair { left: u16, right: u16 },
 }
@@ -26,8 +26,8 @@ pub struct SettledDecl {
 }
 
 impl SettledDecl {
-    pub const fn path(layout: EntityDecl, root: u16) -> Self {
-        let key = SettledKey::Path { root };
+    pub const fn path(layout: EntityDecl, root: u16, terminal: Option<u16>) -> Self {
+        let key = SettledKey::Path { root, terminal };
         Self {
             layout,
             key,
@@ -62,10 +62,11 @@ impl SettledDecl {
     pub const fn detail(&self) -> Option<u16> {
         self.detail
     }
-    /// Which side of the key `field` is: a path has only its root.
+    /// The gap posting for an engine-supplied key field.
     pub fn side(&self, field: u16) -> Option<u16> {
         match self.key {
-            SettledKey::Path { root } => (field == root).then_some(0),
+            SettledKey::Path { root, .. } if field == root => Some(0),
+            SettledKey::Path { terminal, .. } => (terminal == Some(field)).then_some(1),
             SettledKey::Pair { left, .. } if field == left => Some(0),
             SettledKey::Pair { right, .. } => (field == right).then_some(1),
         }

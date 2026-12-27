@@ -8,41 +8,37 @@ use std::collections::BTreeMap;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, RegionLaw};
 
-use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use crate::graph::dependency::Dep;
-use crate::graph::hot::ChangeStamps;
-use crate::graph::node::{EvaluationMode, NodeId};
-use crate::graph::regions::CrossingEvidence;
-use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
-use crate::graph::settled_acyclic::acyclic;
-use crate::graph::source::SourceId;
-use crate::graph::Graph;
-use crate::Error;
+use crate::graph::{
+    bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
+    dependency::Dep,
+    hot::ChangeStamps,
+    node::{EvaluationMode, NodeId},
+    regions::CrossingEvidence,
+    settled::{SettledNode, SettledParts, SettledRead},
+    settled_acyclic::acyclic,
+    source::SourceId,
+    Graph,
+};
+use crate::{Error, StoreFault};
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
 {
-    /// Starts the nodes `parts` names clean at `parts.revision`, which
-    /// becomes the graph's revision: a following settlement evaluates none
-    /// of them, and the first commit that writes a key, aspect or range one
-    /// read, or changes a node one read, invalidates it as it would have
-    /// in the graph that exported them. Inputs take their exported values.
+    /// Starts the nodes `parts` names clean at `parts.revision`, which becomes
+    /// the graph's revision: a following settlement evaluates none of them, and
+    /// later commits invalidate them just as in the exporting graph. Inputs take
+    /// their exported values.
     ///
     /// Hydrate only what [`Graph::export_settled`] produced for the same
-    /// declarations under the same ids, over row snapshots as of
-    /// `parts.revision`; [`Graph::hydrate_settled_as`] takes parts exported
-    /// under other ids. Refuses, with no effect, a revision older than the
-    /// graph's; an id this graph does not have, or a node declared as
-    /// another shape; an input without a value or already read by an
-    /// evaluated node; a derived node already evaluated, async or
-    /// temporally gated; and parts that contradict themselves or the rows:
-    /// a node named twice, change stamps after the revision or out of
-    /// order, a read of a node not in the parts or seen at another stamp
-    /// than its output's, node reads in a cycle, a `when` gate the parts do
-    /// not show open and read first, a row or range read that the snapshot
-    /// does not show, or a range read over a produced key whose producer
-    /// the node does not also read.
-    pub fn hydrate_settled(&mut self, parts: SettledParts<K, V, G>) -> Result<(), Error<N::Error>> {
+    /// declarations under the same ids, over row snapshots as of `parts.revision`
+    /// (use [`Graph::hydrate_settled_as`] for remapped ids). Refuses with no
+    /// effect on stale revisions, unknown or mismatched nodes, already-evaluated,
+    /// async or temporally gated nodes, contradictory or cyclic parts, closed
+    /// `when` gates, or row/range reads inconsistent with the snapshot or producers.
+    pub fn hydrate_settled(
+        &mut self,
+        parts: SettledParts<K, V, G>,
+    ) -> Result<(), StoreFault<N::Error>> {
         self.hydrate(parts, Upstream::Parts)
     }
 
@@ -67,7 +63,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub fn hydrate_settled_subset(
         &mut self,
         parts: SettledParts<K, V, G>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         self.hydrate(parts, Upstream::Hydrated)
     }
 
@@ -104,7 +100,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         parts: SettledParts<K, V, G>,
         upstream: Upstream,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         self.admit_settled(&parts, upstream)?;
         self.install_settled(parts);
         self.assert_structure();
@@ -116,19 +112,20 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         parts: &SettledParts<K, V, G>,
         upstream: Upstream,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let revision = parts.revision;
         if revision < self.branch.revision {
             return Err(Error::StaleStamp {
                 current: self.branch.revision,
                 presented: revision,
-            });
+            }
+            .into());
         }
         let mut named = BTreeMap::new();
         for settled in &parts.nodes {
             self.admit_node(settled, revision)?;
             if named.insert(settled.node.index(), settled).is_some() {
-                return Err(Error::InvalidSettled { node: settled.node });
+                return Err(Error::InvalidSettled { node: settled.node }.into());
             }
         }
         let standing = Standing {
@@ -142,10 +139,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 self.admit_read(settled.node, read, &standing)?;
             }
             if !self.ranges_read_producers(&settled.reads) {
-                return Err(Error::InvalidSettled { node: settled.node });
+                return Err(Error::InvalidSettled { node: settled.node }.into());
             }
         }
-        acyclic(&parts.nodes)
+        Ok(acyclic(&parts.nodes)?)
     }
 
     /// How `node`, read by a node being hydrated, stands: as the parts
@@ -178,10 +175,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         settled: &SettledNode<K, V, G>,
         revision: Stamp,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let node = settled.node;
         self.check(node)?;
-        let invalid = Err(Error::InvalidSettled { node });
+        let invalid = Err(Error::InvalidSettled { node }.into());
         let ordered =
             settled.changed_beyond_tolerance <= settled.changed && settled.changed <= revision;
         if settled.shape != self.shape(node.index()) {
@@ -219,7 +216,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         settled: &SettledNode<K, V, G>,
         standing: &Standing<'_, K, V, G>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let condition = self
             .schema
             .derived(settled.node.index())
@@ -236,7 +233,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         );
         match open && read_first {
             true => Ok(()),
-            false => Err(Error::InvalidSettled { node: settled.node }),
+            false => Err(Error::InvalidSettled { node: settled.node }.into()),
         }
     }
 
@@ -245,8 +242,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         reader: NodeId,
         read: &SettledRead<K, G>,
         standing: &Standing<'_, K, V, G>,
-    ) -> Result<(), Error<N::Error>> {
-        let invalid = Err(Error::InvalidSettled { node: reader });
+    ) -> Result<(), StoreFault<N::Error>> {
+        let invalid = Err(Error::InvalidSettled { node: reader }.into());
         match read {
             SettledRead::Node {
                 node,
@@ -265,7 +262,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 }
             }
             // The parts' rows are the ones the region was read over.
-            SettledRead::Region { source, .. } => self.known_source(*source),
+            SettledRead::Region { source, .. } => Ok(self.known_source(*source)?),
             SettledRead::Row { source, key, seen } => {
                 self.known_source(*source)?;
                 // A read of a row a node produces now would have been a
@@ -297,7 +294,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
     }
 
-    fn known_source(&self, source: SourceId) -> Result<(), Error<N::Error>> {
+    fn known_source(&self, source: SourceId) -> Result<(), Error> {
         match source.index() < self.branch.sources.len() {
             true => Ok(()),
             false => Err(Error::UnknownSource { source }),

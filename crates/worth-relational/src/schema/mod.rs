@@ -39,11 +39,11 @@ pub(crate) use producer_reads::{
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
-    ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, DerivedOutput, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl,
-    IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
-    ManualSides, NamingScheme, Order, OwnerEdge, RefMove, RelationDecl, RolloutPosture, RowBefore,
-    ScopedRow, SplitLabel, UniqueDecl, WalkDirection, MAX_FOLLOW_HOPS, MAX_FOLLOW_NODES,
+    ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs, ChangedRow,
+    DerivedOutput, EdgeDirection, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal,
+    IndexDecl, IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
+    ManualField, ManualSides, MergeLaw, NamingScheme, Order, OwnerEdge, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, ScopedRow, SplitLabel, UniqueDecl, MAX_FOLLOW_NODES,
 };
 
 /// A validated, shareable schema.

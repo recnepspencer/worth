@@ -356,3 +356,38 @@ fn install(
         connector,
     })
 }
+
+#[test]
+fn all_150_orders_include_their_share_of_400_lines() -> Test {
+    let world = World::open()?;
+    let buyer = world.buyer_session()?;
+    for number in 1..=150 {
+        let mut draft = order(number);
+        if number > 50 {
+            draft.lines.push(NewLine {
+                sku: "washer".into(),
+                quantity: 1,
+                unit_price_cents: 1000 + i64::try_from(number)?,
+            });
+        }
+        world.desk.draft(&buyer, &draft)?;
+    }
+    let last = world.order(150)?;
+    assert_eq!(last.total_cents, 17650);
+    let orders = world.desk.orders(&buyer)?;
+    assert_eq!(orders.len(), 150);
+    assert_eq!(orders.last(), Some(&last));
+    for (number, view) in (1..=150).zip(orders) {
+        assert_eq!(view.number, number);
+        assert_eq!(view.lines.len(), if number > 50 { 3 } else { 2 });
+        assert_eq!(
+            view.total_cents,
+            if number > 50 {
+                17500 + i64::try_from(number)?
+            } else {
+                16500
+            }
+        );
+    }
+    Ok(())
+}

@@ -17,7 +17,7 @@ use worth_id::BranchId;
 use worth_query_decl::{FieldRef, FieldType, WorthQuery};
 use worth_relational::Reader;
 
-use super::fold::{Bucket, FoldTree};
+use super::fold::{Bucket, Fold};
 use super::page::{advance, Held, State};
 use super::{Aggregate, Foldable, Frame, Live};
 use crate::home::Core;
@@ -83,7 +83,7 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> GroupBy<P, Q, K> {
         self,
         field: FieldRef<Q::From, T, I>,
     ) -> Live<P, Q, Grouped<K>> {
-        let fold = FoldTree::grouped(self.key, field.index());
+        let fold = Fold::grouped(self.key, field.index());
         self.live.refold(false, fold)
     }
 }
@@ -159,19 +159,23 @@ fn evaluate_groups<P, Q: WorthQuery>(
     let repeats = last.is_some() && changes.is_empty();
     match admit_page(held, repeats) {
         PageAdmission::Deliver => {
-            let groups: BTreeMap<Bucket, Aggregate> = (fold.groups())
-                .map(|(bucket, aggregate)| (bucket.clone(), aggregate))
-                .collect();
-            let frame = match last {
-                Some(_) => Frame::Delta(changes),
-                None => Frame::Reset(
-                    (groups.iter())
-                        .map(|(bucket, aggregate)| (bucket.clone(), *aggregate))
-                        .collect(),
-                ),
-            };
-            *state.held = Some(Held::Groups(groups));
-            Ok(Some(frame))
+            if let Some(Held::Groups(groups)) = state.held {
+                for (bucket, now) in &changes {
+                    if let Some(value) = now {
+                        groups.insert(bucket.clone(), *value);
+                    } else {
+                        groups.remove(bucket);
+                    }
+                }
+                Ok(Some(Frame::Delta(changes)))
+            } else {
+                let groups: Vec<_> = fold
+                    .groups()
+                    .map(|(bucket, value)| (bucket.clone(), value))
+                    .collect();
+                *state.held = Some(Held::Groups(groups.iter().cloned().collect()));
+                Ok(Some(Frame::Reset(groups)))
+            }
         }
         PageAdmission::Suppress => Ok(Some(Frame::Quiet)),
         PageAdmission::Reevaluate => Ok(None),
