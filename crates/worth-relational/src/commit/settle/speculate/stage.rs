@@ -377,13 +377,15 @@ pub(super) fn stage_conflicts(settled: &[WaveWrites], reads: &SpecReads) -> bool
 
 pub(super) fn wave_writes(
     schema: &Schema,
-    source: SourceId,
+    state: &DerivedState,
     rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
 ) -> Result<WaveWrites, Error> {
     let named: Vec<_> = changes.iter().collect();
     // Without the crossings no later chain's reads can be proved clear.
-    let crossings = crate::indexes::crossings(schema, rows, &named)?;
+    let crossings =
+        crate::derived::crossings(schema, rows, &named, &state.inherited_moves(&named)?)?;
+    let source = state.source;
     Ok(WaveWrites {
         crossings: crossings.into_iter().map(|c| (source, c)).collect(),
         keys: changes.iter().map(|c| (source, c.key.physical())).collect(),

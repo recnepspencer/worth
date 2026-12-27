@@ -11,15 +11,17 @@ use std::collections::BTreeSet;
 
 /// Both images of every row `changes` moved, or none for a schema no
 /// producer of which can probe.
-pub(super) fn crossings(
+pub(crate) fn crossings(
     schema: &Schema,
     rows: (&RowSpace, &RowSpace),
     changes: &[&RowChange],
+    inherited: &[Target],
 ) -> Result<Vec<RowCrossing>, Error> {
     if !schema.staged_indexes() {
         return Ok(Vec::new());
     }
-    crate::indexes::crossings(schema, rows, changes)
+    let children: Vec<_> = inherited.iter().map(|target| target.1).collect();
+    crate::indexes::crossings(schema, rows, changes, &children)
 }
 
 /// The regions `settled` read that `moved` crosses.
@@ -114,4 +116,54 @@ impl DerivedState {
 fn beside(image: &RowImage, region: &RowRegion) -> bool {
     in_reach(image, region)
         && matches!(&region.extent, Extent::Box(_, key) if *key == image.spatial_key)
+}
+
+/// A child posting tracks just its reference and its parent's position.
+/// Follow those same point reads on live and checkpointed graphs. A
+/// payload edit never enumerates the other children of the parent.
+pub(super) fn inherited_moves(
+    schema: &Schema,
+    changes: &[&RowChange],
+    mut readers: impl FnMut(crate::rows::RowKey, &mut Vec<Target>) -> Result<(), Error>,
+) -> Result<Vec<Target>, Error> {
+    let mut moved = Vec::new();
+    for change in changes {
+        let key = change.key;
+        if change.before.is_some() && key.bundled() && schema.moves_inherited_rank(key.aspect()) {
+            readers(key, &mut moved)?;
+        }
+    }
+    moved.retain(|&Target(n, id, _)| {
+        schema.rank_parent(id.table()).is_some()
+            && schema.numbered(n).is_ok_and(|d| d.rank_input().is_some())
+    });
+    moved.sort_unstable();
+    moved.dedup();
+    Ok(moved)
+}
+
+impl DerivedState {
+    pub(crate) fn inherited_moves(&self, changes: &[&RowChange]) -> Result<Vec<Target>, Error> {
+        use worth_signal::{CausalBudget, ImpactSeed};
+        inherited_moves(&self.schema, changes, |key, into| {
+            let seed = ImpactSeed::Row(self.source, key);
+            let direct = self
+                .graph
+                .impact(
+                    &[seed],
+                    CausalBudget {
+                        max_depth: 1,
+                        max_nodes: usize::MAX,
+                    },
+                )
+                .map_err(super::signal)?;
+            into.extend(
+                direct
+                    .readers
+                    .into_iter()
+                    .filter_map(|(_, node)| self.target_of(node)),
+            );
+            Ok(())
+        })
+    }
 }

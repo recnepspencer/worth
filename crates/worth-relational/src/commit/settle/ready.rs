@@ -87,7 +87,7 @@ impl OrderedReady {
         sees: Option<&Visible<'_>>,
         nodes: impl IntoIterator<Item = NodeId>,
     ) -> Result<(), Error> {
-        let preview = sees.filter(|_| schema.has_footprints());
+        let preview = sees.filter(|_| schema.has_footprints() || schema.has_rank_parents());
         let mut fresh = BTreeMap::new();
         let mut places = BTreeMap::<_, Vec<_>>::new();
         for node in nodes {
@@ -236,7 +236,7 @@ impl OrderedReady {
             if ranked.is_some_and(|order| order.0 == 1) {
                 let before = self.next_order(state, schema, FIRST)?;
                 let before = before.filter(|order| order.0 == 0);
-                let nodes = before.map(|order| self.nodes_at(schema, order));
+                let nodes = before.map(|order| self.nodes_at(state, schema, order));
                 return Ok(NextStage::Dag(nodes.transpose()?.unwrap_or_default()));
             }
         } else if schema.has_footprints() {

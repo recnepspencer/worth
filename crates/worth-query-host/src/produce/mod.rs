@@ -166,11 +166,12 @@ impl ProducerRegistry {
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, indexes, registration)?;
-            if let Some((rank, _, stage)) = registration.decl.rank() {
+            if let Some((rank, via, stage)) = registration.decl.rank() {
                 let order = program
                     .entity(rank.row())
                     .and_then(|row| orders.get(&row.table()))
                     .ok_or(Error::Undeclared { name: rank.row() })?;
+                let owner = order.owner_for(registration, layouts, rank, via)?;
                 output.derived = if registration.decl.automatic_stage() {
                     let inputs = registration
                         .decl
@@ -186,9 +187,9 @@ impl ProducerRegistry {
                         .collect::<Vec<_>>();
                     output
                         .derived
-                        .ranked_auto(order.field, order.owner, &tables, &inputs)
+                        .ranked_auto(order.field, owner, &tables, &inputs)
                 } else {
-                    output.derived.ranked(order.field, order.owner, stage)
+                    output.derived.ranked(order.field, owner, stage)
                 };
             }
             self.bind_projection(registration, &mut output)?;

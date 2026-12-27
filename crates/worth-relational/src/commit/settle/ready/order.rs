@@ -36,11 +36,14 @@ impl OrderedReady {
         let Some(order) = self.next_order(state, schema, from)? else {
             return Ok(None);
         };
-        Ok(Some((order, self.nodes_at(schema, order)?)))
+        Ok(Some((order, self.nodes_at(state, schema, order)?)))
     }
 
+    /// Siblings that inherit one rank come in the order of their identities,
+    /// so a cycle among them always names the same one.
     pub(super) fn nodes_at(
         &mut self,
+        state: &DerivedState,
         schema: &Schema,
         order: OrderKey,
     ) -> Result<Vec<NodeId>, Error> {
@@ -49,6 +52,17 @@ impl OrderedReady {
             queue.at(order, &mut nodes);
         }
         nodes.sort_unstable();
+        if order.0 == 1 && schema.has_rank_parents() {
+            let mut placed = Vec::new();
+            for node in nodes {
+                if let Some(target) = state.target_of(node) {
+                    let output = schema.numbered(target.0)?.output();
+                    placed.push(((target.1, output, target), node));
+                }
+            }
+            placed.sort_unstable();
+            nodes = placed.into_iter().map(|(_, node)| node).collect();
+        }
         self.visits += worth_id::usize_to_u64(self.queues.len().saturating_add(nodes.len()));
         Ok(nodes)
     }

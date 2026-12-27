@@ -47,6 +47,20 @@ impl DerivedState {
                 buckets.entry(order).or_default().push((node, id, decl));
             }
         }
+        if schema.has_rank_parents() {
+            for ((tier, _, _), bucket) in &mut buckets {
+                if *tier == 1 {
+                    bucket.sort_unstable_by_key(|(_, id, d)| (*id, d.output()));
+                }
+            }
+        }
+        if schema.has_rank_parents() {
+            for ((tier, _, _), bucket) in &mut buckets {
+                if *tier == 1 {
+                    bucket.sort_unstable_by_key(|(_, id, d)| (*id, d.output()));
+                }
+            }
+        }
         Ok(buckets)
     }
 

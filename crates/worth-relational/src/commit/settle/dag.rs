@@ -40,7 +40,7 @@ impl Stages<'_> {
     // Withheld graph marks are inert in a disclosed preview. They must
     // neither restart dispatch nor skip the visible name sweep.
     pub(super) fn pending(&self, tx: &super::Tx) -> Result<bool, Error> {
-        if tx.previewer.is_none() || !tx.schema.has_footprints() {
+        if tx.previewer.is_none() || !(tx.schema.has_footprints() || tx.schema.has_rank_parents()) {
             return Ok(self.state.has_unsettled());
         }
         let sees = |id| preview_sees(tx.previewer.as_ref(), id);

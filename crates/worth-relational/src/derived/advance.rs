@@ -12,14 +12,13 @@ use worth_value::Value;
 use super::fault::signal;
 use super::state::{ChildSpec, DerivedState, Target};
 use crate::rows::{
-    aspect_key, phase_stamp, source_record, DirectoryRow, EmissionSource, RowChange, RowKey,
-    RowSpace, Scope, SystemCluster, AUTHORED,
+    aspect_key, phase_stamp, source_record, DirectoryRow, RowChange, RowKey, RowSpace, Scope,
+    SystemCluster, AUTHORED,
 };
 use crate::schema::{decl_numbers, Schema};
 use crate::Error;
 
 /// How one commit changes the set of targets.
-#[derive(Default)]
 struct TargetChanges {
     /// New targets, for entities the commit created and for outputs
     /// someone other than their producer wrote. A woken keyed child keeps
@@ -44,9 +43,10 @@ pub(crate) fn commit_phase(
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     canonical: bool,
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
-    let moved = super::crossings::crossings(schema, (before, rows), changes)?;
+    let inherited = state.inherited_moves(changes)?;
+    let moved = super::crossings::crossings(schema, (before, rows), changes, &inherited)?;
     let deferred = state.deferred_crossed(&moved);
-    let mut targets = target_changes(state, schema, changes)?;
+    let mut targets = target_changes(state, schema, changes, inherited)?;
     // Other images wait for settlement, which still plans with the prior.
     let deleted = changes
         .iter()
@@ -162,9 +162,13 @@ fn target_changes(
     state: &DerivedState,
     schema: &Schema,
     changes: &[&RowChange],
+    inherited: Vec<Target>,
 ) -> Result<TargetChanges, Error> {
     let decls = schema.derived();
-    let mut found = TargetChanges::default();
+    let mut found = TargetChanges {
+        remove: inherited.iter().filter_map(|&t| state.node_of(t)).collect(),
+        declare: inherited.into_iter().map(|t| (t, None)).collect(),
+    };
     let (mut created, mut deleted) = (Vec::new(), BTreeSet::new());
     for change in changes {
         let key = &change.key;
@@ -290,7 +294,7 @@ pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result
     )
 }
 
-/// Each rank has one root key. Emitted subjects tie-break by identity.
+/// Each rank has one root key. Inheriting subjects tie-break by identity.
 /// Its place is known before any user output is evaluated.
 pub(super) fn output_key(
     schema: &Schema,
@@ -302,16 +306,10 @@ pub(super) fn output_key(
     let Some(field) = declared.rank_input() else {
         return Ok(aspect_key(place, entity, declared.output()));
     };
-    if schema.emitted(entity.table()) {
-        let source = rows
-            .get(&source_record(entity))?
-            .ok_or(Error::Corrupt("missing emission source"))?;
-        let position = EmissionSource::decode(source.cell())?
-            .rank
-            .ok_or(Error::Corrupt("missing inherited rank"))?;
-        return Ok(
-            RowKey::rank_key(place.cluster, entity.table(), field, position.rank).with_item(entity),
-        );
+    if schema.inherits_rank(entity.table()) {
+        let (rank, root) = crate::indexes::position(schema, rows, entity)?;
+        root.ok_or(Error::Corrupt("missing inherited rank"))?;
+        return Ok(RowKey::rank_key(place.cluster, entity.table(), field, rank).with_item(entity));
     }
     let atom = rows.get(&aspect_key(place, entity, field))?;
     let Some([Value::UInt(rank)]) = atom.as_ref().and_then(|a| a.cell().inline()) else {

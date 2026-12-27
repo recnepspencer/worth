@@ -246,7 +246,7 @@ impl Publication<'_> {
                 let stage_changes = stages.materialized.0.get(stage_start..).unwrap_or_default();
                 local_phases.push(wave_writes(
                     &schema,
-                    stages.state.source,
+                    &stages.state,
                     (&stage_before, &stages.materialized.1),
                     stage_changes,
                 )?);
@@ -256,7 +256,7 @@ impl Publication<'_> {
         Ok((
             wave_writes(
                 &schema,
-                stages.state.source,
+                &stages.state,
                 (&before_rows, &stages.materialized.1),
                 all_changes,
             )?,

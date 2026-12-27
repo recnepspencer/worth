@@ -288,15 +288,16 @@ impl Schema {
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.derived().iter().any(|d| {
-            d.witnessed
-                || d.footprint.is_some()
-                || d.automatic
-                || d.terminal.is_some()
-                || d.indexed > 0
-                || d.follows_emissions()
-                || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
-        })
+        self.has_rank_parents()
+            || self.derived().iter().any(|d| {
+                d.witnessed
+                    || d.footprint.is_some()
+                    || d.automatic
+                    || d.terminal.is_some()
+                    || d.indexed > 0
+                    || d.follows_emissions()
+                    || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+            })
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {

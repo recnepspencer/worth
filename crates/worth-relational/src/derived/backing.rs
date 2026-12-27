@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
-use worth_signal::{extend_cone_with_store, EdgeSeed, NodeId, SettledRead};
+use worth_signal::{extend_cone_with_store, EdgeSeed, EdgeStore, NodeId, SettledRead};
 
 use super::advance::{advance_marking, declare_for, is_directory, output, replacements};
 use super::fault::signal;
@@ -13,7 +13,7 @@ use super::persist::{DerivedParts, Settled};
 use super::state::{DerivedState, Target};
 use crate::regions::RowRegions;
 use crate::rows::{directory_key, RowChange, RowKey, RowSpace, Scope};
-use crate::schema::Schema;
+use crate::schema::{Order, Schema};
 use crate::Error;
 
 const SMALL_RANK_PARTITION: usize = 8;
@@ -56,12 +56,15 @@ impl Backing {
     ) -> Result<(), Error> {
         let next = rows.1;
         let mut seeds: Vec<EdgeSeed<RowKey, Target, RowRegions>> = Vec::new();
+        let inherited = super::crossings::inherited_moves(schema, changes, |key, into| {
+            (self.head.edges).readers_of_row(&key, &mut |target| into.push(target))
+        })?;
         if !self.head.edges.regions.is_empty() {
-            for crossing in super::crossings::crossings(schema, rows, changes)? {
+            for crossing in super::crossings::crossings(schema, rows, changes, &inherited)? {
                 seeds.push(EdgeSeed::Region(crossing));
             }
         }
-        let mut declared = BTreeSet::new();
+        let mut declared = BTreeSet::from_iter(inherited);
         for change in changes {
             let key = change.key;
             seeds.push(EdgeSeed::Row(key));
@@ -103,16 +106,7 @@ impl Backing {
             }
             let key = output(schema, next, target)?;
             seeds.push(EdgeSeed::Row(key));
-            if key.scope() == Scope::Volatile && self.head.tree.len() <= SMALL_RANK_PARTITION {
-                let low = RowKey::rank_key(key.cluster(), target.1.table(), key.aspect(), 0);
-                let mut earlier = BTreeSet::new();
-                self.head.edges.demanded(low, key, None, &mut earlier)?;
-                let mut inputs = Vec::new();
-                for Target(_, subject, _) in earlier {
-                    declare_for(schema, subject, &mut inputs)?;
-                }
-                self.load(inputs)?;
-            }
+            self.bind_earlier(schema, key)?;
             if let Some(owner) = self.head.edges.owners.get(&key)? {
                 seeds.push(EdgeSeed::Reader(*owner));
             }
@@ -125,7 +119,49 @@ impl Backing {
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
+        self.bind_prefixes(schema, next)?;
         self.load(self.reached.iter().copied().collect())
+    }
+
+    /// A woken ranked reader may scan a prefix it never read before.
+    fn bind_prefixes(&mut self, schema: &Schema, rows: &RowSpace) -> Result<(), Error> {
+        if self.head.tree.len() > SMALL_RANK_PARTITION {
+            return Ok(());
+        }
+        let mut subjects = BTreeSet::new();
+        for target in &self.reached {
+            if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. })
+                && rows.get(&directory_key(target.1))?.is_some()
+            {
+                subjects.insert(target.1);
+            }
+        }
+        for subject in subjects {
+            let mut targets = Vec::new();
+            declare_for(schema, subject, &mut targets)?;
+            for target in targets {
+                if schema.numbered(target.0)?.rank_input().is_some() {
+                    self.bind_earlier(schema, output(schema, rows, target)?)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Loads every output of a small partition ranked before posting `key`,
+    /// so the first scan of that prefix finds it whole and runs once.
+    fn bind_earlier(&mut self, schema: &Schema, key: RowKey) -> Result<(), Error> {
+        if key.scope() != Scope::Volatile || self.head.tree.len() > SMALL_RANK_PARTITION {
+            return Ok(());
+        }
+        let low = RowKey::rank_key(key.cluster(), key.entity().table(), key.aspect(), 0);
+        let mut earlier = BTreeSet::new();
+        self.head.edges.demanded(low, key, None, &mut earlier)?;
+        let mut inputs = Vec::new();
+        for Target(_, subject, _) in earlier {
+            declare_for(schema, subject, &mut inputs)?;
+        }
+        self.load(inputs)
     }
 
     fn load(&mut self, mut pending: Vec<Target>) -> Result<(), Error> {

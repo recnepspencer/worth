@@ -114,7 +114,8 @@ impl DerivedReads<'_, '_> {
                 .map(|r| r.rank)
                 .ok_or_else(|| Unproduced::refused("missing inherited rank"))
         } else {
-            authored_rank(self.get(self.subject, field)?.as_deref())
+            let root = self.authored_root(self.subject)?;
+            authored_rank(self.get(root, field)?.as_deref())
         }
     }
 

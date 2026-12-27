@@ -170,6 +170,7 @@ pub(crate) fn crossings(
     schema: &Schema,
     rows: (&RowSpace, &RowSpace),
     changes: &[&RowChange],
+    inherited: &[EntityId],
 ) -> Result<Vec<RowCrossing>, Error> {
     let mut found = Vec::new();
     for &decl in schema.indexes() {
@@ -192,6 +193,12 @@ pub(crate) fn crossings(
                         || key.bundled() && relevant(key.aspect()))
             })
             .map(|key| key.entity())
+            .chain(
+                inherited
+                    .iter()
+                    .copied()
+                    .filter(|id| id.table() == index.table()),
+            )
             .collect();
         for id in moved {
             let owner = |rows| -> Result<_, Error> {

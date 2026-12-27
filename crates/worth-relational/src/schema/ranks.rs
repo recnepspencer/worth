@@ -1,5 +1,5 @@
 //! Bind stages along the validated emission forest before any graph is built.
-//! Only authored tables claim ranks. An emitted table's prefix is keyed by
+//! Only roots claim ranks. A child table's prefix is keyed by
 //! the inherited position and the identity of each individual subject.
 use super::{Catalog, DerivedDecl, Order};
 use crate::Error;
@@ -13,6 +13,27 @@ use worth_id::{SchemaAspectId, TableId};
 pub(super) enum Phase {
     Ranked(u16),
     Terminal(u16),
+}
+
+impl super::Schema {
+    pub(crate) fn has_rank_parents(&self) -> bool {
+        !self.0.rank_parents.is_empty()
+    }
+
+    pub(crate) fn inherits_rank(&self, table: TableId) -> bool {
+        self.emitted(table) || self.rank_parent(table).is_some()
+    }
+
+    pub(crate) fn moves_inherited_rank(&self, field: SchemaAspectId) -> bool {
+        self.0
+            .rank_parents
+            .iter()
+            .any(|(&table, &via)| via == field || self.rank_field(table) == Some(field))
+    }
+
+    pub(crate) fn rank_parent(&self, table: TableId) -> Option<SchemaAspectId> {
+        self.0.rank_parents.get(&table).copied()
+    }
 }
 
 fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, Error> {
@@ -56,14 +77,30 @@ fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, 
     for decl in &catalog.derived {
         if let Order::Ranked { field, owner, .. } = decl.order {
             let table = aspect(&decl.output)?.table();
-            if catalog.emitted.contains_key(&table) && aspect(&field)?.table() != table {
+            let root = aspect(&field)?.table();
+            // Direct relational declarations can supply the root reference
+            // through a ranked stage without an owner-partitioned index.
+            if indexes.get(&root) == Some(&field) && stored(owner, root) {
+                Arc::make_mut(&mut catalog.classes).bind_reference(root, owner)?;
+            }
+            if catalog.emitted.contains_key(&table) && root != table {
                 continue;
             }
-            if indexes.get(&table) != Some(&field)
+            if root != table {
+                if indexes.contains_key(&table)
+                    || catalog.emitted.contains_key(&root)
+                    || catalog.classes.class_of(table) != catalog.classes.class_of(root)
+                    || catalog.classes.child(table).is_none()
+                {
+                    return Err(Error::Schema("rank parent must share the disclosure owner"));
+                }
+                catalog.rank_parents.insert(table, owner);
+            }
+            if indexes.get(&root) != Some(&field)
                 || !stored(owner, table)
                 || owners
-                    .insert(table, owner)
-                    .is_some_and(|prior| prior != owner)
+                    .insert(table, (field, owner))
+                    .is_some_and(|prior| prior != (field, owner))
             {
                 return Err(Error::Schema(
                     "ranked outputs require one shared index and owner",
@@ -108,11 +145,32 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                     "terminal subjects require a ranked emitting writer",
                 ));
             }
-            let next = if catalog.emitted.contains_key(&table) {
+            let mut next = if catalog.emitted.contains_key(&table) {
                 inherit(decl, parent, catalog.ranks.get(&table).copied())?
             } else {
                 decl.order
             };
+            // The authored child's owner leads to its parent. Descendants
+            // already carry that root and need its disclosure owner instead.
+            if catalog.rank_parents.contains_key(&table)
+                && !decl.emits.is_empty()
+                && let Order::Ranked {
+                    field,
+                    ref mut owner,
+                    ..
+                } = next
+            {
+                let root = catalog
+                    .aspects
+                    .get(&field)
+                    .ok_or(Error::UnknownAspect(field))?
+                    .table();
+                *owner = catalog
+                    .classes
+                    .child(root)
+                    .and_then(|c| c.reference)
+                    .ok_or(Error::Schema("missing rank root disclosure owner"))?;
+            }
             if let Order::Ranked { field, stage, .. } = next {
                 catalog.phases.insert(decl.output, Phase::Ranked(stage));
                 if let Entry::Vacant(slot) = catalog.ranks.entry(table) {

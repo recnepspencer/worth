@@ -1,0 +1,111 @@
+use super::*;
+
+// A disclosure class shares one audience. Vary both the existence of
+// a withheld parent and sibling cardinality within its partition.
+fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
+    use crate::suite::fixture::{grant, OWNER, VIEWER};
+    use worth_query_host::{Ability, GrantTarget, ScopeKey, SnapshotRead};
+    let hidden = ScopeKey::__from_raw_storage(7);
+    let runs = Runs::default();
+    let home = open_tasks(&RamDisk::new(), runs.clone());
+    let who = principal(&home, "owner", OWNER);
+    grant(&home, ("private", who), OWNER, GrantTarget::Scope(hidden));
+    let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
+    let s = home.session(who)?;
+    let ((mut visible, public, private), _) = s
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let parent = d.insert(marker(track, 3, 0.1))?;
+            let a = d.insert_class_child_keyed(track, b"visible a", task(track, parent, 11))?;
+            let b = d.insert_class_child_keyed(track, b"visible b", task(track, parent, 22))?;
+            let mut private = None;
+            if hidden_count > 0 {
+                d.in_scope(hidden);
+                let track = d.insert(Track {
+                    calendar: 2,
+                    support: 1,
+                })?;
+                let parent = d.insert(marker(track, 1, 0.1))?;
+                private = Some(parent);
+                for value in 1..=hidden_count {
+                    d.insert(task(track, parent, value))?;
+                }
+            }
+            Ok(([a, b], parent, private))
+        })?
+        .executed()?;
+    let branches = s.branches();
+    let fork = branches.create("proposal")?;
+    grant(
+        &home,
+        ("review", reviewer),
+        VIEWER,
+        GrantTarget::Branch(fork),
+    );
+    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+        d.insert(Track {
+            calendar: 3,
+            support: 1,
+        })
+    })?
+    .executed()?;
+    branches.switch(fork)?;
+    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+        d.set(public, Booking::POSITION, 4)?;
+        if let Some(parent) = private {
+            d.set(parent, Booking::POSITION, 2)?;
+        }
+        Ok(())
+    })?
+    .executed()?;
+    visible.sort();
+    branches.switch(MAIN)?;
+    let preview = || -> Result<_, Error> {
+        drain(&runs);
+        let shown = home
+            .session(reviewer)?
+            .branches()
+            .preview_merge(fork, None)?;
+        assert!(shown.conflicts().is_empty());
+        let preview_runs = drain(&runs);
+        let bytes = shown.with_candidate(&shown.resolutions(), |pin| {
+            Ok(pin
+                .query(Markers)?
+                .rows()
+                .iter()
+                .flat_map(|row| row.decode().unwrap().time.to_le_bytes())
+                .collect::<Vec<_>>())
+        })?;
+        assert_eq!(drain(&runs), preview_runs);
+        Ok((bytes, preview_runs))
+    };
+    let restricted = preview()?;
+    assert_eq!(restricted.1, visible);
+    assert_eq!(
+        restricted.0,
+        [11_i64.to_le_bytes(), 22_i64.to_le_bytes()].concat()
+    );
+    if hidden_count > 0 {
+        grant(
+            &home,
+            ("reveal", reviewer),
+            VIEWER,
+            GrantTarget::Scope(hidden),
+        );
+        let revealed = preview()?;
+        assert_ne!(revealed.0, restricted.0);
+        assert_eq!(revealed.1.len(), 2 + hidden_count as usize);
+    }
+    Ok(restricted)
+}
+
+#[test]
+fn withheld_families_leave_visible_bytes_and_execution_order_unchanged() -> Result<(), Error> {
+    let visible = review(0)?;
+    assert_eq!(visible, review(1)?);
+    assert_eq!(visible, review(2)?);
+    Ok(())
+}

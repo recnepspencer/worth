@@ -20,7 +20,7 @@ worth_program! {
 }
 
 #[test]
-fn prefix_counts_all_lower_siblings_but_only_authored_roots_claim_ranks() {
+fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected() {
     let home = Home::<Ordered>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Split, Booking>(split)
         .produce::<Prefix, Inspection>(|r, _| Ok(r.earlier::<Inspection>()?.len() as u64))

@@ -105,7 +105,7 @@ impl DerivedState {
         let super::super::Target(_, id, _) = self
             .target_of(node)
             .ok_or(Error::Corrupt("missing ranked subject"))?;
-        if schema.emitted(id.table()) {
+        if schema.inherits_rank(id.table()) {
             let (rank, root) = crate::indexes::position(schema, rows, id)?;
             Ok((rank, root.ok_or(Error::Corrupt("missing root rank"))?))
         } else {
