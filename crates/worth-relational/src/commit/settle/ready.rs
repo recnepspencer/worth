@@ -30,15 +30,13 @@ use crate::schema::{Order, Schema};
 use crate::Error;
 
 pub(super) const FIRST: OrderKey = (0, 0, 0);
-pub(super) struct RankSlot {
-    pub(super) order: OrderKey,
-    pub(super) nodes: Vec<NodeId>,
-}
 
 pub(super) enum NextStage {
     Settled(Vec<NodeId>),
     Dag(Vec<NodeId>),
-    Speculate(Vec<RankSlot>),
+    /// Orders, not nodes: a chain applied before another in the same window
+    /// may replace the graph and every node of it.
+    Speculate(Vec<OrderKey>),
     Withheld,
     Idle,
 }

@@ -1,7 +1,8 @@
 //! The ranks one dispatch may start as concurrent speculative chains.
 use std::collections::BTreeSet;
 
-use super::{after, OrderedReady, RankSlot, FIRST};
+use super::{after, OrderedReady, FIRST};
+use crate::derived::wave::OrderKey;
 use crate::derived::DerivedState;
 use crate::schema::Schema;
 use crate::Error;
@@ -16,8 +17,8 @@ impl OrderedReady {
         state: &DerivedState,
         schema: &Schema,
         width: usize,
-    ) -> Result<Vec<RankSlot>, Error> {
-        let mut window: Vec<RankSlot> = Vec::new();
+    ) -> Result<Vec<OrderKey>, Error> {
+        let mut window: Vec<OrderKey> = Vec::new();
         let mut seen_clusters = BTreeSet::new();
         let mut from = Some(FIRST);
         for _ in 0..width.saturating_mul(LOOKAHEAD) {
@@ -32,7 +33,7 @@ impl OrderedReady {
                 break;
             }
             from = after(order);
-            if window.last().is_some_and(|slot| slot.order.1 == order.1) {
+            if window.last().is_some_and(|last| last.1 == order.1) {
                 continue;
             }
             let clusters: Vec<u64> = nodes
@@ -44,7 +45,7 @@ impl OrderedReady {
                 continue;
             }
             seen_clusters.extend(clusters);
-            window.push(RankSlot { order, nodes });
+            window.push(order);
             if window.len() == width {
                 break;
             }

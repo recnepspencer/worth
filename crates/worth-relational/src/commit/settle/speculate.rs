@@ -7,14 +7,13 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use worth_exec::Work;
-use worth_signal::NodeId;
 
 use self::stage::{
     accept_stage, capture_stage, next_private_stage, stage_conflicts, translate_stage, wave_writes,
     SpecChain, SpecReads, WaveWrites,
 };
 use super::publish::{staged, Publication};
-use super::ready::{OrderedReady, RankSlot};
+use super::ready::OrderedReady;
 use super::{scratch_work, Stages};
 use crate::constraints::preview_sees;
 use crate::derived::wave::{OrderKey, Visible};
@@ -62,7 +61,7 @@ impl Publication<'_> {
         stages: &mut Stages<'_>,
         ready: &mut OrderedReady,
         work: &Work,
-        window: Vec<RankSlot>,
+        window: Vec<OrderKey>,
         preview: Option<&Visible<'_>>,
     ) -> Result<bool, Error> {
         self.report.settlement_waves += 1;
@@ -104,7 +103,7 @@ impl Publication<'_> {
             &base_wave,
             &window,
             |_, _| true,
-            |piece, wave, slot| evaluate_chain(piece, wave, slot, &eval_ctx),
+            |piece, wave, order| evaluate_chain(piece, wave, *order, &eval_ctx),
             stage_conflicts,
             |wave, chain, _| {
                 if wave.stopped || (chain.blocked_first && apply_ctx.applied_any) {
@@ -269,7 +268,7 @@ impl Publication<'_> {
 fn evaluate_chain(
     piece: &Work,
     base: &WaveState,
-    slot: &RankSlot,
+    first_order: OrderKey,
     ctx: &EvalContext<'_>,
 ) -> Result<(SpecChain, SpecReads), Error> {
     let local = scratch_work(piece);
@@ -310,15 +309,13 @@ fn evaluate_chain(
     let mut ready = base.ready.clone();
     ready.visits = 0;
     let mut chain = SpecChain {
-        rank: slot.order.1,
-        first_order: slot.order,
+        rank: first_order.1,
+        first_order,
         stages: Vec::new(),
         blocked_first: false,
     };
     let mut first_reads = Vec::new();
     let mut blocked_first = true;
-    let mut current_order = slot.order;
-    let mut current_nodes: Vec<NodeId> = slot.nodes.clone();
     let max_stage = ctx
         .schema
         .derived()
@@ -330,19 +327,24 @@ fn evaluate_chain(
         .max()
         .unwrap_or(0);
 
-    loop {
+    // An earlier chain of the window may have replaced the graph since the
+    // window was chosen, so only this wave's own frontier names its nodes.
+    let mut next = ready
+        .next_ready(&stages.state, ctx.schema, first_order)?
+        .filter(|(order, _)| *order == first_order);
+    while let Some((order, nodes)) = next.take() {
         piece.checkpoint()?;
         let roots = (&stages.materialized.1, staged(&stages.indexes)?);
-        let published_nodes = if current_order.0 == 0 {
+        let published_nodes = if order.0 == 0 {
             stages
                 .state
-                .settle_bucket(&current_nodes, roots, &local, publication.report, false)?
+                .settle_bucket(&nodes, roots, &local, publication.report, false)?
                 .0
         } else {
             ctx.attempted.fetch_add(1, Ordering::Relaxed);
             let Some(spec) = capture_stage(
                 &mut stages.state,
-                (current_order, &current_nodes),
+                (order, &nodes),
                 roots,
                 (&base.derived, base.phases.len(), &stages.materialized.0),
                 &local,
@@ -359,25 +361,20 @@ fn evaluate_chain(
                 }
             }
             chain.stages.push(spec);
-            if current_order.2 >= max_stage {
+            if order.2 >= max_stage {
                 break;
             }
-            current_nodes.clone()
+            nodes.clone()
         };
         if published_nodes.is_empty()
             || !publication.publish(&mut stages, published_nodes, Vec::new(), None)?
         {
             break;
         }
-        ready.leave(&stages.state, &current_nodes);
+        ready.leave(&stages.state, &nodes);
         stages.ingest_ready(&mut ready, ctx.schema, preview)?;
         let states = (&stages.state, &base.derived);
-        let next = next_private_stage(&mut ready, states, ctx.schema, slot.order.1)?;
-        let Some((next_order, next_nodes)) = next else {
-            break;
-        };
-        current_order = next_order;
-        current_nodes = next_nodes;
+        next = next_private_stage(&mut ready, states, ctx.schema, chain.rank)?;
     }
     ctx.visits.fetch_add(ready.visits, Ordering::Relaxed);
     chain.blocked_first = blocked_first;

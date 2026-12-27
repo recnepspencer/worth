@@ -6,6 +6,7 @@ mod histories;
 mod lineage;
 mod order;
 mod overlap;
+mod replaced_graphs;
 use super::*;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
