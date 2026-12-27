@@ -360,6 +360,7 @@ impl Schema {
         use crate::rows::{ClusterSpec, RowMergeMode, SystemCluster};
         if key.cluster() == SystemCluster::Witnesses.id()
             || key.cluster() == SystemCluster::IsolatedRefs.id()
+            || key.cluster() == SystemCluster::Noncanonical.id()
         {
             return Ok(false);
         }

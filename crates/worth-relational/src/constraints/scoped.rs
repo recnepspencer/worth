@@ -19,8 +19,8 @@ use super::followed::{self, Touched};
 use super::{changes, FloorCheck, RuleAccess, RuleIndexes};
 use crate::indexes::IndexSet;
 use crate::rows::{
-    aspect_key, cluster_of, directory_key, directory_range, locate, targets, DirectoryRow, Draft,
-    Edge, RowKey, Scope, StoredCell, PRESENCE,
+    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
+    StoredCell,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
@@ -36,7 +36,7 @@ pub(super) fn check_scoped(
     schema: &Schema,
     draft: &mut Draft,
     touched: &Touched<'_>,
-    floors: FloorCheck<'_>,
+    (floors, reconciled): (FloorCheck<'_>, bool),
     access: RuleAccess<'_>,
     work: &Work,
 ) -> Result<(), Error> {
@@ -46,6 +46,7 @@ pub(super) fn check_scoped(
         access,
         work,
         current: None,
+        reconciled,
     };
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
@@ -106,6 +107,7 @@ pub(super) fn check_every_scope(
         access,
         work: &work,
         current: None,
+        reconciled: false,
     };
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
@@ -151,6 +153,7 @@ struct Rules<'a, 'f, 'd> {
     floors: FloorCheck<'f>,
     access: RuleAccess<'d>,
     current: Option<IndexSet>,
+    reconciled: bool,
 }
 
 impl Rules<'_, '_, '_> {
@@ -182,7 +185,8 @@ impl Rules<'_, '_, '_> {
                     reads: &invariant.reads,
                     owner: invariant.owner,
                     changed: None,
-                    identity_clustered: self.schema.in_disclosure_class(invariant.table),
+                    canonical_clusters: self.reconciled
+                        && !self.schema.in_disclosure_class(invariant.table),
                 };
                 let mut rows = load_scope(&reading, draft, scope)?;
                 followed::neighbors(invariant.paths(), draft, &mut rows, None)?;
@@ -261,28 +265,26 @@ fn changed_rows(
     draft: &mut Draft,
     entity: EntityId,
 ) -> Result<impl Iterator<Item = ChangedRow> + use<>, Error> {
-    let before = match draft.base().get(&directory_key(entity))? {
-        Some(row) => Some(DirectoryRow::decode(row.cell())?),
-        None => None,
-    };
-    let after = locate(draft, entity)?;
-    let parent_key = |at| (invariant.owner).map(|owner| aspect_key(at, entity, owner.parent));
-    let mut prior = None;
-    if let Some(at) = before {
-        let cell = match parent_key(at) {
-            Some(key) => draft.base().get(&key)?.map(|row| row.cell().clone()),
-            None => None,
-        };
-        prior = Some(changed(entity, at.scope, cell));
-    }
-    let mut current = None;
-    if let Some(at) = after {
-        let cell = match parent_key(at) {
-            Some(key) => draft.get(&key)?,
-            None => None,
-        };
-        current = Some(changed(entity, at.scope, cell));
-    }
+    let parent_key = |at| invariant.owner.map(|o| aspect_key(at, entity, o.parent));
+    let prior = draft
+        .base()
+        .get(&directory_key(entity))?
+        .map(|row| DirectoryRow::decode(row.cell()))
+        .transpose()?
+        .map(|at| -> Result<ChangedRow, Error> {
+            let cell = parent_key(at)
+                .map(|k| Ok::<_, Error>(draft.base().get(&k)?.map(|r| r.cell().clone())))
+                .transpose()?
+                .flatten();
+            Ok(changed(entity, at.scope, cell))
+        })
+        .transpose()?;
+    let current = locate(draft, entity)?
+        .map(|at| -> Result<ChangedRow, Error> {
+            let cell = parent_key(at).map(|k| draft.get(&k)).transpose()?.flatten();
+            Ok(changed(entity, at.scope, cell))
+        })
+        .transpose()?;
     Ok(prior
         .into_iter()
         .chain(current.filter(|row| Some(*row) != prior)))
@@ -308,7 +310,7 @@ pub(super) struct ScopeReading<'r> {
     pub(crate) reads: &'r [worth_id::SchemaAspectId],
     pub(crate) owner: Option<OwnerEdge>,
     pub(crate) changed: Option<&'r BTreeSet<EntityId>>,
-    pub(crate) identity_clustered: bool,
+    pub(crate) canonical_clusters: bool,
 }
 
 /// The rows of `scope` standing on the draft, in id order, each with the
@@ -326,8 +328,11 @@ pub(super) fn load_scope(
             ))?;
             targets(draft, parent, owner.relation)?
         }
-        InvariantScope::Partition(partition) if !invariant.identity_clustered => {
-            partition_rows(draft, invariant.table, partition)?
+        InvariantScope::Partition(partition)
+            if invariant.canonical_clusters
+                && draft.count(&super::rules::noncanonical_range(invariant.table))? == 0 =>
+        {
+            super::rules::partition_rows(draft, invariant.table, partition)?
         }
         InvariantScope::Partition(partition) => (table_rows(draft, invariant.table)?.into_iter())
             .filter(|(_, scope)| *scope == partition)
@@ -351,28 +356,6 @@ pub(super) fn load_scope(
         rows.extend(followed::read_row(draft, entity, invariant.reads)?);
     }
     Ok(rows)
-}
-
-/// Every entity of `table` in `partition`'s cluster, in id order.
-fn partition_rows(
-    draft: &mut Draft,
-    table: TableId,
-    partition: ScopeKey,
-) -> Result<Vec<EntityId>, Error> {
-    let range = RowKey::tables_range(Scope::Branch, cluster_of(partition), [table, table]);
-    let mut candidates = Vec::new();
-    draft.scan(&range, |key, _| {
-        if key.aspect() == PRESENCE {
-            candidates.push(key.entity());
-        }
-    })?;
-    let mut found = Vec::with_capacity(candidates.len());
-    for entity in candidates {
-        if locate(draft, entity)?.is_some_and(|at| at.scope == partition) {
-            found.push(entity);
-        }
-    }
-    Ok(found)
 }
 
 /// Every entity of `table` with its scope, in id order. The scan is

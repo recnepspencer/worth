@@ -128,7 +128,11 @@ impl Home {
             return Ok(true);
         }
         let reconciled = root.reference(source)?.reconciled;
-        if !schema.unique().is_empty() && !reconciled.covers(schema.invariant_digest()) {
+        if !reconciled.covers(schema.invariant_digest())
+            && (!schema.unique().is_empty()
+                || schema.has_isolated()
+                || worth_relational::has_unmarked_noncanonical(schema, &inputs.source)?)
+        {
             return Ok(true);
         }
         let manual = |key: &RowKey| {

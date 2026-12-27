@@ -40,11 +40,18 @@ pub(super) fn fence_reads(
                     key
                 }
                 SettledRead::Range { low, high, .. } => {
-                    // Rank postings live only in the graph source. Fence only the
-                    // rank key's own table in the owner's cluster against gap inserts.
+                    // Rank postings live only in the graph source. Direct authored
+                    // ranks live in their own table inside the owner's cluster;
+                    // inherited ranks on emitted tables depend on an authored root
+                    // in another table and its emission source record, so retain
+                    // the owner-cluster fence for emitted tables.
                     if low.scope() == Scope::Volatile {
                         let tables = [low.entity().table(), high.entity().table()];
-                        let range = RowKey::tables_range(Scope::Branch, low.cluster(), tables);
+                        let range = if tables.into_iter().any(|table| tx.schema.emitted(table)) {
+                            RowKey::cluster_range(Scope::Branch, low.cluster())
+                        } else {
+                            RowKey::tables_range(Scope::Branch, low.cluster(), tables)
+                        };
                         fence.range(*range.start(), *range.end())?;
                     } else {
                         fence.range(low, high)?;

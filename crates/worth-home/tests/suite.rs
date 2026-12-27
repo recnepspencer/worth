@@ -140,6 +140,7 @@ mod suite {
     mod preview_release_faults;
     mod producer_fences;
     mod quint_traces;
+    mod rank_fence_locality;
     mod readiness_twins;
     mod recovery_scaling;
     mod refusal_twins;

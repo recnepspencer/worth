@@ -59,8 +59,8 @@ pub use integrity::stands;
 pub use membership::MembershipClosure;
 pub use moved::Moved;
 pub(crate) use references::check_unreferenced;
-pub use rules::check_shape;
-pub(crate) use rules::sync_isolated_refs;
+pub use rules::{check_shape, has_unmarked_noncanonical};
+pub(crate) use rules::{sync_isolated_refs, sync_noncanonical};
 pub(crate) use unique::{move_claims, reclaim, Held};
 pub use unique::{preview_sees, reclaim_merged, Observation, Observes};
 
@@ -79,7 +79,7 @@ pub(crate) fn check_stage(
     schema: &Schema,
     draft: &mut Draft,
     changes: &[RowChange],
-    spine: TransitionLaws,
+    (spine, reconciled): (TransitionLaws, bool),
     (floors, access, work): (FloorCheck<'_>, RuleAccess<'_>, &worth_exec::Work),
     previewer: Option<&Observes>,
 ) -> Result<(), Error> {
@@ -165,7 +165,7 @@ pub(crate) fn check_stage(
         }
     }
     if isolation {
-        rules::check_departed(schema, draft, &departed)?;
+        rules::check_departed(schema, draft, &departed, reconciled)?;
     }
     if spine.co_disclosure.enforced() {
         let placed = disclosure::Placed {
@@ -183,7 +183,7 @@ pub(crate) fn check_stage(
         added: &added,
         removed: &removed,
     };
-    scoped::check_scoped(schema, draft, &touched, floors, access, work)
+    scoped::check_scoped(schema, draft, &touched, (floors, reconciled), access, work)
 }
 
 /// Runs the whole-branch check `transition`'s reconcile law demands of
@@ -252,6 +252,7 @@ fn check_all(
         }
         unique::reclaim_all(schema, draft, &entities)?;
     }
+    rules::rebuild_noncanonical(schema, draft)?;
     if spine.co_disclosure.enforced() {
         disclosure::check_every_class(schema, draft, &entities)?;
     }

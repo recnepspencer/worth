@@ -8,7 +8,7 @@ impl Schema {
         self.0.isolated.contains(&aspect)
     }
 
-    pub(crate) fn has_isolated(&self) -> bool {
+    pub fn has_isolated(&self) -> bool {
         !self.0.isolated.is_empty()
     }
 

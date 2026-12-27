@@ -111,9 +111,10 @@ pub use commit::{
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
-    gate_scope, grant_at, grant_cell, nonce_key, preview_sees, principal_key, program_nonce_key,
-    protection_key, reconcile_by_law, require_gates, stands, AuthorityLanes, Facts, FloorCheck,
-    GateDisclosure, Genesis, Lane, MembershipClosure, Moved, Observation, Observes, Reach,
+    gate_scope, grant_at, grant_cell, has_unmarked_noncanonical, nonce_key, preview_sees,
+    principal_key, program_nonce_key, protection_key, reconcile_by_law, require_gates, stands,
+    AuthorityLanes, Facts, FloorCheck, GateDisclosure, Genesis, Lane, MembershipClosure, Moved,
+    Observation, Observes, Reach,
 };
 pub use derived::{put_heads, take_heads, BranchDerived, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};

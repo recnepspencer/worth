@@ -4,7 +4,9 @@
 use worth_id::EntityId;
 
 use super::tx::Tx;
-use crate::constraints::{deletion_set, preview_sees, reclaim, sync_isolated_refs};
+use crate::constraints::{
+    deletion_set, preview_sees, reclaim, sync_isolated_refs, sync_noncanonical,
+};
 use crate::naming::{NameHolder, RelationEdge};
 use crate::rows::{directory_key, incident, locate, ClusterSpec, Edge, OnDelete, RowKey, PRESENCE};
 use crate::Error;
@@ -196,6 +198,7 @@ impl Tx {
         let followed = self.unlink(entity, emitted)?;
         let directory = directory_key(entity);
         authored(&directory)?;
+        sync_noncanonical(&self.schema, &mut self.rows, entity, Some(placement), None)?;
         self.rows.delete(directory)?;
         Ok(followed)
     }

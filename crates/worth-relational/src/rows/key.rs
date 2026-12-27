@@ -211,6 +211,10 @@ system_clusters! {
     /// `(target, aspect, source)` -> empty cell.
     IsolatedRefs = 37 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
+    /// Marker rows for non-class entities placed outside `cluster_of(scope)`:
+    /// `(entity, PRESENCE)` -> empty cell.
+    Noncanonical = 38 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
 }
 
 impl SystemCluster {

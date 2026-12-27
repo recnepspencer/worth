@@ -11,7 +11,7 @@ use super::{
     tx_stored::stored_cell,
 };
 use crate::{
-    constraints::{check_shape, reclaim, sync_isolated_refs, Facts, Observes},
+    constraints::{check_shape, reclaim, sync_isolated_refs, sync_noncanonical, Facts, Observes},
     effects::EffectIntent,
     git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
     indexes::IndexSet,
@@ -226,6 +226,7 @@ impl Tx {
             return Err(Error::Schema("the entity already exists on this branch"));
         }
         let placement = DirectoryRow { cluster, scope };
+        sync_noncanonical(&self.schema, &mut self.rows, entity, None, Some(placement))?;
         self.rows.place(entity, None, placement)
     }
     /// How many rows `cluster` holds as this action sees it, answered from

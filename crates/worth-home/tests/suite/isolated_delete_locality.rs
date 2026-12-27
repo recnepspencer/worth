@@ -18,14 +18,15 @@ const REF: SchemaAspectId = SchemaAspectId::new(1);
 const NORTH: ScopeKey = ScopeKey::__from_raw_storage(1);
 const SOUTH: ScopeKey = ScopeKey::__from_raw_storage(2);
 
+fn program(isolated: bool) -> Schema {
+    let field = AspectDecl::field(REF, NODE, FieldPolicy::Open);
+    let field = if isolated { field.isolated() } else { field };
+    Schema::builder().table(NODE).aspect(field).build().unwrap()
+}
+
 fn open_isolated() -> Home {
-    let schema = Schema::builder()
-        .table(NODE)
-        .aspect(AspectDecl::field(REF, NODE, FieldPolicy::Open).isolated())
-        .build()
-        .unwrap();
     let disk = RamDisk::new();
-    Home::open(RamMedia::new(&disk), schema, config(&clock()))
+    Home::open(RamMedia::new(&disk), program(true), config(&clock()))
         .unwrap()
         .0
 }
@@ -151,20 +152,25 @@ fn deleting_entity_referenced_by_isolated_aspect_refuses_even_under_concurrent_c
         .unwrap();
     home.act(MAIN, |tx| tx.delete(target)).unwrap();
 
-    // Three-way merge landing a reference must also populate reverse-refs.
+    // Three-way merge landing a reference to a fresh unreferenced target must
+    // populate reverse-refs (not masked by any pre-existing referrer).
+    let fresh_target = home
+        .act(MAIN, |tx| tx.create(NODE, cluster_of(NORTH), NORTH))
+        .unwrap()
+        .0;
     let branch = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     home.act(branch, |tx| {
         let holder = tx.create(NODE, cluster_of(NORTH), NORTH)?;
-        tx.put(holder, REF, vec![Value::Entity(other)])
+        tx.put(holder, REF, vec![Value::Entity(fresh_target)])
     })
     .unwrap();
     home.act(MAIN, |tx| tx.create(NODE, cluster_of(NORTH), NORTH))
         .unwrap();
     home.merge_branch(MAIN, branch, &MergeOptions::default(), None)
         .unwrap();
-    let refused_after_merge = home.act(MAIN, |tx| tx.delete(other));
+    let refused_after_merge = home.act(MAIN, |tx| tx.delete(fresh_target));
     assert!(
         matches!(
             refused_after_merge,
@@ -174,6 +180,101 @@ fn deleting_entity_referenced_by_isolated_aspect_refuses_even_under_concurrent_c
             })
         ),
         "merged isolated reference must block target deletion, got {refused_after_merge:?}"
+    );
+}
+
+#[test]
+fn deleting_or_moving_target_referenced_before_isolation_rollout_refuses_while_pending() {
+    let disk = RamDisk::new();
+    let home = Home::open(RamMedia::new(&disk), program(false), config(&clock()))
+        .unwrap()
+        .0;
+    let target = home
+        .act(MAIN, |tx| {
+            let target = tx.create(NODE, cluster_of(NORTH), NORTH)?;
+            let source = tx.create(NODE, cluster_of(NORTH), NORTH)?;
+            tx.put(source, REF, vec![Value::Entity(target)])?;
+            Ok(target)
+        })
+        .unwrap()
+        .0;
+    home.close().unwrap();
+    drop(home);
+
+    // Reopen under Ratchet posture with REF newly isolated; MAIN is pending.
+    let home = Home::open(RamMedia::new(&disk), program(true), config(&clock()))
+        .unwrap()
+        .0;
+    assert_eq!(home.reconciliation_status().unwrap().pending, vec![MAIN]);
+    let deleted = home.act(MAIN, |tx| tx.delete(target));
+    assert!(
+        matches!(
+            deleted,
+            Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                ..
+            })
+        ),
+        "deleting pre-rollout referenced target on pending branch must refuse, got {deleted:?}"
+    );
+    let moved = home.act(MAIN, |tx| tx.move_scope(target, SOUTH));
+    assert!(
+        matches!(
+            moved,
+            Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                ..
+            })
+        ),
+        "moving pre-rollout referenced target on pending branch must refuse, got {moved:?}"
+    );
+}
+
+#[test]
+fn fast_forwarding_clean_pending_source_persists_isolated_reverse_refs() {
+    let disk = RamDisk::new();
+    let home = Home::open(RamMedia::new(&disk), program(false), config(&clock()))
+        .unwrap()
+        .0;
+    let feature = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    let target = home
+        .act(feature, |tx| {
+            let target = tx.create(NODE, cluster_of(NORTH), NORTH)?;
+            let source = tx.create(NODE, cluster_of(NORTH), NORTH)?;
+            tx.put(source, REF, vec![Value::Entity(target)])?;
+            Ok(target)
+        })
+        .unwrap()
+        .0;
+    home.close().unwrap();
+    drop(home);
+
+    let home = Home::open(RamMedia::new(&disk), program(true), config(&clock()))
+        .unwrap()
+        .0;
+    home.reconcile_branch(MAIN).unwrap();
+    home.merge_branch(MAIN, feature, &MergeOptions::default(), None)
+        .unwrap();
+    assert!(
+        !home
+            .reconciliation_status()
+            .unwrap()
+            .pending
+            .contains(&MAIN),
+        "MAIN must be reconciled after landing clean pending feature"
+    );
+    let deleted = home.act(MAIN, |tx| tx.delete(target));
+    assert!(
+        matches!(
+            deleted,
+            Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                ..
+            })
+        ),
+        "deleting target landed from pending fast-forward must refuse, got {deleted:?}"
     );
 }
 

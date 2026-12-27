@@ -103,6 +103,52 @@ fn partition_scoped_invariant_does_not_conflict_across_partitions() {
 }
 
 #[test]
+fn partition_scoped_invariant_enforces_noncanonical_cluster_placements() {
+    let schema = Schema::builder()
+        .table(ITEM)
+        .aspect(AspectDecl::field(AMOUNT, ITEM, FieldPolicy::Open))
+        .invariant(InvariantDecl::new(
+            ("partition sum bounded", ITEM),
+            &[AMOUNT],
+            |changed| Ok(InvariantScope::Partition(changed.scope)),
+            |_, rows, _| bounded_sum(rows),
+        ))
+        .build()
+        .unwrap();
+    let home = open_home(schema);
+    // SCOPE_A has raw value 1 (canonical cluster 1); explicitly place in noncanonical cluster 0.
+    home.act(MAIN, |tx| {
+        let a1 = tx.create(ITEM, 0, SCOPE_A)?;
+        tx.put(a1, AMOUNT, vec![Value::Int(60)])
+    })
+    .unwrap();
+    let refused = home.act(MAIN, |tx| {
+        let a2 = tx.create(ITEM, 0, SCOPE_A)?;
+        tx.put(a2, AMOUNT, vec![Value::Int(60)])
+    });
+    assert!(
+        matches!(refused, Err(Error::RuleViolated { .. })),
+        "noncanonical-cluster rows in SCOPE_A must be enforced by partition invariant, got {refused:?}"
+    );
+    // Concurrent canonical and noncanonical writes in the same partition must not bypass the cap.
+    let mut tx_canon = home.begin(MAIN, None).unwrap();
+    let mut tx_noncanon = home.begin(MAIN, None).unwrap();
+    let c = tx_canon.create(ITEM, cluster_of(SCOPE_A), SCOPE_A).unwrap();
+    tx_canon.put(c, AMOUNT, vec![Value::Int(30)]).unwrap();
+    let n = tx_noncanon.create(ITEM, 0, SCOPE_A).unwrap();
+    tx_noncanon.put(n, AMOUNT, vec![Value::Int(30)]).unwrap();
+    home.commit(tx_noncanon).into_result().unwrap();
+    let second = home.commit(tx_canon).into_result();
+    assert!(
+        matches!(
+            second,
+            Err(Error::RuleViolated { .. } | Error::Conflict(ConflictReason::ReadSetChanged))
+        ),
+        "concurrent canonical/noncanonical partition writes exceeding cap must refuse or conflict, got {second:?}"
+    );
+}
+
+#[test]
 fn partition_scoped_invariant_still_checks_identity_clustered_class_members() {
     let schema = Schema::builder()
         .table(OWNER)
