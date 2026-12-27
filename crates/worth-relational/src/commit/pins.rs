@@ -56,6 +56,10 @@ impl SnapshotPin {
     pub fn belongs_to(&self, pins: &Arc<SnapshotPins>) -> bool {
         Arc::ptr_eq(&self.pins, pins)
     }
+
+    pub(super) fn registry(&self) -> &Arc<SnapshotPins> {
+        &self.pins
+    }
 }
 
 impl Drop for SnapshotPin {

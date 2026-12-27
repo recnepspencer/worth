@@ -1,7 +1,6 @@
 //! A reviewed merge keeps its unspent transaction private until joint admission.
 use crate::merge_inputs::{merge_inputs, MergeInputs, Planning};
 use crate::merge_policy::{resolving, MergeEvidence};
-use crate::merge_rehearsal::Step;
 use crate::merge_touches::Writes;
 use crate::proposal::{Edits, Operation, Route, Terms};
 use crate::{
@@ -121,7 +120,7 @@ impl RefTransaction<'_> {
             let inputs = merge_inputs(&root, (into, from), &bases)?;
             let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             tx.set_advance(crate::merging::merge_advancing(from));
-            (home.shared.lanes.rehearsal).offer(&mut tx, from, Step::Preview(Some(reader)));
+            (home.shared.lanes.rehearsal).offer(&mut tx, Some(reader));
             let super::blind::MergePreviewOutcome::Ready(mut tx) = home.merged(
                 tx,
                 (&inputs, root.reference(source)?.reconciled),

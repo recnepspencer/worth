@@ -43,6 +43,16 @@ impl ReadSet {
         self.points.is_empty() && self.ranges.is_empty()
     }
 
+    /// How many rows and ranges it names.
+    pub(crate) fn named(&self) -> usize {
+        self.points.len() + self.ranges.len()
+    }
+
+    /// Whether nothing at all rests on it: no row, and no disclosure.
+    pub(crate) fn unread(&self) -> bool {
+        self.is_empty() && !self.disclosure && self.release.get().is_none()
+    }
+
     pub(crate) fn observes(&self, key: &RowKey) -> bool {
         self.points.contains_key(&Reverse(*key))
             || self

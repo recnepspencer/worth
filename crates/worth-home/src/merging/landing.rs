@@ -3,7 +3,6 @@ use super::merge_advancing;
 use crate::{
     merge_inputs::Planning,
     merge_policy::{resolving, MergeEvidence},
-    merge_rehearsal::Step,
     merge_touches::Writes,
     publish::Receipt,
     Error, Home, MergeOptions,
@@ -25,6 +24,10 @@ impl Home {
         edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
+        let previewed_by = match &edits {
+            Some(edits) => Some(edits.reader),
+            None => options.actor.map(Reader::new),
+        };
         let mut edits = edits.filter(|e| {
             !e.edits.is_empty() || !e.expected.is_empty() || !e.commit_writes.is_empty()
         });
@@ -203,7 +206,7 @@ impl Home {
         }
         tx.set_advance(merge_advancing(from));
         let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
-        rehearsals.offer(&mut tx, from, Step::Landing);
+        rehearsals.offer(&mut tx, previewed_by);
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
                 Planning::Reuse(plan)

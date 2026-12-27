@@ -24,6 +24,8 @@ pub(super) struct Backing {
     pub(super) loaded: BTreeMap<Target, Settled>,
     reached: BTreeSet<Target>,
     pub(super) offers: Vec<super::rehearsal::Offer>,
+    /// Times an offered answer's reads were gone through.
+    pub(super) examined: u64,
 }
 
 impl BranchDerived {
@@ -41,6 +43,7 @@ impl BranchDerived {
             loaded: BTreeMap::new(),
             reached: BTreeSet::new(),
             offers: Vec::new(),
+            examined: 0,
         };
         let refs: Vec<_> = changes.iter().collect();
         backing.seed(schema, rows, &refs)?;

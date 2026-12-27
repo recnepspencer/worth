@@ -11,7 +11,7 @@ use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
 use crate::rows::RowSpace;
-use crate::schema::{DerivedDecl, Parent, Produced, ProducerFailure, Schema};
+use crate::schema::{DerivedDecl, Parents, Produced, ProducerFailure, Schema};
 use crate::Error;
 
 mod dag;
@@ -97,7 +97,7 @@ impl DerivedState {
                 work,
                 &mut report,
                 false,
-                Some(&Parent::new(roots.0)),
+                Some(&Parents::new(roots.0)),
             )?;
             if !accepted.is_empty() {
                 return Ok(accepted);
@@ -113,12 +113,12 @@ impl DerivedState {
         work: &Work,
         report: &mut DerivedReport,
         canonical: bool,
-        parent: Option<&Parent<'_>>,
+        parents: Option<&Parents<'_>>,
     ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
         let parts = self.rehearsed(nodes, roots.0)?;
-        let compute = self.computations(nodes, Some(roots), parent, &parts)?;
+        let compute = self.computations(nodes, Some(roots), parents, &parts)?;
         let (settled, records) = self
             .graph
             .settle_wave(nodes, work, compute)
@@ -132,7 +132,7 @@ impl DerivedState {
         &self,
         nodes: &[NodeId],
         roots: Option<(&'a RowSpace, &'a IndexSet)>,
-        parent: Option<&'a Parent<'a>>,
+        parents: Option<&'a Parents<'a>>,
         parts: &'a Parts,
     ) -> Result<
         impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, Probes), worth_signal::Pending>
@@ -146,14 +146,17 @@ impl DerivedState {
         }
         let replayed = self.replaying(parts);
         Ok(move |node, reads: &mut GraphReads<'_>| {
-            if let Some(value) = replayed(node, reads) {
+            if let Some(value) = replayed(node, reads, parents) {
                 return Ok((value, Probes::default()));
             }
             let Some(compute) = ready.get(&node) else {
                 let fault = ProducerFailure::Refused("unknown wave target".into());
                 return Ok((Err(fault), Probes::default()));
             };
-            compute(reads, roots, parent)
+            match parents {
+                Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),
+                None => compute(reads, roots, None),
+            }
         })
     }
 
@@ -165,6 +168,7 @@ impl DerivedState {
         report: &mut DerivedReport,
         canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
+        report.phases += 1;
         self.record_settlement(&settled, report, canonical);
         for (node, probes) in records {
             if canonical

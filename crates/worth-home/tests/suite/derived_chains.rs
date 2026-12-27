@@ -17,6 +17,7 @@ use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
 
 mod merged_chains;
+mod previewed_landings;
 mod unloadable_readers;
 
 const CHAIN: TableId = TableId::new(30);

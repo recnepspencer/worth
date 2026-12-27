@@ -3,32 +3,46 @@
 //! only their observations to the committing transaction.
 use super::{rank::Position, DerivedReads, Unproduced};
 use crate::rows::{Draft, ReadSet, RowSpace};
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_signal::NodeId;
 
-pub(crate) struct Parent<'a> {
+/// The opening head as one run of one producer reads it.
+pub(crate) struct Parent(RefCell<Draft>);
+
+/// What each producer of one wave read of the opening head: one set each,
+/// that of its last run or of the earlier answer it took over.
+pub(crate) struct Parents<'a> {
     base: &'a RowSpace,
-    reads: Mutex<Vec<ReadSet>>,
+    seen: Mutex<BTreeMap<NodeId, ReadSet>>,
 }
 
-impl<'a> Parent<'a> {
+impl<'a> Parents<'a> {
     pub(crate) fn new(base: &'a RowSpace) -> Self {
         Self {
             base,
-            reads: Mutex::default(),
+            seen: Mutex::default(),
         }
     }
 
-    /// Fences what was read, and keeps it in `seen`.
-    pub(crate) fn fence(self, rows: &mut Draft, seen: &mut Vec<ReadSet>) {
-        for reads in self
-            .reads
+    pub(crate) fn run<T>(&self, node: NodeId, run: impl FnOnce(&Parent) -> T) -> T {
+        let parent = Parent(RefCell::new(Draft::new(self.base.clone())));
+        let result = run(&parent);
+        self.saw(node, parent.0.into_inner().into_reads());
+        result
+    }
+
+    pub(crate) fn saw(&self, node: NodeId, reads: ReadSet) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.insert(node, reads);
+    }
+
+    pub(crate) fn into_seen(self) -> BTreeMap<NodeId, ReadSet> {
+        self.seen
             .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
-            seen.push(reads.clone());
-            rows.adopt(reads);
-        }
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -80,13 +94,7 @@ impl DerivedReads<'_, '_> {
             owner: self.subject_scope()?,
             scope: at.scope,
         };
-        let mut rows = Draft::new(parent.base.clone());
-        let result = read(&mut rows, writer);
-        parent
-            .reads
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(rows.into_reads());
+        let result = read(&mut parent.0.borrow_mut(), writer);
         result.map_err(|e| self.unread(e))
     }
 }

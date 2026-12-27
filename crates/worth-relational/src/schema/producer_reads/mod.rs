@@ -9,7 +9,7 @@ mod linked;
 mod logical;
 mod pair;
 mod parent;
-pub(crate) use parent::{Parent, Terminal};
+pub(crate) use parent::{Parent, Parents, Terminal};
 mod path;
 mod rank;
 mod stored;
@@ -111,7 +111,7 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     pages: &'r Pages,
-    parent: Option<&'r Parent<'r>>,
+    parent: Option<&'r Parent>,
     source: SourceId,
     subject: EntityId,
     output: SchemaAspectId,
@@ -137,7 +137,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
         (reads, pages): (&'r mut GraphReads<'g>, &'r Pages),
         source: SourceId,
-        parent: Option<&'r Parent<'r>>,
+        parent: Option<&'r Parent>,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
         deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,

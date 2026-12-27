@@ -158,15 +158,15 @@ impl Tx {
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
         self.ranked_births = old.ranked_births.clone();
-        self.rehearsal = old.rehearsal.clone();
+        self.rehearsal = (old.rehearsal.clone()).filter(|earlier| earlier.continues(self));
     }
-    /// Offers this transaction an earlier settlement of its head. Refused,
-    /// with no effect, if the head is not the same, or if this transaction
-    /// has already minted rows under a nonce the settlement does not share.
+    /// Offers this transaction what an earlier draft of it settled. Refused,
+    /// with no effect, unless both were begun in one open home, on one head
+    /// and for one operation, or if this transaction has already minted rows
+    /// under a nonce the settlement does not share.
     pub fn offer(&mut self, rehearsal: Rehearsal) -> bool {
         let fresh = self.created.is_empty() && self.ranked_births.is_empty();
-        let offered =
-            (fresh || self.nonce == rehearsal.nonce) && rehearsal.stands_on(&self.reference);
+        let offered = (fresh || self.nonce == rehearsal.nonce) && rehearsal.continues(self);
         if offered {
             self.nonce = rehearsal.nonce;
             self.rehearsal = Some(rehearsal);
@@ -178,7 +178,9 @@ impl Tx {
         self.rehearsal.as_ref()
     }
     pub(in crate::commit) fn rehearsed(&mut self, settlement: Settlement) {
-        let opened = (self.reference, self.nonce);
-        self.rehearsal = Some(Rehearsal::of(opened, settlement));
+        self.rehearsal = Some(Rehearsal::of(self, settlement));
+    }
+    pub(in crate::commit) fn nonce(&self) -> u64 {
+        self.nonce
     }
 }

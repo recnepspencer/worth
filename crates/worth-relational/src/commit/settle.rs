@@ -12,7 +12,7 @@ mod ready;
 mod speculate;
 mod wakes;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{EntityId, SchemaAspectId};
@@ -36,8 +36,9 @@ pub(super) struct Settlement {
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
-    /// What terminal producers read of the opening head.
-    pub(super) terminal: Vec<ReadSet>,
+    /// What the last run of each terminal producer read of the opening head,
+    /// outside the graph.
+    pub(super) opening: BTreeMap<Target, ReadSet>,
 }
 
 /// Serial work sharing `parent`'s remaining budget for a speculative worker.
@@ -84,10 +85,10 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         (&base, &authored),
         &changes,
     )?;
-    let mut terminal = match tx.rehearsal.clone() {
-        Some(earlier) => earlier.offer(tx, &mut state, &authored)?,
-        None => Vec::new(),
-    };
+    if let Some(earlier) = &tx.rehearsal {
+        earlier.offer(&mut state, &authored)?;
+    }
+    let mut opening = BTreeMap::new();
     state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();
     let canonical = canonical && previewer.is_none();
@@ -152,16 +153,23 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             } else {
                 Dispatch::Preview(preview)
             };
-            let parent = crate::schema::Parent::new(&base);
+            let parents = crate::schema::Parents::new(&base);
             let stage = ready.next_stage(
                 &mut stages.state,
                 &schema,
-                (&stages.materialized.1, roots, &parent),
+                (&stages.materialized.1, roots, &parents),
                 work,
                 publication.report,
                 (std::mem::take(&mut first_blocked), dispatch),
             )?;
-            parent.fence(&mut publication.tx.rows, &mut terminal);
+            for (node, reads) in parents.into_seen() {
+                publication.tx.rows.adopt(reads.clone());
+                match stages.state.target_of(node) {
+                    Some(target) if reads.unread() => drop(opening.remove(&target)),
+                    Some(target) => drop(opening.insert(target, reads)),
+                    None => {}
+                }
+            }
             match stage {
                 NextStage::Idle if held => {
                     stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
@@ -258,7 +266,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         report,
         targets,
         materialized: (stages.materialized.0, stages.materialized.1, stages.indexes),
-        terminal,
+        opening,
     }))
 }
 

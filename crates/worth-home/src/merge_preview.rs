@@ -5,7 +5,6 @@
 use super::{
     blind::{observing, Merge, MergePreviewOutcome},
     merge_inputs::{merge_inputs, written, MergeInputs, Planning},
-    merge_rehearsal::Step,
     merging::{merge_advancing, MergePreview},
     proposal::Publication,
     reconcile::fast_forward_reconciled,
@@ -274,11 +273,11 @@ impl Home {
         tx.set_advance(merge_advancing(from));
         tx.set_previewer(merge.observes.clone());
         let rehearsals = &self.shared.lanes.rehearsal;
-        rehearsals.offer(&mut tx, from, Step::Preview(merge.reader));
+        rehearsals.offer(&mut tx, merge.reader);
         let inputs = (merge.inputs, merge.carried);
         let merged = self.merged(tx, inputs, (resolutions, merge.blind), planning)?;
         if let MergePreviewOutcome::Ready(tx) = &merged {
-            rehearsals.keep(tx, from, merge.reader);
+            rehearsals.keep(tx, merge.reader);
         }
         Ok(merged)
     }

@@ -6,34 +6,48 @@
 //!
 //! The head a merge lands on is offered too. A merge stamps every row either
 //! side wrote, and rows that only took a new stamp ask no producer anything.
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_exec::Work;
 use worth_id::Stamp;
 use worth_ptree::{Count, HeapNodeStore, PTree};
-use worth_signal::{NodeId, OutsidePhase, SettleReport, SettledRead};
+use worth_signal::{NodeId, SettledRead};
 
-use super::crossings::crossings;
 use super::fault::signal;
 use super::state::{DerivedState, GraphReads};
-use crate::regions::{RowCrossing, RowRegions};
-use crate::rows::{Atom, RowChange, RowKey, RowSpace, StoredCell, AUTHORED};
-use crate::schema::{Produced, Schema};
+use super::Target;
+use crate::regions::RowRegions;
+use crate::rows::{Atom, ReadSet, RowChange, RowKey, RowSpace, StoredCell};
+use crate::schema::{Parents, Produced};
 use crate::Error;
 
-/// A finished settlement: its graph and the rows it left.
+mod frontier;
+mod moved;
+
+use moved::Moved;
+
+/// A finished settlement: its graph, the rows it left, and what producers
+/// read of the head it opened, which no graph records.
 pub(crate) struct Rehearsed {
     state: DerivedState,
     rows: RowSpace,
+    opening: BTreeMap<Target, ReadSet>,
 }
 
 impl Rehearsed {
-    pub(crate) fn new(mut state: DerivedState, rows: RowSpace) -> Self {
+    pub(crate) fn new(
+        mut state: DerivedState,
+        rows: RowSpace,
+        opening: BTreeMap<Target, ReadSet>,
+    ) -> Self {
         // The answers are in the graph. The paged head behind it, and what
         // that head was itself offered, are not needed to prove a read.
         state.backing = None;
-        Self { state, rows }
+        Self {
+            state,
+            rows,
+            opening,
+        }
     }
 }
 
@@ -43,12 +57,14 @@ impl Rehearsed {
 pub(super) struct Offer {
     prior: Arc<Rehearsed>,
     differing: PTree<RowKey, (), Count, HeapNodeStore>,
+    moved: Moved,
 }
 
 /// An earlier answer and the reads it rests on, naming this graph's nodes.
 pub(crate) struct Part {
     value: Produced,
     reads: Vec<Read>,
+    opening: Option<ReadSet>,
 }
 
 pub(crate) type Parts = BTreeMap<NodeId, Part>;
@@ -59,6 +75,22 @@ fn held(row: &Option<Atom>) -> Option<&StoredCell> {
 }
 
 impl Offer {
+    fn new(prior: Arc<Rehearsed>, now: &RowSpace) -> Result<Self, Error> {
+        let mut differing = PTree::new(HeapNodeStore::new());
+        for row in prior.rows.diff(now)?.0 {
+            if held(&row.before) != held(&row.after) {
+                let Ok(next) = differing.insert(row.key, ());
+                differing = next;
+            }
+        }
+        let moved = Moved::new(&prior, &differing, now)?;
+        Ok(Self {
+            prior,
+            differing,
+            moved,
+        })
+    }
+
     /// Compares again each row that has just been written.
     pub(super) fn follow(&mut self, written: &[&RowChange], now: &RowSpace) -> Result<(), Error> {
         for RowChange { key, .. } in written {
@@ -70,7 +102,9 @@ impl Offer {
             };
             self.differing = differing;
         }
-        Ok(())
+        let written: BTreeSet<_> = written.iter().map(|change| change.key).collect();
+        self.moved
+            .follow(&self.prior, (&self.differing, &written), now)
     }
 
     /// `read` as this settlement would record it, unless what it read has
@@ -115,38 +149,6 @@ impl Offer {
         });
         found
     }
-
-    /// Both images of each differing row an index holds. `None` while a
-    /// position that children inherit differs: no row of theirs says so.
-    fn crossings(
-        &self,
-        schema: &Schema,
-        now: &RowSpace,
-    ) -> Result<Option<Vec<RowCrossing>>, Error> {
-        let mut keys = Vec::with_capacity(self.differing.len());
-        let Ok(_) = self
-            .differing
-            .visit(.., |_| true, |key, ()| keys.push(*key));
-        if keys
-            .iter()
-            .any(|key| schema.moves_inherited_rank(key.aspect()))
-        {
-            return Ok(None);
-        }
-        let changes = keys
-            .into_iter()
-            .map(|key| {
-                Ok(RowChange {
-                    key,
-                    before: self.prior.rows.get(&key)?,
-                    after: now.get(&key)?.map(|row| row.cell().clone()),
-                    phase: AUTHORED,
-                })
-            })
-            .collect::<Result<Vec<_>, Error>>()?;
-        let changes: Vec<_> = changes.iter().collect();
-        crossings(schema, (&self.prior.rows, now), &changes, &[]).map(Some)
-    }
 }
 
 impl DerivedState {
@@ -156,14 +158,7 @@ impl DerivedState {
         let Some(backing) = &mut self.backing else {
             return Ok(());
         };
-        let mut differing = PTree::new(HeapNodeStore::new());
-        for row in prior.rows.diff(now)?.0 {
-            if held(&row.before) != held(&row.after) {
-                let Ok(next) = differing.insert(row.key, ());
-                differing = next;
-            }
-        }
-        backing.offers.push(Offer { prior, differing });
+        backing.offers.push(Offer::new(prior, now)?);
         Ok(())
     }
 
@@ -176,95 +171,56 @@ impl DerivedState {
     ) -> Result<(), Error> {
         let mut changes = changes.iter();
         if changes.any(|change| held(&change.before) == change.after.as_ref()) {
-            let prior = Rehearsed::new(self.clone(), opening.clone());
+            let prior = Rehearsed::new(self.clone(), opening.clone(), BTreeMap::new());
             self.offer(Arc::new(prior), now)?;
         }
         Ok(())
     }
 
     /// The earlier answer of each of `nodes` that still stands.
-    pub(crate) fn rehearsed(&self, nodes: &[NodeId], now: &RowSpace) -> Result<Parts, Error> {
+    pub(crate) fn rehearsed(&mut self, nodes: &[NodeId], now: &RowSpace) -> Result<Parts, Error> {
         let mut parts = Parts::new();
+        let mut examined = 0;
         for offer in self.backing.iter().flat_map(|backing| &backing.offers) {
-            let mut found = Parts::new();
             for &node in nodes {
-                if !parts.contains_key(&node)
-                    && let Some(part) = self.answered(offer, node, now)?
-                {
-                    found.insert(node, part);
+                if let Entry::Vacant(open) = parts.entry(node) {
+                    examined += 1;
+                    if let Some(part) = self.answered(offer, node, now)? {
+                        open.insert(part);
+                    }
                 }
             }
-            self.keep_uncrossed(offer, &mut found, now)?;
-            parts.append(&mut found);
         }
+        self.count_examined(examined);
         Ok(parts)
     }
 
-    /// Drops the answers that read a region a differing row has crossed.
-    fn keep_uncrossed(
-        &self,
-        offer: &Offer,
-        parts: &mut Parts,
-        now: &RowSpace,
-    ) -> Result<(), Error> {
-        let probes = |part: &Part| {
-            (part.reads.iter()).any(|read| matches!(read, SettledRead::Region { .. }))
-        };
-        if !parts.values().any(probes) {
-            return Ok(());
+    fn count_examined(&mut self, examined: u64) {
+        if let Some(backing) = &mut self.backing {
+            backing.examined += examined;
         }
-        let moved = offer.crossings(&self.schema, now)?.map(|all| {
-            let sourced = all.into_iter().map(|c| (self.source, c));
-            sourced.collect::<Vec<_>>()
-        });
-        parts.retain(|_, part| {
-            !probes(part)
-                || moved.as_ref().is_some_and(|crossings| {
-                    let phase = OutsidePhase {
-                        crossings,
-                        keys: &[],
-                    };
-                    self.graph.clear_reads(&part.reads, [Some(phase)]).is_some()
-                })
-        });
-        Ok(())
     }
 
-    /// Settles every waiting node that has an earlier answer, before demand
-    /// runs the others.
-    pub(crate) fn adopt_rehearsed(
-        &mut self,
-        now: &RowSpace,
-        work: &Work,
-    ) -> Result<Vec<SettleReport<Produced>>, Error> {
-        let mut settled = Vec::new();
-        loop {
-            let parts = self.rehearsed(&self.unsettled(), now)?;
-            if parts.is_empty() {
-                return Ok(settled);
-            }
-            let nodes: Vec<_> = parts.keys().copied().collect();
-            let waiting = self.unsettled().len();
-            let compute = self.computations(&nodes, None, None, &parts)?;
-            let wave = self.graph.settle_wave(&nodes, work, compute);
-            settled.push(wave.map_err(signal)?.0);
-            if self.unsettled().len() == waiting {
-                return Ok(settled);
-            }
-        }
+    /// Times an offered answer's reads were gone through.
+    pub(crate) fn examined(&self) -> u64 {
+        self.backing.as_ref().map_or(0, |backing| backing.examined)
+    }
+
+    /// The node of `prior` that answered for the target of `node` as this
+    /// graph declares it.
+    fn earlier(&self, prior: &Self, node: NodeId) -> Option<(Target, NodeId)> {
+        let target = self.target_of(node)?;
+        let from = prior.node_of(target)?;
+        let same = prior.output_of(from) == self.output_of(node)
+            && prior.child_spec(from) == self.child_spec(node);
+        same.then_some((target, from))
     }
 
     /// What `offer` answered for the target of `node`, where every row it
     /// read holds the same and every output is settled here and equal.
     fn answered(&self, offer: &Offer, node: NodeId, now: &RowSpace) -> Result<Option<Part>, Error> {
         let prior = &offer.prior.state;
-        let Some(target) = self.target_of(node) else {
-            return Ok(None);
-        };
-        let Some(from) = prior.node_of(target).filter(|&from| {
-            prior.output_of(from) == self.output_of(node)
-                && prior.child_spec(from) == self.child_spec(node)
-        }) else {
+        let Some((target, from)) = self.earlier(prior, node) else {
             return Ok(None);
         };
         if !prior.graph.is_current(from).map_err(signal)? {
@@ -285,6 +241,7 @@ impl DerivedState {
                             tolerant,
                         })
                 }
+                SettledRead::Region { .. } if offer.moved.reached(from) => None,
                 read @ (SettledRead::Row { .. }
                 | SettledRead::Range { .. }
                 | SettledRead::Region { .. }) => offer.restated(read, now)?,
@@ -297,6 +254,7 @@ impl DerivedState {
         Ok(Some(Part {
             value: value.clone(),
             reads,
+            opening: offer.prior.opening.get(&target).cloned(),
         }))
     }
 
@@ -323,17 +281,25 @@ impl DerivedState {
     pub(super) fn replaying<'p>(
         &self,
         parts: &'p Parts,
-    ) -> impl Fn(NodeId, &mut GraphReads<'_>) -> Option<Produced> + Sync + use<'p> {
+    ) -> impl Fn(NodeId, &mut GraphReads<'_>, Option<&Parents<'_>>) -> Option<Produced> + Sync + use<'p>
+    {
         let clock = self.graph.clock();
         let mut clear = BTreeMap::new();
         for (&node, part) in parts {
             if let Some(proof) = self.graph.clear_reads(&part.reads, []) {
-                clear.insert(node, (&part.value, proof));
+                clear.insert(node, (part, proof));
             }
         }
-        move |node, reads| {
-            let (value, proof) = clear.get(&node)?;
-            reads.replay_exact(clock, proof).then(|| (*value).clone())
+        move |node, reads, parents| {
+            let (part, proof) = clear.get(&node)?;
+            // What it read outside the graph is fenced again, or it runs.
+            if part.opening.is_some() && parents.is_none() || !reads.replay_exact(clock, proof) {
+                return None;
+            }
+            if let Some(parents) = parents {
+                parents.saw(node, part.opening.clone().unwrap_or_default());
+            }
+            Some(part.value.clone())
         }
     }
 }

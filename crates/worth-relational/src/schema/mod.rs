@@ -33,7 +33,7 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::LinkedInput;
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, Emissions, Local, Occurrence, Parent, PlannedName, ProbeRows, Produced,
+    row_layout, Emissions, Local, Occurrence, Parent, Parents, PlannedName, ProbeRows, Produced,
     ProducerFailure, RowStore, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
@@ -98,6 +98,11 @@ pub struct SchemaBuilder(Catalog);
 impl Schema {
     pub fn builder() -> SchemaBuilder {
         SchemaBuilder::default()
+    }
+
+    /// Whether this is `other` itself, not one that declares the same.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     pub(crate) fn has_sensitive_fields(&self) -> bool {

@@ -1,71 +1,51 @@
-//! The settlement of the last merge worked out in memory, for the next step
-//! of the same merge: review, candidate, landing. Each step still plans,
-//! settles and judges for itself. A producer is skipped only where every
-//! read it made holds in that step's own rows, so nothing decided for one
-//! reader ever reaches another.
-use std::sync::{Mutex, PoisonError};
-use worth_id::CommitId;
-use worth_relational::{Reader, Rehearsal, Tx};
+//! The settlement of the last merge each reader worked out in memory, for
+//! that reader's next step of the same merge: review, candidate, landing.
+//! Every step still plans, settles and judges for itself, and the draft
+//! refuses a settlement of another merge. How much work was saved shows in
+//! what a step costs and in its receipt, so a reader is served only what
+//! that same reader previewed, and never loses it to another's preview.
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use worth_relational::{BranchRef, DbRoot, Reader, Rehearsal, Tx};
+
+/// By reader. The trusted system, which is nobody's reader, is `None` and
+/// is likewise served only its own.
+type Kept = BTreeMap<Option<Reader>, Rehearsal>;
 
 #[derive(Default)]
-pub(crate) struct RehearsalSlot(Mutex<Option<Rehearsed>>);
-
-struct Rehearsed {
-    source: CommitId,
-    reader: Option<Reader>,
-    rehearsal: Rehearsal,
-}
-
-/// Which earlier step may save a merge work.
-pub(super) enum Step {
-    /// Its cost is seen by one reader, so only that reader's own previews.
-    Preview(Option<Reader>),
-    /// The trusted writer settles every row, whoever previewed it.
-    Landing,
-}
+pub(crate) struct RehearsalSlot(Mutex<Kept>);
 
 impl RehearsalSlot {
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Rehearsed>> {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Offers `tx`, just begun to merge `source`, what an earlier step
-    /// settled. A settlement whose head has moved is of no use to anyone.
-    pub(super) fn offer(&self, tx: &mut Tx, source: CommitId, step: Step) {
-        let mut slot = self.slot();
-        let Some(kept) = &*slot else { return };
-        let head = tx.opening_ref();
-        if !kept.rehearsal.stands_on(&head) {
-            if kept.rehearsal.branch() == head.id {
-                *slot = None;
-            }
-            return;
-        }
-        let admitted = match step {
-            Step::Preview(reader) => kept.reader == reader,
-            Step::Landing => true,
-        };
-        if admitted && kept.source == source {
-            tx.offer(kept.rehearsal.clone());
+    /// Offers `tx`, just begun for `reader`, what `reader` last previewed.
+    pub(super) fn offer(&self, tx: &mut Tx, reader: Option<Reader>) {
+        let mut kept = self.kept();
+        kept.retain(|_, rehearsal| !superseded(rehearsal.reference(), tx.opening_root()));
+        if let Some(rehearsal) = kept.get(&reader) {
+            tx.offer(rehearsal.clone());
         }
     }
 
-    /// Keeps what previewing the merge of `source` for `reader` settled.
-    pub(super) fn keep(&self, tx: &Tx, source: CommitId, reader: Option<Reader>) {
+    /// Keeps what previewing a merge for `reader` settled.
+    pub(super) fn keep(&self, tx: &Tx, reader: Option<Reader>) {
         if let Some(rehearsal) = tx.rehearsal() {
-            *self.slot() = Some(Rehearsed {
-                source,
-                reader,
-                rehearsal: rehearsal.clone(),
-            });
+            self.kept().insert(reader, rehearsal.clone());
         }
     }
 
-    /// Lets go of a merge into `tx`'s head once it has landed.
-    pub(super) fn landed(&self, head: &worth_relational::BranchRef) {
-        let mut slot = self.slot();
-        if (slot.as_ref()).is_some_and(|kept| kept.rehearsal.stands_on(head)) {
-            *slot = None;
-        }
+    /// Lets go of every merge into `head` once one of them has landed.
+    pub(super) fn landed(&self, head: &BranchRef) {
+        self.kept()
+            .retain(|_, rehearsal| rehearsal.reference() != head);
     }
+}
+
+/// Whether `root` has already moved past `settled`. A root older than the
+/// settlement says nothing about it.
+fn superseded(settled: &BranchRef, root: &DbRoot) -> bool {
+    root.reference(settled.id)
+        .is_ok_and(|now| now.movement_generation > settled.movement_generation)
 }
