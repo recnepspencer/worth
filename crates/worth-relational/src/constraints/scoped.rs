@@ -330,9 +330,9 @@ pub(super) fn load_scope(
         }
         InvariantScope::Partition(partition)
             if invariant.canonical_clusters
-                && draft.count(&super::rules::noncanonical_range(invariant.table))? == 0 =>
+                && draft.count(&super::noncanonical::noncanonical_range(invariant.table))? == 0 =>
         {
-            super::rules::partition_rows(draft, invariant.table, partition)?
+            super::noncanonical::partition_rows(draft, invariant.table, partition)?
         }
         InvariantScope::Partition(partition) => (table_rows(draft, invariant.table)?.into_iter())
             .filter(|(_, scope)| *scope == partition)

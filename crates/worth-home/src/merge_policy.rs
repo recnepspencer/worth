@@ -128,10 +128,8 @@ impl Home {
             return Ok(true);
         }
         let reconciled = root.reference(source)?.reconciled;
-        if !reconciled.covers(schema.invariant_digest())
-            && (!schema.unique().is_empty()
-                || schema.has_isolated()
-                || worth_relational::has_unmarked_noncanonical(schema, &inputs.source)?)
+        if (!schema.unique().is_empty() || schema.has_isolated())
+            && !reconciled.covers(schema.invariant_digest())
         {
             return Ok(true);
         }

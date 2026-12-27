@@ -278,7 +278,7 @@ pub fn reclaim_merged(
             }
             continue;
         }
-        super::rules::sync_noncanonical(schema, draft, entity, old, new)?;
+        super::noncanonical::sync_noncanonical(schema, draft, entity, old, new)?;
         if let Some(placement) = old {
             let rows = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
             draft.scan_committed(&rows, |key, fields| {

@@ -17,7 +17,7 @@ use super::ReadView;
 use crate::rows::{
     all_edges, aspect_key, directory_key, Edge, RowDiffed, RowKey, RowSpace, Scope, SystemCluster,
 };
-use crate::schema::WalkDirection;
+use crate::schema::EdgeDirection;
 use crate::walks::{breadth_first, Adjacency, Route, WalkLimit};
 use crate::Error;
 
@@ -236,7 +236,7 @@ fn propagate_inheritance(
     }
     let hops: Vec<_> = inheriting
         .iter()
-        .map(|r| (r.get(), WalkDirection::In))
+        .map(|r| (r.get(), EdgeDirection::In))
         .collect();
     let walked = breadth_first(
         &mut PairAdjacency(old, new),
@@ -308,8 +308,8 @@ fn walk_back(
         .rev()
         .map(|hop| {
             let dir = match hop.direction() {
-                HopDirection::Out => WalkDirection::In,
-                HopDirection::In => WalkDirection::Out,
+                HopDirection::Out => EdgeDirection::In,
+                HopDirection::In => EdgeDirection::Out,
             };
             (hop.relation().get(), dir)
         })
