@@ -61,10 +61,10 @@ pub(super) fn prepare_children(
         let schema = tx.schema.clone();
         // Rebound child postings identify precisely the inherited subtrees.
         if schema.has_rank_parents() {
-            for &(n, id) in &state.changed_targets {
+            for crate::derived::Target(n, id, _) in state.changed_targets.iter() {
                 if schema.rank_parent(id.table()).is_some()
                     && schema.numbered(n)?.rank_input().is_some()
-                    && state.node_of((n, id)).is_some()
+                    && state.node_of(crate::derived::Target::root(n, id)).is_some()
                     && tx.rows.base().placement(id)?.is_some()
                     && preview_sees(tx.previewer.as_ref(), id)?
                     && let (rank, Some(root)) = crate::indexes::position(&schema, rows, id)?

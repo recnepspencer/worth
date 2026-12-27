@@ -1,0 +1,23 @@
+error[E0223]: ambiguous associated type
+ --> tests/suite/ui/rejected/retired_head_state_split.rs:5:9
+  |
+5 |         BranchDerived::Live { .. } | BranchDerived::Cold { .. } => {}
+  |         ^^^^^^^^^^^^^^^^^^^
+  |
+help: if there were a trait named `Example` with associated type `Live` implemented for `BranchDerived`, you could use the fully-qualified path
+  |
+5 -         BranchDerived::Live { .. } | BranchDerived::Cold { .. } => {}
+5 +         <BranchDerived as Example>::Live { .. } | BranchDerived::Cold { .. } => {}
+  |
+
+error[E0223]: ambiguous associated type
+ --> tests/suite/ui/rejected/retired_head_state_split.rs:5:38
+  |
+5 |         BranchDerived::Live { .. } | BranchDerived::Cold { .. } => {}
+  |                                      ^^^^^^^^^^^^^^^^^^^
+  |
+help: if there were a trait named `Example` with associated type `Cold` implemented for `BranchDerived`, you could use the fully-qualified path
+  |
+5 -         BranchDerived::Live { .. } | BranchDerived::Cold { .. } => {}
+5 +         BranchDerived::Live { .. } | <BranchDerived as Example>::Cold { .. } => {}
+  |

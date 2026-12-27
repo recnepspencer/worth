@@ -79,6 +79,7 @@ mod slot;
 mod source;
 mod stage;
 mod staging;
+mod storage;
 mod wave;
 
 use std::sync::Arc;
@@ -104,6 +105,7 @@ pub use report::{Invalidation, InvalidationCost, SettleReport};
 pub use settled::{SettledNode, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
 pub use stage::EvaluatedWave;
+pub use storage::{extend_cone_with_store, EdgeDelta, EdgeSeed, EdgeStore};
 
 use crate::graph::branch::Branch;
 

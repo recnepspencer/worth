@@ -69,6 +69,7 @@ pub(crate) struct FootprintIndex {
     layers: BTreeMap<u16, Layer>,
     pages: Pages,
     pub(super) rebuild: bool,
+    pub(super) directory_scans: u64,
 }
 
 impl FootprintIndex {
@@ -77,7 +78,12 @@ impl FootprintIndex {
             layers: BTreeMap::new(),
             pages: pages.clone(),
             rebuild: false,
+            directory_scans: 0,
         }
+    }
+
+    pub(crate) fn take_directory_scans(&mut self) -> u64 {
+        std::mem::take(&mut self.directory_scans)
     }
 
     // A cross-stage read can already be ordered by the authored prefix.

@@ -17,6 +17,8 @@ pub struct ProducerStats {
     pub probe_candidates: u64,
     /// Spatial rows returned after rank and exact overlap checks.
     pub probe_hits: u64,
+    /// Full-branch directory scans executed to rebuild the footprint index.
+    pub footprint_directory_scans: u64,
     /// Released reusable answers, including persisted and coalesced hits.
     pub memo_hits: u64,
     /// Reusable requests that invoked the callback.
@@ -34,6 +36,9 @@ impl ProducerStats {
                 .probe_candidates
                 .saturating_sub(before.probe_candidates),
             probe_hits: self.probe_hits.saturating_sub(before.probe_hits),
+            footprint_directory_scans: self
+                .footprint_directory_scans
+                .saturating_sub(before.footprint_directory_scans),
             memo_hits: self.memo_hits.saturating_sub(before.memo_hits),
             memo_misses: self.memo_misses.saturating_sub(before.memo_misses),
         }

@@ -132,7 +132,7 @@ fn a_receipt_counts_no_pair_with_a_hidden_block() {
             let [near, far] = twins(false, (earlier, cold, false));
             assert_eq!(told(&near), told(&far), "cold: {cold}");
             assert_eq!((near.attempts, near.derived.evaluated), (1, 1));
-            assert_eq!(near.derived.loaded_targets, u64::from(cold));
+            assert_eq!(near.derived.loaded_targets, 1);
             assert_eq!((near.executions, far.executions), (1, 0));
             assert_eq!((near.pairs, far.pairs), (1, 0));
             ends.insert(near.left);

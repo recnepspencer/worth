@@ -15,12 +15,14 @@ pub struct SettlementStats {
     pub footprint_skips: u64,
     pub probe_candidates: u64,
     pub probe_hits: u64,
+    pub footprint_directory_scans: u64,
 }
 
 type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {
     entries: Mutex<BTreeMap<Selection, SettlementStats>>,
+    directory_scans: std::sync::atomic::AtomicU64,
     active: AtomicBool,
     failed: AtomicBool,
 }
@@ -40,7 +42,18 @@ impl Schema {
         let stats = &self.0.stats;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         stats.active.store(true, Ordering::Release);
-        Ok(*counters.entry((number, subject)).or_default())
+        let mut snapshot = *counters.entry((number, subject)).or_default();
+        snapshot.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
+        Ok(snapshot)
+    }
+
+    pub(crate) fn record_directory_scans(&self, count: u64) {
+        if count != 0 {
+            self.0
+                .stats
+                .directory_scans
+                .fetch_add(count, Ordering::Relaxed);
+        }
     }
 
     /// Remove all selections and stop diagnostic spatial walks.
@@ -48,6 +61,7 @@ impl Schema {
         let stats = &self.0.stats;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         counters.clear();
+        stats.directory_scans.store(0, Ordering::Relaxed);
         stats.active.store(false, Ordering::Release);
         stats.failed.store(false, Ordering::Relaxed);
     }

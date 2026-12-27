@@ -300,7 +300,7 @@ fn stage_commit(
                 rows,
                 indexes,
                 derived: None,
-                cold: None,
+                derived_meta: None,
                 sealed_changes: None,
             }
         }
@@ -324,37 +324,33 @@ fn stage_commit(
                 clock,
             )?
         };
-        if matches!(previous, Some(BranchDerived::Cold { .. })) {
-            snapshot.keep_cold();
+        if previous.is_some() || head.clock == 0 {
+            snapshot.release_derived();
         }
         let entry = match snapshot.derived.take() {
-            Some(state) => Some(BranchDerived::Live { head: id, state }),
-            _ if previous.is_none() && head.clock != 0 => None,
-            _ => {
+            Some(state) => Some(BranchDerived::from_state(id, &state, &base.pages)?),
+            None if previous.is_none() && head.clock != 0 => None,
+            None => {
                 let phase = changes
                     .iter()
                     .map(|change| change.phase)
                     .max()
                     .unwrap_or_default();
-                let mut entry = BranchDerived::advanced(
+                let mut derived = BranchDerived::advanced(
                     previous,
-                    schema,
-                    before,
                     &base.pages,
                     &delta,
                     (id, crate::rows::phase_stamp(clock, phase)),
                 )?;
-                if let BranchDerived::Cold { parts, .. } = &mut entry {
-                    let (deferred, footprints) = snapshot.cold.take().map(|c| *c).unzip();
-                    parts.deferred = deferred.unwrap_or(parts.deferred);
-                    parts.advance_footprints(
-                        schema,
-                        &snapshot.rows,
-                        commit.writes.iter().map(|w| w.key),
-                        footprints,
-                    )?;
-                }
-                Some(entry)
+                let (deferred, footprints) = snapshot.derived_meta.take().map(|c| *c).unzip();
+                derived.deferred = deferred.unwrap_or(derived.deferred);
+                derived.advance_footprints(
+                    schema,
+                    &snapshot.rows,
+                    commit.writes.iter().map(|w| w.key),
+                    footprints,
+                )?;
+                Some(derived)
             }
         };
         derived_delta = delta.retain(before, &commit.writes)?;

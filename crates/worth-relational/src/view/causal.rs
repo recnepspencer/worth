@@ -13,7 +13,7 @@ use worth_exec::{
 };
 
 use worth_authz::Disclosure;
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{CommitSeq, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_signal::{CausalBudget, NodeId, Reading};
 
 use super::{DisclosedLookup, ReadView};
@@ -144,8 +144,12 @@ impl ReadView {
             // At most one frontier evaluation, one completed pull and
             // one blocking push per live node in eager settlement; staged
             // waves settle at least one node per pass across up to n passes.
+            // Keyed children join the walk as it goes, so nothing counts it.
             let n = worth_id::usize_to_u64(state.graph.len());
-            let units = if self.schema.staged_indexes() {
+            let keyed = (self.schema.derived().iter()).any(|decl| decl.has_children());
+            let units = if keyed {
+                None
+            } else if self.schema.staged_indexes() {
                 n.checked_mul(n.saturating_add(1))
                     .map(|v| (v / 2).max(n.saturating_mul(3)))
             } else {
@@ -164,14 +168,16 @@ impl ReadView {
             );
             if self.schema.staged_indexes() {
                 while state.graph.has_marked() {
-                    state.settle_stage(
+                    let settled = state.settle_view_stage(
                         &self.schema,
                         (rows, &self.selected.snapshot.indexes),
                         &work,
-                        &mut Default::default(),
-                        (false, None),
-                        crate::derived::wave::Dispatch::View,
                     )?;
+                    // The rows stand, so only the nodes of children are new.
+                    let last = state.graph.revision();
+                    let next = CommitSeq::new(last.seq().get().saturating_add(1));
+                    let stamp = Stamp::new(last.epoch(), next);
+                    state.reconcile_children(&self.schema, rows, &settled, &mut None, stamp)?;
                 }
             } else {
                 state.graph.settle_eager(&work).map_err(signal)?;
@@ -334,7 +340,8 @@ impl ReadView {
         key: RowKey,
         disclosure: &Disclosure<'_>,
     ) -> Result<(), Error> {
-        for ((decl, entity), fault) in state.deferred_readers(key) {
+        for (target, fault) in state.deferred_readers(key) {
+            let (decl, entity) = (target.0, target.1);
             let output = self.schema.numbered(decl)?.output();
             if self.disclosed_key((entity, output), disclosure)?.is_some() {
                 return Err(Error::Store(fault.clone()));

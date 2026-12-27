@@ -277,7 +277,7 @@ fn derived_holds(
     if regions.peek().is_none()
         && now
             .derived
-            .stays_cold(schema, record.branch, current.head, &changes)?
+            .unaffected(schema, record.branch, current.head, &changes)?
     {
         return Ok(());
     }
@@ -307,7 +307,6 @@ fn derived_holds(
             current.head,
             (rows, &after),
             &changes,
-            &now.pages,
         )
         .map(Some)
     })? {

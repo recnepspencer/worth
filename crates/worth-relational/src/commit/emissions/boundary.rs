@@ -99,7 +99,8 @@ impl Pending {
                 continue;
             };
             let writers = pool.departing.values().flat_map(BTreeMap::keys);
-            let nodes = writers.filter_map(|&id| state.node_of((number, id)));
+            let nodes =
+                writers.filter_map(|&id| state.node_of(crate::derived::Target::root(number, id)));
             for node in nodes.collect::<BTreeSet<_>>() {
                 if let Some(&rank) = earliest.get(&state.partition(node)?)
                     && rank < state.item(schema, rows, node)?.0

@@ -4,15 +4,16 @@
 // potential intersection, six steps through convergence. Ghost peak records
 // simultaneously active kernels. The Rust trace measures real overlap.
 // Modeled Rust paths under crates/worth-relational/src, with guarding mutants
-//   crates/worth-relational/src/derived/wave.rs DerivedState::window, next_private, WakeCauses::note
-//   exclude a reader already waiting for an index writer (RunsDeferred).
-//   crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and crates/worth-relational/src/commit/settle/ranked.rs
-//   Chain::run give each kernel just its own plan and settled stock
-//   (LeakedOverlay). Publication::ranked and Cache::take preserve the
+//   crates/worth-relational/src/commit/settle/ready/window.rs OrderedReady::speculation_window
+//   and crates/worth-exec/src/ordered.rs Work::speculate_ordered_waves
+//   schedule ready ranks in order (RunsDeferred).
+//   crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and crates/worth-relational/src/commit/settle/speculate.rs
+//   evaluate_chain give each kernel just its own plan and settled stock
+//   (LeakedOverlay). Publication::speculate_undeclared and apply_chain preserve the
 //   waiting suffix through child preemption (DiscardOnRescan).
-//   crates/worth-relational/src/derived/wave/proposal.rs Proposal::translate, rebind and DerivedState::accept
+//   crates/worth-relational/src/commit/settle/speculate/stage.rs translate_stage, rebind_stage and accept_stage
 //   recheck the kernel's own probe after the other boundary (TrustPlan).
-//   Publication::publish and crates/worth-relational/src/commit/emissions.rs materialize publish only in
+//   crates/worth-relational/src/commit/settle/publish.rs Publication::publish and crates/worth-relational/src/commit/emissions.rs materialize publish only in
 //   frontier order. EarlyBoundary reverses that visibility.
 // Assumptions from the environment are deterministic callbacks, all graph
 // checks passing, distinct subjects and one stock value of 1 in each box.

@@ -7,7 +7,6 @@ use worth_value::BlobRef;
 
 use super::delta::DerivedDelta;
 use super::heads::BranchDerived;
-use super::parts::ColdParts;
 use super::persist::Settled;
 use crate::rows::StoredCell;
 use crate::schema::Produced;
@@ -49,8 +48,8 @@ impl DerivedDelta {
     }
 }
 
-impl ColdParts {
-    /// Hands `mark` every blob the settled parts keep alive.
+impl BranchDerived {
+    /// Hands `mark` every blob the head's derived state keeps alive.
     pub fn held_blobs(&self, mut mark: impl FnMut(&BlobRef)) -> Result<(), Error> {
         self.visit_settled(|_, settled| {
             settled
@@ -58,25 +57,5 @@ impl ColdParts {
                 .flat_map(StoredCell::held_blobs)
                 .for_each(&mut mark);
         })
-    }
-}
-
-impl BranchDerived {
-    /// Hands `mark` every blob the head's derived state keeps alive.
-    pub fn held_blobs(&self, mut mark: impl FnMut(&BlobRef)) -> Result<(), Error> {
-        match self {
-            Self::Cold { parts, .. } => parts.held_blobs(mark),
-            Self::Live { state, .. } => {
-                let parts = state.export();
-                let settled = parts
-                    .nodes
-                    .iter()
-                    .filter_map(|(_, settled)| settled.as_ref());
-                (settled.flat_map(Settled::cells))
-                    .flat_map(StoredCell::held_blobs)
-                    .for_each(&mut mark);
-                Ok(())
-            }
-        }
     }
 }

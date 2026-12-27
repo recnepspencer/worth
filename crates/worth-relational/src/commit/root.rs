@@ -66,7 +66,7 @@ impl DbRoot {
                 rows: RowSpace::new(pages),
                 indexes: IndexSet::new(schema, pages)?,
                 derived: None,
-                cold: None,
+                derived_meta: None,
                 sealed_changes: None,
             },
             reconciled: InvariantSetDigest::VACUOUS,
@@ -194,7 +194,7 @@ impl BranchCatalog<DerivedHeads> {
     pub(super) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
         self.get(&branch)?.entry(branch)
     }
-    pub(super) fn stays_cold(
+    pub(super) fn unaffected(
         &self,
         schema: &Schema,
         branch: BranchId,
@@ -202,7 +202,7 @@ impl BranchCatalog<DerivedHeads> {
         changes: &[crate::rows::RowChange],
     ) -> Result<bool, Error> {
         self.get(&branch).map_or(Ok(false), |slot| {
-            slot.stays_cold(schema, branch, head, changes)
+            slot.unaffected(schema, branch, head, changes)
         })
     }
     pub(crate) fn state_at(
@@ -253,7 +253,10 @@ impl DbRoot {
             None if from_node.clock == 0 => None,
             _ => return Ok(None),
         };
-        let mut parts = BranchDerived::cold(entry, schema, &from_node.snapshot.rows, &self.pages)?;
+        let mut derived = match entry {
+            Some(entry) => entry.clone(),
+            None => BranchDerived::empty(from, &self.pages),
+        };
         let (mut at, stop) = if redo { (to, from) } else { (from, to) };
         let mut path = Vec::new();
         while at != stop {
@@ -276,7 +279,7 @@ impl DbRoot {
                     self.commit(parent)?
                 };
                 let writes = node.writes.load()?;
-                parts.advance_footprints(
+                derived.advance_footprints(
                     schema,
                     &destination.snapshot.rows,
                     writes.iter().map(|w| w.key),
@@ -284,13 +287,13 @@ impl DbRoot {
                 )?;
             }
             let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
-            let revision = parts.revision.max(stamp);
+            let revision = derived.revision.max(stamp);
             if let Some(delta) = &node.derived_delta {
                 let delta = delta.load()?;
-                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows)? {
+                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows, &derived)? {
                     return Ok(None);
                 }
-                delta.apply(&mut parts, redo, revision)?;
+                delta.apply(&mut derived, redo, revision)?;
             } else {
                 let writes = node.writes.load()?;
                 let parent_rows = &self.commit(parent)?.snapshot.rows;
@@ -305,13 +308,13 @@ impl DbRoot {
                 }
                 if !redo {
                     let delta = crate::derived::DerivedDelta::reverse_birth(
-                        &parts,
+                        &derived,
                         schema,
                         (parent_rows, &node.snapshot.rows),
                         &writes,
                     )?;
                     if delta.has_changes() {
-                        delta.apply(&mut parts, false, revision)?;
+                        delta.apply(&mut derived, false, revision)?;
                         let mut captured = (*node).clone();
                         captured.derived_delta = Some(Spilled::new(delta));
                         retain(Arc::new(captured));
@@ -320,12 +323,13 @@ impl DbRoot {
             }
         }
         let to_clock = self.commit(to)?.clock;
-        parts.revision = if to_clock == 0 {
+        derived.head = to;
+        derived.revision = if to_clock == 0 {
             worth_id::Stamp::ZERO
         } else {
             crate::rows::phase_stamp(to_clock, crate::rows::REPOINTED)
         };
-        Ok(Some(BranchDerived::Cold { head: to, parts }))
+        Ok(Some(derived))
     }
     /// Whether every authority cluster (`DisclosureInput::Decides`) in
     /// `home_rows` has the exact same range stamp as in `other`, and each

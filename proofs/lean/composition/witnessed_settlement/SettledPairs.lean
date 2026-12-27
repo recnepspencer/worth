@@ -31,8 +31,8 @@ Assumptions:
   - An epoch moves with grants and not with rows.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/produce/pairs/join.rs: settle, Pair::decide,
-    Pair::detail, Pair::emit
+  crates/worth-query-host/src/produce/pairs/join.rs: spawn_partners,
+    settle_child, Pair::decide, Pair::detail, Pair::emit
   crates/worth-relational/src/schema/producer_reads/pair.rs: pair_field,
     pair_linked, pair_partners
   crates/worth-query-host/src/read/pairs.rs and

@@ -1,0 +1,29 @@
+{
+  "imports": ["RelationalSignal", "PostCheckpointEquivalence"],
+  "theorems": [
+    {
+      "name": "PostCheckpointEquivalence.checkpoint_reopen_roundtrip",
+      "type": "∀ (head : PostCheckpointEquivalence.BranchHead) (b : PostCheckpointEquivalence.Binding), head.footprints.rebuild = false → PostCheckpointEquivalence.reopenHead (PostCheckpointEquivalence.checkpointHead head (some b)) (some b) = head"
+    },
+    {
+      "name": "PostCheckpointEquivalence.post_checkpoint_settlement_equivalence",
+      "type": "∀ (head : PostCheckpointEquivalence.BranchHead) (b : PostCheckpointEquivalence.Binding) (delta : PostCheckpointEquivalence.CommitDelta) (eval : PostCheckpointEquivalence.TargetId → Nat × List Nat) (canRead : PostCheckpointEquivalence.Principal → Nat → Bool) (p : PostCheckpointEquivalence.Principal), head.footprints.rebuild = false → let warm := PostCheckpointEquivalence.settleCommit head delta eval; let reopened := PostCheckpointEquivalence.settleCommit (PostCheckpointEquivalence.reopenHead (PostCheckpointEquivalence.checkpointHead head (some b)) (some b)) delta eval; reopened.1 = warm.1 ∧ PostCheckpointEquivalence.disclosedView canRead p reopened.1 = PostCheckpointEquivalence.disclosedView canRead p warm.1 ∧ reopened.2 = warm.2"
+    },
+    {
+      "name": "PostCheckpointEquivalence.empty_footprint_binding_reopen_zero_scans",
+      "type": "∀ (settled : List PostCheckpointEquivalence.SettledRow) (rowEdges : List (PostCheckpointEquivalence.RowKey × PostCheckpointEquivalence.TargetId)) (regionEdges : List (PostCheckpointEquivalence.RegionId × PostCheckpointEquivalence.TargetId)) (b : PostCheckpointEquivalence.Binding) (delta : PostCheckpointEquivalence.CommitDelta) (eval : PostCheckpointEquivalence.TargetId → Nat × List Nat), let head : PostCheckpointEquivalence.BranchHead := ⟨settled, rowEdges, regionEdges, ⟨[], false⟩⟩; let reopened := PostCheckpointEquivalence.reopenHead (PostCheckpointEquivalence.checkpointHead head (some b)) (some b); reopened.footprints.rebuild = false ∧ (PostCheckpointEquivalence.settleCommit reopened delta eval).2 = 0"
+    },
+    {
+      "name": "PostCheckpointEquivalence.mismatched_binding_forces_rebuild",
+      "type": "∀ (idx : PostCheckpointEquivalence.FootprintIndex) (b1 b2 : PostCheckpointEquivalence.Binding), b1 ≠ b2 → (PostCheckpointEquivalence.takeFootprints (PostCheckpointEquivalence.wireFootprints idx (some b1)) (some b2)).rebuild = true"
+    },
+    {
+      "name": "PostCheckpointEquivalence.disclosed_values_conform",
+      "type": "PostCheckpointEquivalence.observedDisclosedValues = PostCheckpointEquivalence.disclosedValueVector"
+    },
+    {
+      "name": "PostCheckpointEquivalence.checkpoint_equiv_conforms",
+      "type": "PostCheckpointEquivalence.observedCheckpointEquiv = PostCheckpointEquivalence.checkpointEquivVector"
+    }
+  ]
+}

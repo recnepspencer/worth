@@ -221,10 +221,11 @@ pub(crate) fn seal(
             &writes,
             tx.commit_clock()?,
         )?;
-        // Cold staging applies the replacements, never installs the scratch
-        // graph. Release it before the writer fence and reverse-index build.
-        if matches!(previous, Some(crate::derived::BranchDerived::Cold { .. })) {
-            candidate.keep_cold();
+        // Staging applies the replacements incrementally onto the paged head;
+        // release the working settlement graph unless no prior head existed on
+        // a non-genesis branch and staging must persist a full rebuild.
+        if previous.is_some() || tx.reference.clock == 0 {
+            candidate.release_derived();
         }
         let commit = CommitRecord {
             derived,

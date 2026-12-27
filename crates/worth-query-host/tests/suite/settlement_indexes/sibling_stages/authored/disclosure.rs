@@ -109,3 +109,95 @@ fn withheld_families_leave_visible_bytes_and_execution_order_unchanged() -> Resu
     assert_eq!(visible, review(2)?);
     Ok(())
 }
+
+/// Each visible rank runs three stages, and what the first one emits wakes
+/// readers the preview had not loaded. Growing the graph for them must not
+/// let a speculative worker take up the withheld child of the same rank.
+#[test]
+fn speculative_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<(), Error> {
+    use super::descendants::pipeline;
+    use crate::suite::fixture::{grant, OWNER, VIEWER};
+    use worth_query_host::{Ability, GrantTarget, ScopeKey};
+    const WITHHELD: u64 = 77;
+    let hidden = ScopeKey::__from_raw_storage(7);
+    let calls = <[Calls; 3]>::default();
+    let take = || {
+        calls.each_ref().map(|c| {
+            let mut values = std::mem::take(&mut *c.lock().unwrap());
+            values.sort_unstable();
+            values.dedup();
+            values
+        })
+    };
+    let home = pipeline(&RamDisk::new(), 8, calls.clone());
+    let who = principal(&home, "owner", OWNER);
+    grant(&home, ("private", who), OWNER, GrantTarget::Scope(hidden));
+    let reviewer = principal(&home, "reviewer", &[VIEWER, &[Ability::Merge]].concat());
+    let s = home.session(who)?;
+    let (tasks, _) = s
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let mut tasks = Vec::new();
+            for calendar in [1, 2] {
+                if calendar == 2 {
+                    d.in_scope(hidden);
+                }
+                let track = d.insert(Track {
+                    calendar,
+                    support: 1,
+                })?;
+                for rank in 1..5 {
+                    let parent = d.insert(marker(track, rank, 0.1))?;
+                    tasks.push(d.insert(task(track, parent, rank))?);
+                }
+            }
+            Ok(tasks)
+        })?
+        .executed()?;
+    let branches = s.branches();
+    let fork = branches.create("proposal")?;
+    grant(
+        &home,
+        ("review", reviewer),
+        VIEWER,
+        GrantTarget::Branch(fork),
+    );
+    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+        d.insert(Track {
+            calendar: 3,
+            support: 1,
+        })
+    })?
+    .executed()?;
+    branches.switch(fork)?;
+    s.act::<Change, _>(Run::Fresh, who, None, |d| {
+        let (shown, private) = tasks.split_at(4);
+        for (&id, value) in shown.iter().zip(11..) {
+            d.set(id, Task::VALUE, value)?;
+        }
+        for &id in private {
+            d.set(id, Task::VALUE, WITHHELD)?;
+        }
+        Ok(())
+    })?
+    .executed()?;
+    branches.switch(MAIN)?;
+    let preview = || -> Result<_, Error> {
+        take();
+        let shown = home
+            .session(reviewer)?
+            .branches()
+            .preview_merge(fork, None)?;
+        assert!(shown.conflicts().is_empty());
+        Ok(take())
+    };
+    let visible = [11, 12, 13, 14].to_vec();
+    assert_eq!(preview()?, [visible.clone(), visible.clone(), visible]);
+    grant(
+        &home,
+        ("reveal", reviewer),
+        VIEWER,
+        GrantTarget::Scope(hidden),
+    );
+    assert!(preview()?.iter().all(|values| values.contains(&WITHHELD)));
+    Ok(())
+}

@@ -159,6 +159,7 @@ mod suite {
     mod scope_move;
     mod scoped_locality_and_rollback;
     mod speculative_discard_lanes;
+    mod speculative_read_faults;
     mod spilled_backups;
     mod spilled_disclosure;
     mod spilled_index_wakeups;

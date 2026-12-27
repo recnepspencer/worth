@@ -34,12 +34,14 @@ impl DerivedDecl {
 
     pub(crate) fn inherited_index(table: TableId, field: SchemaAspectId) -> (AspectDecl, Self) {
         let key = worth_id::name_id("inherited-rank", &table.get().to_string());
-        let aspect = AspectDecl::field(
-            SchemaAspectId::new(key),
-            table,
-            worth_authz::FieldPolicy::Open,
-        );
-        Self::posting(aspect, field)
+        Self::posting(
+            AspectDecl::field(
+                SchemaAspectId::new(key),
+                table,
+                worth_authz::FieldPolicy::Open,
+            ),
+            field,
+        )
     }
 
     fn posting(aspect: AspectDecl, field: SchemaAspectId) -> (AspectDecl, Self) {
@@ -119,7 +121,17 @@ impl DerivedReads<'_, '_> {
         }
     }
 
-    pub(super) fn run(&mut self, decl: &DerivedDecl) -> Result<DerivedOutput, Unproduced> {
+    pub(super) fn run(
+        &mut self,
+        decl: &DerivedDecl,
+        child: Option<(&[u8], &[u8])>,
+    ) -> Result<DerivedOutput, Unproduced> {
+        if let Some((key, payload)) = child {
+            return match &decl.child_producer {
+                Some(run) => run(self, self.subject, key, payload),
+                None => Err(Unproduced::refused("missing child producer")),
+            };
+        }
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
             self.position = Some(Position::Ranked { rank, stage });
@@ -362,37 +374,5 @@ impl DerivedReads<'_, '_> {
                 Err(Unproduced::refused(error.to_string()))
             }
         }
-    }
-
-    /// Read the strict prefix, including gaps before, between and after
-    /// the returned subjects. Rank zero has no possible predecessor.
-    pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(Position::Ranked { rank, .. }) = self.position else {
-            return Err(Unproduced::refused("earlier requires a ranked producer"));
-        };
-        let Some(last) = rank.checked_sub(1) else {
-            return Ok(Vec::new());
-        };
-        let cluster = self
-            .placement(self.subject)?
-            .ok_or_else(|| Unproduced::refused("missing ranked subject"))?
-            .cluster;
-        if !self.admit_cluster(cluster)? {
-            return Ok(Vec::new());
-        }
-        let field = self
-            .schema
-            .rank_field(self.subject.table())
-            .ok_or_else(|| Unproduced::refused("missing rank projection"))?;
-        self.admit_fields(field)?;
-        let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
-        let mut ids = Vec::new();
-        let count = self.scan_keys(&(key(0)..=*key(last).items_range().end()), |_, row| {
-            ids.extend(crate::rows::named(row));
-        })?;
-        if worth_id::usize_to_u64(ids.len()) != count {
-            return Err(Unproduced::refused("invalid rank projection"));
-        }
-        Ok(ids)
     }
 }

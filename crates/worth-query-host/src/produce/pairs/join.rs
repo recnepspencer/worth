@@ -1,49 +1,79 @@
-//! One join node: it reads the region of the right index its left row covers
-//! and settles every pair found there. A pair that stopped meeting is simply
-//! not emitted again, so losing one runs no callback.
+//! Parent join node publishes partner membership as dynamic keyed child nodes;
+//! each `(left, right)` pair decides and optionally prices in its own tracked
+//! `worth-signal` node with zero sibling replay.
 use std::collections::BTreeSet;
 
 use worth_relational::{DerivedReads, IndexQuery};
 use worth_value::InlineBytes;
 
 use super::*;
-use crate::produce::replay::Request;
 use crate::schema::{bounds, grid, grown, ordered_value, UndecidedReason};
 use crate::PairStats;
 
-pub(super) fn settle<W: WorthPairProducer>(
+pub(super) const TAG_DECIDE: u8 = 0;
+pub(super) const TAG_DETAIL: u8 = 1;
+
+pub(super) fn spawn_partners(
     reads: &mut DerivedReads<'_, '_>,
     inputs: &Inputs,
     left: EntityId,
-    run: &Callbacks<W>,
 ) -> Result<(), Unproduced> {
-    let mut stats = PairStats::default();
-    let open = inputs.left.decided(reads, left)?;
+    let mut joined = 0u64;
     if let Some(region) = inputs.region(reads, left)? {
         for right in reads.pair_partners(region)? {
             // Each unordered pair of one kind has one row.
             if inputs.pair.joins_itself() && right <= left {
                 continue;
             }
-            stats.joined += 1;
-            let decided = open && inputs.right.decided(reads, right)?;
-            let pair = Pair {
-                inputs,
-                ends: (left, right),
-            };
-            let answer = match decided {
-                true => pair.decide(reads, run, &mut stats)?,
-                false => Some(Err(UndecidedReason::Input)),
-            };
-            if let Some(answer) = answer {
-                stats.undecided += u64::from(answer.is_err());
-                pair.emit(reads, answer)?;
-            }
+            joined += 1;
+            let key = child_key(TAG_DECIDE, right)?;
+            let payload = fetch::bytes(&right)?;
+            reads.spawn_child(key, payload)?;
         }
     }
-    stats.retracted = worth_id::usize_to_u64(reads.retracted_rows());
-    inputs.meter.add(stats);
+    if joined != 0 {
+        inputs.meter.add(PairStats {
+            joined,
+            ..Default::default()
+        });
+    }
     Ok(())
+}
+
+pub(super) fn settle_child<W: WorthPairProducer>(
+    reads: &mut DerivedReads<'_, '_>,
+    inputs: &Inputs,
+    left: EntityId,
+    key: &[u8],
+    payload: &[u8],
+    run: &Callbacks<W>,
+) -> Result<(), Unproduced> {
+    match key.first().copied() {
+        Some(TAG_DECIDE) => {
+            let right: EntityId = fetch::stored(payload)?;
+            Pair {
+                inputs,
+                ends: (left, right),
+            }
+            .decide(reads, run)
+        }
+        Some(TAG_DETAIL) => {
+            let (right, open): (EntityId, OpenOf<W::Row>) = fetch::stored(payload)?;
+            Pair {
+                inputs,
+                ends: (left, right),
+            }
+            .detail(reads, run, open)
+        }
+        _ => Err(Unproduced::refused("unknown pair child node kind")),
+    }
+}
+
+fn child_key(tag: u8, right: EntityId) -> Result<InlineBytes, Unproduced> {
+    let mut bytes = Vec::with_capacity(1 + EntityId::WIRE_BYTES);
+    bytes.push(tag);
+    bytes.extend_from_slice(&right.to_le_bytes());
+    InlineBytes::try_new(bytes).map_err(refusal)
 }
 
 impl Joined {
@@ -78,7 +108,7 @@ impl Inputs {
         let IndexPlan::Spatial { axes, .. } = self.left.plan else {
             let key =
                 ordered_value(&keys).ok_or_else(|| Unproduced::refused("invalid join key"))?;
-            return replay::exact(&key).map(Some);
+            return fetch::exact(&key).map(Some);
         };
         let Some(area) = area.flatten().as_ref().and_then(|area| bounds(area, axes)) else {
             return Ok(None);
@@ -100,100 +130,101 @@ struct Pair<'a> {
 }
 
 impl Pair<'_> {
-    fn key(&self, part: &[u8]) -> Result<InlineBytes, Unproduced> {
+    fn row_key(&self) -> Result<InlineBytes, Unproduced> {
         let (left, right) = self.ends;
-        let ends = [left.to_le_bytes(), right.to_le_bytes()].concat();
-        InlineBytes::try_new([ends.as_slice(), part].concat()).map_err(refusal)
+        InlineBytes::try_new([left.to_le_bytes(), right.to_le_bytes()].concat()).map_err(refusal)
     }
 
-    fn fetch(
-        &self,
-        restricted: bool,
-    ) -> impl Fn(&mut DerivedReads<'_, '_>, Request) -> Result<Vec<Value>, Unproduced> {
-        let (_, right) = self.ends;
-        move |reads, request| {
-            Ok(match request {
-                Request::Field(row, aspect) => {
-                    replay::values(reads.pair_field(right, (row, aspect), restricted)?)
-                }
-                Request::Linked(from, link) => {
-                    let released = reads.pair_linked(right, from, link)?;
-                    released.into_iter().collect()
-                }
-                Request::Class(..) | Request::Denied => return Err(reads.undisclosed_link()),
-            })
-        }
-    }
-
-    /// `None` where the callback stores no row. A refusal settles as an
-    /// undecided row: refusing the commit would tell its author of a row
-    /// they may not see.
     fn decide<W: WorthPairProducer>(
         &self,
         reads: &mut DerivedReads<'_, '_>,
         run: &Callbacks<W>,
-        stats: &mut PairStats,
-    ) -> Result<Option<Result<Vec<Option<Value>>, UndecidedReason>>, Unproduced> {
-        let inputs = self.inputs;
-        let ends = (
-            end_ref::<W::Left>(self.ends.0)?,
-            end_ref::<W::Right>(self.ends.1)?,
-        );
-        let given = replay::bytes(&true)?;
-        let decided =
-            replay::decided(reads, (self.key(b"")?, given), self.fetch(false), |fetch| {
-                let mut access = PairReads {
-                    access: Access {
-                        inputs,
-                        restricted: false,
-                        fetch,
-                    },
-                    producer: PhantomData,
-                };
-                (run.decide)(&mut access, ends.0, ends.1)
-            })?;
-        stats.executions += u64::from(decided.executed);
-        stats.early_cutoffs += u64::from(decided.same);
-        let open = match decided.answer {
-            Ok(Some(open)) => open,
-            Ok(None) => return Ok(None),
-            Err(reason) => return Ok(Some(Err(UndecidedReason::Refused(reason)))),
-        };
-        let detail = match inputs.pair.row.detail() {
-            Some(at) => Some((usize::from(at), self.detail(reads, run, (&open, ends))?)),
-            None => None,
-        };
-        let mut slots = W::Row::open_slots(open).map_err(refusal)?;
-        if let Some((at, value)) = detail
-            && let Some(slot) = slots.get_mut(at)
-        {
-            *slot = value;
+    ) -> Result<(), Unproduced> {
+        let (left, right) = self.ends;
+        let ready =
+            self.inputs.left.decided(reads, left)? && self.inputs.right.decided(reads, right)?;
+        if !ready {
+            self.inputs.meter.add(PairStats {
+                undecided: 1,
+                ..Default::default()
+            });
+            return self.emit(reads, Err(UndecidedReason::Input));
         }
-        Ok(Some(Ok(slots)))
+        let ends = (end_ref::<W::Left>(left)?, end_ref::<W::Right>(right)?);
+        let result = {
+            let mut forward = |op| direct_pair(reads, right, false, op);
+            let mut access = PairReads {
+                access: Access {
+                    inputs: self.inputs,
+                    restricted: false,
+                    read: &mut forward,
+                },
+                producer: PhantomData,
+            };
+            (run.decide)(&mut access, ends.0, ends.1)
+        };
+        let answer = match result {
+            Ok(answer) => Ok(answer),
+            Err(error) => Err(error.into_refusal()?),
+        };
+        let mut stats = PairStats {
+            executions: 1,
+            pair_evaluations: 1,
+            ..Default::default()
+        };
+        match answer {
+            Ok(Some(open)) => {
+                self.inputs.meter.add(stats);
+                if self.inputs.pair.row.detail().is_some() {
+                    let key = child_key(TAG_DETAIL, right)?;
+                    let payload = fetch::bytes(&(right, open))?;
+                    reads.spawn_child(key, payload)
+                } else {
+                    let slots = W::Row::open_slots(open).map_err(refusal)?;
+                    self.emit(reads, Ok(slots))
+                }
+            }
+            Ok(None) => {
+                self.inputs.meter.add(stats);
+                Ok(())
+            }
+            Err(reason) => {
+                stats.undecided = 1;
+                self.inputs.meter.add(stats);
+                self.emit(reads, Err(UndecidedReason::Refused(reason)))
+            }
+        }
     }
 
-    /// The restricted payload, a refusal included.
     fn detail<W: WorthPairProducer>(
         &self,
         reads: &mut DerivedReads<'_, '_>,
         run: &Callbacks<W>,
-        (open, ends): (&OpenOf<W::Row>, (EndRef<W::Left>, EndRef<W::Right>)),
-    ) -> Result<Option<Value>, Unproduced> {
-        let inputs = self.inputs;
-        let key = (self.key(b"detail")?, replay::bytes(open)?);
-        let computed = replay::decided(reads, key, self.fetch(true), |fetch| {
+        open: OpenOf<W::Row>,
+    ) -> Result<(), Unproduced> {
+        let (left, right) = self.ends;
+        let ends = (end_ref::<W::Left>(left)?, end_ref::<W::Right>(right)?);
+        let result = {
+            let mut forward = |op| direct_pair(reads, right, true, op);
             let access = Access {
-                inputs,
+                inputs: self.inputs,
                 restricted: true,
-                fetch,
+                read: &mut forward,
             };
             let mut access = DetailReads { access, ends };
-            payload::<W>(Ok((run.detail)(&mut access, open)?))
-        })?;
-        match computed.answer {
-            Ok(value) => Ok(value),
-            Err(reason) => payload::<W>(Err(reason)),
+            (run.detail)(&mut access, &open)
+        };
+        let detail = match result {
+            Ok(val) => payload::<W>(Ok(val))?,
+            Err(error) => payload::<W>(Err(error.into_refusal()?))?,
+        };
+        let mut slots = W::Row::open_slots(open).map_err(refusal)?;
+        if let Some(at) = self.inputs.pair.row.detail().map(usize::from)
+            && let Some(slot) = slots.get_mut(at)
+        {
+            *slot = detail;
         }
+        self.emit(reads, Ok(slots))
     }
 
     fn emit(
@@ -203,7 +234,7 @@ impl Pair<'_> {
     ) -> Result<(), Unproduced> {
         let (name, layout) = (self.inputs.pair.name(), &self.inputs.output);
         let (left, right) = self.ends;
-        let key = self.key(b"")?;
+        let key = self.row_key()?;
         let [a, b] = self.inputs.sides();
         super::super::settled::emit_settled(
             reads,
@@ -214,4 +245,19 @@ impl Pair<'_> {
             BTreeSet::from([left, right]),
         )
     }
+}
+
+fn direct_pair(
+    reads: &mut DerivedReads<'_, '_>,
+    right: EntityId,
+    restricted: bool,
+    op: ReadOp,
+) -> Result<Vec<Value>, Unproduced> {
+    Ok(match op {
+        ReadOp::Field(row, aspect) => {
+            fetch::values(reads.pair_field(right, (row, aspect), restricted)?)
+        }
+        ReadOp::Linked(from, link) => reads.pair_linked(right, from, link)?.into_iter().collect(),
+        ReadOp::Class(..) | ReadOp::Denied => return Err(reads.undisclosed_link()),
+    })
 }

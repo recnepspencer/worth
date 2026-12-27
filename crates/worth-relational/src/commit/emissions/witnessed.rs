@@ -56,6 +56,158 @@ fn identity(writer: RowKey, (table, key): &Local, witnesses: &[EntityId]) -> Ent
     EntityId::new(TableId::new(*table), id.slot(), 0)
 }
 
+/// Resolves the authored witnesses behind `named` for retiring an already
+/// materialized row, falling back to the base snapshot when a witness was
+/// deleted in the current commit.
+fn authored_prior(tx: &mut Tx, named: &[EntityId]) -> Result<Option<Vec<EntityId>>, Error> {
+    let mut witnesses = BTreeSet::new();
+    for &row in named {
+        let live = locate(&mut tx.rows, row)?.is_some();
+        let in_base = !live
+            && tx
+                .rows
+                .base()
+                .get(&crate::rows::directory_key(row))?
+                .is_some();
+        if !live && !in_base {
+            return Ok(None);
+        }
+        let behind = match listed(tx, row)? {
+            Some(list) => Some(list),
+            None => tx
+                .rows
+                .base()
+                .get(&witness_list(row))?
+                .as_ref()
+                .map(|atom| decode_witnesses(atom.cell()))
+                .transpose()?,
+        };
+        match behind {
+            Some(list) => witnesses.extend(list),
+            None => {
+                witnesses.insert(row);
+            }
+        }
+    }
+    Ok(Some(witnesses.into_iter().collect()))
+}
+
+/// Retires one previously emitted witnessed row owned by a removed or updated
+/// dynamic child node in O(1), without scanning sibling rows.
+pub(in crate::commit) fn retire_emitted(
+    tx: &mut Tx,
+    decl: &DerivedDecl,
+    subject: EntityId,
+    local: &Local,
+    fields: &BTreeMap<u32, StoredCell>,
+    names: &mut Pending,
+) -> Result<bool, Error> {
+    let writer = ownership(subject, decl.output());
+    let Some(list) = fields.get(&PRESENCE.get()) else {
+        return Ok(false);
+    };
+    let named = decode_witnesses(list)?;
+    let Some(witnesses) = authored_prior(tx, &named)? else {
+        return Ok(false);
+    };
+    let row = identity(writer, local, &witnesses);
+    if locate(&mut tx.rows, row)?.is_none() {
+        return Ok(false);
+    }
+    retire(tx, writer, row)?;
+    super::retract(tx, vec![row], names)?;
+    Ok(true)
+}
+
+/// Retires every row `subject` still owns that none of its keyed children
+/// emit in `rows`: a graph rebuilt from rows never saw the children that
+/// left them.
+pub(in crate::commit) fn retire_unowned(
+    tx: &mut Tx,
+    decl: &DerivedDecl,
+    subject: EntityId,
+    rows: &Emissions,
+    names: &mut Pending,
+) -> Result<(), Error> {
+    let writer = ownership(subject, decl.output());
+    let mut owned = BTreeSet::new();
+    tx.rows.scan_while(&writer.items_range(), false, |key, _| {
+        owned.insert(key.item());
+        Ok(true)
+    })?;
+    for (local, fields) in &rows.rows {
+        let list = fields.get(&PRESENCE.get());
+        let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
+        if let Some(witnesses) = authored(tx, &named)? {
+            owned.remove(&identity(writer, local, &witnesses));
+        }
+    }
+    for row in owned {
+        retire(tx, writer, row)?;
+        super::retract(tx, vec![row], names)?;
+    }
+    Ok(())
+}
+
+/// Materializes one dynamic keyed child node's witnessed row(s) in O(1) by
+/// diffing only against that child's own prior emitted rows. Returns the
+/// number of rows retired without being handed off to a spawned sub-child.
+pub(in crate::commit) fn materialize_child(
+    tx: &mut Tx,
+    decl: &DerivedDecl,
+    subject: EntityId,
+    prev_rows: &BTreeMap<Local, BTreeMap<u32, StoredCell>>,
+    rows: &Emissions,
+    names: &mut Pending,
+) -> Result<u64, Error> {
+    let writer = ownership(subject, decl.output());
+    let mut current = BTreeMap::new();
+    for (local, fields) in &rows.rows {
+        let list = fields.get(&PRESENCE.get());
+        let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
+        if let Some(witnesses) = authored(tx, &named)? {
+            let row = identity(writer, local, &witnesses);
+            current.insert(row, (local, witnesses, fields));
+        }
+    }
+    let mut retracted = 0u64;
+    for (local, fields) in prev_rows {
+        let Some(list) = fields.get(&PRESENCE.get()) else {
+            continue;
+        };
+        let named = decode_witnesses(list)?;
+        let Some(witnesses) = authored_prior(tx, &named)? else {
+            continue;
+        };
+        let row = identity(writer, local, &witnesses);
+        if !current.contains_key(&row) && locate(&mut tx.rows, row)?.is_some() {
+            retire(tx, writer, row)?;
+            super::retract(tx, vec![row], names)?;
+            if rows.children.is_empty() {
+                retracted += 1;
+            }
+        }
+    }
+    for (row, (local, witnesses, fields)) in current {
+        if locate(&mut tx.rows, row)?.is_none() {
+            tx.rows.place(row, None, PLACE)?;
+            let source = EmissionSource {
+                subject,
+                rank: None,
+            };
+            tx.rows.put(source_record(row), source.cell())?;
+            let (key, settled) = (local.1.clone(), None);
+            let slot = OwnershipRow { key, settled };
+            tx.rows.put(writer.with_item(row), slot.cell())?;
+            for (key, record) in witness_records(row, &witnesses, None) {
+                tx.rows.put(key, record)?;
+            }
+        }
+        write(tx, row, fields)?;
+    }
+    Ok(retracted)
+}
+
 pub(super) fn materialize(
     tx: &mut Tx,
     decl: &DerivedDecl,

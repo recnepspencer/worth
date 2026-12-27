@@ -1,8 +1,42 @@
-//! A dependent points to its inputs. Read one edge, including its absence.
+//! What a ranked reader sees of the ranks before it: the whole prefix, or one
+//! edge to an input, including its absence.
 use super::{DerivedReads, IndexQuery, Position, ProbeRows, Unproduced};
+use crate::rows::RowKey;
 use worth_id::{EntityId, SchemaAspectId};
 
 impl DerivedReads<'_, '_> {
+    /// Read the strict prefix, including gaps before, between and after
+    /// the returned subjects. Rank zero has no possible predecessor.
+    pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
+        let Some(Position::Ranked { rank, .. }) = self.position else {
+            return Err(Unproduced::refused("earlier requires a ranked producer"));
+        };
+        let Some(last) = rank.checked_sub(1) else {
+            return Ok(Vec::new());
+        };
+        let cluster = self
+            .placement(self.subject)?
+            .ok_or_else(|| Unproduced::refused("missing ranked subject"))?
+            .cluster;
+        if !self.admit_cluster(cluster)? {
+            return Ok(Vec::new());
+        }
+        let field = self
+            .schema
+            .rank_field(self.subject.table())
+            .ok_or_else(|| Unproduced::refused("missing rank projection"))?;
+        self.admit_fields(field)?;
+        let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
+        let mut ids = Vec::new();
+        let count = self.scan_keys(&(key(0)..=*key(last).items_range().end()), |_, row| {
+            ids.extend(crate::rows::named(row));
+        })?;
+        if worth_id::usize_to_u64(ids.len()) != count {
+            return Err(Unproduced::refused("invalid rank projection"));
+        }
+        Ok(ids)
+    }
+
     pub(super) fn reader_root(&mut self) -> Result<EntityId, Unproduced> {
         if !self.schema.emitted(self.subject.table()) {
             return self.authored_root(self.subject);

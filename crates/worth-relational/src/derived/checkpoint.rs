@@ -1,8 +1,8 @@
-//! A checkpoint shares cold trees across heads and reopens every head cold.
+//! A checkpoint shares paged trees across heads and reopens every head in the
+//! exact same [`BranchDerived`] representation used during warm commits.
+use super::edge_store::{EdgeStoreWire, PagedEdgeStore};
 use super::footprint::Footprint;
 use super::heads::{BranchDerived, DerivedHeads};
-use super::parts::ColdParts;
-use super::postings::{PostingWire, Postings, INLINE};
 use super::wave::{FootprintIndex, FootprintWire};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, TreeWire};
 use crate::Error;
@@ -17,19 +17,20 @@ pub struct HeadWire(
     [u8; 32],
     Stamp,
     bool,
-    Option<PostingWire>,
+    Option<EdgeStoreWire>,
     TargetWire,
     Option<FootprintWire>,
 );
 
 impl WorthBinaryValue for HeadWire {
-    // Bit 0 says the three posting trees follow, bit 1 that some target is
+    // Bit 0 says the three reverse-edge trees follow, bit 1 that some target is
     // deferred. Bits 3 and 4 select the compact or staged footprint directory.
     const FINGERPRINT: TypeFingerprint =
         <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT
-            .__derived_field("reverse", Postings::REVERSE_FORMAT)
-            .__derived_field("regions", Postings::REGION_FORMAT);
+            .__derived_field("reverse", PagedEdgeStore::REVERSE_FORMAT)
+            .__derived_field("regions", PagedEdgeStore::REGION_FORMAT);
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
+
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&self.0)?;
         out.write(&self.1)?;
@@ -47,6 +48,7 @@ impl WorthBinaryValue for HeadWire {
         }
         Ok(())
     }
+
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         let branch = input.read()?;
         let head = input.read()?;
@@ -58,7 +60,7 @@ impl WorthBinaryValue for HeadWire {
             });
         }
         let deferred = (tag & 2) != 0;
-        let postings = if (tag & 1) != 0 {
+        let edges = if (tag & 1) != 0 {
             Some((input.read()?, input.read()?, input.read()?))
         } else {
             None
@@ -66,12 +68,12 @@ impl WorthBinaryValue for HeadWire {
         let targets = input.read()?;
         let footprints = FootprintWire::decode(tag & 24, input)?;
         Ok(Self(
-            branch, head, revision, deferred, postings, targets, footprints,
+            branch, head, revision, deferred, edges, targets, footprints,
         ))
     }
 }
 
-/// Persists every head's parts and records where they are.
+/// Persists every head's paged derived state.
 pub fn put_heads(
     heads: &DerivedHeads,
     binding: Option<[u8; 32]>,
@@ -79,36 +81,26 @@ pub fn put_heads(
 ) -> Result<Vec<HeadWire>, Error> {
     let mut wires = Vec::new();
     for (branch, entry) in heads.entries() {
-        let parts = match entry {
-            BranchDerived::Live { state, .. } => state.persisted(out.pages())?,
-            BranchDerived::Cold { parts, .. } => parts.clone(),
-        };
-        let postings = if parts.tree.len() > INLINE {
-            Some(
-                parts
-                    .postings
-                    .as_ref()
-                    .ok_or(Error::Corrupt("missing derived postings"))?
-                    .wire(out)?,
-            )
-        } else {
+        let edges = if entry.tree.is_empty() {
             None
+        } else {
+            Some(entry.edges.wire(out)?)
         };
-        let tree = put_tree(&parts.tree, out)?;
+        let tree = put_tree(&entry.tree, out)?;
         wires.push(HeadWire(
             branch.get(),
-            entry.head().to_bytes(),
-            parts.revision,
-            parts.deferred,
-            postings,
+            entry.head.to_bytes(),
+            entry.revision,
+            entry.deferred,
+            edges,
             tree,
-            parts.footprints.wire(binding, out)?,
+            entry.footprints.wire(binding, out)?,
         ));
     }
     Ok(wires)
 }
 
-/// The heads a manifest recorded, every one cold.
+/// Restores every branch head recorded in a checkpoint manifest.
 pub fn take_heads(
     wires: Vec<HeadWire>,
     binding: Option<[u8; 32]>,
@@ -116,30 +108,27 @@ pub fn take_heads(
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
     let mut previous = None;
-    for HeadWire(branch, head, revision, deferred, postings, tree, images) in wires {
+    for HeadWire(branch, head, revision, deferred, edges, tree, images) in wires {
         if previous.replace(branch).is_some_and(|last| last >= branch) {
             return Err(Error::Corrupt("derived head order"));
         }
-        let parts = ColdParts {
+        let edges = match edges {
+            Some(wire) => PagedEdgeStore::take(wire, incoming)?,
+            None => PagedEdgeStore::new(incoming.pages()),
+        };
+        let tree = take_tree(tree, incoming)?;
+        if edges.owners.len() != tree.len() {
+            return Err(Error::Corrupt("derived producer count"));
+        }
+        let derived = BranchDerived {
+            head: CommitId::from_bytes(head),
             revision,
             deferred,
-            postings: postings
-                .map(|wire| Postings::take(wire, incoming))
-                .transpose()?,
-            tree: take_tree(tree, incoming)?,
+            tree,
+            edges,
             footprints: FootprintIndex::take(images, binding, incoming)?,
         };
-        match &parts.postings {
-            Some(index) if index.owners.len() != parts.tree.len() => {
-                return Err(Error::Corrupt("derived producer count"))
-            }
-            None if parts.tree.len() > INLINE => {
-                return Err(Error::Corrupt("missing derived postings"))
-            }
-            _ => {}
-        }
-        let head = CommitId::from_bytes(head);
-        entries.push((BranchId::new(branch), BranchDerived::Cold { head, parts }));
+        entries.push((BranchId::new(branch), derived));
     }
     Ok(DerivedHeads::from_entries(entries))
 }

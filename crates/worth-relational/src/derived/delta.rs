@@ -1,11 +1,10 @@
 //! A commit's reversible replacements. Only the new records travel in
 //! the journal. Staging pairs them with the receiving head's records,
 //! so replay and a rebased writer retain the same undo evidence.
+use super::advance::output;
 use super::heads::BranchDerived;
-use super::parts::ColdParts;
 use super::persist::{Read, Settled, Settlement};
 use super::state::{DerivedState, Target};
-use super::subset::output;
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
 use crate::rows::{
     aspect_key, directory_key, phase_stamp, DirectoryRow, LoggedWrite, RowKey, RowSpace, AUTHORED,
@@ -60,9 +59,20 @@ impl DerivedDelta {
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
     }
-    pub(crate) fn missing_prior(&self, parent: &RowSpace) -> Result<bool, Error> {
+    /// Whether this commit settled a target `parent` already held without
+    /// recording what it had been. A keyed child without a prior record was
+    /// born here, on a subject whose own record `derived` still holds.
+    pub(crate) fn missing_prior(
+        &self,
+        parent: &RowSpace,
+        derived: &BranchDerived,
+    ) -> Result<bool, Error> {
         for (target, (before, _)) in self.changes.iter() {
-            if before.is_none() && parent.get(&directory_key(target.1))?.is_some() {
+            let root = Target::root(target.0, target.1);
+            if before.is_none()
+                && parent.get(&directory_key(target.1))?.is_some()
+                && !(target.is_child() && derived.tree.get(&root)?.is_some())
+            {
                 return Ok(true);
             }
         }
@@ -95,7 +105,7 @@ impl DerivedDelta {
         let Some(state) = state else {
             return Ok(Self::default());
         };
-        let targets = std::mem::take(&mut state.changed_targets);
+        let targets = std::mem::take(&mut state.changed_targets).iter().collect();
         let mut after = state.records(&targets)?;
         let mut before = records(base, schema, rows.0, &targets)?;
         let mut changes = Vec::new();
@@ -161,11 +171,11 @@ impl DerivedDelta {
 
     pub(crate) fn apply(
         &self,
-        parts: &mut ColdParts,
+        derived: &mut BranchDerived,
         forward: bool,
         revision: Stamp,
     ) -> Result<(), Error> {
-        parts.apply(&self.changes, forward, revision)
+        derived.apply_replacements(&self.changes, forward, revision)
     }
     pub(crate) fn rebase(&mut self, from: u64, to: u64) {
         self.compact = false;
@@ -220,7 +230,7 @@ impl DerivedState {
     }
 }
 
-impl ColdParts {
+impl BranchDerived {
     pub(super) fn record(
         &self,
         schema: &Schema,
@@ -240,19 +250,16 @@ fn records(
     rows: &RowSpace,
     targets: &BTreeSet<Target>,
 ) -> Result<BTreeMap<Target, Entry>, Error> {
-    match base {
-        Some(BranchDerived::Live { state, .. }) => state.records(targets),
-        Some(BranchDerived::Cold { parts, .. }) => {
-            let mut found = BTreeMap::new();
-            for &t in targets {
-                if let Some(entry) = parts.record(schema, rows, t)? {
-                    found.insert(t, entry);
-                }
-            }
-            Ok(found)
+    let Some(base) = base else {
+        return Ok(BTreeMap::new());
+    };
+    let mut found = BTreeMap::new();
+    for &t in targets {
+        if let Some(entry) = base.record(schema, rows, t)? {
+            found.insert(t, entry);
         }
-        None => Ok(BTreeMap::new()),
     }
+    Ok(found)
 }
 
 // A scalar output written in the first materialization phase can
@@ -271,7 +278,7 @@ fn implicit(
         .filter(|w| w.phase == OUTPUTS && w.key.bundled())
     {
         if let Some((id, _)) = schema.producer(w.key.aspect()) {
-            targets.insert((id, w.key.entity()), w);
+            targets.insert(Target::root(id, w.key.entity()), w);
         }
     }
     let mut prior = records(base, schema, rows.0, &targets.keys().copied().collect())?;
@@ -319,6 +326,7 @@ fn implicit(
             tolerant: changed,
             anchor: None,
             reads,
+            child: None,
         }));
         changes.push((t, (old, Some((w.key, settled)))));
     }
@@ -326,38 +334,18 @@ fn implicit(
 }
 
 impl BranchDerived {
-    pub(crate) fn cold(
-        base: Option<&Self>,
-        schema: &Schema,
-        rows: &RowSpace,
-        pages: &Pages,
-    ) -> Result<ColdParts, Error> {
-        match base {
-            Some(Self::Cold { parts, .. }) => {
-                let mut parts = parts.clone();
-                parts.postings = Some(parts.indexed(schema, rows, pages)?);
-                Ok(parts)
-            }
-            Some(Self::Live { state, .. }) => state.persisted(pages),
-            None => Ok(ColdParts::empty(pages)),
-        }
-    }
     pub(crate) fn advanced(
         base: Option<&Self>,
-        schema: &Schema,
-        rows: &RowSpace,
         pages: &Pages,
         delta: &DerivedDelta,
         at: (CommitId, Stamp),
     ) -> Result<Self, Error> {
-        let mut parts = if !delta.has_changes()
-            && let Some(Self::Cold { parts, .. }) = base
-        {
-            parts.clone()
-        } else {
-            Self::cold(base, schema, rows, pages)?
+        let mut derived = match base {
+            Some(base) => base.clone(),
+            None => Self::empty(at.0, pages),
         };
-        delta.apply(&mut parts, true, at.1)?;
-        Ok(Self::Cold { head: at.0, parts })
+        derived.head = at.0;
+        delta.apply(&mut derived, true, at.1)?;
+        Ok(derived)
     }
 }
