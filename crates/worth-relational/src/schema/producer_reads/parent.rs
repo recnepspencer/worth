@@ -19,12 +19,14 @@ impl<'a> Parent<'a> {
         }
     }
 
-    pub(crate) fn fence(self, rows: &mut Draft) {
+    /// Fences what was read, and keeps it in `seen`.
+    pub(crate) fn fence(self, rows: &mut Draft, seen: &mut Vec<ReadSet>) {
         for reads in self
             .reads
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
         {
+            seen.push(reads.clone());
             rows.adopt(reads);
         }
     }

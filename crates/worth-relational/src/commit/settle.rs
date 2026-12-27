@@ -25,7 +25,7 @@ use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::constraints::Observation;
 use crate::derived::{commit_phase, DerivedReport, DerivedState, Target};
-use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
+use crate::rows::{phase_stamp, ReadSet, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::schema::Schema;
 use crate::Error;
 use materialize::materialize;
@@ -36,6 +36,8 @@ pub(super) struct Settlement {
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
+    /// What terminal producers read of the opening head.
+    pub(super) terminal: Vec<ReadSet>,
 }
 
 /// Serial work sharing `parent`'s remaining budget for a speculative worker.
@@ -75,13 +77,18 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
-    let state = tx.base.derived.scratch(tx.branch).for_changes(
+    let mut state = tx.base.derived.scratch(tx.branch).for_changes(
         &schema,
         tx.branch,
         tx.reference.head,
         (&base, &authored),
         &changes,
     )?;
+    let mut terminal = match tx.rehearsal.clone() {
+        Some(earlier) => earlier.offer(tx, &mut state, &authored)?,
+        None => Vec::new(),
+    };
+    state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();
     let canonical = canonical && previewer.is_none();
     let observes = |entity, field| match &previewer {
@@ -154,7 +161,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 publication.report,
                 (std::mem::take(&mut first_blocked), dispatch),
             )?;
-            parent.fence(&mut publication.tx.rows);
+            parent.fence(&mut publication.tx.rows, &mut terminal);
             match stage {
                 NextStage::Idle if held => {
                     stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
@@ -251,6 +258,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         report,
         targets,
         materialized: (stages.materialized.0, stages.materialized.1, stages.indexes),
+        terminal,
     }))
 }
 
@@ -368,9 +376,13 @@ impl Stages<'_> {
 
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
 /// blob: a merge preview judges the outputs its merge commit would land,
-/// and the unique claims they move.
+/// and the unique claims they move. `tx` keeps what it worked out as its
+/// [rehearsal](Tx::rehearsal).
 pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
     tx.retire_unwitnessed()?;
     let work = issue_root_work(workers, tx.budget, uncancellable_token());
-    settle(tx, &work, false).map(drop)
+    if let Some(settlement) = settle(tx, &work, false)? {
+        tx.rehearsed(settlement);
+    }
+    Ok(())
 }

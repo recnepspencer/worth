@@ -26,6 +26,8 @@ pub(super) struct Merge<'m> {
     /// The target branch and the source head merged into it.
     pub(super) target: (BranchId, CommitId),
     pub(super) inputs: &'m MergeInputs,
+    /// Whose preview it is, if a principal's.
+    pub(super) reader: Option<Reader>,
     /// The rule-set stamp the source's rows carry.
     pub(super) carried: InvariantSetDigest,
     /// The keys whose manual conditions the merge may not judge: rows its reader may not read.

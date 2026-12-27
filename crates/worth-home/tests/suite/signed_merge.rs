@@ -303,10 +303,17 @@ fn work_stops_at_preparation_and_recovery_reads_settled_outputs() {
     };
     let disk = RamDisk::new();
     let w = World::on(open(&disk, counted(), &clock()), disk.clone());
+    // Main moves too, so the merge has rows of its own to settle.
+    w.home
+        .act(MAIN, |tx| tx.create(NODE, 0, worth_id::ScopeKey::DEFAULT))
+        .unwrap();
+    calls.store(0, Ordering::SeqCst);
     let plan = w.plan(1);
+    // Once for the reviewed label, once more for the note the action adds.
+    assert_eq!(calls.swap(0, Ordering::SeqCst), 2);
     w.vote(&plan);
     let stage = w.stage(1, &plan);
-    assert!(calls.swap(0, Ordering::SeqCst) > 0);
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "worked out for the plan");
     w.publish(stage).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let digest = plan.proposal().digest();

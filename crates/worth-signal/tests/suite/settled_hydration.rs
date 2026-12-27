@@ -11,6 +11,8 @@ use worth_signal::{Batch, Error, Graph, NodeId, SettledParts, SettledRead};
 
 use crate::{over_cells, serial, stamp, CellGraph, Table};
 
+mod extension;
+
 /// An input `price`, `name` reading row 1, `whole` reading
 /// all of row 2, `band` scanning rows 10 to 19, and `total` reading the
 /// three. `runs` counts every derived evaluation.

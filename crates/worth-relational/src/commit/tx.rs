@@ -94,6 +94,8 @@ pub struct Tx {
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     pub(super) created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
+    /// A settlement of this draft's head to reuse: offered, then its own.
+    pub(super) rehearsal: Option<super::Rehearsal>,
     /// Per-writer ordinals survive a second settlement while sealing.
     ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
 }

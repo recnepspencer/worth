@@ -292,18 +292,21 @@ impl Access<'_> {
 /// What decides one pair: declared open fields of either end, or of a
 /// settled or authored row whose witnesses are all the pair's, and released
 /// projections along declared links.
-pub struct PairReads<'a, W: WorthPairProducer> {
+pub struct PairReads<'a, W: WorthPairProducer, Ends = ()> {
     access: Access<'a>,
+    ends: Ends,
     producer: PhantomData<fn() -> W>,
 }
 
 /// [`PairReads`], and the declared fields under the payload's policy.
-pub struct DetailReads<'a, W: WorthPairProducer> {
-    access: Access<'a>,
-    ends: (EndRef<W::Left>, EndRef<W::Right>),
-}
+pub type DetailReads<'a, W> = PairReads<'a, W, EndsOf<W>>;
 
-impl<W: WorthPairProducer> PairReads<'_, W> {
+type EndsOf<W> = (
+    EndRef<<W as WorthPairProducer>::Left>,
+    EndRef<<W as WorthPairProducer>::Right>,
+);
+
+impl<W: WorthPairProducer, Ends> PairReads<'_, W, Ends> {
     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         row: E::Ref,
@@ -321,29 +324,13 @@ impl<W: WorthPairProducer> PairReads<'_, W> {
     }
 }
 
-impl<W: WorthPairProducer> DetailReads<'_, W> {
+impl<W: WorthPairProducer> PairReads<'_, W, EndsOf<W>> {
     pub fn left(&self) -> EndRef<W::Left> {
         self.ends.0
     }
 
     pub fn right(&self) -> EndRef<W::Right> {
         self.ends.1
-    }
-
-    pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
-        &mut self,
-        row: E::Ref,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
-        self.access.field(row, field)
-    }
-
-    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        self.access.linked::<R, T, I>(from, field)
     }
 }
 

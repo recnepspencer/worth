@@ -66,6 +66,10 @@ struct Call {
 }
 
 impl Call {
+    fn observe(&self, pinned: &Pinned, read: worth_relational::RecordedRead) {
+        self.evidence.borrow_mut().observe(pinned, read);
+    }
+
     /// What this call's own demands inherit.
     fn descend(&self) -> Inherited {
         Inherited {

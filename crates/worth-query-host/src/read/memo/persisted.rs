@@ -96,15 +96,7 @@ impl<P> MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
-            reading,
-            produce,
-            &mut Call {
-                inherited: persisting(),
-                ..Call::default()
-            },
-        )
+        self.persist::<W, _>((snapshot, false), reading, produce)
     }
 
     /// Persist only successful outputs. Host refusals take precedence
@@ -118,28 +110,32 @@ impl<P> MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
-            reading,
-            |r| produce(r).map_err(ProduceError::Callback),
-            &mut Call {
-                inherited: persisting(),
-                typed: true,
-                ..Call::default()
-            },
-        )
+        self.persist::<W, _>((snapshot, true), reading, |r| {
+            produce(r).map_err(ProduceError::Callback)
+        })
     }
 
-    fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
-        let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        admit(&core, snapshot.pinned()?, decl)
-    }
-}
-
-fn persisting() -> Inherited {
-    Inherited {
-        persist: true,
-        ..Inherited::default()
+    fn persist<W: WorthProducer, E: From<Error>>(
+        &self,
+        (snapshot, typed): (&PinnedSnapshot<P>, bool),
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
+    ) -> Result<W::Output, E>
+    where
+        P: Declares<Producer, W>,
+    {
+        let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed);
+        admit(&core.map_err(Error::from)?, snapshot.pinned()?, W::PRODUCER)?;
+        let inherited = Inherited {
+            persist: true,
+            ..Inherited::default()
+        };
+        let call = &mut Call {
+            inherited,
+            typed,
+            ..Call::default()
+        };
+        snapshot.produce_memo::<W, _>(reading, produce, call)
     }
 }
 

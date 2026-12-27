@@ -77,7 +77,7 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_relation::<R>(std::iter::once(owner), None)?;
             let pinned = self.snapshot.pinned()?;
-            self.call.evidence.borrow_mut().observe(
+            self.call.observe(
                 pinned,
                 worth_relational::RecordedRead::Neighbours {
                     relation: pinned.core.lowered.relation(R::ROW_NAME)?,
@@ -117,23 +117,8 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.call.read(|| {
-            self.admit_relation::<R>(
-                sources.iter().map(|id| id.id()),
-                Some((M::Of::ROW_NAME, M::FIELDS)),
-            )?;
-            let batch = self.snapshot.neighbors_many::<R, M>(sources, rows)?;
-            for target in batch.unique_targets() {
-                self.record(target.id(), M::FIELDS.iter().copied());
-            }
-            self.batch_read::<M>(
-                R::ROW_NAME,
-                sources.iter().map(|id| id.id()),
-                false,
-                rows,
-                batch.unique_targets().iter().map(|id| id.id()),
-            )?;
-            Ok(batch)
+        self.batched::<R, _, M>((sources, false, rows), || {
+            self.snapshot.neighbors_many::<R, M>(sources, rows)
         })
     }
 
@@ -147,22 +132,26 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
+        self.batched::<R, _, M>((sources, true, rows), || {
+            self.snapshot.neighbors_in_many::<R, M>(sources, rows)
+        })
+    }
+
+    fn batched<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+        &self,
+        (sources, incoming, rows): (&[EntityRef<S>], bool, usize),
+        read: impl FnOnce() -> Result<NeighborBatch<S, M>, Error>,
+    ) -> Result<NeighborBatch<S, M>, Error> {
+        let owners = || sources.iter().map(|id| id.id());
         self.call.read(|| {
-            self.admit_relation::<R>(
-                sources.iter().map(|id| id.id()),
-                Some((M::Of::ROW_NAME, M::FIELDS)),
-            )?;
-            let batch = self.snapshot.neighbors_in_many::<R, M>(sources, rows)?;
-            for target in batch.unique_targets() {
+            self.admit_relation::<R>(owners(), Some((M::Of::ROW_NAME, M::FIELDS)))?;
+            let batch = read()?;
+            let targets = batch.unique_targets();
+            for target in targets {
                 self.record(target.id(), M::FIELDS.iter().copied());
             }
-            self.batch_read::<M>(
-                R::ROW_NAME,
-                sources.iter().map(|id| id.id()),
-                true,
-                rows,
-                batch.unique_targets().iter().map(|id| id.id()),
-            )?;
+            let targets = targets.iter().map(|id| id.id());
+            self.batch_read::<M>(R::ROW_NAME, owners(), incoming, rows, targets)?;
             Ok(batch)
         })
     }

@@ -153,27 +153,21 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
                 .map_err(|_| worth_relational::Error::Corrupt("governance record"))?;
             let next = update(current, commit)
                 .map_err(|_| worth_relational::Error::Schema("governance record update failed"))?;
-            match next {
-                Some(record) => {
-                    let slots = record
-                        .into_slots()
-                        .map_err(|_| worth_relational::Error::Corrupt("governance record slots"))?;
-                    let actual_key = home
-                        .key_of(&slots)
-                        .and_then(|vals| home.key_bytes(&vals))
-                        .map_err(|_| worth_relational::Error::Corrupt("governance record key"))?;
-                    if actual_key != expected_key {
-                        return Err(worth_relational::Error::Schema(
-                            "governance record key mismatch",
-                        ));
-                    }
-                    let fields = home.encode(slots).map_err(|_| {
-                        worth_relational::Error::Corrupt("governance record encode")
-                    })?;
-                    Ok(Some(fields))
-                }
-                None => Ok(None),
+            let Some(record) = next else {
+                return Ok(None);
+            };
+            let (actual_key, fields) = record
+                .into_slots()
+                .map_err(Error::from)
+                .and_then(|slots| home.keyed(slots))
+                .and_then(|(key, fields)| Ok((home.key_bytes(&key)?, fields)))
+                .map_err(|_| worth_relational::Error::Corrupt("governance record encode"))?;
+            if actual_key != expected_key {
+                return Err(worth_relational::Error::Schema(
+                    "governance record key mismatch",
+                ));
             }
+            Ok(Some(fields))
         },
     ))
 }

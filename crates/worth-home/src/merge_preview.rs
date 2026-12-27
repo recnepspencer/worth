@@ -5,6 +5,7 @@
 use super::{
     blind::{observing, Merge, MergePreviewOutcome},
     merge_inputs::{merge_inputs, written, MergeInputs, Planning},
+    merge_rehearsal::Step,
     merging::{merge_advancing, MergePreview},
     proposal::Publication,
     reconcile::fast_forward_reconciled,
@@ -150,6 +151,7 @@ impl Home {
                     root,
                     target: (target, from),
                     inputs: &inputs,
+                    reader,
                     carried,
                     blind: &blind,
                     observes: observer,
@@ -271,8 +273,14 @@ impl Home {
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.set_advance(merge_advancing(from));
         tx.set_previewer(merge.observes.clone());
+        let rehearsals = &self.shared.lanes.rehearsal;
+        rehearsals.offer(&mut tx, from, Step::Preview(merge.reader));
         let inputs = (merge.inputs, merge.carried);
-        self.merged(tx, inputs, (resolutions, merge.blind), planning)
+        let merged = self.merged(tx, inputs, (resolutions, merge.blind), planning)?;
+        if let MergePreviewOutcome::Ready(tx) = &merged {
+            rehearsals.keep(tx, from, merge.reader);
+        }
+        Ok(merged)
     }
     /// Build the three-way draft and report row conflicts before law conflicts.
     /// When source coverage is stale, the trusted path checks the whole branch.

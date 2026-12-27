@@ -1,6 +1,6 @@
 //! Re-recording a pure host computation on a different graph snapshot.
 use super::super::dependency::Holds;
-use super::super::hydrate::dep_of;
+use super::super::settled::dep_of;
 use super::super::settled::SettledRead;
 use super::super::stage::SnapshotId;
 use super::{GraphKey, GraphRow, GraphStore, GraphValue, NoRegions, Reads, SourceId};

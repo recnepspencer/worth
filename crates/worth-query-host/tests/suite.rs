@@ -189,6 +189,7 @@ mod suite {
     mod transparent_spillover;
     mod typed_batches;
     mod typed_splits;
+    mod unchanged_projections;
     mod unique_rollout;
     mod unrestricted_disclosure;
     mod whole_table_readings;

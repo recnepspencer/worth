@@ -73,9 +73,8 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<R>,
     {
         let home = self.home(R::ROW_NAME)?;
-        let slots = record.into_slots()?;
-        let key = home.key_of(&slots)?;
-        self.keyed(&home, &key, Some(home.encode(slots)?))
+        let (key, row) = home.keyed(record.into_slots()?)?;
+        self.keyed(&home, &key, Some(row))
     }
 
     /// Writes declared expiring keyed record `record` with explicit expiry
@@ -175,7 +174,9 @@ impl<P, A> Draft<'_, P, A> {
         R::Access: AdmitsReader<A, R>,
     {
         let home = self.core.lowered.home(R::ROW_NAME)?.clone();
-        let row = self.home_record(&home, key)?;
+        self.require_home_read(&home)?;
+        self.require_key_visible(key)?;
+        let row = crate::home::read_keyed(self.tx, &home, key, self.core.now()?)?;
         Ok(row
             .map(|row| R::from_slots(&home.decode(&row)))
             .transpose()?)
@@ -201,17 +202,6 @@ impl<P, A> Draft<'_, P, A> {
             }
         }
         Ok(())
-    }
-
-    fn home_record(
-        &mut self,
-        home: &HomeLayout,
-        key: &[Value],
-    ) -> Result<Option<Vec<Value>>, Error> {
-        self.require_home_read(home)?;
-        self.require_key_visible(key)?;
-        let now = self.core.now()?;
-        crate::home::read_keyed(self.tx, home, key, now)
     }
 
     fn require_key_visible(&mut self, key: &[Value]) -> Result<(), Error> {

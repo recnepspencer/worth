@@ -10,11 +10,10 @@ use worth_ptree::{CountAndMaxStamp, RegionLaw};
 
 use crate::graph::{
     bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
-    dependency::Dep,
     hot::ChangeStamps,
     node::{EvaluationMode, NodeId},
     regions::CrossingEvidence,
-    settled::{SettledNode, SettledParts, SettledRead},
+    settled::{dep_of, SettledNode, SettledParts, SettledRead},
     settled_acyclic::acyclic,
     source::SourceId,
     Graph,
@@ -67,6 +66,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.hydrate(parts, Upstream::Hydrated)
     }
 
+    /// [`Graph::hydrate_settled_subset`] for a graph that has settled part
+    /// of a commit since: starts more nodes of the export this graph was
+    /// hydrated from, at the graph's own revision. No node already here is
+    /// touched but a reader of a key the new ones produce.
+    ///
+    /// A node of `parts` may read any node here that is up to date and last
+    /// changed exactly when the read saw it. The caller vouches for what a
+    /// stamp cannot tell: every node here came from that export or changed
+    /// after it, so an equal change stamp names the exporter's output.
+    pub fn extend_settled(
+        &mut self,
+        parts: SettledParts<K, V, G>,
+    ) -> Result<(), StoreFault<N::Error>> {
+        self.hydrate(parts, Upstream::Current)
+    }
+
     /// Record producer-value lookups that miss in a partially declared
     /// graph. The owner must resolve these against its cold producer index
     /// before accepting an evaluation (a miss records no source row).
@@ -74,8 +89,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.branch.scratch.unbound = Some(Default::default());
     }
 
-    /// Finish tracking and return the distinct keys missed by this pass.
-    pub fn take_unbound_producers(&mut self) -> std::collections::BTreeSet<K> {
+    /// Finish tracking and return the distinct keys missed by this pass,
+    /// each with the node that looked it up.
+    pub fn take_unbound_producers(&mut self) -> std::collections::BTreeSet<(K, NodeId)> {
         self.branch
             .scratch
             .unbound
@@ -160,13 +176,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             };
             return (settled.node == node).then_some((settled.value.as_ref(), stamps));
         }
-        let still_at_revision =
-            standing.upstream == Upstream::Hydrated && standing.revision == self.branch.revision;
-        if !still_at_revision || self.check(node).is_err() {
+        if standing.revision != self.branch.revision || self.check(node).is_err() {
             return None;
         }
-        let stands = self.branch.hydrated.stands(standing.revision, node.index());
         let slot = self.branch.slots.get(node.index())?;
+        let stands = match standing.upstream {
+            Upstream::Parts => false,
+            Upstream::Hydrated => self.branch.hydrated.stands(standing.revision, node.index()),
+            Upstream::Current => slot.evaluated && !slot.held,
+        };
         let stamps = self.stamps(node.index());
         (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), stamps))
     }
@@ -347,6 +365,8 @@ enum Upstream {
     /// Nodes an earlier hydration admitted at the parts' revision, while
     /// the branch is still at it.
     Hydrated,
+    /// Any up-to-date node, for a graph the parts' exporter started.
+    Current,
 }
 
 /// What a node read during admission may see: the parts by node, and what
@@ -355,40 +375,4 @@ struct Standing<'a, K, V, G: RegionLaw> {
     named: BTreeMap<usize, &'a SettledNode<K, V, G>>,
     upstream: Upstream,
     revision: Stamp,
-}
-
-/// The dependency `read` records.
-pub(super) fn dep_of<K, G: RegionLaw>(read: SettledRead<K, G>) -> Dep<K, G> {
-    match read {
-        SettledRead::Node {
-            node,
-            seen,
-            tolerant,
-        } => Dep::Node {
-            node: node.index(),
-            seen,
-            tolerant,
-        },
-        SettledRead::Row { source, key, seen } => Dep::Row {
-            source: source.index(),
-            key,
-            seen,
-        },
-        SettledRead::Range {
-            source,
-            low,
-            high,
-            part,
-            count,
-            newest,
-        } => Dep::Range {
-            source: source.index(),
-            keys: std::sync::Arc::new(super::dependency::RangeKeys { low, high, part }),
-            seen: CountAndMaxStamp::new(count, newest),
-        },
-        SettledRead::Region { source, region } => Dep::Region {
-            source: source.index(),
-            region,
-        },
-    }
 }

@@ -48,6 +48,7 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     graph: &'g Graph<K, V, R, N, G>,
+    reader: NodeId,
     external: bool,
     pub(super) inherited_hold: bool,
     deps: Recording<'g, K, G>,
@@ -61,7 +62,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     Reads<'g, K, V, R, N, G>
 {
     pub(super) fn new(
-        graph: &'g Graph<K, V, R, N, G>,
+        (graph, reader): (&'g Graph<K, V, R, N, G>, NodeId),
         previous: &'g Recorded<K, G>,
         external: bool,
         wave: Option<&'g Wave<'g, K, R>>,
@@ -69,6 +70,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         let deps = Recording::new(previous);
         Self {
             graph,
+            reader,
             external,
             inherited_hold: false,
             wave,
@@ -144,7 +146,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         match self.source(source)?.producer_of(key) {
             Some((node, _)) => self.get(self.graph.id(node)).map(Some),
             None => {
-                self.graph.note_unbound(self.wave, key);
+                self.graph.note_unbound(self.wave, (key, self.reader));
                 Ok(None)
             }
         }

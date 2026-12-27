@@ -16,8 +16,8 @@ error[E0599]: no method named `neighbors` found for mutable reference `&mut Pair
 12 |     let _ = reads.neighbors::<R>(from);
    |                   ^^^^^^^^^ method not found in `&mut PairReads<'_, W>`
 
-error[E0599]: no method named `probe` found for mutable reference `&mut DetailReads<'_, W>` in the current scope
+error[E0599]: no method named `probe` found for mutable reference `&mut PairReads<'_, W, (<<W as WorthPairProducer>::Left as JoinEnd>::Ref, <<W as WorthPairProducer>::Right as JoinEnd>::Ref)>` in the current scope
   --> tests/suite/ui/probe_inside_pair.rs:16:19
    |
 16 |     let _ = reads.probe::<W::RightIndex>(probe);
-   |                   ^^^^^ method not found in `&mut DetailReads<'_, W>`
+   |                   ^^^^^ method not found in `&mut PairReads<'_, W, (<<W as WorthPairProducer>::Left as JoinEnd>::Ref, <<W as WorthPairProducer>::Right as JoinEnd>::Ref)>`

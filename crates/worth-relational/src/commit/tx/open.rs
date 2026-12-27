@@ -1,5 +1,5 @@
 //! Opening a transaction and forking its unpublished settlement inputs.
-use super::super::record::Advance;
+use super::super::{record::Advance, settle::Settlement, Rehearsal};
 use super::*;
 use worth_authz::Audience;
 use worth_exec::unbounded_budget;
@@ -75,6 +75,7 @@ impl Tx {
             nonce,
             created: Default::default(),
             ranked_births: Default::default(),
+            rehearsal: None,
             base,
         })
     }
@@ -157,5 +158,27 @@ impl Tx {
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
         self.ranked_births = old.ranked_births.clone();
+        self.rehearsal = old.rehearsal.clone();
+    }
+    /// Offers this transaction an earlier settlement of its head. Refused,
+    /// with no effect, if the head is not the same, or if this transaction
+    /// has already minted rows under a nonce the settlement does not share.
+    pub fn offer(&mut self, rehearsal: Rehearsal) -> bool {
+        let fresh = self.created.is_empty() && self.ranked_births.is_empty();
+        let offered =
+            (fresh || self.nonce == rehearsal.nonce) && rehearsal.stands_on(&self.reference);
+        if offered {
+            self.nonce = rehearsal.nonce;
+            self.rehearsal = Some(rehearsal);
+        }
+        offered
+    }
+    /// What settling this transaction unsealed worked out.
+    pub fn rehearsal(&self) -> Option<&Rehearsal> {
+        self.rehearsal.as_ref()
+    }
+    pub(in crate::commit) fn rehearsed(&mut self, settlement: Settlement) {
+        let opened = (self.reference, self.nonce);
+        self.rehearsal = Some(Rehearsal::of(opened, settlement));
     }
 }

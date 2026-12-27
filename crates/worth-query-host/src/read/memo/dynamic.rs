@@ -10,7 +10,7 @@ use worth_relational::EdgeDirection;
 impl<P> Confined<'_, P> {
     fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
         self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
-        self.call.evidence.borrow_mut().observe(
+        self.call.observe(
             self.snapshot.pinned()?,
             worth_relational::RecordedRead::Row {
                 row: id.id(),
@@ -88,7 +88,7 @@ impl<P> Confined<'_, P> {
                 self.admit_source(row, self.dynamic && self.fields.is_none())?;
             }
             let pinned = self.snapshot.pinned()?;
-            self.call.evidence.borrow_mut().observe(
+            self.call.observe(
                 pinned,
                 worth_relational::RecordedRead::Neighbours {
                     relation: pinned.core.lowered.relation(R::ROW_NAME)?,

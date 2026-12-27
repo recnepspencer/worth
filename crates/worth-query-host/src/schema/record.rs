@@ -127,6 +127,14 @@ impl HomeLayout {
         Ok(bytes)
     }
 
+    /// The key field values and the stored row of a keyed record's `slots`.
+    pub(crate) fn keyed(
+        &self,
+        slots: Vec<Option<Value>>,
+    ) -> Result<(Vec<Value>, Vec<Value>), Error> {
+        Ok((self.key_of(&slots)?, self.encode(slots)?))
+    }
+
     /// The key field values of a keyed record's `slots`.
     pub(crate) fn key_of(&self, slots: &[Option<Value>]) -> Result<Vec<Value>, Error> {
         (self.key.unwrap_or_default().iter())

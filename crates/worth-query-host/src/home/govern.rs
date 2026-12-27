@@ -331,9 +331,8 @@ impl<P> GovernanceTx<'_, P> {
         P: Declares<Record, R>,
     {
         let home = self.durable(R::ROW_NAME)?;
-        let slots = record.into_slots()?;
-        let key = home.key_of(&slots)?;
-        write_keyed(self.tx, &home, &key, Some(home.encode(slots)?))
+        let (key, row) = home.keyed(record.into_slots()?)?;
+        write_keyed(self.tx, &home, &key, Some(row))
     }
 
     /// Writes declared expiring keyed record `record` expiring at `expires_at`.
@@ -346,9 +345,8 @@ impl<P> GovernanceTx<'_, P> {
         P: Declares<Record, R>,
     {
         let home = self.durable(R::ROW_NAME)?;
-        let slots = record.into_slots()?;
-        let key = home.key_of(&slots)?;
-        write_expiring_keyed(self.tx, &home, &key, home.encode(slots)?, expires_at)
+        let (key, row) = home.keyed(record.into_slots()?)?;
+        write_expiring_keyed(self.tx, &home, &key, row, expires_at)
     }
 
     /// Deletes the durable keyed record of `R` under `key`.

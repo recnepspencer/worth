@@ -3,6 +3,7 @@ use super::merge_advancing;
 use crate::{
     merge_inputs::Planning,
     merge_policy::{resolving, MergeEvidence},
+    merge_rehearsal::Step,
     merge_touches::Writes,
     publish::Receipt,
     Error, Home, MergeOptions,
@@ -201,6 +202,8 @@ impl Home {
             return Err(Error::MergePlanChanged);
         }
         tx.set_advance(merge_advancing(from));
+        let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
+        rehearsals.offer(&mut tx, from, Step::Landing);
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
                 Planning::Reuse(plan)
@@ -271,7 +274,10 @@ impl Home {
                     .map(drop)
             },
         };
-        self.commit_with(&pass, tx, Some(merge), check)
-            .into_result()
+        let receipt = self
+            .commit_with(&pass, tx, Some(merge), check)
+            .into_result()?;
+        rehearsals.landed(&head);
+        Ok(receipt)
     }
 }

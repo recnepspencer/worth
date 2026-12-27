@@ -102,8 +102,8 @@ impl DerivedState {
         woken
     }
 
-    /// Wake deferred targets that read any output of these nodes so they
-    /// settle in the pass that changed it.
+    /// Wake deferred targets that read any output of these nodes, if it has
+    /// changed since, so they settle in the pass that changed it.
     pub(crate) fn wake_readers_of(
         &mut self,
         nodes: impl Iterator<Item = NodeId>,
@@ -111,17 +111,19 @@ impl DerivedState {
         if self.deferred.is_empty() {
             return BTreeMap::new();
         }
-        let outputs: Vec<_> = nodes.filter_map(|node| self.output_of(node)).collect();
-        if outputs.is_empty() {
-            return BTreeMap::new();
-        }
+        let nodes: Vec<_> = nodes.collect();
+        let mut settled = self.settled_of(nodes.iter().copied());
+        let outputs: Vec<_> = nodes
+            .iter()
+            .filter_map(|&node| Some((self.output_of(node)?, settled.remove(&node))))
+            .collect();
         let woken: Vec<Target> = self
             .deferred
             .iter()
             .filter(|(_, held)| {
                 outputs
                     .iter()
-                    .any(|key| reads_touch(&held.settled, key, |_| true))
+                    .any(|(key, now)| reads_changed(&held.settled, key, now.as_ref()))
             })
             .map(|(target, _)| *target)
             .collect();
@@ -134,12 +136,33 @@ impl DerivedState {
 /// Invalidation wakes every scan of the bundle. Inspection matches
 /// only the requested logical part, as the live graph does.
 fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
-    settled.reads.iter().any(|read| match read {
+    (settled.reads.iter()).any(|read| read_touches(read, key, &matches_part))
+}
+
+fn read_touches(read: &Read, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
+    match read {
         Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
         Read::Range {
             low, high, part, ..
-        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(&matches_part),
+        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(matches_part),
         // No key names a region. Its crossings are asked beside the keys.
         Read::Region { .. } => false,
+    }
+}
+
+/// Whether `settled` read the output at `key` and it has changed since. The
+/// output standing `now` still answers a read of its own change stamp, and a
+/// scan already newer than its last change: a later change is always stamped
+/// after every row an earlier scan found.
+fn reads_changed(settled: &Settled, key: &RowKey, now: Option<&Settled>) -> bool {
+    settled.reads.iter().any(|read| {
+        read_touches(read, key, |_| true)
+            && now.is_none_or(|now| match read {
+                Read::Output { seen, tolerant, .. } => {
+                    *seen != if *tolerant { now.tolerant } else { now.changed }
+                }
+                Read::Range { newest, .. } => newest.is_none_or(|newest| newest < now.changed),
+                Read::Row { .. } | Read::Region { .. } => true,
+            })
     })
 }

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_signal::NodeId;
 
+use super::rehearsal::Parts;
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
@@ -116,7 +117,8 @@ impl DerivedState {
     ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        let compute = self.computations(nodes, roots, parent)?;
+        let parts = self.rehearsed(nodes, roots.0)?;
+        let compute = self.computations(nodes, Some(roots), parent, &parts)?;
         let (settled, records) = self
             .graph
             .settle_wave(nodes, work, compute)
@@ -129,8 +131,9 @@ impl DerivedState {
     pub(crate) fn computations<'a>(
         &self,
         nodes: &[NodeId],
-        roots: (&'a RowSpace, &'a IndexSet),
+        roots: Option<(&'a RowSpace, &'a IndexSet)>,
         parent: Option<&'a Parent<'a>>,
+        parts: &'a Parts,
     ) -> Result<
         impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, Probes), worth_signal::Pending>
             + Sync
@@ -141,12 +144,16 @@ impl DerivedState {
         for &node in nodes {
             ready.insert(node, self.bound(node)?);
         }
+        let replayed = self.replaying(parts);
         Ok(move |node, reads: &mut GraphReads<'_>| {
+            if let Some(value) = replayed(node, reads) {
+                return Ok((value, Probes::default()));
+            }
             let Some(compute) = ready.get(&node) else {
                 let fault = ProducerFailure::Refused("unknown wave target".into());
                 return Ok((Err(fault), Probes::default()));
             };
-            compute(reads, Some(roots), parent)
+            compute(reads, roots, parent)
         })
     }
 

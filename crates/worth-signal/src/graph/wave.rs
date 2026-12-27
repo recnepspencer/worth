@@ -9,7 +9,7 @@ use super::source::SourceState;
 /// Observations that do not appear in recorded dependencies. Only
 /// speculative waves need to isolate these from the host.
 pub(super) struct Speculation<K> {
-    pub(super) missing: Mutex<BTreeSet<K>>,
+    pub(super) missing: Mutex<BTreeSet<(K, super::NodeId)>>,
     pub(super) blocked: OnceLock<()>,
 }
 

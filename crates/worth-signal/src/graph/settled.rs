@@ -5,12 +5,12 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use worth_ptree::RegionLaw;
+use worth_ptree::{CountAndMaxStamp, RegionLaw};
 
 use worth_id::Stamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use crate::graph::dependency::Dep;
+use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::edges::upstream_nodes;
 use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::regions::NoRegions;
@@ -289,6 +289,42 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 region: Arc::clone(region),
             },
         }
+    }
+}
+
+/// The dependency `read` records.
+pub(super) fn dep_of<K, G: RegionLaw>(read: SettledRead<K, G>) -> Dep<K, G> {
+    match read {
+        SettledRead::Node {
+            node,
+            seen,
+            tolerant,
+        } => Dep::Node {
+            node: node.index(),
+            seen,
+            tolerant,
+        },
+        SettledRead::Row { source, key, seen } => Dep::Row {
+            source: source.index(),
+            key,
+            seen,
+        },
+        SettledRead::Range {
+            source,
+            low,
+            high,
+            part,
+            count,
+            newest,
+        } => Dep::Range {
+            source: source.index(),
+            keys: std::sync::Arc::new(RangeKeys { low, high, part }),
+            seen: CountAndMaxStamp::new(count, newest),
+        },
+        SettledRead::Region { source, region } => Dep::Region {
+            source: source.index(),
+            region,
+        },
     }
 }
 

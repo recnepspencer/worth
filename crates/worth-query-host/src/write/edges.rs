@@ -56,8 +56,18 @@ impl<P, A> EditStage<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        let layout = free_standing::<E>(self.core)?;
-        let entity = self.born(layout, row.into_slots()?, None, Placement::ByKey(key))?;
+        free_standing::<E>(self.core)?;
+        self.place(row, Placement::ByKey(key))
+    }
+
+    /// Creates `row`, which no other row owns, where `placement` names it.
+    pub(super) fn place<E: WorthEntity>(
+        &mut self,
+        row: E,
+        placement: Placement<'_>,
+    ) -> Result<EntityRef<E>, Error> {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let entity = self.born(layout, row.into_slots()?, None, placement)?;
         Ok(EntityRef::new(entity)?)
     }
 

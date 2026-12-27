@@ -176,20 +176,55 @@ impl DerivedState {
                 }
             }
         }
+        let settled = state.declare_parts(schema, rows, parts, false)?;
+        if parts.revision < state.revision() {
+            return Err(Error::Corrupt("stale derived revision"));
+        }
+        admitted(state.graph.hydrate_settled_subset(settled))?;
+        state.changed_targets = Default::default();
+        Ok(state)
+    }
+
+    /// Adds settled `parts` of the head this graph was opened from. Every
+    /// node already here keeps its record, so one a commit only marked is
+    /// still verified before it runs.
+    pub(super) fn extend(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        parts: &DerivedParts,
+    ) -> Result<(), Error> {
+        let changed = self.changed_targets.clone();
+        let settled = self.declare_parts(schema, rows, parts, true)?;
+        admitted(self.graph.extend_settled(settled))?;
+        self.changed_targets = changed;
+        Ok(())
+    }
+
+    /// Declares every target of `parts` that is not deferred and answers
+    /// the settled state of those whose inputs stand too: among the parts,
+    /// or when `extending`, already in the graph, which checks them.
+    fn declare_parts(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        parts: &DerivedParts,
+        extending: bool,
+    ) -> Result<SettledParts<RowKey, Produced, RowRegions>, Error> {
         let mut kept = Vec::with_capacity(parts.nodes.len());
         for (target, settled) in &parts.nodes {
-            if settled.is_some() && state.deferred.contains_key(target) {
+            if settled.is_some() && self.deferred.contains_key(target) {
                 continue;
             }
             let child = match settled {
                 Some(settled) => settled.child.clone(),
                 None => parts.child_specs.get(target).cloned(),
             };
-            let node = state.declare(schema, rows, *target, child)?;
+            let node = self.declare(schema, rows, *target, child)?;
             kept.extend(settled.as_ref().map(|settled| (*target, node, settled)));
         }
-        let fallen = fallen_readers(&kept);
-        if !fallen.is_empty() && state.deferred.is_empty() {
+        let fallen = fallen_readers(&kept, |input| extending && self.node_of(input).is_some());
+        if !fallen.is_empty() && self.deferred.is_empty() {
             return Err(Error::Corrupt("missing upstream derived target"));
         }
         let mut nodes = Vec::with_capacity(kept.len());
@@ -197,30 +232,18 @@ impl DerivedState {
             if !fallen.contains(&target) {
                 for read in &settled.reads {
                     if let Read::Output { target, row, .. } = read
-                        && state.node_of(*target).and_then(|id| state.output_of(id)) != Some(*row)
+                        && self.node_of(*target).and_then(|id| self.output_of(id)) != Some(*row)
                     {
                         return Err(Error::Corrupt("derived edge key"));
                     }
                 }
-                nodes.extend(state.settled_parts(node, settled));
+                nodes.extend(self.settled_parts(node, settled));
             }
         }
-        let settled = SettledParts {
+        Ok(SettledParts {
             revision: parts.revision,
             nodes,
-        };
-        if parts.revision < state.revision() {
-            return Err(Error::Corrupt("stale derived revision"));
-        }
-        match state.graph.hydrate_settled_subset(settled) {
-            Ok(()) => {}
-            Err(worth_signal::StoreFault::Storage(store)) => return Err(store),
-            Err(worth_signal::StoreFault::Domain(_)) => {
-                return Err(Error::Corrupt("derived target stamps or edges"));
-            }
-        }
-        state.changed_targets = Default::default();
-        Ok(state)
+        })
     }
 
     fn by_node(
@@ -287,6 +310,13 @@ impl Settled {
     }
 }
 
+fn admitted(result: Result<(), worth_signal::StoreFault<Error>>) -> Result<(), Error> {
+    result.map_err(|fault| match fault {
+        worth_signal::StoreFault::Storage(store) => store,
+        worth_signal::StoreFault::Domain(_) => Error::Corrupt("derived target stamps or edges"),
+    })
+}
+
 /// Only the fault retry builds this reverse map. Propagate the original
 /// store error through every output edge before declaring any producer.
 fn input_faults(
@@ -326,14 +356,17 @@ fn input_faults(
 /// A settled target stands only on outputs that stand too. Both the
 /// parts tree and rewind supply targets in sorted order. Use that order
 /// for upstream lookups instead of rebuilding a map of every target.
-fn fallen_readers(kept: &[(Target, NodeId, &Settled)]) -> BTreeSet<Target> {
+fn fallen_readers(
+    kept: &[(Target, NodeId, &Settled)],
+    stands: impl Fn(Target) -> bool,
+) -> BTreeSet<Target> {
     let mut readers: BTreeMap<Target, Vec<Target>> = BTreeMap::new();
     let mut pending = Vec::new();
     for (target, _, settled) in kept {
         for input in settled.inputs() {
             if kept.binary_search_by_key(&input, |entry| entry.0).is_ok() {
                 readers.entry(input).or_default().push(*target);
-            } else {
+            } else if !stands(input) {
                 pending.push(*target);
             }
         }

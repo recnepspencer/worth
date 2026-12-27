@@ -42,7 +42,7 @@ fn rejected_cold_producer_misses_never_expand_the_accepted_graph() {
     let (report, records) = graph.accept_wave(accepted).unwrap();
     assert_eq!(report.evaluated(), 1);
     assert_eq!(records, [(node, 8)]);
-    assert_eq!(graph.take_unbound_producers(), [8].into());
+    assert_eq!(graph.take_unbound_producers(), [(8, node)].into());
 }
 
 #[test]
@@ -302,4 +302,35 @@ fn failed_replay_leaves_no_partial_edges_on_the_fallback() {
     assert!(
         matches!(actual.as_slice(), [worth_signal::SettledRead::Node {node, ..}] if *node == b)
     );
+}
+
+#[test]
+fn a_rechecked_reader_runs_only_if_what_it_read_has_changed() {
+    let mut graph = CellGraph::new();
+    let input = graph.add_input(5).unwrap();
+    let reader = graph.add(over_cells(move |r| Ok(*r.get(input)?))).unwrap();
+    graph.get(reader, &serial()).unwrap();
+    let settle = |graph: &mut CellGraph| {
+        let (_, ran) = graph
+            .settle_wave(&[reader], &serial(), |_, r| {
+                let value = *r.get(input)?;
+                Ok((value, value))
+            })
+            .unwrap();
+        ran
+    };
+    assert_eq!(graph.recheck(&[reader]).unwrap(), [reader]);
+    assert_eq!(graph.marked(), [reader]);
+    assert_eq!(settle(&mut graph), [], "its reads stand");
+    assert!(graph.is_current(reader).unwrap());
+
+    graph.recheck(&[reader]).unwrap();
+    set_inputs(&mut graph, 1, &[(input, 6)]);
+    assert_eq!(settle(&mut graph), [(reader, 6)]);
+
+    // Asked to run, it runs whatever its reads say, and a later recheck
+    // does not take that back.
+    graph.reschedule(&[reader]).unwrap();
+    graph.recheck(&[reader]).unwrap();
+    assert_eq!(settle(&mut graph), [(reader, 6)]);
 }
