@@ -77,7 +77,7 @@ pub(super) fn resident(
 }
 
 /// An answer a branch this one forked from holds, now kept as `demand`. Those
-/// it demanded are left behind: their slots are that branch's own.
+/// it demanded are named for that branch's slots, never for this one's.
 pub(super) fn fork(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
@@ -111,7 +111,7 @@ pub(super) fn fork(
         {
             return Some(Cached {
                 demand,
-                demands: Default::default(),
+                demands: crate::memo::Demands::unnamed_if(cached.demands.any()),
                 ..cached.at(disclosure.commit())
             });
         }

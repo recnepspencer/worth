@@ -1,7 +1,7 @@
 //! Resident values, admission and durable bindings.
 mod backing;
 mod cached;
-pub(crate) use cached::{Cached, Witness};
+pub(crate) use cached::{Cached, Demands, Witness};
 mod entry;
 mod previewed;
 pub(crate) use previewed::{Answer, Answers};

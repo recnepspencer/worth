@@ -150,8 +150,7 @@ impl<P> PinnedSnapshot<P> {
         let mut evidence = call.evidence.into_inner();
         let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
-            evidence.pending = publication::Pending::default();
-            evidence.demand = None;
+            evidence.abandon();
             output = None;
         }
         (answer, evidence.demanded(W::PRODUCER, output))
@@ -261,19 +260,20 @@ impl<P> PinnedSnapshot<P> {
                         Some(slot) if slot.backed(pinned, &cached)? => None,
                         other => other,
                     };
-                    let pending = &mut call.evidence.get_mut().pending;
-                    let stage = !call.inherited.deferred
+                    let evidence = call.evidence.get_mut();
+                    let pending = &mut evidence.pending;
+                    let held = !call.inherited.deferred
                         || (!promote && slot.is_none())
                         || pending.reserve(pinned, key, &cached, &mut Default::default())?;
-                    if stage && promote && answer.is_ok() {
+                    if held && promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
-                    if stage {
-                        let deferred = call.inherited.deferred;
-                        nested::stage(pinned, &disclosure, nested, deferred, pending)?;
-                    }
+                    let deferred = call.inherited.deferred;
+                    let whole =
+                        held && nested::stage(pinned, &disclosure, nested, deferred, pending)?;
+                    evidence.incomplete |= slot.is_some() && !whole;
                     if let (Some(slot), Ok(_)) = (slot, &answer)
-                        && stage
+                        && whole
                         && !disclosure.fenced_by_another()
                     {
                         pending
@@ -322,6 +322,7 @@ impl<P> PinnedSnapshot<P> {
                     .pending
                     .reserve(pinned, key, &cached, &mut evidence.recording)?
             {
+                evidence.incomplete = slot.is_some();
                 return Ok(output);
             }
             evidence

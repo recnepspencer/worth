@@ -49,7 +49,7 @@ fn candidate(pinned: &Pinned, disclosure: &MemoDisclosure, key: ReadingKey) -> O
         if let Some(answer) = kept.get(&key)
             && found.insert(key, answer.clone()).is_none()
         {
-            let below = answer.cached.demands.iter();
+            let below = answer.cached.demands.named().into_iter().flatten();
             next.extend(below.map(|demand| disclosure.key(demand.identity)));
         }
     }

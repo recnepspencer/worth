@@ -13,7 +13,7 @@ use worth_relational::{ReadView, ReadingKey};
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
 use crate::memo::stored::{Demand, Input};
-use crate::memo::{Cached, Witness};
+use crate::memo::{Cached, Demands, Witness};
 use crate::Error;
 
 #[derive(Default)]
@@ -63,6 +63,13 @@ impl Evidence {
         if Arc::make_mut(&mut self.inputs).insert(input) {
             self.account(pinned);
         }
+    }
+    /// Lets go of everything still to be published. A parent that lost a save
+    /// this way could be saved only without it, so it never is.
+    pub(super) fn abandon(&mut self) {
+        let pending = std::mem::take(&mut self.pending);
+        self.incomplete |= !pending.saves.is_empty();
+        self.demand = None;
     }
     /// What this demand leaves its parent. A named `output` stands for
     /// everything it was computed from.
@@ -159,7 +166,7 @@ impl Evidence {
             witnesses: self.witnesses.clone(),
             inputs: self.inputs.clone(),
             demand,
-            demands: self.demands.clone(),
+            demands: Demands::Named(self.demands.clone()),
         };
         self.demand = Some(demand);
         self.completed = Some(cached.reads.clone());

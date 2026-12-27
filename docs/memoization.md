@@ -209,10 +209,15 @@ lands leaves nothing to retire. Reading again runs the producer when
 
 `produce_persisted` saves nested answers the same way whenever it finds an
 answer that was only in memory: one a plain `produce` left there, or one a
-preview reused. If a nested answer its causes lead through is gone from memory
-and disk, it runs the producer again instead of saving it with causes missing.
-On a new branch it runs that one producer again too, and the nested ones only
-where their reads differ, since each branch saves its own.
+preview reused. An answer is saved only if everything it demanded is saved
+already or with it. If a nested answer is gone from memory and disk, the
+producer that demanded it runs again. On a new branch every producer that
+demanded others runs again too, and the others only where their reads differ,
+since each branch saves its own.
+
+`try_produce_persisted` keeps what it demanded in memory until it can no longer
+refuse. If `MemoBudget` has no room for that, or a refusal it handled dropped
+an answer, it returns its output and saves nothing, so it runs again next time.
 
 ## Reopening a memo
 

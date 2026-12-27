@@ -320,6 +320,10 @@ struct Save {
 }
 
 impl Saves {
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
         self.0.extend(other.0);
     }

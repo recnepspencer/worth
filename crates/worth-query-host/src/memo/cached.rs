@@ -20,9 +20,35 @@ pub(crate) struct Cached {
     pub(crate) witnesses: Arc<BTreeSet<Witness>>,
     pub(crate) inputs: Arc<BTreeSet<Input>>,
     pub(crate) demand: Demand,
-    /// What it demanded itself. One read back from its slot names none: they
-    /// were saved with it.
-    pub(crate) demands: Arc<BTreeSet<Demand>>,
+    pub(crate) demands: Demands,
+}
+
+/// What an answer demanded itself. It may be saved only along with all of it.
+#[derive(Clone)]
+pub(crate) enum Demands {
+    /// Each by name, to be found again. A leaf has none.
+    Named(Arc<BTreeSet<Demand>>),
+    /// Some, for the slot it was read back from or for another branch's.
+    /// Only running it again names them for the slot it is wanted in.
+    Unnamed,
+}
+
+impl Demands {
+    pub(crate) fn unnamed_if(any: bool) -> Self {
+        match any {
+            true => Self::Unnamed,
+            false => Self::Named(Default::default()),
+        }
+    }
+    pub(crate) fn any(&self) -> bool {
+        self.named().is_none_or(|named| !named.is_empty())
+    }
+    pub(crate) fn named(&self) -> Option<&BTreeSet<Demand>> {
+        match self {
+            Self::Named(named) => Some(named),
+            Self::Unnamed => None,
+        }
+    }
 }
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Witness {
@@ -55,6 +81,6 @@ impl Cached {
         self.reads.units()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()
             + Input::units(self.inputs.len())
-            + Demand::units(self.demands.len())
+            + Demand::units(self.demands.named().map_or(0, BTreeSet::len))
     }
 }

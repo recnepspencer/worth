@@ -19,7 +19,7 @@ use worth_relational::{
 };
 use worth_value::{InlineBytes, Value};
 
-use super::{Cached, Witness};
+use super::{Cached, Demands, Witness};
 use crate::Error;
 
 /// A slot binds recipe, program, posture and footprint. Nonempty direct
@@ -77,11 +77,13 @@ pub(crate) fn encode(
     use Value::{Bytes, Text, UInt};
     // The header already binds the root stamp. Only descendants need
     // independent stamps, including those which recorded no observations.
+    // One of the root's own producer has none but the root's, repeated here:
+    // a row without stamps is a leaf's.
     let children = cached
         .reads
         .recipes()
         .iter()
-        .filter(|r| r.name != decl.name());
+        .filter(|r| cached.demands.any() || r.name != decl.name());
     let mut row = vec![
         Bytes(InlineBytes::from_array(&binding.0)),
         UInt(branch.get()),
@@ -162,7 +164,7 @@ pub(crate) fn decode(
         witnesses: Arc::new(meta.witnesses),
         inputs: Arc::new(meta.inputs),
         demand,
-        demands: Default::default(),
+        demands: Demands::unnamed_if(meta.demanded),
         outside: Default::default(),
         publication: None,
     }))
@@ -172,6 +174,8 @@ pub(crate) struct Metadata {
     pub(crate) reads: RecordedReads,
     pub(crate) witnesses: BTreeSet<Witness>,
     pub(crate) inputs: BTreeSet<Input>,
+    /// Whether it demanded others, which were saved with it.
+    pub(crate) demanded: bool,
 }
 
 /// Inspection needs the same observations as reuse, without loading the result.
@@ -188,7 +192,12 @@ pub(crate) fn metadata(
     if let Some(root) = root {
         session.recipe(root);
     }
-    let Some(start) = recipes(program, |i| tail.get(i), |r| session.recipe(r))? else {
+    let mut demanded = false;
+    let keep = |r| {
+        demanded = true;
+        session.recipe(r);
+    };
+    let Some(start) = recipes(program, |i| tail.get(i), keep)? else {
         return Ok(None);
     };
     let fields = tail.get(start..).ok_or_else(corrupt)?;
@@ -221,6 +230,7 @@ pub(crate) fn metadata(
     }
     Ok(Some(Metadata {
         inputs,
+        demanded,
         witnesses,
         reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
     }))

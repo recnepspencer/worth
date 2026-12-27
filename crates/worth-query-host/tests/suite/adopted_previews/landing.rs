@@ -74,7 +74,7 @@ const DOORS: [(&str, Land); 5] = [
     ("the same action again", acted_again),
 ];
 
-const CAUSES: CausalBudget = CausalBudget {
+pub(super) const CAUSES: CausalBudget = CausalBudget {
     max_depth: 4,
     max_nodes: 32,
 };

@@ -1,6 +1,6 @@
-//! What a found answer brings along. One that is saved saves every answer it
-//! demanded too: its causes lead through them, and a cold home then reruns
-//! only what an edit reached.
+//! What a found answer brings along. It is saved only if every answer it
+//! demanded is saved already or in the same batch: its causes lead through
+//! them, and a cold home then reruns only what an edit reached.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -9,9 +9,10 @@ use worth_relational::ReadingKey;
 
 use super::persisted::Slot;
 use super::{dependencies, previewed, publication::Pending, Error, MemoDisclosure, Pinned};
-use crate::memo::stored::{producer, Demand, Input};
+use crate::memo::stored::{producer, Demand};
 use crate::memo::{Answers, Cached};
 
+/// A child that has to be kept in memory, saved, or both.
 pub(super) struct Nested {
     key: ReadingKey,
     cached: Arc<Cached>,
@@ -21,9 +22,15 @@ pub(super) struct Nested {
     slot: Option<(Slot, ProducerDecl)>,
 }
 
+enum Found {
+    /// Whoever saved it saved what it demanded too. Its value is let go of.
+    Saved,
+    Held(Nested),
+}
+
 /// What `cached`, found with the answers `from` of a preview, brings along.
-/// `None` where saving it in `slot` would cut its causes short, since one
-/// they lead through is kept nowhere: only running it again finds that one.
+/// `None` where it may not be saved in `slot`, since something it demanded is
+/// kept nowhere or not named: only running it again finds that.
 pub(super) fn below(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
@@ -41,36 +48,30 @@ pub(super) fn below(
         });
         return Ok(Some(kept.collect()));
     }
-    let (mut led_to, mut found) = (BTreeSet::new(), BTreeSet::new());
     let mut seen = BTreeSet::new();
     let mut nested: Vec<Nested> = Vec::new();
     let mut next = vec![cached.clone()];
     while let Some(answer) = next.pop() {
-        led_to.extend(children(&answer));
-        for demand in answer.demands.iter() {
+        let Some(demands) = answer.demands.named() else {
+            return Ok(None);
+        };
+        for demand in demands {
             if !seen.insert(demand.identity) {
                 continue;
             }
-            let Some(child) = find(pinned, disclosure, demand, &from)? else {
-                continue;
-            };
-            found.extend(demand.output);
-            match &child.slot {
-                Some(_) => next.push(child.cached.clone()),
-                // Whoever saved it saved what its causes lead through.
-                None => found.extend(children(&child.cached)),
+            match find(pinned, disclosure, demand, &from)? {
+                None => return Ok(None),
+                Some(Found::Saved) => {}
+                Some(Found::Held(child)) => {
+                    if child.slot.is_some() {
+                        next.push(child.cached.clone());
+                    }
+                    nested.push(child);
+                }
             }
-            nested.push(child);
         }
     }
-    Ok(led_to.is_subset(&found).then_some(nested))
-}
-
-fn children(cached: &Cached) -> impl Iterator<Item = (worth_id::EntityId, usize)> + '_ {
-    cached.inputs.iter().filter_map(|input| match *input {
-        Input::Child(id, index) => Some((id, index)),
-        Input::Row(_) | Input::Aspect(..) => None,
-    })
+    Ok(Some(nested))
 }
 
 /// The answer to `demand` here, wherever it is kept. The parent took in its
@@ -80,7 +81,7 @@ fn find(
     disclosure: &MemoDisclosure,
     demand: &Demand,
     from: &Answers,
-) -> Result<Option<Nested>, Error> {
+) -> Result<Option<Found>, Error> {
     let Some(decl) = producer(&pinned.core.program, demand.producer) else {
         return Ok(None);
     };
@@ -90,8 +91,8 @@ fn find(
         (Arc::new(answer.cached.at(disclosure.commit())), true)
     } else if let Some((cached, Some(_))) = dependencies::resident(pinned, disclosure, key)? {
         (cached, false)
-    } else if let Some(cached) = slot.lookup(pinned, decl)? {
-        (Arc::new(cached), false)
+    } else if slot.lookup(pinned, decl)?.is_some() {
+        return Ok(Some(Found::Saved));
     } else if let Some(cached) = dependencies::fork(pinned, disclosure, (key, *demand))
         .or_else(|| Some(previewed::adopt(pinned, disclosure, key)?.0))
     {
@@ -100,34 +101,40 @@ fn find(
         return Ok(None);
     };
     let saved = slot.holds(pinned, decl, &cached)?;
-    Ok(Some(Nested {
+    if saved && !adopted {
+        return Ok(Some(Found::Saved));
+    }
+    Ok(Some(Found::Held(Nested {
         key,
         cached,
         adopted,
         slot: (!saved).then_some((slot, decl)),
-    }))
+    })))
 }
 
-/// Leaves `nested` to `pending` as if each had been demanded here.
+/// Leaves `nested` to `pending` as if each had been demanded here. `false`
+/// where one still to be saved found no room to wait for its release, so
+/// nothing that demanded it may be saved either.
 pub(super) fn stage(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     nested: Vec<Nested>,
     deferred: bool,
     pending: &mut Pending,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     for child in nested {
         let (key, cached) = (child.key, child.cached);
-        let held = (child.adopted || deferred && child.slot.is_some())
+        let held = (child.adopted || deferred)
             && pending.reserve(pinned, key, &cached, &mut Default::default())?;
         if child.adopted && held {
             pending.resident.insert(key, cached.clone());
         }
-        if let Some((slot, decl)) = child.slot
-            && (held || !deferred)
-        {
+        if let Some((slot, decl)) = child.slot {
+            if deferred && !held {
+                return Ok(false);
+            }
             pending.saves.stage(slot, decl, disclosure, cached);
         }
     }
-    Ok(())
+    Ok(true)
 }
