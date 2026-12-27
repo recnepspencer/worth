@@ -20,6 +20,8 @@ fn projection(field: SchemaAspectId) -> SchemaAspectId {
 }
 
 impl DerivedDecl {
+    /// One graph-only projection per ranked table. Its produced key is
+    /// bound from the authored row at declaration, before any output runs.
     pub fn rank_index(
         table: TableId,
         field: SchemaAspectId,
@@ -133,6 +135,7 @@ impl DerivedReads<'_, '_> {
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
             self.position = Some(Position::Ranked { rank, stage });
+            // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
                 self.produced(self.subject, source)?;
             }
@@ -140,6 +143,7 @@ impl DerivedReads<'_, '_> {
             self.position = decl.terminal.map(Position::Terminal);
         }
         if decl.keyed() {
+            // Propagate scope and rank moves even through constant writers.
             self.placement(self.subject)?;
             self.rank()?;
         }
@@ -325,10 +329,16 @@ impl DerivedReads<'_, '_> {
         };
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several such outputs. Each bounds the prefix.
-        for input in self.schema.derived().iter().filter(|d| {
-            (index.index_sources().is_empty() && d.output == aspect)
-                || index.index_sources().contains(&d.output)
-        }) {
+        let sources = index.index_sources();
+        let watched = if sources.is_empty() {
+            std::slice::from_ref(&aspect)
+        } else {
+            sources
+        };
+        for &output in watched {
+            let Some((_, input)) = self.schema.producer(output) else {
+                continue;
+            };
             match input.order {
                 Order::Ranked { .. } => {
                     limit = limit.min(self.settled_ranks(input.output, earlier)?)
@@ -364,37 +374,5 @@ impl DerivedReads<'_, '_> {
                 Err(Unproduced::refused(error.to_string()))
             }
         }
-    }
-
-    /// Read the strict prefix, including gaps before, between and after
-    /// the returned subjects. Rank zero has no possible predecessor.
-    pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(Position::Ranked { rank, .. }) = self.position else {
-            return Err(Unproduced::refused("earlier requires a ranked producer"));
-        };
-        let Some(last) = rank.checked_sub(1) else {
-            return Ok(Vec::new());
-        };
-        let cluster = self
-            .placement(self.subject)?
-            .ok_or_else(|| Unproduced::refused("missing ranked subject"))?
-            .cluster;
-        if !self.admit_cluster(cluster)? {
-            return Ok(Vec::new());
-        }
-        let field = self
-            .schema
-            .rank_field(self.subject.table())
-            .ok_or_else(|| Unproduced::refused("missing rank projection"))?;
-        self.admit_fields(field)?;
-        let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
-        let mut ids = Vec::new();
-        let count = self.scan_keys(&(key(0)..=*key(last).items_range().end()), |_, row| {
-            ids.extend(crate::rows::named(row));
-        })?;
-        if worth_id::usize_to_u64(ids.len()) != count {
-            return Err(Unproduced::refused("invalid rank projection"));
-        }
-        Ok(ids)
     }
 }

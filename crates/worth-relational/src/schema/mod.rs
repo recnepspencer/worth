@@ -63,7 +63,10 @@ struct Catalog {
     unique: Vec<UniqueDecl>,
     one_of: Vec<Vec<SchemaAspectId>>,
     invariants: Vec<InvariantDecl>,
+    isolated: BTreeSet<SchemaAspectId>,
     derived: Vec<DerivedDecl>,
+    derived_by_output: BTreeMap<SchemaAspectId, u32>,
+    derived_by_table: BTreeMap<TableId, Vec<u32>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
@@ -320,6 +323,7 @@ impl SchemaBuilder {
         stages::bind(&mut catalog)?;
         linked::bind(&mut catalog)?;
         validate(&catalog)?;
+        stages::bind_lookup(&mut catalog)?;
         for relation in catalog.relations.values() {
             if let Some((field, optional)) = relation.linked_field() {
                 catalog.links.entry(relation.from()).or_default().push((
@@ -329,15 +333,15 @@ impl SchemaBuilder {
                 ));
             }
         }
-        catalog.sensitive = catalog.aspects.values().any(|aspect| {
-            aspect
-                .policies()
-                .contains(&worth_authz::FieldPolicy::Sensitive)
-        });
+        catalog.sensitive = catalog
+            .aspects
+            .values()
+            .any(|a| a.policies().contains(&worth_authz::FieldPolicy::Sensitive));
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)
             .map(AspectDecl::id)
             .collect();
+        catalog.isolated = isolated.iter().copied().collect();
         let mut schema = Schema(Arc::new(catalog));
         let digest = rollout::digest(&schema, &isolated)?;
         Arc::get_mut(&mut schema.0)
@@ -350,7 +354,6 @@ impl SchemaBuilder {
 fn validate(catalog: &Catalog) -> Result<(), Error> {
     worth_schema::validate_schemes(&catalog.schemes, &catalog.tables)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
-    let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
     worth_schema::validate_shapes(
         &catalog.tables,
         &catalog.aspects,
@@ -369,13 +372,6 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         &catalog.relations,
     )?;
     worth_schema::validate_keys(&catalog.aspects, &catalog.unique, &catalog.one_of)?;
-    let mut outputs = BTreeSet::new();
-    for derived in &catalog.derived {
-        aspect(&derived.output)?;
-        if !outputs.insert(derived.output) {
-            return Err(Error::Schema("two derived outputs write one aspect"));
-        }
-    }
     worth_schema::validate_indexes(&catalog.indexes, &catalog.aspects)?;
     worth_schema::validate_authority(
         catalog.principal,

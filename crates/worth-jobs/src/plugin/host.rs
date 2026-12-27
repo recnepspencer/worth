@@ -1,10 +1,12 @@
 //! Plugin inspection and route binding. Lifecycle changes live in lifecycle.rs.
+use std::num::NonZeroU8;
+
 use worth_query_decl::{Declares, Effect};
-use worth_query_host::{Home, HomeWorkerBuilder};
+use worth_query_host::{GovernanceTx, Home, HomeWorkerBuilder, IsolatedHome};
 
 use super::manifest::{PluginAdmission, PluginId};
 use super::provision::audience;
-use super::record::{read, InstalledPlugin, PluginProgram, PluginState};
+use super::record::{read, InstalledPlugin, PluginProgram, PluginRecord, PluginState};
 use super::session::PluginSession;
 use crate::{
     Error, JobDispatch, JobHost, JobProgram, LeasedJob, WebhookAdmission, WebhookConfig,
@@ -28,8 +30,35 @@ impl PluginHost {
     ) -> Result<Option<InstalledPlugin>, Error> {
         home.govern(|g| {
             let record = read(g, id)?;
-            record.map(|r| r.installed(home)).transpose()
+            record.map(|r| r.installed(g.home_id())).transpose()
         })
+    }
+
+    /// Visits each current installation once on one read-only snapshot of
+    /// the owner's home, including installing and suspended plugins.
+    /// Each scan page holds at most `page_size` records, including audit
+    /// events. Only current records reach `visit`, in unspecified order.
+    ///
+    /// Publish a catalog only after success, since a later read can fail
+    /// after earlier visits. Inspection grants no authority to act as a
+    /// plugin. Use [`Self::open_session`] to check active standing.
+    pub fn visit_installations<P: PluginProgram>(
+        home: &Home<P>,
+        page_size: NonZeroU8,
+        visit: impl FnMut(InstalledPlugin),
+    ) -> Result<(), Error> {
+        home.govern_read(|g| visit_current(g, page_size, visit))
+    }
+
+    /// Like [`Self::visit_installations`], using the owner snapshot selected
+    /// when the isolated home opened. Reopen to see later changes.
+    /// The snapshot cannot open a plugin session.
+    pub fn visit_isolated_installations<P: PluginProgram>(
+        home: &IsolatedHome<P>,
+        page_size: NonZeroU8,
+        visit: impl FnMut(InstalledPlugin),
+    ) -> Result<(), Error> {
+        home.govern_read(|g| visit_current(g, page_size, visit))
     }
 
     pub(super) fn installed<P: PluginProgram>(
@@ -48,7 +77,7 @@ impl PluginHost {
     ) -> Result<PluginSession<P>, Error> {
         let installed = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
-            let installed = record.installed(home)?;
+            let installed = record.installed(g.home_id())?;
             if record.state()? != PluginState::Active {
                 return Err(Error::PluginInactive);
             }
@@ -124,5 +153,25 @@ impl PluginHost {
             PluginState::Active => Ok(installed),
             PluginState::Installing | PluginState::Suspended => Err(Error::PluginInactive),
         }
+    }
+}
+
+fn visit_current<P: PluginProgram>(
+    g: &mut GovernanceTx<'_, P, false>,
+    page_size: NonZeroU8,
+    mut visit: impl FnMut(InstalledPlugin),
+) -> Result<(), Error> {
+    let mut after = None;
+    loop {
+        let page = g.scan_records::<PluginRecord>(b"", after.as_ref(), page_size.get().into())?;
+        for (_, record) in page.items {
+            if record.is_current() {
+                visit(record.installed(g.home_id())?);
+            }
+        }
+        let Some(next) = page.next else {
+            return Ok(());
+        };
+        after = Some(next);
     }
 }

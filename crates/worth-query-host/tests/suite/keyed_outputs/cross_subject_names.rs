@@ -21,6 +21,7 @@ mod placements;
 mod ranked;
 mod rebirth;
 mod refusals;
+mod stored;
 mod undeclared;
 mod waves;
 mod world;

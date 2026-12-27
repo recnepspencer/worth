@@ -198,6 +198,7 @@ pub fn gate_scope(
         reads: gate.reads(),
         owner: gate.owner(),
         changed: Some(&changed),
+        canonical_clusters: false,
     };
     let mut rows = load_scope(&reading, draft, scope)?;
     for row in &mut rows {

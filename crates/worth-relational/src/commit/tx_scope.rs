@@ -5,7 +5,7 @@ use worth_id::{EntityId, ScopeKey};
 
 use super::authorized::{admit_scope_write, admit_writes, CommittedRowRef};
 use super::{Advance, Tx};
-use crate::constraints::move_claims;
+use crate::constraints::{move_claims, sync_isolated_refs, sync_noncanonical};
 use crate::rows::{
     aspect_key, cluster_of, directory_key, locate, require, DirectoryRow, RowKey, StoredCell,
     PRESENCE,
@@ -58,6 +58,7 @@ impl Tx {
             let (mut released, mut taken) = (Vec::new(), Vec::new());
             for member in members {
                 rows.place(member, Some(old), new)?;
+                sync_noncanonical(&self.schema, rows, member, Some(old), Some(new))?;
                 if self.schema.emitted(member.table())
                     || (old.cluster == cluster && self.schema.unique().is_empty())
                 {
@@ -75,6 +76,13 @@ impl Tx {
                     if old.cluster != cluster {
                         // Settlement declares each output at its new placement.
                         if self.schema.produces(aspect) {
+                            sync_isolated_refs(
+                                &self.schema,
+                                rows,
+                                member,
+                                aspect,
+                                (Some(&cell), None),
+                            )?;
                             continue;
                         }
                         rows.put(aspect_key(new, member, aspect), cell.clone())?;
@@ -140,12 +148,16 @@ impl Tx {
                 }
             }
             if old.cluster != new.cluster {
-                for decl in self.schema.derived() {
-                    if self.schema.derived_table(decl)? != key.entity().table() {
-                        continue;
-                    }
+                for (_, decl) in self.schema.derived_for_table(key.entity().table()) {
                     let output = aspect_key(old, key.entity(), decl.output);
-                    if self.rows.contains(&output)? {
+                    if let Some(prior) = self.rows.get(&output)? {
+                        sync_isolated_refs(
+                            &self.schema,
+                            &mut self.rows,
+                            key.entity(),
+                            decl.output,
+                            (Some(&prior), None),
+                        )?;
                         self.rows.delete(output)?;
                     }
                 }

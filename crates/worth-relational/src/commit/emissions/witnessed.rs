@@ -253,18 +253,23 @@ pub(super) fn materialize(
 
 /// Replaces every field the writer owns by its image.
 fn write(tx: &mut Tx, row: EntityId, fields: &BTreeMap<u32, StoredCell>) -> Result<(), Error> {
-    for (key, _) in tx.rows.entity_rows(row, PLACE)? {
+    for (key, before) in tx.rows.entity_rows(row, PLACE)? {
         let aspect = key.aspect();
         // The image always has the witnesses, under the presence aspect.
         if !fields.contains_key(&aspect.get()) && !tx.schema.produces(aspect) {
+            let pair = (Some(&before), None);
+            crate::constraints::sync_isolated_refs(&tx.schema, &mut tx.rows, row, aspect, pair)?;
             tx.rows.delete(key)?;
         }
     }
     for (&aspect, fields) in fields.iter().filter(|(a, _)| **a != PRESENCE.get()) {
         let aspect = SchemaAspectId::new(aspect);
         let key = aspect_key(PLACE, row, aspect);
-        if tx.rows.get(&key)?.as_ref() != Some(fields) {
+        let before = tx.rows.get(&key)?;
+        if before.as_ref() != Some(fields) {
             check_shape(&tx.schema, row, aspect, fields)?;
+            let pair = (before.as_ref(), Some(fields));
+            crate::constraints::sync_isolated_refs(&tx.schema, &mut tx.rows, row, aspect, pair)?;
             tx.rows.put(key, fields.clone())?;
         }
     }
@@ -289,4 +294,21 @@ pub(in crate::commit) fn forget(
         tx.rows.delete(key)?;
     }
     Ok(())
+}
+
+/// Only the final images may acquire claims. This includes synthetic
+/// unique projections settled after the fields they read.
+pub(in crate::commit) fn claims(
+    tx: &mut Tx,
+    changes: &[crate::rows::RowChange],
+) -> Result<(), Error> {
+    let writes: Vec<_> = changes
+        .iter()
+        .filter(|c| {
+            tx.schema.emitted(c.key.entity().table())
+                && (c.key.bundled() || c.key == crate::rows::directory_key(c.key.entity()))
+        })
+        .map(|c| (c.key, c.after.clone()))
+        .collect();
+    crate::constraints::reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())
 }

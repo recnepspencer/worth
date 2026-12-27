@@ -94,12 +94,10 @@ impl Footprint {
             // A constant producer need not read even its own placement.
             // Protect births, deaths, moves and direct output overwrites.
             if is_directory(key) {
-                for decl in schema.derived() {
-                    if schema.derived_table(decl)? == key.entity().table() {
-                        return Ok(false);
-                    }
+                if schema.has_derived_for_table(key.entity().table()) {
+                    return Ok(false);
                 }
-            } else if key.bundled() && schema.derived().iter().any(|d| d.output() == key.aspect())
+            } else if key.bundled() && schema.produces(key.aspect())
                 || schema.footprint_relevant(key)
             {
                 return Ok(false);
