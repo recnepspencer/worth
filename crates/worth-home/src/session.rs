@@ -1,14 +1,11 @@
 //! Each transaction publishes through its admitting operation's fence.
 use super::{
-    publish::group::{FenceCheck, Submission},
-    publish::Decision,
-    publish::{CommitOutcome, Receipt},
-    Home,
+    publish::group::{FenceCheck, PreparedMove, Submission},
+    publish::{CommitOutcome, Decision, Receipt},
+    Error, Home,
 };
-use crate::{publish::group::PreparedMove, Error};
 use std::{sync::atomic::Ordering, sync::Arc};
-use worth_id::BranchId;
-use worth_id::BranchMergePair;
+use worth_id::{BranchId, BranchMergePair};
 use worth_relational::{
     admit, ActAsPrincipalOp, ActOp, CommitOp, DbRoot, GatePass, GatedOp, MergeSeal, Prepared,
     Reader, Role, RolloutPosture, Tx,
