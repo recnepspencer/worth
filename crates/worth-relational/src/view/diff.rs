@@ -243,7 +243,7 @@ impl ReadView {
     /// moved, whose move re-decides them all, written or not. Refused
     /// unless `from` is of this home and of this view's principal and
     /// purpose.
-    fn differing(
+    pub(super) fn differing(
         &self,
         from: &ReadView,
         include: impl Fn(&RowKey) -> bool,

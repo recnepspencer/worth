@@ -162,3 +162,24 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
         .unwrap();
     assert_eq!(count(), 0);
 }
+
+#[test]
+fn an_unlowered_home_identity_forces_recomputation_on_reopen() {
+    let disk = RamDisk::new();
+    let home = open_on(RamMedia::new(&disk), config());
+    let who = principal(&home, "editor", EDITOR);
+    let rows = [who];
+    let reading = Reading::for_rows(b"principal", &rows);
+    let pin = home.session(who).unwrap().pin().unwrap();
+    home.produce_persisted::<PartCount>(&pin, reading, |_| Ok(1))
+        .unwrap();
+    drop(pin);
+    home.close().unwrap();
+    drop(home);
+    let home = open_on(RamMedia::new(&disk), config());
+    let pin = home.session(who).unwrap().pin().unwrap();
+    let result = observed(&home, || {
+        pin.produce::<PartCount>(reading, |_| Ok(1)).unwrap()
+    });
+    assert_eq!(result, (1, Memo::Produced));
+}

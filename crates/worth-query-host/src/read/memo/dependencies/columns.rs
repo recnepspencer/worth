@@ -1,5 +1,5 @@
 //! Expand whole rows once, retaining every explicitly requested output.
-use super::{Error, Lowered, WatchFootprint};
+use super::{Lowered, WatchFootprint};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::PRESENCE;
@@ -17,17 +17,20 @@ pub(super) fn include(
     table: TableId,
     selected: &Aspects,
     keys: &mut Aspects,
-) -> Result<(), Error> {
+) -> bool {
     keys.insert(PRESENCE);
     if selected.is_empty() {
-        let layout = lowered.layout(table)?;
+        // A home-only table has no branch layout to compare.
+        let Ok(layout) = lowered.layout(table) else {
+            return false;
+        };
         keys.extend(layout.slots.iter().map(|slot| slot.aspect));
         keys.extend(layout.evaluated.values());
         keys.extend(layout.endpoints);
     } else {
         keys.extend(selected);
     }
-    Ok(())
+    true
 }
 
 impl Columns {

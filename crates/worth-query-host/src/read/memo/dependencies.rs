@@ -260,12 +260,12 @@ fn compare(
                     return Ok(false);
                 }
             }
-            Read::Row { row, aspects } => columns::include(
-                lowered,
-                row.table(),
-                aspects,
-                columns.rows.entry(*row).or_default(),
-            )?,
+            Read::Row { row, aspects } => {
+                let keys = columns.rows.entry(*row).or_default();
+                if !columns::include(lowered, row.table(), aspects, keys) {
+                    return Ok(false);
+                }
+            }
             Read::Table { table, aspects }
             | Read::Index {
                 table,
@@ -273,7 +273,9 @@ fn compare(
                 ..
             } => {
                 let keys = columns.tables.entry(*table).or_default();
-                columns::include(lowered, *table, aspects, keys)?;
+                if !columns::include(lowered, *table, aspects, keys) {
+                    return Ok(false);
+                }
                 // Coarsening can merge explicit outputs into a whole-table read.
                 if aspects.is_empty() && recorded.coarsening() != 0 {
                     keys.extend(lowered.table_outputs(*table));

@@ -102,7 +102,11 @@ impl WatchFootprint {
     ) -> Result<BTreeSet<(EntityId, SchemaAspectId)>, Error> {
         let (old, new) = (from.rows(), to.rows());
         let mut entities = BTreeSet::new();
-        if to.same_filter(from)? && !to.schema.has_witnessed_rows() {
+        let same = to.same_filter(from)?;
+        // Only a watched witness-dependent row can change visibility when
+        // an unrelated table's placements move under an unchanged filter.
+        let witnessed = self.tables.iter().any(|&table| to.schema.witnessed(table));
+        if same && !witnessed {
             let entered = old.tree().diff_intersecting(
                 new.tree(),
                 |a, b| self.intersects(a, b),
@@ -111,10 +115,12 @@ impl WatchFootprint {
                 },
             )?;
             to.note_entered(entered);
+        } else if same || super::diff_scope::incremental_eligible(to, from)? {
+            // Follow moves through the reverse witness records and policy
+            // paths before narrowing the resulting logical aspect keys.
+            return to.differing(from, |key| self.covers(key));
         } else {
-            // A policy edge or a witness outside the footprint may change
-            // disclosure without touching a watched bundle. Revisit the
-            // watched tables on both sides, including departures.
+            // A different authority can re-decide every watched row.
             for &table in &self.tables {
                 for rows in [old, new] {
                     rows.scan(&directory_range(table), |key, _| {

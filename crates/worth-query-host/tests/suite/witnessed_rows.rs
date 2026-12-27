@@ -11,6 +11,7 @@ mod pairs;
 mod paths;
 mod plant;
 mod release_vectors;
+mod scoped_memos;
 mod terminal;
 
 use worth_query_decl::{
@@ -106,6 +107,10 @@ pub struct ClashCount;
 #[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash))]
 pub struct Report;
 
+#[derive(WorthProducer)]
+#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part))]
+pub struct PartGap;
+
 #[derive(WorthAction)]
 #[worth(action = "yard.edit", writes(Part, Chunk))]
 pub struct Edit {}
@@ -119,7 +124,7 @@ worth_program! {
     pair_producers: [Touch, Meet],
     actions: [Edit, Sign],
     queries: [Chunks],
-    producers: [ClashCount, Report],
+    producers: [ClashCount, Report, PartGap],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
