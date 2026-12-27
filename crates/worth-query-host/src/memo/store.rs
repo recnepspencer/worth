@@ -82,6 +82,8 @@ pub struct MemoStats {
 
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
+    /// Identity of this admission, distinct even for a fork sharing all its data.
+    pub(crate) identity: Arc<()>,
     pub(crate) outside: std::sync::OnceLock<super::resident::Outside>,
     /// Its number on the store's clock when it was computed here. An answer
     /// read back from a durable memo has none.
@@ -124,6 +126,7 @@ pub(crate) struct MemoStore {
     pub(super) stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
     swept: Swept,
+    pub(crate) backing: super::backing::Backing,
 }
 
 /// How far the sweep of the durable rows has come. A step holds no lock, so
@@ -163,6 +166,7 @@ impl MemoStore {
             stats: MemoStats::default(),
             samples: BTreeMap::new(),
             swept: Swept::default(),
+            backing: super::backing::Backing::new(budget.max_entries().get()),
         }
     }
 

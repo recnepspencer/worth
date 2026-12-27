@@ -34,13 +34,26 @@ where
         after: &Self,
         mut each: impl FnMut(&K, Option<&V>, Option<&V>),
     ) -> Result<usize, N::Error> {
-        self.walk_diff(after, &mut each)
+        self.walk_diff(after, None, &mut each)
+    }
+
+    /// Like [`Self::diff`], restricted to keys accepted by `intersects`.
+    /// An inclusive interval may be rejected only when no key in it is
+    /// wanted. A missing upper bound means the interval is unbounded.
+    pub fn diff_intersecting(
+        &self,
+        after: &Self,
+        intersects: impl Fn(&K, Option<&K>) -> bool,
+        mut each: impl FnMut(&K, Option<&V>, Option<&V>),
+    ) -> Result<usize, N::Error> {
+        self.walk_diff(after, Some(&intersects), &mut each)
     }
 
     /// [`Self::diff`]'s walk, compiled once per tree type.
     fn walk_diff(
         &self,
         after: &Self,
+        intersects: Option<&dyn Fn(&K, Option<&K>) -> bool>,
         each: &mut dyn FnMut(&K, Option<&V>, Option<&V>),
     ) -> Result<usize, N::Error> {
         let shared = self.store.shares_handles(&after.store);
@@ -56,6 +69,10 @@ where
         old.enter_root(left.as_deref())?;
         new.enter_root(right.as_deref())?;
         loop {
+            if let Some(include) = intersects {
+                old.skip_disjoint(include);
+                new.skip_disjoint(include);
+            }
             match decide(old.front(), new.front(), shared) {
                 Step::Done => return Ok(old.entered + new.entered),
                 Step::Skip => {
@@ -221,6 +238,35 @@ impl<'t, K, V, S, N: NodeStore<K, V, S>> Side<'t, K, V, S, N> {
             Body::Branch(children) => children.get(*at).map(Front::Sub),
         };
         front.unwrap_or(Front::End)
+    }
+
+    /// The next sibling, possibly of an ancestor, bounds every key
+    /// under the front child. Ancestors already point past that child.
+    fn skip_disjoint(&mut self, include: &dyn Fn(&K, Option<&K>) -> bool) {
+        loop {
+            let keep = match self.front() {
+                Front::End => return,
+                Front::Entry(key, _) => include(key, Some(key)),
+                Front::Sub(child) => {
+                    let high =
+                        self.stack
+                            .iter()
+                            .rev()
+                            .enumerate()
+                            .find_map(|(depth, (node, at))| {
+                                let Body::Branch(children) = &node.body else {
+                                    return None;
+                                };
+                                children.get(at + usize::from(depth == 0)).map(Child::first)
+                            });
+                    include(child.first(), high)
+                }
+            };
+            if keep {
+                return;
+            }
+            self.advance();
+        }
     }
 
     /// Moves past the front item.

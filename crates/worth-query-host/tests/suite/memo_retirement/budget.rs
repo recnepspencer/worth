@@ -102,3 +102,17 @@ fn a_step_costs_the_same_over_ten_times_the_rows() {
     let (one, ten) = (reads(100), reads(1000));
     assert!(ten <= one * 2, "{one} bytes over 100 rows, {ten} over 1000");
 }
+
+#[test]
+fn a_resident_hit_replaces_a_retired_durable_row() {
+    let disk = RamDisk::new();
+    let ran = Ran::default();
+    let home = budgeted(&disk, 0);
+    let ids = persisted(&home, &ran, 1);
+    assert_eq!(retire(&home, WHOLE).rows_retired, 1);
+    ran.persist(&home, &session(&home).pin().unwrap(), &ids);
+    assert!(ran.take().is_empty());
+    let home: Home<Press> = cold(&disk, home);
+    assert_eq!(ran.weights(&session(&home).pin().unwrap(), &ids), [0]);
+    assert!(ran.take().is_empty());
+}

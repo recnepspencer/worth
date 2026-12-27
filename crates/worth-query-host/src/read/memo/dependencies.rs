@@ -1,18 +1,20 @@
 //! Compare only the observations selected by the branch frontier.
 //! No store or graph lock survives into disclosure.
+mod columns;
 use super::predicates::Probe;
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
+use columns::Columns;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
     sync::Arc,
 };
-use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
+use worth_id::{CommitId, EntityId};
 use worth_relational::{
     EdgeDirection, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
-    Standing, WatchFootprint, PRESENCE,
+    Standing, WatchFootprint,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -105,6 +107,7 @@ pub(super) fn fork(
         .unwrap_or(false)
         {
             return Some(Cached {
+                identity: Default::default(),
                 outside: Default::default(),
                 from: disclosure.commit(),
                 publication: None,
@@ -158,30 +161,28 @@ pub(super) fn unmoved(
     compare(pinned, disclosure, reads, &old.view, &ReadsToCompare::All)
 }
 
-#[derive(Default)]
-struct Columns {
-    rows: BTreeMap<EntityId, Vec<BTreeSet<SchemaAspectId>>>,
-    tables: BTreeMap<TableId, Vec<BTreeSet<SchemaAspectId>>>,
-}
 impl Columns {
     fn unchanged(&self, old: &ReadView, new: &ReadView) -> Result<bool, Error> {
-        if self.rows.is_empty() && self.tables.is_empty() {
-            return Ok(true);
+        if self.tables.is_empty() {
+            if self.rows.is_empty() {
+                return Ok(true);
+            }
+            let keys: Vec<_> = self
+                .rows
+                .iter()
+                .flat_map(|(&row, fields)| fields.iter().map(move |&aspect| (row, aspect)))
+                .collect();
+            return Ok(new.same_observations(old, &keys)?);
         }
         let mut same = true;
-        new.changed_aspect_pages(old, None, DIFF_PAGE, |page| {
+        new.changed_aspect_pages(old, Some(&self.watch()), DIFF_PAGE, |page| {
             for row in page {
                 if self
                     .rows
                     .get(&row.entity)
                     .into_iter()
                     .chain(self.tables.get(&row.entity.table()))
-                    .flatten()
-                    .any(|aspects| {
-                        aspects.is_empty()
-                            || row.aspect == PRESENCE
-                            || aspects.contains(&row.aspect)
-                    })
+                    .any(|fields| fields.contains(&row.aspect))
                 {
                     same = false;
                     return Ok::<_, Error>(ControlFlow::Break(()));
@@ -192,6 +193,7 @@ impl Columns {
         Ok(same)
     }
 }
+
 fn route(relation: u32, incoming: bool) -> (u32, EdgeDirection) {
     (
         relation,
@@ -237,6 +239,7 @@ fn compare(
 ) -> Result<bool, Error> {
     let reads = recorded.reads();
     let mut columns = Columns::default();
+    let lowered = &pinned.core.lowered;
     let mut predicates = BTreeMap::<Probe, Vec<&[u8]>>::new();
     let new = &disclosure.view;
     let mut relations = BTreeSet::new();
@@ -258,23 +261,31 @@ fn compare(
                 }
             }
             Read::Row { row, aspects } => {
-                columns.rows.entry(*row).or_default().push(aspects.clone())
+                let keys = columns.rows.entry(*row).or_default();
+                if !columns::include(lowered, row.table(), aspects, keys) {
+                    return Ok(false);
+                }
             }
             Read::Table { table, aspects }
             | Read::Index {
                 table,
                 projected: aspects,
                 ..
-            } => columns
-                .tables
-                .entry(*table)
-                .or_default()
-                .push(aspects.clone()),
+            } => {
+                let keys = columns.tables.entry(*table).or_default();
+                if !columns::include(lowered, *table, aspects, keys) {
+                    return Ok(false);
+                }
+                // Coarsening can merge explicit outputs into a whole-table read.
+                if aspects.is_empty() && recorded.coarsening() != 0 {
+                    keys.extend(lowered.table_outputs(*table));
+                }
+            }
             Read::Output { row, aspect, .. } => columns
                 .rows
                 .entry(*row)
                 .or_default()
-                .push(BTreeSet::from([*aspect])),
+                .extend([worth_relational::PRESENCE, *aspect]),
             Read::Neighbours {
                 relation,
                 owner,
@@ -320,7 +331,6 @@ fn compare(
                 producer,
                 partition,
             } => {
-                let lowered = &pinned.core.lowered;
                 let by = lowered.settled_by(producer)?;
                 let same = match partition {
                     Some(bytes) => {

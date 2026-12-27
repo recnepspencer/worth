@@ -268,3 +268,51 @@ fn pins_of_one_commit_on_two_branches_differ_where_only_one_lost_a_witness() {
     }
     assert!(kept.diff_from(&common_view(MAIN)).unwrap().is_empty());
 }
+
+#[test]
+fn one_settled_edit_and_witness_moves_follow_the_diff_frontier() {
+    let work = |n| {
+        let world = world(false);
+        let row = world.pair();
+        world.admit(&OWNERS);
+        world.act(|tx| {
+            for gap in 0..n {
+                let parts = one_of_each(tx)?;
+                meet(tx, parts, gap)?;
+            }
+            Ok(())
+        });
+        let watch = WatchFootprint::new().with(PAIR, GAP);
+        let mut before = world.view();
+        assert_eq!(before.entities(PAIR, None).unwrap().len(), n as usize + 1);
+        let mut costs = Vec::new();
+        for scope in [None, Some(DENIED), Some(OWNERS[1])] {
+            world.act(|tx| match scope {
+                None => meet(tx, world.parts, 8),
+                Some(scope) => tx.move_scope(world.parts[1], scope),
+            });
+            let after = world.view();
+            let start = after.nodes_entered();
+            assert_eq!(
+                after.changed_rows_within(&before, &watch, 1).unwrap(),
+                Some(vec![row])
+            );
+            costs.push(after.nodes_entered() - start);
+            before = after;
+        }
+        costs
+    };
+    let [small, large] = [20, 400].map(work);
+    use std::io::Write;
+    writeln!(
+        std::io::stderr().lock(),
+        "nodes [edit, hide, reveal] 21 rows={small:?} 401 rows={large:?}"
+    )
+    .unwrap();
+    for (&a, &b) in small.iter().zip(&large) {
+        assert!(
+            a > 0 && b > 0 && b <= a * 3,
+            "tree nodes for edit, hide, reveal: {small:?} {large:?}"
+        );
+    }
+}

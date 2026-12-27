@@ -372,3 +372,15 @@ fn key_policy(
         )
     })
 }
+
+impl super::Lowered {
+    /// Settled outputs on this table, including those without a field slot.
+    pub(crate) fn table_outputs(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = SchemaAspectId> + '_ {
+        self.produced
+            .values()
+            .filter_map(move |&(owner, aspect)| (owner == table).then_some(aspect))
+    }
+}

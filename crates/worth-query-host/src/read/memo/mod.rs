@@ -252,6 +252,10 @@ impl<P> PinnedSnapshot<P> {
                 };
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
+                    let slot = match slot.as_ref() {
+                        Some(slot) if slot.backed(pinned, &cached)? => None,
+                        other => other,
+                    };
                     let pending = &mut call.evidence.get_mut().pending;
                     let stage = !call.inherited.deferred
                         || (!promote && slot.is_none())
@@ -259,7 +263,7 @@ impl<P> PinnedSnapshot<P> {
                     if stage && promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
-                    if let (Some(slot), Ok(_)) = (slot.as_ref(), &answer)
+                    if let (Some(slot), Ok(_)) = (slot, &answer)
                         && stage
                         && !disclosure.fenced_by_another()
                     {
@@ -296,6 +300,7 @@ impl<P> PinnedSnapshot<P> {
             // Only what is published can be found again without paying.
             let publication = memo.lock().map_err(Error::from)?.touch();
             let cached = Arc::new(Cached {
+                identity: Default::default(),
                 outside: Default::default(),
                 publication: Some(publication),
                 from: pinned.commit(),
