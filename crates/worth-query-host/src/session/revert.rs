@@ -177,10 +177,7 @@ impl<P: WorthProgram> RevertReview<P> {
             &core.rel,
             Some(&mut |tx| crate::write::note(&core, tx, actor, None)),
         )?;
-        let view = core.preview_view(&shown, self.reader)?;
-        let snap = PinnedSnapshot::previewed((&core, shown.blobs().clone()), view, self.reader);
-        let answer = read(&PreviewSnapshot::lend(&snap));
-        let answer = snap.release_preview(&shown, None, answer)?;
+        let answer = PinnedSnapshot::inspect_preview(&core, &shown, self.reader, read)?;
         Ok((
             InspectedRevert {
                 core: self.core.clone(),

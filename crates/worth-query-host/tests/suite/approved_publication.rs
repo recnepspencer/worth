@@ -360,3 +360,28 @@ fn proof_binds_actor_edit_list_intent_and_deadline() {
 
 mod revert;
 mod signed_merge;
+
+#[test]
+fn inspecting_a_pick_cannot_spend_a_merge_approval() {
+    use worth_query_host::SnapshotRead;
+    let w = Release::new();
+    let b = w.actor.branches();
+    let selected = w.writers[1].pin().unwrap().commit();
+    let before = w.actor.expected_head().unwrap();
+    let review = b.preview_merge(w.source, None).unwrap();
+    w.reviewer.branches().approve(review.proposal()).unwrap();
+    let (shown, values) = b
+        .review_cherry_pick(selected)
+        .unwrap()
+        .inspect(|v| Ok([v.view(w.rows[0])?.amount, v.view(w.rows[1])?.amount]))
+        .unwrap();
+    assert_eq!(values, [0, 1]);
+    assert!(matches!(b.land_cherry_pick(shown), Err(Error::Authz(e))
+        if matches!(*e, worth_authz::Error::DirectWriteForbidden { .. })));
+    assert_eq!(w.actor.expected_head().unwrap(), before);
+    b.merge_branch(w.source, None, Some(review.digest()), None)
+        .unwrap();
+    let landed = w.actor.pin().unwrap();
+    assert_eq!(landed.view(w.rows[0]).unwrap().amount, 1);
+    assert_eq!(landed.view(w.rows[1]).unwrap().amount, 1);
+}

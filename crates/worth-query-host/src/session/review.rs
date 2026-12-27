@@ -71,13 +71,7 @@ impl<P: WorthProgram> MergeReview<P> {
             binding.target_head,
             reader,
             &resolutions.choices,
-            |preview| {
-                let settled = core.preview_view(preview, reader)?;
-                let snapshot =
-                    PinnedSnapshot::previewed((&core, preview.blobs().clone()), settled, reader);
-                let answer = f(&PreviewSnapshot::lend(&snapshot));
-                snapshot.release_preview(preview, None, answer)
-            },
+            |preview| PinnedSnapshot::inspect_preview(&core, preview, reader, f),
         )
     }
     pub(super) fn bound(&self, resolutions: &MergeResolutions<P>) -> Result<Arc<Core>, Error> {

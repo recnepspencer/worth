@@ -11,6 +11,37 @@ use worth_relational::{
     Reader, Role, Tx,
 };
 impl Submission {
+    fn check_movement(
+        &self,
+        movement: &PreparedMove,
+        base: &DbRoot,
+        root: &DbRoot,
+    ) -> Result<(), Error> {
+        let replay = match movement {
+            PreparedMove::Signed(_, _, hold) => {
+                let _held = hold;
+                None
+            }
+            PreparedMove::Revert(node) => Some((node, true)),
+            PreparedMove::CherryPick(_, node) => Some((node, false)),
+        };
+        if replay.is_some() {
+            let protection = self.home.schema().enforced(root.protection(self.branch)?);
+            protection.require(worth_authz::BranchOperation::DirectWrite, self.branch)?;
+        }
+        for branch in std::iter::once(self.branch).chain(movement.source()) {
+            if root.reference(branch)? != base.reference(branch)?
+                || root.protection(branch)? != base.protection(branch)?
+            {
+                return Err(Error::MergePlanChanged);
+            }
+        }
+        if let Some((node, reverting)) = replay {
+            super::replay::custody_admits(root, node, reverting)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn decide(
         &self,
         root: &DbRoot,
@@ -58,30 +89,10 @@ impl Submission {
                 }
                 let before = base.reference(self.branch)?;
                 let current = root.reference(self.branch)?;
-                if let Some(PreparedMove::Signed(source, _, hold)) = movement.as_deref() {
-                    let _held = hold;
-                    for b in [self.branch, *source] {
-                        if root.reference(b)? != base.reference(b)?
-                            || root.protection(b)? != base.protection(b)?
-                        {
-                            return Err(Error::MergePlanChanged);
-                        }
-                    }
+                let source = movement.as_deref().and_then(PreparedMove::source);
+                if let Some(movement) = movement.as_deref() {
+                    self.check_movement(movement, base, root)?;
                 }
-                if let Some(PreparedMove::Revert(node)) = movement.as_deref() {
-                    let protection = self.home.schema().enforced(root.protection(self.branch)?);
-                    protection.require(worth_authz::BranchOperation::DirectWrite, self.branch)?;
-                    if current != before
-                        || root.protection(self.branch)? != base.protection(self.branch)?
-                    {
-                        return Err(Error::MergePlanChanged);
-                    }
-                    super::replay::custody_admits(root, node, true)?;
-                }
-                let source = match movement.as_deref() {
-                    Some(PreparedMove::Signed(source, _, _)) => Some(*source),
-                    Some(PreparedMove::Revert(_)) | None => None,
-                };
                 if current.sharing != before.sharing
                     || !root
                         .authority_unchanged(base, std::iter::once(self.branch).chain(source))?
@@ -125,7 +136,7 @@ impl Submission {
                     movement: Some(m), ..
                 } => match m.as_ref() {
                     PreparedMove::Signed(source, edits, _) => Some((source, Some(edits))),
-                    PreparedMove::Revert(_) => None,
+                    PreparedMove::Revert(_) | PreparedMove::CherryPick(..) => None,
                 },
                 FenceCheck::Preview { movement: None, .. }
                 | FenceCheck::Ordinary

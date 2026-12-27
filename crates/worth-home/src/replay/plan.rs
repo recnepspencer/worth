@@ -19,16 +19,28 @@ pub(super) struct Plan {
     pub restamped: Vec<(RowKey, Option<StoredCell>)>,
 }
 
+impl Plan {
+    pub(super) fn finish(mut self, note: Option<super::CommitNote<'_>>) -> Result<Self, Error> {
+        if !self.conflicts.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: self.conflicts.len(),
+            });
+        }
+        crate::merge_touches::note_landing(&mut self.tx, note, &mut self.restamped)?;
+        Ok(self)
+    }
+}
+
 pub(super) fn review_views(
     tx: &Tx,
-    head: &ReadView,
+    (head, source): (&ReadView, &ReadView),
     selected: CommitId,
     before: CommitId,
 ) -> Result<[ReadView; 3], Error> {
     let base = ReadView::at(
         tx.schema().clone(),
         tx.opening_root().clone(),
-        head.audience(),
+        source.audience(),
         Some(selected),
     )?;
     let parent = base.revision(before)?;
@@ -43,10 +55,13 @@ impl Home {
         (commit, replayed): (CommitId, Replayed),
         by: Option<ReplayAs>,
         choices: &Resolutions,
-        review: Option<&ReadView>,
+        review: Option<(&ReadView, &ReadView)>,
     ) -> Result<Plan, Error> {
         let reader_on = |by: ReplayAs, at| {
-            review.map_or_else(|| by.actor.on(by.source, at), ReadView::audience)
+            review.map_or_else(
+                || by.actor.on(by.source, at),
+                |(_, source)| source.audience(),
+            )
         };
         let root = Arc::clone(tx.opening_root());
         let node = match by {
@@ -209,7 +224,7 @@ impl Home {
                 if !ReadView::merge_choice_visible(&views.each_ref(), &conflict.row_key())? {
                     return Err(Error::UnknownCommit(commit));
                 }
-                conflict.identify([tx.branch_draft().base(), before])?;
+                conflict.identify([tx.branch_draft().base(), source])?;
             }
         }
         // Whoever authored the replayed commit stands behind this one too.

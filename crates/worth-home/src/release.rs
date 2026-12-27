@@ -23,7 +23,7 @@ pub enum ReleaseFence<'a> {
     /// to subjects outside the reader's own authority lanes.
     DisclosureScopes(&'a ReadView),
     /// Whole-branch decisions require the exact posture, scope inventory and generation.
-    Review(&'a ReadView),
+    Review(&'a [&'a ReadView]),
     /// A head-dependent aggregate: additionally the exact movement
     /// generation checked during computation, even across an ABA rewind.
     Head(&'a ReadView),
@@ -34,6 +34,15 @@ pub enum ReleaseFence<'a> {
     /// also require exact posture. Movement previews fence their inputs.
     Settled(&'a CommitPreview, &'a [&'a ReadView], &'a [&'a ReadView]),
 }
+fn scoped_root(views: &[&ReadView], root: &Arc<DbRoot>) -> Result<Option<Arc<DbRoot>>, Error> {
+    for view in views {
+        if !view.same_disclosure_scopes(root)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(root.clone()))
+}
+
 impl Home {
     pub(super) fn check_health(&self) -> Result<(), Error> {
         if self.shared.poisoned.load(Ordering::Acquire) || self.shared.writer.is_poisoned() {
@@ -61,12 +70,12 @@ impl Home {
             ReleaseFence::Views(views) => self.release(views, &[], deadline, false),
             ReleaseFence::DisclosureScopes(view) => {
                 self.release_on(&[view], &[], deadline, false, |root| {
-                    Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
+                    scoped_root(&[view], root)
                 })
             }
-            ReleaseFence::Review(view) => self.release_on(&[], &[view], deadline, true, |root| {
-                Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
-            }),
+            ReleaseFence::Review(views) => {
+                self.release_on(&[], views, deadline, true, |root| scoped_root(views, root))
+            }
             ReleaseFence::Head(view) => self.release(&[view], &[], deadline, true),
             ReleaseFence::Across(view, branch) if branch == view.branch() => {
                 self.release(&[view], &[], deadline, false)

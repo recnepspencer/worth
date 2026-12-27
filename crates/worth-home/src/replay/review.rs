@@ -3,12 +3,12 @@
 use super::{plan::Plan, CommitNote, ReplayAs, Replayed};
 use crate::{CommitPreview, Error, Home, Shared};
 use std::sync::{Arc, Weak};
-use worth_authz::{Ability, BranchProtection, GrantTarget};
+use worth_authz::{Ability, BranchOperation, BranchProtection, GrantTarget};
 use worth_id::{BranchId, CommitId, Derivation, Domain};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
-    admit, AuthorityPosture, BranchRef, ConflictKind, GatePass, MergeConflict, ReadView, Reader,
-    Resolutions, RevertCommitOp, Side, Tx,
+    admit, AuthorityPosture, BranchRef, CherryPickOp, ConflictKind, GatePass, MergeConflict,
+    ReadView, Reader, ReplayReview, Resolutions, RevertCommitOp, Side, Tx,
 };
 
 struct Basis {
@@ -36,6 +36,59 @@ pub struct RevertPlan {
 }
 
 impl Home {
+    /// Settle the selected first-parent delta privately. A pick has no
+    /// resolution choices. A dispute refuses the entire candidate.
+    pub fn review_cherry_pick(
+        &self,
+        target: BranchId,
+        selected: CommitId,
+        by: ReplayAs,
+        note: Option<CommitNote<'_>>,
+    ) -> Result<CommitPreview, Error> {
+        let pass = admit::<CherryPickOp>(&self.shared.admission)?;
+        let mut tx = self.begin_tx(&pass, target, Some(by.actor))?;
+        let pair = worth_id::BranchMergePair {
+            target,
+            source: by.source,
+        };
+        let (head, source) = match self.views_of(tx.opening_root(), pair, by.actor) {
+            Err(Error::UnknownBranch(_)) => return Err(Error::UnknownCommit(selected)),
+            other => other?,
+        };
+        for view in [&head, &source] {
+            if !view.has_unrestricted_read_disclosure(true)? {
+                return Err(Error::UnknownCommit(selected));
+            }
+            tx.fence_group_access(view.audience())?;
+        }
+        self.release_after(crate::ReleaseFence::Review(&[&head, &source]), None, || {
+            let plan = self.plan_replay(
+                &pass,
+                tx,
+                (selected, Replayed::Pick),
+                Some(by),
+                &Resolutions::new(),
+                Some((&head, &source)),
+            );
+            let plan = match plan {
+                Err(Error::Authz(_)) => return Err(Error::UnknownCommit(selected)),
+                other => other?,
+            };
+            if by.source != target {
+                source
+                    .branch_protection()?
+                    .require(BranchOperation::MergeAsSource, by.source)?;
+            }
+            let plan = plan.finish(note)?;
+            self.preview_replay(
+                ReplayReview::CherryPick(&pass),
+                plan.tx,
+                (by.actor, by.source),
+                plan.node,
+            )
+        })
+    }
+
     pub fn review_revert(
         &self,
         branch: BranchId,
@@ -96,7 +149,9 @@ impl Basis {
             return Err(Error::MergePlanChanged.into());
         }
         tx.fence_group_access(audience)?;
-        home.release_after(crate::ReleaseFence::Review(&view), None, || run(tx, &view))
+        home.release_after(crate::ReleaseFence::Review(&[&view]), None, || {
+            run(tx, &view)
+        })
     }
 
     fn resolve_rows(
@@ -144,7 +199,7 @@ impl Basis {
                 source,
             }),
             &choices,
-            Some(head),
+            Some((head, head)),
         );
         let plan = match result {
             Err(Error::Authz(_)) => return Err(Error::UnknownCommit(self.selected)),
@@ -271,7 +326,7 @@ impl RevertPlan {
         self.basis.fenced(home, tx, |tx, head| {
             read(super::plan::review_views(
                 &tx,
-                head,
+                (head, head),
                 self.selected(),
                 self.before,
             )?)
@@ -286,16 +341,12 @@ impl RevertPlan {
         let pass = admit::<RevertCommitOp>(&home.shared.admission)?;
         let tx = self.basis.open(home, &pass)?;
         self.basis.fenced(home, tx, |tx, head| {
-            let (mut plan, _) = self
+            let (plan, _) = self
                 .basis
                 .resolve_rows(home, &pass, tx, &self.decisions, head)?;
-            if !plan.conflicts.is_empty() {
-                return Err(Error::MergeConflicts {
-                    conflicts: plan.conflicts.len(),
-                });
-            }
-            crate::merge_touches::note_landing(&mut plan.tx, note, &mut plan.restamped)?;
-            home.preview_revert(&pass, plan.tx, self.basis.reader, plan.node)
+            let plan = plan.finish(note)?;
+            let by = (self.basis.reader, self.basis.target.id);
+            home.preview_replay(ReplayReview::Revert(&pass), plan.tx, by, plan.node)
         })
     }
 }

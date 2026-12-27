@@ -3115,6 +3115,20 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Landing.** `branches().try_land(&request)` merges when the plan is ready.
   It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
   the plan it landed, or `NotReady(review)` with a fresh review.
+- **Reviewed cherry-pick.** When a check depends on the combined state,
+  use `let review = session.branches().review_cherry_pick(selected)?;`.
+  This settles the selected commit's first-parent delta in memory. It
+  requires full disclosure of both the target and source histories.
+  A conflict refuses the pick. Call
+  `let (shown, clear) = review.inspect(|head| check_clearance(head))?;`
+  to run queries and producers on the candidate. Drop `shown` to cancel.
+  If the check passes, call `session.branches().land_cherry_pick(shown)?`.
+  The writer checks both references and their protection. Any target
+  movement, even a change to another row, returns `Error::HeadMoved`.
+  Start a fresh review and repeat the check. Calling `cherry_pick(selected)`
+  would compute an independent candidate.
+  The pick is a direct write. On an approval-protected target, inspect
+  and land on a writable branch, then use the normal approved merge.
 - **Reviewed revert.** Use `session.branches().review_revert(selected)?` for
   an entry in this branch's history. The review requires full disclosure.
   `inspect_sides` lends **current**, **selected** and **before** (first parent)

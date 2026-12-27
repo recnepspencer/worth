@@ -74,7 +74,7 @@ pub use relation::moves_relation;
 pub use root::DbRoot;
 pub use root::MAIN;
 pub(crate) use seal::seal;
-pub use seal::{Advancing, MergeSeal, Prepared};
+pub use seal::{Advancing, MergeSeal, Prepared, ReplayReview};
 pub use settle::settle_unsealed;
 pub use spills::keep_spills;
 pub use splice::{lanes_of, resplice, splice, Staged, Step};

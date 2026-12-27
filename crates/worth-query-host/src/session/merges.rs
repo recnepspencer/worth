@@ -127,7 +127,7 @@ impl<P> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.require(target, Ability::Commit)?;
         let source = if kind == TransactionKind::CherryPick {
-            self.source_of(target, commit)?
+            self.source_of(target, commit, false)?
         } else {
             target
         };
@@ -150,8 +150,16 @@ impl<P> SessionBranches<'_, P> {
         Ok(receipt)
     }
     /// Choose a readable source on one root. Replay authorizes it again.
-    fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
+    pub(super) fn source_of(
+        &self,
+        target: BranchId,
+        commit: CommitId,
+        review: bool,
+    ) -> Result<BranchId, Error> {
         let viewer = self.core().open_view(target, self.session.reader(), None)?;
+        if review && !viewer.view.has_unrestricted_read_disclosure(true)? {
+            return Err(worth_relational::Error::UnknownCommit(commit).into());
+        }
         let mut forbidden = None;
         for source in
             std::iter::once(target).chain(viewer.view.branches().filter(|id| *id != target))
@@ -164,6 +172,9 @@ impl<P> SessionBranches<'_, P> {
                 Err(worth_relational::Error::UnknownCommit(_)) => continue,
                 Err(error) => return Err(error.into()),
                 Ok(_) => {}
+            }
+            if review && source != target && !view.has_unrestricted_read_disclosure(true)? {
+                continue;
             }
             if source != target
                 && let Err(error) = view
