@@ -5,7 +5,7 @@ use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex, Weak},
 };
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 /// How to merge: conflict choices, the plan the caller previewed, who merges — judged by the
 /// merge gate whenever named, and required on a shared or protected target — and who approves.
@@ -192,7 +192,7 @@ pub(super) struct PreviewSlot(Mutex<Option<Preview>>);
 
 struct Preview {
     root: Weak<DbRoot>,
-    pair: (BranchId, BranchId),
+    pair: BranchMergePair,
     reader: Option<Reader>,
     digest: ApprovalDigest,
     resolutions: Resolutions,
@@ -206,7 +206,7 @@ impl PreviewSlot {
     pub(super) fn remember(
         &self,
         root: &Arc<DbRoot>,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
         reader: Option<Reader>,
         plan: (ApprovalDigest, &Resolutions),
         inputs: &MergeInputs,
@@ -237,7 +237,7 @@ impl Home {
     pub(super) fn landing_inputs(
         &self,
         root: &Arc<DbRoot>,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
         heads: (CommitId, CommitId),
         bases: &[CommitId],
         options: &MergeOptions,

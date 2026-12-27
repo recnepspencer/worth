@@ -13,6 +13,8 @@ pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
 mod records;
 mod replica;
+/// Missing row, absent field, withheld field, or disclosed value.
+pub(crate) type ReplicaRow = Option<Vec<Option<Option<crate::Value>>>>;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;

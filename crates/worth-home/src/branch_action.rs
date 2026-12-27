@@ -6,18 +6,17 @@ use super::{
 };
 use crate::{ApprovalProposal, ApprovalReadiness, BranchIntent, Error, Home, MergeOptions};
 use worth_authz::{Ability, ApprovalSubject, Audience, FreshAuthProof};
-use worth_id::BranchId;
+use worth_id::BranchMergePair;
 use worth_relational::{admit, authors_of, ActionPlan, PreviewMergeOp, Reader, Tx};
 impl Home {
     pub fn review_branch_action(
         &self,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
         reader: Reader,
         action: ActionPlan,
         terms: &BranchIntent,
     ) -> Result<(ApprovalProposal, ApprovalReadiness), Error> {
-        let mut publication = Publication::new(terms, None, true);
-        publication.route = crate::proposal::Route::Direct(action);
+        let publication = Publication::new(terms, None, crate::proposal::Route::Direct(action));
         let (landing, readiness) = self.review_merge(
             pair,
             &Default::default(),
@@ -62,7 +61,7 @@ impl Home {
         let keys = &inputs.source_keys;
         let current = publication.proposal(
             root.home,
-            (target, source),
+            BranchMergePair { target, source },
             (into, from),
             &Default::default(),
             Some((&bases, head, keys)),
@@ -82,7 +81,10 @@ impl Home {
             proof,
             ..Default::default()
         };
-        let pair = (root.reference(target)?, root.reference(source)?);
+        let pair = crate::merge_gate::MergeRefs {
+            target: root.reference(target)?,
+            source: root.reference(source)?,
+        };
         let admitted = tx.with_facts(|facts| {
             self.admit_merge(
                 pair,
@@ -96,7 +98,7 @@ impl Home {
         let review = self.reviewed(
             &pass,
             &root,
-            (target, source),
+            BranchMergePair { target, source },
             (&Default::default(), publication),
             None,
         )?;

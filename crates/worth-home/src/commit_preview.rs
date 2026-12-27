@@ -2,7 +2,7 @@
 //! installs the overlay's blobs, advances the WAL and notifies readers.
 
 use std::{collections::BTreeSet, sync::Arc};
-use worth_id::{BranchId, CommitSeq, EntityId, RefusalKind, Stamp};
+use worth_id::{BranchId, BranchMergePair, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
     admit, apply, ActAsPrincipalOp, ActOp, CommitNode, DbRoot, GatePass, GatedOp,
     InvariantSetDigest, LogPosition, MergeSeal, Prepared, ReadView, Reader, RevertCommitOp, Tx,
@@ -35,11 +35,7 @@ enum Evidence {
     Action(Box<Prepared>, Freshness, Option<Arc<KeyHold>>),
     PreparedMove(Box<Prepared>, Freshness, Reader, Box<PreparedMove>),
     /// The target and source whose heads decided the merge.
-    Merge(
-        (BranchId, BranchId),
-        Reader,
-        Box<worth_relational::Snapshot>,
-    ),
+    Merge(BranchMergePair, Reader, Box<worth_relational::Snapshot>),
 }
 
 /// What the commit's freshness is judged by when it publishes nothing:
@@ -66,7 +62,7 @@ impl CommitPreview {
             Evidence::Action(prepared, ..) | Evidence::PreparedMove(prepared, ..) => {
                 prepared.settled_view(schema, self.root.clone(), reader.on(prepared.branch(), now))
             }
-            Evidence::Merge((target, _), actor, snapshot) => {
+            Evidence::Merge(BranchMergePair { target, .. }, actor, snapshot) => {
                 if reader != *actor {
                     return Err(Error::MergePlanChanged);
                 }
@@ -107,7 +103,7 @@ impl CommitPreview {
                     });
             }
             // Never reuse assumptions about hidden disputes after a move.
-            Evidence::Merge((target, source), ..) => {
+            Evidence::Merge(BranchMergePair { target, source }, ..) => {
                 let read = views.iter().chain(cached).map(|view| view.branch());
                 let decided = BTreeSet::from_iter([*target, *source].into_iter().chain(read));
                 return self
@@ -278,7 +274,7 @@ impl CommitPreview {
     pub(super) fn merge(
         home: &Home,
         root: &Arc<DbRoot>,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
         reader: Reader,
         snapshot: worth_relational::Snapshot,
         blobs: BlobStore,

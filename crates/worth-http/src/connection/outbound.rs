@@ -78,11 +78,12 @@ impl Outbound {
         matches!(self.packets.front(), Some((_, Packet::Field(_))))
     }
 
-    pub fn queued(&self) -> (usize, usize) {
+    pub fn queued(&self) -> crate::RecordStats {
         self.packets
             .iter()
             .filter(|(_, kind)| !matches!(kind, Packet::Head))
-            .fold((0, 0), |(n, len), (data, _)| (n + 1, len + data.len()))
+            .map(|(data, _)| data.len())
+            .collect()
     }
 
     /// When the authority to send the first packet ends: a download's
@@ -122,9 +123,9 @@ impl Outbound {
         limits: HttpLimits,
     ) -> Result<(), Error> {
         let fits = |q: &Self, data: &Bytes| {
-            let (n, len) = q.queued();
-            n < limits.max_queued_frames
-                && data.len() <= limits.max_queued_bytes.saturating_sub(len)
+            let queued = q.queued();
+            queued.frames < limits.max_queued_frames
+                && data.len() <= limits.max_queued_bytes.saturating_sub(queued.bytes)
         };
         if fits(self, &bytes) {
             let kind = reset.map_or(Packet::Control, |(_, owner)| Packet::Live(owner));

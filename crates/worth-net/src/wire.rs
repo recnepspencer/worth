@@ -2,7 +2,6 @@
 //! The prefix and payload fit in one TLS application record.
 pub(crate) mod report;
 use crate::{Error, ProjectionValue};
-use report::Packet;
 use std::io::{self, Write};
 use worth_http::RecordLayer;
 use zeroize::Zeroize;
@@ -25,7 +24,11 @@ impl Drop for Decoder {
     }
 }
 impl Decoder {
-    pub fn feed(&mut self, input: &[u8]) -> Result<Vec<Packet>, Error> {
+    pub fn feed<F>(
+        &mut self,
+        input: &[u8],
+        decode: fn(&[u8]) -> Result<F, Error>,
+    ) -> Result<Vec<F>, Error> {
         let mut frames = Vec::new();
         let mut rest = input;
         while !rest.is_empty() {
@@ -46,7 +49,7 @@ impl Decoder {
             self.0.extend_from_slice(part);
             rest = tail;
             if self.0.len() == size {
-                frames.push(Packet::decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
+                frames.push(decode(self.0.get(2..).ok_or(Error::Invalid)?)?);
                 self.0.zeroize();
             }
         }

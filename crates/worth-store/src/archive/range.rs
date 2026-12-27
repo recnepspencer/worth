@@ -143,8 +143,13 @@ impl BackupArchive {
         }
     }
 
-    pub(super) fn range_part(&self, name: &str, bytes: &[u8], retry: bool) -> Result<(), Error> {
-        if !retry {
+    pub(super) fn range_part(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        retry: RangeWrite,
+    ) -> Result<(), Error> {
+        if retry == RangeWrite::Fresh {
             // No successor names this private range namespace. A torn
             // orphan from an earlier attempt can be rebuilt here only.
             if self.media.stat(name)?.is_some() {
@@ -248,7 +253,11 @@ impl BackupArchive {
             prefix,
             ..
         } = pending;
-        let retry = pending.existing.is_some();
+        let retry = if pending.existing.is_some() {
+            RangeWrite::Retry
+        } else {
+            RangeWrite::Fresh
+        };
         let (parts, bytes, inventory) = self.write_dependencies(
             store.blobs(),
             blobs,
@@ -293,9 +302,13 @@ impl BackupArchive {
     ) -> Result<(), Error> {
         let prev = pending.prev;
         let name = format!("r-{}-frames", hex(&namespace(prev, range.through)));
-        let retry = pending.existing.is_some();
+        let retry = if pending.existing.is_some() {
+            RangeWrite::Retry
+        } else {
+            RangeWrite::Fresh
+        };
         self.range_part(&name, &pending.bundle, retry)?;
-        if !retry {
+        if retry == RangeWrite::Fresh {
             self.media.sync_namespace("")?;
         }
         let mut bytes = range.encode(pending.base, prev);
@@ -318,4 +331,10 @@ struct Pending<'a> {
     records: Vec<RecoveredRecord>,
     bundle: Vec<u8>,
     _loan: crate::DurableRange<'a>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum RangeWrite {
+    Fresh,
+    Retry,
 }

@@ -8,6 +8,7 @@ use crate::{
 use std::marker::PhantomData;
 use worth_authz::{Ability, ApprovalSubject, FreshAuthProof};
 use worth_home::ApprovalProposal;
+use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{Action, ActionDecl, Declares, WorthAction, WorthRow};
@@ -84,10 +85,12 @@ impl<P> Session<P> {
         self.branches().require_review(target, source)?;
         let slots = input.into_slots()?;
         let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
-        let (proposal, _) =
-            self.core
-                .rel
-                .review_branch_action((target, source), self.reader(), bound, intent)?;
+        let (proposal, _) = self.core.rel.review_branch_action(
+            BranchMergePair { target, source },
+            self.reader(),
+            bound,
+            intent,
+        )?;
         Ok(ActionPlan {
             subject,
             slots,

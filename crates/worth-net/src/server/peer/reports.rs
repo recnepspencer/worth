@@ -55,7 +55,7 @@ impl Peer {
         .issue(&service.signer, &audience)?;
         let bytes = wire::encode(&WorthFrame::UpToDate { cursor })?;
         let connection = enroll(&session, self.until).map_err(refusal)?;
-        self.reporter = Some(Box::new(Reporter {
+        self.role = super::ServerPeerRole::Reports(Box::new(Reporter {
             channel,
             connection,
         }));
@@ -63,11 +63,12 @@ impl Peer {
     }
 
     pub(super) fn report(&mut self, name: &str, seq: u64, value: Vec<u8>) -> Result<(), Error> {
-        let reporter = self
-            .reporter
-            .as_ref()
-            .filter(|r| r.channel == name)
-            .ok_or(Error::Invalid)?;
+        let super::ServerPeerRole::Reports(reporter) = &self.role else {
+            return Err(Error::Invalid);
+        };
+        if reporter.channel != name {
+            return Err(Error::Invalid);
+        }
         if self.started || self.queue.is_some() {
             return Err(Error::Busy);
         }

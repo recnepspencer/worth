@@ -1,7 +1,7 @@
 //! Installation and witnessed row emission shared by paths and pairs.
 use super::{
-    aspect_id, refusal, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install,
-    LinkedInput, ProducedOutput, ProducerRegistry, SchemaAspectId, TableId, Unproduced, Value,
+    refusal, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install, LinkedInput,
+    ProducedOutput, ProducerRegistry, SchemaAspectId, TableId, Unproduced, Value,
 };
 use crate::schema::{UndecidedReason, WorkMeter};
 use std::{collections::BTreeSet, sync::Arc};
@@ -47,14 +47,14 @@ pub(super) fn emit_settled(
     let undecided = answer.is_err();
     let mut slots = answer.unwrap_or_else(|reason| {
         fields.push((
-            aspect_id(name, "status", 0),
+            crate::schema::status_id(name),
             vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
         ));
         vec![None; layout.slots.len()]
     });
     for (side, (at, end)) in ends.into_iter().enumerate() {
         if undecided {
-            fields.push((aspect_id(name, "gap", side), vec![end.clone()]));
+            fields.push((crate::schema::gap_id(name, side), vec![end.clone()]));
         }
         if let Some(slot) = slots.get_mut(at) {
             *slot = Some(end);

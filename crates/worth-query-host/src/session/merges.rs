@@ -5,7 +5,7 @@ use super::{approval::Approval, branches::SessionBranches, MergeResolutions, Mer
 use crate::{diagnostics::TransactionKind, home::Core, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::WorthProgram;
 use worth_relational::{Reader, Resolutions};
@@ -61,7 +61,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
         self.core().rel.save_merge_review_choices(
-            (target, source),
+            BranchMergePair { target, source },
             self.session.reader(),
             &choices.choices,
             &self.intent,
@@ -89,7 +89,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.core()
             .rel
-            .discard_merge_review((target, source), self.session.principal())?;
+            .discard_merge_review(BranchMergePair { target, source }, self.session.principal())?;
         Ok(())
     }
     /// Merge as the session principal, checking any expected digest and
@@ -201,9 +201,14 @@ pub(super) fn land(
     refs: worth_home::RefTransaction<'_>,
     core: &Core,
     actor: Reader,
-    (target, source): (BranchId, BranchId),
+    BranchMergePair { target, source }: BranchMergePair,
     (intent, proof): (crate::BranchIntent, Option<&crate::FreshAuthProof>),
-    (resolutions, reviewed_heads, expected, approval): Plan<'_>,
+    Plan {
+        resolutions,
+        reviewed_heads,
+        expected,
+        approval,
+    }: Plan<'_>,
 ) -> Result<Receipt, Error> {
     let approver = match approval {
         None => None,
@@ -235,12 +240,12 @@ pub(super) fn land(
 }
 
 /// What a merge lands: its resolutions, the plan digest it expects and the approval it presents.
-type Plan<'a> = (
-    Resolutions,
-    Option<(CommitId, CommitId)>,
-    Option<ApprovalDigest>,
-    Option<&'a Approval>,
-);
+pub(super) struct Plan<'a> {
+    pub resolutions: Resolutions,
+    pub reviewed_heads: Option<(CommitId, CommitId)>,
+    pub expected: Option<ApprovalDigest>,
+    pub approval: Option<&'a Approval>,
+}
 
 pub(super) fn require_review(
     core: &Core,
@@ -266,7 +271,12 @@ pub(super) fn divergence(
     let left = core.open_view(branch, reader, None)?;
     let right = core.open_view(other, reader, None)?;
     let fence = worth_home::ReleaseFence::Views(&[&left.view, &right.view]);
-    core.release_after(fence, None, || Ok(core.rel.divergence((branch, other))?))
+    core.release_after(fence, None, || {
+        Ok(core.rel.divergence(BranchMergePair {
+            target: branch,
+            source: other,
+        })?)
+    })
 }
 
 pub(super) fn saved_review<P: WorthProgram>(
@@ -279,7 +289,7 @@ pub(super) fn saved_review<P: WorthProgram>(
     require_review(core, reader, target, source)?;
     let Some((choices, landing, readiness)) =
         core.rel
-            .resume_merge_review((target, source), reader, intent)?
+            .resume_merge_review(BranchMergePair { target, source }, reader, intent)?
     else {
         return Ok(None);
     };

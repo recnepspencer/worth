@@ -86,9 +86,11 @@ impl Lane {
         };
         let request = graph
             .add_demanded(
-                Signal::<u64, Input>::request(policy, move |r| Ok(*r.get(input)?))
-                    .when(input, |v| v.0.is_some())
-                    .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
+                Signal::<worth_signal::SignalFamily<u64, Input>>::request(policy, move |r| {
+                    Ok(*r.get(input)?)
+                })
+                .when(input, |v| v.0.is_some())
+                .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
             )
             .map_err(signal)?;
         Ok(Self {
@@ -109,9 +111,11 @@ impl Deadline {
         let input = graph.add_input((None, 0)).map_err(signal)?;
         let ready = graph
             .add(
-                Signal::<u64, Input>::derive(move |r| Ok(*r.get(input)?))
-                    .when(input, |v| v.0.is_some())
-                    .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
+                Signal::<worth_signal::SignalFamily<u64, Input>>::derive(move |r| {
+                    Ok(*r.get(input)?)
+                })
+                .when(input, |v| v.0.is_some())
+                .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
             )
             .map_err(signal)?;
         Ok(Self { input, ready })

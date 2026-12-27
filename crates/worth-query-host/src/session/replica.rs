@@ -4,8 +4,8 @@ use worth_home::ReleaseFence;
 use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 use worth_value::Timestamp;
 
-type Row = Option<Vec<Option<Option<Value>>>>;
-fn decode(row: Row, width: usize) -> Option<Option<Slots>> {
+use crate::home::ReplicaRow;
+fn decode(row: ReplicaRow, width: usize) -> Option<Option<Slots>> {
     let Some(row) = row else { return Some(None) };
     if row.len() != width {
         return None;

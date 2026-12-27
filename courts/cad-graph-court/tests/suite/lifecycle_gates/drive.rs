@@ -239,9 +239,13 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.tag_frontier_expected(tag, None, world.main_commit))
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
-        HomeOperation::WriteRecords => {
-            done(home.discard_merge_review((MAIN, world.feature), world.who))
-        }
+        HomeOperation::WriteRecords => done(home.discard_merge_review(
+            worth_id::BranchMergePair {
+                target: MAIN,
+                source: world.feature,
+            },
+            world.who,
+        )),
         HomeOperation::ResumeProbe => done(home.resume_probe(world.pending, 0)),
         HomeOperation::ReportEffect => done(home.report(world.claim, ReconcileOutcome::Confirmed)),
         HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),

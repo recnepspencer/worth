@@ -122,8 +122,10 @@ impl Refresh {
         let mut graph = EdgeGraph::new();
         let authority = graph.add_input((0, Some(0)))?;
         let changes = graph.add_input((0, None))?;
-        let changed = Signal::<u64, Version>::derive(move |r| r.get(changes).copied())
-            .when(changes, |n| n.0 != 0);
+        let changed = Signal::<worth_signal::SignalFamily<u64, Version>>::derive(move |r| {
+            r.get(changes).copied()
+        })
+        .when(changes, |n| n.0 != 0);
         let eligible = graph.add(match pace.0 {
             Some(time) => changed.pace(time),
             None => changed,

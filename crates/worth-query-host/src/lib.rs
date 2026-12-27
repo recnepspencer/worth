@@ -140,8 +140,8 @@ pub use worth_home::{
 };
 pub use worth_home::{CommitNotice, PostureChange, Reconciled, ReconciliationStatus};
 pub use worth_id::{
-    encode_hex, BranchId, CommitId, CommitSeq, Derivation, Domain, EntityId, HomeId, RecoveryEpoch,
-    ScopeKey, Stamp, TableId,
+    encode_hex, BranchId, BranchMergePair, CommitId, CommitSeq, Derivation, Domain, EntityId,
+    HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId,
 };
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_decl::ProgramDecl;

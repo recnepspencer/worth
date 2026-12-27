@@ -8,6 +8,7 @@ use super::{
 use crate::{publish::group::PreparedMove, Error};
 use std::{sync::atomic::Ordering, sync::Arc};
 use worth_id::BranchId;
+use worth_id::BranchMergePair;
 use worth_relational::{
     admit, ActAsPrincipalOp, ActOp, CommitOp, DbRoot, GatePass, GatedOp, MergeSeal, Prepared,
     Reader, Role, RolloutPosture, Tx,
@@ -129,7 +130,10 @@ impl Submission {
             if let Some((source, edits)) = merge {
                 writes.extend(worth_relational::MergeReviewRow::deletions(
                     &root.home_rows,
-                    (self.branch, *source),
+                    BranchMergePair {
+                        target: self.branch,
+                        source: *source,
+                    },
                 )?);
                 if let Some(edits) = edits {
                     edits.compose(&self.home, root, self.branch, limits, delta)?;

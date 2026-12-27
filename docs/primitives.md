@@ -201,6 +201,11 @@ to retained outputs.
 
 ## 6. Incremental graphs, cones and reductions
 
+`worth-signal::SignalFamily` groups the key, value, row, store and region
+types of a declaration. The mode on `Signal` distinguishes pure, history and
+external computations. `OnceFlightTable` shares an attempt with its waiters.
+`FlightTable` owns age-based reuse and refresh.
+
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Reactive graph | `worth-signal/src/graph/mod.rs::Graph` | Glitch-free settlement with early cutoff over a head's rows. A computation reads a node, a row, a key range or a region of a source. `Batch::crossings` marks the readers of every region a commit crossed in the commit itself, so no host asks who is affected and invalidates them. Live pages use touched regions so a display edit inside an unchanged region still reaches its readers. |
@@ -241,6 +246,13 @@ to retained outputs.
 | Pages shown without handles | `worth-query-host/src/query/arrival.rs::Paging::arrived` | Order and cut rows tied under the declared keys by the page last held, then by selected values. `ImmediatePages`, which `worth-net` relays, uses it. Every other page breaks ties by handle. |
 
 ## 7. Merge laws, fast-forward, conflicts and approval quorums
+
+`worth-id` names ordered merge inputs with `BranchMergePair { target, source }`
+and fork openings with `BranchTransition { from, branch }`. Home keeps the
+target first in review keys and approval bindings. Its `MergePreviewOutcome`
+carries either a ready transaction or the blocking conflicts and emitted-row
+disclosure evidence. Signed status reads never reserve the ticket. Only
+`Home::claim_signed` can issue a claim for the signed write.
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
@@ -324,6 +336,13 @@ Undo cannot restore the deleted records.
 | Downstream app guard | `tools/worth_app_guard/check.py`, `tools/clippy-worth-app.toml` | The one check of an app built on the facades: facade-only dependencies, declared scopes, bounded budgets and cancellation, no shadow home authority, no macro internals, no hand-written value codecs or fingerprints, plus the Clippy `disallowed-methods` policy an app composes. Rules are `rules/*.py`; per-app ratchets live in its `worth_app_guard.json`. |
 
 ## 9. Wire codecs, ordered keys and page formats
+
+WorthBin framing belongs to `worth-http`. The net decoder admits client
+commands and server replies separately, before dispatch to the connection's
+role. Replica message tags are interpreted after authentication. Store owns
+archive object tags and inventory kinds, including their numeric encoding.
+Fresh range writes and retries share the archive writer, which compares
+previously published bytes on retry.
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|

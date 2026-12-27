@@ -158,7 +158,7 @@ impl Readings {
         let (before, after) = roots;
         for edit in &step.steps {
             match edit {
-                Step::Fork(from, to, _) => {
+                Step::Fork(worth_id::BranchTransition { from, branch: to }, _) => {
                     if let Ok(reference) = after.reference(*to) {
                         self.parents.insert(*to, (*from, reference.head()));
                     }

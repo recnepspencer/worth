@@ -2,7 +2,8 @@
 //! without holding any writer, disclosure or reactor lock. Disconnect,
 //! saturation and timeout all take the same local re-open path.
 use super::{Core, Digest, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource};
-use crate::{home::Fenced, EntityId, Error, Value};
+use crate::home::ReplicaRow;
+use crate::{home::Fenced, EntityId, Error};
 use std::{
     sync::{
         mpsc::{sync_channel, SyncSender},
@@ -12,7 +13,6 @@ use std::{
 };
 use worth_home::ReplicaGrant;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
-type Row = Option<Vec<Option<Option<Value>>>>;
 struct Pending {
     digest: Digest,
     request: Option<Vec<u8>>,
@@ -182,7 +182,7 @@ impl Route {
         core: &Core,
         fenced: &Fenced,
         id: EntityId,
-    ) -> Option<(Row, i64, ReplicaPoint)> {
+    ) -> Option<(ReplicaRow, i64, ReplicaPoint)> {
         let point = self.lane.lock().ok()?.applied?;
         if !self.eligible(core, fenced, point) {
             return None;
@@ -258,7 +258,7 @@ impl<P> ReadReplica<P> {
             .ok_or(worth_store::Error::ReplicaRole)?;
         let grant = self.inner.rel.admit(&self.site().key, request)?;
         let layout = self.inner.lowered.layout(grant.row().table())?;
-        let row: Row = grant
+        let row: ReplicaRow = grant
             .fields(&layout.field_aspects())?
             .map(|(_, fields)| {
                 layout

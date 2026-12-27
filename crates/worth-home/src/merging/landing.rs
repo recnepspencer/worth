@@ -9,6 +9,7 @@ use crate::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::BranchId;
+use worth_id::BranchMergePair;
 use worth_merge::MergeAdvance;
 use worth_relational::{
     admit, authors_of, MergeBranchOp, MergeSeal, Move, Reader, RefOp, RootDelta,
@@ -35,7 +36,11 @@ impl Home {
             || options.expected.is_some()
             || edits.is_some()
             || self.shared.schema.has_floors();
-        let publication = crate::proposal::Publication::new(&options.intent, edits.as_ref(), false);
+        let publication = crate::proposal::Publication::new(
+            &options.intent,
+            edits.as_ref(),
+            crate::proposal::Route::Merge(None),
+        );
         let (into, from, (advance, bases)) = self.plan(&root, target, source)?;
         if options
             .reviewed_heads
@@ -43,12 +48,17 @@ impl Home {
         {
             return Err(Error::MergePlanChanged);
         }
-        let (inputs, cached) =
-            self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
+        let (inputs, cached) = self.landing_inputs(
+            &root,
+            BranchMergePair { target, source },
+            (into, from),
+            &bases,
+            options,
+        )?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         let proposal = publication.proposal(
             root.home,
-            (target, source),
+            BranchMergePair { target, source },
             (into, from),
             &options.resolutions,
             Some((&bases, &root.head(target)?.snapshot.rows, keys)),
@@ -63,9 +73,13 @@ impl Home {
             let mut limits = Default::default();
             self.admit_on_head(
                 &root,
-                (target, source),
+                BranchMergePair { target, source },
                 (source_rows, keys, &inputs.authored),
-                (options, None, &proposal),
+                crate::merge_gate::HeadReview {
+                    options,
+                    advance: None,
+                    proposal: &proposal,
+                },
                 &mut limits,
             )?;
             if let Some(edits) = &edits {
@@ -80,15 +94,25 @@ impl Home {
         }
         if advance == MergeAdvance::UpToDate
             || advance == MergeAdvance::FastForward
-                && !self.lands_by_commit(&root, (target, source), &inputs, keys, &publication)?
+                && !self.lands_by_commit(
+                    &root,
+                    BranchMergePair { target, source },
+                    &inputs,
+                    keys,
+                    &publication,
+                )?
         {
             let schema = &self.shared.schema;
             if schema.has_floors() && !carried.covers(rules) {
                 self.admit_on_head(
                     &root,
-                    (target, source),
+                    BranchMergePair { target, source },
                     (source_rows, keys, &inputs.authored),
-                    (options, None, &proposal),
+                    crate::merge_gate::HeadReview {
+                        options,
+                        advance: None,
+                        proposal: &proposal,
+                    },
                     &mut Default::default(),
                 )?;
             }
@@ -107,7 +131,7 @@ impl Home {
                         || advance != MergeAdvance::UpToDate
                             && self.lands_by_commit(
                                 now,
-                                (target, source),
+                                BranchMergePair { target, source },
                                 &inputs,
                                 keys,
                                 &publication,
@@ -120,21 +144,21 @@ impl Home {
                     }
                     limits.publication = Some((target, options.actor));
                     let forward = advance == MergeAdvance::FastForward;
-                    let judged = (
+                    let judged = crate::merge_gate::HeadReview {
                         options,
-                        forward.then_some((bases.as_slice(), purpose)),
-                        &proposal,
-                    );
+                        advance: forward.then_some((bases.as_slice(), purpose)),
+                        proposal: &proposal,
+                    };
                     let spend = self.admit_on_head(
                         now,
-                        (target, source),
+                        BranchMergePair { target, source },
                         (source_rows, keys, &inputs.authored),
                         judged,
                         limits,
                     )?;
                     let mut writes = worth_relational::MergeReviewRow::deletions(
                         &now.home_rows,
-                        (target, source),
+                        BranchMergePair { target, source },
                     )?;
                     writes.extend(spend);
                     let ops = forward
@@ -159,7 +183,11 @@ impl Home {
         // Unreadable manual fields escalate without evaluating their conditions.
         let blind = match options.actor {
             Some(actor) => {
-                let views = self.views_of(&root, (target, source), Reader::new(actor))?;
+                let views = self.views_of(
+                    &root,
+                    BranchMergePair { target, source },
+                    Reader::new(actor),
+                )?;
                 let head = &root.head(target)?.snapshot.rows;
                 self.blind_keys(&views, (head, source_rows), &inputs.keys)?
             }
@@ -188,7 +216,10 @@ impl Home {
             let reference = tx.opening_ref();
             self.admit_before_conflicts(
                 &mut tx,
-                (&reference, &source_ref),
+                crate::merge_gate::MergeRefs {
+                    target: &reference,
+                    source: &source_ref,
+                },
                 &inputs,
                 &judged,
                 options.actor,

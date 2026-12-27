@@ -7,7 +7,7 @@ use worth_authz::{
     PublicationEdits, RefOrigin,
 };
 pub use worth_authz::{BranchIntent, ExtraClauses};
-use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
+use worth_id::{BranchId, BranchMergePair, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
     ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, Reader, Resolutions, RowKey,
@@ -46,6 +46,11 @@ pub(crate) enum Route {
     Signed(ActionPlan, std::sync::Arc<Terms>),
 }
 
+impl Route {
+    fn refs_only(&self) -> bool {
+        matches!(self, Self::Refs | Self::Direct(_))
+    }
+}
 fn origin(value: RefOrigin) -> u64 {
     match value {
         RefOrigin::BranchHead => 0,
@@ -53,11 +58,11 @@ fn origin(value: RefOrigin) -> u64 {
     }
 }
 impl Publication {
-    pub fn new(terms: &BranchIntent, asked: Option<&Edits>, refs_only: bool) -> Self {
+    pub fn new(terms: &BranchIntent, asked: Option<&Edits>, route: Route) -> Self {
         let (edits, expected) = asked.map_or((&[][..], &[][..]), |e| (&e.edits, &e.expected));
         let mut hash = Derivation::new(Domain::MergePlan)
             .framed(b"edits")
-            .u64(u64::from(refs_only));
+            .u64(u64::from(route.refs_only()));
         for edit in edits {
             hash = match edit {
                 PublicationEdit::Pin {
@@ -103,11 +108,7 @@ impl Publication {
             terms: terms.clone(),
             edits: edits.into(),
             sealed: hash.finish(),
-            route: if refs_only {
-                Route::Refs
-            } else {
-                Route::Merge(None)
-            },
+            route,
         }
     }
     /// Whether the landing also edits other refs.
@@ -128,7 +129,7 @@ impl Publication {
         }
     }
     pub fn refs_only(&self) -> bool {
-        matches!(self.route, Route::Refs | Route::Direct(_))
+        self.route.refs_only()
     }
     pub fn extra_rules(&self) -> impl Iterator<Item = ApprovalDecl> + '_ {
         self.terms
@@ -144,7 +145,7 @@ impl Publication {
     pub fn proposal(
         &self,
         home: HomeId,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         (target_head, source_head): (CommitId, CommitId),
         resolutions: &Resolutions,
         contribution: Option<(&[CommitId], &RowSpace, &BTreeSet<RowKey>)>,
@@ -213,7 +214,7 @@ impl Publication {
 }
 impl Default for Publication {
     fn default() -> Self {
-        Self::new(&BranchIntent::default(), None, false)
+        Self::new(&BranchIntent::default(), None, Route::Merge(None))
     }
 }
 #[derive(Clone, Debug)]
@@ -242,14 +243,14 @@ impl ApprovalProposal {
             operation: Operation::Action(action),
         }
     }
-    pub(crate) fn merge_source(&self) -> Result<(BranchId, BranchId, CommitId), Error> {
+    pub(crate) fn merge_source(&self) -> Result<(BranchMergePair, CommitId), Error> {
         match self.subject {
             ApprovalSubject::BranchSource {
                 target,
                 source,
                 source_head,
                 ..
-            } => Ok((target, source, source_head)),
+            } => Ok((BranchMergePair { target, source }, source_head)),
             _ => Err(Error::MergePlanChanged),
         }
     }
