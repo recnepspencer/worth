@@ -3,7 +3,7 @@ use crate::proposal::Edits;
 use crate::{Error, ForkNote, Home};
 use std::sync::Arc;
 use worth_authz::{Ability, PublicationEdit, RefOrigin};
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, BranchTransition, CommitId};
 use worth_relational::{
     admit, branch_slot, require_branch_right, visible_tag, DbRoot, DeleteBranchOp,
     DurabilityPolicy, ForkGrantCeiling, ForkOp, ReadView, RefOp, RootDelta, SetSharingOp, Sharing,
@@ -113,7 +113,10 @@ impl Edits {
                         .ok_or(Error::Corrupt("branch ids exhausted"))?;
                     let rows = crate::noted::opening_rows(
                         root,
-                        (target, branch),
+                        BranchTransition {
+                            from: target,
+                            branch,
+                        },
                         Some(protection),
                         (ForkNote::Name(name.clone()), false),
                         Vec::new(),

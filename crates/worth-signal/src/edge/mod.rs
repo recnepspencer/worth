@@ -21,17 +21,15 @@ pub use pool::{Obligation, ObligationPool, ObligationTicket};
 use worth_exec::{
     issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy, Work,
 };
-use worth_id::Stamp;
-use worth_ptree::HeapNodeStore;
 
 use crate::graph::{
-    Batch, External, Graph, GraphValue, NoRegions, NodeId, NodeSpec, ObligationParts, Serving,
-    SettleReport, Signal,
+    Batch, External, Graph, GraphValue, NodeId, NodeSpec, ObligationParts, Serving, SettleReport,
+    Signal,
 };
 use crate::{Error, Tick};
 
 /// An async request on an edge graph.
-pub type EdgeRequest<V> = Signal<u64, V, Stamp, HeapNodeStore, NoRegions, External>;
+pub type EdgeRequest<V> = Signal<crate::SignalFamily<u64, V>, External>;
 
 /// A graph for one edge's state machine. Each batch commits at the next
 /// sequence number of a single recovery epoch and settles serially, so

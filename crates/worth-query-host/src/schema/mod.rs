@@ -12,7 +12,7 @@ mod ids;
 mod index;
 pub use coverage::UndecidedReason;
 mod work_stats;
-pub(crate) use coverage::{End, Settling};
+pub(crate) use coverage::{gap_id, status_id, End, Settling};
 pub(crate) use work_stats::WorkMeter;
 pub use work_stats::{PairStats, PathStats};
 mod lookups;

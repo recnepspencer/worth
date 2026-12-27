@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{collections::BTreeSet, sync::Arc};
 use worth_authz::{FreshAuthAdmission, FreshAuthProof};
-use worth_id::{BranchId, Derivation, Domain};
+use worth_id::{BranchMergePair, Derivation, Domain};
 use worth_relational::{
     admit, authors_of, follow_identified_edges, settle_unsealed, ActionPlan, BranchSharingRow,
     DbRoot, MergeBranchOp, MergeSeal, ReadView, Reader, RowKey, Snapshot, StoredCell, Tx,
@@ -36,14 +36,14 @@ impl Home {
     pub(crate) fn review_basis(
         &self,
         root: &DbRoot,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
     ) -> Result<[u8; 32], Error> {
         let mut h = Derivation::new(Domain::MergePlan)
             .framed(b"review")
             .fixed(&root.home.to_bytes())
             .u64(root.incarnation.get())
             .fixed(&self.schema().invariant_digest().to_bytes());
-        for branch in [pair.0, pair.1] {
+        for branch in [pair.target, pair.source] {
             let r = root.reference(branch)?;
             h = h
                 .u64(branch.get())
@@ -88,14 +88,14 @@ impl RefTransaction<'_> {
         ticket: [u8; 32],
         draft: impl FnOnce(&mut Tx, &ReadView) -> Result<(), E>,
     ) -> Result<SignedPlan, E> {
-        let (target, source, from) = shown.merge_source()?;
+        let (BranchMergePair { target, source }, from) = shown.merge_source()?;
         let Operation::Branch(p, choices) = &shown.operation else {
             return Err(Error::MergePlanChanged.into());
         };
         let home = self.home;
         let reader = self.asked.reader;
         let who = reader.principal();
-        let pair = (target, source);
+        let pair = BranchMergePair { target, source };
         let pass = admit::<MergeBranchOp>(&home.shared.admission)?;
         let root = home.root()?;
         let views = home.views_of(&root, pair, reader)?;
@@ -120,18 +120,22 @@ impl RefTransaction<'_> {
             let inputs = merge_inputs(&root, (into, from), &bases)?;
             let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             tx.set_advance(crate::merging::merge_advancing(from));
-            let mut tx = home
-                .merged(
-                    tx,
-                    (&inputs, root.reference(source)?.reconciled),
-                    (choices, &BTreeSet::new()),
-                    Planning::Compute,
-                )?
-                .map_err(|_| Error::MergePlanChanged)?;
+            let super::blind::MergePreviewOutcome::Ready(mut tx) = home.merged(
+                tx,
+                (&inputs, root.reference(source)?.reconciled),
+                (choices, &BTreeSet::new()),
+                Planning::Compute,
+            )?
+            else {
+                return Err(Error::MergePlanChanged.into());
+            };
             let (mut keys, mut restamped) = inputs.landing_keys(&tx)?;
             home.admit_before_conflicts(
                 &mut tx,
-                (root.reference(target)?, root.reference(source)?),
+                crate::merge_gate::MergeRefs {
+                    target: root.reference(target)?,
+                    source: root.reference(source)?,
+                },
                 &inputs,
                 &keys,
                 Some(who),
@@ -221,8 +225,8 @@ impl SignedPlan {
     }
     pub fn inspect(&self, home: &Home, reader: Reader) -> Result<CommitPreview, Error> {
         let root = home.root()?;
-        let (target, source, _) = self.proposal.merge_source()?;
-        let pair = (target, source);
+        let (BranchMergePair { target, source }, _) = self.proposal.merge_source()?;
+        let pair = BranchMergePair { target, source };
         self.terms()?.check(
             home.review_basis(&root, pair)?,
             &home.views_of(&root, pair, reader)?,
@@ -250,12 +254,12 @@ impl SignedPlan {
         fence: impl FnOnce(&mut Tx) -> Result<Option<FreshAuthAdmission>, E>,
     ) -> Result<CommitPreview, E> {
         let pass = admit::<MergeBranchOp>(&home.shared.admission)?;
-        let (target, source, _) = self.proposal.merge_source()?;
+        let (BranchMergePair { target, source }, _) = self.proposal.merge_source()?;
         let terms = self.terms()?;
         let who = terms.reader.principal();
         let mut tx = home.begin_tx(&pass, target, Some(terms.reader))?;
         let root = tx.opening_root().clone();
-        let pair = (target, source);
+        let pair = BranchMergePair { target, source };
         terms.check(
             home.review_basis(&root, pair)?,
             &home.views_of(&root, pair, terms.reader)?,

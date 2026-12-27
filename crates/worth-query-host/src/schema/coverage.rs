@@ -69,12 +69,12 @@ pub(crate) struct End {
 
 impl Settling {
     pub(crate) fn status(&self) -> SchemaAspectId {
-        aspect_id(self.producer, "status", 0)
+        status_id(self.producer)
     }
 
     /// The posting of undecided rows by one side of their key.
     pub(crate) fn gap(&self, side: usize) -> SchemaAspectId {
-        aspect_id(self.producer, "gap", side)
+        gap_id(self.producer, side)
     }
 }
 
@@ -182,4 +182,11 @@ pub(super) fn install(
     }
     let status = AspectDecl::fields(settling.status(), settling.table, &[FieldPolicy::Open; 2]);
     Ok(builder.aspect(status))
+}
+
+pub(crate) fn status_id(producer: &str) -> SchemaAspectId {
+    aspect_id(producer, "status", 0)
+}
+pub(crate) fn gap_id(producer: &str, side: usize) -> SchemaAspectId {
+    aspect_id(producer, "gap", side)
 }

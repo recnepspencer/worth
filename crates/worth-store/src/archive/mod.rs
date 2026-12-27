@@ -28,10 +28,30 @@ pub use verify::VerifiedCheckpoint;
 use worth_id::{usize_to_u64, Derivation, Domain};
 
 type Digest = [u8; 32];
-type Inventory = BTreeMap<(u8, Digest), u64>;
-const PAGE: u8 = 1;
-const BLOB: u8 = 2;
-const CHUNK: u8 = 3;
+type Inventory = BTreeMap<(PartKind, Digest), u64>;
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+enum PartKind {
+    Page,
+    Blob,
+    Chunk,
+}
+impl PartKind {
+    fn byte(self) -> u8 {
+        match self {
+            Self::Page => 1,
+            Self::Blob => 2,
+            Self::Chunk => 3,
+        }
+    }
+    fn decode(value: u8) -> Result<Self, Error> {
+        match value {
+            1 => Ok(Self::Page),
+            2 => Ok(Self::Blob),
+            3 => Ok(Self::Chunk),
+            _ => Err(bad("unknown object kind")),
+        }
+    }
+}
 const MARKER: &str = "worth-archive";
 const FORMAT: &[u8] = b"WRTBASE1";
 
@@ -39,19 +59,19 @@ fn bad(reason: &'static str) -> Error {
     Error::corrupt("archive", 0, reason)
 }
 
-fn part_digest(kind: u8, bytes: &[u8]) -> Digest {
+fn part_digest(kind: PartKind, bytes: &[u8]) -> Digest {
     match kind {
-        PAGE => Derivation::new(Domain::RecoveryPage).fixed(bytes).finish(),
-        CHUNK => sha256(bytes),
-        _ => Derivation::new(Domain::RecoveryPart)
-            .fixed(&[kind])
+        PartKind::Page => Derivation::new(Domain::RecoveryPage).fixed(bytes).finish(),
+        PartKind::Chunk => sha256(bytes),
+        PartKind::Blob => Derivation::new(Domain::RecoveryPart)
+            .fixed(&[kind.byte()])
             .framed(bytes)
             .finish(),
     }
 }
 
-fn name(namespace: &str, kind: u8, digest: Digest) -> String {
-    format!("{namespace}-{kind}-{}", hex(&digest))
+fn name(namespace: &str, kind: PartKind, digest: Digest) -> String {
+    format!("{namespace}-{}-{}", kind.byte(), hex(&digest))
 }
 
 pub struct BackupArchive {
@@ -123,7 +143,11 @@ impl BackupArchive {
         Ok(self.parts(request, None))
     }
 
-    fn parts(&mut self, request: BackupRequest, range_retry: Option<bool>) -> BackupParts<'_> {
+    fn parts(
+        &mut self,
+        request: BackupRequest,
+        range_retry: Option<range::RangeWrite>,
+    ) -> BackupParts<'_> {
         BackupParts {
             archive: self,
             request,
@@ -193,11 +217,11 @@ pub struct BackupParts<'a> {
     bytes: u64,
     logical: u64,
     pins: Vec<BlobPin>,
-    range_retry: Option<bool>,
+    range_retry: Option<range::RangeWrite>,
 }
 
 impl BackupParts<'_> {
-    fn part(&mut self, kind: u8, bytes: &[u8]) -> Result<Digest, Error> {
+    fn part(&mut self, kind: PartKind, bytes: &[u8]) -> Result<Digest, Error> {
         let digest = part_digest(kind, bytes);
         if !self.parts.contains_key(&(kind, digest)) {
             let len = usize_to_u64(bytes.len());
@@ -220,7 +244,7 @@ impl BackupParts<'_> {
     }
 
     pub fn page(&mut self, body: &[u8], links: &[Digest]) -> Result<Digest, Error> {
-        self.part(PAGE, &page_bytes(body, links)?)
+        self.part(PartKind::Page, &page_bytes(body, links)?)
     }
 
     pub fn blob(&mut self, reader: BlobReader) -> Result<(), Error> {
@@ -235,10 +259,10 @@ impl BackupParts<'_> {
             .u64(reader.len())
             .u64(reader.len().div_ceil(width));
         reader.visit_chunks(|chunk| {
-            out.bytes(&self.part(CHUNK, chunk)?);
+            out.bytes(&self.part(PartKind::Chunk, chunk)?);
             Ok(())
         })?;
-        self.part(BLOB, &out.finish())?;
+        self.part(PartKind::Blob, &out.finish())?;
         self.pins.push(reader.into_pin());
         Ok(())
     }
@@ -274,5 +298,32 @@ impl BackupParts<'_> {
         let mut receipt = self.archive.install(verified.receipt(), &header)?;
         receipt.source = Some(covered.store().manifest.issuer());
         Ok(receipt)
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ObjectTag {
+    Base,
+    Anchor,
+    Range,
+    Part,
+}
+impl ObjectTag {
+    fn byte(self) -> u8 {
+        match self {
+            Self::Base => 1,
+            Self::Anchor => 2,
+            Self::Range => 3,
+            Self::Part => 4,
+        }
+    }
+    fn decode(raw: u8) -> Result<Self, Error> {
+        match raw {
+            1 => Ok(Self::Base),
+            2 => Ok(Self::Anchor),
+            3 => Ok(Self::Range),
+            4 => Ok(Self::Part),
+            _ => Err(bad("unknown audit object")),
+        }
     }
 }

@@ -144,7 +144,6 @@ crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController next_posture_boundary on_dirty
 crates/worth-id/src/derive.rs reference KeyedRun
 crates/worth-macros/src/program.rs program::expand observed
-crates/worth-net/src/client.rs client::WorthNetClient ReportStatus
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
@@ -163,10 +162,7 @@ crates/worth-net/src/projection.rs reference ImmediatePages Slot
 crates/worth-net/src/server.rs reference ReportConnection
 crates/worth-net/src/server.rs server::Enroll ReportConnection
 crates/worth-net/src/server.rs server::WorthNetServer::register_report enroll_reporter
-crates/worth-net/src/server/peer.rs server::peer::Peer Subscription
 crates/worth-net/src/server/peer.rs server::peer::Peer::command report
-crates/worth-net/src/server/peer.rs server::peer::Peer::subscribe Subscription
-crates/worth-net/src/server/peer.rs server::peer::Subscription Subscription
 crates/worth-net/src/server/peer/replica.rs reference ReplicaConnection
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::replica_command ping_outstanding poll
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Peer::ship poll

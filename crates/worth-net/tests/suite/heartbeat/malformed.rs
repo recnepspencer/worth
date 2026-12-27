@@ -76,6 +76,9 @@ fn exact_receipt_and_refusal_of_invalid_lengths_tags_and_columns() -> Test {
         report(1, &[0; 12], &[])?,
         frame(b"\x01\x11\xff\xff")?,
         frame(b"\x01\x12\x01")?,
+        // Canonical server-only responses.
+        frame(b"\x01\x09")?,
+        frame(b"\x01\x12\x00\x00\x00\x00\x00\x00\x00\x01\x01")?,
         vec![0x40, 0x00],
         vec![0, 1],
     ] {
@@ -88,6 +91,15 @@ fn exact_receipt_and_refusal_of_invalid_lengths_tags_and_columns() -> Test {
         ));
         assert_eq!(w.read()?, ObservedValue::Absent);
     }
+    // Unassigned WorthBin tags retain the codec's refusal.
+    let unknown = raw(&w, &mut server, &frame(b"\x01\xff")?)
+        .err()
+        .ok_or("unknown tag accepted")?;
+    assert!(matches!(
+        unknown.downcast_ref::<Error>(),
+        Some(Error::Edge(worth_http::Error::Invalid))
+    ));
+    assert_eq!(w.read()?, ObservedValue::Absent);
     for (seq, code) in [(2, 1), (2, 2), (1, 3)] {
         let reply = raw(&w, &mut server, &report(seq, &value, &[])?)?;
         assert_eq!(

@@ -3,7 +3,7 @@
 //! The trusted writer checks the whole candidate before publication.
 
 use super::{
-    blind::{observing, Blocked, Merge},
+    blind::{observing, Merge, MergePreviewOutcome},
     merge_inputs::{merge_inputs, written, MergeInputs, Planning},
     merging::{merge_advancing, MergePreview},
     proposal::Publication,
@@ -12,7 +12,7 @@ use super::{
 };
 use crate::Error;
 use std::{collections::BTreeSet, sync::Arc};
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, BranchMergePair, CommitId};
 use worth_merge::MergeAdvance;
 use worth_relational::{
     admit, directory_key, follow_identified_edges, settle_unsealed, ConflictKind, DbRoot, Draft,
@@ -51,7 +51,7 @@ impl Home {
         let reviewed = self.reviewed(
             &pass,
             &root,
-            (target, source),
+            BranchMergePair { target, source },
             (resolutions, &Publication::default()),
             None,
         )?;
@@ -63,7 +63,7 @@ impl Home {
         &self,
         pass: &GatePass<PreviewMergeOp>,
         root: &Arc<DbRoot>,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         (resolutions, publication): (&Resolutions, &Publication),
         seen: Option<(Reader, &'v (ReadView, ReadView))>,
     ) -> Result<Reviewed<'v>, Error> {
@@ -83,7 +83,7 @@ impl Home {
         };
         let proposal = publication.proposal(
             root.home,
-            (target, source),
+            BranchMergePair { target, source },
             (into, from),
             resolutions,
             Some((&bases, head, &visible)),
@@ -93,7 +93,13 @@ impl Home {
         // target's policy needs one to record the merge's approvals on, or
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(root, (target, source), &inputs, &visible, publication)?;
+            && !self.lands_by_commit(
+                root,
+                BranchMergePair { target, source },
+                &inputs,
+                &visible,
+                publication,
+            )?;
         let schema = &self.shared.schema;
         let carried = root.reference(source)?.reconciled;
         let covered = carried.covers(schema.invariant_digest());
@@ -152,11 +158,17 @@ impl Home {
                     self.merged_on(&merge, resolutions, Planning::Capture(&mut captured))?,
                     &views,
                 ) {
-                    (Ok(tx), _) => (Vec::new(), Some(tx)),
-                    (Err((conflicts, _)), None) => (conflicts, None),
-                    (Err(conflicts), Some(views)) => {
+                    (MergePreviewOutcome::Ready(tx), _) => (Vec::new(), Some(tx)),
+                    (MergePreviewOutcome::Blocked { conflicts, .. }, None) => (conflicts, None),
+                    (
+                        MergePreviewOutcome::Blocked {
+                            conflicts,
+                            disclosed,
+                        },
+                        Some(views),
+                    ) => {
                         captured = None;
-                        self.unseen_kept(&merge, resolutions, conflicts, views)?
+                        self.unseen_kept(&merge, resolutions, conflicts, disclosed, views)?
                     }
                 };
                 let shown = match (&merged, &views) {
@@ -209,7 +221,7 @@ impl Home {
         {
             self.shared.lanes.preview.remember(
                 root,
-                (target, source),
+                BranchMergePair { target, source },
                 reader,
                 (digest, resolutions),
                 &inputs,
@@ -254,7 +266,7 @@ impl Home {
         merge: &Merge<'_>,
         resolutions: &Resolutions,
         planning: Planning<'_>,
-    ) -> Result<Result<Tx, Blocked>, Error> {
+    ) -> Result<MergePreviewOutcome, Error> {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
         tx.set_advance(merge_advancing(from));
@@ -270,22 +282,33 @@ impl Home {
         (inputs, carried): (&MergeInputs, InvariantSetDigest),
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
-    ) -> Result<Result<Tx, Blocked>, Error> {
+    ) -> Result<MergePreviewOutcome, Error> {
         let conflicts = match self.merge_on(&mut tx, inputs, decided, planning) {
             Ok(merged) => merged,
-            Err(refused) => return Ok(Err((law_conflicts(Err(refused))?, None))),
+            Err(refused) => {
+                return Ok(MergePreviewOutcome::Blocked {
+                    conflicts: law_conflicts(Err(refused))?,
+                    disclosed: None,
+                })
+            }
         };
         if !conflicts.is_empty() {
-            return Ok(Err((conflicts, None)));
+            return Ok(MergePreviewOutcome::Blocked {
+                conflicts,
+                disclosed: None,
+            });
         }
         if tx.previewer().is_none()
             && let Err(refused) = tx.reconcile(carried)
         {
-            return Ok(Err((law_conflicts(Err(refused))?, None)));
+            return Ok(MergePreviewOutcome::Blocked {
+                conflicts: law_conflicts(Err(refused))?,
+                disclosed: None,
+            });
         }
         // A signed merge still has its action stage before settlement.
         if tx.actor().is_some() {
-            return Ok(Ok(tx));
+            return Ok(MergePreviewOutcome::Ready(tx));
         }
         // The identified edges follow the merged rows, and the derived outputs (unique keys and
         // index projections among them) settle from them with the claims they move, before the
@@ -296,7 +319,7 @@ impl Home {
             .and_then(|()| tx.check(None));
         let broken = law_conflicts(checked)?;
         let Some(conflict) = broken.first() else {
-            return Ok(Ok(tx));
+            return Ok(MergePreviewOutcome::Ready(tx));
         };
         let entity = conflict.entity();
         let disclosed = match tx.previewer() {
@@ -307,7 +330,10 @@ impl Home {
             .then_some(entity),
             _ => None,
         };
-        Ok(Err((broken, disclosed)))
+        Ok(MergePreviewOutcome::Blocked {
+            conflicts: broken,
+            disclosed,
+        })
     }
 }
 

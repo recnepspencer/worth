@@ -14,6 +14,7 @@ use crate::{
 use std::sync::{Arc, Weak};
 use worth_authz::{Ability, GrantTarget};
 use worth_home::{ApprovalReadiness, ReleaseFence};
+use worth_id::BranchMergePair;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{WorthEntity, WorthProgram};
 use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
@@ -62,7 +63,7 @@ impl<P: WorthProgram> MergeReview<P> {
     ) -> Result<R, Error> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
-        let (target, source, _) = binding.branches()?;
+        let (BranchMergePair { target, source }, _) = binding.branches()?;
         let reader = binding.reader;
         super::merges::require_review(&core, reader, target, source)?;
         core.rel.with_merge_candidate(
@@ -137,7 +138,7 @@ impl<P: WorthProgram> MergeReview<P> {
     fn admit(&self, resolutions: &MergeResolutions<P>, rows: &[&RawConflict]) -> Result<(), Error> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
-        let (target, source, source_head) = binding.branches()?;
+        let (BranchMergePair { target, source }, source_head) = binding.branches()?;
         core.require(target, binding.reader, Ability::Merge)?;
         let into = core.open_view(target, binding.reader, None)?.view;
         let from = core.open_view(source, binding.reader, None)?.view;

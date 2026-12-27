@@ -109,13 +109,13 @@ impl World {
                 .unwrap();
         }
     }
-    fn claim(&self, k: u8, p: &SignedPlan) -> SignedLookup {
+    fn claim(&self, k: u8, p: &SignedPlan) -> SignedLookup<worth_home::SignedClaim> {
         self.home
-            .signed_lookup(MAIN, WHO, [k; 32], p.proposal().digest(), true)
+            .claim_signed(MAIN, WHO, [k; 32], p.proposal().digest())
             .unwrap()
     }
     fn stage(&self, k: u8, p: &SignedPlan) -> CommitPreview {
-        let SignedLookup::Available(Some(claim)) = self.claim(k, p) else {
+        let SignedLookup::Available(claim) = self.claim(k, p) else {
             panic!("missing claim")
         };
         p.prepare(&self.home, claim, None, |_| Ok::<_, Error>(None))
@@ -132,7 +132,15 @@ fn winner_retains_the_ticket_and_refuses_a_second_stage() {
     let w = World::new();
     let p = w.plan(1);
     w.vote(&p);
+    let status = || {
+        w.home
+            .signed_status(MAIN, WHO, [1; 32], p.proposal().digest())
+            .unwrap()
+    };
+    let unused = status();
     let stage = w.stage(1, &p);
+    assert!(matches!(unused, SignedLookup::Available(())));
+    assert!(matches!(status(), SignedLookup::Busy));
     assert!(matches!(w.claim(1, &p), SignedLookup::Busy));
     let before = w.home.last_lsn();
     let id = w.publish(stage).unwrap().commit().unwrap();
@@ -202,9 +210,7 @@ fn crash_prefix_reopens_twice_with_all_components_or_none() {
             let home = open(&w.disk, schema(), &clock());
             let reference = home.branch(MAIN).unwrap();
             let view = home.view(MAIN, WHO, None).unwrap();
-            let receipt = home
-                .signed_lookup(MAIN, WHO, [1; 32], digest, false)
-                .unwrap();
+            let receipt = home.signed_status(MAIN, WHO, [1; 32], digest).unwrap();
             let pin = home
                 .home_records()
                 .unwrap()
@@ -255,7 +261,7 @@ fn crash_prefix_reopens_twice_with_all_components_or_none() {
                 assert_eq!(meta.signed, Some(digest.to_bytes()));
                 assert_eq!(meta.actor.value(), Some(&Value::Entity(WHO)));
             } else {
-                assert!(matches!(receipt, SignedLookup::Available(None)));
+                assert!(matches!(receipt, SignedLookup::Available(())));
                 assert_eq!(reference.head, before.head);
             }
         }
@@ -310,7 +316,7 @@ fn work_stops_at_preparation_and_recovery_reads_settled_outputs() {
     disk.crash();
     let home = open(&disk, counted(), &clock());
     assert!(matches!(
-        home.signed_lookup(MAIN, WHO, [1; 32], digest, false),
+        home.signed_status(MAIN, WHO, [1; 32], digest),
         Ok(SignedLookup::Published(..))
     ));
     assert_eq!(

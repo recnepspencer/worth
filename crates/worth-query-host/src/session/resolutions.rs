@@ -1,8 +1,9 @@
 //! Choices can only be issued for an immutable, disclosed proposal.
 //! The original digest includes any choices from an earlier review round.
-use crate::{ApprovalProposal, ApprovalSubject, BranchId, CommitId, Error, HomeId};
+use crate::{ApprovalProposal, ApprovalSubject, CommitId, Error, HomeId};
 use std::marker::PhantomData;
 use std::sync::Arc;
+use worth_id::BranchMergePair;
 use worth_query_decl::WorthProgram;
 use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
 
@@ -15,14 +16,14 @@ pub(super) struct Binding {
 }
 
 impl Binding {
-    pub fn branches(&self) -> Result<(BranchId, BranchId, CommitId), Error> {
+    pub fn branches(&self) -> Result<(BranchMergePair, CommitId), Error> {
         match self.proposal.subject() {
             ApprovalSubject::BranchSource {
                 target,
                 source,
                 source_head,
                 ..
-            } => Ok((target, source, source_head)),
+            } => Ok((BranchMergePair { target, source }, source_head)),
             _ => Err(worth_relational::Error::MergePlanChanged.into()),
         }
     }
@@ -49,10 +50,10 @@ impl<P: WorthProgram> MergeResolutions<P> {
         &self,
         home: HomeId,
         reader: Reader,
-        pair: (BranchId, BranchId),
+        pair: BranchMergePair,
     ) -> Result<(CommitId, CommitId), Error> {
-        let (target, source, from) = self.binding.branches()?;
-        if self.binding.home != home || self.binding.reader != reader || pair != (target, source) {
+        let (bound, from) = self.binding.branches()?;
+        if self.binding.home != home || self.binding.reader != reader || pair != bound {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
         Ok((self.binding.target_head, from))

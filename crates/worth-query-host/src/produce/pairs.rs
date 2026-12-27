@@ -135,7 +135,7 @@ impl Inputs {
                 plan: lowered
                     .ok_or(Error::Undeclared { name: index.name() })?
                     .plan,
-                status: producer.map(|(_, producer)| aspect_id(producer, "status", 0)),
+                status: producer.map(|(_, producer)| crate::schema::status_id(producer)),
             })
         };
         let links = pair.linked.iter().map(|input| {

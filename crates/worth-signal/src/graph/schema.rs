@@ -5,7 +5,7 @@
 
 use worth_ptree::{CountAndMaxStamp, NodeStore, RegionLaw};
 
-use crate::graph::node::{Derived, Settlement};
+use crate::graph::node::{Settlement, SignalFamily};
 use crate::graph::paged::Paged;
 
 pub(crate) enum Kind<K, V, R, N, G: RegionLaw>
@@ -13,7 +13,7 @@ where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     Input,
-    Derived(Derived<K, V, R, N, G>),
+    Derived(SignalFamily<K, V, R, N, G>),
     /// A slot a removal vacated, free for the next node declared.
     Removed,
 }
@@ -69,7 +69,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> GraphSchema<K,
     // There is one kind per node slot, so a slot past the end is never
     // asked about; it would read as no node of any kind.
 
-    pub(crate) fn derived(&self, node: usize) -> Option<&Derived<K, V, R, N, G>> {
+    pub(crate) fn derived(&self, node: usize) -> Option<&SignalFamily<K, V, R, N, G>> {
         match self.kinds.get(node) {
             Some(Kind::Input | Kind::Removed) | None => None,
             Some(Kind::Derived(derived)) => Some(derived),

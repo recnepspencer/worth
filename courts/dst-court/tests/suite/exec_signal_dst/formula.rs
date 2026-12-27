@@ -181,7 +181,7 @@ pub fn node(
     formula: Formula,
     ids: Arc<Vec<NodeId>>,
     source: SourceId,
-) -> Signal<u64, i64, Cell, Store> {
+) -> Signal<worth_signal::SignalFamily<u64, i64, Cell, Store>> {
     Signal::derive(move |reads: &mut SignalReads<'_>| {
         eval(
             &formula,

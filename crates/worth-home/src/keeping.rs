@@ -61,7 +61,15 @@ impl Home {
                         parent: branch,
                         forked_at: Some(to),
                     };
-                    home = super::noted::history_rows(root, (branch, id), note, home)?;
+                    home = super::noted::history_rows(
+                        root,
+                        worth_id::BranchTransition {
+                            from: branch,
+                            branch: id,
+                        },
+                        note,
+                        home,
+                    )?;
                     line = Some(id);
                     ops.push(RefOp::OpenRef {
                         feature: false,

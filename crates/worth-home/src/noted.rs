@@ -163,7 +163,7 @@ impl Home {
             let history = plan.protection == ForkProtection::HistoryLine;
             let home = opening_rows(
                 root,
-                (from, branch),
+                worth_id::BranchTransition { from, branch },
                 protection,
                 (note, history),
                 Vec::new(),
@@ -324,7 +324,7 @@ fn history_protection(root: &DbRoot, from: BranchId) -> Result<BranchProtection,
 /// the records `note` answers, landing with `beside`.
 pub(super) fn opening_rows(
     root: &DbRoot,
-    (from, branch): (BranchId, BranchId),
+    worth_id::BranchTransition { from, branch }: worth_id::BranchTransition,
     protection: Option<BranchProtection>,
     (note, history): (ForkNote, bool),
     mut beside: Vec<LoggedWrite>,
@@ -343,12 +343,18 @@ pub(super) fn opening_rows(
 /// [`opening_rows`] for a line of `from`'s own history.
 pub(super) fn history_rows(
     root: &DbRoot,
-    (from, line): (BranchId, BranchId),
+    worth_id::BranchTransition { from, branch: line }: worth_id::BranchTransition,
     note: ForkNote,
     beside: Vec<LoggedWrite>,
 ) -> Result<Vec<LoggedWrite>, Error> {
     let protection = history_protection(root, from)?;
-    opening_rows(root, (from, line), Some(protection), (note, true), beside)
+    opening_rows(
+        root,
+        worth_id::BranchTransition { from, branch: line },
+        Some(protection),
+        (note, true),
+        beside,
+    )
 }
 
 /// Refuses deleting `branch` when it is main or a gesture is open over it;

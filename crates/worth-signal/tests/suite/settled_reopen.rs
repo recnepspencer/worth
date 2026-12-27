@@ -39,7 +39,7 @@ impl Ledger {
         let level = graph.add_input(5).expect("level");
         let gate = graph.add_input(1).expect("gate");
         let run = tick();
-        let smooth = Signal::<u64, i64>::derive(move |reads| {
+        let smooth = Signal::<worth_signal::SignalFamily<u64, i64>>::derive(move |reads| {
             run();
             Ok(*reads.get(level)?)
         });
@@ -48,34 +48,42 @@ impl Ledger {
             .expect("smooth");
         let run = tick();
         let coarse = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(*reads.get(smooth)?)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(*reads.get(smooth)?)
+                },
+            ))
             .expect("coarse");
         let run = tick();
         let sign = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(reads.get(level)?.signum())
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(reads.get(level)?.signum())
+                },
+            ))
             .expect("sign");
         let run = tick();
         let signed = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(reads.get(sign)? * 100)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(reads.get(sign)? * 100)
+                },
+            ))
             .expect("signed");
         let run = tick();
         let history = graph
-            .add(Signal::<u64, i64>::history(move |reads, previous| {
-                run();
-                Ok(previous.copied().unwrap_or(0) + reads.get(level)?)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::history(
+                move |reads, previous| {
+                    run();
+                    Ok(previous.copied().unwrap_or(0) + reads.get(level)?)
+                },
+            ))
             .expect("history");
         let run = tick();
-        let gated = Signal::<u64, i64>::derive(move |reads| {
+        let gated = Signal::<worth_signal::SignalFamily<u64, i64>>::derive(move |reads| {
             run();
             Ok(reads.get(level)? * 2)
         });

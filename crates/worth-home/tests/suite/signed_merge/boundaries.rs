@@ -31,7 +31,7 @@ fn voter_grant_expires_at_the_inclusive_publication_boundary() {
     time.advance(Duration::from_micros(10)).unwrap();
     assert!(w.publish(stage).is_err());
     assert_eq!(w.home.last_lsn(), before);
-    assert!(matches!(w.claim(1, &p), SignedLookup::Available(Some(_))));
+    assert!(matches!(w.claim(1, &p), SignedLookup::Available(_)));
 }
 
 fn wide(limit: u64) -> Result<(), Error> {
@@ -49,7 +49,7 @@ fn wide(limit: u64) -> Result<(), Error> {
     });
     w.vote(&p);
     let before = w.home.last_lsn();
-    let SignedLookup::Available(Some(claim)) = w.claim(1, &p) else {
+    let SignedLookup::Available(claim) = w.claim(1, &p) else {
         panic!("claim")
     };
     let result = p
@@ -101,7 +101,7 @@ fn returning_to_the_same_source_commit_does_not_restore_its_generation() {
     let before = w.home.last_lsn();
     assert!(w.publish(staged).is_err());
     assert_eq!(w.home.last_lsn(), before);
-    assert!(matches!(w.claim(1, &p), SignedLookup::Available(Some(_))));
+    assert!(matches!(w.claim(1, &p), SignedLookup::Available(_)));
     assert_ne!(w.plan(1).proposal().digest(), p.proposal().digest());
 }
 
@@ -179,7 +179,7 @@ fn losing_a_tag_compare_or_source_protection_publishes_no_other_edits() {
             .named_branch("verified")
             .unwrap()
             .is_none());
-        assert!(matches!(w.claim(1, &p), SignedLookup::Available(Some(_))));
+        assert!(matches!(w.claim(1, &p), SignedLookup::Available(_)));
     }
 }
 

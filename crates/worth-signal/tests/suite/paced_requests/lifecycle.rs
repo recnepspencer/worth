@@ -149,7 +149,7 @@ fn removing_a_producer_relinks_to_the_snapshot_without_cancelling_serial_work() 
         .unwrap();
     let n = g
         .add(
-            Signal::<u64, i64, Cell>::request(serialized(), move |r| {
+            Signal::<worth_signal::SignalFamily<u64, i64, Cell>>::request(serialized(), move |r| {
                 Ok(r.row(source, &1)?.map_or(0, |row| row.value))
             })
             .pace(Temporal::Debounce(span(2))),

@@ -9,12 +9,46 @@ const ENROLL: u8 = 16;
 const REPORT: u8 = 17;
 const RECEIPT: u8 = 18;
 
-pub(crate) enum Packet {
-    Frame(WorthFrame),
+pub(crate) enum ClientFrame {
+    Subscribe {
+        path: String,
+        params: crate::ProjectionValue,
+    },
+    Resume {
+        path: String,
+        params: crate::ProjectionValue,
+        cursor: String,
+    },
+    Credit {
+        stream: u32,
+        frames: u16,
+    },
+    KeepAlive,
+    Unsubscribe,
     Replica(Vec<u8>),
     Enroll(String),
     Report(String, u64, Vec<u8>),
-    Receipt(u64, ReportStatus),
+}
+pub(crate) enum Delivery {
+    Reset {
+        page: crate::ProjectionValue,
+        cursor: String,
+    },
+    Delta {
+        changes: Vec<crate::ProjectionValue>,
+        cursor: String,
+    },
+    UpToDate(String),
+    /// A blob or acknowledgement supplied verbatim to an active subscriber.
+    Payload(WorthFrame),
+    PageTooLarge,
+    Withdraw,
+    Revoked,
+}
+pub(crate) enum ServerFrame {
+    Delivery(Delivery),
+    Replica(Vec<u8>),
+    Receipt(Packet),
 }
 
 fn size(n: usize) -> Result<[u8; 2], Error> {
@@ -81,10 +115,11 @@ fn sequence(data: &[u8]) -> Result<(u64, &[u8]), Error> {
     }
 }
 
-impl Packet {
+impl ClientFrame {
     pub fn decode(data: &[u8]) -> Result<Self, Error> {
         match data {
             [1, 19, body @ ..] => Ok(Self::Replica(body.to_vec())),
+            [1, RECEIPT, ..] => Err(Error::Invalid),
             [1, tag @ (ENROLL | REPORT), body @ ..] => {
                 let (name, tail) = field(body)?;
                 let channel = std::str::from_utf8(name).map_err(|_| Error::Invalid)?;
@@ -101,19 +136,76 @@ impl Packet {
                 }
                 Ok(Self::Report(channel.to_owned(), seq, value.to_vec()))
             }
-            [1, RECEIPT, body @ ..] => {
-                let (seq, code) = sequence(body)?;
-                Ok(Self::Receipt(
-                    seq,
-                    match code {
-                        [1] => ReportStatus::Accepted,
-                        [2] => ReportStatus::Duplicate,
-                        [3] => ReportStatus::Superseded,
-                        _ => return Err(Error::Invalid),
-                    },
-                ))
-            }
-            _ => Ok(Self::Frame(WorthBin::decode(data)?)),
+            _ => match WorthBin::decode(data)? {
+                WorthFrame::Subscribe { path, params } => Ok(Self::Subscribe { path, params }),
+                WorthFrame::Resume {
+                    path,
+                    params,
+                    cursor,
+                } => Ok(Self::Resume {
+                    path,
+                    params,
+                    cursor,
+                }),
+                WorthFrame::Credit { stream, frames } => Ok(Self::Credit { stream, frames }),
+                WorthFrame::KeepAlive => Ok(Self::KeepAlive),
+                WorthFrame::Unsubscribe => Ok(Self::Unsubscribe),
+                WorthFrame::Reset { .. }
+                | WorthFrame::Delta { .. }
+                | WorthFrame::Ack { .. }
+                | WorthFrame::BlobChunk(_)
+                | WorthFrame::UpToDate { .. }
+                | WorthFrame::Revoked
+                | WorthFrame::PageTooLarge
+                | WorthFrame::Withdraw
+                | WorthFrame::Action { .. }
+                | WorthFrame::Answer(_) => Err(Error::Invalid),
+            },
         }
+    }
+}
+impl ServerFrame {
+    pub fn decode(data: &[u8]) -> Result<Self, Error> {
+        match data {
+            [1, 19, body @ ..] => Ok(Self::Replica(body.to_vec())),
+            [1, ENROLL | REPORT, ..] => Err(Error::Invalid),
+            [1, RECEIPT, body @ ..] => Ok(Self::Receipt(Packet::decode(body)?)),
+            _ => Ok(Self::Delivery(match WorthBin::decode(data)? {
+                WorthFrame::Reset { page, cursor } => Delivery::Reset { page, cursor },
+                WorthFrame::Delta { changes, cursor } => Delivery::Delta { changes, cursor },
+                WorthFrame::UpToDate { cursor } => Delivery::UpToDate(cursor),
+                frame @ (WorthFrame::Ack { .. } | WorthFrame::BlobChunk(_)) => {
+                    Delivery::Payload(frame)
+                }
+                WorthFrame::PageTooLarge => Delivery::PageTooLarge,
+                WorthFrame::Withdraw => Delivery::Withdraw,
+                WorthFrame::Revoked => Delivery::Revoked,
+                WorthFrame::Credit { .. }
+                | WorthFrame::KeepAlive
+                | WorthFrame::Answer(_)
+                | WorthFrame::Subscribe { .. }
+                | WorthFrame::Unsubscribe
+                | WorthFrame::Resume { .. }
+                | WorthFrame::Action { .. } => return Err(Error::Invalid),
+            })),
+        }
+    }
+}
+
+/// A report receipt after checking both its sequence and disposition.
+pub(crate) struct Packet {
+    pub sequence: u64,
+    pub status: ReportStatus,
+}
+impl Packet {
+    fn decode(body: &[u8]) -> Result<Self, Error> {
+        let (sequence, code) = sequence(body)?;
+        let status = match code {
+            [1] => ReportStatus::Accepted,
+            [2] => ReportStatus::Duplicate,
+            [3] => ReportStatus::Superseded,
+            _ => return Err(Error::Invalid),
+        };
+        Ok(Self { sequence, status })
     }
 }

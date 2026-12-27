@@ -91,7 +91,9 @@ pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 pub use explain::{Cause, Explanation, ReadRole, Reading};
 pub use impact::{CausalBudget, Impact, ImpactSeed};
 pub use layout::SourceLayout;
-pub use node::{EvaluationMode, External, History, NodeId, NodeSpec, Pure, Settlement, Signal};
+pub use node::{
+    EvaluationMode, External, History, NodeId, NodeSpec, Pure, Settlement, Signal, SignalFamily,
+};
 pub use obligation::{
     AsyncPolicy, AttemptId, Backoff, Command, Completion, CompletionToken, ObligationParts, Phase,
     RetryLimit, RetryPolicy, Serving, Supersede,
@@ -104,7 +106,7 @@ pub use source::SourceId;
 pub use stage::EvaluatedWave;
 
 use crate::graph::branch::Branch;
-use crate::graph::node::Derived;
+
 use crate::graph::schema::{GraphSchema, Kind};
 use crate::graph::slot::Slot;
 use crate::graph::source::SourceState;
@@ -172,7 +174,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.add_derived(spec.into().0.ok_or(Error::DuplicateGate)?)
     }
 
-    fn add_derived(&mut self, derived: Derived<K, V, R, N, G>) -> Result<NodeId, Error> {
+    fn add_derived(&mut self, derived: SignalFamily<K, V, R, N, G>) -> Result<NodeId, Error> {
         if let Some((node, _)) = derived.predicate {
             self.check(node)?;
         }

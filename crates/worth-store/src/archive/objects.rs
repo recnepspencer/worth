@@ -53,7 +53,7 @@ impl BackupArchive {
         from: &BlobStore,
         refs: BlobCharges,
         attempt: Digest,
-        retry: bool,
+        retry: super::range::RangeWrite,
         limits: RecoveryLimits,
     ) -> Result<(u64, u64, Digest), Error> {
         let mut parts = self.parts(

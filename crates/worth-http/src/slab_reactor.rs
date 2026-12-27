@@ -16,6 +16,24 @@ pub struct ConnectionId {
     generation: u64,
 }
 
+/// Outstanding application records, excluding transport preambles.
+// v2-guard: plain-data
+#[derive(Default)]
+pub struct RecordStats {
+    pub frames: usize,
+    pub bytes: usize,
+}
+impl FromIterator<usize> for RecordStats {
+    fn from_iter<T: IntoIterator<Item = usize>>(lengths: T) -> Self {
+        let mut stats = Self::default();
+        for length in lengths {
+            stats.frames += 1;
+            stats.bytes += length;
+        }
+        stats
+    }
+}
+
 // v2-guard: plain-data
 #[derive(Debug)]
 pub struct Progress {
