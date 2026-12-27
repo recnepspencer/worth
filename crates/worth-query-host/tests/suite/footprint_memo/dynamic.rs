@@ -215,6 +215,10 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
     let pin = s.pin().unwrap();
     assert_eq!(pin.class_child_keyed::<Child>(a, b"x").unwrap(), Some(id));
     assert_eq!(pin.class_child_keyed::<Child>(a, b"y").unwrap(), None);
+    edit(&s, |d| d.subaction::<Edit>().delete(other));
+    assert_eq!(observe(), (0, 1));
+    edit(&s, |d| d.subaction::<Edit>().delete(id));
+    assert_eq!(observe(), (0, 0)); // The original absence is valid again.
 }
 
 #[test]
@@ -377,8 +381,7 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
                     .insert_class_child_keyed(hidden, b"one", row)
             })
         });
-        let after = observe();
-        assert_eq!(after, (0, 7, posture));
+        assert_eq!(observe(), (0, 7, posture));
         let pin = reader.pin().unwrap();
         assert_eq!(
             pin.class_child_keyed::<Child>(hidden, b"one").unwrap(),
@@ -388,11 +391,10 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
             edit(&editor, |d| {
                 d.subaction::<Edit>().in_scope(private).delete(child)
             });
-            let (runs, _, next) = observe();
-            assert_eq!(runs, 1);
-            assert_ne!(posture, next);
         }
-        after
+        let (runs, value, next) = observe();
+        assert_eq!((runs, value, next), (0, 7, posture));
+        (runs, value.to_le_bytes(), next)
     };
     assert_eq!(world(false), world(true));
 }
