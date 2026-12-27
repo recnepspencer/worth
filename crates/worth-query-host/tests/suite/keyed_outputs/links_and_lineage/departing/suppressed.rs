@@ -1,0 +1,140 @@
+//! Merged inputs can ask for less than the source had already made. What
+//! only the source holds cannot be consumed on the target.
+use super::*;
+
+const HOLD: u64 = 80;
+
+/// Follows its departing slots, splitting only while the price allows it.
+/// Mode 12 keeps the third part and reunites the others.
+fn holding() -> World {
+    let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
+            let mode = r.field(id, Order::MODE)?;
+            let price = r.field(id, Order::PRICE)?;
+            let package = |part| Package { part, price };
+            let prior = r.departing::<Package>()?;
+            let whole = mode != 0 && (mode == 1 || price >= HOLD);
+            let held: Vec<_> = prior.iter().map(|p| p.key()).collect();
+            match (whole, held.as_slice()) {
+                (true, []) => {
+                    let slot = rows.put(b"whole", package(0))?;
+                    rows.name(slot, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                }
+                (true, [one]) => drop(rows.put(one, package(0))?),
+                (true, parts) => {
+                    let slot = rows.put(b"joined", package(0))?;
+                    rows.name(slot, NamePlan::merge(parts))?;
+                }
+                (false, [one]) if mode > 1 => {
+                    for index in 1..=mode {
+                        let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                        rows.name(
+                            slot,
+                            NamePlan::split::<Names, _>(one, Role::Side, Side { index }),
+                        )?;
+                    }
+                }
+                (false, [a, b, c]) if mode == 12 => {
+                    let slot = rows.put(b"pair", package(1))?;
+                    rows.name(slot, NamePlan::merge(&[a, b]))?;
+                    rows.put(c, package(3))?;
+                }
+                (false, _) if mode > 1 => {
+                    for p in &prior {
+                        rows.put(p.key(), package(p.field(Package::PART)?))?;
+                    }
+                }
+                _ => {}
+            }
+            Ok(mode)
+        })
+        .produce::<Contents, Package>(|r, id| {
+            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
+        })
+        .produce::<Total, Order>(|r, id| r.field(id, Order::MODE))
+        .open()
+        .unwrap()
+        .0;
+    start_with(home, 1)
+}
+
+fn merged(w: &World, source: worth_query_host::BranchId) -> Vec<History> {
+    let b = w.s.branches();
+    let review = b.preview_merge(source, None).unwrap();
+    assert!(!review.fast_forward());
+    let choices = review.resolutions();
+    let shown = review.with_candidate(&choices, |v| histories(v)).unwrap();
+    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
+        .unwrap();
+    assert_eq!(current(&w.s), shown);
+    shown
+}
+
+#[test]
+fn a_held_whole_survives_parts_the_source_still_holds() {
+    for steps in [&[2][..], &[3], &[3, 12]] {
+        let w = holding();
+        let original = current(&w.s);
+        let source = w.fork();
+        for &mode in steps {
+            w.mode(mode).unwrap();
+        }
+        assert!(current(&w.s).len() > 1);
+        w.s.branches().switch(MAIN).unwrap();
+        w.price(HOLD);
+        assert_eq!(merged(&w, source), original);
+        w.price(HOLD + 1);
+        assert_eq!(current(&w.s), original);
+    }
+}
+
+#[test]
+fn a_retired_root_returns_when_the_split_of_its_restoration_is_held() {
+    let w = holding();
+    let original = current(&w.s);
+    w.mode(0).unwrap();
+    let source = w.fork();
+    w.mode(1).unwrap();
+    w.mode(2).unwrap();
+    w.s.branches().switch(MAIN).unwrap();
+    w.price(HOLD);
+    assert_eq!(merged(&w, source), original);
+}
+
+#[test]
+fn a_partial_reunion_lands_beside_the_part_it_left_alone() {
+    let w = holding();
+    let source = w.fork();
+    w.mode(3).unwrap();
+    w.mode(12).unwrap();
+    let expected = current(&w.s);
+    assert_eq!(expected.len(), 2);
+    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        d.relate::<Reserved>(w.manifest, expected[0].entity)?;
+        d.relate::<Note>(w.manifest, expected[1].entity)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    w.s.branches().switch(MAIN).unwrap();
+    w.price(72);
+    assert_eq!(merged(&w, source), expected);
+    let pin = w.s.pin().unwrap();
+    assert!(pin
+        .edge::<Reserved>(w.manifest, expected[0].entity)
+        .unwrap());
+    assert!(pin.edge::<Note>(w.manifest, expected[1].entity).unwrap());
+}
+
+#[test]
+fn the_target_keeps_its_own_split_of_a_whole_the_source_reunited() {
+    let w = holding();
+    let source = w.fork();
+    w.mode(2).unwrap();
+    w.mode(1).unwrap();
+    assert_eq!(current(&w.s)[0].parents.len(), 2);
+    let b = w.s.branches();
+    b.switch(MAIN).unwrap();
+    w.mode(2).unwrap();
+    let parts = current(&w.s);
+    assert_eq!(merged(&w, source), parts);
+}

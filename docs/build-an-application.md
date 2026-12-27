@@ -1599,7 +1599,7 @@ input once.
 
 Inside `produce_terminal_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
-For a merge or revert this is the target head. Each `Departing<Parcel>`
+A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 has its exact `key()`, typed `entity`, writer fields such as
 `field(Parcel::AREA)?` and optional `lineage` with disclosed adjacent
 names. Results follow key order and exclude other subjects, even under
@@ -1611,6 +1611,19 @@ name plan. To split it, pass that key to each `NamePlan::split`. To
 reunite several parts, pass their keys to `NamePlan::merge` and put
 the result under a distinct key. Subsequent edits can keep that joined
 key or split it again.
+
+A merge or an adopted gesture also shows the slots only its source
+holds, so a parcel the source split and reunited over several commits
+arrives as the reunited row, with its history and links. A slot the
+source consumed is left out. If both branches moved the same name, the
+writer reads the target head instead. When the merged inputs ask the
+producer to consume, or leave out, a reunited row that only the source
+held, the producer runs once more on the target head alone.
+
+A link someone authored on the target follows its row into the one row
+the source reunited it into. If the row now stands as several parts, or
+as none, the relation's `on_delete` rule applies: the link detaches or
+the merge refuses.
 
 For a root that can return after all its parts have gone, use
 `NamePlan::renewable_birth::<Names>(occurrence)` from the first birth.

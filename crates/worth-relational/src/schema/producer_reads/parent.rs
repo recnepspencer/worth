@@ -1,20 +1,80 @@
 //! Reads of the opening head fence publication but never subscribe a
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
-use super::{rank::Position, DerivedReads, Unproduced};
-use crate::rows::{Draft, ReadSet, RowSpace};
+use super::{rank::Position, DerivedReads, Local, PlannedName, Unproduced};
+use crate::rows::{ownership, Draft, ReadSet, RowKey, RowSpace};
+use crate::schema::{DerivedDecl, DerivedOutput};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 
 pub(crate) struct Parent<'a> {
     base: &'a RowSpace,
+    incoming: Option<&'a Incoming>,
     reads: Mutex<Vec<ReadSet>>,
 }
 
+/// The slots a landing leaves standing, for each writer whose rows only
+/// the source moved on. The commit that lands them decides these once.
+pub(crate) struct Incoming {
+    pub(crate) source: RowSpace,
+    pub(crate) sets: BTreeMap<RowKey, Standing>,
+    /// The row here that each source row lands on, where they differ.
+    pub(crate) ids: BTreeMap<EntityId, EntityId>,
+}
+
+pub(crate) struct Standing {
+    /// The disclosure owner, as the source knows it.
+    pub(crate) owner: EntityId,
+    pub(crate) slots: BTreeMap<Local, Holder>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Holder {
+    Target(EntityId),
+    /// A source row, and whether its name descends from another.
+    Source {
+        id: EntityId,
+        descends: bool,
+    },
+}
+
+impl Standing {
+    /// Whether settlement can land `emitted` on this image. The
+    /// target cannot consume a row only the source held, nor land one
+    /// member of a lineage without the rest.
+    fn admits(&self, emitted: &super::Emissions) -> bool {
+        let taken = |local: &Local, plan: &PlannedName| {
+            let mut parents = plan.parents(local.0).into_iter().filter(|key| key != local);
+            parents.any(|key| matches!(self.slots.get(&key), Some(Holder::Source { .. })))
+        };
+        let descended = |holder: &Holder| matches!(holder, Holder::Source { descends: true, .. });
+        !emitted.names.iter().any(|(local, plan)| taken(local, plan))
+            && (self.slots.iter().filter(|(_, holder)| descended(holder)))
+                .all(|(local, _)| emitted.rows.contains_key(local))
+    }
+}
+
+impl<B> PlannedName<B> {
+    /// The slots of `table` this name comes from.
+    pub(crate) fn parents(&self, table: u32) -> Vec<Local> {
+        match self {
+            Self::Birth(..) | Self::Retire => Vec::new(),
+            Self::Split(key, _) => vec![(table, key.clone())],
+            Self::Merge(keys) => keys.iter().map(|key| (table, key.clone())).collect(),
+            Self::MergeKeeping(keeper, absorbed) => std::iter::once(keeper)
+                .chain(absorbed)
+                .map(|key| (table, key.clone()))
+                .collect(),
+        }
+    }
+}
+
 impl<'a> Parent<'a> {
-    pub(crate) fn new(base: &'a RowSpace) -> Self {
+    pub(crate) fn new(base: &'a RowSpace, incoming: Option<&'a Incoming>) -> Self {
         Self {
             base,
+            incoming,
             reads: Mutex::default(),
         }
     }
@@ -30,6 +90,7 @@ impl<'a> Parent<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Terminal {
     pub(crate) subject: EntityId,
     pub(crate) output: SchemaAspectId,
@@ -38,12 +99,57 @@ pub(crate) struct Terminal {
     pub(crate) via: u32,
 }
 
-impl DerivedReads<'_, '_> {
+/// Which prior slots an evaluation reads.
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+pub(super) enum Image {
+    #[default]
+    Unread,
+    /// What a landing leaves standing.
+    Standing,
+    /// The opening head alone.
+    Opening,
+}
+
+impl<'r> DerivedReads<'r, '_> {
+    /// Merged inputs may ask for less than the source had already made.
+    /// The target's own slots then decide, as they would for an edit.
+    pub(super) fn produce(
+        &mut self,
+        decl: &DerivedDecl,
+        child: Option<(&[u8], &[u8])>,
+    ) -> Result<DerivedOutput, Unproduced> {
+        let result = self.run(decl, child);
+        let incomplete = self.undisclosed || self.pending.is_some() || self.fault.is_some();
+        if self.image != Image::Standing || incomplete {
+            return result;
+        }
+        let refused = result.is_err() || self.emission_failed || self.standing.is_some();
+        let landed = self.incoming().map(|(_, set)| set.admits(&self.emitted));
+        if !refused && landed != Some(false) {
+            return result;
+        }
+        self.image = Image::Opening;
+        self.emitted = Default::default();
+        self.emission_failed = false;
+        self.standing = None;
+        self.run(decl, child)
+    }
+
+    fn incoming(&self) -> Option<(&'r Incoming, &'r Standing)> {
+        let incoming = self.parent?.incoming?;
+        let set = incoming.sets.get(&ownership(self.subject, self.output))?;
+        Some((incoming, set))
+    }
+
     pub(crate) fn with_parent<T>(
         &mut self,
         table: TableId,
         fields: &[SchemaAspectId],
-        read: impl FnOnce(&mut Draft, Terminal) -> Result<T, crate::Error>,
+        read: impl FnOnce(
+            &mut Draft,
+            Terminal,
+            Option<(&Incoming, &Standing)>,
+        ) -> Result<T, crate::Error>,
     ) -> Result<T, Unproduced> {
         let Some(parent) = self.parent.filter(|_| {
             matches!(self.position, Some(Position::Terminal(_)))
@@ -78,8 +184,12 @@ impl DerivedReads<'_, '_> {
             owner: self.subject_scope()?,
             scope: at.scope,
         };
+        let incoming = self.incoming().filter(|_| self.image != Image::Opening);
+        if incoming.is_some() {
+            self.image = Image::Standing;
+        }
         let mut rows = Draft::new(parent.base.clone());
-        let result = read(&mut rows, writer);
+        let result = read(&mut rows, writer, incoming);
         parent
             .reads
             .lock()

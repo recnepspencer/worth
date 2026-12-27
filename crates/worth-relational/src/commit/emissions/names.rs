@@ -62,19 +62,6 @@ pub(super) fn continues(
     })
 }
 
-/// The rows a plan's name comes from.
-pub(super) fn parents(table: u32, plan: &PlannedName<NameSpec>) -> Vec<Local> {
-    match plan {
-        PlannedName::Birth(..) | PlannedName::Retire => Vec::new(),
-        PlannedName::Split(key, _) => vec![(table, key.clone())],
-        PlannedName::Merge(keys) => keys.iter().map(|key| (table, key.clone())).collect(),
-        PlannedName::MergeKeeping(keeper, absorbed) => std::iter::once(keeper)
-            .chain(absorbed)
-            .map(|key| (table, key.clone()))
-            .collect(),
-    }
-}
-
 /// Takes the name of a departing row, or of the row a merge keeps, once.
 fn consume(
     tx: &mut Tx,
@@ -282,7 +269,7 @@ impl Pool {
                 let Some(plan) = plans.get(local) else {
                     continue;
                 };
-                let parents = parents(local.0, plan);
+                let parents = plan.parents(local.0);
                 let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
                 let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
