@@ -28,9 +28,22 @@ impl ProducerReads<'_, '_, '_> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Unproduced> {
+        self.resolve_stored_name(name.id().to_bytes(), selection)
+    }
+
+    /// Verify a stored entity name and follow its disclosed lineage under
+    /// the same read restrictions as [`Self::resolve_name`]. A withheld
+    /// root is tracked and refused exactly like an absent one.
+    pub fn resolve_stored_name(
+        &mut self,
+        bytes: [u8; 32],
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Unproduced> {
+        let name = worth_value::PersistentNameId::from_bytes(bytes);
         let (declared, producer) = (&self.inputs.declared, self.producer);
         let admit = |table: TableId| admitted(declared.contains_key(&table), producer);
-        self.reads.resolve_admitting(name, selection, &admit)
+        self.reads
+            .resolve_admitting::<worth_relational::OfEntity>(name, selection, &admit)
     }
 
     /// Select a direct child by its role and complete typed label, then
