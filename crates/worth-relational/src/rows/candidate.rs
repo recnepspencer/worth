@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Bound, RangeInclusive};
+use std::sync::{Arc, OnceLock};
 
 use super::cell::StoredCell;
 use super::cell::{Phase, AUTHORED};
@@ -35,8 +36,10 @@ pub(super) struct RowCandidate {
     /// this already contains every accepted phase of the transaction.
     root: RowSpace,
     /// Original pre-action image for committed reads and writer fences.
-    opening: Option<std::sync::Arc<RowSpace>>,
+    opening: Option<Arc<RowSpace>>,
     writes: BTreeMap<RowKey, Written>,
+    // Shared with readers of this revision only. A rebase changes the before images.
+    effective: OnceLock<Arc<Vec<RowChange>>>,
     /// Keys written to take this commit's stamp even where the cell is the
     /// base's: a merge's writes ([`Self::restamp`]).
     restamped: BTreeSet<RowKey>,
@@ -47,6 +50,7 @@ pub(super) struct RowCandidate {
 impl RowCandidate {
     pub(crate) fn new(base: RowSpace) -> Self {
         Self {
+            effective: OnceLock::new(),
             root: base,
             opening: None,
             writes: BTreeMap::new(),
@@ -72,6 +76,7 @@ impl RowCandidate {
     }
 
     pub(super) fn restore_key(&mut self, key: RowKey, saved: SavedWrite) {
+        self.effective.take();
         match saved.written {
             Some(written) => {
                 self.writes.insert(key, written);
@@ -90,6 +95,7 @@ impl RowCandidate {
     /// The same writes over `base`.
     pub(super) fn onto(&self, base: RowSpace) -> Self {
         Self {
+            effective: OnceLock::new(),
             root: base,
             opening: None,
             ..self.clone()
@@ -98,7 +104,7 @@ impl RowCandidate {
 
     pub(super) fn over_prefix(opening: &RowSpace, prefix: &RowSpace) -> Self {
         Self {
-            opening: Some(std::sync::Arc::new(opening.clone())),
+            opening: Some(Arc::new(opening.clone())),
             ..Self::new(prefix.clone())
         }
     }
@@ -147,6 +153,7 @@ impl RowCandidate {
     }
 
     fn write(&mut self, key: RowKey, after: Option<StoredCell>) {
+        self.effective.take();
         let write = self.writes.entry(key).or_insert(Written {
             after: None,
             phase: self.phase,
@@ -244,7 +251,10 @@ impl RowCandidate {
     /// never bumps the row's stamp, unless it is a restamp. A later phase writes only what differs
     /// from the phase before it, so its writes all stand, even one that
     /// returns a row to its base value.
-    pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
+    pub(crate) fn changes(&self) -> Result<Arc<Vec<RowChange>>, Error> {
+        if let Some(changes) = self.effective.get() {
+            return Ok(changes.clone());
+        }
         let mut changes = Vec::with_capacity(self.writes.len());
         let mut cursor = RowCursor::new(&self.root);
         for (key, Written { after, phase, .. }) in &self.writes {
@@ -263,7 +273,7 @@ impl RowCandidate {
                 });
             }
         }
-        Ok(changes)
+        Ok(self.effective.get_or_init(|| Arc::new(changes)).clone())
     }
 
     pub(super) fn overlaps(&self, range: &RangeInclusive<RowKey>) -> bool {

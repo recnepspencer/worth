@@ -39,7 +39,6 @@ fn a_commit_runs_every_stage_in_pipeline_order_and_ends_with_the_root_swap() {
         [
             CommitStage::ApplyEdits,
             CommitStage::UpdateIndirectIndexKeysAndDerivedViews,
-            CommitStage::DiscoverUnopenedAffectedScopes,
             CommitStage::RunConstraintsAndInvariants,
             CommitStage::SettleRemainingRequiredOutputs,
             CommitStage::CompareAndSwapRoot,
@@ -183,7 +182,7 @@ fn a_spatial_probe_elsewhere_lets_an_unrelated_racing_commit_through() {
 }
 
 #[test]
-fn a_write_to_an_entity_with_no_adjacency_conflicts_with_a_racing_edge_to_it() {
+fn reading_empty_adjacency_conflicts_with_a_racing_edge() {
     let court = Court::new();
     let (lonely, neighbour) = (court.face(1), court.face(2));
     let mut slow = court.home.begin(MAIN, None).unwrap();
@@ -197,4 +196,36 @@ fn a_write_to_an_entity_with_no_adjacency_conflicts_with_a_racing_edge_to_it() {
         conflict(court.home.commit(slow)),
         ConflictReason::ReadSetChanged
     );
+}
+
+#[test]
+fn editing_a_tag_does_not_fence_unread_adjacency() {
+    let court = Court::new();
+    let (face, neighbour) = (court.face(1), court.face(2));
+    let mut slow = court.home.begin(MAIN, None).unwrap();
+    tagged(&mut slow, face, 4).unwrap();
+    court
+        .home
+        .act(MAIN, |tx| tx.relate(ADJACENT, face, neighbour))
+        .unwrap();
+    court.home.commit(slow).into_result().unwrap();
+    assert_eq!(court.tag_of(face), Some(4));
+    let mut read = court.home.begin(MAIN, None).unwrap();
+    assert_eq!(read.targets(ADJACENT, face).unwrap(), [neighbour]);
+}
+
+#[test]
+fn repeated_change_reads_do_not_allocate_another_batch() {
+    let court = Court::new();
+    let mut tx = court.home.begin(MAIN, None).unwrap();
+    for tag in 0..32 {
+        let row = tx.create(FACE, 0, SCOPE).unwrap();
+        tagged(&mut tx, row, tag).unwrap();
+    }
+    let changes = || tx.branch_draft().changes().unwrap();
+    let (first, cold) = cad_graph_court::allocations_during(changes);
+    let (again, warm) = cad_graph_court::allocations_during(changes);
+    assert_eq!(first, again);
+    assert!(first.len() >= 32);
+    assert!(warm.bytes * 10 < cold.bytes, "{cold:?} then {warm:?}");
 }

@@ -110,7 +110,8 @@ impl AuthorizedDraft<'_> {
     ) -> Result<(Option<Settlement>, CheckedDraft), Error> {
         let tx = self.tx;
         let mut settled = settled;
-        if tx.rows.changes()? != edited {
+        let current = tx.rows.changes()?;
+        if !std::ptr::eq(current.as_slice(), edited) && current.as_slice() != edited {
             settled = settle_derived(tx, work)?.or(settled);
             tx.check(Some(work))?;
         }

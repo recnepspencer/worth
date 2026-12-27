@@ -14,7 +14,7 @@ use super::identified::follow_identified_edges;
 use super::probes::IndexProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::settle::settle_derived;
-use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
+use super::stages::{check_effect_posture, CommitStage};
 use super::tx::Tx;
 use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
@@ -48,8 +48,6 @@ pub struct Prepared {
     pub(crate) derived: DerivedReport,
     /// The stages sealing ran, in order.
     pub(crate) stages: Vec<CommitStage>,
-    /// Partitions the action's writes reach that it never opened.
-    pub(crate) affected: usize,
     /// Index predicates the action ran, and the schema to re-run them under.
     pub(super) probes: (Vec<IndexProbe>, Schema),
     /// Every derived target the action settled on the head it began on.
@@ -150,8 +148,6 @@ pub(crate) fn seal(
     }
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work)?;
-    stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
-    let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
     tx.check(Some(&work))?;
@@ -294,7 +290,6 @@ pub(crate) fn seal(
         adopts: tx.advancing.adopts,
         derived: report,
         stages,
-        affected: affected.len(),
         probes: (tx.probes.take(), tx.schema.clone()),
         settled,
     })

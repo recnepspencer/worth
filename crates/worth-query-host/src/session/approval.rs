@@ -158,7 +158,7 @@ impl<P> Session<P> {
             (plan.subject, proof),
             Some((&plan.proposal, plan.bound)),
             run,
-            |draft| write(draft, &input),
+            &mut |draft| write(draft, &input),
             None,
         )
     }

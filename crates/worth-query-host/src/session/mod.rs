@@ -221,13 +221,14 @@ impl<P> Session<P> {
         run: Run,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
     where
         P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write, None)
+        let claim = (subject, proof);
+        crate::write::act(&self.core, target, claim, None, run, &mut write, None)
     }
     /// The current head and movement generation for a conditional action.
     /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.

@@ -13,6 +13,7 @@ mod speculate;
 mod wakes;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{EntityId, SchemaAspectId};
@@ -35,7 +36,11 @@ pub(super) struct Settlement {
     pub(super) state: DerivedState,
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
-    pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
+    pub(super) materialized: (
+        Arc<Vec<RowChange>>,
+        RowSpace,
+        Option<crate::indexes::IndexSet>,
+    ),
 }
 
 /// Serial work sharing `parent`'s remaining budget for a speculative worker.
@@ -71,7 +76,11 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         tx.require_handovers()?;
         return Ok(None);
     }
-    let changes = tx.verify_gates(changes)?;
+    let changes = if crate::naming::verify_gates(&schema, &mut tx.rows)? {
+        tx.rows.changes()?
+    } else {
+        changes
+    };
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
@@ -115,7 +124,12 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         stages.advance(tx, |tx, s| {
-            prepare_children(tx, &s.materialized, &s.state, &mut names)
+            prepare_children(
+                tx,
+                (&s.materialized.0, &s.materialized.1),
+                &s.state,
+                &mut names,
+            )
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);
@@ -268,7 +282,7 @@ struct Stages<'a> {
     canonical: bool,
     state: DerivedState,
     indexes: Option<crate::indexes::IndexSet>,
-    materialized: (Vec<RowChange>, RowSpace),
+    materialized: (Arc<Vec<RowChange>>, RowSpace),
     phase: u16,
     observes: &'a (dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Sync),
 }
@@ -293,7 +307,7 @@ impl Stages<'_> {
             return mark(AUTHORED, base, head, changes);
         }
         let mut phases = std::collections::BTreeMap::new();
-        for change in changes {
+        for change in changes.iter() {
             phases
                 .entry(change.phase)
                 .or_insert_with(Vec::new)
@@ -360,7 +374,7 @@ impl Stages<'_> {
         if let Some(roots) = &mut self.indexes {
             roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
         }
-        self.materialized.0.extend(outputs);
+        Arc::make_mut(&mut self.materialized.0).extend(outputs);
         self.materialized.1 = rows;
         self.phase = next_phase(self.phase)?;
         Ok(true)

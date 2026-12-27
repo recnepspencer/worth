@@ -253,6 +253,7 @@ impl IndexSet {
             .map(|slot| IndexSlot::decode(slot, incoming, &mut empty))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            checked: Arc::default(),
             slots: super::slots::Slots::new(slots),
             partitions: take_tree(partitions, incoming)?,
             pages: incoming.pages().clone(),

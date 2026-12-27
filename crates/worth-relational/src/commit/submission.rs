@@ -38,12 +38,8 @@ impl Prepared {
     ) -> Result<Timestamp, Error> {
         self.observations.check_fresh(now, lease)
     }
-    pub fn take_details(&mut self) -> (DerivedReport, Vec<CommitStage>, usize) {
-        (
-            self.derived,
-            std::mem::take(&mut self.stages),
-            self.affected,
-        )
+    pub fn take_details(&mut self) -> (DerivedReport, Vec<CommitStage>) {
+        (self.derived, std::mem::take(&mut self.stages))
     }
 }
 

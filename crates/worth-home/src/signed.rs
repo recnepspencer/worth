@@ -72,7 +72,7 @@ pub struct SignedPlan {
 }
 fn commitment(tx: &Tx) -> Result<[u8; 32], Error> {
     let mut hash = Derivation::new(Domain::MergePlan).framed(b"settled");
-    for change in tx.branch_draft().changes()? {
+    for change in tx.branch_draft().changes()?.iter() {
         hash = hash
             .framed(encode_column(&change.key)?.as_bytes())
             .framed(encode_column(&change.after)?.as_bytes());

@@ -28,6 +28,8 @@ use worth_id::{CommitId, Stamp};
 use worth_relational::DerivedReport;
 use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
+pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) -> Result<R, E>;
+
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
 /// a refusal `write` raises lands nothing and is answered as raised. With
 /// `staging` the run settles once and is handed there instead of published;
@@ -38,7 +40,7 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     run: Run,
-    write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    write: Write<'_, P, A, R, E>,
     mut staging: Option<Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
     let intent = approved.map_or_else(|| action_intent::<A>(subject), |(plan, _)| plan.intent());
@@ -73,15 +75,15 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     Ok(answer)
 }
 
-enum FreshRun<'a, P, W, F> {
-    Attempt(&'a ActionRun<'a>, F),
+enum FreshRun<'a, P, A, W, E> {
+    Attempt(&'a ActionRun<'a>, Write<'a, P, A, W, E>),
     Preview(Option<super::StagedPreview<P, W>>),
 }
 
-fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>>(
+fn fresh<P, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    mut run: FreshRun<'_, P, R, F>,
+    mut run: FreshRun<'_, P, A, R, E>,
 ) -> Result<Acted<R>, E> {
     let limit = match &run {
         FreshRun::Attempt(..) => DEFAULT_RACE_RETRY_LIMIT,
@@ -115,7 +117,7 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
                 let mut tx = core.open_tx(branch, actor)?;
                 let view = tx.view().map_err(Error::from)?;
                 let result = (|| -> Result<(R, bool, CommitOutcome), E> {
-                    let answer = action.draft(core, (&mut tx, &view), &mut *write)?;
+                    let answer = action.draft(core, (&mut tx, &view), &mut **write)?;
                     let fenced = tx.head_fenced();
                     Ok((answer, fenced, core.rel.commit(tx)))
                 })();
@@ -123,29 +125,20 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
                 (vec![view], deadline, result)
             }
         };
-        let ended = match attempt_result {
-            Ok((answer, fenced, outcome)) => match outcome {
-                CommitOutcome::Committed(receipt) => {
-                    let committed = landed(branch, receipt, attempts);
-                    Ok(Ended::Answered(Acted::Executed(answer, committed)))
+        let answer = match attempt_result {
+            Ok((answer, _, CommitOutcome::Committed(receipt))) => {
+                Ok(Acted::Executed(answer, landed(branch, receipt, attempts)))
+            }
+            Ok((_, fenced, CommitOutcome::ProvenNoEffect(error))) => {
+                if !fenced && error.is_lost_race() {
+                    continue;
                 }
-                CommitOutcome::ProvenNoEffect(error) if !fenced && error.is_lost_race() => {
-                    Ok(Ended::Lost)
+                if error.is_fatal() {
+                    return Err(Error::from(error).into());
                 }
-                CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => {
-                    Ok(Ended::HomeFailed(error))
-                }
-                CommitOutcome::ProvenNoEffect(error) => Err(Error::from(error).into()),
-                CommitOutcome::Indeterminate(error) => {
-                    Ok(Ended::Answered(Acted::indeterminate(error)))
-                }
-            },
-            Err(refused) => Err(refused),
-        };
-        let answer = match ended {
-            Ok(Ended::Lost) => continue,
-            Ok(Ended::HomeFailed(error)) => return Err(Error::from(error).into()),
-            Ok(Ended::Answered(reply)) => Ok(reply),
+                Err(Error::from(error).into())
+            }
+            Ok((_, _, CommitOutcome::Indeterminate(error))) => Ok(Acted::indeterminate(error)),
             Err(refused) => Err(refused),
         };
         return match &run {
@@ -166,18 +159,6 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
         attempts: DEFAULT_RACE_RETRY_LIMIT,
     }
     .into())
-}
-
-/// How one fresh attempt ended, before its release is judged.
-enum Ended<R> {
-    /// It lost a race: it wrote nothing and answers nothing, so it runs
-    /// again.
-    Lost,
-    /// The home refused it as it refuses every caller, whatever any of
-    /// them may see: told without a release.
-    HomeFailed(worth_relational::Error),
-    /// Its answer, released only once judged.
-    Answered(Acted<R>),
 }
 
 /// What an action's run answered once released, or [`Acted::Withheld`]
@@ -258,7 +239,6 @@ pub(crate) fn publish_preview<P, W>(
     actor: Reader,
     staged: super::StagedPreview<P, W>,
 ) -> Result<Acted<W>, Error> {
-    type Unused<P, W> = fn(&mut Draft<'_, P, ()>) -> Result<W, Error>;
     let branch = staged.branch;
-    fresh::<P, (), W, Error, Unused<P, W>>(core, (branch, actor), FreshRun::Preview(Some(staged)))
+    fresh::<P, (), W, Error>(core, (branch, actor), FreshRun::Preview(Some(staged)))
 }
