@@ -194,7 +194,9 @@ impl<'h> HomeStorage<'h> {
 
     /// Explicit maintenance pass: runs full reachability reclamation over the
     /// page table, compacting the CoW index arena and truncating `pages/slots.dat`.
+    /// Answers kept from previews are let go first, with the pages they pin.
     pub fn reclaim_pages(&self) -> Result<usize, Error> {
+        self.core.memo.lock()?.forget_previews();
         Ok(self.core.rel.reclaim_pages()?)
     }
 

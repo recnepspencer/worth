@@ -163,12 +163,49 @@ the parent evidence without publishing independently.
 Ordinary `MemoWriter::produce_persisted` propagates persistence to nested demands.
 A plain pin, an isolated home and a preview never write durable entries, but
 answer from one that is still valid for their reader. An isolated home's
-`produce_persisted` keeps a miss in memory. A preview keeps nothing: it runs
-only the producers its changes reach. Change the producer version when
+`produce_persisted` keeps a miss in memory. A preview runs only the producers
+its changes reach, and [what it computed](#landing-what-a-preview-computed)
+is there for the landing. Change the producer version when
 its computation changes and the program version when disclosure rules change.
 Demanding an ancestor or closing a wait cycle returns
 `Error::CyclicProducerDependency`. A seventeenth active demand stops with
 `ExecutionStop::BudgetExceeded`, even when every key differs.
+
+## Landing what a preview computed
+
+Read on a preview exactly what you will read once it lands, with the same
+producer, inputs and reading:
+
+```rust
+let review = branches.preview_merge(work, None)?;
+let seen = review.with_candidate(&review.resolutions(), |head| {
+    head.produce::<Mass>(reading, compute)
+})?;
+branches.merge_branch(work, None, Some(review.digest()), None)?;
+// Saves the previewed answer without calling `compute` again.
+let mass = home.produce_persisted::<Mass>(&session.pin()?, reading, compute)?;
+```
+
+There is nothing to pass from one to the other. The same holds for a reviewed
+revert, a prepared or repeated action, and a second preview of the same plan.
+An answer is reused only if every row, range and predicate it read is the same
+on the head that asks, for the same principal, purpose and disclosure. The
+host compares them; it trusts no digest, commit ID or log position. If another
+commit landed in between, only the producers it reached run again.
+
+Whatever an adopted answer demanded is adopted with it. `produce_persisted`
+saves all of it, so a home that reopens runs none of it again either.
+
+Until then the answers are in memory only. The home keeps those of up to eight
+released previews, inside `MemoBudget` and in one order of use with resident
+answers, and `home.storage().reclaim_pages()` lets go of them. A preview nobody
+lands leaves nothing to retire. Reading again runs the producer when
+
+- the preview was refused at its release, or the home reopened before landing;
+- another principal or purpose asks, or a grant changed in between;
+- the merge moves a placement or relation that decides who may see a row that
+  was already there;
+- a typed ancestor (`try_produce`) refused, for everything below it.
 
 ## Reopening a memo
 

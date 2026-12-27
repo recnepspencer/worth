@@ -147,11 +147,8 @@ impl<P: WorthProgram> RevertReview<P> {
         self.plan.with_sides(&core.rel, |views| {
             let [current, selected, before] = views.map(|view| {
                 let posture = view.posture()?.into();
-                Ok::<_, Error>(PinnedSnapshot::previewed(
-                    (&core, core.rel.blobs().clone()),
-                    Fenced { view, posture },
-                    self.reader,
-                ))
+                let side = Fenced { view, posture };
+                Ok::<_, Error>(PinnedSnapshot::side(&core, side, self.reader))
             });
             let snapshots = [current?, selected?, before?];
             let [a, b, c] = snapshots.each_ref().map(PreviewSnapshot::lend);

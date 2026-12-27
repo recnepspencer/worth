@@ -69,6 +69,7 @@ pub(crate) use observations::Observations;
 pub use observations::{GateFence, ObservationRevision, Validity};
 pub use pins::{SnapshotPin, SnapshotPins};
 pub use record::{Advance, DeclarationBinding, RefOp, RootDelta};
+pub(crate) use relation::keeps_epoch;
 pub use relation::moves_relation;
 pub use root::DbRoot;
 pub use root::MAIN;

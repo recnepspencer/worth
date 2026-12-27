@@ -106,16 +106,7 @@ pub(super) fn fork(
         )
         .unwrap_or(false)
         {
-            return Some(Cached {
-                identity: Default::default(),
-                outside: Default::default(),
-                from: disclosure.commit(),
-                publication: None,
-                reads: cached.reads.clone(),
-                value: cached.value.clone(),
-                witnesses: cached.witnesses.clone(),
-                inputs: cached.inputs.clone(),
-            });
+            return Some(cached.at(disclosure.commit()));
         }
     }
     None
@@ -230,7 +221,7 @@ fn pages_unchanged(
     })?;
     Ok(same)
 }
-fn compare(
+pub(super) fn compare(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     recorded: &RecordedReads,

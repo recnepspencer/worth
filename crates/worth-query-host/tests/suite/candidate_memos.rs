@@ -1,7 +1,7 @@
 //! A merge candidate or previewed action answers a producer from the
 //! reader's committed memo while its changes leave every dependency
-//! alone. What they touch is computed on the candidate, and neither
-//! answer is ever written back.
+//! alone. What they touch is computed on the candidate. No answer is
+//! written back until a landing reads it.
 
 use std::cell::{Cell, RefCell};
 
@@ -154,7 +154,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
     branches.merge_branch(feature, None, None, None).unwrap();
     let landed = merger.pin().unwrap();
     assert_eq!(ran.persist(&home, &landed, &parts), seen);
-    assert_eq!(ran.take(), [0]);
+    assert_eq!(ran.take(), Vec::<usize>::new(), "the preview computed it");
 }
 
 #[test]

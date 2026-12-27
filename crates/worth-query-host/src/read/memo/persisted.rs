@@ -202,9 +202,9 @@ pub(super) fn recall(
 
 #[derive(Clone)]
 pub(super) struct Slot {
-    output: Option<(EntityId, usize)>,
+    pub(super) output: Option<(EntityId, usize)>,
     id: EntityId,
-    binding: MemoBinding,
+    pub(super) binding: MemoBinding,
     pub(super) disclosure: MemoDisclosure,
 }
 
@@ -217,17 +217,29 @@ impl Slot {
     ) -> Result<Self, Error> {
         reusable(decl)?;
         let binding = super::keys::durable(pinned, decl, reading, &disclosure)?;
-        let id = EntityId::new(
-            SystemTable::HostRecords.table(),
-            digest_u64(&binding),
-            digest_u32_after_u64(&binding),
-        );
-        Ok(Self {
-            id,
-            binding: MemoBinding::new(binding),
-            output: reading.output,
+        Ok(Self::bound(
+            MemoBinding::new(binding),
+            reading.output,
             disclosure,
-        })
+        ))
+    }
+
+    pub(super) fn bound(
+        binding: MemoBinding,
+        output: Option<(EntityId, usize)>,
+        disclosure: MemoDisclosure,
+    ) -> Self {
+        let digest = binding.as_bytes();
+        Self {
+            id: EntityId::new(
+                SystemTable::HostRecords.table(),
+                digest_u64(digest),
+                digest_u32_after_u64(digest),
+            ),
+            binding,
+            output,
+            disclosure,
+        }
     }
 
     pub(super) fn backed(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {

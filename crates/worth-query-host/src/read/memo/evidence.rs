@@ -42,14 +42,14 @@ impl Evidence {
         }
     }
     pub(super) fn observe(&mut self, pinned: &Pinned, read: worth_relational::RecordedRead) {
-        if pinned.is_attempt() || self.incomplete {
+        if !pinned.records() || self.incomplete {
             return;
         }
         self.session.observe(read);
         self.account(pinned);
     }
     pub(super) fn input(&mut self, pinned: &Pinned, input: Input) {
-        if pinned.is_attempt() || self.incomplete {
+        if !pinned.records() || self.incomplete {
             return;
         }
         if Arc::make_mut(&mut self.inputs).insert(input) {
@@ -85,7 +85,7 @@ impl Evidence {
         self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
-        if self.incomplete || pinned.is_attempt() {
+        if self.incomplete || !pinned.records() {
             return;
         }
         if let Some(reads) = demand.completed {
@@ -125,7 +125,38 @@ impl Evidence {
         self.views.extend(own);
     }
 
+    /// The finished reading that answered `value`, unless it took in more
+    /// than one reading may.
+    pub(super) fn complete(
+        &mut self,
+        pinned: &Pinned,
+        value: worth_value::Value,
+        (from, publication): (CommitId, Option<u64>),
+    ) -> Result<Option<Arc<Cached>>, Error> {
+        let cached = Cached {
+            identity: Default::default(),
+            outside: Default::default(),
+            publication,
+            from,
+            value: Arc::new(value),
+            reads: Arc::new(std::mem::take(&mut self.session).finish()),
+            witnesses: self.witnesses.clone(),
+            inputs: self.inputs.clone(),
+        };
+        self.completed = Some(cached.reads.clone());
+        if cached.units() > 65536 {
+            self.incomplete = true;
+            pinned.core.readings.lock()?.not_admitted += 1;
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(cached)))
+    }
+
+    /// A preview releases every observation itself, once, at its end.
     pub(super) fn release(&self, pinned: &Pinned) -> Result<(), Error> {
+        if pinned.is_attempt() {
+            return Ok(());
+        }
         let observed: Vec<_> = self.views.iter().map(Arc::as_ref).collect();
         let cached: Vec<_> = self.cached.iter().map(Arc::as_ref).collect();
         let fence = ReleaseFence::Memo {

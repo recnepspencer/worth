@@ -92,7 +92,8 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// Pins the settled head of a previewed commit, never published, its
-    /// blobs read through the preview's in-memory overlay.
+    /// blobs read through the preview's in-memory overlay. What it computes
+    /// is kept for the landing once [`Self::release_preview`] releases it.
     pub(crate) fn previewed(
         (core, blobs): (&Arc<Core>, BlobStore),
         disclosed: Fenced,
@@ -100,6 +101,14 @@ impl<P> PinnedSnapshot<P> {
     ) -> Self {
         Self {
             pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
+            program: PhantomData,
+        }
+    }
+
+    /// Pins one published side of a revert, for a comparison to read.
+    pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
+        Self {
+            pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
             program: PhantomData,
         }
     }
@@ -127,7 +136,10 @@ impl<P> PinnedSnapshot<P> {
             false => &[],
         };
         let fence = ReleaseFence::Settled(preview, &seen, recalled);
-        self.pinned.core.release_after(fence, deadline, || answer)
+        let core = &self.pinned.core;
+        let released = core.release_after(fence, deadline, || Ok::<_, Error>(answer))?;
+        self.pinned.release_kept()?;
+        released
     }
 
     pub fn branch(&self) -> BranchId {

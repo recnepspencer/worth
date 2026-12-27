@@ -81,10 +81,22 @@ impl MemoStore {
                 return true;
             }
             drop(meter);
+            let oldest = self.by_use.first_key_value().map(|(&used, _)| used);
+            if self.previews.evict(oldest) {
+                continue;
+            }
             let Some((_, id)) = self.by_use.pop_first() else {
                 return false;
             };
             self.remove(id);
+        }
+    }
+    /// Records released results, giving back each reservation as its value
+    /// takes the room.
+    pub(crate) fn record_staged(&mut self, staged: super::Staged) {
+        for (key, (value, slot)) in staged {
+            drop(slot);
+            self.record(key, value);
         }
     }
     pub(crate) fn record(&mut self, key: ReadingKey, output: Arc<Cached>) {

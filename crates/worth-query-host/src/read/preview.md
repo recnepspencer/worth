@@ -2,8 +2,10 @@ The settled head lent by [`Session::preview_act`](crate::Session::preview_act)
 or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
-cloned, kept or returned. It has no lease and never reaches
-[`Home::produce_persisted`](crate::Home::produce_persisted).
+cloned, kept or returned. It has no lease and cannot be handed to
+[`Home::produce_persisted`](crate::Home::produce_persisted). Once the head
+lands, though, `produce_persisted` saves what the same reading computed here
+instead of computing it again, for each answer whose reads still stand.
 
 Its reads are those of a pinned snapshot:
 

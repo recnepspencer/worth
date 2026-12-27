@@ -1,6 +1,8 @@
 //! Resident values, admission and durable bindings.
 mod backing;
 mod entry;
+mod previewed;
+pub(crate) use previewed::{include, Answer, Answers};
 mod resident;
 pub(crate) use resident::{Recording, Reservation};
 mod stats;

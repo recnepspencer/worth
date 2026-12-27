@@ -106,6 +106,19 @@ impl Witness {
     }
 }
 impl Cached {
+    /// This answer admitted at `commit`, whose rows were found to give it.
+    pub(crate) fn at(&self, commit: CommitId) -> Self {
+        Self {
+            identity: Default::default(),
+            outside: Default::default(),
+            publication: None,
+            from: commit,
+            value: self.value.clone(),
+            reads: self.reads.clone(),
+            witnesses: self.witnesses.clone(),
+            inputs: self.inputs.clone(),
+        }
+    }
     pub(crate) fn units(&self) -> usize {
         self.reads.units()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()
@@ -122,6 +135,7 @@ pub(crate) struct MemoStore {
     /// Computing and saving share one table, so one check sees every wait.
     flights: OnceFlightTable<FlightKey, Landed, Waiter>,
     pub(super) by_use: BTreeMap<u64, ReadingId>,
+    pub(super) previews: super::previewed::Previews,
     tick: u64,
     pub(super) stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
@@ -162,6 +176,7 @@ impl MemoStore {
             entries: BTreeMap::new(),
             flights: OnceFlightTable::new(),
             by_use: BTreeMap::new(),
+            previews: Default::default(),
             tick: 0,
             stats: MemoStats::default(),
             samples: BTreeMap::new(),
@@ -371,10 +386,7 @@ impl Drop for Leader<'_> {
         let outcome = self.outcome.take();
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         if let (FlightKey::Produce(key), Some(Landed::Value(value))) = (ticket.key(), &outcome) {
-            for (child, (cached, slot)) in std::mem::take(&mut self.children) {
-                drop(slot);
-                memo.record(child, cached);
-            }
+            memo.record_staged(std::mem::take(&mut self.children));
             self.recording = Default::default();
             memo.record(*key, value.clone());
         }
