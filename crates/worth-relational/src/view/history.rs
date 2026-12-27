@@ -7,6 +7,7 @@ use worth_merge::MergeAdvance;
 
 use super::diff::observed_change;
 use super::lookup::DisclosedLookup;
+use super::selected::Selected;
 use super::ReadView;
 use crate::git::CommitNode;
 use crate::rows::{aspect_key, directory_key, RowSpace};
@@ -38,7 +39,7 @@ impl ReadView {
         if commit == self.commit() {
             let mut revision = self.share();
             if self.merged {
-                revision.selected = self.root.commit(commit)?;
+                revision.selected = Selected::new(self.root.commit(commit)?);
             }
             return Ok(revision);
         }
@@ -46,7 +47,7 @@ impl ReadView {
             return Err(Error::UnknownCommit(commit));
         }
         Ok(Self {
-            selected: self.root.commit(commit)?,
+            selected: Selected::new(self.root.commit(commit)?),
             ..self.share()
         })
     }
@@ -72,7 +73,7 @@ impl ReadView {
             })
         };
         let mut found = Vec::new();
-        let mut node = Some(self.selected.clone());
+        let mut node = Some(self.selected.commit().clone());
         while let Some(commit) = node.filter(|_| found.len() < limit) {
             let parent = self.first_parent(&commit)?;
             let writes = commit.writes.load()?;

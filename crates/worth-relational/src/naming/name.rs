@@ -217,10 +217,16 @@ impl NameSpec {
     /// stable key of the feature or step that makes it. An empty key is
     /// refused when the name is minted.
     pub fn new(scheme: u32, occurrence: &[u8]) -> Self {
+        let mut spec = Self::from_digest(scheme, derive(Domain::Occurrence, &[occurrence]));
+        spec.authored = !occurrence.is_empty();
+        spec
+    }
+
+    pub(crate) fn from_digest(scheme: u32, occurrence: [u8; 32]) -> Self {
         Self {
             scheme,
-            occurrence: derive(Domain::Occurrence, &[occurrence]),
-            authored: !occurrence.is_empty(),
+            occurrence,
+            authored: true,
             roles: Vec::new(),
             discriminator: 0,
         }

@@ -260,6 +260,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Register a keyed writer that runs after every rank has settled.
+    /// [`ProducerReads::departing`] supplies only this writer and subject's
+    /// committed slots, independently of the current stage order.
     /// Unlike [`Self::produce_rows`], it sees the entire rank range within
     /// its disclosure partition. It may also read the rows, links and
     /// outputs of strictly earlier terminal stages. A read of its own stage

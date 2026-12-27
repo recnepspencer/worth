@@ -15,6 +15,8 @@ mod checkpoint;
 mod children;
 mod crossings;
 mod deferred;
+mod departing;
+pub use departing::DepartingRow;
 mod delta;
 mod edge_deltas;
 mod edge_store;

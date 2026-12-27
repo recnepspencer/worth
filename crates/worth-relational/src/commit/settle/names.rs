@@ -25,10 +25,9 @@ impl Stages<'_> {
         wakes.before(&self.state, names.settles(&boundary));
         self.advance(tx, |tx, _| names.settle(tx, &boundary.provisional()))?;
         let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
-        self.advance(tx, |tx, _| {
-            names.sweep(tx, &boundary)?;
-            tx.detach_unplaced()
-        })?;
+        // An imported link can precede a later terminal stage that places
+        // its endpoint. Only settle_last can decide it will never arrive.
+        self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
         self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
         Ok(())
     }

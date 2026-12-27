@@ -83,3 +83,60 @@ impl<K: NameKind> Lineage<K> {
             .collect()
     }
 }
+
+/// A live entity name and its immediately adjacent visible names. Raw
+/// operation tags and discriminators could expose an invisible split.
+/// The entity coordinate is typed by the consumer facade.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntityLineage<T> {
+    pub entity: T,
+    pub name: EntityName,
+    pub parents: Vec<EntityName>,
+    pub successors: Vec<EntityName>,
+}
+
+impl<T> EntityLineage<T> {
+    /// The same lineage of the row `entity` names in the facade's terms.
+    pub fn of<U>(self, entity: U) -> EntityLineage<U> {
+        EntityLineage {
+            entity,
+            name: self.name,
+            parents: self.parents,
+            successors: self.successors,
+        }
+    }
+}
+
+impl EntityLineage<worth_id::EntityId> {
+    pub(crate) fn visible<S: super::LineageSource>(
+        source: &mut S,
+        entity: worth_id::EntityId,
+        name: EntityName,
+    ) -> Result<Option<Self>, S::Fault> {
+        use super::OfEntity;
+        let Some(mut record) = source.record(name.id())? else {
+            return Ok(None);
+        };
+        if record.kind != OfEntity::TAG || !source.visible(&record)? {
+            return Ok(None);
+        }
+        for links in [&mut record.parents, &mut record.successors] {
+            for peer in std::mem::take(links) {
+                if let Some(found) = source.record(peer)?
+                    && found.kind == OfEntity::TAG
+                    && source.visible(&found)?
+                {
+                    links.push(peer);
+                }
+            }
+        }
+        let lineage = Lineage::<OfEntity>::new(record);
+        Ok(Some(EntityLineage {
+            entity,
+            name,
+            parents: lineage.parents(),
+            successors: lineage.successors(),
+        }))
+    }
+}

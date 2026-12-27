@@ -2,8 +2,8 @@
 //! if nothing claims it before the settlement ends: readers lose it with the
 //! wave, its authored links are swept last.
 use super::boundary::Boundary;
-use super::names::{continues, held, Pool};
-use super::{source, Error, Local, Tx};
+use super::names::{continues, held, Departing, Pool};
+use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
@@ -86,10 +86,15 @@ impl Pending {
         tx: &mut Tx,
         (writer, owner): (RowKey, EntityId),
         local: &Local,
-        plan: Option<&PlannedName>,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
+        departures: Option<&Departing>,
     ) -> Result<Option<EntityId>, Error> {
-        let pool = self.pools.get(&(writer.aspect(), owner));
-        let left = pool.and_then(|p| p.departing.get(local)?.get(&writer.entity()));
+        let departures = departures.or_else(|| {
+            self.pools
+                .get(&(writer.aspect(), owner))
+                .map(|p| &p.departing)
+        });
+        let left = departures.and_then(|rows| rows.get(local)?.get(&writer.entity()));
         let Some(&child) = left.filter(|id| self.unclaimed.contains_key(id)) else {
             return Ok(None);
         };
@@ -214,6 +219,9 @@ impl Pending {
                     pending.push(other);
                 }
             }
+        }
+        for &row in gone.keys() {
+            links::follow(tx, row)?;
         }
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {

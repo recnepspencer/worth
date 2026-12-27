@@ -212,3 +212,13 @@ fn a_settled_plan_is_undone_reverted_and_recovered_with_its_names() {
     assert!(kept(&w));
     assert!(w.now(other).is_empty());
 }
+
+#[test]
+fn a_drafted_keeper_can_absorb_a_siblings_key_while_its_own_stands() {
+    let steps: Steps<'_> = &[(&[], &[(0, "right<<right+l l=local"), (1, "")])];
+    everywhere(&["right=r l=local", "l=other"], steps, |w, names| {
+        assert_eq!(w.now(names[0]["1/l"]), ["0/right"]);
+        assert_eq!(w.now(names[0]["0/l"]), ["0/l"]);
+        assert_eq!(names[1]["0/l"], names[0]["0/l"]);
+    });
+}

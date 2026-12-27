@@ -3,25 +3,19 @@
 //! a split or merge may spread over sibling subjects. A departed row's
 //! name stays on its holder until then. Local keys are unique only within
 //! a subject: a parent key means the subject's own departing row first.
+use super::import::Remap;
 use super::landing::Landed;
-use super::{Emissions, Error, Local, Owned, Pending, Settled, Tx};
+use super::{Error, Local, Owned, Pending, Settled, Tx};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
     NamingBatch, OfEntity, PersistentName,
 };
-use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey};
+use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_schema::SplitKey;
 use worth_value::{InlineBytes, PersistentNameId};
-
-pub(super) fn restored(tx: &mut Tx, plan: Option<&PlannedName>) -> Result<Option<EntityId>, Error> {
-    match plan {
-        Some(PlannedName::Birth(s, key)) => tx.retired_holder(&NameSpec::new(*s, key.as_bytes())),
-        _ => Ok(None),
-    }
-}
 
 fn input(name: PersistentNameId) -> NameInput<OfEntity> {
     NameInput::Existing(PersistentName::minted(name))
@@ -31,9 +25,8 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
     held_by(&mut tx.rows, NameHolder::Entity(id))
 }
 
-pub(super) fn birth_name(scheme: u32, occurrence: &InlineBytes) -> PersistentNameId {
-    let spec = NameSpec::new(scheme, occurrence.as_bytes());
-    grammar_of(OfEntity::TAG, &spec).mint()
+pub(super) fn birth_name(spec: &NameSpec) -> PersistentNameId {
+    grammar_of(OfEntity::TAG, spec).mint()
 }
 
 /// A split needs at least two sides with pairwise distinct labels.
@@ -48,12 +41,12 @@ pub(super) fn continues(
     tx: &mut Tx,
     name: PersistentNameId,
     local: &Local,
-    plan: &PlannedName,
+    plan: &PlannedName<NameSpec>,
     settled: Option<&KeptMerge>,
 ) -> Result<bool, Error> {
     Ok(match plan {
         PlannedName::Retire => true,
-        PlannedName::Birth(scheme, occurrence) => name == birth_name(*scheme, occurrence),
+        PlannedName::Birth(spec) => name == birth_name(spec),
         PlannedName::Split(_, side) => {
             let record = tx.with_naming(|n| n.record(name))?;
             record.discriminator == Discriminator::Typed(side.clone())
@@ -67,19 +60,6 @@ pub(super) fn continues(
             *keeper == local.1 || settled.is_some_and(|s| s.states(keeper, absorbed))
         }
     })
-}
-
-/// The rows a plan's name comes from.
-pub(super) fn parents(table: u32, plan: &PlannedName) -> Vec<Local> {
-    match plan {
-        PlannedName::Birth(..) | PlannedName::Retire => Vec::new(),
-        PlannedName::Split(key, _) => vec![(table, key.clone())],
-        PlannedName::Merge(keys) => keys.iter().map(|key| (table, key.clone())).collect(),
-        PlannedName::MergeKeeping(keeper, absorbed) => std::iter::once(keeper)
-            .chain(absorbed)
-            .map(|key| (table, key.clone()))
-            .collect(),
-    }
 }
 
 /// Takes the name of a departing row, or of the row a merge keeps, once.
@@ -115,27 +95,74 @@ fn joined(
 /// The departing row each subject held under a key.
 pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
 
+/// A writer's final rows and the roots awaiting the pool's landed lineage.
+#[derive(Clone, Default)]
+pub(super) struct Set {
+    pub(super) rows: Owned,
+    pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
+    pub(super) renewals: Option<Box<super::write::Renewals>>,
+}
+
+impl Set {
+    /// A delayed birth occupies its slot before it has a holder.
+    fn has_slot(&self, local: &Local) -> bool {
+        self.rows.contains_key(local)
+            || self
+                .renewals
+                .as_ref()
+                .is_some_and(|w| w.rows.rows.contains_key(local))
+    }
+
+    /// A draft may have absorbed a sibling's equal key while leaving its
+    /// own row in place. Only that same slot may accompany the landed plan.
+    pub(super) fn check_inputs(
+        &self,
+        local: &Local,
+        keeper: &InlineBytes,
+        absorbed: &BTreeSet<InlineBytes>,
+        draft: Option<(&Remap, &RowSpace, RowKey)>,
+    ) -> Result<(), Error> {
+        for key in absorbed
+            .iter()
+            .chain((keeper != &local.1).then_some(keeper))
+        {
+            let slot = (local.0, key.clone());
+            if !self.has_slot(&slot) {
+                continue;
+            }
+            if let Some((from, source, at)) = draft {
+                let writer = ownership(from.id(at.entity()), at.aspect());
+                let child = from
+                    .slot(writer, &slot)
+                    .or_else(|| self.rows.get(&slot).copied());
+                if let Some(origin) = child.and_then(|id| from.origin(id))
+                    && let Some(row) = source.get(&at.with_item(origin))?
+                    && OwnershipRow::decode(row.cell())?.key == *key
+                {
+                    continue;
+                }
+            }
+            return Err(Error::Naming("a merged row is still in the set"));
+        }
+        Ok(())
+    }
+}
+
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
     /// The departing row each subject held under a key.
     pub(super) departing: Departing,
     /// Each subject's rows and their names, as its last wave left them.
-    pub(super) plans: BTreeMap<EntityId, (Owned, BTreeMap<Local, PlannedName>)>,
+    pub(super) plans: BTreeMap<EntityId, Set>,
     /// The rank each subject's writer runs at.
     pub(super) ranks: BTreeMap<EntityId, u64>,
 }
 
 impl Pending {
-    pub(super) fn plan(
-        &mut self,
-        (writer, rank): (RowKey, u64),
-        owner: EntityId,
-        rows: Owned,
-        plan: &Emissions,
-    ) {
+    pub(super) fn plan(&mut self, (writer, rank): (RowKey, u64), owner: EntityId, set: Set) {
         let pool = self.pools.entry((writer.aspect(), owner)).or_default();
-        (pool.plans).insert(writer.entity(), (rows, plan.names.clone()));
+        pool.plans.insert(writer.entity(), set);
         pool.ranks.insert(writer.entity(), rank);
     }
 }
@@ -174,12 +201,12 @@ impl Pool {
         let named = held(tx, id)?.is_some();
         let in_place = named && *keeper == local.1;
         let at = |key: &InlineBytes| (local.0, key.clone());
-        let (rows, _) = (self.plans.get(&subject)).ok_or(Error::Naming("missing set"))?;
-        let mut others = absorbed.iter().chain((!in_place).then_some(keeper));
+        let set = self
+            .plans
+            .get(&subject)
+            .ok_or(Error::Naming("missing set"))?;
         if let Some(settled) = settled.filter(|_| named) {
-            if others.any(|key| rows.contains_key(&at(key))) {
-                return Err(Error::Naming("a merged row is still in the set"));
-            }
+            set.check_inputs(local, keeper, absorbed, None)?;
             if settled.states(keeper, absorbed) {
                 return Ok(settled.clone());
             }
@@ -204,20 +231,21 @@ impl Pool {
         })
     }
 
-    /// Settles the pool's names. With `keep`, a departing row that no
-    /// lineage consumed keeps its name and is returned, still departing.
+    /// Apply one set of ready plans. Remove consumed departures, leaving
+    /// the rest available for a returning row until the pool is finished.
     pub(super) fn apply(
-        &self,
+        &mut self,
         tx: &mut Tx,
         (output, keep): (SchemaAspectId, bool),
         landed: &Landed,
         settled: &Settled,
-    ) -> Result<Departing, Error> {
-        // Retired names land first, so another row can continue a birth.
+    ) -> Result<(), Error> {
+        let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
         let mut used = BTreeSet::new();
-        for (&subject, (rows, plans)) in &self.plans {
+        for (&subject, set) in &self.plans {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, &id) in rows {
                 let stood = settled.get(&id).map(|stood| &stood.merge);
                 let stands = match plans.get(local) {
@@ -241,12 +269,15 @@ impl Pool {
                 let Some(plan) = plans.get(local) else {
                     continue;
                 };
-                let parents = parents(local.0, plan);
+                let parents = plan.parents(local.0);
                 let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
                 let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
-                    (PlannedName::Birth(scheme, occurrence), None) => {
-                        batch.birth(id, NameSpec::new(*scheme, occurrence.as_bytes()));
+                    (PlannedName::Birth(spec), None) => {
+                        if !keep && !self.departing.is_empty() {
+                            transfers.insert(birth_name(spec));
+                        }
+                        batch.birth(id, spec.clone());
                     }
                     (PlannedName::Birth(..), Some(_)) => {
                         let name = consume(tx, &mut used, id)?;
@@ -290,21 +321,37 @@ impl Pool {
             }
             batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);
         }
-        let mut kept = Departing::new();
-        for (local, holders) in &self.departing {
-            for (&subject, &id) in holders.iter().filter(|(_, id)| !used.contains(id)) {
-                match keep {
-                    true => drop(kept.entry(local.clone()).or_default().insert(subject, id)),
-                    false => retired.push(id),
+        self.part(|id| !used.contains(id));
+        // An explicit handoff needs its old holder released before the
+        // same name can be born on another row in this batch.
+        if !transfers.is_empty() {
+            for &id in self.departing.values().flat_map(BTreeMap::values) {
+                if held(tx, id)?.is_some_and(|name| transfers.contains(&name)) {
+                    retired.push(id);
                 }
             }
         }
         for id in retired.into_iter().filter(|id| !used.contains(id)) {
-            if let Some(name) = held(tx, id)? {
-                tx.with_naming(|n| n.retire(name))?;
-            }
+            retire(tx, id)?;
         }
-        tx.with_naming(|n| batch.apply_emitted(n))?;
-        Ok(kept)
+        tx.with_naming(|n| batch.apply_emitted(n))
     }
+
+    /// Only the final boundary can retire a name no plan reclaimed.
+    pub(super) fn finish(self, tx: &mut Tx, keep: bool) -> Result<Departing, Error> {
+        if keep {
+            return Ok(self.departing);
+        }
+        for id in self.departing.into_values().flat_map(BTreeMap::into_values) {
+            retire(tx, id)?;
+        }
+        Ok(Departing::new())
+    }
+}
+
+fn retire(tx: &mut Tx, id: EntityId) -> Result<(), Error> {
+    if let Some(name) = held(tx, id)? {
+        tx.with_naming(|n| n.retire(name))?;
+    }
+    Ok(())
 }

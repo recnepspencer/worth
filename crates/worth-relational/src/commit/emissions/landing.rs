@@ -3,7 +3,7 @@
 //! followed instead, from the slots and absorptions that need it to the
 //! target's frontier. It never overwrites a different evolution there.
 use super::import::{slot_in, source_name, source_slot, Remap};
-use super::names::{parents, Pool};
+use super::names::Pool;
 use super::{Error, Local, Settled, Tx};
 use crate::naming::{
     held_by, is_lineage_row, lineage_key, LineageOp, NameHolder, NameState, Naming, Record,
@@ -11,6 +11,7 @@ use crate::naming::{
 use crate::rows::{KeptMerge, RowKey, RowSpace};
 use crate::schema::{PlannedName, Schema};
 mod frontier;
+mod standing;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::PersistentNameId;
@@ -175,8 +176,17 @@ impl Pool {
         (output, settled): (SchemaAspectId, &Settled),
     ) -> Result<(), Error> {
         let mut judged = BTreeSet::new();
-        for (&subject, (rows, plans)) in &self.plans {
+        for (&subject, set) in &self.plans {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, &id) in rows {
+                // A delayed birth has no parents to follow in the draft.
+                if set
+                    .renewals
+                    .as_ref()
+                    .is_some_and(|w| w.rows.names.contains_key(local))
+                {
+                    continue;
+                }
                 let named = n.schema.disclosed_output(id.table());
                 let Some(origin) = landing.from.origin(id).filter(|_| named) else {
                     continue;
@@ -187,11 +197,12 @@ impl Pool {
                 let held = held_by(n.rows, NameHolder::Entity(id))?;
                 match plans.get(local) {
                     Some(PlannedName::MergeKeeping(keeper, absorbed)) => {
-                        let slot = source_slot(landing.source, (origin, output))?;
-                        let merge = slot.and_then(|(_, slot)| slot.settled);
-                        if let Some(merge) = merge.filter(|m| m.states(keeper, absorbed))
+                        if let Some((at, slot)) = source_slot(landing.source, (origin, output))?
+                            && let Some(merge) = slot.settled.filter(|m| m.states(keeper, absorbed))
                             && settled.get(&id).is_none_or(|here| here.merge != merge)
                         {
+                            let draft = (landing.from, landing.source, at);
+                            set.check_inputs(local, keeper, absorbed, Some(draft))?;
                             landing.settle(name, id, merge);
                         }
                     }
@@ -199,7 +210,7 @@ impl Pool {
                     // The draft named this row in a commit before its last.
                     None => landing.pending.push(name),
                     Some(plan) => {
-                        let keys = parents(local.0, plan);
+                        let keys = plan.parents(local.0);
                         self.inherits(n, landing, &mut judged, (subject, &keys), name)?;
                     }
                 }

@@ -73,17 +73,38 @@ pub struct NamePlan<E: WorthEntity> {
 
 impl<E: WorthEntity> NamePlan<E> {
     pub fn birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
-        let occurrence = occurrence.to_vec();
+        Self::birth_with::<S>(occurrence, false)
+    }
+
+    /// A terminal birth qualified by disclosure scope. Use the
+    /// same authored occurrence from the first birth onward. Retirement
+    /// restores its holder, but a split or merge that consumed the name
+    /// permanently advances this occurrence to a fresh root.
+    pub fn renewable_birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
+        Self::birth_with::<S>(occurrence, true)
+    }
+
+    fn birth_with<S: WorthNamingScheme<Target = E>>(occurrence: &[u8], renewable: bool) -> Self {
+        let occurrence = InlineBytes::try_new(occurrence);
+        Self::plan(Some(S::SCHEME), move |reads, key| {
+            let table = E::ENTITY.table();
+            let scheme = worth_id::name_id("scheme", S::SCHEME.name());
+            let occurrence = occurrence.map_err(refusal)?;
+            if renewable {
+                reads.emit_renewable_birth(table, key, scheme, occurrence)
+            } else {
+                reads.emit_birth(table, key, scheme, occurrence)
+            }
+        })
+    }
+
+    fn plan(
+        scheme: Option<NamingSchemeDecl>,
+        apply: impl FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced> + 'static,
+    ) -> Self {
         Self {
-            scheme: Some(S::SCHEME),
-            apply: Box::new(move |reads, key| {
-                reads.emit_birth(
-                    E::ENTITY.table(),
-                    key,
-                    worth_id::name_id("scheme", S::SCHEME.name()),
-                    InlineBytes::try_new(occurrence).map_err(refusal)?,
-                )
-            }),
+            scheme,
+            apply: Box::new(apply),
             entity: PhantomData,
         }
     }
@@ -94,50 +115,27 @@ impl<E: WorthEntity> NamePlan<E> {
         S: SplitsWith<D, Target = E>,
         D: WorthNameDiscriminator<Role = S::Role> + 'static,
     {
-        let parent = parent.to_vec();
+        let parent = InlineBytes::try_new(parent);
         let rule = (worth_id::name_id("scheme", S::SCHEME.name()), role.tag());
-        Self {
-            scheme: Some(S::SCHEME),
-            apply: Box::new(move |reads, key| {
-                reads.emit_split(
-                    E::ENTITY.table(),
-                    key,
-                    InlineBytes::try_new(parent).map_err(refusal)?,
-                    rule,
-                    &side,
-                )
-            }),
-            entity: PhantomData,
-        }
+        Self::plan(Some(S::SCHEME), move |reads, key| {
+            let parent = parent.map_err(refusal)?;
+            reads.emit_split(E::ENTITY.table(), key, parent, rule, &side)
+        })
     }
 
     /// Retire the current name while keeping the row and its links.
     /// Omitting a row retires its name automatically.
     pub fn retire() -> Self {
-        Self {
-            scheme: None,
-            apply: Box::new(|reads, key| reads.emit_retirement(E::ENTITY.table(), key)),
-            entity: PhantomData,
-        }
+        Self::plan(None, |reads, key| {
+            reads.emit_retirement(E::ENTITY.table(), key)
+        })
     }
 
     pub fn merge(parents: &[&[u8]]) -> Self {
-        let keys = parents
-            .iter()
-            .map(|k| InlineBytes::try_new(*k))
-            .collect::<Result<BTreeSet<_>, _>>();
-        let count = parents.len();
-        Self {
-            scheme: None,
-            apply: Box::new(move |reads, key| {
-                let keys = keys.map_err(refusal)?;
-                if keys.len() != count || count < 2 {
-                    return Err(Unproduced::refused("a merge needs distinct prior keys"));
-                }
-                reads.emit_merge(E::ENTITY.table(), key, keys)
-            }),
-            entity: PhantomData,
-        }
+        let keys = distinct(parents);
+        Self::plan(None, move |reads, key| {
+            reads.emit_merge(E::ENTITY.table(), key, keys?)
+        })
     }
 
     /// Merge the `absorbed` rows into the name `keeper` holds, which stays
@@ -154,24 +152,24 @@ impl<E: WorthEntity> NamePlan<E> {
     /// key can be its `keeper`. So is the same plan once the row has stood
     /// without it.
     pub fn merge_keeping(keeper: &[u8], absorbed: &[&[u8]]) -> Self {
+        let keys = distinct(&[&[keeper], absorbed].concat());
         let keeper = InlineBytes::try_new(keeper);
-        let keys = absorbed
-            .iter()
-            .map(|k| InlineBytes::try_new(*k))
-            .collect::<Result<BTreeSet<_>, _>>();
-        let count = absorbed.len();
-        Self {
-            scheme: None,
-            apply: Box::new(move |reads, key| {
-                let (keeper, keys) = (keeper.map_err(refusal)?, keys.map_err(refusal)?);
-                if keys.len() != count || count == 0 || keys.contains(&keeper) {
-                    return Err(Unproduced::refused("a merge needs distinct prior keys"));
-                }
-                reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
-            }),
-            entity: PhantomData,
-        }
+        Self::plan(None, move |reads, key| {
+            let (keeper, mut keys) = (keeper.map_err(refusal)?, keys?);
+            keys.remove(&keeper);
+            reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
+        })
     }
+}
+
+/// The prior keys of one merge: at least two, none repeated.
+fn distinct(keys: &[&[u8]]) -> Result<BTreeSet<InlineBytes>, Unproduced> {
+    let found: Result<BTreeSet<_>, _> = keys.iter().map(|k| InlineBytes::try_new(*k)).collect();
+    let found = found.map_err(refusal)?;
+    if found.len() != keys.len() || found.len() < 2 {
+        return Err(Unproduced::refused("a merge needs distinct prior keys"));
+    }
+    Ok(found)
 }
 
 /// A producer supplies the entire set each time. Omissions retract rows.
@@ -216,22 +214,14 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
     where
         W: Emits<E>,
     {
-        if self.failed {
-            return Err(Unproduced::refused("a previous emission failed"));
-        }
-        self.failed = true;
-        if !W::PRODUCER.emitted().any(|decl| decl == E::ROW_NAME) {
-            return Err(Unproduced::refused("undeclared emitted table"));
-        }
+        self.begin(E::ROW_NAME, "undeclared emitted table")?;
         let key = InlineBytes::try_new(key).map_err(refusal)?;
-        let entry = self.rows.entry((E::ENTITY.table(), key.clone()));
-        let std::collections::btree_map::Entry::Vacant(entry) = entry else {
+        let slots = row.into_slots().map_err(refusal)?;
+        let entity = &E::ENTITY;
+        let at = (entity.table(), key.clone());
+        if self.rows.insert(at, Image { entity, slots }).is_some() {
             return Err(Unproduced::refused("duplicate emitted row key"));
-        };
-        entry.insert(Image {
-            entity: &E::ENTITY,
-            slots: row.into_slots().map_err(refusal)?,
-        });
+        }
         self.failed = false;
         Ok(Slot {
             key,
@@ -248,16 +238,7 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
     where
         W: Emits<R>,
     {
-        if self.failed {
-            return Err(Unproduced::refused("a previous emission failed"));
-        }
-        self.failed = true;
-        if !W::PRODUCER
-            .emitted()
-            .any(|target| target == R::RELATION.name())
-        {
-            return Err(Unproduced::refused("undeclared emitted relation"));
-        }
+        self.begin(R::RELATION.name(), "undeclared emitted relation")?;
         let from = self.endpoint(a)?;
         let to = self.endpoint(b)?;
         self.links.push((R::RELATION, from, to));
@@ -285,6 +266,17 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
 }
 
 impl<W: WorthProducer> RowSet<W> {
+    /// The set stays failed unless the emission of `target` completes.
+    fn begin(&mut self, target: &str, undeclared: &'static str) -> Result<(), Unproduced> {
+        if std::mem::replace(&mut self.failed, true) {
+            return Err(Unproduced::refused("a previous emission failed"));
+        }
+        if !W::PRODUCER.emitted().any(|decl| decl == target) {
+            return Err(Unproduced::refused(undeclared));
+        }
+        Ok(())
+    }
+
     fn owns<E: WorthEntity>(&self, slot: &Slot<E>) -> bool {
         self.batch
             .as_ref()

@@ -17,9 +17,9 @@ use super::fixture::{config, principal, OWNER};
 
 /// Leading blanks that push a source past the least a cell keeps outside
 /// its row.
-const BLANKS: usize = 16 << 10;
+pub(super) const BLANKS: usize = 16 << 10;
 /// More than any read of rows alone moves, and less than one long source.
-const ROWS_ALONE: u64 = 12 << 10;
+pub(super) const ROWS_ALONE: u64 = 12 << 10;
 
 #[derive(Clone, Debug, WorthSchema)]
 #[worth(entity = "cold_formula.quote")]
@@ -46,7 +46,7 @@ worth_program! {
 }
 
 /// A writer who writes quotes but never reads their sensitive fields.
-const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
+pub(super) const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
 
 fn open(disk: &RamDisk) -> Home<Quotes> {
     Home::<Quotes>::open(RamMedia::new(disk), config())
@@ -54,7 +54,7 @@ fn open(disk: &RamDisk) -> Home<Quotes> {
         .0
 }
 
-fn edit<T>(
+pub(super) fn edit<T>(
     session: &Session<Quotes>,
     write: impl FnMut(&mut worth_query_host::Draft<'_, Quotes, Edit>) -> Result<T, Error>,
 ) -> Result<T, Error> {
@@ -65,7 +65,7 @@ fn edit<T>(
 }
 
 /// `formula`, led by `blanks` blanks.
-fn source(blanks: usize, formula: &str) -> FormulaField<i64> {
+pub(super) fn source(blanks: usize, formula: &str) -> FormulaField<i64> {
     FormulaField::new(format!("{}{formula}", " ".repeat(blanks)))
 }
 

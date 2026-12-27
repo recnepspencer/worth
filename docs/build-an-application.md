@@ -1600,6 +1600,43 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
+Inside `produce_terminal_rows`, call `reads.departing::<Parcel>()?` to
+read the slots this writer owned for this subject on the opening head.
+A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
+has its exact `key()`, typed `entity`, writer fields such as
+`field(Parcel::AREA)?` and optional `lineage` with disclosed adjacent
+names. Results follow key order and exclude other subjects, even under
+the same owner. Current-stage reads and reads of derived fields through
+a departing slot are refused.
+
+To keep a row and its name, put it under the same key without a new
+name plan. To split it, pass that key to each `NamePlan::split`. To
+reunite several parts, pass their keys to `NamePlan::merge` and put
+the result under a distinct key. Subsequent edits can keep that joined
+key or split it again.
+
+A merge or an adopted gesture also shows the slots only its source
+holds, so a parcel the source split and reunited over several commits
+arrives as the reunited row, with its history and links. A slot the
+source consumed is left out. If both branches moved the same name, the
+writer reads the target head instead. When the merged inputs ask the
+producer to consume, or leave out, a reunited row that only the source
+held, the producer runs once more on the target head alone.
+
+A link someone authored on the target follows its row into the one row
+the source reunited it into. If the row now stands as several parts, or
+as none, the relation's `on_delete` rule applies: the link detaches or
+the merge refuses.
+
+For a root that can return after all its parts have gone, use
+`NamePlan::renewable_birth::<Names>(occurrence)` from the first birth.
+Give each root a stable nonempty occurrence unique within its scheme
+and disclosure scope. This terminal plan uses a separate namespace from
+`NamePlan::birth`. Ordinary retirement restores the same holder. A
+split or absorbing merge consumes the name permanently, so the next
+birth starts a fresh lineage. Settlement includes consumed names brought
+in by a merge. The writer needs no history counter.
+
 A slot settles its kept merge once. Later commits may state the same keeper
 and absorbed keys, and nothing more is absorbed, even when another subject's
 row leaves under one of those keys. Any other plan is a new merge of rows

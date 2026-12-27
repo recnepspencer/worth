@@ -24,7 +24,7 @@ pub struct Remap {
     superseded: Vec<RowKey>,
     /// What the source forked from.
     pub(super) bases: Vec<RowSpace>,
-    ids: BTreeMap<EntityId, EntityId>,
+    pub(super) ids: BTreeMap<EntityId, EntityId>,
     /// Back from each target row that stands for another source row.
     origins: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
@@ -284,6 +284,10 @@ pub(super) fn source_name(
 }
 
 impl Remap {
+    pub(super) fn slot(&self, writer: RowKey, local: &Local) -> Option<EntityId> {
+        self.slots.get(&writer)?.get(local).copied()
+    }
+
     /// Whether the source split or merged names away.
     pub(in crate::commit) fn consumes(&self) -> bool {
         self.drafted.pools().next().is_some()

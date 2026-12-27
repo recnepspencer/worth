@@ -213,7 +213,7 @@ impl OrderedReady {
         &mut self,
         state: &mut DerivedState,
         schema: &Schema,
-        roots: (&RowSpace, &IndexSet),
+        roots: (&RowSpace, &IndexSet, &crate::schema::Parent<'_>),
         work: &Work,
         report: &mut DerivedReport,
         (first_blocked, dispatch): (bool, Dispatch<'_>),
@@ -275,7 +275,7 @@ impl OrderedReady {
         &mut self,
         state: &mut DerivedState,
         schema: &Schema,
-        roots: (&RowSpace, &IndexSet),
+        roots: (&RowSpace, &IndexSet, &crate::schema::Parent<'_>),
         (work, first_blocked, canonical): (&Work, bool, bool),
         report: &mut DerivedReport,
     ) -> Result<Vec<NodeId>, Error> {
@@ -321,7 +321,14 @@ impl OrderedReady {
                 if nodes.is_empty() {
                     continue;
                 }
-                let (accepted, _) = state.settle_bucket(&nodes, roots, work, report, canonical)?;
+                let (accepted, _) = state.settle_bucket(
+                    &nodes,
+                    (roots.0, roots.1),
+                    work,
+                    report,
+                    canonical,
+                    Some(roots.2),
+                )?;
                 if !accepted.is_empty() {
                     return Ok(accepted);
                 }

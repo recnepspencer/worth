@@ -14,6 +14,7 @@ mod diff;
 mod diff_scope;
 mod fields;
 mod footprint;
+mod selected;
 mod selector;
 pub use selector::{Selector, SelectorSource};
 mod fresh_auth;
@@ -64,7 +65,6 @@ pub use fresh_auth::StepUp;
 pub use landing::{LandedEdge, LandedOwner, LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
 pub use merge::FieldMerge;
-pub use naming::EntityLineage;
 pub use ordered_scan::{OrderedRows, OrderedScan};
 pub use posture::AuthorityPosture;
 pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
@@ -72,6 +72,7 @@ pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upco
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use reader::Reader;
 pub use reveal::{RevealAuthorization, RevealRequest};
+use selected::Selected;
 pub use walks::{EdgeChangeKind, EdgeDiff};
 
 /// A consistent, audience-scoped read of one commit of one branch.
@@ -79,7 +80,7 @@ pub struct ReadView {
     pub(crate) schema: Schema,
     pub(crate) root: Arc<DbRoot>,
     pub(crate) branch: BranchId,
-    pub(crate) selected: Arc<CommitNode>,
+    pub(crate) selected: Selected,
     pub(crate) head: Arc<CommitNode>,
     // A merge substitutes candidate rows without publishing a new relation epoch.
     merged: bool,
@@ -173,7 +174,7 @@ impl ReadView {
             schema,
             root,
             branch,
-            selected,
+            selected: Selected::new(selected),
             head,
             merged: false,
             certified: true,
