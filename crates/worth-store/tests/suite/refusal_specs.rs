@@ -38,6 +38,9 @@ every_variant! {
     Error::WriterLocked => Error::WriterLocked,
     Error::Crashed => Error::Crashed,
     Error::Corrupt { .. } => Error::Corrupt { name: "wal/0".into(), offset: 7, reason: "crc" },
+    Error::UnsupportedFormat { .. } => Error::UnsupportedFormat {
+        name: "manifest".into(), expected: *b"WRSTMAN3", found: *b"WRSTMAN2",
+    },
     Error::ForeignHome { .. } => Error::ForeignHome { expected: home(1), found: home(2) },
     Error::DirectoryOccupied => Error::DirectoryOccupied,
     Error::BackupIndeterminate { .. } => Error::BackupIndeterminate { id: worth_store::BackupId::from_bytes([0; 64]) },

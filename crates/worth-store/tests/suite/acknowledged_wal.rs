@@ -3,9 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 
-use worth_store::{
-    crc32c, Commit, Durability, Error, Lsn, Media, MediaOp, RamDisk, RamMedia, Store,
-};
+use worth_store::{Commit, Durability, Error, Lsn, Media, MediaOp, RamDisk, RamMedia, Store};
 
 use crate::{config, open_ram, Landing, ScriptedMedia};
 
@@ -269,23 +267,6 @@ fn a_writer_syncing_during_checkpoint_publication_preserves_both_updates() {
     let (store, recovery) = open_ram(&disk, config(1));
     assert_eq!(&*store.pages().read(recovery.roots()[0]).unwrap(), b"root");
     assert_eq!(recovery.records()[0].payload(), &[5; 64]);
-}
-
-#[test]
-fn a_checksummed_manifest_without_a_durable_floor_is_unsupported() {
-    let disk = RamDisk::new();
-    drop(open_ram(&disk, config(1)));
-    let mut old = disk.contents("manifest").unwrap();
-    assert_eq!(&old[..8], b"WRSTMAN3");
-    old[..8].copy_from_slice(b"WRSTMAN1");
-    old.remove(80); // no role tag in the precut layout
-    old.drain(36..44);
-    old.truncate(old.len() - 4);
-    old.extend(crc32c(&old).to_le_bytes());
-    RamMedia::new(&disk)
-        .atomic_replace("manifest", &old)
-        .unwrap();
-    refuses_unchanged(&disk);
 }
 
 /// A process exit after staging and rename, before directory sync, is

@@ -190,18 +190,14 @@ fn role_and_identity_are_checked_before_repair_with_no_implicit_upgrade() {
     let old = disk.data.contents("manifest").unwrap();
     assert!(matches!(
         Store::open(disk.media(), settings()),
-        Err(Error::Corrupt {
-            reason: "unsupported manifest format",
-            ..
-        })
+        Err(Error::UnsupportedFormat { found, expected, .. })
+            if &found == b"WRSTMAN2" && &expected == b"WRSTMAN3"
     ));
     assert!(ClusterStore::provision(disk.media(), disk.witness(), settings(), member(A)).is_err());
     assert!(matches!(
         ClusterStore::open(disk.media(), disk.witness(), settings(), member(A)),
-        Err(Error::Corrupt {
-            reason: "unsupported manifest format",
-            ..
-        })
+        Err(Error::UnsupportedFormat { found, expected, .. })
+            if &found == b"WRSTMAN2" && &expected == b"WRSTMAN3"
     ));
     assert_eq!(disk.data.contents("manifest").unwrap(), old);
     let disk = Disks::default();

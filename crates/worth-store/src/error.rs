@@ -62,6 +62,12 @@ pub enum Error {
         offset: u64,
         reason: &'static str,
     },
+    /// The artifact names a different version of its storage format.
+    UnsupportedFormat {
+        name: String,
+        expected: [u8; 8],
+        found: [u8; 8],
+    },
     /// The media belongs to another home.
     ForeignHome {
         expected: HomeId,
@@ -203,6 +209,10 @@ impl fmt::Display for Error {
                 f,
                 "`{name}` is corrupt at byte {offset}: {reason}; restore it from a replica or run scrub"
             ),
+            Self::UnsupportedFormat { name, expected, found } => write!(
+                f, "`{name}` uses unsupported format {} (expected {}). Open it with a compatible WORTH version.",
+                String::from_utf8_lossy(found), String::from_utf8_lossy(expected)
+            ),
             Self::ForeignHome { expected, found } => write!(
                 f,
                 "the media holds home {found} but home {expected} was requested; open the media that belongs to this home"
@@ -304,6 +314,7 @@ impl Error {
             Self::WriterLocked => ErrorSpec::new("STORE_WRITER_LOCKED", Conflict, RETRY, true, 423, "Retry once the other writer has closed the store."),
             Self::Crashed => ErrorSpec::new("STORE_CRASHED", Internal, FINAL, true, 503, "Reopen the store to run recovery."),
             Self::Corrupt { .. } => ErrorSpec::new("STORE_CORRUPT", Internal, FINAL, true, 500, "Restore the artifact from a replica or run scrub."),
+            Self::UnsupportedFormat { .. } => ErrorSpec::new("STORE_UNSUPPORTED_FORMAT", Validation, FINAL, true, 409, "Open the media with a compatible WORTH version."),
             Self::ForeignHome { .. } => ErrorSpec::new("STORE_FOREIGN_HOME", Validation, FINAL, true, 409, "Open the media that belongs to this home."),
             Self::DirectoryOccupied => ErrorSpec::new("STORE_DIRECTORY_OCCUPIED", Conflict, FINAL, true, 409, "Create a home in an empty directory."),
             Self::ArchiveBehind => ErrorSpec::new("STORE_ARCHIVE_BEHIND", Conflict, FINAL, true, 409, "Archive through the checkpoint first."),

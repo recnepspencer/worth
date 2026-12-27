@@ -193,11 +193,19 @@ pub(super) fn encode_header(ctx: IndexContext, hdr: &ParsedHeader) -> Vec<u8> {
 
 pub(super) fn decode_header(
     name: &str,
-    header: &[u8],
+    prefix: &[u8],
     file_len: u64,
     ctx: IndexContext,
 ) -> Result<ParsedHeader, Error> {
     let home_bytes = ctx.home.to_bytes();
+    // A complete empty PIX2 index is just its 60-byte header.
+    let header = prefix.get(..HEADER_BYTES).unwrap_or(prefix);
+    if header.len() >= 60 {
+        crate::little_endian::check_version(name, header, INDEX_MAGIC, [TAG_HEADER, &home_bytes])?;
+    }
+    if header.len() < HEADER_BYTES {
+        return Err(Error::corrupt(name, 0, "truncated WRSTPIX3 header"));
+    }
     let mut reader = checked_domain(name, header, &[TAG_HEADER, &home_bytes])?;
     reader.expect(INDEX_MAGIC, "not a WRSTPIX3 page index")?;
     let (slot_count, min_new_generation, free_count) =

@@ -77,8 +77,7 @@ fn encode(segment: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
 
 fn decode(segment: u64, bytes: &[u8]) -> Result<SegmentEntries, Error> {
     let name = index_name(segment);
-    let mut reader = LeReader::checked(&name, bytes)?;
-    reader.expect(MAGIC, "not a WRSTSIX3 segment index")?;
+    let mut reader = LeReader::versioned(&name, bytes, MAGIC)?;
     if reader.u64()? != segment {
         return Err(Error::corrupt(&name, 8, "indexes another segment"));
     }
@@ -298,9 +297,11 @@ fn recover(
     let name = segment_name(segment);
     let len = media.stat(&name)?.unwrap_or(0);
     let stored = match read_all(media, &index_name(segment)) {
-        Ok(bytes) => decode(segment, &bytes)
-            .ok()
-            .filter(|entries| entries.covered <= len),
+        Ok(bytes) => match decode(segment, &bytes) {
+            Ok(entries) => Some(entries).filter(|entries| entries.covered <= len),
+            Err(Error::Corrupt { .. }) => None,
+            Err(error) => return Err(error),
+        },
         // A writer may replace the file under a snapshot's two reads of it.
         Err(Error::NotFound { .. } | Error::Corrupt { .. }) => None,
         Err(error) => return Err(error),
@@ -326,7 +327,7 @@ fn recover(
     let scanned_from = at;
     let mut scanner = FrameScanner::new(media, &name, len);
     loop {
-        match scanner.next_at(at)? {
+        match scanner.next_at(at, super::segment::MAGIC)? {
             Scanned::Whole { kind, body, end } => {
                 let location = Location {
                     segment,

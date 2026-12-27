@@ -22,7 +22,7 @@ use crate::little_endian::LeReader;
 use crate::Error;
 
 pub(super) const SEGMENTS_DIR: &str = "blobs/segments";
-const MAGIC: &[u8; 8] = b"WRSTSEG1";
+pub(super) const MAGIC: &[u8; 8] = b"WRSTSEG1";
 const KIND_HEADER: u8 = 1;
 const KIND_CHUNK: u8 = 2;
 const KIND_OBJECT: u8 = 3;

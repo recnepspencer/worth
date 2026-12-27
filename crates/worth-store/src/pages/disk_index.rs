@@ -53,16 +53,10 @@ impl DiskIndex {
         let file_len = media
             .stat(&name)?
             .ok_or_else(|| Error::NotFound { name: name.clone() })?;
-        if file_len < usize_to_u64(HEADER_BYTES) {
-            return Err(Error::corrupt(&name, 0, "truncated WRSTPIX3 header"));
-        }
         let max_prefix = usize_to_u64(MAX_PREFIX_BYTES);
         let initial_len = usize::try_from(file_len.min(max_prefix)).unwrap_or(MAX_PREFIX_BYTES);
         let prefix = media.read_range(&name, 0, initial_len)?;
-        let header_slice = prefix
-            .get(..HEADER_BYTES)
-            .ok_or_else(|| Error::corrupt(&name, 0, "short WRSTPIX3 header"))?;
-        let hdr = decode_header(&name, header_slice, file_len, ctx)?;
+        let hdr = decode_header(&name, &prefix, file_len, ctx)?;
         let roots_end = usize::try_from(usize_to_u64(HEADER_BYTES) + hdr.roots_bytes)
             .map_err(|_| Error::corrupt(&name, 36, "roots section exceeds prefix"))?;
         let roots_slice = prefix

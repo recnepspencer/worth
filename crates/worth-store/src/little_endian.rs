@@ -66,6 +66,38 @@ impl LeWriter {
     }
 }
 
+/// Only another decimal version of this exact family is incompatible.
+/// A flipped version bit can itself spell a version (PIX3 -> PIX2). If
+/// restoring the current magic reproduces the stored CRC, leave the damaged
+/// bytes to the normal corruption path. Never decode or repair them here.
+pub(crate) fn check_version(
+    name: &str,
+    bytes: &[u8],
+    expected: &[u8; 8],
+    [first, second]: [&[u8]; 2],
+) -> Result<(), Error> {
+    let Some((body, crc)) = bytes.split_last_chunk::<4>() else {
+        return Ok(());
+    };
+    let Some((found, rest)) = body.split_first_chunk::<8>() else {
+        return Ok(());
+    };
+    let [family @ .., version] = found;
+    let [wanted @ .., current] = expected;
+    if family == wanted
+        && version.is_ascii_digit()
+        && version != current
+        && crate::crc32c::checksum(&[first, second, expected, rest]) != u32::from_le_bytes(*crc)
+    {
+        return Err(Error::UnsupportedFormat {
+            name: name.to_owned(),
+            expected: *expected,
+            found: *found,
+        });
+    }
+    Ok(())
+}
+
 /// Reads fixed-width little-endian fields from a named artifact; every read
 /// past the end is a [`Error::Corrupt`] naming the artifact and offset.
 pub(crate) struct LeReader<'a> {
@@ -77,6 +109,17 @@ pub(crate) struct LeReader<'a> {
 impl<'a> LeReader<'a> {
     pub(crate) fn new(name: &'a str, bytes: &'a [u8]) -> Self {
         Self { name, bytes, at: 0 }
+    }
+
+    pub(crate) fn versioned(
+        name: &'a str,
+        bytes: &'a [u8],
+        magic: &[u8; 8],
+    ) -> Result<Self, Error> {
+        check_version(name, bytes, magic, [&[], &[]])?;
+        let mut reader = Self::checked(name, bytes)?;
+        reader.expect(magic, "invalid storage magic")?;
+        Ok(reader)
     }
 
     /// A reader over `bytes` without its trailing CRC32C, once that CRC matches.

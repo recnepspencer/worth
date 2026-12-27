@@ -58,7 +58,13 @@ pub(crate) enum Scanned {
 const SCAN_WINDOW_BYTES: usize = 1 << 20;
 
 /// Reads the frame at `at` of `name`, whose length is `len`.
-pub(crate) fn scan_at(media: &dyn Media, name: &str, at: u64, len: u64) -> Result<Scanned, Error> {
+pub(crate) fn scan_at(
+    media: &dyn Media,
+    name: &str,
+    at: u64,
+    len: u64,
+    magic: &[u8; 8],
+) -> Result<Scanned, Error> {
     if at + 4 > len {
         return Ok(Scanned::Short);
     }
@@ -75,7 +81,18 @@ pub(crate) fn scan_at(media: &dyn Media, name: &str, at: u64, len: u64) -> Resul
     }
     let mut whole = prefix;
     whole.extend(media.read_range(name, at + 4, u32_to_usize(declared) + 4)?);
-    Ok(match decode(&whole) {
+    scanned(name, &whole, at, end, magic)
+}
+
+fn scanned(name: &str, whole: &[u8], at: u64, end: u64, magic: &[u8; 8]) -> Result<Scanned, Error> {
+    // A complete first frame carries its magic after the length and kind.
+    // Preserve ordinary torn-frame recovery for damage to this format.
+    if at == 0
+        && let Some((prefix @ [_, _, _, _, 1], bytes)) = whole.split_first_chunk::<5>()
+    {
+        crate::little_endian::check_version(name, bytes, magic, [prefix, &[]])?;
+    }
+    Ok(match decode(whole) {
         Some((kind, body)) => Scanned::Whole {
             kind,
             body: body.to_vec(),
@@ -123,7 +140,7 @@ impl<'a> FrameScanner<'a> {
         Ok(self.buf.len() >= need)
     }
 
-    pub(crate) fn next_at(&mut self, at: u64) -> Result<Scanned, Error> {
+    pub(crate) fn next_at(&mut self, at: u64, magic: &[u8; 8]) -> Result<Scanned, Error> {
         if at + 4 > self.len || !self.ensure(at, 4)? {
             return Ok(Scanned::Short);
         }
@@ -148,13 +165,6 @@ impl<'a> FrameScanner<'a> {
         let Some(whole) = self.buf.get(rel..rel + total) else {
             return Ok(Scanned::Short);
         };
-        Ok(match decode(whole) {
-            Some((kind, body)) => Scanned::Whole {
-                kind,
-                body: body.to_vec(),
-                end,
-            },
-            None => Scanned::Damaged { end },
-        })
+        scanned(self.name, whole, at, end, magic)
     }
 }

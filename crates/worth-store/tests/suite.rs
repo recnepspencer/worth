@@ -36,6 +36,7 @@ mod suite {
     mod decoded_cache;
     mod durability_tiers;
     mod formal_vectors;
+    mod format_versions;
     mod frame_cache;
     mod fs_media;
     mod group_commit;
