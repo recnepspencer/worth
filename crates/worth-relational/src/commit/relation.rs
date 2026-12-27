@@ -19,10 +19,10 @@ pub(super) fn relation_epoch(
     changes: &[RowChange],
     (id, epoch): (CommitId, CommitId),
 ) -> CommitId {
-    // Integrity requires placed endpoints. No old edge reaches a new
-    // child. A new deciding edge reaching it moves the epoch independently
-    // because a class child cannot itself be a class owner.
-    let placed = std::cell::OnceCell::new();
+    // A class child cannot itself own a class. Its inheritance edge
+    // decides no surviving row when it comes or goes with the child.
+    // Any other deciding edges touching it are checked independently.
+    let placements = std::cell::OnceCell::new();
     let decides = moves_relation(schema);
     let moves = changes.iter().filter(|c| decides(c)).any(|change| {
         let Some(edge) = Edge::from_row(&change.key) else {
@@ -30,8 +30,7 @@ pub(super) fn relation_epoch(
         };
         let kind = RelationKind::new(edge.kind);
         let policy = schema.policy();
-        if change.before.is_some()
-            || change.after.is_none()
+        if change.before.is_some() == change.after.is_some()
             || !schema.is_class_edge(edge)
             || policy
                 .conflict_rules()
@@ -44,18 +43,17 @@ pub(super) fn relation_epoch(
         {
             return true;
         }
-        let inserted = placed.get_or_init(|| {
+        let transitions = placements.get_or_init(|| {
             changes
                 .iter()
                 .filter(|c| {
-                    c.before.is_none()
-                        && c.after.is_some()
+                    c.before.is_some() != c.after.is_some()
                         && c.key == directory_key(c.key.entity())
                 })
-                .map(|c| c.key.entity())
+                .map(|c| (c.key.entity(), c.after.is_some()))
                 .collect::<BTreeSet<_>>()
         });
-        !inserted.contains(&edge.from)
+        !transitions.contains(&(edge.from, change.after.is_some()))
     });
     match moves {
         true => id,
