@@ -17,6 +17,12 @@ pub struct RowCover {
     pub(crate) area: Option<Bounds>,
 }
 
+// Raw grid coordinates are signed. Index their closed first-axis span,
+// leaving all three axes and encoding checks to the exact predicate.
+fn grid_key([x, ..]: [i64; 3]) -> [u8; 8] {
+    (x ^ i64::MIN).to_be_bytes()
+}
+
 /// The lowest and highest key and the box `extent` reads. A high end of
 /// `None` is open.
 fn span(extent: &Extent) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
@@ -43,13 +49,25 @@ fn span(extent: &Extent) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
             let ordered = worth_value::CanonicalF64::sort_rank_bits(bits);
             (ordered.to_be_bytes().to_vec(), None, Some(corners(*area)))
         }
-        Extent::Every(_) | Extent::Any(_) | Extent::Grid(_) => (Vec::new(), None, Some(EVERYWHERE)),
+        Extent::Grid(area) => (
+            grid_key(area.min()).to_vec(),
+            Some(grid_key(area.max()).to_vec()),
+            Some(EVERYWHERE),
+        ),
+        Extent::Every(keys) | Extent::Any(keys) => {
+            let ordered = keys.iter().filter_map(worth_value::Value::ordered_key);
+            (
+                ordered.clone().min().unwrap_or_default(),
+                ordered.max(),
+                None,
+            )
+        }
     }
 }
 
 impl RowCover {
-    fn overlaps(&self, low: &Vec<u8>, high: &Vec<u8>) -> bool {
-        &self.low <= high && self.high.as_ref().is_none_or(|last| last >= low)
+    fn overlaps(&self, low: &[u8], high: &[u8]) -> bool {
+        self.low.as_slice() <= high && self.high.as_deref().is_none_or(|last| last >= low)
     }
 
     /// Whether a region below may read `image`'s lane at its rank.
@@ -108,14 +126,15 @@ impl RegionLaw for RowRegions {
             && match &image.at {
                 ImageAt::Box(area) => {
                     let key = &image.spatial_key;
-                    (key.is_empty() || cover.overlaps(key, key))
-                        && cover.area.is_some_and(|q| {
-                            let area = corners(*area);
-                            worth_id::closed_extents_meet((&q.0, &q.1), (&area.0, &area.1))
-                        })
+                    // A raw probe can also read the binned cover of an exact box.
+                    cover.area == Some(EVERYWHERE)
+                        || (key.is_empty() || cover.overlaps(key, key))
+                            && cover.area.is_some_and(|q| {
+                                let area = corners(*area);
+                                worth_id::closed_extents_meet((&q.0, &q.1), (&area.0, &area.1))
+                            })
                 }
-                // Only a raw grid probe reads one, and it is never indexed.
-                ImageAt::Grid(_) => cover.area.is_some(),
+                ImageAt::Grid(area) => cover.overlaps(&grid_key(area.min()), &grid_key(area.max())),
                 ImageAt::Interval(low, high) => cover.overlaps(low, high),
                 ImageAt::Key(key) => cover.overlaps(key, key),
                 ImageAt::Keys(keys) => keys.iter().any(|key| cover.overlaps(key, key)),

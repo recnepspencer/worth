@@ -218,3 +218,73 @@ fn binary64_bins_match_the_lean_vector() {
         .collect();
     assert_eq!(bins, vector("def bins : List Int := "));
 }
+
+#[test]
+fn translated_points_keep_distinct_cells_and_prune_scrambled_identities() {
+    use worth_ptree::SpatialEdit;
+    let point = |i: u32| {
+        let p = [
+            65_536. + f64::from(i % 100) * 0.001,
+            65_536. + f64::from(i / 100) * 0.001,
+            0.,
+        ];
+        Aabb::quantize(p, p).unwrap()
+    };
+    let id = |i: u32| i * 3797 % 5000;
+    let index = SpatialIndex::new(crate::paged_store::PageStore::default())
+        .edit_batch((0..5000).map(|i| SpatialEdit::Put(id(i), point(i))))
+        .unwrap();
+    let index = SpatialIndex::from_tree(crate::reopened(index.tree()));
+    let cells: std::collections::BTreeSet<_> = index
+        .tree()
+        .iter()
+        .map(|entry| entry.unwrap().0.cell())
+        .collect();
+    let mut worst = 0;
+    for i in (0..5000).step_by(71) {
+        let mut hits = Vec::new();
+        let stats = index
+            .query_with_stats(&point(i), |&found, _| hits.push(found))
+            .unwrap();
+        assert_eq!(hits, [id(i)]);
+        worst = worst.max(stats.leaf_entries);
+    }
+    assert_eq!(cells.len(), 5000);
+    assert!(worst < 256, "worst leaf entries={worst}");
+    let moved = index.remove(id(101), &point(101)).unwrap();
+    assert_eq!(moved.len(), 4999);
+    assert_eq!(
+        moved
+            .query_with_stats(&point(101), |_, _| {})
+            .unwrap()
+            .candidates,
+        0
+    );
+}
+
+#[test]
+fn every_bin_bit_distinguishes_cells_at_each_grid_scale() {
+    use worth_ptree::SpatialEdit;
+    let base = [3_i64 << 50; 3];
+    for width in [0, 2, 1 << 9, 1 << 17, 1 << 25] {
+        let mut corners = vec![base];
+        for axis in 0..3 {
+            for bit in 0..53 {
+                let mut corner = base;
+                corner[axis] ^= 1 << bit;
+                corners.push(corner);
+            }
+        }
+        let edits = corners
+            .iter()
+            .enumerate()
+            .map(|(id, &lo)| SpatialEdit::Put(id, aabb(lo, lo.map(|x| x + width))));
+        let Ok(index) = SpatialIndex::new(HeapNodeStore::new()).edit_batch(edits);
+        let cells: std::collections::BTreeSet<_> = index
+            .tree()
+            .iter()
+            .map(|entry| entry.unwrap().0.cell())
+            .collect();
+        assert_eq!(cells.len(), corners.len(), "width {width}");
+    }
+}

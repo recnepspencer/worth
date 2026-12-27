@@ -179,10 +179,18 @@ impl<K: Ord, V, S, H> Node<K, V, S, H> {
     /// below every child.
     pub(crate) fn covering_link(&self, key: &K) -> Option<&Link<K, V, S, H>> {
         match &self.body {
-            Body::Branch(children) => {
-                let after = children.partition_point(|child| child.first() <= key);
-                children.get(after.checked_sub(1)?).map(|child| &child.link)
-            }
+            Body::Branch(children) => children
+                .get(self.child_index(key)?)
+                .map(|child| &child.link),
+            Body::Leaf(_) => None,
+        }
+    }
+
+    pub(crate) fn child_index(&self, key: &K) -> Option<usize> {
+        match &self.body {
+            Body::Branch(children) => children
+                .partition_point(|child| child.first() <= key)
+                .checked_sub(1),
             Body::Leaf(_) => None,
         }
     }
@@ -208,11 +216,7 @@ impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
         self.published.take();
         self.id = NodeId::next();
         let (len, summary) = match &self.body {
-            Body::Leaf(entries) => entries
-                .iter()
-                .fold((0, S::empty()), |(len, summary), (key, value)| {
-                    (len + 1, summary.combine(&S::entry(key, value)))
-                }),
+            Body::Leaf(entries) => (entries.len(), S::leaf(entries)),
             Body::Branch(children) => children
                 .iter()
                 .fold((0, S::empty()), |(len, summary), child| {

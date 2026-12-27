@@ -48,3 +48,35 @@ fn an_inverted_interval_is_refused() {
         Ok((4, 4))
     );
 }
+
+#[test]
+fn leaf_refresh_matches_the_fold_and_clones_only_the_extrema() {
+    use std::cell::Cell;
+    use worth_ptree::{IntervalSummary, Node, Summary};
+
+    #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+    struct Bound<'a>(Vec<u8>, &'a Cell<usize>);
+    impl Clone for Bound<'_> {
+        fn clone(&self) -> Self {
+            self.1.set(self.1.get() + 1);
+            Self(self.0.clone(), self.1)
+        }
+    }
+    let copies = Cell::new(0);
+    let bound = |n| Bound(vec![n], &copies);
+    for size in 1..=32u8 {
+        let entries: Vec<_> = (0..size)
+            .map(|i| ((bound(i / 2), i), bound(32 + i * 7 % 23)))
+            .collect();
+        let expected =
+            entries
+                .iter()
+                .fold(IntervalSummary::new(0, None, None), |sum, (key, high)| {
+                    Summary::<(_, u8), _>::combine(&sum, &IntervalSummary::entry(key, high))
+                });
+        copies.set(0);
+        let leaf = Node::<_, _, IntervalSummary<_>, ()>::leaf(entries).unwrap();
+        assert_eq!(leaf.summary(), &expected);
+        assert_eq!(copies.get(), 2, "leaf size={size}");
+    }
+}

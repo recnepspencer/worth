@@ -175,6 +175,8 @@ fn matching_child_numbers_in_distinct_stores_do_not_skip_entries() {
     let left = build(1);
     let right = build(2);
     assert_eq!(left.root_handle(), right.root_handle());
+    assert!(left.shares_root(&left.clone()));
+    assert!(!left.shares_root(&right));
     // Give the second root a distinct page while keeping its first child.
     let edited = right.insert(255, 256).unwrap().flush().unwrap();
     assert_ne!(left.root_handle(), edited.root_handle());

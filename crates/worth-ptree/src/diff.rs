@@ -11,6 +11,25 @@ use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;
 
+impl<K, V, S, N: NodeStore<K, V, S>> PTree<K, V, S, N>
+where
+    N::Handle: PartialEq,
+{
+    /// Whether both snapshots share the same root, without loading a page.
+    /// Separate stores must agree on the namespace of cold handles.
+    pub fn shares_root(&self, other: &Self) -> bool {
+        match (&self.root, &other.root) {
+            (None, None) => true,
+            (Some(a), Some(b)) => same(
+                &a.link(),
+                &b.link(),
+                self.store.shares_handles(&other.store),
+            ),
+            _ => false,
+        }
+    }
+}
+
 impl<K, V, S, N> PTree<K, V, S, N>
 where
     K: Ord + Clone,
