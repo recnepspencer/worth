@@ -23,6 +23,8 @@ pub struct InvariantSetDigest([u8; 32]);
 impl InvariantSetDigest {
     /// The set an empty history holds: it satisfies every program's rules.
     pub const VACUOUS: Self = Self([0; 32]);
+    /// A branch with pending writes under mixed rule sets: covers no program.
+    pub const UNRECONCILED: Self = Self([0xff; 32]);
 
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
@@ -35,7 +37,7 @@ impl InvariantSetDigest {
     /// Whether rows checked against `self` are known to keep `target`'s
     /// rules: the same set, or an empty history.
     pub fn covers(self, target: Self) -> bool {
-        self == target || self == Self::VACUOUS
+        self != Self::UNRECONCILED && (self == target || self == Self::VACUOUS)
     }
 }
 

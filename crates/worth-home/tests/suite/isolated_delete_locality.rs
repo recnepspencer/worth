@@ -231,6 +231,47 @@ fn deleting_or_moving_target_referenced_before_isolation_rollout_refuses_while_p
 }
 
 #[test]
+fn deleting_unrelated_unreferenced_entity_succeeds_while_pending_with_historical_cross_partition_ref(
+) {
+    let disk = RamDisk::new();
+    let home = Home::open(RamMedia::new(&disk), program(false), config(&clock()))
+        .unwrap()
+        .0;
+    let spare = home
+        .act(MAIN, |tx| {
+            let src = tx.create(NODE, cluster_of(NORTH), NORTH)?;
+            let dst = tx.create(NODE, cluster_of(SOUTH), SOUTH)?;
+            tx.put(src, REF, vec![Value::Entity(dst)])?;
+            tx.create(NODE, cluster_of(NORTH), NORTH)
+        })
+        .unwrap()
+        .0;
+    home.close().unwrap();
+    drop(home);
+
+    // Reopen under Ratchet posture with REF newly isolated; MAIN is pending
+    // and holds an untouched historical cross-partition reference.
+    let home = Home::open(RamMedia::new(&disk), program(true), config(&clock()))
+        .unwrap()
+        .0;
+    assert_eq!(home.reconciliation_status().unwrap().pending, vec![MAIN]);
+    home.act(MAIN, |tx| tx.delete(spare))
+        .expect("deleting an unrelated unreferenced entity must succeed on pending Ratchet branch");
+    assert_eq!(home.reconciliation_status().unwrap().pending, vec![MAIN]);
+    let reconciled = home.reconcile_branch(MAIN);
+    assert!(
+        matches!(
+            reconciled,
+            Err(Error::Law {
+                law: GraphBreach::CrossContext,
+                ..
+            })
+        ),
+        "whole-branch reconciliation must still refuse historical cross-partition ref, got {reconciled:?}"
+    );
+}
+
+#[test]
 fn fast_forwarding_clean_pending_source_persists_isolated_reverse_refs() {
     let disk = RamDisk::new();
     let home = Home::open(RamMedia::new(&disk), program(false), config(&clock()))

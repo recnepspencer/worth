@@ -195,13 +195,15 @@ pub(super) fn check_departed(
         return Ok(());
     }
     let isolated = isolated_aspects(schema);
-    if !reconciled {
-        return check_departed_scan(schema, draft, &isolated);
-    }
     for &entity in departed {
         if let Some(placement) = locate(draft, entity)? {
-            check_rows_of(schema, draft, (entity, placement), &isolated)?;
+            check_rows_of(schema, draft, (entity, placement), &isolated, |_| true)?;
         }
+    }
+    if !reconciled {
+        return check_departed_scan(schema, draft, &isolated, departed);
+    }
+    for &entity in departed {
         let mut incoming = Vec::new();
         let range = RowKey::entity_range(Scope::Branch, SystemCluster::IsolatedRefs.id(), entity);
         draft.scan(&range, |key, _| incoming.push((key.item(), key.aspect())))?;
@@ -219,11 +221,15 @@ pub(super) fn check_departed(
 
 /// Tracked directory scan over all tables declaring isolated aspects, used on
 /// pending (unreconciled) snapshots where pre-rollout rows lack `IsolatedRefs`.
+/// Checks only rows naming a departed entity, reserving untouched historical
+/// references for whole-branch reconciliation.
 fn check_departed_scan(
     schema: &Schema,
     draft: &mut Draft,
     isolated: &[(SchemaAspectId, TableId)],
+    departed: &BTreeSet<EntityId>,
 ) -> Result<(), Error> {
+    let names = |fields: &StoredCell| fields.entities().any(|target| departed.contains(&target));
     let tables: BTreeSet<TableId> = isolated.iter().map(|&(_, table)| table).collect();
     for table in tables {
         let mut placed = Vec::new();
@@ -232,7 +238,7 @@ fn check_departed_scan(
         })?;
         for (entity, fields) in placed {
             let placement = DirectoryRow::decode(&fields)?;
-            check_rows_of(schema, draft, (entity, placement), isolated)?;
+            check_rows_of(schema, draft, (entity, placement), isolated, &names)?;
         }
     }
     Ok(())
@@ -283,19 +289,22 @@ fn isolated_aspects(schema: &Schema) -> Vec<(SchemaAspectId, TableId)> {
         .collect()
 }
 
-/// Checks each isolated row of one placed entity.
+/// Checks each isolated row of one placed entity whose cell `chosen` picks.
 fn check_rows_of(
     schema: &Schema,
     draft: &mut Draft,
     (entity, placement): (EntityId, DirectoryRow),
     isolated: &[(SchemaAspectId, TableId)],
+    chosen: impl Fn(&StoredCell) -> bool,
 ) -> Result<(), Error> {
     for (aspect, table) in isolated {
         if *table != entity.table() {
             continue;
         }
         let key = aspect_key(placement, entity, *aspect);
-        if let Some(fields) = draft.get(&key)? {
+        if let Some(fields) = draft.get(&key)?
+            && chosen(&fields)
+        {
             check_isolated(schema, draft, &key, &fields)?;
         }
     }
