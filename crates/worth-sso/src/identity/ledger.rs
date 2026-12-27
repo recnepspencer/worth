@@ -3,13 +3,18 @@
 //! a counter's steps are program nonces, so they survive what rewinds the
 //! records: the records say only what the nonces have not overtaken.
 use super::{
-    program::{Identity, IdentityStore, Record},
-    records::{bytes, key, Counter, Family, ENDED_FAMILY},
-    window::Window,
+    program::{Identity, IdentityStore, PublishWatermark, Record},
+    records::{bytes, key, Counter, Family, RevocationEntry, ENDED_FAMILY},
+    sessions::{after, family_id},
+    watermark::WATERMARK_TRIGGER,
 };
-use worth_query_decl::{BranchRead, Declares, Record as Kept, WorthRecord, Writes};
+use crate::claims::MAX_ACCESS_TTL;
+use worth_query_decl::{
+    BranchRead, Declares, Expiring, Permanent, Record as Kept, WorthRecord, Writes,
+};
 use worth_query_host::{
-    Draft, Error, GovernanceTx, IsolatedHome, PrincipalId, Session, Timestamp, Value,
+    Draft, Error, GovernanceTx, IsolatedHome, PrincipalId, Session, Temporal, Tick, Timestamp,
+    Value,
 };
 
 /// The identity home's reads.
@@ -26,7 +31,7 @@ pub(crate) trait Ledger {
 
 /// Reads inside an attempt, tracked so a commit that changes what was
 /// read reruns it.
-impl Ledger for Draft<'_, IdentityStore, Record> {
+impl<A> Ledger for Draft<'_, IdentityStore, A> {
     fn read<R: WorthRecord<Access = BranchRead>>(
         &mut self,
         key: &[Value],
@@ -62,7 +67,16 @@ impl<const WRITE: bool> Ledger for GovernanceTx<'_, IdentityStore, WRITE> {
 /// The identity home's writes, landing with the attempt that makes them:
 /// an action's, or a governance transaction's that moves standing too.
 pub(crate) trait Writer: Ledger {
-    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    fn put<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
+    where
+        IdentityStore: Declares<Kept, R>,
+        Record: Writes<R>;
+
+    fn put_expiring<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>;
@@ -74,15 +88,30 @@ pub(crate) trait Writer: Ledger {
 
     /// Spends `digest` in `space`; `false` when it was spent already.
     fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
+
+    /// Triggers an immediate scheduled watermark publish on commit.
+    fn trigger_watermark(&mut self) -> Result<(), Error>;
 }
 
 impl Writer for Draft<'_, IdentityStore, Record> {
-    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    fn put<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.put_record(record)
+    }
+
+    fn put_expiring<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
+    where
+        IdentityStore: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.write_expiring_record(record, expires_at)
     }
 
     fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
@@ -95,16 +124,33 @@ impl Writer for Draft<'_, IdentityStore, Record> {
 
     fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         self.spend_nonce(space, digest)
+    }
+
+    fn trigger_watermark(&mut self) -> Result<(), Error> {
+        self.schedule::<PublishWatermark>(WATERMARK_TRIGGER, Temporal::AtOrAfter(Tick::ZERO))
+            .map(drop)
     }
 }
 
 impl Writer for GovernanceTx<'_, IdentityStore> {
-    fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    fn put<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
     where
         IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.put_record(record)
+    }
+
+    fn put_expiring<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
+    where
+        IdentityStore: Declares<Kept, R>,
+        Record: Writes<R>,
+    {
+        self.write_expiring_record(record, expires_at)
     }
 
     fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
@@ -117,6 +163,16 @@ impl Writer for GovernanceTx<'_, IdentityStore> {
 
     fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         self.spend_nonce(space, digest)
+    }
+
+    fn trigger_watermark(&mut self) -> Result<(), Error> {
+        let service = self.principal_id(super::SERVICE);
+        self.schedule_as::<PublishWatermark>(
+            service,
+            WATERMARK_TRIGGER,
+            Temporal::AtOrAfter(Tick::ZERO),
+        )
+        .map(drop)
     }
 }
 
@@ -166,6 +222,12 @@ pub(crate) struct Chain<'a> {
 /// Every family ended, by reuse, logout or deactivation, adds one.
 pub(crate) const EPOCH: Chain<'static> = Chain {
     space: "worth.sso.epoch",
+    name: b"",
+};
+
+/// Monotonic revision for durable App Home standing reconciliation effects.
+pub(crate) const STANDING_RECONCILE: Chain<'static> = Chain {
+    space: "worth.sso.standing-reconcile",
     name: b"",
 };
 
@@ -231,36 +293,61 @@ pub(crate) fn end(
     end_all(w, std::slice::from_ref(family), now)
 }
 
-/// Ends every family of `families` in this attempt, as [`end`] does one.
-/// The window is settled once, so none of them is stamped by the attempt
-/// that ends it.
+/// Ends every family of `families` in this attempt as individual expiring
+/// [`RevocationEntry`] rows, triggering an immediate watermark publish.
 pub(crate) fn end_all(
     w: &mut impl Writer,
     families: &[Family],
     now: Timestamp,
 ) -> Result<(), crate::Error> {
-    let mut window = Window::settled(w, now)?;
-    for family in families {
-        window.ended(family);
+    if families.is_empty() {
+        return Ok(());
     }
-    window.write(w)?;
     for family in families {
+        let id = family_id(family);
+        let until = after(now, family.ttl)?.min(family.refresh_expires_at);
+        if now < until {
+            let mut entry = Vec::with_capacity(1 + id.len());
+            entry.push(b'f');
+            entry.extend_from_slice(&id);
+            w.put_expiring(
+                RevocationEntry {
+                    entry: bytes(&entry)?,
+                    sign_outs: 0,
+                },
+                until,
+            )?;
+        }
         w.spend(ENDED_FAMILY, family.family.as_bytes())?;
         EPOCH.bump(w)?;
     }
+    w.trigger_watermark()?;
     Ok(())
 }
 
 /// Ends every sign-in of the principal `principal_key` names in this
-/// attempt, including any it begins later in an attempt that read the
-/// count before this one.
+/// attempt, recording an expiring [`RevocationEntry`] cutoff and triggering
+/// an immediate watermark publish.
 pub(crate) fn sign_out(
     w: &mut impl Writer,
     principal_key: &[u8],
     now: Timestamp,
 ) -> Result<(), crate::Error> {
-    let mut window = Window::settled(w, now)?;
-    window.signed_out(principal_key, logouts(principal_key).bump(w)?)?;
-    window.write(w)?;
-    Ok(EPOCH.bump(w).map(drop)?)
+    let sign_outs = logouts(principal_key).bump(w)?;
+    let until = now
+        .checked_add_whole_micros(MAX_ACCESS_TTL)
+        .map_err(|_| crate::Error::SessionRefused)?;
+    let mut entry = Vec::with_capacity(1 + principal_key.len());
+    entry.push(b'p');
+    entry.extend_from_slice(principal_key);
+    w.put_expiring(
+        RevocationEntry {
+            entry: bytes(&entry)?,
+            sign_outs,
+        },
+        until,
+    )?;
+    EPOCH.bump(w)?;
+    w.trigger_watermark()?;
+    Ok(())
 }

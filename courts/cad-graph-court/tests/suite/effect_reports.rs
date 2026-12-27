@@ -43,6 +43,7 @@ fn enqueue(court: &Court) -> u64 {
                 destination: 4,
                 operation: 2,
                 payload: EffectPayload::Inline(InlineBytes::from_array(&[7])),
+                max_sends: None,
             });
             Ok(())
         })

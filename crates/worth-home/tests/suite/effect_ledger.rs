@@ -21,6 +21,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
         destination: 3,
         operation,
         payload: EffectPayload::Inline(InlineBytes::from_array(&[1, 2, 3])),
+        max_sends: None,
     }
 }
 

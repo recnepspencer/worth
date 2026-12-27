@@ -35,6 +35,7 @@ fn records() -> Vec<Vec<u8>> {
                 destination: 3,
                 operation: 7,
                 payload: EffectPayload::Blob(named),
+                max_sends: None,
             });
             tx.put_record(principal(2), vec![Value::blob(named), Value::Bool(true)])?;
             Ok(owner)

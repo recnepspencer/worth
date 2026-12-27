@@ -153,6 +153,7 @@ fn enqueue(home: &Home, item: EntityId) -> u64 {
                 destination: 7,
                 operation: 1,
                 payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                max_sends: None,
             });
             Ok(())
         })

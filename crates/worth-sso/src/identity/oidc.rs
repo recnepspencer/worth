@@ -59,6 +59,7 @@ impl IdentityHome {
     /// Holds `request` for ten minutes, under an id for the login page.
     pub(crate) fn begin_authorization(&self, request: &AuthRequest) -> Result<TxId, Error> {
         let tx = TxId::draw()?;
+        let expires_at = after(self.now()?, TX_TTL)?;
         let row = AuthTx {
             tx: bytes(&tx.digest())?,
             client: text(&request.client)?,
@@ -68,9 +69,9 @@ impl IdentityHome {
             nonce: text(&request.nonce)?,
             scope: text(&request.scope)?,
             purpose: request.purpose.map(PurposeId::get),
-            expires_at: after(self.now()?, TX_TTL)?,
+            expires_at,
         };
-        self.act(|w| Ok(w.put_record(row.clone())?))?;
+        self.act(|w| Ok(w.write_expiring_record(row.clone(), expires_at)?))?;
         Ok(tx)
     }
 
@@ -113,14 +114,17 @@ impl IdentityHome {
             }
             require_active(w, terms.subject.as_bytes())?;
             w.delete_record::<AuthTx>(&key(&digest)?)?;
-            put_code(w, &terms, &code_digest, now)?;
-            Ok(w.put_record(OidcCode {
-                digest: code_digest.clone(),
-                client: row.client,
-                redirect_uri: row.redirect_uri,
-                code_challenge: row.code_challenge,
-                nonce: row.nonce,
-            })?)
+            let code_expires = put_code(w, &terms, &code_digest, now)?;
+            Ok(w.write_expiring_record(
+                OidcCode {
+                    digest: code_digest.clone(),
+                    client: row.client,
+                    redirect_uri: row.redirect_uri,
+                    code_challenge: row.code_challenge,
+                    nonce: row.nonce,
+                },
+                code_expires,
+            )?)
         })?;
         Ok(code)
     }

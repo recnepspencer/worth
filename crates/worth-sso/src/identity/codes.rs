@@ -3,7 +3,7 @@
 use super::{
     ledger::{end, ended, Ledger},
     program::{IdentityStore, Record},
-    records::{bytes, key, CodeGrant, Family, USED_CODE},
+    records::{bytes, key, CodeGrant, Family, OidcCode, USED_CODE},
     sessions::{after, begin, draw_family_id, Terms},
     subjects::require_active,
     IdentityHome, IssuedSession, SubjectAuth,
@@ -14,24 +14,34 @@ use worth_query_host::{Draft, Timestamp};
 
 /// How long a code may wait for its exchange, in microseconds.
 const AUTH_CODE_TTL: u64 = 60_000_000;
+/// How long an unexchanged code row is kept so expired presentations return
+/// `Error::Expired` before Maintenance reclaims the row.
+const AUTH_CODE_RETENTION: u64 = 300_000_000;
 
-/// Issues the code digested as `digest` for `terms` in this attempt.
+/// Issues the code digested as `digest` for `terms` in this attempt,
+/// returning its record retention expiry timestamp.
 pub(super) fn put_code(
     w: &mut Draft<'_, IdentityStore, Record>,
     terms: &Terms,
     digest: &InlineBytes<48>,
     now: Timestamp,
-) -> Result<(), Error> {
-    Ok(w.put_record(CodeGrant {
-        digest: digest.clone(),
-        subject: terms.subject.clone(),
-        purpose: terms.purpose,
-        audience: terms.audience.clone(),
-        ttl: terms.ttl,
-        refresh_ttl: terms.refresh_ttl,
-        expires_at: after(now, AUTH_CODE_TTL)?,
-        family: None,
-    })?)
+) -> Result<Timestamp, Error> {
+    let expires_at = after(now, AUTH_CODE_TTL)?;
+    let retain_until = after(now, AUTH_CODE_RETENTION)?;
+    w.write_expiring_record(
+        CodeGrant {
+            digest: digest.clone(),
+            subject: terms.subject.clone(),
+            purpose: terms.purpose,
+            audience: terms.audience.clone(),
+            ttl: terms.ttl,
+            refresh_ttl: terms.refresh_ttl,
+            expires_at,
+            family: None,
+        },
+        retain_until,
+    )?;
+    Ok(retain_until)
 }
 
 enum Exchange {
@@ -49,7 +59,7 @@ impl IdentityHome {
         let digest = bytes(&code.digest())?;
         self.act(|w| {
             require_active(w, terms.subject.as_bytes())?;
-            put_code(w, &terms, &digest, self.now()?)
+            put_code(w, &terms, &digest, self.now()?).map(drop)
         })?;
         Ok(code)
     }
@@ -92,7 +102,10 @@ impl IdentityHome {
             };
             let family = begin(w, &terms, id, refresh.digest(), now)?;
             grant.family = Some(bytes(&id)?);
-            w.put_record(grant)?;
+            w.write_expiring_record(grant, family.refresh_expires_at)?;
+            if let Some(oidc) = w.read::<OidcCode>(&key(&digest)?)? {
+                w.write_expiring_record(oidc, family.refresh_expires_at)?;
+            }
             Ok((Exchange::Began(family), now))
         })?;
         match exchange {

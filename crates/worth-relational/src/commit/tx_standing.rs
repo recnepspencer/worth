@@ -81,11 +81,16 @@ impl Tx {
 
     /// Resolve an effect from the last committed write of a keyed record.
     /// The record and its effects were stamped at the same log position.
-    pub fn record_effect_id(&self, record: EntityId, ordinal: u16) -> Result<u64, Error> {
+    pub fn keyed_record_effect_id(
+        &self,
+        space: &str,
+        key: &[u8],
+        ordinal: u16,
+    ) -> Result<u64, Error> {
         let row = self
             .base
             .home_rows
-            .get(&super::record_key(record))?
+            .get(&crate::rows::keyed_record_key(space, key))?
             .ok_or(Error::Corrupt("missing effect record"))?;
         Ok(super::splice::effect_id(
             row.stamp().seq().get(),

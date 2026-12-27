@@ -121,6 +121,7 @@ pub struct Job {
     /// that intake has since landed or been rejected.
     pub intake: Option<BranchId>,
     pub closed: bool,
+    pub settled: Option<worth_jobs::IntakeDisposition>,
     /// The pages its intake holds: `MAIN`'s when it forked, and its own.
     pub holds: Vec<u32>,
     pub state: State,

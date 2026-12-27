@@ -301,7 +301,9 @@ impl Bench {
             JobStatus::Cancelled { attempt } => ("cancelled", attempt),
             JobStatus::Running { attempt, .. } => ("running", attempt),
             JobStatus::Completed { attempt } => ("completed", attempt),
-            JobStatus::Quarantined { attempt, .. } => ("quarantined", attempt),
+            JobStatus::Quarantined { attempt, .. } | JobStatus::IntakeSettled { attempt, .. } => {
+                ("quarantined", attempt)
+            }
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };
@@ -331,6 +333,7 @@ impl Bench {
             ("webhooks", int(self.inbox.shop.payments()?.len())),
             ("intakes", int(self.quarantine.desk.open(QUORATE)?.len())),
             ("merged", int(self.quarantine.desk.pages_on(MAIN)?.len())),
+            ("disposition", string(self.quarantine.disposition()?)),
         ];
         let fields: Vec<String> = fields
             .iter()

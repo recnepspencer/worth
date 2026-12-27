@@ -57,12 +57,13 @@ impl FederatedRevocationCache {
         let newest = (rows.into_iter())
             .filter_map(|row| {
                 let (mut epoch, mut delta) = (None, None);
-                for (_, value) in &row.fields {
+                for (index, value) in &row.fields {
                     match value {
-                        Scalar::Int(n) => epoch = Some(*n),
+                        Scalar::Int(n) if *index == 0 => epoch = Some(*n),
                         Scalar::Bytes(bytes) => delta = Some(bytes),
                         Scalar::Null
                         | Scalar::Bool(_)
+                        | Scalar::Int(_)
                         | Scalar::UInt(_)
                         | Scalar::Text(_)
                         | Scalar::Entity(_)
@@ -73,8 +74,9 @@ impl FederatedRevocationCache {
                 Some((epoch?, delta?))
             })
             .max_by_key(|(epoch, _)| *epoch);
-        newest
-            .map(|(_, bytes)| self.apply(&SignedRevocationDelta::from_bytes(bytes), now))
-            .transpose()
+        match newest {
+            Some((_, bytes)) => self.apply_page(&SignedRevocationDelta::from_bytes(bytes), now),
+            None => Ok(None),
+        }
     }
 }

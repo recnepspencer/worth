@@ -23,7 +23,9 @@ impl Home {
         edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
-        let mut edits = edits.filter(|e| !e.edits.is_empty() || !e.expected.is_empty());
+        let mut edits = edits.filter(|e| {
+            !e.edits.is_empty() || !e.expected.is_empty() || !e.commit_writes.is_empty()
+        });
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -59,7 +61,8 @@ impl Home {
         {
             return Err(Error::MergePlanChanged);
         }
-        if advance == MergeAdvance::UpToDate && !publication.composed() {
+        let has_commit_writes = edits.as_ref().is_some_and(|e| !e.commit_writes.is_empty());
+        if advance == MergeAdvance::UpToDate && !publication.composed() && !has_commit_writes {
             let mut limits = Default::default();
             self.admit_on_head(
                 &root,
@@ -150,7 +153,7 @@ impl Home {
                         .collect();
                     let mut delta = RootDelta::transaction(ops, writes);
                     if let Some(edits) = &edits {
-                        edits.compose(self, now, target, limits, &mut delta)?;
+                        edits.compose(self, now, (target, Some(source)), limits, &mut delta)?;
                     }
                     Ok(Some((delta, None)))
                 })

@@ -1,11 +1,11 @@
 //! Root changes. Recovery metadata follows the hashed commit envelope.
 use worth_authz::RefOrigin;
 use worth_id::{u32_to_usize, BranchId, CommitId};
-use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
+use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
-use super::movement::{bad, get_branch, put_branch, Move};
+use super::movement::{bad, get_branch, get_effects, put_branch, put_effects, Move};
 use crate::constraints::{ForkGrantCeiling, Genesis};
-use crate::effects::{EffectIntent, EffectPayload};
+use crate::effects::EffectIntent;
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy};
 use crate::rows::LoggedWrite;
 use crate::schema::InvariantSetDigest;
@@ -94,52 +94,6 @@ fn advance_tag(advance: Advance) -> u8 {
     }
 }
 
-fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
-    let count = u32::try_from(effects.len()).map_err(|_| bad("effect count"))?;
-    out.write(&count)?;
-    for effect in effects {
-        out.write(&effect.destination)?;
-        out.write(&effect.operation)?;
-        out.write(&match &effect.payload {
-            EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
-            EffectPayload::Blob(blob) => Value::blob(*blob),
-        })?;
-    }
-    Ok(())
-}
-
-fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error> {
-    let count: u32 = input.read()?;
-    let mut effects = Vec::with_capacity(u32_to_usize(count).min(64));
-    for _ in 0..count {
-        let destination = input.read()?;
-        let operation = input.read()?;
-        let payload = match input.read::<Value>()? {
-            Value::Bytes(bytes) => EffectPayload::Inline(bytes),
-            Value::Blob(blob) => EffectPayload::Blob(*blob),
-            Value::Bool(_)
-            | Value::Int(_)
-            | Value::UInt(_)
-            | Value::Float(_)
-            | Value::Decimal(_)
-            | Value::BigInt(_)
-            | Value::Text(_)
-            | Value::Date(_)
-            | Value::Timestamp(_)
-            | Value::Entity(_)
-            | Value::Name(_)
-            | Value::Secret(_)
-            | Value::Stamp(_) => return Err(bad("effect payload")),
-        };
-        effects.push(EffectIntent {
-            destination,
-            operation,
-            payload,
-        });
-    }
-    Ok(effects)
-}
-
 impl CommitRecord {
     pub fn merge_source(&self) -> Option<CommitId> {
         self.source.filter(|_| self.advance == Advance::Merge)
@@ -197,14 +151,12 @@ impl RootDelta {
             effects: Vec::new(),
         }
     }
-
     pub fn ops(&self) -> &[RefOp] {
         match self {
             Self::Transaction { ops, .. } => ops,
             Self::Incarnation { .. } => &[],
         }
     }
-
     pub fn commit(&self) -> Option<&CommitRecord> {
         match self.ops().first() {
             Some(RefOp::PublishCommit(c)) => Some(c),
@@ -363,13 +315,15 @@ impl RefOp {
                 feature: tag == 6,
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
-                origin: match input.read()? {
-                    true => RefOrigin::LandedCommit,
-                    false => RefOrigin::BranchHead,
+                origin: if input.read()? {
+                    RefOrigin::LandedCommit
+                } else {
+                    RefOrigin::BranchHead
                 },
-                durability: match input.read()? {
-                    true => DurabilityPolicy::PowerLossDurable,
-                    false => DurabilityPolicy::MemoryOnly,
+                durability: if input.read()? {
+                    DurabilityPolicy::PowerLossDurable
+                } else {
+                    DurabilityPolicy::MemoryOnly
                 },
                 pinned: input.read()?,
                 ceiling: get_ceiling(input)?,

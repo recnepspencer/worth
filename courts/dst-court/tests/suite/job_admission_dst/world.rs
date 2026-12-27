@@ -174,6 +174,7 @@ impl World {
             kind,
             intake: None,
             closed: false,
+            settled: None,
             holds: Vec::new(),
             state: State::Pending,
             progress: 0,

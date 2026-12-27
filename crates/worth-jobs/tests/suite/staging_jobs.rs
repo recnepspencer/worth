@@ -1,7 +1,7 @@
 //! A staged job's result lands on its own intake branch and nowhere else:
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
-use worth_jobs::{Error, JobStatus};
+use worth_jobs::{Error, IntakeDisposition, JobStatus};
 use worth_query_host::{Run, Side, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
@@ -56,13 +56,24 @@ fn landing_needs_another_principals_approval_then_deletes_the_intake() -> Test {
         .is_err());
     assert_eq!(s.pages_on(MAIN)?, Vec::<u32>::new());
     let approval = s.approve(intake, none)?;
-    intakes.land(QUORATE, &lead, (intake, none), Some(&approval))?;
+    let receipt = intakes.land(QUORATE, &lead, (intake, none), Some(&approval))?;
+    let merge_commit = receipt.commit().ok_or("merge commit")?;
     assert_eq!(s.pages_on(MAIN)?, [4]);
     assert_eq!(s.open(QUORATE)?, []);
     assert_eq!(s.grants_on(s.importer, intake)?, 0);
     assert!(
         lead.branches().switch(intake).is_err(),
         "the intake is gone"
+    );
+    assert_eq!(
+        s.status(s.job(&lease)?)?,
+        JobStatus::IntakeSettled {
+            attempt: 1,
+            disposition: IntakeDisposition::Landed {
+                intake_id: intake,
+                merge_commit,
+            },
+        }
     );
     // The worker's retry of the landed result still answers its intake.
     let replayed = s.complete::<Extract>(&lease, 4)?;
@@ -90,7 +101,13 @@ fn a_rejected_intake_is_deleted_and_main_never_sees_it() -> Test {
     let lead = s.session(s.lead)?;
     let gone = intakes.land(BULK, &lead, (intake, None), None);
     assert!(matches!(gone, Err(Error::UnknownIntake)));
-    assert!(matches!(s.status(job)?, JobStatus::Quarantined { .. }));
+    assert_eq!(
+        s.status(job)?,
+        JobStatus::IntakeSettled {
+            attempt: 1,
+            disposition: IntakeDisposition::Rejected { intake_id: intake },
+        }
+    );
     Ok(())
 }
 
@@ -125,13 +142,13 @@ fn an_edit_racing_on_main_surfaces_as_a_field_conflict_and_lands_only_resolved()
         .land(BULK, &lead, (intake, None), Some(&unresolved))
         .is_err());
     assert_eq!((s.pages_on(MAIN)?, s.pages_on(intake)?), (vec![3], vec![7]));
-    let plan = lead.branches().preview_merge(intake, None)?;
+    let plan = intakes.preview_land(&lead, intake, None)?;
     let mut theirs = plan.resolutions();
     let [pages] = plan.field_conflicts() else {
         return Err("one field conflict".into());
     };
     plan.choose(&mut theirs, pages, Side::Source)?;
-    let resolved = lead.branches().preview_merge(intake, Some(&theirs))?;
+    let resolved = intakes.preview_land(&lead, intake, Some(&theirs))?;
     let approval = rev.branches().approve(resolved.proposal())?;
     intakes.land(BULK, &lead, (intake, Some(&theirs)), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [7]);

@@ -47,6 +47,7 @@ mod suite {
     mod refusals;
     mod restore;
     mod rotation;
+    mod scale_and_recovery;
     mod scim;
     mod sealed_surface;
     mod sign_out;
@@ -60,6 +61,7 @@ mod suite {
     mod standing_reactivation;
     mod step_up;
     mod token_lifecycle_trace;
+    mod watermark_cutoff;
     mod workload_mtls;
     mod workloads;
 }

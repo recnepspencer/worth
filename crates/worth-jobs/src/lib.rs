@@ -73,7 +73,8 @@ pub use http::{
     HEARTBEAT_PATH, UPLOAD_PATH,
 };
 pub use inbox::{
-    AppendWebhook, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox, WebhookReply,
+    AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,
+    WebhookReply,
 };
 pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
@@ -90,16 +91,14 @@ pub use plugin::{
     SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
 pub use record::uploads::{JobBlob, JobBlobs};
-pub use record::{JobId, JobRun, JobStatus};
+pub use record::{IntakeDisposition, JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;
 pub use verify::{
-    Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier, SealedSecret,
-    WebhookVerifier,
+    sign_webhook_request, Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier,
+    SealedSecret, WebhookVerifier,
 };
-pub use webhook::{
-    Correlation, ExternalVersion, InboxDelivery, OutOfOrderPolicy, WebhookProgram, WorthWebhook,
-};
+pub use webhook::{ExternalVersion, InboxDelivery, OutOfOrderPolicy, WebhookProgram, WorthWebhook};
 pub use wire::{
     EventId, ProviderId, Signature, SignatureVersion, Signatures, WebhookHeaders, DEFAULT_MAX_BODY,
     DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,

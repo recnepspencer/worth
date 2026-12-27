@@ -57,6 +57,7 @@ pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<(
                 destination: 1,
                 operation,
                 payload,
+                max_sends: None,
             })?;
         }
         Ok(())

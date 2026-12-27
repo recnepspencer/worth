@@ -302,6 +302,7 @@ fn workspace_undo_matches_the_quint_trace() {
                                 destination: 1,
                                 operation: ordinal,
                                 payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                                max_sends: None,
                             });
                         }
                         Ok(label(tx, &format!("c{ordinal}"), 0))

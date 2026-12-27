@@ -174,7 +174,7 @@ fn an_intake_can_land_only_on_its_recorded_feature_under_current_protection() ->
             assert!(s.pages_on(branch)?.is_empty());
             let rev = s.session(s.rev)?;
             rev.branches().switch(branch)?;
-            let review = rev.branches().preview_merge(intake, None)?;
+            let review = intakes.preview_land(&rev, intake, None)?;
             Some(rev.branches().approve(review.proposal())?)
         } else {
             None
@@ -288,7 +288,9 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
         .is_err());
     assert_eq!(ana.durable_expected_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
-    let approval = s.approve(branch, None)?;
+    let rev = s.session(s.rev)?;
+    let review = rev.branches().preview_merge(branch, None)?;
+    let approval = rev.branches().approve(review.proposal())?;
     lead.branches()
         .merge_branch(branch, None, Some(approval.digest()), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [12]);

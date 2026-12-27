@@ -3,10 +3,10 @@
 //! delivery's for its inbox key, so a retry finds the same intake and no
 //! other attempt, result or delivery ever does.
 use worth_query_decl::{Declares, Record, WorthProgram};
-use worth_query_host::{BranchId, GovernanceTx};
+use worth_query_host::{BranchId, GovernanceTx, Home, RefTransaction, Session};
 
 use crate::inbox::{InboxKey, WebhookInbox};
-use crate::record::{JobId, JobRun};
+use crate::record::{IntakeDisposition, JobId, JobRun};
 use crate::{Error, StagingPolicy};
 
 const MAX_PREFIX: usize = 48;
@@ -87,6 +87,19 @@ pub(crate) fn job_attempt(id: &str) -> Option<u64> {
     id.get(66..)?.split_once('-')?.0.parse().ok()
 }
 
+/// The job whose intake `name` of `policy` is; none when a delivery's.
+fn job_of(policy: StagingPolicy, name: &str) -> Option<JobId> {
+    let id = policy.intake_id(name)?;
+    job_attempt(id)?;
+    id.get(..64).and_then(unhex).map(JobId::from_bytes)
+}
+
+/// The delivery whose intake `name` of `policy` is; none when a job's.
+fn delivery_of(policy: StagingPolicy, name: &str) -> Option<InboxKey> {
+    let key = policy.intake_id(name).and_then(unhex)?;
+    Some(InboxKey::from_bytes(key))
+}
+
 /// Whether intake `name` of `policy`, branch `branch`, is the one its
 /// job's record names: its id begins with the job's.
 pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
@@ -95,18 +108,98 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
     name: &str,
     branch: BranchId,
 ) -> Result<Option<BranchId>, Error> {
-    let job = policy
-        .intake_id(name)
-        .and_then(|id| id.get(..64))
-        .and_then(unhex);
-    let Some(job) = job else {
+    let Some(job) = job_of(policy, name) else {
         return Ok(None);
     };
-    let Some(run) = g.record::<JobRun>(&JobId::from_bytes(job).key()?)? else {
+    let Some(run) = g.record::<JobRun>(&job.key()?)? else {
         return Ok(None);
     };
     run.validate_state()?;
-    Ok((run.intake() == Some(branch)).then_some(run.origin()))
+    Ok((run.waiting_intake() == Some(branch)).then_some(run.origin()))
+}
+
+/// Attaches atomic `Landed` disposition settlement onto `publication` for the
+/// job record naming `branch`, committing in the same WAL frame as the merge
+/// and branch closure.
+pub(crate) fn attach_job_land<'s, P: WorthProgram + Declares<Record, JobRun>>(
+    home: &Home<P>,
+    publication: RefTransaction<'s, P>,
+    policy: StagingPolicy,
+    name: &str,
+    branch: BranchId,
+) -> Result<RefTransaction<'s, P>, Error> {
+    let key = job_of(policy, name).ok_or(Error::UnknownIntake)?.key()?;
+    Ok(
+        publication.with_governance_record::<JobRun>(home, &key, move |cur, merge_commit| {
+            if let Some(run) = &cur {
+                run.validate_state()?;
+            }
+            if let Some(mut run) = cur
+                && run.waiting_intake() == Some(branch)
+            {
+                run.settle_intake(IntakeDisposition::Landed {
+                    intake_id: branch,
+                    merge_commit,
+                })?;
+                return Ok(Some(run));
+            }
+            Ok(None)
+        })?,
+    )
+}
+
+/// Deletes exact intake `branch` on `home` as `reviewer` and records `Rejected`
+/// disposition on its job record atomically in the same WAL frame. One its
+/// record does not name yet settles nothing, and never will be named.
+pub(crate) fn reject_job<P: WorthProgram + Declares<Record, JobRun>>(
+    home: &Home<P>,
+    reviewer: &Session<P>,
+    policy: StagingPolicy,
+    name: &str,
+    branch: BranchId,
+) -> Result<(), Error> {
+    let key = job_of(policy, name).ok_or(Error::UnknownIntake)?.key()?;
+    // Refuses a corrupt record by its own error; the deletion judges the
+    // record again in its own publication.
+    home.govern(|g| self::job(g, policy, name, branch))?;
+    home.delete_branch_with_record::<JobRun>(reviewer, branch, &key, move |cur| {
+        if let Some(run) = &cur {
+            run.validate_state()?;
+        }
+        if let Some(mut run) = cur
+            && run.waiting_intake() == Some(branch)
+        {
+            run.settle_intake(IntakeDisposition::Rejected { intake_id: branch })?;
+            return Ok(Some(run));
+        }
+        Ok(None)
+    })?;
+    Ok(())
+}
+
+/// Webhook inbox entries record quarantine state directly and need no job disposition update.
+pub(crate) fn attach_delivery_land<'s, P: WorthProgram>(
+    _: &Home<P>,
+    publication: RefTransaction<'s, P>,
+    _: StagingPolicy,
+    _: &str,
+    _: BranchId,
+) -> Result<RefTransaction<'s, P>, Error> {
+    Ok(publication)
+}
+
+/// Deletes exact webhook intake `branch` on `home` as `reviewer`; a job's
+/// intake is refused, since its deletion must settle the job.
+pub(crate) fn reject_delivery<P: WorthProgram>(
+    home: &Home<P>,
+    reviewer: &Session<P>,
+    policy: StagingPolicy,
+    name: &str,
+    branch: BranchId,
+) -> Result<(), Error> {
+    delivery_of(policy, name).ok_or(Error::UnknownIntake)?;
+    home.delete_branch_by_id(reviewer, branch)?;
+    Ok(())
 }
 
 /// Whether intake `name` of `policy`, branch `branch`, is the one its
@@ -117,9 +210,9 @@ pub(crate) fn delivery<P: WorthProgram + Declares<Record, WebhookInbox>>(
     name: &str,
     branch: BranchId,
 ) -> Result<Option<BranchId>, Error> {
-    let Some(key) = policy.intake_id(name).and_then(unhex) else {
+    let Some(key) = delivery_of(policy, name) else {
         return Ok(None);
     };
-    let entry = g.record::<WebhookInbox>(&InboxKey::from_bytes(key).key()?)?;
+    let entry = g.record::<WebhookInbox>(&key.key()?)?;
     Ok((entry.and_then(|entry| entry.intake()) == Some(branch)).then_some(worth_query_host::MAIN))
 }

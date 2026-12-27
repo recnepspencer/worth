@@ -51,7 +51,7 @@ fn holds(w: &Enterprise, sub: &str) -> Test<bool> {
         .0;
     let read = (w.identity.session(who))
         .and_then(|s| s.pin())
-        .and_then(|pin| pin.query(RevocationWatermark));
+        .and_then(|pin| pin.query(RevocationWatermark { page: 0 }));
     match read {
         Ok(page) => Ok(page.rows().len() == 1),
         Err(worth_query_host::Error::Authz(_)) => Ok(false),

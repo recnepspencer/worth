@@ -484,7 +484,8 @@ module RewindableDedupe {
 // conditional on the job's record not naming the intake, and a recorded
 // job retires its other intakes.
 // Modeled Rust paths: crates/worth-jobs/src/staging.rs (Intakes::intake,
-// fork, discard, seal, sweep, at_fork_head, land, reject),
+// fork, discard, seal, sweep, at_fork_head), crates/worth-jobs/src/staging/land.rs
+// (Intakes::preview_land, land, reject),
 // crates/worth-jobs/src/job_quarantine.rs (Inner::quarantine, retire, stage,
 // record), crates/worth-jobs/src/inbox_quarantine.rs (Mount::quarantine,
 // stage, record). Tested in crates/worth-jobs/tests/suite/staging_jobs.rs,
@@ -509,9 +510,10 @@ module StagedAdmission {
     // Intakes: open, past their cap check, the request that forked each,
     // the next id, and each one's intake commits.
     open: Set[int], ranked: Set[int], ownerOf: int -> int, nextBranch: int, written: int -> int,
-    // The intake each job's record names, 0 for none, and how often one
-    // was named.
-    record: int -> int, recordings: int -> int,
+    // The intake each job's record names, 0 for none, how often one
+    // was named, and its durable intake disposition ("none", "waiting",
+    // "landed", or "rejected").
+    record: int -> int, recordings: int -> int, disposition: int -> str,
     forbid_direct_writes: bool, mainWrites: int,
     approved: Set[int], merged: Set[int],
     op: str, slot: int, outcome: str,
@@ -526,6 +528,7 @@ module StagedAdmission {
     open: Set(), ranked: Set(), ownerOf: BRANCHES.mapBy(_ => 0), nextBranch: 0,
     written: BRANCHES.mapBy(_ => 0),
     record: REQUESTS.map(jobOf).mapBy(_ => 0), recordings: REQUESTS.map(jobOf).mapBy(_ => 0),
+    disposition: REQUESTS.map(jobOf).mapBy(_ => "none"),
     forbid_direct_writes: true, mainWrites: 0,
     approved: Set(), merged: Set(),
     op: "open", slot: 0, outcome: "ok",
@@ -579,6 +582,7 @@ module StagedAdmission {
     if (w.record.get(k) == b) call(moved(w, r, "recorded"), "record", r, "landed")
     else if (w.fenced.get(r) and w.record.get(k) == 0 and w.open.contains(b))
       call({ ...moved(w, r, "recorded"), record: w.record.set(k, b),
+        disposition: w.disposition.set(k, "waiting"),
         recordings: w.recordings.set(k, w.recordings.get(k) + 1) }, "record", r, "ok")
     else call(moved(discarded(w, b), r, "lost"), "record", r, "refused")
   }
@@ -600,12 +604,29 @@ module StagedAdmission {
   pure def approvedBy(w: St, b: int): St = call({ ...w, approved: w.approved.union(Set(b)) }, "approve", b, "ok")
   pure def landed(w: St, b: int): St = {
     val named = recorded(w, b)
+    val k = if (w.ownerOf.get(b) != 0) jobOf(w.ownerOf.get(b)) else 0
     if (defect != "unrecorded-land" and not(named)) call(w, "land", b, "unknown")
     else if (defect != "no-quorum" and not(w.approved.contains(b))) call(w, "land", b, "quorum")
-    else call({ ...w, mainWrites: w.mainWrites + 1, open: w.open.exclude(Set(b)), merged: w.merged.union(Set(b)),
-      unquorate: w.unquorate or not(named and w.approved.contains(b)) }, "land", b, "ok")
+    else {
+      val nextDisp = if (defect != "stranded-settlement" and named) w.disposition.set(k, "landed") else w.disposition
+      call({ ...w, mainWrites: w.mainWrites + 1, open: w.open.exclude(Set(b)), merged: w.merged.union(Set(b)),
+        disposition: nextDisp, unquorate: w.unquorate or not(named and w.approved.contains(b)) }, "land", b, "ok")
+    }
   }
-  pure def rejected(w: St, b: int): St = call({ ...w, open: w.open.exclude(Set(b)) }, "reject", b, "ok")
+  pure def rejected(w: St, b: int): St = {
+    val named = recorded(w, b)
+    val k = if (w.ownerOf.get(b) != 0) jobOf(w.ownerOf.get(b)) else 0
+    val nextDisp = if (defect != "stranded-settlement" and named) w.disposition.set(k, "rejected") else w.disposition
+    call({ ...w, open: w.open.exclude(Set(b)), disposition: nextDisp }, "reject", b, "ok")
+  }
+
+  pure def noStrandedDisposition(w: St): bool = REQUESTS.map(jobOf).forall(k => {
+    val b = w.record.get(k)
+    if (b == 0) w.disposition.get(k) == "none"
+    else if (w.open.contains(b)) w.disposition.get(k) == "waiting"
+    else if (w.merged.contains(b)) w.disposition.get(k) == "landed"
+    else w.disposition.get(k) == "rejected"
+  })
 
   pure def quarantinedNeverTouchesMainWithoutQuorum(w: St): bool = not(w.unquorate)
   pure def intakeCapNeverExceeded(w: St): bool = admittedOpen(w).size() <= MAX_OPEN
@@ -628,7 +649,7 @@ module StagedAdmission {
   pure def stagedSafe(w: St): bool = and {
     protectedMain(w),
     quarantinedNeverTouchesMainWithoutQuorum(w), intakeCapNeverExceeded(w),
-    quarantinedResultWrittenOnce(w),
+    quarantinedResultWrittenOnce(w), noStrandedDisposition(w),
   }
 
   var s: St
@@ -655,6 +676,7 @@ module StagedAdmission {
   val QuarantinedNeverTouchesMainWithoutQuorum = quarantinedNeverTouchesMainWithoutQuorum(s)
   val IntakeCapNeverExceeded = intakeCapNeverExceeded(s)
   val QuarantinedResultWrittenOnce = quarantinedResultWrittenOnce(s)
+  val NoStrandedDisposition = noStrandedDisposition(s)
   val StagingIntakeRespectsProtectedMain = protectedMain(s)
   val witnessProtected = s.forbid_direct_writes and s.op == "record" and s.outcome == "ok" and s.mainWrites == 0
   val StagedSafe = stagedSafe(s)
@@ -692,6 +714,9 @@ module NoForkHeadFence {
 module UnrecordedLand {
   import StagedAdmission(defect="unrecorded-land", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
 }
+module StrandedSettlement {
+  import StagedAdmission(defect="stranded-settlement", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
 
 // Replays the trace a real home and jobs host recorded through
 // `crates/worth-jobs/tests/suite/admission_trace.rs`.
@@ -711,22 +736,28 @@ module ExternalAdmissionTrace {
   // counts the intakes open and `merged` those MAIN took.
   type State = {
     op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int,
-    intakes: int, merged: int, progress: int, ticket: int, target: int,
+    intakes: int, merged: int, disposition: str, progress: int, ticket: int, target: int,
   }
   var model: Model::St
   var staged: Staging::St
   var trace: State
 
+  pure def stagedDisposition(q: Staging::St): str =
+    if (q.op == "stagedComplete") q.disposition.get(Staging::jobOf(q.slot))
+    else if (Set("approve", "land", "reject").contains(q.op) and q.ownerOf.get(q.slot) != 0)
+      q.disposition.get(Staging::jobOf(q.ownerOf.get(q.slot)))
+    else "none"
   pure def observe(w: Model::St, q: Staging::St, o: State): State = { ...o,
     outcome: if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
     progress: if (w.job.state == "running") w.job.progress else 0,
     ticket: w.job.ticket, target: w.target_branch,
     status: w.job.state, attempt: w.job.attempt, landed: w.landed,
     webhooks: w.onMain.size(), intakes: q.open.size(), merged: q.merged.size(),
+    disposition: stagedDisposition(q),
   }
   pure val opening: State = {
     op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0,
-    intakes: 0, merged: 0, progress: 0, ticket: 0, target: 2,
+    intakes: 0, merged: 0, disposition: "none", progress: 0, ticket: 0, target: 2,
   }
   action start = all {
     model' = Model::opened, staged' = Staging::opened,

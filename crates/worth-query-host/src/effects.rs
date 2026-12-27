@@ -35,12 +35,53 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Effect, E>,
     {
+        self.send_bounded(message, None)
+    }
+
+    /// Enqueue a typed inline message with an explicit per-effect send cap.
+    pub fn send_with_limit<E: WorthEffect>(
+        &mut self,
+        message: &E,
+        max_sends: u32,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Effect, E>,
+    {
+        self.send_bounded(message, Some(max_sends))
+    }
+
+    fn send_bounded<E: WorthEffect>(
+        &mut self,
+        message: &E,
+        max_sends: Option<u32>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Effect, E>,
+    {
         let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
         self.send_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
             payload: EffectPayload::Inline(bytes),
+            max_sends,
         })
+    }
+}
+
+impl<P> crate::GovernanceTx<'_, P> {
+    /// Enqueues typed effect `message` atomically with this governance commit.
+    pub fn send_effect<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
+    where
+        P: Declares<Effect, E>,
+    {
+        let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
+        self.tx.enqueue_effect(EffectIntent {
+            destination: E::DESTINATION,
+            operation: E::OPERATION,
+            payload: EffectPayload::Inline(bytes),
+            max_sends: None,
+        });
+        Ok(())
     }
 }
 
@@ -145,16 +186,17 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
     }
 
     /// Decode the committed inline payload before releasing a send.
+    /// An `Err` is forwarded to [`Self::on_error`] and recorded `Uncertain`.
     pub fn on_effect<E: WorthEffect>(
         mut self,
-        handler: impl Fn(&Dispatch<'_>, &E) -> DriverOutcome + Send + Sync + 'static,
+        handler: impl Fn(&Dispatch<'_>, &E) -> Result<DriverOutcome, Error> + Send + Sync + 'static,
     ) -> Self
     where
         P: Declares<Effect, E>,
     {
         let old = self.route::<E>().send.replace(Box::new(move |send, bytes| {
             let message = decode_admitted(bytes, DecodeBudget::STORED)?;
-            Ok(handler(send, &message))
+            handler(send, &message)
         }));
         self.collision |= old.is_some();
         self
@@ -162,9 +204,10 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
 
     /// Decode the original message for a status question. Only proof of
     /// closure through the probe generation permits a resend.
+    /// An `Err` is forwarded to [`Self::on_error`] and recorded `StillUncertain`.
     pub fn on_reconcile<E: WorthEffect>(
         mut self,
-        handler: impl Fn(&Probe<'_>, &E) -> ReconcileOutcome + Send + Sync + 'static,
+        handler: impl Fn(&Probe<'_>, &E) -> Result<ReconcileOutcome, Error> + Send + Sync + 'static,
     ) -> Self
     where
         P: Declares<Effect, E>,
@@ -174,7 +217,7 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
             .probe
             .replace(Box::new(move |probe, bytes| {
                 let message = decode_admitted(bytes, DecodeBudget::STORED)?;
-                Ok(handler(probe, &message))
+                handler(probe, &message)
             }));
         self.collision |= old.is_some();
         self
@@ -297,6 +340,17 @@ impl HomeEffectLedger<'_> {
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
         Ok(self.core.rel.report(pin, outcome)?)
+    }
+
+    /// Confirms an unsettled effect directly by id and idempotency key from
+    /// an authenticated out-of-band reply or completion commit.
+    pub fn confirm_effect(
+        &self,
+        id: u64,
+        key: &crate::IdempotencyKey,
+    ) -> Result<Inbound<Receipt>, Error> {
+        self.core.require_open()?;
+        Ok(self.core.rel.confirm_effect(id, key)?)
     }
 
     /// Which effects this home may dispatch: live unless set otherwise.
