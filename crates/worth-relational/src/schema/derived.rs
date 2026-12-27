@@ -1,8 +1,7 @@
 //! Required derived outputs: pure producers materialized in the same visible
 //! revision as their inputs, kept current by the branch's dependency graph.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
@@ -34,6 +33,7 @@ pub struct PathInputs {
     pub row_version: u16,
     pub depth: u16,
     pub partition: u16,
+    pub terminal: Option<u16>,
     pub fields: BTreeSet<SchemaAspectId>,
 }
 

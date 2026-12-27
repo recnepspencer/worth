@@ -3,10 +3,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
-use worth_exec::{
-    CancellationSource, CanonicalBytes, ChargedBytes, Error, ExecutionRequestPolicy, Reduce,
-    ReductionTree,
-};
+use worth_exec::{CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy};
 
 use crate::{policies, Failure};
 
@@ -278,24 +275,8 @@ fn mid_wave_cancellation_joins_both_workers_and_latches_the_request_stop() {
     assert_eq!(joined, [1, 2]);
 }
 
-#[derive(Clone)]
-struct Total(u64);
-impl CanonicalBytes for Total {
-    fn write_canonical(&self, out: &mut Vec<u8>) {
-        self.0.write_canonical(out);
-    }
-}
-impl Reduce<u64> for Total {
-    fn lift(value: &u64) -> Self {
-        Self(*value)
-    }
-    fn combine(left: &Self, right: &Self) -> Self {
-        Self(left.0 + right.0)
-    }
-}
-
 #[test]
-fn a_full_lease_runs_nested_maps_and_parallel_tree_builds_inline() {
+fn a_full_lease_runs_nested_maps_and_reductions_inline() {
     let run = |policy| {
         let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let result = work.speculate_ordered_waves(
@@ -304,12 +285,15 @@ fn a_full_lease_runs_nested_maps_and_parallel_tree_builds_inline() {
             |_, _| true,
             |child, _, &factor| {
                 let keys: Vec<_> = (0..512_u64).collect();
-                let pairs = child.map_ordered(&keys, |piece, &key| {
+                let values = child.map_ordered(&keys, |piece, &key| {
                     piece.charge(1, ChargedBytes::new(8))?;
-                    Ok::<_, Error>((key, key * factor))
+                    Ok::<_, Error>(key * factor)
                 })?;
-                let tree = ReductionTree::<_, _, Total>::build(child, pairs)?;
-                Ok::<_, Error>((tree.value().unwrap().0, ()))
+                let total = child.reduce(values, |w, a, b| {
+                    w.charge(1, ChargedBytes::ZERO)?;
+                    Ok::<_, Error>(a + b)
+                })?;
+                Ok::<_, Error>((total.unwrap(), ()))
             },
             |_, _| false,
             |state, value, ()| {
@@ -321,6 +305,6 @@ fn a_full_lease_runs_nested_maps_and_parallel_tree_builds_inline() {
     };
     let serial = run(ExecutionRequestPolicy::Serial);
     assert_eq!(serial.0, Ok(vec![392448, 915712]));
-    assert_eq!(serial.1.work_units(), 2048);
+    assert_eq!(serial.1.work_units(), 2046);
     assert_eq!(run(automatic(2)), serial);
 }

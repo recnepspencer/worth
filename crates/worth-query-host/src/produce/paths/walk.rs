@@ -69,23 +69,26 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         .chain(spec.trail.iter().copied())
         .chain([root])
         .collect();
-    let mut stats = crate::PathStats {
-        joined: 1,
-        ..Default::default()
+    let too_deep = spec.trail.len() > usize::from(inputs.path.max_depth);
+    let declared = if !too_deep || inputs.terminal.is_some() {
+        reads.path_inner(step_id, inputs.path.inward.kind().get())?
+    } else {
+        None
     };
-    if spec.trail.len() > usize::from(inputs.path.max_depth) {
-        stats.undecided = 1;
-        inputs.meter.add(stats);
-        return emit::<W>(
-            reads,
-            inputs,
-            root,
-            &spec.trail,
-            witnesses,
-            Err(UndecidedReason::TooDeep),
-        );
+    let mut row = SettledStep {
+        inputs,
+        key: step_key(root, &spec.trail)?,
+        root,
+        witnesses,
+        stats: crate::PathStats {
+            joined: 1,
+            ..Default::default()
+        },
+    };
+    if too_deep {
+        return row.emit::<W>(reads, declared, Err(UndecidedReason::TooDeep));
     }
-    let mut next = reads.path_inner(step_id, inputs.path.inward.kind().get())?;
+    let mut next = declared;
     let mut answer = if spec.ancestor {
         Err(UndecidedReason::Ancestor)
     } else {
@@ -99,7 +102,7 @@ pub(super) fn settle_step<W: WorthPathProducer>(
             let mut forward = |op| direct_path(reads, op);
             let mut access = PathReads {
                 inputs,
-                visible: witnesses.clone(),
+                visible: row.witnesses.clone(),
                 references: BTreeSet::new(),
                 read: &mut forward,
                 producer: PhantomData,
@@ -124,10 +127,10 @@ pub(super) fn settle_step<W: WorthPathProducer>(
             Ok(reached) => Ok(reached),
             Err(error) => Err(error.into_refusal()?),
         };
-        stats.executions = 1;
+        row.stats.executions = 1;
         match resolved {
             Ok(None) => {
-                inputs.meter.add(stats);
+                inputs.meter.add(row.stats);
                 return Ok(());
             }
             Ok(Some((row, below))) => {
@@ -139,6 +142,15 @@ pub(super) fn settle_step<W: WorthPathProducer>(
             Err(reason) => Err(UndecidedReason::Refused(reason)),
         }
     };
+    // Stopping descent keeps this step's target. Substitution replaces it.
+    let terminal = next.or(declared);
+    if inputs.terminal.is_some()
+        && let Some(id) = terminal
+        && declared != terminal
+        && !reads.path_target_exists(id)?
+    {
+        return row.emit::<W>(reads, None, Err(UndecidedReason::MissingTerminal));
+    }
     if let Some(inner) = next {
         if spec.containers.contains(&inner) {
             answer = Err(UndecidedReason::Cycle);
@@ -162,9 +174,7 @@ pub(super) fn settle_step<W: WorthPathProducer>(
             }
         }
     }
-    stats.undecided = u64::from(answer.is_err());
-    inputs.meter.add(stats);
-    emit::<W>(reads, inputs, root, &spec.trail, witnesses, answer)
+    row.emit::<W>(reads, terminal, answer)
 }
 
 fn step_key(root: EntityId, trail: &[EntityId]) -> Result<InlineBytes, Unproduced> {
@@ -175,39 +185,44 @@ fn step_key(root: EntityId, trail: &[EntityId]) -> Result<InlineBytes, Unproduce
     InlineBytes::try_new(key).map_err(refusal)
 }
 
-fn emit<W: WorthPathProducer>(
-    reads: &mut DerivedReads<'_, '_>,
-    inputs: &Inputs,
+/// The one row a step settles, and what settling it cost.
+struct SettledStep<'a> {
+    inputs: &'a Inputs,
+    key: InlineBytes,
     root: EntityId,
-    trail: &[EntityId],
     witnesses: BTreeSet<EntityId>,
-    answer: Result<OpenOf<W::Row>, UndecidedReason>,
-) -> Result<(), Unproduced> {
-    let path = inputs.path;
-    let layout = &inputs.output;
-    let root_val = Value::Entity(root);
-    let key = step_key(root, trail)?;
-    let mut fields = Vec::new();
-    let slots = match answer {
-        Ok(open) => W::Row::open_slots(open).map_err(refusal)?,
-        Err(reason) => {
-            fields.push((aspect_id(path.name(), "gap", 0), vec![root_val.clone()]));
-            fields.push((
-                aspect_id(path.name(), "status", 0),
-                vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
-            ));
-            vec![None; layout.slots.len()]
+    stats: crate::PathStats,
+}
+
+impl SettledStep<'_> {
+    fn emit<W: WorthPathProducer>(
+        mut self,
+        reads: &mut DerivedReads<'_, '_>,
+        terminal: Option<EntityId>,
+        mut answer: Result<OpenOf<W::Row>, UndecidedReason>,
+    ) -> Result<(), Unproduced> {
+        let inputs = self.inputs;
+        let owner = inputs.terminal.zip(terminal).map(|(at, id)| {
+            self.witnesses.insert(id);
+            (usize::from(at), Value::Entity(id))
+        });
+        if inputs.terminal.is_some() && owner.is_none() && answer.is_ok() {
+            answer = Err(UndecidedReason::MissingTerminal);
         }
-    };
-    for (i, (slot, value)) in layout.slots.iter().zip(slots).enumerate() {
-        let value = if i == usize::from(inputs.partition) {
-            Some(&root_val)
-        } else {
-            value.as_ref()
+        self.stats.undecided = u64::from(answer.is_err());
+        inputs.meter.add(self.stats);
+        let slots = match answer {
+            Ok(open) => Ok(W::Row::open_slots(open).map_err(refusal)?),
+            Err(reason) => Err(reason),
         };
-        if let Some(value) = value {
-            fields.push((slot.aspect, slot.cell(value).map_err(refusal)?));
-        }
+        let root = (usize::from(inputs.partition), Value::Entity(self.root));
+        super::super::settled::emit_settled(
+            reads,
+            (inputs.path.name(), &inputs.output),
+            self.key,
+            std::iter::once(root).chain(owner),
+            slots,
+            self.witnesses,
+        )
     }
-    reads.emit_witnessed(layout.table, key, fields, witnesses)
 }

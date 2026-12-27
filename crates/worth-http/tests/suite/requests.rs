@@ -187,3 +187,84 @@ fn a_refused_deposit_returns_only_the_declared_rule_tag() -> Test {
     assert!(!body.contains("private gate detail"));
     Ok(())
 }
+
+#[test]
+fn signed_pages_return_each_of_250_accounts_once() -> Test {
+    let world = open()?;
+    let teller = world.home.session(world.teller)?;
+    teller
+        .act::<Update, _>(worth_query_host::Run::Fresh, world.teller, None, |d| {
+            let owner = d.insert(Customer { number: 8 })?;
+            for balance in 51..300 {
+                d.insert(Account {
+                    owner,
+                    region: 4,
+                    balance,
+                    note: 9,
+                    tax: 42,
+                    r#type: true,
+                    r#class: None,
+                    file: None,
+                })?;
+            }
+            Ok(())
+        })?
+        .executed()?;
+    let mut reactor = world.server.reactor()?;
+    let mut get = |path: &str| -> Test<String> {
+        let id = reactor.connect(None)?;
+        Ok(String::from_utf8(step(
+            &mut reactor,
+            id,
+            &request("GET", path, "Connection: close\r\n", ""),
+        )?)?)
+    };
+    let mut path = "/board?limit=17".to_owned();
+    let mut balances = Vec::new();
+    for expected in (0..250).step_by(17) {
+        let reply = get(&path)?;
+        assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
+        let page: serde_json::Value =
+            serde_json::from_str(reply.split_once("\r\n\r\n").ok_or("missing body")?.1)?;
+        let rows = page
+            .get("rows")
+            .and_then(serde_json::Value::as_array)
+            .ok_or("missing rows")?;
+        assert_eq!(rows.len(), 17.min(250 - expected));
+        for row in rows {
+            balances.push(
+                row.pointer("/fields/balance")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or("missing balance")?,
+            );
+        }
+        if balances.len() == 250 {
+            assert_eq!(page.get("next_cursor"), Some(&serde_json::Value::Null));
+        } else {
+            let cursor = page
+                .get("next_cursor")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("missing continuation")?;
+            if expected == 0 {
+                let resumed = get(&format!("/board?cursor={cursor}"))?;
+                let default_page: serde_json::Value =
+                    serde_json::from_str(resumed.split_once("\r\n\r\n").ok_or("missing body")?.1)?;
+                assert_eq!(
+                    default_page
+                        .get("rows")
+                        .and_then(serde_json::Value::as_array)
+                        .map(Vec::len),
+                    Some(20)
+                );
+                assert!(get(&format!("/board?cursor={cursor}AAAA"))?.starts_with("HTTP/1.1 400 "));
+            }
+            path = format!("/board?cursor={cursor}&limit=17");
+        }
+    }
+    balances.sort_unstable();
+    assert_eq!(balances, (50..300).collect::<Vec<_>>());
+    for invalid in ["cursor=!", "limit=0", "limit=17&limit=1", "limit=999999"] {
+        assert!(get(&format!("/board?{invalid}"))?.starts_with("HTTP/1.1 400 "));
+    }
+    Ok(())
+}

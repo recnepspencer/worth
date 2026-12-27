@@ -156,6 +156,7 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
     d.require_before(attempt.expires_at)?;
     let key = token.job().key()?;
     let run = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+    run.validate_state()?;
     if run.replays(attempt, digest) {
         return Ok(None);
     }

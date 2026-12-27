@@ -111,3 +111,17 @@ fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
     assert_eq!(code(answer(Sealed::Plain)?)?, EXECUTED);
     Ok(())
 }
+
+#[test]
+fn error_display_is_human_readable_and_exposes_host_source() {
+    use std::error::Error as StdError;
+    let host = worth_http::Error::Host(worth_query_host::Error::ForeignView);
+    assert!(host.source().is_some(), "Host error must expose .source()");
+    assert!(
+        !host.to_string().contains("Host("),
+        "Display must not emit Debug format: {host}"
+    );
+    let busy = worth_http::Error::Busy;
+    assert!(busy.source().is_none());
+    assert_eq!(busy.to_string(), "server is busy; retry later");
+}

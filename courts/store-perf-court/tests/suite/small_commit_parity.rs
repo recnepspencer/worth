@@ -35,9 +35,17 @@ struct Cost {
 fn commit(store: &Store, record: Vec<u8>, owned: bool) -> Cost {
     let (pending, assign) = if owned {
         let records = vec![record];
-        allocations_during(|| store.assign_owned_with_blobs(records, &[], false))
+        allocations_during(|| {
+            store.assign_owned_with_blobs(records, &[], worth_store::AdmissionClass::Normal)
+        })
     } else {
-        allocations_during(|| store.assign_with_blobs(&[record.as_slice()], &[], false))
+        allocations_during(|| {
+            store.assign_with_blobs(
+                &[record.as_slice()],
+                &[],
+                worth_store::AdmissionClass::Normal,
+            )
+        })
     };
     let pending: PendingCommit<()> = pending.unwrap();
     let (durable, flush) = allocations_during(|| store.make_durable(pending));

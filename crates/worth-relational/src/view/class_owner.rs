@@ -8,7 +8,7 @@ use worth_id::EntityId;
 use super::walks::Disclosed;
 use super::ReadView;
 use crate::rows::RowSpace;
-use crate::schema::{Schema, WalkDirection};
+use crate::schema::{EdgeDirection, Schema};
 use crate::walks::{adjacent, Adjacency};
 use crate::Error;
 
@@ -44,7 +44,7 @@ pub(crate) fn disclosed_owner(
         // A class's `via` is its child's only relation out to an owner,
         // at most one per child; adjacency shows it only when both ends are.
         Some(class) => {
-            let owners = adjacent(&mut reader, (class.via, WalkDirection::Out), entity, 1)?;
+            let owners = adjacent(&mut reader, (class.via, EdgeDirection::Out), entity, 1)?;
             match owners.steps().first() {
                 Some(&(_, owner)) => ClassOwner::OwnedBy(owner),
                 None => ClassOwner::Undisclosed,

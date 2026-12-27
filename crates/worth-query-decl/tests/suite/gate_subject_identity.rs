@@ -6,8 +6,8 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, Landing, ProgramDecl,
-    ProgramParts, QuorumExpr, ScopeSelect, WorthEntity, WorthSchema,
+    Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, InvariantScope,
+    Landing, ProgramDecl, ProgramParts, QuorumExpr, WorthEntity, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -27,8 +27,8 @@ pub struct TwinBook {
     pub cost: i64,
 }
 
-fn whole(_: &Landing) -> ScopeSelect {
-    ScopeSelect::Table
+fn whole(_: &Landing) -> InvariantScope {
+    InvariantScope::Table
 }
 
 const PAGED: BranchGateDecl =

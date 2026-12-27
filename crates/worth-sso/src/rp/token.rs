@@ -8,10 +8,7 @@ use crate::{
     wire::json::Json,
     Error,
 };
-use aws_lc_rs::{
-    digest::{digest, SHA256, SHA512},
-    signature::{UnparsedPublicKey, ECDSA_P256_SHA256_FIXED, ED25519},
-};
+use aws_lc_rs::digest::digest;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use worth_query_host::Timestamp;
 
@@ -71,18 +68,11 @@ pub(crate) fn verify_id_token(
     let signed = token.as_bytes().get(..head.len() + 1 + payload.len());
     let signed = signed.ok_or(Error::FederationRefused)?;
     let signature = segment(signature)?;
-    let verified = match (alg, key) {
-        (InteropAlg::Es256, Jwk::Es256(point)) => {
-            UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point).verify(signed, &signature)
-        }
-        (InteropAlg::EdDsa, Jwk::Ed25519(point)) => {
-            UnparsedPublicKey::new(&ED25519, point).verify(signed, &signature)
-        }
-        (InteropAlg::Es256 | InteropAlg::EdDsa, Jwk::Es256(_) | Jwk::Ed25519(_)) => {
-            return Err(Error::FederationRefused)
-        }
-    };
-    verified.map_err(|_| Error::FederationRefused)?;
+    if key.alg != alg {
+        return Err(Error::FederationRefused);
+    }
+    (alg.descriptor().verify_unparsed)(&key.public_key, signed, &signature)
+        .map_err(|_| Error::FederationRefused)?;
     let claims = Json::parse(&segment(payload)?).ok_or(Error::FederationRefused)?;
     check(&claims, alg, expected)?;
     Ok(claims)
@@ -132,10 +122,7 @@ fn seconds(value: Option<&Json>) -> Option<i64> {
 
 /// The left half of the access token's digest under `alg`'s hash.
 fn at_hash(alg: InteropAlg, access_token: &str) -> String {
-    let hash = match alg {
-        InteropAlg::Es256 => digest(&SHA256, access_token.as_bytes()),
-        InteropAlg::EdDsa => digest(&SHA512, access_token.as_bytes()),
-    };
+    let hash = digest(alg.descriptor().hash_alg, access_token.as_bytes());
     let bytes = hash.as_ref();
     URL_SAFE_NO_PAD.encode(bytes.get(..bytes.len() / 2).unwrap_or_default())
 }

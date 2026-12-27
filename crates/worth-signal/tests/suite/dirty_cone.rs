@@ -161,7 +161,10 @@ fn reading_a_node_that_reads_back_is_refused_as_a_cycle() {
     set_inputs(&mut graph, 1, &[(flag, 1)]);
     let refused = graph.settle_eager(&serial()).expect_err("cycle");
     assert!(
-        matches!(refused, Error::Cycle { node } if node == first || node == second),
+        matches!(
+            refused,
+            worth_signal::StoreFault::Domain(Error::Cycle { node }) if node == first || node == second
+        ),
         "{refused}"
     );
 }

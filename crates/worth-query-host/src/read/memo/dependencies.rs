@@ -11,8 +11,8 @@ use std::{
 };
 use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads, Standing,
-    WalkDirection, WatchFootprint, PRESENCE,
+    EdgeDirection, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
+    Standing, WatchFootprint, PRESENCE,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -192,13 +192,13 @@ impl Columns {
         Ok(same)
     }
 }
-fn route(relation: u32, incoming: bool) -> (u32, WalkDirection) {
+fn route(relation: u32, incoming: bool) -> (u32, EdgeDirection) {
     (
         relation,
         if incoming {
-            WalkDirection::In
+            EdgeDirection::In
         } else {
-            WalkDirection::Out
+            EdgeDirection::Out
         },
     )
 }

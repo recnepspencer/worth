@@ -4,7 +4,7 @@ use super::followed::read_row;
 use crate::indexes::{IndexProbe, IndexQuery, IndexSet};
 use crate::regions::Lane;
 use crate::rows::{in_range, named, out_range, Draft, RowSpace};
-use crate::schema::{GateReads, Schema, ScopedRow, WalkDirection};
+use crate::schema::{EdgeDirection, GateReads, Schema, ScopedRow};
 use crate::Error;
 use std::cell::RefCell;
 use worth_authz::Audience;
@@ -141,16 +141,16 @@ impl RuleIndexes<'_> {
         (prior, changed): (&RowSpace, &[ScopedRow]),
         draft: &mut Draft,
         access: &mut RuleAccess<'_>,
-        (kind, id, direction): (u32, EntityId, WalkDirection),
+        (kind, id, direction): (u32, EntityId, EdgeDirection),
     ) -> Result<Vec<EntityId>, Error> {
         if changed.binary_search_by_key(&id, |r| r.entity).is_err() {
             return Err(Error::Schema("prior endpoints require a changed row"));
         }
         self.schema.relation(kind)?;
         let range = match direction {
-            WalkDirection::Out => out_range(id, kind),
-            WalkDirection::In => in_range(id, kind),
-            WalkDirection::Both => return Err(Error::Schema("choose one endpoint direction")),
+            EdgeDirection::Out => out_range(id, kind),
+            EdgeDirection::In => in_range(id, kind),
+            EdgeDirection::Both => return Err(Error::Schema("choose one endpoint direction")),
         };
         self.work.charge(1, ChargedBytes::ZERO)?;
         draft.note_range_read(&range)?;

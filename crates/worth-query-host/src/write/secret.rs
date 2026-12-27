@@ -52,7 +52,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
         ));
     }
     Ok(SecretBinding {
-        home: core.config.home,
+        home: core.config.engine.id(),
         entity: id.id(),
         aspect: E::ROW_NAME,
         field: decl.name(),

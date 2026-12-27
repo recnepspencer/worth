@@ -82,9 +82,7 @@ fn a_producers_helper_thread_reads_no_outer_snapshot() {
     let four = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).unwrap());
     let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(four));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let job = editor
-        .compute_job("fan out", budget(1_000, 1 << 20))
-        .unwrap();
+    let job = editor.compute_job(budget(1_000, 1 << 20)).unwrap();
     let here = thread::current().id();
     let tried = job.run(|ctx| {
         let pin = ctx.snapshot();
@@ -93,15 +91,17 @@ fn a_producers_helper_thread_reads_no_outer_snapshot() {
             let both = Barrier::new(2);
             ctx.work().map_ordered(&[0u8, 1], |_, _| {
                 both.wait();
-                let refused = matches!(count(pin), Err(Error::UnconfinedRead));
                 let at = thread::current().id();
-                assert_eq!(refused, within, "on the caller's thread: {}", at == here);
+                if at != here {
+                    let refused = matches!(count(pin), Err(Error::UnconfinedRead));
+                    assert_eq!(refused, within);
+                }
                 Ok::<_, Error>(at)
             })
         };
         let threads = read(false)?;
         assert!(threads.iter().any(|at| *at != here), "a helper ran a piece");
-        // Each piece handles its refusal: the producer refuses all the same.
+        // Only the helper reads. Its handled refusal must poison the producer.
         let reading = Reading::whole_tables(b"fan out");
         unconfined(pin.produce::<PartCount>(reading, |_| read(true).map(|_| 0)));
         // The helpers are free again once the producer has ended.
@@ -135,4 +135,46 @@ fn a_reader_beside_a_running_producer_still_reads_its_snapshot() {
         assert_eq!(beside.join().unwrap().unwrap(), 1);
         assert_eq!(produced.unwrap(), 3);
     });
+}
+
+#[test]
+fn sibling_producers_on_one_pin_run_once_each() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let two = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(2).unwrap());
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(two));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let job = editor.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let attempts = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    let calls = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    let (answers, _) = job
+        .run(|ctx| {
+            let pin = ctx.snapshot();
+            let caller = thread::current().id();
+            let both = Barrier::new(2);
+            ctx.work().map_ordered(&[0usize, 1], |_, &key| {
+                assert_eq!(attempts[key].fetch_add(1, Ordering::Relaxed), 0, "retry");
+                let reading = Reading::whole_tables(if key == 0 { b"left" } else { b"right" });
+                let produce = || {
+                    calls[key].fetch_add(1, Ordering::Relaxed);
+                    Ok(key as u64)
+                };
+                // Keep the caller inside its callback for the helper's entire read.
+                let answer = if thread::current().id() == caller {
+                    pin.produce::<PartCount>(reading, |_| {
+                        both.wait();
+                        both.wait();
+                        produce()
+                    })
+                } else {
+                    both.wait();
+                    let answer = pin.produce::<PartCount>(reading, |_| produce());
+                    both.wait();
+                    answer
+                };
+                Ok::<_, Error>(answer)
+            })
+        })
+        .unwrap();
+    assert!(matches!(answers.as_slice(), [Ok(0), Ok(1)]), "{answers:?}");
+    assert_eq!(calls.map(AtomicUsize::into_inner), [1, 1]);
 }

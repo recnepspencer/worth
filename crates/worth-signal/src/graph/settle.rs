@@ -26,7 +26,7 @@ use crate::graph::branch::Buffers;
 use crate::graph::evaluate::Interrupt;
 use crate::graph::report::SettleReport;
 use crate::graph::Graph;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
@@ -42,12 +42,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// consistent; the rest stay dirty for the next call.
     ///
     /// A row snapshot that cannot be read refuses the call with
-    /// [`Error::SourceRead`] and leaves every node exactly as it was before
+    /// [`StoreFault::Storage`] and leaves every node exactly as it was before
     /// it: no output, read, mark or obligation it settled survives.
     ///
     /// The report hands off cancellations and starts. A stopped settlement
     /// keeps demand indexed and issues no new attempts.
-    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error<N::Error>> {
+    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, StoreFault<N::Error>> {
         let mut report = SettleReport::default();
         // Every dirty eager node may change: one allocation, sized once.
         report.changed.reserve(self.branch.eager_marked.len());
@@ -82,7 +82,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         work: &Work,
         report: &mut SettleReport<V>,
         stack: &mut Vec<usize>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         stack.push(root);
         let result = self.pull_stack(work, report, stack);
         stack.clear();
@@ -99,7 +99,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         work: &Work,
         report: &mut SettleReport<V>,
         stack: &mut Vec<usize>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let mut on_stack: BTreeSet<usize> = stack.iter().copied().collect();
         while let Some(&top) = stack.last() {
             if !self.branch.marks[top] {
@@ -116,7 +116,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     if !on_stack.insert(upstream) {
                         return Err(Error::Cycle {
                             node: self.id(upstream),
-                        });
+                        }
+                        .into());
                     }
                     stack.push(upstream);
                 }

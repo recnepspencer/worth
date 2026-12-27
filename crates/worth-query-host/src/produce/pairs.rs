@@ -13,14 +13,12 @@ use worth_query_decl::{
     OpenOf, PairDecl, ProducerDecl, ProgramDecl, WorthIndex, WorthPairProducer, WorthRelation,
     WorthSettledRow,
 };
-use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced,
-};
+use worth_relational::{DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced};
 use worth_value::Value;
 
 use super::fetch::{self, DirectRead, ReadOp};
 use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
-use crate::schema::{aspect_id, EntityLayout, IndexPlan, ProducedOutput, WorkMeter};
+use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
 
 type Decide<W> = dyn Fn(
@@ -91,7 +89,7 @@ impl ProducerRegistry {
                 let (parent_in, child_in) = (inputs.clone(), inputs);
                 let run = callbacks.clone();
                 let (cut_meter, ret_meter) = (meter.clone(), meter.clone());
-                let mut derived = DerivedDecl::tracked(aspect, move |reads, left| {
+                let derived = DerivedDecl::tracked(aspect, move |reads, left| {
                     join::spawn_partners(reads, &parent_in, left)?;
                     Ok(DerivedOutput::Absent)
                 })
@@ -106,21 +104,17 @@ impl ProducerRegistry {
                 .on_retract(move |count| ret_meter.add_retracted(count))
                 .emits(W::Row::SETTLED.layout().table())
                 .pairs(binding);
-                for (_, link) in links {
-                    derived = derived.linked_input(link);
-                }
-                Ok(ProducedOutput {
-                    meter: Some(meter),
-                    producer: W::NAME,
+                Ok(super::settled::output(
+                    W::NAME,
                     table,
-                    aspect: AspectDecl::field(aspect, table, worth_authz::FieldPolicy::Open),
+                    aspect,
+                    meter,
+                    links,
                     derived,
-                })
+                ))
             },
         );
-        if self.settled.insert(W::NAME, install).is_some() {
-            self.twice.get_or_insert(W::NAME);
-        }
+        self.install_settled(W::NAME, install);
     }
 }
 
@@ -201,7 +195,8 @@ impl Inputs {
         use worth_query_decl::SettledKey::{Pair, Path};
         match self.pair.row.key() {
             Pair { left, right } => [left.into(), right.into()],
-            Path { root } => [root.into(); 2],
+            // Assembly gave a pair producer a pair's row.
+            Path { root, .. } => [root.into(); 2],
         }
     }
 }

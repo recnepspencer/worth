@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use cad_graph_court::READER;
 use worth_id::EntityId;
-use worth_relational::{ReadView, WalkDirection, WalkLimit, MAIN};
+use worth_relational::{EdgeDirection, ReadView, WalkLimit, MAIN};
 
 use super::part_graph::{blank, part, root_of, Parts, ADMIN, HIDDEN, LINK, SEEN};
 
@@ -49,7 +49,7 @@ fn a_walk_answers_in_distance_then_entity_order_whatever_the_edge_order() {
     );
     let walked = view(&parts, READER)
         .walk(
-            (LINK, WalkDirection::Out),
+            (LINK, EdgeDirection::Out),
             &[nodes[0]],
             WalkLimit::UNBOUNDED,
         )
@@ -70,7 +70,7 @@ fn a_walk_around_a_cycle_visits_each_part_once_in_every_direction() {
     let view = view(&parts, READER);
     let out = view
         .walk(
-            (LINK, WalkDirection::Out),
+            (LINK, EdgeDirection::Out),
             &[nodes[0]],
             WalkLimit::UNBOUNDED,
         )
@@ -79,13 +79,13 @@ fn a_walk_around_a_cycle_visits_each_part_once_in_every_direction() {
     let n = |at: usize| nodes[at];
     assert_eq!(out, levels(&[&[n(0)], &[n(1)], &[n(2)]]));
     let into = view
-        .walk((LINK, WalkDirection::In), &[nodes[0]], WalkLimit::UNBOUNDED)
+        .walk((LINK, EdgeDirection::In), &[nodes[0]], WalkLimit::UNBOUNDED)
         .unwrap()
         .into_steps();
     assert_eq!(into, levels(&[&[n(0)], &[n(2)], &[n(3), n(1)]]));
     let both = view
         .walk(
-            (LINK, WalkDirection::Both),
+            (LINK, EdgeDirection::Both),
             &[nodes[0]],
             WalkLimit::UNBOUNDED,
         )
@@ -102,7 +102,7 @@ fn a_closure_measures_each_part_from_its_nearest_root_and_reaches_follows_direct
     let view = view(&parts, READER);
     let closure = view
         .walk(
-            (LINK, WalkDirection::Out),
+            (LINK, EdgeDirection::Out),
             &[nodes[0], nodes[4]],
             WalkLimit::UNBOUNDED,
         )
@@ -122,7 +122,7 @@ fn a_walk_never_passes_through_a_part_the_reader_may_not_see() {
     link(&parts, &nodes, &[(0, 1), (1, 2)]);
     let full = view(&parts, ADMIN)
         .walk(
-            (LINK, WalkDirection::Out),
+            (LINK, EdgeDirection::Out),
             &[nodes[0]],
             WalkLimit::UNBOUNDED,
         )
@@ -133,7 +133,7 @@ fn a_walk_never_passes_through_a_part_the_reader_may_not_see() {
     assert_eq!(
         reader
             .walk(
-                (LINK, WalkDirection::Out),
+                (LINK, EdgeDirection::Out),
                 &[nodes[0]],
                 WalkLimit::UNBOUNDED
             )
@@ -144,7 +144,7 @@ fn a_walk_never_passes_through_a_part_the_reader_may_not_see() {
     assert!(!reader.reaches(LINK, nodes[0], nodes[2]).unwrap());
     assert!(reader
         .walk(
-            (LINK, WalkDirection::Both),
+            (LINK, EdgeDirection::Both),
             &[nodes[1]],
             WalkLimit::UNBOUNDED
         )
@@ -157,7 +157,7 @@ fn a_walk_never_passes_through_a_part_the_reader_may_not_see() {
 fn a_derived_walk_reevaluates_for_an_edge_into_an_empty_adjacency_and_not_otherwise() {
     let parts = Parts::new(Arc::new(|reads, label| {
         let root = root_of(reads, label)?;
-        Ok(reads.walk(LINK, WalkDirection::Out, root)?.len() as i64)
+        Ok(reads.walk(LINK, EdgeDirection::Out, root)?.len() as i64)
     }));
     let nodes = parts.parts(6);
     link(&parts, &nodes, &[(0, 1), (1, 2)]);

@@ -174,11 +174,12 @@ impl PluginRecord {
         self.publisher.as_bytes()
     }
 
-    pub(crate) fn state(&self) -> PluginState {
+    pub(crate) fn state(&self) -> Result<PluginState, Error> {
         match self.state {
-            INSTALLING => PluginState::Installing,
-            ACTIVE => PluginState::Active,
-            _ => PluginState::Suspended,
+            INSTALLING => Ok(PluginState::Installing),
+            ACTIVE => Ok(PluginState::Active),
+            SUSPENDED => Ok(PluginState::Suspended),
+            _ => Err(Error::Corrupt),
         }
     }
 
@@ -220,7 +221,7 @@ impl PluginRecord {
             recovery: self.recovery.as_bytes().to_vec(),
             manifest,
             principal: PrincipalId::from_le_bytes(principal),
-            state: self.state(),
+            state: self.state()?,
             workload,
         })
     }

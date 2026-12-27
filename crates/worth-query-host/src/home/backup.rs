@@ -48,7 +48,7 @@ impl<P: WorthProgram> InstalledRelease<P> {
         let program = ProgramDecl::of::<P>()?;
         let lowered = lower(&program, &P::authorization(), config, bound)?;
         Ok(Self {
-            home: config.home,
+            home: config.engine.id(),
             deployment,
             release: release(&program, deployment),
             schema: lowered.schema,
@@ -205,11 +205,16 @@ impl Coverage<'_> {
     pub fn at_high_water(&self, time: Timestamp) -> Result<TimeSelection, Error> {
         let time = time.unix_micros();
         if self.marks.last().is_none_or(|last| time > *last) {
-            return Err(Error::OutsideCoverage);
+            return Err(worth_store::Error::OutsideCoverage.into());
         }
         let end = self.marks.partition_point(|value| *value <= time);
-        let index = end.checked_sub(1).ok_or(Error::OutsideCoverage)?;
-        let value = *self.marks.get(index).ok_or(Error::OutsideCoverage)?;
+        let index = end
+            .checked_sub(1)
+            .ok_or(worth_store::Error::OutsideCoverage)?;
+        let value = *self
+            .marks
+            .get(index)
+            .ok_or(worth_store::Error::OutsideCoverage)?;
         let first = self.marks.partition_point(|v| *v < value);
         let base = self.chain.base().receipt().cut.through;
         let last_lsn = base + worth_id::usize_to_u64(index);

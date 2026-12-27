@@ -358,9 +358,7 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
             | GraphLaw::OnDelete(_)
             | GraphLaw::CrossContext
             | GraphLaw::Symmetric
-            | GraphLaw::Orbit
             | GraphLaw::SamePartition
-            | GraphLaw::OrbitLimit(_)
             | GraphLaw::ReachableFrom(_)
             | GraphLaw::Owned => {}
         }
@@ -371,12 +369,6 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
         return Err(Error::invalid(
             relation.name(),
             "min_reachability exceeds max_in, so no graph satisfies both",
-        ));
-    }
-    if relation.has(GraphLaw::Orbit) && min_in.is_some_and(|min_in| min_in > 1) {
-        return Err(Error::invalid(
-            relation.name(),
-            "an orbit gives every row exactly one incoming edge, so min_reachability is at most 1",
         ));
     }
     Ok(())

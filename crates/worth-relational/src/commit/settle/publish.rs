@@ -173,8 +173,8 @@ pub(super) fn settle_passes(
     }
 }
 
-fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Error>) -> Error {
-    if let worth_signal::Error::Cycle { node } = error
+fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::StoreFault<Error>) -> Error {
+    if let worth_signal::StoreFault::Domain(worth_signal::Error::Cycle { node }) = error
         && let Some(Target(decl, entity, _)) = state.target_of(node)
         && let Ok(declared) = schema.numbered(decl)
     {

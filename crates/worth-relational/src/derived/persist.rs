@@ -214,8 +214,10 @@ impl DerivedState {
         }
         match state.graph.hydrate_settled_subset(settled) {
             Ok(()) => {}
-            Err(worth_signal::Error::SourceRead(store)) => return Err(store),
-            Err(_) => return Err(Error::Corrupt("derived target stamps or edges")),
+            Err(worth_signal::StoreFault::Storage(store)) => return Err(store),
+            Err(worth_signal::StoreFault::Domain(_)) => {
+                return Err(Error::Corrupt("derived target stamps or edges"));
+            }
         }
         state.changed_targets.clear();
         Ok(state)

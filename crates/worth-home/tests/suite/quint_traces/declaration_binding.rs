@@ -61,7 +61,10 @@ fn schema(change: &str) -> Schema {
         "add" => builder
             .index(first)
             .index(second)
-            .index(IndexDecl::Arena { aspect: LENGTH }),
+            .index(IndexDecl::Ordered {
+                aspect: LENGTH,
+                field: 0,
+            }),
         "kind" => builder
             .index(IndexDecl::Multikey { aspect: LABEL })
             .index(second),

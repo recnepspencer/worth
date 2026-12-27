@@ -226,7 +226,10 @@ fn a_removed_body_input_refuses_settlement_even_before_debounce_fires() {
     let mut batch = Batch::new();
     batch.remove(i);
     g.commit(stamp(2), batch).unwrap();
-    assert!(matches!(g.settle_eager(&serial()),Err(Error::UnknownNode{node}) if node==i));
+    assert!(matches!(
+        g.settle_eager(&serial()),
+        Err(worth_signal::StoreFault::Domain(Error::UnknownNode { node })) if node == i
+    ));
     assert_eq!(g.is_current(n), Ok(false));
 }
 

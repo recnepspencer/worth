@@ -6,11 +6,8 @@
 use std::collections::BTreeMap;
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{FieldDecl, FollowDecl, FollowDirection, StoredRow};
-use worth_relational::{FollowHop, InvariantFollow, ScopedRow, WalkDirection};
-
-// A path the declaration admits is one the spine decides.
-const _: () = assert!(worth_query_decl::MAX_FOLLOW_HOPS == worth_relational::MAX_FOLLOW_HOPS);
+use worth_query_decl::{FieldDecl, FollowDecl, StoredRow};
+use worth_relational::{FollowHop, InvariantFollow, ScopedRow};
 
 use super::{EntityLayout, FieldSlot};
 use crate::Error;
@@ -85,10 +82,7 @@ impl Reading {
                     relation: *(kinds.get(hop.relation())).ok_or(Error::Undeclared {
                         name: hop.relation(),
                     })?,
-                    direction: match hop.direction() {
-                        FollowDirection::Targets => WalkDirection::Out,
-                        FollowDirection::Sources => WalkDirection::In,
-                    },
+                    direction: hop.direction(),
                     table: reached(hop.neighbor_table())?.table,
                 });
             }

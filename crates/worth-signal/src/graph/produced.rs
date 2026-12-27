@@ -62,10 +62,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// Refuses produced keys in unknown sources, and keys another node or
     /// this declaration already produces.
-    pub(super) fn admit_produces(
-        &self,
-        produces: &[Produce<K, V, R>],
-    ) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_produces(&self, produces: &[Produce<K, V, R>]) -> Result<(), Error> {
         for (at, produce) in produces.iter().enumerate() {
             let source = produce.source;
             if source.index() >= self.branch.sources.len() {

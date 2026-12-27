@@ -253,3 +253,22 @@ fn a_windowed_entity_deny_precludes_coverage_exactly_when_it_hides_the_row() {
         );
     }
 }
+
+#[test]
+fn plugin_forbidden_rights_derives_every_admin_branch_lifecycle_right() {
+    use worth_authz::{plugin_forbidden_rights, Rights};
+    let forbidden = plugin_forbidden_rights();
+    assert_eq!(
+        forbidden,
+        Rights::BRANCH_LIFECYCLE.without(Rights::of(&[Ability::Enter, Ability::Commit]))
+    );
+    for ability in Ability::ALL {
+        let expected =
+            ability.is_branch_lifecycle() && !matches!(ability, Ability::Enter | Ability::Commit);
+        assert_eq!(
+            forbidden.contains(ability),
+            expected,
+            "mismatch for {ability:?}"
+        );
+    }
+}

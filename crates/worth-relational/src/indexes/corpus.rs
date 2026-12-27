@@ -110,66 +110,9 @@ impl PageCodec for CorpusStats {
 
 /// A corpus refusal as this crate's: a page that failed while the corpus
 /// read it is the store's own error.
-pub(crate) fn corpus_error(error: worth_authz::Error<Error>) -> Error {
-    use worth_authz::Error as A;
-    Error::Authz(match error {
-        A::CorpusStore(store) => return store,
-        A::TraversalBudgetExceeded { budget } => A::TraversalBudgetExceeded { budget },
-        A::UnknownEdge { from, to } => A::UnknownEdge { from, to },
-        A::EdgeOverflow { from, to } => A::EdgeOverflow { from, to },
-        A::AudienceMismatch { selected, head } => A::AudienceMismatch { selected, head },
-        A::FieldCountMismatch { expected, found } => A::FieldCountMismatch { expected, found },
-        A::UnsealedSecretField { field } => A::UnsealedSecretField { field },
-        A::SecretOutsideSecretField { field } => A::SecretOutsideSecretField { field },
-        A::SecretFieldNotIndexable => A::SecretFieldNotIndexable,
-        A::FilterNotBoolean => A::FilterNotBoolean,
-        A::FilterOperandUnbound { operand } => A::FilterOperandUnbound { operand },
-        A::FilterOperandKind { operand, kind } => A::FilterOperandKind { operand, kind },
-        A::Expression(inner) => A::Expression(inner),
-        A::NotSummable { field, kind } => A::NotSummable { field, kind },
-        A::AggregateOverflow { field } => A::AggregateOverflow { field },
-        A::CursorOrderMismatch => A::CursorOrderMismatch,
-        A::ZeroLimit => A::ZeroLimit,
-        A::PrincipalInactive { principal } => A::PrincipalInactive { principal },
-        A::MissingRight {
-            principal,
-            ability,
-            target,
-        } => A::MissingRight {
-            principal,
-            ability,
-            target,
-        },
-        A::RowsOutOfReach {
-            ability,
-            branch,
-            unreachable,
-        } => A::RowsOutOfReach {
-            ability,
-            branch,
-            unreachable,
-        },
-        A::DirectWriteForbidden { branch } => A::DirectWriteForbidden { branch },
-        A::ApproverRequired { branch } => A::ApproverRequired { branch },
-        A::ActorNotDistinct { principal } => A::ActorNotDistinct { principal },
-        A::RecordedActorMissing { acting } => A::RecordedActorMissing { acting },
-        A::DelegationBroken {
-            grant,
-            parent,
-            fault,
-        } => A::DelegationBroken {
-            grant,
-            parent,
-            fault,
-        },
-        A::GrantWithdrawn { grant, target } => A::GrantWithdrawn { grant, target },
-        A::FreshAuthRefused { refusal } => A::FreshAuthRefused { refusal },
-        A::DeleteForbidden { branch } => A::DeleteForbidden { branch },
-        A::MergeAsSourceForbidden { branch } => A::MergeAsSourceForbidden { branch },
-        A::MergeIntoForbidden { branch } => A::MergeIntoForbidden { branch },
-        A::BranchFromForbidden { branch } => A::BranchFromForbidden { branch },
-        A::QuorumUnmet { branch, rule } => A::QuorumUnmet { branch, rule },
-        A::AuthorsUnknown { branch } => A::AuthorsUnknown { branch },
-        A::ApproverRepeated { approver } => A::ApproverRepeated { approver },
-    })
+pub(crate) fn corpus_error(error: worth_authz::StoreFault<Error>) -> Error {
+    match error {
+        worth_authz::StoreFault::Domain(error) => Error::Authz(error),
+        worth_authz::StoreFault::Storage(store) => store,
+    }
 }

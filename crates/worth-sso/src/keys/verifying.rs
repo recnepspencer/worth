@@ -6,7 +6,8 @@ use crate::{
     Error,
 };
 use aws_lc_rs::error::KeyRejected;
-use aws_lc_rs::signature::{ParsedPublicKey, ECDSA_P256_SHA256_FIXED, ED25519, ML_DSA_65};
+use aws_lc_rs::signature::{ParsedPublicKey, ED25519, ML_DSA_65};
+use std::collections::BTreeMap;
 use std::fmt;
 use worth_query_host::{Derivation, Domain, Timestamp};
 
@@ -20,8 +21,7 @@ pub struct HybridVerifyingKey {
     id: KeyId,
     ml_dsa_65: PublicKey,
     ed25519: PublicKey,
-    eddsa_interop: Option<PublicKey>,
-    es256_interop: Option<PublicKey>,
+    interop: BTreeMap<InteropAlg, PublicKey>,
 }
 
 #[derive(Clone)]
@@ -70,8 +70,7 @@ impl HybridVerifyingKey {
                 ParsedPublicKey::new(&ML_DSA_65, ml_dsa_65),
             )?,
             ed25519: PublicKey::new("Ed25519", ed25519, ParsedPublicKey::new(&ED25519, ed25519))?,
-            eddsa_interop: None,
-            es256_interop: None,
+            interop: BTreeMap::new(),
         })
     }
 
@@ -93,25 +92,12 @@ impl HybridVerifyingKey {
     /// or an uncompressed P-256 point. Only a verifier whose policy is
     /// [`TokenPolicy::InteropAllowed`] for `alg` ever consults it.
     pub fn with_interop(mut self, alg: InteropAlg, public_key: &[u8]) -> Result<Self, Error> {
-        match alg {
-            InteropAlg::EdDsa if public_key == self.ed25519() => {
-                return Err(Error::InteropKeyReused)
-            }
-            InteropAlg::EdDsa => {
-                self.eddsa_interop = Some(PublicKey::new(
-                    "Ed25519",
-                    public_key,
-                    ParsedPublicKey::new(&ED25519, public_key),
-                )?);
-            }
-            InteropAlg::Es256 => {
-                self.es256_interop = Some(PublicKey::new(
-                    "ECDSA P-256",
-                    public_key,
-                    ParsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public_key),
-                )?);
-            }
+        let desc = alg.descriptor();
+        if desc.aliases_hybrid_ed25519 && public_key == self.ed25519() {
+            return Err(Error::InteropKeyReused);
         }
+        let parsed = PublicKey::new(desc.key_label, public_key, (desc.parse_public)(public_key))?;
+        self.interop.insert(alg, parsed);
         Ok(self)
     }
 
@@ -130,11 +116,8 @@ impl HybridVerifyingKey {
         let verified = match (token.alg(), policy) {
             (TokenAlg::Hybrid, _) => self.verifies_both(token),
             (TokenAlg::Interop(alg), TokenPolicy::InteropAllowed(algs)) if algs.contains(&alg) => {
-                let key = match alg {
-                    InteropAlg::EdDsa => &self.eddsa_interop,
-                    InteropAlg::Es256 => &self.es256_interop,
-                };
-                key.as_ref()
+                self.interop
+                    .get(&alg)
                     .ok_or(Error::AlgorithmRefused)?
                     .verifies(token.signed(), token.signature())
             }

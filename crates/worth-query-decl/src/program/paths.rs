@@ -68,7 +68,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             ));
         }
         let fields = path.row.layout().field_decls();
-        let SettledKey::Path { root } = path.row.key() else {
+        let SettledKey::Path { root, terminal } = path.row.key() else {
             return Err(invalid("a path producer settles a row keyed by its root"));
         };
         if !fields
@@ -79,6 +79,16 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 .any(|d| d.shape().policy() != FieldPolicy::Open)
         {
             return Err(invalid("a path has open fields partitioned by its root"));
+        }
+        if let Some(at) = terminal
+            && (at == root
+                || !fields
+                    .get(usize::from(at))
+                    .is_some_and(|d| reference(d, container)))
+        {
+            return Err(invalid(
+                "a path terminal must be a distinct open reference to the inward container",
+            ));
         }
         for &read in path.reads {
             field(read)?;

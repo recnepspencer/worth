@@ -124,7 +124,7 @@ impl<'s, P> SessionSecrets<'s, P> {
     ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
         let core = &self.session.core;
         let refused = Error::StepUpRequired(cell.entity);
-        let policy = core.config.fresh_auth.as_ref().ok_or(refused)?;
+        let policy = core.config.engine.authentication().ok_or(refused)?;
         core.require_live(view.branch())?;
         let step = StepUp {
             policy,

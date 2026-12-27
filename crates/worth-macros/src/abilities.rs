@@ -9,8 +9,9 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Error, Fields, Result};
 
-use crate::attr::{is_persisted_name, refuse_on, Attrs};
+use crate::attr::{refuse_on, Attrs};
 use crate::fields::persisted;
+use worth_id::is_persisted_name;
 
 /// `Rights::DOMAIN_CAPACITY`: the domain abilities one program holds.
 const CAPACITY: usize = 256;

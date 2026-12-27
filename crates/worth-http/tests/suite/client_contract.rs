@@ -57,7 +57,7 @@ fn contract_is_exactly_the_successful_mounts_in_canonical_order() -> Test {
         doc.get("paths").and_then(Value::as_object).map(|p| p.len()),
         Some(2)
     );
-    let schema=doc.pointer("/paths/~1owners/get/responses/200/content/application~1json/schema/items/properties/fields").ok_or("no fields")?;
+    let schema=doc.pointer("/paths/~1owners/get/responses/200/content/application~1json/schema/properties/rows/items/properties/fields").ok_or("no fields")?;
     assert_eq!(
         schema,
         &json!({"type":"object","additionalProperties":false,"properties":{"owner":{"type":["string","null"]}},"required":["owner"]})

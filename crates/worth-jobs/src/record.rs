@@ -1,8 +1,5 @@
-//! A job's durable state: one keyed home record per job, which no branch
-//! undo, checkout or fork rewinds, so an undo after admission never lets a
-//! result land again. The enqueue commit writes it with the dispatch
-//! effect; the host's service writes each issued attempt and each fence;
-//! the admission commit marks it completed with the result.
+//! A job's durable state: one keyed home record per job (never rewound by
+//! branch undo, checkout or fork), written by enqueue, service attempts and admission.
 use std::time::Duration;
 
 use worth_query_decl::{InlineBytes, WorthRecord};
@@ -122,18 +119,16 @@ pub enum JobStatus {
     Completed {
         attempt: u64,
     },
-    /// Attempt `attempt`'s result landed on intake branch `branch`, where
-    /// it waits to be merged into the origin or rejected.
+    /// Attempt `attempt`'s result landed on intake branch `branch`.
     Quarantined {
         attempt: u64,
         branch: BranchId,
     },
-    /// The origin or dispatch was withdrawn, or authority failed. No result landed.
+    /// The origin or dispatch was withdrawn, or authority failed.
     RefusedAuthority {
         attempt: u64,
     },
-    /// Every attempt or question allowed was spent; inspect `effect_id`
-    /// in the home's dead letters.
+    /// Every attempt or question allowed was spent; inspect `effect_id`.
     DeadLettered {
         effect_id: u64,
     },
@@ -230,6 +225,7 @@ impl JobRun {
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     pub(crate) fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.state == CANCELLING {
             return Err(Error::JobEnded);
         }
@@ -237,6 +233,7 @@ impl JobRun {
     }
 
     pub(crate) fn require_attempt(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.is_ended() {
             return Err(Error::JobEnded);
         }
@@ -266,6 +263,7 @@ impl JobRun {
         effect: u64,
         now: Timestamp,
     ) -> Result<Issued, Error> {
+        self.validate_state()?;
         if self.is_ended() {
             return Ok(Issued::Ended);
         }
@@ -293,8 +291,8 @@ impl JobRun {
 
     /// How a probe through `generation` at `now` answers, fencing that
     /// generation first when its lease has expired.
-    pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Probed {
-        match self.state {
+    pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Result<Probed, Error> {
+        Ok(match self.state {
             COMPLETED | REFUSED | DEAD | CANCELLED => Probed::Ended,
             CANCELLING if now >= self.expires_at => {
                 self.state = CANCELLED;
@@ -309,8 +307,9 @@ impl JobRun {
                 Probed::Closed
             }
             RUNNING if self.attempt > generation => Probed::Live(self.expires_at),
-            _ => Probed::Closed,
-        }
+            PENDING | RUNNING => Probed::Closed,
+            _ => return Err(Error::Corrupt),
+        })
     }
 
     /// Ends the job with the result whose digest is `result`, landed on
@@ -329,22 +328,21 @@ impl JobRun {
 
     /// The intake branch the job's result landed on, if it was staged.
     pub(crate) fn intake(&self) -> Option<BranchId> {
-        match self.state {
-            COMPLETED => self.intake.map(BranchId::new),
-            _ => None,
-        }
+        (self.state == COMPLETED)
+            .then_some(self.intake)
+            .flatten()
+            .map(BranchId::new)
     }
 
     pub(crate) fn refuse(&mut self) {
         self.state = REFUSED;
     }
-
     pub(crate) fn effect(&self) -> u64 {
         self.effect
     }
 
-    pub(crate) fn status(&self) -> JobStatus {
-        match self.state {
+    pub(crate) fn status(&self) -> Result<JobStatus, Error> {
+        Ok(match self.state {
             PENDING => JobStatus::Pending,
             CANCELLING => JobStatus::Cancelling {
                 attempt: self.attempt,
@@ -370,10 +368,11 @@ impl JobRun {
             REFUSED => JobStatus::RefusedAuthority {
                 attempt: self.attempt,
             },
-            _ => JobStatus::DeadLettered {
+            DEAD => JobStatus::DeadLettered {
                 effect_id: self.effect,
             },
-        }
+            _ => return Err(Error::Corrupt),
+        })
     }
 }
 

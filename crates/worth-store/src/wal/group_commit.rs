@@ -148,7 +148,7 @@ impl WalLog {
         &self,
         records: &mut [ValidatedRecord<'_>],
         blobs: Vec<crate::PinnedBlobs>,
-        maintenance: bool,
+        class: crate::AdmissionClass,
     ) -> Result<(u64, bool), Error> {
         if records.iter().any(|p| p.is_cluster() != self.clustered) {
             return Err(Error::InvalidConfig {
@@ -172,7 +172,7 @@ impl WalLog {
         };
         let spill = !self.envelope.admits(&usage, StorageRequest::WalTail(bytes));
         if let Some(hold) = &mut state.hold {
-            hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
+            hold.reserve(first, records, self.segment_bytes, blobs, class)?;
         }
         for (lsn, record) in (first..next).zip(records) {
             state.tail.push(lsn, self.epoch, record.take());

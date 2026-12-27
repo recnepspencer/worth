@@ -166,7 +166,7 @@ where
         &mut self,
         graph: &mut Graph<u64, i64, Cell, N>,
         seq: u64,
-    ) -> Result<worth_signal::Invalidation, Error<N::Error>> {
+    ) -> Result<worth_signal::Invalidation, worth_signal::StoreFault<N::Error>> {
         let mut batch = Batch::new();
         self.stage(&mut batch, seq);
         graph.commit(stamp(seq), batch)

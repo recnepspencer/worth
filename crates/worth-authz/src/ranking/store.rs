@@ -7,7 +7,7 @@ use worth_ptree::{Count, NodeStore, PTree, Summary};
 use super::corpus::ScopedCorpus;
 use super::document::{CorpusEntry, CorpusStats};
 use crate::disclosure::FieldPolicy;
-use crate::Error;
+use crate::StoreFault;
 
 /// The key of one indexed document: its partition, then its entity.
 pub type DocumentKey = (ScopeKey, EntityId);
@@ -133,8 +133,8 @@ where
         text_field: FieldPolicy,
         store: N,
         roots: CorpusRoots<N>,
-    ) -> Result<Self, Error<E>> {
-        let empty = Self::in_store(text_field, store.clone()).map_err(Error::widen)?;
+    ) -> Result<Self, StoreFault<E>> {
+        let empty = Self::in_store(text_field, store.clone())?;
         let reopened = || -> Result<Self, E> {
             Ok(Self {
                 needs: empty.needs,
@@ -144,7 +144,7 @@ where
                 scopes: reopen(&store, roots.scopes)?,
             })
         };
-        reopened().map_err(Error::CorpusStore)
+        reopened().map_err(StoreFault::Storage)
     }
 }
 
