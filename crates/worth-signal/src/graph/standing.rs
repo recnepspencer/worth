@@ -8,12 +8,30 @@ use worth_ptree::RegionLaw;
 
 use crate::graph::{
     bounds::{GraphKey, GraphRow, GraphStore, GraphValue},
-    hot::ChangeStamps,
+    hot::{Ambiguous, ChangeStamps},
     node::NodeId,
     settled::SettledNode,
     slot::Slot,
     Graph,
 };
+
+/// A node as one being hydrated may read it.
+pub(super) struct Stands<'a, V> {
+    pub(super) value: Option<&'a V>,
+    stamps: ChangeStamps,
+    ambiguous: Ambiguous,
+}
+
+impl<V> Stands<'_, V> {
+    /// Whether a reader that saw the output change at `seen` saw this
+    /// output: the stamp is the one it changed at, and names no other.
+    pub(super) fn shown_at(&self, seen: Stamp, tolerant: bool) -> bool {
+        match tolerant {
+            true => self.stamps.tolerant == seen && !self.ambiguous.tolerant,
+            false => self.stamps.exact == seen && !self.ambiguous.exact,
+        }
+    }
+}
 
 /// Which nodes outside the parts a hydrated node may read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,14 +64,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &'a self,
         node: NodeId,
         standing: &Standing<'a, K, V, G>,
-    ) -> Option<(Option<&'a V>, ChangeStamps)> {
+    ) -> Option<Stands<'a, V>> {
         let at = node.index();
         if let Some(settled) = standing.named.get(&at) {
             let stamps = ChangeStamps {
                 exact: settled.changed,
                 tolerant: settled.changed_beyond_tolerance,
             };
-            return (settled.node == node).then_some((settled.value.as_ref(), stamps));
+            return (settled.node == node).then_some(Stands {
+                value: settled.value.as_ref(),
+                stamps,
+                ambiguous: Ambiguous::default(),
+            });
         }
         if standing.revision != self.branch.revision || self.check(node).is_err() {
             return None;
@@ -68,18 +90,27 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             Upstream::Settled => self.exports_alone(at),
         };
         let slot = self.branch.slots.get(at)?;
-        stands.then(|| (slot.value.as_ref(), self.stamps(at)))
+        stands.then(|| Stands {
+            value: slot.value.as_ref(),
+            stamps: self.stamps(at),
+            ambiguous: self.ambiguous(at),
+        })
     }
 
     /// Whether `settled` only adds reads to a node that settled here with
-    /// none: the same output, at the change stamps it still has.
+    /// none: the same output and tolerance anchor, at the change stamps
+    /// they still have.
     pub(super) fn restates(&self, settled: &SettledNode<K, V, G>, upstream: Upstream) -> bool {
         let at = settled.node.index();
         let stamps = self.stamps(at);
-        let unread = |slot: &Slot<K, V, G>| slot.deps.targets.is_empty();
+        let same = |slot: &Slot<K, V, G>| {
+            slot.deps.targets.is_empty()
+                && slot.value == settled.value
+                && slot.anchor() == settled.anchor.as_ref()
+        };
         upstream == Upstream::Settled
             && self.exports_alone(at)
-            && self.branch.slots.get(at).is_some_and(unread)
+            && self.branch.slots.get(at).is_some_and(same)
             && stamps.exact == settled.changed
             && stamps.tolerant == settled.changed_beyond_tolerance
     }

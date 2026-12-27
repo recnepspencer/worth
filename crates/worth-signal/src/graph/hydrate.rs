@@ -78,15 +78,20 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// settled here now, hydrated or evaluated, at the change stamps the
     /// reader saw: one history gives an output one value per change stamp.
     /// A marked, held, async or temporally gated node does not stand, nor
-    /// does one that has changed since. Row and range reads must see the
+    /// does one that has changed since. Nor does one that changed, or was
+    /// first evaluated, after a producer took over a key read here or a
+    /// host rescheduled a reader, until a later revision changes it: those
+    /// move outputs without advancing the revision, so the stamp may name
+    /// another value to the reader. Row and range reads must see the
     /// rows this graph holds now. Refuses with no effect as
     /// [`Graph::hydrate_settled`] does, and at any other revision.
     ///
     /// A caller that knows what a commit reaches can start a node with no
     /// reads, for its output alone. No commit marks it, so the caller must
-    /// name it here again, unchanged and with the reads it settled on,
-    /// before it commits a change to any of them. Reads that lead back to
-    /// the node through what this graph evaluated since are refused.
+    /// name it here again, with the same output and tolerance anchor and
+    /// with the reads it settled on, before it commits a change to any of
+    /// them. Reads that lead back to the node through what this graph
+    /// evaluated since are refused.
     pub fn extend_settled(
         &mut self,
         parts: SettledParts<K, V, G>,
@@ -230,7 +235,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         };
         let open = self
             .standing_of(predicate, standing)
-            .is_some_and(|(value, _)| value.is_some_and(holds));
+            .is_some_and(|predicate| predicate.value.is_some_and(holds));
         let read_first = matches!(
             settled.reads.first(),
             Some(SettledRead::Node { node, tolerant: false, .. }) if *node == predicate
@@ -254,13 +259,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 seen,
                 tolerant,
             } => {
-                let stamp = self
+                let shown = self
                     .standing_of(*node, standing)
-                    .map(|(_, stamps)| match tolerant {
-                        true => stamps.tolerant,
-                        false => stamps.exact,
-                    });
-                match stamp == Some(*seen) && *node != reader {
+                    .is_some_and(|stands| stands.shown_at(*seen, *tolerant));
+                match shown && *node != reader {
                     true => Ok(()),
                     false => invalid,
                 }

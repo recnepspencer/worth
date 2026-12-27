@@ -8,5 +8,5 @@ use worth_value::WorthBinaryValue;
 
 #[test]
 fn logged_root_deltas_keep_their_known_answer_wire_tag() {
-    assert_eq!(RootDelta::FINGERPRINT.wire_tag(), 0x2605_f834_a4c4_e3fd);
+    assert_eq!(RootDelta::FINGERPRINT.wire_tag(), 0x04f3_5c09_4105_14e0);
 }

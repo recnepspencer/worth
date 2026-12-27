@@ -147,6 +147,7 @@ mod suite {
     mod refusal_twins;
     mod refused_reopen;
     mod reinstalled_rule_reconciliation;
+    mod relation_endpoints;
     mod relation_target_abilities;
     mod reopen_recovery;
     mod replay_fencing;

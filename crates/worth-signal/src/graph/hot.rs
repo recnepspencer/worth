@@ -26,10 +26,20 @@ impl ChangeStamps {
     }
 }
 
+/// Which of a node's change stamps were set after nodes moved within that
+/// revision, so that a reader settled elsewhere may have seen another
+/// output at the same stamp. Readers here recompute instead of trusting it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Ambiguous {
+    pub(super) exact: bool,
+    pub(super) tolerant: bool,
+}
+
 /// One node's scheduling state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Hot {
     pub(super) stamps: ChangeStamps,
+    pub(super) ambiguous: Ambiguous,
     /// Advisory: at least one more than the height of every node this node
     /// was once found waiting on. Raised only when an evaluation is blocked
     /// on a dirty upstream node, never recomputed for a cone, so a wrong
@@ -45,6 +55,7 @@ impl Hot {
     pub(super) fn new(stamp: Stamp) -> Self {
         Self {
             stamps: ChangeStamps::at(stamp),
+            ambiguous: Ambiguous::default(),
             height: 0,
             forwarded: false,
         }
@@ -61,6 +72,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             .hot
             .get(node)
             .map_or(ChangeStamps::at(self.branch.revision), |hot| hot.stamps)
+    }
+
+    pub(super) fn ambiguous(&self, node: usize) -> Ambiguous {
+        self.branch
+            .hot
+            .get(node)
+            .map_or(Ambiguous::default(), |hot| hot.ambiguous)
     }
 
     pub(super) fn height(&self, node: usize) -> u32 {

@@ -37,7 +37,7 @@ fn load(
     reader: RecoveryReader,
     roots: &[PageRef],
     home: HomeId,
-    declarations: Declarations,
+    declarations: &Declarations,
     binding: [u8; 32],
 ) -> Result<(DbRoot, i64), Error> {
     let pages = Pages::recovering(reader);
@@ -138,13 +138,13 @@ impl Home {
             Some(binding),
             (&root, report.authority_floor),
             chain.blobs(),
-            declarations,
+            &declarations,
         )?;
         let (root, clock) = load(
             store.checkpoint_reader()?,
             &[top],
             config.home,
-            declarations,
+            &declarations,
             binding,
         )?;
         let incarnation = root.incarnation.get();
@@ -175,7 +175,7 @@ impl Home {
                 if !records.is_empty() || reader.archive_after().is_some() {
                     return Err(Error::Corrupt("unexpected isolated journal"));
                 }
-                load(reader, roots, config.home, declarations, binding)
+                load(reader, roots, config.home, &declarations, binding)
             })?;
         let incarnation = root.incarnation.get();
         Self::assemble(
