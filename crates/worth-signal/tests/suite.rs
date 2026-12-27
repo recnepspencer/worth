@@ -176,11 +176,8 @@ where
 
 /// Unbounded, uncancelled work under `policy`.
 pub fn work(policy: ExecutionRequestPolicy) -> Work {
-    issue_root_work(
-        policy,
-        unbounded_budget(),
-        CancellationSource::new().token(),
-    )
+    let cancel = CancellationSource::new().token();
+    issue_root_work(policy, unbounded_budget(), cancel)
 }
 
 /// Uncancelled work under `policy` bounded to `units` work units.
