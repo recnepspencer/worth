@@ -230,6 +230,17 @@ fn projections(c: &mut Catalog) -> Result<(), Error> {
                 .ok_or(Error::UnknownAspect(*writer))?
                 .table();
         }
+        if c.rank_parents.contains_key(&table) {
+            let rank = c
+                .ranks
+                .get(&table)
+                .ok_or(Error::Schema("missing parent rank"))?;
+            table = c
+                .aspects
+                .get(rank)
+                .ok_or(Error::UnknownAspect(*rank))?
+                .table();
+        }
         let slot = c
             .footprints
             .entry(table)
@@ -316,6 +327,7 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
             Order::Ranked { .. } => !matches!(c.phases.get(field), Some(Phase::Ranked(_))),
             Order::Unranked => true,
         } || c.emitted.contains_key(&table)
+            || c.rank_parents.contains_key(&table)
             || c.aspects.get(field).is_none_or(|a| {
                 a.table() != table
                     || a.policies()
@@ -354,17 +366,10 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
         pending.insert(d.output, (i, deps.len()));
     }
     while let Some(id) = ready.pop_first() {
-        let (i, _) = pending
-            .remove(&id)
-            .ok_or(Error::Schema("missing producer"))?;
-        let level = levels
-            .get(&id)
-            .copied()
-            .ok_or(Error::Schema("missing layer"))?;
-        let d = c
-            .derived
-            .get_mut(i)
-            .ok_or(Error::Schema("missing producer"))?;
+        let missing = || Error::Schema("missing producer");
+        let (i, _) = pending.remove(&id).ok_or_else(missing)?;
+        let level = levels.get(&id).copied().ok_or_else(missing)?;
+        let d = c.derived.get_mut(i).ok_or_else(missing)?;
         if let Order::Ranked { stage, .. } = &mut d.order {
             if !d.automatic && *stage < level {
                 return Err(Error::Schema("fixed stage precedes its writer"));
@@ -373,12 +378,11 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
             c.phases.insert(id, Phase::Ranked(level));
         }
         for next in children.remove(&id).unwrap_or_default() {
+            let next_level = level
+                .checked_add(1)
+                .ok_or(Error::Schema("stage overflow"))?;
             let at = levels.entry(next).or_default();
-            *at = (*at).max(
-                level
-                    .checked_add(1)
-                    .ok_or(Error::Schema("stage overflow"))?,
-            );
+            *at = (*at).max(next_level);
             let (_, count) = pending.get_mut(&next).ok_or(Error::ProducerStageCycle)?;
             *count -= 1;
             if *count == 0 {

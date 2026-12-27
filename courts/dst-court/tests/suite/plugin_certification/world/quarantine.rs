@@ -129,7 +129,9 @@ impl Shopfront {
         let mut reviewed_result_on_main = false;
         if quorum_refused && !refusal_moved_main {
             let reviewer = self.home.session(reviewer)?;
-            let review = reviewer.branches().preview_merge(intake, None)?;
+            let review = intakes
+                .preview_land(&reviewer, intake, None)
+                .map_err(unchecked)?;
             let approval = reviewer.branches().approve(review.proposal())?;
             intakes
                 .land(REVIEW, &lead, (intake, None), Some(&approval))

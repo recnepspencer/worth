@@ -10,7 +10,7 @@ use std::{sync::atomic::Ordering, sync::Arc};
 use worth_id::BranchId;
 use worth_relational::{
     admit, ActAsPrincipalOp, ActOp, CommitOp, DbRoot, GatePass, GatedOp, MergeSeal, Prepared,
-    Reader, Role, RolloutPosture, Tx,
+    Reader, Role, Tx,
 };
 impl Submission {
     pub(super) fn decide(
@@ -139,7 +139,13 @@ impl Submission {
                     (self.branch, *source),
                 )?);
                 if let Some(edits) = edits {
-                    edits.compose(&self.home, root, self.branch, limits, delta)?;
+                    edits.compose(
+                        &self.home,
+                        root,
+                        (self.branch, Some(*source)),
+                        limits,
+                        delta,
+                    )?;
                 }
             }
         }
@@ -359,28 +365,6 @@ impl Home {
         let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
         self.release_lanes(lanes, wakes);
         outcome
-    }
-    /// Refuses a write to a branch not reconciled to the program's rule set when the home rolls
-    /// rules out strictly, or while a grant or deny of the home names a row disclosed with an
-    /// owner, as the commit leaves the home: the one revoking the last of them is admitted. A
-    /// reconciling commit — one that checked every rule — is what such a branch still admits.
-    pub(super) fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
-        let schema = &self.shared.schema;
-        let pending = match self.shared.config.rollout {
-            RolloutPosture::Strict if !tx.reconciles() => {
-                !tx.opening_ref()
-                    .reconciled
-                    .covers(schema.invariant_digest())
-                    || tx.has_class_grant(schema)?
-            }
-            RolloutPosture::Strict | RolloutPosture::Ratchet => false,
-        };
-        match pending {
-            true => Err(Error::BranchNeedsReconciliation {
-                branch: tx.branch(),
-            }),
-            false => Ok(()),
-        }
     }
     /// Runs `action` in a fresh transaction on `branch` and commits it.
     pub fn act<R>(

@@ -42,12 +42,15 @@ pub(super) fn fence_reads(
                 SettledRead::Range { low, high, .. } => {
                     // Rank postings live only in the graph source. Direct authored
                     // ranks live in their own table inside the owner's cluster;
-                    // inherited ranks on emitted tables depend on an authored root
-                    // in another table and its emission source record, so retain
-                    // the owner-cluster fence for emitted tables.
+                    // inherited ranks (emitted or rank-parent child tables) depend
+                    // on a parent rank in another table, so retain the owner-cluster
+                    // fence for tables that inherit rank.
                     if low.scope() == Scope::Volatile {
                         let tables = [low.entity().table(), high.entity().table()];
-                        let range = if tables.into_iter().any(|table| tx.schema.emitted(table)) {
+                        let range = if tables
+                            .into_iter()
+                            .any(|table| tx.schema.inherits_rank(table))
+                        {
                             RowKey::cluster_range(Scope::Branch, low.cluster())
                         } else {
                             RowKey::tables_range(Scope::Branch, low.cluster(), tables)

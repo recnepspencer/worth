@@ -25,6 +25,10 @@ pub struct PrincipalCutoff {
 pub struct RevocationDelta {
     /// Grows with every publish, heartbeats included.
     pub epoch: u64,
+    /// Zero-based page index within `epoch`.
+    pub page: u32,
+    /// Total number of pages in `epoch` (`>= 1`).
+    pub page_count: u32,
     pub revoked_families: Vec<[u8; 16]>,
     pub deactivated_principals: Vec<PrincipalCutoff>,
     /// The keys whose tokens verify: the active key and retiring ones.
@@ -61,6 +65,8 @@ struct Cutoff {
 #[worth(namespace = "worth.sso.revocation_delta")]
 struct Body {
     epoch: u64,
+    page: u32,
+    page_count: u32,
     revoked_families: Vec<[u8; 16]>,
     deactivated_principals: Vec<Cutoff>,
     active_kids: Vec<[u8; 32]>,
@@ -84,6 +90,8 @@ impl RevocationDelta {
     pub(crate) fn sign(&self, key: &HybridSigningKey) -> Result<SignedRevocationDelta, Error> {
         let body = Body {
             epoch: self.epoch,
+            page: self.page,
+            page_count: self.page_count,
             revoked_families: self.revoked_families.clone(),
             deactivated_principals: (self.deactivated_principals.iter())
                 .map(|c| {
@@ -130,6 +138,8 @@ impl SignedRevocationDelta {
             .map_err(|_| Error::DeltaRefused)?;
         Ok(RevocationDelta {
             epoch: body.epoch,
+            page: body.page,
+            page_count: body.page_count,
             revoked_families: body.revoked_families,
             deactivated_principals: (body.deactivated_principals.into_iter())
                 .map(|c| PrincipalCutoff {

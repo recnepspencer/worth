@@ -68,8 +68,25 @@ pub(crate) fn position(
             });
     }
     if let Some(key) = schema.rank_field(id.table()) {
-        return match field(rows, id, key)?.as_ref().and_then(StoredCell::inline) {
-            Some([Value::UInt(rank)]) => Ok((*rank, None)),
+        let parent = if let Some(via) = schema.rank_parent(id.table()) {
+            let parent = field(rows, id, via)?
+                .as_ref()
+                .and_then(crate::rows::named)
+                .ok_or(Error::Schema("missing rank parent"))?;
+            if parent.table() != schema.aspect(key)?.table()
+                || rows.placement(parent)? != rows.placement(id)?
+            {
+                return Err(Error::Schema("rank parent outside disclosure partition"));
+            }
+            Some(parent)
+        } else {
+            None
+        };
+        return match field(rows, parent.unwrap_or(id), key)?
+            .as_ref()
+            .and_then(StoredCell::inline)
+        {
+            Some([Value::UInt(rank)]) => Ok((*rank, parent)),
             _ => Err(Error::Schema("missing indexed rank")),
         };
     }

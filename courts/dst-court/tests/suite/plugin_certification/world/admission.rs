@@ -1,7 +1,4 @@
 //! Drive job, webhook and disclosure challenges against the installed plugin.
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
-use http::{HeaderMap, HeaderName, HeaderValue};
 use worth_devtools::{AdmissionLease, AdmissionWorld, Error as Unchecked};
 use worth_jobs::{enqueue, Error, JobAuthority, JobHost, JobOptions, PluginHost};
 use worth_query_host::{GrantTarget, RamDisk, RamMedia, Run};
@@ -97,24 +94,10 @@ impl AdmissionWorld for Shopfront {
         })
         .map_err(|e| Unchecked::Unchecked(e.to_string()))?
         .into_vec();
-        let seconds = (self.home.clock()?.unix_micros() / 1_000_000).to_string();
+        let at = self.home.clock()?;
         let id = format!("evt-{}", self.events);
-        let content = [format!("{id}.{seconds}.").as_bytes(), &body[..]].concat();
-        let sig = self
-            .key
-            .sign_in_domain(b"worth.jobs.webhook.v1\0", &content);
-        let sig = sig.map_err(|e| Unchecked::Unchecked(e.to_string()))?;
-        let signature = format!("v1,kid={},sig={}", self.key.key_id(), STANDARD.encode(sig));
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            ("x-worth-event-id", id),
-            ("x-worth-timestamp", seconds),
-            ("x-worth-signature", signature),
-        ] {
-            let value =
-                HeaderValue::try_from(value).map_err(|e| Unchecked::Unchecked(e.to_string()))?;
-            headers.insert(HeaderName::from_static(name), value);
-        }
+        let headers =
+            worth_jobs::sign_webhook_request(&self.key, &id, at, &body).map_err(unchecked)?;
         let receipt = self.hook.receive(&headers, &body).map_err(unchecked)?;
         self.hook.admit(receipt.key).map_err(unchecked)?;
         Ok(())

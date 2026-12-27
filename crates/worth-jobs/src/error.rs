@@ -87,7 +87,7 @@ pub enum Error {
     /// The plugin's manifest does not declare this job lane or webhook
     /// provider, with this purpose, admission and principal.
     UndeclaredRoute,
-    /// A stored job or plugin record holds an unknown or corrupt state code.
+    /// A stored job, plugin or inbox record holds an unknown or corrupt state.
     Corrupt,
 }
 
@@ -141,7 +141,7 @@ impl Error {
             Self::PluginInactive => ErrorSpec::new("the plugin is suspended or not yet active", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UnknownPlugin => ErrorSpec::new("no plugin is installed under this id", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UndeclaredRoute => ErrorSpec::new("the plugin's manifest does not declare this lane or provider", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
-            Self::Corrupt => ErrorSpec::new("a stored job or plugin record holds an unknown state", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::Corrupt => ErrorSpec::new("a stored job, plugin or inbox record holds an unknown state", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
         }
     }
 }
@@ -170,6 +170,17 @@ impl Error {
 impl From<worth_query_host::Error> for Error {
     fn from(error: worth_query_host::Error) -> Self {
         Self::Home(error)
+    }
+}
+
+impl From<Error> for worth_query_host::Error {
+    fn from(error: Error) -> Self {
+        if let Error::Home(host) = error {
+            return host;
+        }
+        Self::EffectHandler {
+            reason: error.to_string().into(),
+        }
     }
 }
 

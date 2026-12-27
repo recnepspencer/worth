@@ -8,8 +8,9 @@ use crate::{
         principal_cell, principal_key, program_nonce_key,
     },
     rows::{
-        cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, StoredCell,
-        SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
+        cell, keyed_fields, keyed_fields_at, keyed_record_key, keyed_row, CustodyRow, Edge,
+        InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, StoredCell, SystemCluster, NO_ITEM,
+        PRESENCE, RECORD_REFERENCE,
     },
     schedule::{schedule_key, Definition, ScheduleSpec},
     Error,
@@ -17,7 +18,7 @@ use crate::{
 use std::collections::BTreeSet;
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use worth_value::{InlineBytes, Timestamp, Value};
 
 pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     use worth_id::{derive, Domain, SystemTable};
@@ -29,28 +30,12 @@ pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     )
 }
 
-/// The stored row of the keyed record `key`: its key bytes, so a digest
-/// collision never reads as another record, then its fields.
-pub fn keyed_row(key: &[u8], mut fields: Vec<Value>) -> Result<Vec<Value>, Error> {
-    fields.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
-    Ok(fields)
-}
-
-/// The fields of the keyed record `key` stored as `row`. A row stored
-/// under other key bytes is corruption, never another record's or none.
-pub fn keyed_fields(row: Option<Vec<Value>>, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
-    let Some(mut row) = row else { return Ok(None) };
-    if !matches!(row.first(), Some(Value::Bytes(tag)) if tag.as_bytes() == key) {
-        return Err(Error::Corrupt("record key"));
-    }
-    row.remove(0);
-    Ok(Some(row))
-}
-
 // A digest alone cannot tell a program key from a branch registry key.
 // Raw IDs may write application rows only.
 fn require_application_record(record: EntityId) -> Result<(), Error> {
-    if record.table() == worth_id::SystemTable::HostRecords.table() {
+    if record.table() == worth_id::SystemTable::HostRecords.table()
+        || record.table() == crate::rows::KEYED_RECORD_TABLE
+    {
         return Err(Error::Schema("reserved host record"));
     }
     Ok(())
@@ -74,8 +59,8 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
 // grants, protection and custody keep their existing production fences.
 fn feature_record(reference: &crate::BranchRef, key: RowKey) -> bool {
     reference.execution == crate::Execution::Feature
-        && key.entity().table() == worth_id::SystemTable::HostRecords.table()
-        && key == record_key(key.entity())
+        && key.cluster() == SystemCluster::Records.id()
+        && key.entity().table() == crate::rows::KEYED_RECORD_TABLE
 }
 
 fn inert_write(key: RowKey) -> InertWrite {
@@ -187,15 +172,72 @@ impl Tx {
         key: &[u8],
         fields: Option<Vec<Value>>,
     ) -> Result<(), Error> {
+        self.write_program_record_with_expiry(space, key, fields, None)
+    }
+    /// Write a program's expiring keyed record with an explicit expiry
+    /// timestamp indexed in [`SystemCluster::RecordExpiries`].
+    pub fn write_expiring_program_record(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        fields: Vec<Value>,
+        expires_at: Timestamp,
+    ) -> Result<(), Error> {
+        self.write_program_record_with_expiry(space, key, Some(fields), Some(expires_at))
+    }
+    fn write_program_record_with_expiry(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        fields: Option<Vec<Value>>,
+        expires_at: Option<Timestamp>,
+    ) -> Result<(), Error> {
         if !space.starts_with("worth.record.") {
             return Err(Error::Schema("reserved host record"));
         }
-        let id = record_id(space, key);
+        let row_key = keyed_record_key(space, key);
         match fields {
-            Some(fields) => self.put_record_fields(id, keyed_row(key, fields)?),
-            None if self.record(id)?.is_some() => self.remove_record(id),
+            Some(fields) => {
+                if self.authority.disclosure_audience().is_some()
+                    && fields.iter().any(|v| v.held_blob().is_some())
+                {
+                    return Err(super::unavailable());
+                }
+                let encoded = keyed_row(key, expires_at, fields)?;
+                self.home.put(row_key, StoredCell::from_values(encoded)?)
+            }
+            None if self.home.get(&row_key)?.is_some() => self.home.delete(row_key),
             None => Ok(()),
         }
+    }
+    /// Reads a keyed home record (host or program) through this transaction's
+    /// read set, optionally treating rows with `expiry <= now` as absent.
+    pub fn keyed_record(
+        &mut self,
+        space: &str,
+        key: &[u8],
+        now: Option<Timestamp>,
+    ) -> Result<Option<Vec<Value>>, Error> {
+        let row_key = keyed_record_key(space, key);
+        let values = self.home.values(&row_key)?.map(|fields| fields.to_vec());
+        match now {
+            Some(at) => keyed_fields_at(values, key, at),
+            None => keyed_fields(values, key),
+        }
+    }
+    /// Walks up to `limit` live keyed records in `space` whose user key starts
+    /// with `prefix`, strictly after `after`, joining this transaction's read
+    /// set and merging uncommitted writes.
+    pub fn scan_program_records(
+        &mut self,
+        space: &str,
+        prefix: &[u8],
+        after: Option<RowKey>,
+        limit: usize,
+        now: Option<Timestamp>,
+    ) -> Result<(Vec<(RowKey, InlineBytes, Vec<Value>)>, Option<RowKey>), Error> {
+        self.home
+            .scan_keyed_records(space, prefix, after, limit, now)
     }
     /// Spends `digest` of program `space`: false, spending nothing, when
     /// spent already. Tracked, so racing spends conflict at the fence.
@@ -318,12 +360,21 @@ impl Tx {
     /// frontier restarts from the next activation. The defining principal is stored with it, and
     /// every firing runs under that principal's rights as they stand when it fires.
     pub fn define_schedule(&mut self, spec: ScheduleSpec) -> Result<(), Error> {
+        let actor = (self.authority.write_actor()).map(|audience| audience.principal());
+        self.define_schedule_as(spec, actor)
+    }
+
+    /// Defines or redefines a schedule on this branch bound to `actor`.
+    pub fn define_schedule_as(
+        &mut self,
+        spec: ScheduleSpec,
+        actor: Option<worth_id::EntityId>,
+    ) -> Result<(), Error> {
         let key = schedule_key(spec.id());
         let generation = match self.rows.get(&key)? {
             Some(old) => Definition::decode(spec.id(), &old)?.generation + 1,
             None => 1,
         };
-        let actor = (self.authority.write_actor()).map(|audience| audience.principal());
         self.rows.put(
             key,
             Definition {

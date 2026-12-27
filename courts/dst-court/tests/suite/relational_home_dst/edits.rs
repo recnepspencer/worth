@@ -54,6 +54,7 @@ pub(super) fn intent(operation: u64) -> EffectIntent {
         destination: 5,
         operation,
         payload: EffectPayload::Inline(InlineBytes::from_array(&operation.to_le_bytes())),
+        max_sends: None,
     }
 }
 

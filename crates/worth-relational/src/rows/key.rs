@@ -207,13 +207,16 @@ system_clusters! {
     /// carries authored lists and back references through reconciliation.
     Witnesses = 36 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Witness, NoEntity, DecidesOnBranch, Forbidden;
+    /// Expiring keyed records ordered by `(expiry_ts, record_key)`.
+    RecordExpiries = 37 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
     /// Reverse index of entity references held in partition-isolated aspects:
     /// `(target, aspect, source)` -> empty cell.
-    IsolatedRefs = 37 =>
+    IsolatedRefs = 38 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
     /// Marker rows for non-class entities placed outside `cluster_of(scope)`:
     /// `(entity, PRESENCE)` -> empty cell.
-    Noncanonical = 38 =>
+    Noncanonical = 39 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
 }
 

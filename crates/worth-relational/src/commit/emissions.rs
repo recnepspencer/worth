@@ -51,13 +51,30 @@ fn slots(tx: &mut Tx, writer: RowKey, settled: &mut Settled) -> Result<Owned, Er
 /// subject's node is already gone by the time outputs are reconciled.
 pub(super) fn prepare_children(
     tx: &mut Tx,
-    changes: &[RowChange],
+    (changes, rows): &(Vec<RowChange>, crate::rows::RowSpace),
+    state: &crate::derived::DerivedState,
     names: &mut Pending,
 ) -> Result<(), Error> {
     // A writer that moved later must disappear from the old prefix before
     // any intermediate reader runs. Only visit its own surviving postings.
     if tx.schema.staged_indexes() {
         let schema = tx.schema.clone();
+        // Rebound child postings identify precisely the inherited subtrees.
+        if schema.has_rank_parents() {
+            for &(n, id) in &state.changed_targets {
+                if schema.rank_parent(id.table()).is_some()
+                    && schema.numbered(n)?.rank_input().is_some()
+                    && state.node_of((n, id)).is_some()
+                    && tx.rows.base().placement(id)?.is_some()
+                    && preview_sees(tx.previewer.as_ref(), id)?
+                    && let (rank, Some(root)) = crate::indexes::position(&schema, rows, id)?
+                {
+                    let mut outputs = writers(tx, id);
+                    outputs.retain(|(_, output)| schema.ranked_stage(*output).is_some());
+                    move_descendants(tx, outputs, RootRank { root, rank })?;
+                }
+            }
+        }
         for change in changes
             .iter()
             .filter(|c| c.before.is_some() && c.key.bundled())
@@ -184,14 +201,20 @@ fn inherited(
         let source = source(tx, subject)?;
         Ok((source.ok_or(Error::Corrupt("missing emitted row source"))?).rank)
     } else if let Order::Ranked { field, .. } = decl.order {
-        let value = tx.rows.get(&aspect_key(at, subject, field))?;
+        let root = if let Some(via) = tx.schema.rank_parent(subject.table()) {
+            tx.rows
+                .get(&aspect_key(at, subject, via))?
+                .as_ref()
+                .and_then(crate::rows::named)
+                .ok_or(Error::Corrupt("missing rank parent"))?
+        } else {
+            subject
+        };
+        let value = tx.rows.get(&aspect_key(at, root, field))?;
         let Some([Value::UInt(rank)]) = value.as_ref().and_then(StoredCell::inline) else {
             return Err(Error::Corrupt("missing producer rank"));
         };
-        Ok(Some(RootRank {
-            root: subject,
-            rank: *rank,
-        }))
+        Ok(Some(RootRank { root, rank: *rank }))
     } else {
         Ok(None)
     }
@@ -369,16 +392,4 @@ fn relocate(
     Ok(())
 }
 
-/// Only the final images may acquire claims. This includes synthetic
-/// unique projections settled after the fields they read.
-pub(super) fn claims(tx: &mut Tx, changes: &[RowChange]) -> Result<(), Error> {
-    let writes: Vec<_> = changes
-        .iter()
-        .filter(|c| {
-            tx.schema.emitted(c.key.entity().table())
-                && (c.key.bundled() || c.key == directory_key(c.key.entity()))
-        })
-        .map(|c| (c.key, c.after.clone()))
-        .collect();
-    crate::constraints::reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())
-}
+pub(super) use witnessed::claims;

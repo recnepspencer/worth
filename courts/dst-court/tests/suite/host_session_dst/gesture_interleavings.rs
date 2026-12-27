@@ -161,13 +161,13 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
         .worker()
         .on_effect::<Message>(move |dispatch, msg| {
             send.send((dispatch.origin(), msg.id)).expect("delivery");
-            DriverOutcome::Uncertain
+            Ok(DriverOutcome::Uncertain)
         })
         .on_reconcile::<Message>(move |question, msg| {
             probe
                 .send((question.origin(), msg.id + 10))
                 .expect("reconciliation");
-            ReconcileOutcome::Confirmed
+            Ok(ReconcileOutcome::Confirmed)
         })
         .on_schedule::<Publish>(|w, _| w.send(&Message { id: 2 }))
         .on_error(|error| panic!("worker: {error:?}"))

@@ -5,17 +5,51 @@
 //! retired. HMAC tags compare in constant time.
 use aws_lc_rs::hmac;
 use aws_lc_rs::signature::{UnparsedPublicKey, ED25519};
-use worth_sso::HybridVerifyingKey;
+use http::{HeaderMap, HeaderName, HeaderValue};
+use worth_query_host::Timestamp;
+use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{
     reveal_secret, seal_secret, KeyProvider, SecretBinding, SecretEnvelope, SecretInput,
 };
 use zeroize::Zeroizing;
 
-use crate::wire::{SignatureVersion, Signatures, WebhookHeaders};
+use crate::wire::{
+    encode_signature, signed_content, whole_seconds, SignatureVersion, Signatures, WebhookHeaders,
+};
 use crate::Error;
 
 /// Separates a webhook signature from every other use of a hybrid key.
 pub(crate) const WEBHOOK_DOMAIN: &[u8] = b"worth.jobs.webhook.v1\0";
+
+/// Signs `body` as Worth webhook delivery `event_id` sent at `at` under `key`,
+/// returning the Worth webhook headers (`x-worth-event-id`, `x-worth-timestamp`,
+/// `x-worth-signature`).
+pub fn sign_webhook_request(
+    key: &HybridSigningKey,
+    event_id: &str,
+    at: Timestamp,
+    body: &[u8],
+) -> Result<HeaderMap, Error> {
+    let seconds = whole_seconds(at);
+    let content = signed_content(event_id, seconds, body);
+    let signature = key.sign_in_domain(WEBHOOK_DOMAIN, &content)?;
+    let worth = WebhookHeaders::WORTH;
+    let formatted = format!(
+        "v1,kid={},sig={}",
+        key.key_id(),
+        encode_signature(&signature)
+    );
+    let mut headers = HeaderMap::new();
+    for (name, value) in [
+        (worth.event_id, event_id.to_owned()),
+        (worth.timestamp, seconds.to_string()),
+        (worth.signature, formatted),
+    ] {
+        let value = HeaderValue::try_from(value).map_err(|_| Error::InvalidConfig)?;
+        headers.insert(HeaderName::from_static(name), value);
+    }
+    Ok(headers)
+}
 /// The shortest HMAC secret a verifier accepts.
 const MIN_SECRET: usize = 16;
 const ED25519_KEY: usize = 32;

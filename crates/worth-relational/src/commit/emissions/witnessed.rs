@@ -143,3 +143,20 @@ pub(in crate::commit) fn forget(
     }
     Ok(())
 }
+
+/// Only the final images may acquire claims. This includes synthetic
+/// unique projections settled after the fields they read.
+pub(in crate::commit) fn claims(
+    tx: &mut Tx,
+    changes: &[crate::rows::RowChange],
+) -> Result<(), Error> {
+    let writes: Vec<_> = changes
+        .iter()
+        .filter(|c| {
+            tx.schema.emitted(c.key.entity().table())
+                && (c.key.bundled() || c.key == crate::rows::directory_key(c.key.entity()))
+        })
+        .map(|c| (c.key, c.after.clone()))
+        .collect();
+    crate::constraints::reclaim_merged(&tx.schema, &mut tx.rows, &writes, tx.previewer.as_ref())
+}

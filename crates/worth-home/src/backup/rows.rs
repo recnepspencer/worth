@@ -122,12 +122,19 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             Ok(())
         }
         SystemCluster::KeyedRuns => worth_relational::validate_keyed_row(key, fields),
-        SystemCluster::Records => match key.aspect().get() {
-            0 => Ok(()),
-            1 => worth_relational::ReferenceMarkerRow::decode(fields).map(|_| ()),
-            2 => worth_relational::MergeReviewRow::decode(fields).map(|_| ()),
-            _ => Err(Error::Corrupt("record aspect")),
-        },
+        SystemCluster::Records => {
+            if key.entity().table() == worth_relational::KEYED_RECORD_TABLE {
+                worth_relational::cell_expiry(fields).map(|_| ())
+            } else {
+                match key.aspect().get() {
+                    0 => Ok(()),
+                    1 => worth_relational::ReferenceMarkerRow::decode(fields).map(|_| ()),
+                    2 => worth_relational::MergeReviewRow::decode(fields).map(|_| ()),
+                    _ => Err(Error::Corrupt("record aspect")),
+                }
+            }
+        }
+        SystemCluster::RecordExpiries => worth_relational::decode_expiry_target(fields).map(|_| ()),
         SystemCluster::Memo | SystemCluster::Tags | SystemCluster::BlobCustody => Ok(()),
     }
 }

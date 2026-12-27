@@ -7,7 +7,9 @@ use worth_query_decl::{Action, Declares, Record, WorthAction, WorthBinaryValue, 
 use worth_query_host::{PurposeId, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint};
 
-use crate::inbox::{AppendWebhook, ExternalCursor, InboxKey, WebhookInbox, WebhookReply};
+use crate::inbox::{
+    AppendWebhook, Correlation, ExternalCursor, InboxKey, WebhookInbox, WebhookReply,
+};
 use crate::AdmissionMode;
 
 /// One provider's webhooks, admitted through the durable inbox.
@@ -63,18 +65,6 @@ pub enum OutOfOrderPolicy {
     /// sequence its subject had reached, after the superseding commit,
     /// to fetch the provider's present state.
     ReconcileFromProvider,
-}
-
-/// The outbound webhook a reply answers: the effect's ledger id and the
-/// event id its delivery carried, which the ledger's idempotency key for
-/// that effect must reproduce. The reply is recorded in its event's own
-/// admission commit, quarantined on an intake or not, and the effect's
-/// next status question confirms the effect.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Correlation {
-    pub effect: u64,
-    pub event: [u8; 32],
 }
 
 /// The admission owed for one delivery: an ordinary effect the ingress

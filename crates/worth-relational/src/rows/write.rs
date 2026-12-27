@@ -28,12 +28,21 @@ impl super::Draft {
 impl RowSpace {
     /// Writes `changes` in one descent, stamping every written row `stamp`.
     pub fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {
-        if changes
+        let has_effects = changes
             .iter()
-            .any(|c| c.key.cluster() == super::SystemCluster::Effects.id())
-        {
+            .any(|c| c.key.cluster() == super::SystemCluster::Effects.id());
+        let has_keyed = changes.iter().any(|c| {
+            c.key.cluster() == super::SystemCluster::Records.id()
+                && c.key.entity().table() == super::KEYED_RECORD_TABLE
+        });
+        if has_effects || has_keyed {
             let mut batch = changes.to_vec();
-            self.project_effects(&mut batch)?;
+            if has_effects {
+                self.project_effects(&mut batch)?;
+            }
+            if has_keyed {
+                self.project_record_expiries(&mut batch)?;
+            }
             self.write(&batch, |_| stamp)?;
         } else {
             self.write(changes, |_| stamp)?;

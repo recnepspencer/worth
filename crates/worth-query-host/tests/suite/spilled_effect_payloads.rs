@@ -28,6 +28,7 @@ fn long_intent() -> EffectIntent {
         destination: 7,
         operation: 1,
         payload: EffectPayload::Inline(payload()),
+        max_sends: None,
     }
 }
 

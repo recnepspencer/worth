@@ -5,10 +5,8 @@ use worth_id::{BranchId, CommitId};
 use worth_value::Value;
 
 use super::{DeleteNote, ForkNote};
-use crate::record_edit::{
-    at, branch, keys, label, Bookmark, Records, BOOKMARK, INDEX, LABEL, LINE, NAME,
-};
-use crate::Error;
+use crate::record_edit::{at, branch, label, Bookmark, Records, BOOKMARK, LABEL, LINE, NAME};
+use crate::{Error, HomeRecord};
 
 impl Records<'_> {
     pub(super) fn fork(
@@ -29,7 +27,7 @@ impl Records<'_> {
                 self.write(NAME, name.as_bytes(), Some(vec![Value::UInt(id.get())]))?;
                 self.write(LABEL, &key, Some(vec![Value::Text(name.into())]))
             }
-            ForkNote::HistoryLine { parent, forked_at } if history => self.indexed(
+            ForkNote::HistoryLine { parent, forked_at } if history => self.write(
                 LINE,
                 &key,
                 Some(vec![
@@ -41,7 +39,7 @@ impl Records<'_> {
                 if self.get(BOOKMARK, name.as_bytes())?.is_some() {
                     return Err(Error::NameTaken);
                 }
-                self.indexed(
+                self.write(
                     BOOKMARK,
                     name.as_bytes(),
                     Some(vec![
@@ -91,7 +89,9 @@ impl Records<'_> {
             self.delete(DeleteNote::Name(label(&row)?.to_owned()), id)?;
         }
         self.forget_line(id, false)?;
-        if let Some(mark) = self.pinned_by(id)? {
+        if self.root.reference(id).is_ok_and(|r| r.pinned)
+            && let Some(mark) = self.pinned_by(id)?
+        {
             self.unpin(mark.name(), id)?;
         }
         Ok(())
@@ -99,12 +99,10 @@ impl Records<'_> {
 
     /// The bookmark whose pin is `branch`.
     fn pinned_by(&self, branch: BranchId) -> Result<Option<Bookmark>, Error> {
-        for key in keys(self.get(BOOKMARK, INDEX)?)? {
-            let name =
-                std::str::from_utf8(key.as_bytes()).map_err(|_| Error::Corrupt("bookmark name"))?;
-            let mark = self.bookmark(name)?;
-            if mark.as_ref().is_some_and(|mark| mark.pin() == branch) {
-                return Ok(mark);
+        for (key, fields) in self.scan_space(BOOKMARK)? {
+            let mark = Bookmark::decode(&key, &fields)?;
+            if mark.pin() == branch {
+                return Ok(Some(mark));
             }
         }
         Ok(None)

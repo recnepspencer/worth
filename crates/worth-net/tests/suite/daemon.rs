@@ -258,6 +258,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
                         destination: 7,
                         operation,
                         payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                        max_sends: None,
                     })?;
                 }
                 Ok(())

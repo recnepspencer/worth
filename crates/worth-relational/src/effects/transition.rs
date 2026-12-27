@@ -86,11 +86,15 @@ pub fn reserve_effect(
     now: u64,
     policy: EffectRetry,
 ) -> Result<bool, Error> {
+    let max_sends = row.intent.max_sends.unwrap_or(policy.sends);
+    if max_sends == 0 {
+        return Err(Error::Schema("invalid effect send limit"));
+    }
     row.claims = generation;
     row.bump()?;
     let p = &mut row.progress;
     if row.state == EffectState::Pending {
-        if p.sends >= policy.sends {
+        if p.sends >= max_sends {
             p.disposition = crate::EffectDisposition::SendsExhausted;
             return Ok(false);
         }
@@ -171,7 +175,8 @@ pub fn schedule_effect(
         p.disposition = crate::EffectDisposition::ProbeExhausted;
         return Ok(());
     }
-    if !probe && p.sends >= policy.sends {
+    let max_sends = row.intent.max_sends.unwrap_or(policy.sends);
+    if !probe && p.sends >= max_sends {
         p.disposition = crate::EffectDisposition::SendsExhausted;
         return Ok(());
     }

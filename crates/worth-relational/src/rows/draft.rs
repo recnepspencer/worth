@@ -10,7 +10,7 @@ use super::candidate::{RowCandidate, SavedWrite};
 use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
-use super::read_set::ReadSet;
+use super::read_set::{ReadSet, SettlementReads};
 use super::space::{RowChange, RowSpace};
 use crate::Error;
 
@@ -133,7 +133,7 @@ impl Draft {
     }
 
     pub(crate) fn contains(&mut self, key: &RowKey) -> Result<bool, Error> {
-        self.note_point(key)?;
+        self.note_read(key)?;
         self.candidate.contains(key)
     }
 
@@ -148,7 +148,7 @@ impl Draft {
         {
             return Ok(());
         }
-        self.note_range(range)?;
+        self.note_range_read(range)?;
         self.candidate.scan(range, each)
     }
 
@@ -160,7 +160,7 @@ impl Draft {
         committed: bool,
         mut each: impl FnMut(&RowKey, &StoredCell) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        self.note_range(range)?;
+        self.note_range_read(range)?;
         if committed {
             self.candidate
                 .base()
@@ -195,7 +195,7 @@ impl Draft {
     }
 
     pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
-        self.note_range(range)?;
+        self.note_range_read(range)?;
         self.candidate.count(range)
     }
 
@@ -219,7 +219,7 @@ impl Draft {
     }
 
     fn note_write(&mut self, key: RowKey) -> Result<(), Error> {
-        self.note_point(&key)?;
+        self.note_read(&key)?;
         if let Some(stage) = &mut self.originals
             && let Entry::Vacant(at) = stage.entries.entry(key)
         {
@@ -307,7 +307,7 @@ impl Draft {
         if self.scan_resident(range, &mut each) {
             return Ok(());
         }
-        self.note_range(range)?;
+        self.note_range_read(range)?;
         self.candidate
             .base()
             .scan(range, |key, row| each(key, row.cell()))
@@ -316,29 +316,13 @@ impl Draft {
     /// Fence the base in dependency order. Keep separate leaf positions
     /// for entity bundles, directory rows and the edges between them.
     pub(crate) fn settlement_reads(&mut self) -> SettlementReads<'_> {
-        let base = self.candidate.base();
-        SettlementReads {
-            reads: &mut self.reads,
-            base,
-            fields: RowCursor::new(base),
-            system: RowCursor::new(base),
-            edges: RowCursor::new(base),
-        }
+        SettlementReads::new(&mut self.reads, self.candidate.base())
     }
 
     /// Records a read of `key` made on the draft's behalf through another
     /// reader of the same rows, so the fence re-checks it.
+    /// Records a point read so the fence re-checks the row's version.
     pub fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {
-        self.note_point(key)
-    }
-
-    /// Records a range read made on the draft's behalf, so the fence
-    /// re-checks the range's count and newest stamp, empty or not.
-    pub(crate) fn note_range_read(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
-        self.note_range(range)
-    }
-
-    fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {
         if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let seen = self.candidate.base().get(key)?.map(|row| row.stamp());
             entry.insert(seen);
@@ -346,46 +330,11 @@ impl Draft {
         Ok(())
     }
 
-    fn note_range(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
+    /// Records a range read so the fence re-checks count and newest stamp.
+    pub(crate) fn note_range_read(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
         let bounds = (*range.start(), *range.end());
         if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse(bounds)) {
             let seen = self.candidate.base().range_stamp(range)?;
-            entry.insert(seen);
-        }
-        Ok(())
-    }
-}
-
-/// The graph evaluates against authored rows. Its observations name
-/// keys, while the writer's proof must always use pre-action versions.
-pub(crate) struct SettlementReads<'a> {
-    reads: &'a mut ReadSet,
-    base: &'a RowSpace,
-    fields: RowCursor<'a>,
-    system: RowCursor<'a>,
-    edges: RowCursor<'a>,
-}
-
-impl SettlementReads<'_> {
-    pub(crate) fn point(&mut self, key: RowKey) -> Result<(), Error> {
-        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(key)) {
-            let cursor = if key.bundled() {
-                &mut self.fields
-            } else {
-                &mut self.system
-            };
-            entry.insert(cursor.atom(&key)?.map(|row| row.stamp()));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn range(&mut self, low: RowKey, high: RowKey) -> Result<(), Error> {
-        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse((low, high))) {
-            let range = low..=high;
-            let seen = match self.edges.adjacency(&range) {
-                Some((stamp, _)) => stamp,
-                None => self.base.range_stamp(&range)?,
-            };
             entry.insert(seen);
         }
         Ok(())

@@ -103,7 +103,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         stages.advance(tx, |tx, s| {
-            prepare_children(tx, &s.materialized.0, &mut names)
+            prepare_children(tx, &s.materialized, &s.state, &mut names)
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);

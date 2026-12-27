@@ -2,12 +2,13 @@
 //! head it lands on holds.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::sync::Arc;
 
 use worth_id::Stamp;
 
 use super::key::RowKey;
+use super::read::RowCursor;
 use super::space::{RangeStamp, RowSpace};
 use crate::Error;
 
@@ -72,5 +73,51 @@ impl ReadSet {
                 })
             });
         points.chain(ranges)
+    }
+}
+
+/// The graph evaluates against authored rows. Its observations name
+/// keys, while the writer's proof must always use pre-action versions.
+pub(crate) struct SettlementReads<'a> {
+    reads: &'a mut ReadSet,
+    base: &'a RowSpace,
+    fields: RowCursor<'a>,
+    system: RowCursor<'a>,
+    edges: RowCursor<'a>,
+}
+
+impl<'a> SettlementReads<'a> {
+    pub(crate) fn new(reads: &'a mut ReadSet, base: &'a RowSpace) -> Self {
+        Self {
+            reads,
+            base,
+            fields: RowCursor::new(base),
+            system: RowCursor::new(base),
+            edges: RowCursor::new(base),
+        }
+    }
+
+    pub(crate) fn point(&mut self, key: RowKey) -> Result<(), Error> {
+        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(key)) {
+            let cursor = if key.bundled() {
+                &mut self.fields
+            } else {
+                &mut self.system
+            };
+            entry.insert(cursor.atom(&key)?.map(|row| row.stamp()));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn range(&mut self, low: RowKey, high: RowKey) -> Result<(), Error> {
+        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse((low, high))) {
+            let range = low..=high;
+            let seen = match self.edges.adjacency(&range) {
+                Some((stamp, _)) => stamp,
+                None => self.base.range_stamp(&range)?,
+            };
+            entry.insert(seen);
+        }
+        Ok(())
     }
 }
