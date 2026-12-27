@@ -145,7 +145,10 @@ fn disputed_rank() -> (
 fn a_saved_review_is_stale_when_either_head_moves() {
     for advance_source in [false, true] {
         let (home, source, reader, choices) = disputed_rank();
-        let pair = (MAIN, source);
+        let pair = worth_id::BranchMergePair {
+            target: MAIN,
+            source,
+        };
         let intent = BranchIntent::default();
         let digest = home
             .preview_merge(MAIN, source, &choices)
@@ -164,6 +167,14 @@ fn a_saved_review_is_stale_when_either_head_moves() {
             .resume_merge_review(pair, reader, &intent)
             .unwrap()
             .is_some());
+        let reversed = worth_id::BranchMergePair {
+            target: source,
+            source: MAIN,
+        };
+        assert!(home
+            .resume_merge_review(reversed, reader, &intent)
+            .unwrap()
+            .is_none());
         on(&home, if advance_source { source } else { MAIN }, "new");
         assert!(matches!(
             home.resume_merge_review(pair, reader, &intent),
@@ -175,7 +186,10 @@ fn a_saved_review_is_stale_when_either_head_moves() {
 #[test]
 fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     let (home, source, reader, choices) = disputed_rank();
-    let pair = (MAIN, source);
+    let pair = worth_id::BranchMergePair {
+        target: MAIN,
+        source,
+    };
     let before = home.branch(MAIN).unwrap().head();
     let intent = BranchIntent::default();
     let digest = home

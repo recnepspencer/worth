@@ -12,7 +12,7 @@ use super::{
 use crate::Error;
 use std::collections::BTreeSet;
 use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchMergePair, EntityId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, DbRoot, Facts, RowKey, RowSpace, Scope, Tx,
     RESERVED_CLUSTERS,
@@ -116,7 +116,7 @@ impl Home {
     pub(super) fn lands_by_commit(
         &self,
         root: &DbRoot,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         inputs: &MergeInputs,
         keys: &BTreeSet<RowKey>,
         publication: &Publication,

@@ -145,7 +145,7 @@ pub(super) fn inventory_digest(count: u64, bytes: &[u8]) -> Digest {
 pub(super) fn encode_inventory(parts: &Inventory) -> Vec<u8> {
     let mut out = LeWriter::default();
     for ((kind, digest), length) in parts {
-        out.u8(*kind).bytes(digest).u64(*length);
+        out.u8(kind.byte()).bytes(digest).u64(*length);
     }
     out.finish()
 }

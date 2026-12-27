@@ -1,10 +1,12 @@
 //! Plugin inspection and route binding. Lifecycle changes live in lifecycle.rs.
+use std::num::NonZeroU8;
+
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{Home, HomeWorkerBuilder};
 
 use super::manifest::{PluginAdmission, PluginId};
 use super::provision::audience;
-use super::record::{read, InstalledPlugin, PluginProgram, PluginState};
+use super::record::{read, InstalledPlugin, PluginProgram, PluginRecord, PluginState};
 use super::session::PluginSession;
 use crate::{
     Error, JobDispatch, JobHost, JobProgram, LeasedJob, WebhookAdmission, WebhookConfig,
@@ -29,6 +31,37 @@ impl PluginHost {
         home.govern(|g| {
             let record = read(g, id)?;
             record.map(|r| r.installed(home)).transpose()
+        })
+    }
+
+    /// Visits each current installation once on one read-only snapshot of
+    /// the owner's home, including installing and suspended plugins.
+    /// Each scan page holds at most `page_size` records, including audit
+    /// events. Only current records reach `visit`, in unspecified order.
+    ///
+    /// Publish a catalog only after success, since a later read can fail
+    /// after earlier visits. Inspection grants no authority to act as a
+    /// plugin. Use [`Self::open_session`] to check active standing.
+    pub fn visit_installations<P: PluginProgram>(
+        home: &Home<P>,
+        page_size: NonZeroU8,
+        mut visit: impl FnMut(InstalledPlugin),
+    ) -> Result<(), Error> {
+        home.govern_read(|g| {
+            let mut after = None;
+            loop {
+                let page =
+                    g.scan_records::<PluginRecord>(b"", after.as_ref(), page_size.get().into())?;
+                for (_, record) in page.items {
+                    if record.is_current() {
+                        visit(record.installed(home)?);
+                    }
+                }
+                let Some(next) = page.next else {
+                    return Ok(());
+                };
+                after = Some(next);
+            }
         })
     }
 

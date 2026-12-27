@@ -166,6 +166,10 @@ impl PluginRecord {
         Ok(g.put_record(self)?)
     }
 
+    pub(super) fn is_current(&self) -> bool {
+        self.slot == 0
+    }
+
     pub(super) fn generation(&self) -> u64 {
         self.generation
     }

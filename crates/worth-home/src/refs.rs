@@ -2,10 +2,10 @@
 //! allocations are decided together on the root receiving the WAL frame.
 mod compose;
 
-use super::proposal::{Edits, Publication};
+use super::proposal::{Edits, Publication, Route};
 use crate::{CommitNote, Error, Home, MergeOptions, Receipt};
 use worth_authz::{BranchProtection, PublicationEdit, RefOrigin};
-use worth_id::{BranchId, CommitId, EntityId, Stamp};
+use worth_id::{BranchId, BranchMergePair, CommitId, EntityId, Stamp};
 use worth_relational::{admit, Reader, RootDelta, Sharing, WriteRecordsOp};
 
 /// Edits to publish with a merge or on the current branch head.
@@ -41,12 +41,11 @@ impl RefTransaction<'_> {
         intent: &crate::BranchIntent,
         heads: (CommitId, CommitId),
     ) -> Result<(), Error> {
-        let (target, source, _) = proposal.merge_source()?;
+        let (pair, _) = proposal.merge_source()?;
         let super::proposal::Operation::Branch(_, issued) = &proposal.operation else {
             return Err(Error::MergePlanChanged);
         };
-        let current = Publication::new(intent, Some(&self.asked), false);
-        let pair = (target, source);
+        let current = Publication::new(intent, Some(&self.asked), Route::Merge(None));
         let digest = if intent.source_pinned {
             // The disclosed contribution and common frontier also enter the seal.
             let (landing, _) = self.home.review_merge(
@@ -74,9 +73,12 @@ impl RefTransaction<'_> {
         lander: worth_id::EntityId,
         intent: &crate::BranchIntent,
     ) -> Result<(crate::MergeLanding, crate::ApprovalReadiness), Error> {
-        let publication = Publication::new(intent, Some(&self.asked), false);
+        let publication = Publication::new(intent, Some(&self.asked), Route::Merge(None));
         self.home.review_merge(
-            (self.branch, source),
+            BranchMergePair {
+                target: self.branch,
+                source,
+            },
             choices,
             (self.asked.reader, lander),
             &publication,
@@ -160,9 +162,12 @@ impl RefTransaction<'_> {
         &self,
         intent: &crate::BranchIntent,
     ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
-        let publication = Publication::new(intent, Some(&self.asked), true);
+        let publication = Publication::new(intent, Some(&self.asked), Route::Refs);
         let (landing, readiness) = self.home.review_merge(
-            (self.branch, self.branch),
+            BranchMergePair {
+                target: self.branch,
+                source: self.branch,
+            },
             &Default::default(),
             (self.asked.reader, self.asked.reader.principal()),
             &publication,
@@ -194,20 +199,19 @@ impl RefTransaction<'_> {
         }) {
             return Err(Error::Schema("no landed commit"));
         }
-        let publication = Publication::new(intent, Some(&edits), true);
+        let publication = Publication::new(intent, Some(&edits), Route::Refs);
         let pass = admit::<WriteRecordsOp>(&self.home.shared.admission)?;
         let lanes = edits.lanes(vec![self.branch]);
         self.home.moved(&pass, &lanes, |root, limits| {
             let branch = self.branch;
+            let pair = BranchMergePair {
+                target: branch,
+                source: branch,
+            };
             limits.publication = Some((branch, Some(edits.reader.principal())));
             let head = root.reference(branch)?.head;
-            let proposal = publication.proposal(
-                root.home,
-                (branch, branch),
-                (head, head),
-                &Default::default(),
-                None,
-            )?;
+            let proposal =
+                publication.proposal(root.home, pair, (head, head), &Default::default(), None)?;
             let options = MergeOptions {
                 actor: Some(edits.reader.principal()),
                 intent: intent.clone(),
@@ -223,9 +227,13 @@ impl RefTransaction<'_> {
             let rows = &root.head(branch)?.snapshot.rows;
             let spend = self.home.admit_on_head(
                 root,
-                (branch, branch),
+                pair,
                 (rows, &Default::default(), &Default::default()),
-                (&options, None, &proposal),
+                crate::merge_gate::HeadReview {
+                    options: &options,
+                    advance: None,
+                    proposal: &proposal,
+                },
                 limits,
             )?;
             if let RootDelta::Transaction { writes, .. } = &mut delta {

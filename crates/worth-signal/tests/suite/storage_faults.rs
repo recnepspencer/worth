@@ -121,7 +121,7 @@ pub fn cold(rows: &Rows) -> Rows {
 
 pub fn fresh(
     compute: impl Fn(&mut FaultyReads<'_>) -> Result<i64, Pending> + Send + Sync + 'static,
-) -> Signal<u64, i64, Cell, Faulty> {
+) -> Signal<worth_signal::SignalFamily<u64, i64, Cell, Faulty>> {
     Signal::derive(compute)
 }
 

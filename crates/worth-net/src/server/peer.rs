@@ -1,7 +1,7 @@
 mod replica;
 mod reports;
 use super::{lease, Service};
-use crate::wire::report::Packet;
+use crate::wire::report::ClientFrame;
 use crate::{
     lease::Lease, projection::Slot, queue::Queue, tls::Channel, wire, Error, Progress,
     ProjectionValue, WorthFrame, MAX_FRAME_BYTES,
@@ -18,9 +18,7 @@ pub(crate) struct Peer {
     tls: Channel,
     decoder: wire::Decoder,
     authenticated: bool,
-    stream: Option<Box<Subscription>>,
-    shipping: Option<Box<replica::Shipping>>,
-    reporter: Option<Box<Reporter>>,
+    role: ServerPeerRole,
     queue: Option<Box<Queue>>,
     until: Timestamp,
     closing: bool,
@@ -32,20 +30,13 @@ enum Request {
     Reports(String),
     Projection(String, ProjectionValue, Option<String>),
 }
-struct Subscription {
-    slot: Slot,
-    sequence: u64,
-    resume: Option<Box<[u8; 32]>>,
-}
 impl Peer {
     pub(super) fn new(tls: Arc<ServerConfig>, now: Timestamp) -> Result<Self, Error> {
         Ok(Self {
             tls: Channel::new(tls)?,
             decoder: wire::Decoder::default(),
             authenticated: false,
-            stream: None,
-            reporter: None,
-            shipping: None,
+            role: ServerPeerRole::Idle,
             queue: None,
             until: now.saturating_add_duration(lease::LIFETIME),
             closing: false,
@@ -57,13 +48,14 @@ impl Peer {
     pub(crate) fn deadline(&self) -> Option<Timestamp> {
         Some(if self.read_again {
             Timestamp::MIN
-        } else if let Some(shipping) = &self.shipping {
-            self.until.min(shipping.poll)
         } else {
-            self.stream
-                .as_ref()
-                .and_then(|s| s.slot.wake_deadline())
-                .map_or(self.until, |at| at.min(self.until))
+            match &self.role {
+                ServerPeerRole::Shipping(s) => self.until.min(s.poll),
+                ServerPeerRole::Stream { slot, .. } => slot
+                    .wake_deadline()
+                    .map_or(self.until, |at| at.min(self.until)),
+                ServerPeerRole::Idle | ServerPeerRole::Reports(_) => self.until,
+            }
         })
     }
     /// How long the peer may stay quiet from `now`: one lease, or less when
@@ -74,15 +66,13 @@ impl Peer {
         Ok(boundary.into_iter().chain(expires_at).fold(until, Ord::min))
     }
     pub(super) fn blob(&mut self, stream: u32, data: &[u8]) -> Result<(), Error> {
-        if self.stream.is_none() || self.closing {
+        if !matches!(self.role, ServerPeerRole::Stream { .. }) || self.closing {
             return Err(Error::Unauthorized);
         }
         self.queue.get_or_insert_default().blob(stream, data)
     }
     fn finish(&mut self, frame: WorthFrame, now: Timestamp) -> Result<(), Error> {
-        self.stream = None;
-        self.reporter = None;
-        self.shipping = None;
+        self.role = ServerPeerRole::Idle;
         self.renew = false;
         self.queue.get_or_insert_default().terminal(frame)?;
         // Rustls has already spent the record number once encryption starts.
@@ -95,7 +85,7 @@ impl Peer {
         Ok(())
     }
     fn deny<P: WorthProgram>(&mut self, service: &Service<P>, now: Timestamp) -> Result<(), Error> {
-        let withdrawn = self.stream.as_ref().is_some_and(|s| s.slot.withdrawn())
+        let withdrawn = matches!(&self.role, ServerPeerRole::Stream{slot,..} if slot.withdrawn())
             && self
                 .tls
                 .identity()
@@ -120,64 +110,50 @@ impl Peer {
             Err(Error::Unauthorized) => return Ok(false),
             Err(error) => return Err(error),
         };
-        if let Some(shipping) = &self.shipping {
-            return Ok(shipping.current(principal));
-        }
-        if let Some(reporter) = &self.reporter {
-            return Ok(reporter.connection.is_current()?);
-        }
-        Ok(self.stream.as_ref().is_none_or(|s| {
-            s.slot.boundary.is_none_or(|t| !t.is_expired_at(now)) && s.slot.authorized()
-        }))
+        Ok(match &self.role {
+            ServerPeerRole::Idle => true,
+            ServerPeerRole::Shipping(s) => s.current(principal),
+            ServerPeerRole::Reports(r) => r.connection.is_current()?,
+            ServerPeerRole::Stream { slot, .. } => {
+                slot.boundary.is_none_or(|t| !t.is_expired_at(now)) && slot.authorized()
+            }
+        })
     }
     fn command<P: WorthProgram>(
         &mut self,
         service: &mut Service<P>,
         waker: &Arc<Waker>,
         now: Timestamp,
-        packet: Packet,
+        packet: ClientFrame,
     ) -> Result<(), Error> {
-        let frame = match packet {
-            Packet::Replica(bytes) => return self.replica_command(service, waker, now, &bytes),
-            _ if self.shipping.is_some() => return Err(Error::Invalid),
-            Packet::Enroll(name) => {
+        let (path, params, resume) = match packet {
+            ClientFrame::Replica(bytes) => {
+                return self.replica_command(service, waker, now, &bytes)
+            }
+            _ if matches!(self.role, ServerPeerRole::Shipping(_)) => return Err(Error::Invalid),
+            ClientFrame::Enroll(name) => {
                 return self.subscribe(service, waker, now, Request::Reports(name))
             }
-            Packet::Report(name, seq, value) => return self.report(&name, seq, value),
-            Packet::Receipt(..) => return Err(Error::Invalid),
-            Packet::Frame(WorthFrame::Unsubscribe) => {
-                return self.finish(WorthFrame::Withdraw, now)
-            }
-            Packet::Frame(_) if self.reporter.is_some() => return Err(Error::Invalid),
-            Packet::Frame(frame) => frame,
-        };
-        let (path, params, resume) = match frame {
-            WorthFrame::Subscribe { path, params } => (path, params, None),
-            WorthFrame::Resume {
+            ClientFrame::Report(name, seq, value) => return self.report(&name, seq, value),
+            ClientFrame::Unsubscribe => return self.finish(WorthFrame::Withdraw, now),
+            _ if matches!(self.role, ServerPeerRole::Reports(_)) => return Err(Error::Invalid),
+            ClientFrame::Subscribe { path, params } => (path, params, None),
+            ClientFrame::Resume {
                 path,
                 params,
                 cursor,
             } => (path, params, Some(cursor)),
-            WorthFrame::Credit { stream, frames } => {
+            ClientFrame::Credit { stream, frames } => {
                 return self.queue.get_or_insert_default().grant(stream, frames)
             }
-            WorthFrame::KeepAlive => {
-                let sub = self.stream.as_ref().ok_or(Error::Invalid)?;
-                self.until = self.lease(now, sub.slot.boundary)?;
+            ClientFrame::KeepAlive => {
+                let ServerPeerRole::Stream { slot, .. } = &self.role else {
+                    return Err(Error::Invalid);
+                };
+                self.until = self.lease(now, slot.boundary)?;
                 self.renew = true;
                 return Ok(());
             }
-            WorthFrame::Unsubscribe
-            | WorthFrame::Reset { .. }
-            | WorthFrame::Delta { .. }
-            | WorthFrame::Ack { .. }
-            | WorthFrame::BlobChunk(_)
-            | WorthFrame::UpToDate { .. }
-            | WorthFrame::Revoked
-            | WorthFrame::PageTooLarge
-            | WorthFrame::Withdraw
-            | WorthFrame::Answer(_)
-            | WorthFrame::Action { .. } => return Err(Error::Invalid),
         };
         self.subscribe(
             service,
@@ -193,7 +169,7 @@ impl Peer {
         now: Timestamp,
         request: Request,
     ) -> Result<(), Error> {
-        if self.stream.is_some() || self.reporter.is_some() {
+        if !matches!(self.role, ServerPeerRole::Idle) {
             return Err(Error::Invalid);
         }
         let identity = self.tls.identity()?;
@@ -213,32 +189,37 @@ impl Peer {
         });
         let sequence = previous.as_ref().map_or(0, |l| l.sequence);
         self.tls.subscribed(audience);
-        self.stream = Some(Box::new(Subscription {
-            slot,
+        self.role = ServerPeerRole::Stream {
+            slot: Box::new(slot),
             sequence,
             resume: previous
                 .filter(|l| !l.until.is_expired_at(now))
                 .map(|l| Box::new(l.page)),
-        }));
+        };
         Ok(())
     }
     fn publish<P>(&mut self, service: &Service<P>) -> Result<(), Error> {
-        let Some(sub) = self.stream.as_mut() else {
+        let ServerPeerRole::Stream {
+            slot,
+            sequence: previous,
+            resume,
+        } = &mut self.role
+        else {
             return Ok(());
         };
         let stalled = self.queue.as_ref().is_some_and(|q| q.stalled());
         // The queued cursor may expire before a renewed lease. Replace
         // the entire unsent live frame with one freshly signed snapshot.
-        let latest = sub.slot.evaluate(self.renew && stalled)?;
-        if sub.slot.wake_deadline().is_some() {
+        let latest = slot.evaluate(self.renew && stalled)?;
+        if slot.wake_deadline().is_some() {
             return Ok(());
         }
         let renew = std::mem::take(&mut self.renew);
         if latest.is_none() && !renew {
             return Ok(());
         }
-        let page = sub.slot.hash.ok_or(Error::Invalid)?;
-        let sequence = sub.sequence.checked_add(1).ok_or(Error::Busy)?;
+        let page = slot.hash.ok_or(Error::Invalid)?;
+        let sequence = previous.checked_add(1).ok_or(Error::Busy)?;
         let cursor = Lease {
             sequence,
             until: self.until,
@@ -247,9 +228,9 @@ impl Peer {
         .issue(&service.signer, &self.tls.identity()?.audience)?;
         let queue = self.queue.get_or_insert_default();
         if renew {
-            queue.ack(sub.sequence)?;
+            queue.ack(*previous)?;
         }
-        let current = sub.resume.take().as_deref() == Some(&page);
+        let current = resume.take().as_deref() == Some(&page);
         if let Some(latest) = latest
             && !current
         {
@@ -259,7 +240,7 @@ impl Peer {
                     cursor: cursor.clone(),
                 }) {
                     Ok(()) => {
-                        sub.sequence = sequence;
+                        *previous = sequence;
                         return Ok(());
                     }
                     Err(Error::Edge(worth_http::Error::TooLarge)) => {}
@@ -273,7 +254,7 @@ impl Peer {
         } else {
             queue.live(WorthFrame::UpToDate { cursor })?;
         }
-        sub.sequence = sequence;
+        *previous = sequence;
         Ok(())
     }
     fn prepare<P: WorthProgram>(
@@ -297,7 +278,7 @@ impl Peer {
             return self.finish(WorthFrame::Withdraw, now);
         }
         if !service.draining {
-            for frame in self.decoder.feed(plain)? {
+            for frame in self.decoder.feed(plain, ClientFrame::decode)? {
                 self.command(service, waker, now, frame)?;
                 if self.closing {
                     return Ok(());
@@ -344,7 +325,7 @@ impl Peer {
         {
             self.started = false;
             if !self.closing
-                && (self.stream.is_some() || self.reporter.is_some() || self.shipping.is_some())
+                && !matches!(self.role, ServerPeerRole::Idle)
                 && !self.authorized(service, now)?
             {
                 self.deny(service, now)?;
@@ -358,8 +339,10 @@ impl Peer {
                 self.started = !self.tls.flush(out)?;
             }
         }
-        let (mut queued_frames, mut queued_bytes) =
-            self.queue.as_ref().map_or((0, 0), |q| q.queued());
+        let worth_http::RecordStats {
+            frames: mut queued_frames,
+            bytes: mut queued_bytes,
+        } = self.queue.as_ref().map(|q| q.queued()).unwrap_or_default();
         if queued_frames == 0 && self.queue.as_ref().is_some_and(|q| !q.has_credit()) {
             self.queue = None;
         }
@@ -379,4 +362,15 @@ impl Peer {
             closed,
         })
     }
+}
+
+enum ServerPeerRole {
+    Idle,
+    Stream {
+        slot: Box<Slot>,
+        sequence: u64,
+        resume: Option<Box<[u8; 32]>>,
+    },
+    Reports(Box<Reporter>),
+    Shipping(Box<replica::Shipping>),
 }

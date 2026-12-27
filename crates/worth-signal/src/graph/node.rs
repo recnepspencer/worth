@@ -81,7 +81,7 @@ pub(super) struct Produce<K, V, R> {
 }
 
 /// Everything a derived node is declared with.
-pub(crate) struct Derived<K, V, R, N, G: RegionLaw>
+pub struct SignalFamily<K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
@@ -96,7 +96,9 @@ where
     pub(super) produces: Arc<Vec<Produce<K, V, R>>>,
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Clone for Derived<K, V, R, N, G> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Clone
+    for SignalFamily<K, V, R, N, G>
+{
     fn clone(&self) -> Self {
         Self {
             compute: self.compute.clone(),
@@ -110,7 +112,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Clone for Deri
     }
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Derived<K, V, R, N, G> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> SignalFamily<K, V, R, N, G> {
     pub(crate) fn mode(&self) -> EvaluationMode {
         match (&self.compute, self.asynchronous) {
             (_, Some(_)) => EvaluationMode::Async,
@@ -122,7 +124,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Derived<K, V, 
 
 /// A derived node, ready to add to a graph.
 pub struct NodeSpec<K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions>(
-    pub(super) Option<Derived<K, V, R, N, G>>,
+    pub(super) Option<SignalFamily<K, V, R, N, G>>,
 )
 where
     N: NodeStore<K, R, CountAndMaxStamp>;
@@ -142,16 +144,15 @@ pub enum External {}
 /// at registration. Closing the predicate drops the body reads and resets
 /// relative time. While pacing, the evaluator may run to track reads before
 /// the graph publishes a value or issues a request.
-pub struct Signal<K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions, M = Pure>
-where
-    N: NodeStore<K, R, CountAndMaxStamp>,
-{
-    spec: Derived<K, V, R, N, G>,
+pub struct Signal<Family, M = Pure> {
+    spec: Family,
     duplicate: bool,
     mode: std::marker::PhantomData<M>,
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Signal<K, V, R, N, G> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw>
+    Signal<SignalFamily<K, V, R, N, G>>
+{
     pub fn derive<F>(compute: F) -> Self
     where
         F: Fn(&mut Reads<'_, K, V, R, N, G>) -> Result<V, Pending> + Send + Sync + 'static,
@@ -159,7 +160,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Signal<K, V, R
         Signal::new(Compute::Fresh(Arc::new(compute)), None)
     }
 
-    pub fn history<F>(compute: F) -> Signal<K, V, R, N, G, History>
+    pub fn history<F>(compute: F) -> Signal<SignalFamily<K, V, R, N, G>, History>
     where
         F: Fn(&mut Reads<'_, K, V, R, N, G>, Option<&V>) -> Result<V, Pending>
             + Send
@@ -170,7 +171,10 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Signal<K, V, R
     }
 
     /// Prepare synchronously. Only an owned request crosses the driver boundary.
-    pub fn request<F>(policy: AsyncPolicy, compute: F) -> Signal<K, V, R, N, G, External>
+    pub fn request<F>(
+        policy: AsyncPolicy,
+        compute: F,
+    ) -> Signal<SignalFamily<K, V, R, N, G>, External>
     where
         F: Fn(&mut Reads<'_, K, V, R, N, G>) -> Result<V, Pending> + Send + Sync + 'static,
     {
@@ -178,10 +182,12 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Signal<K, V, R
     }
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw> Signal<K, V, R, N, G, M> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw>
+    Signal<SignalFamily<K, V, R, N, G>, M>
+{
     fn new(compute: Compute<K, V, R, N, G>, asynchronous: Option<AsyncPolicy>) -> Self {
         Self {
-            spec: Derived {
+            spec: SignalFamily {
                 compute,
                 asynchronous,
                 settlement: Settlement::Eager,
@@ -248,10 +254,10 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw> Signal<K, V
     }
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw> From<Signal<K, V, R, N, G, M>>
-    for NodeSpec<K, V, R, N, G>
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw>
+    From<Signal<SignalFamily<K, V, R, N, G>, M>> for NodeSpec<K, V, R, N, G>
 {
-    fn from(signal: Signal<K, V, R, N, G, M>) -> Self {
+    fn from(signal: Signal<SignalFamily<K, V, R, N, G>, M>) -> Self {
         Self((!signal.duplicate).then_some(signal.spec))
     }
 }

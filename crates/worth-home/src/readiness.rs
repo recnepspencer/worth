@@ -14,7 +14,7 @@ use worth_authz::{
     Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
     GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
 };
-use worth_id::{BranchId, EntityId};
+use worth_id::{BranchMergePair, EntityId};
 use worth_relational::{
     admit, approval_key, authors_of, gate_scope, ApprovalProgress, DbRoot, Draft, Facts, GateDecl,
     GateLanding, GateReadiness, InvariantScope, Moved, PreviewMergeOp, ReadView, Reader, RefMove,
@@ -40,24 +40,24 @@ impl Home {
     /// disclose its identity.
     pub(crate) fn review_merge(
         &self,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         resolutions: &Resolutions,
         (reader, lander): (Reader, EntityId),
         publication: &super::proposal::Publication,
     ) -> Result<(MergeLanding, ApprovalReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let views = self.views_of(&root, (target, source), reader)?;
+        let views = self.views_of(&root, BranchMergePair { target, source }, reader)?;
         self.release_after(ReleaseFence::Views(&[&views.0, &views.1]), None, || {
             let seen = Some((reader, &views));
             let mut reviewed = self.reviewed(
                 &pass,
                 &root,
-                (target, source),
+                BranchMergePair { target, source },
                 (resolutions, publication),
                 seen,
             )?;
-            let pair = (target, source);
+            let pair = BranchMergePair { target, source };
             let basis = self.review_basis(&root, pair)?;
             if let crate::proposal::Operation::Branch(p, _) =
                 &mut reviewed.landing.preview.proposal.operation
@@ -75,7 +75,7 @@ impl Home {
     pub(super) fn readiness_of(
         &self,
         root: &DbRoot,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         reviewed: &mut Reviewed<'_>,
         (reader, lander): (Reader, EntityId),
     ) -> Result<ApprovalReadiness, Error> {
@@ -294,8 +294,8 @@ impl Home {
         choices: &worth_relational::Resolutions,
         inspect: impl FnOnce(&crate::CommitPreview) -> Result<R, E>,
     ) -> Result<R, E> {
-        let (target, source, source_head) = proposal.merge_source()?;
-        let pair = (target, source);
+        let (BranchMergePair { target, source }, source_head) = proposal.merge_source()?;
+        let pair = BranchMergePair { target, source };
         let pass = admit::<worth_relational::PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let views = self.views_of(&root, pair, reader)?;

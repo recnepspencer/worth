@@ -15,10 +15,7 @@ use worth_id::usize_to_u64;
 type Sink<'a> = dyn FnMut(&[u8]) -> std::io::Result<()> + 'a;
 
 const MAGIC: &[u8] = b"WRTEXAM1\x01\0\0\0";
-const BASE: u8 = 1;
-const ANCHOR: u8 = 2;
-const RANGE: u8 = 3;
-const PART: u8 = 4;
+use super::ObjectTag;
 
 struct Output<'a> {
     dst: &'a mut Pack<'a>,
@@ -32,8 +29,8 @@ impl Output<'_> {
         self.left -= n;
         (self.dst)(bytes)
     }
-    fn object(&mut self, tag: u8, bytes: &[u8]) -> Result<(), Error> {
-        self.send(&[tag])?;
+    fn object(&mut self, tag: ObjectTag, bytes: &[u8]) -> Result<(), Error> {
+        self.send(&[tag.byte()])?;
         self.send(&usize_to_u64(bytes.len()).to_le_bytes())?;
         self.send(bytes)
     }
@@ -50,7 +47,7 @@ fn inventory(
     )?;
     let mut input = LeReader::new("inventory", &bytes);
     for _ in 0..parts {
-        let path = name(ns, input.u8()?, input.array()?);
+        let path = name(ns, super::PartKind::decode(input.u8()?)?, input.array()?);
         transfer(&path, input.u64()?)?;
     }
     input.end()
@@ -127,7 +124,7 @@ impl BackupArchive {
         inventory(ns, count, |path, len| {
             check(len, out.left)?;
             let bytes = self.read(path, size(len)?)?;
-            out.object(PART, &bytes)?;
+            out.object(ObjectTag::Part, &bytes)?;
             Ok(bytes)
         })
     }
@@ -180,7 +177,7 @@ impl BackupArchive {
         output.send(&count.to_le_bytes())?;
         self.send_base(base.id, &mut output)?;
         for anchor in &interval.anchors {
-            output.object(ANCHOR, &anchor.encode()?)?;
+            output.object(ObjectTag::Anchor, &anchor.encode()?)?;
         }
         for later in bases {
             self.send_base(later.id, &mut output)?;
@@ -188,14 +185,14 @@ impl BackupArchive {
         for (prev, range) in selected {
             let mut bytes = range.encode(base, *prev);
             bytes.extend_from_slice(&range.digest);
-            output.object(RANGE, &bytes)?;
+            output.object(ObjectTag::Range, &bytes)?;
         }
         self.send_inventory(&hex(&base.id.attempt), base.parts, &mut output)?;
         for (prev, range) in selected {
             let ns = format!("r-{}", hex(&range::namespace(*prev, range.through)));
             check(range.frame_bytes, output.left)?;
             output.object(
-                PART,
+                ObjectTag::Part,
                 &self.read(&format!("{ns}-frames"), size(range.frame_bytes)?)?,
             )?;
             self.send_inventory(&ns, range.parts, &mut output)?;
@@ -210,7 +207,7 @@ impl BackupArchive {
         }
         let mut body = id.attempt.to_vec();
         body.extend_from_slice(&bytes);
-        output.object(BASE, &body)
+        output.object(ObjectTag::Base, &body)
     }
 }
 
@@ -218,7 +215,7 @@ struct Input<'a> {
     src: &'a mut dyn Read,
     left: u64,
     objects: u64,
-    tag: Option<u8>,
+    tag: Option<ObjectTag>,
 }
 
 impl Input<'_> {
@@ -231,21 +228,21 @@ impl Input<'_> {
             .map_err(|_| bad("short audit stream"))?;
         Ok(buf)
     }
-    fn peek(&mut self) -> Result<Option<u8>, Error> {
+    fn peek(&mut self) -> Result<Option<ObjectTag>, Error> {
         if self.objects > 0 && self.tag.is_none() {
             let [tag] = self.read()?;
-            self.tag = Some(tag);
+            self.tag = Some(ObjectTag::decode(tag)?);
         }
         Ok(self.tag)
     }
-    fn object(&mut self, tag: u8, exact: Option<u64>) -> Result<Vec<u8>, Error> {
+    fn object(&mut self, tag: ObjectTag, exact: Option<u64>) -> Result<Vec<u8>, Error> {
         if self.peek()? != Some(tag) {
             return Err(bad("audit object order"));
         }
         self.tag = None;
         self.objects -= 1;
         let length = u64::from_le_bytes(self.read()?);
-        if exact.is_some_and(|n| n != length) || (tag == ANCHOR && length > 485) {
+        if exact.is_some_and(|n| n != length) || (tag == ObjectTag::Anchor && length > 485) {
             return Err(bad("audit object length"));
         }
         check(length, self.left)?;
@@ -269,13 +266,13 @@ impl Input<'_> {
         count: u64,
     ) -> Result<(), Error> {
         inventory(ns, count, |path, len| {
-            let bytes = self.object(PART, Some(len))?;
+            let bytes = self.object(ObjectTag::Part, Some(len))?;
             archive.write(path, &bytes)?;
             Ok(bytes)
         })
     }
     fn base(&mut self, archive: &BackupArchive) -> Result<BackupReceipt, Error> {
-        let bytes = self.object(BASE, Some(usize_to_u64(HEADER + 32)))?;
+        let bytes = self.object(ObjectTag::Base, Some(usize_to_u64(HEADER + 32)))?;
         let (attempt, body) = bytes
             .split_first_chunk::<32>()
             .ok_or(Error::ArchiveDiverged)?;
@@ -312,21 +309,23 @@ impl AuditPackage {
         let archive = BackupArchive::scratch()?;
         let base = input.base(&archive)?;
         let mut anchors = Vec::new();
-        while input.peek()? == Some(ANCHOR) {
-            anchors.push(SignedAnchor::decode(&input.object(ANCHOR, None)?)?);
+        while input.peek()? == Some(ObjectTag::Anchor) {
+            anchors.push(SignedAnchor::decode(
+                &input.object(ObjectTag::Anchor, None)?,
+            )?);
         }
         if anchors.is_empty() {
             return Err(bad("unsigned audit"));
         }
         let mut rollovers = Vec::new();
-        while input.peek()? == Some(BASE) {
+        while input.peek()? == Some(ObjectTag::Base) {
             rollovers.push(input.base(&archive)?);
         }
         // Archive ID only namespaces local files. No path or index travels.
         let mut prev = base.initial([0; 32]);
         let mut parts = Vec::new();
-        while input.peek()? == Some(RANGE) {
-            let bytes = input.object(RANGE, Some(usize_to_u64(range::HEADER)))?;
+        while input.peek()? == Some(ObjectTag::Range) {
+            let bytes = input.object(ObjectTag::Range, Some(usize_to_u64(range::HEADER)))?;
             let range =
                 Interval::decode(&bytes, base, prev).map_err(|_| invalid_range(prev.through))?;
             check(range.through - base.cut.through, limits.max_entries)?;
@@ -345,7 +344,7 @@ impl AuditPackage {
         input.receive_inventory(&archive, &hex(&base.id.attempt), base.parts)?;
         for (after, ns, frames, count) in parts {
             let bytes = input
-                .object(PART, Some(frames))
+                .object(ObjectTag::Part, Some(frames))
                 .map_err(|_| invalid_range(after))?;
             archive
                 .write(&format!("{ns}-frames"), &bytes)

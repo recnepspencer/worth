@@ -4,6 +4,7 @@ use crate::{
     Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
     Receipt, RefOrigin, Sharing, Stamp,
 };
+use worth_id::BranchMergePair;
 use worth_query_decl::{Declares, Entity, EntityRef, Permanent, Record, WorthEntity, WorthRecord};
 
 /// A session-bound ref publication. Preview the exact edits before
@@ -135,7 +136,10 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         let heads = choices.check(
             self.door.core().rel.home_id(),
             self.door.session.reader(),
-            (self.target, source),
+            BranchMergePair {
+                target: self.target,
+                source,
+            },
         )?;
         self.refs
             .check_review(&choices.binding.proposal, &self.door.intent, heads)?;
@@ -194,9 +198,17 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             self.refs,
             self.door.core(),
             self.door.session.reader(),
-            (self.target, source),
+            BranchMergePair {
+                target: self.target,
+                source,
+            },
             (self.door.intent.clone(), self.door.proof),
-            (choices, heads, expected, approval),
+            super::merges::Plan {
+                resolutions: choices,
+                reviewed_heads: heads,
+                expected,
+                approval,
+            },
         )
     }
 }

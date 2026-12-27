@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use worth_authz::{
     Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, Rights,
 };
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, BranchMergePair, CommitId, EntityId};
 use worth_relational::{
     with_bypass, BranchRef, DbRoot, Facts, GateLanding, RowKey, RowRead, RowSpace, Schema, Sharing,
     Tx,
@@ -55,21 +55,26 @@ impl Home {
     /// With evidence, require the triggered quorums on the same tracked facts.
     pub(super) fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
-        (target, source): (&BranchRef, &BranchRef),
+        MergeRefs { target, source }: MergeRefs<'_>,
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
         judged: (&MergeOptions, &MergeEvidence),
         facts: &Facts<'_, H, B>,
     ) -> Result<MergeAdmitted, Error> {
         let at_source = facts.with_branch(rows.1);
-        let admitted =
-            self.admit_merge_on((target, source), rows, keys, judged, (facts, &at_source));
+        let admitted = self.admit_merge_on(
+            MergeRefs { target, source },
+            rows,
+            keys,
+            judged,
+            (facts, &at_source),
+        );
         at_source.settle()?;
         admitted
     }
     fn admit_merge_on<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
-        (target, source): (&BranchRef, &BranchRef),
+        MergeRefs { target, source }: MergeRefs<'_>,
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
         (options, evidence): (&MergeOptions, &MergeEvidence),
@@ -206,7 +211,10 @@ impl Home {
         let source_ref = *tx.opening_root().reference(source)?;
         let mut admitted = tx.with_facts(|facts| {
             self.admit_merge(
-                (&reference, &source_ref),
+                MergeRefs {
+                    target: &reference,
+                    source: &source_ref,
+                },
                 (&head, &inputs.source),
                 keys,
                 (options, evidence),
@@ -227,7 +235,7 @@ impl Home {
     pub(super) fn admit_before_conflicts(
         &self,
         tx: &mut Tx,
-        (target, source): (&BranchRef, &BranchRef),
+        MergeRefs { target, source }: MergeRefs<'_>,
         inputs: &super::merge_inputs::MergeInputs,
         keys: &BTreeSet<RowKey>,
         actor: Option<worth_id::EntityId>,
@@ -280,13 +288,9 @@ impl Home {
     pub(super) fn admit_on_head(
         &self,
         root: &DbRoot,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         (source_rows, keys, authored): (&RowSpace, &BTreeSet<RowKey>, &BTreeSet<EntityId>),
-        judged: (
-            &MergeOptions,
-            Option<(&[CommitId], Option<worth_authz::PurposeId>)>,
-            &crate::ApprovalProposal,
-        ),
+        judged: HeadReview<'_>,
         limits: &mut worth_relational::Validity,
     ) -> Result<Option<worth_relational::LoggedWrite>, Error> {
         let head = &root.head(target)?.snapshot.rows;
@@ -298,11 +302,11 @@ impl Home {
             .authority_keys(self.schema(), keys)?;
         let evidence = MergeEvidence {
             writes: Writes::merging(self.schema(), &authority, sides)?,
-            proposal: judged.2.clone(),
+            proposal: judged.proposal.clone(),
             // Never manufacture an empty author set for an advancing head.
-            authors: match judged.1 {
+            authors: match judged.advance {
                 Some((bases, _)) => {
-                    worth_relational::authors_of(root, judged.2.subject(), bases)?.0
+                    worth_relational::authors_of(root, judged.proposal.subject(), bases)?.0
                 }
                 None if keys.is_empty() => worth_authz::AuthorSet::known([]),
                 None => worth_authz::AuthorSet::Unknown,
@@ -310,10 +314,13 @@ impl Home {
             resolving: Vec::new(),
         };
         let admitted = self.admit_merge(
-            (reference, root.reference(source)?),
+            MergeRefs {
+                target: reference,
+                source: root.reference(source)?,
+            },
             (head, source_rows),
             keys,
-            (judged.0, &evidence),
+            (judged.options, &evidence),
             &facts,
         );
         let protection = facts.protection(target, reference.sharing.protection());
@@ -327,7 +334,7 @@ impl Home {
             }
         }
         if let (Some((bases, purpose)), Some(policy)) = (
-            judged.1,
+            judged.advance,
             self.shared.schema.branch_policy(protection.policy())?,
         ) && !policy.gates().is_empty()
         {
@@ -339,9 +346,9 @@ impl Home {
                 now: actor.at(),
                 movement: worth_relational::RefMove::FastForward,
                 actor: Some(actor.principal()),
-                source_head: Some(judged.2.merge_source()?.2),
+                source_head: Some(judged.proposal.merge_source()?.1),
                 bases: bases.to_vec(),
-                edits: judged.2.publication()?.edits.clone(),
+                edits: judged.proposal.publication()?.edits.clone(),
             };
             self.ref_gates(
                 root,
@@ -356,7 +363,7 @@ impl Home {
             let actor = admission
                 .mover
                 .ok_or(Error::Schema("missing publication actor"))?;
-            return self.step_write(root, actor, judged.2, step, limits);
+            return self.step_write(root, actor, judged.proposal, step, limits);
         }
         Ok(None)
     }
@@ -375,4 +382,14 @@ impl MergeAdmitted {
         tx.record_admission(self.mover, self.approvers, self.bypassed);
         Ok(())
     }
+}
+
+pub(super) struct MergeRefs<'a> {
+    pub target: &'a BranchRef,
+    pub source: &'a BranchRef,
+}
+pub(super) struct HeadReview<'a> {
+    pub options: &'a MergeOptions<'a>,
+    pub advance: Option<(&'a [CommitId], Option<worth_authz::PurposeId>)>,
+    pub proposal: &'a crate::ApprovalProposal,
 }

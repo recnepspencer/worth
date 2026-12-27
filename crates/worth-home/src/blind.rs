@@ -7,11 +7,17 @@
 use super::{merge_inputs::MergeInputs, merge_inputs::Planning};
 use std::{collections::BTreeSet, sync::Arc};
 use worth_authz::{DisclosedOptional, RowRef, RowShape};
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, BranchMergePair, CommitId, EntityId};
 use worth_relational::{GatePass, InvariantSetDigest, PreviewMergeOp};
 /// Only a law refusal can concern a newly emitted entity, and a law
 /// names exactly one row. Decide visibility before dropping its ancestry.
-pub(super) type Blocked = (Vec<MergeConflict>, Option<EntityId>);
+pub(super) enum MergePreviewOutcome {
+    Ready(Tx),
+    Blocked {
+        conflicts: Vec<MergeConflict>,
+        disclosed: Option<EntityId>,
+    },
+}
 
 /// One three-way merge to work out on one root.
 pub(super) struct Merge<'m> {
@@ -44,7 +50,8 @@ impl Home {
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
-        (conflicts, disclosed): Blocked,
+        conflicts: Vec<MergeConflict>,
+        disclosed: Option<EntityId>,
         (into, from): &(ReadView, ReadView),
     ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
@@ -73,14 +80,17 @@ impl Home {
         let assumed = resolutions.clone().merged_with(&unseen);
         Ok((
             seen,
-            self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
+            match self.merged_on(merge, &assumed, Planning::Compute)? {
+                MergePreviewOutcome::Ready(tx) => Some(tx),
+                MergePreviewOutcome::Blocked { .. } => None,
+            },
         ))
     }
     /// The audience's views of `target` and `source` on `root`.
     pub(super) fn views_of(
         &self,
         root: &Arc<DbRoot>,
-        (target, source): (BranchId, BranchId),
+        BranchMergePair { target, source }: BranchMergePair,
         reader: Reader,
     ) -> Result<(ReadView, ReadView), Error> {
         let now = self.now()?;

@@ -41,17 +41,14 @@ fn submitted_synced_and_visible_are_separate_observations() {
             .unwrap()
             .named_branch("verified")
             .unwrap();
-        let result = w
-            .home
-            .signed_lookup(MAIN, WHO, [1; 32], digest, false)
-            .unwrap();
+        let result = w.home.signed_status(MAIN, WHO, [1; 32], digest).unwrap();
         let busy = matches!(result, SignedLookup::Busy);
         let receipt = match result {
             SignedLookup::Published(a, id, _) => {
                 assert_eq!(a.subject, w.row);
                 ordinal(id)
             }
-            SignedLookup::Busy | SignedLookup::Available(None) => int(0),
+            SignedLookup::Busy | SignedLookup::Available(()) => int(0),
             _ => panic!("unexpected key decision"),
         };
         states.push(vec![
@@ -103,7 +100,7 @@ fn submitted_synced_and_visible_are_separate_observations() {
             .len() as i64;
         observe("vote", votes, 0, 0);
     }
-    let SignedLookup::Available(Some(claim)) = w.claim(1, &p) else {
+    let SignedLookup::Available(claim) = w.claim(1, &p) else {
         panic!("claim")
     };
     observe("first", votes, 0, 0);

@@ -3,6 +3,7 @@
 use super::{merge_inputs::merge_inputs, proposal::Operation};
 use crate::{ApprovalProposal, Error, Home};
 use worth_authz::{ApprovalSubject, Audience, BranchAuthorization};
+use worth_id::BranchMergePair;
 use worth_relational::{
     admit, approval_key, ApprovalOutcome, ApprovalRow, Facts, LoggedWrite, RecordApprovalOp,
     RootDelta,
@@ -21,7 +22,7 @@ impl Home {
             return Err(Error::StalePlan);
         };
         let (landing, readiness) = self.review_merge(
-            (target, source),
+            BranchMergePair { target, source },
             choices,
             (reader, reader.principal()),
             publication,
@@ -48,8 +49,8 @@ impl Home {
             && let Some(s) = p.signed()
         {
             let root = self.root()?;
-            let (_, source, _) = proposal.merge_source()?;
-            let pair = (target, source);
+            let (BranchMergePair { target: _, source }, _) = proposal.merge_source()?;
+            let pair = BranchMergePair { target, source };
             let views = self.views_of(&root, pair, reader)?;
             s.check(self.review_basis(&root, pair)?, &views)?;
             Some((root, views))
@@ -75,7 +76,7 @@ impl Home {
                     let head = &root.commit(into)?.snapshot.rows;
                     let touched = if let Some(s) = publication.signed() {
                         let (old, views) = review.as_ref().ok_or(Error::StalePlan)?;
-                        if s.basis != self.review_basis(root, (target, source))?
+                        if s.basis != self.review_basis(root, BranchMergePair { target, source })?
                             || !root.authority_unchanged(old, [target, source])?
                             || self.posture_on_root(old, target, reader, at)?
                                 != views.0.posture()?
@@ -98,7 +99,7 @@ impl Home {
                     allowed?;
                     let current = publication.proposal(
                         root.home,
-                        (target, source),
+                        BranchMergePair { target, source },
                         (into, from),
                         choices,
                         Some((&bases, head, &inputs.source_keys)),

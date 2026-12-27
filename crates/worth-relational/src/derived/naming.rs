@@ -133,18 +133,18 @@ impl DerivedReads<'_, '_> {
         held: PersistentName<K>,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<K::Target>, Unproduced> {
-        self.resolve_admitting(held, selection, &any_table)
+        self.resolve_admitting::<K>(held.id(), selection, &any_table)
     }
 
     /// [`resolve`](Self::resolve), refusing with `admit` a holder whose
     /// table it does not admit, before any row of that holder is read.
     pub fn resolve_admitting<K: NameKind>(
         &mut self,
-        held: PersistentName<K>,
+        held: PersistentNameId,
         selection: NameSelection<'_>,
         admit: AdmitTable<'_>,
     ) -> Result<ResolvedName<K::Target>, Unproduced> {
-        let raw = resolve_raw(&mut Tracked(self, admit), K::TAG, held.id(), selection)?
+        let raw = resolve_raw(&mut Tracked(self, admit), K::TAG, held, selection)?
             .ok_or_else(|| Unproduced::refused("the name was never born on this branch"))?;
         typed::<K>(raw).map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
     }

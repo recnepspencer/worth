@@ -2,12 +2,11 @@
 //! execution of one turn is an obligation. A start confers no authority
 //! to send, fire or renew: those checks still run at the durable cut.
 use super::{Error, Home, MAIN};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue};
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
-    NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
+    NodeId, RetryLimit, RetryPolicy, Signal, SignalFamily, Tick, TickSpan,
 };
 use worth_value::Timestamp;
 
@@ -81,7 +80,7 @@ impl Lane {
         };
         let request = graph
             .add_demanded(
-                Signal::<u64, Input>::request(policy, move |r| Ok(*r.get(input)?))
+                Signal::<SignalFamily<u64, Input>>::request(policy, move |r| Ok(*r.get(input)?))
                     .when(input, |v| v.0.is_some())
                     .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
             )
@@ -104,7 +103,7 @@ impl Deadline {
         let input = graph.add_input((None, 0)).map_err(signal)?;
         let ready = graph
             .add(
-                Signal::<u64, Input>::derive(move |r| Ok(*r.get(input)?))
+                Signal::<SignalFamily<u64, Input>>::derive(move |r| Ok(*r.get(input)?))
                     .when(input, |v| v.0.is_some())
                     .at(input, |v| v.0.unwrap_or(Tick::ZERO)),
             )

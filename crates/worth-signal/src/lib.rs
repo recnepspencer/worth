@@ -50,7 +50,8 @@ pub use graph::{
     GraphRow, GraphStore, GraphValue, History, Impact, ImpactSeed, Invalidation, InvalidationCost,
     NoRegions, NodeSpec, ObligationParts, OutsidePhase, Pending, Phase, Pure, ReadRole, Reading,
     Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving, SettleReport, SettledNode,
-    SettledParts, SettledRead, SettledShape, Settlement, Signal, SourceLayout, Supersede,
+    SettledParts, SettledRead, SettledShape, Settlement, Signal, SignalFamily, SourceLayout,
+    Supersede,
 };
 pub use ids::{NodeId, SourceId};
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

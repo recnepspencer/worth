@@ -250,7 +250,10 @@ fn drive<P: WorthProgram>(
             consumed = original - plain.len();
         }
     }
-    let (queued_frames, queued_bytes) = conn.queued();
+    let crate::RecordStats {
+        frames: queued_frames,
+        bytes: queued_bytes,
+    } = conn.queued();
     Ok(Progress {
         consumed,
         queued_frames,

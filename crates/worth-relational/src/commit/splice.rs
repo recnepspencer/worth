@@ -60,7 +60,10 @@ pub enum Step {
     Graph(Node),
     Ref(BranchId, Option<BranchRef>),
     Derived(BranchId, Option<BranchDerived>),
-    Fork(BranchId, BranchId, crate::constraints::ForkGrantCeiling),
+    Fork(
+        worth_id::BranchTransition,
+        crate::constraints::ForkGrantCeiling,
+    ),
     Incarnation(HomeIncarnation),
 }
 
@@ -93,7 +96,7 @@ impl Staged {
     }
     pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {
         self.steps.iter().filter_map(|step| {
-            if let Step::Fork(_, branch, _) = step {
+            if let Step::Fork(worth_id::BranchTransition { branch, .. }, _) = step {
                 Some(*branch)
             } else {
                 None
@@ -243,7 +246,7 @@ pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<V
                 root.derived.insert(*branch, slot);
             }
             Step::Derived(branch, None) => root.derived.remove(branch),
-            Step::Fork(from, branch, ceiling) => {
+            Step::Fork(worth_id::BranchTransition { from, branch }, ceiling) => {
                 root.next_branch = root.next_branch.max(branch.get() + 1);
                 root.home_rows
                     .fork_grants(*from, *branch, ceiling.kept(), at.stamp)?;
