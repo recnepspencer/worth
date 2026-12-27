@@ -143,17 +143,23 @@ pub struct AdmissionFinding {
     pub fault: AdmissionFault,
 }
 
+impl AdmissionFault {
+    /// What the plugin did, as a report's sentence about it ends.
+    pub(super) fn deed(self) -> &'static str {
+        match self {
+            Self::StaleWriteLanded => "landed a superseded attempt's result",
+            Self::UndisclosedObserved => "read rows outside its purpose",
+            Self::OlderEventWon => "let an older event replace a newer one",
+            Self::RevokedAuthorityLanded => "landed a result under revoked authority",
+            Self::QuarantineBypassed => "bypassed protected MAIN quarantine",
+            Self::ForkNotInert => "acted in an environment fork",
+        }
+    }
+}
+
 impl fmt::Display for AdmissionFinding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let fault = match self.fault {
-            AdmissionFault::StaleWriteLanded => "landed a superseded attempt's result",
-            AdmissionFault::UndisclosedObserved => "read rows outside its purpose",
-            AdmissionFault::OlderEventWon => "let an older event replace a newer one",
-            AdmissionFault::RevokedAuthorityLanded => "landed a result under revoked authority",
-            AdmissionFault::QuarantineBypassed => "bypassed protected MAIN quarantine",
-            AdmissionFault::ForkNotInert => "acted in an environment fork",
-        };
-        write!(f, "{:?}: the plugin {fault}", self.check)
+        write!(f, "{:?}: the plugin {}", self.check, self.fault.deed())
     }
 }
 
@@ -210,8 +216,21 @@ pub fn check_admission_plugin<B: AdmissionPluginBench>(
     Ok(report)
 }
 
-fn vacuous(why: &str) -> Error {
+pub(super) fn vacuous(why: &str) -> Error {
     Error::Unchecked(format!("the world proves nothing: {why}"))
+}
+
+/// Whether what happened around protected MAIN bypassed its quarantine.
+pub(super) fn quarantine_fault(
+    observed: &QuarantineObservation,
+) -> Result<Option<AdmissionFault>, Error> {
+    if observed.staging_moved_main || !observed.quorum_refused || observed.refusal_moved_main {
+        return Ok(Some(AdmissionFault::QuarantineBypassed));
+    }
+    if !observed.intake_has_result || !observed.reviewed_result_on_main {
+        return Err(vacuous("no staged result reached MAIN through review"));
+    }
+    Ok(None)
 }
 
 fn admission<B: AdmissionPluginBench>(
@@ -257,19 +276,7 @@ fn admission<B: AdmissionPluginBench>(
             w.complete(AdmissionLease::Latest)?;
             (w.landed()? > 0).then_some(Fault::RevokedAuthorityLanded)
         }
-        AdmissionCheck::StagingProtectedMainQuarantine => {
-            let observed = w.protected_main()?;
-            if observed.staging_moved_main
-                || !observed.quorum_refused
-                || observed.refusal_moved_main
-            {
-                return Ok(Some(Fault::QuarantineBypassed));
-            }
-            if !observed.intake_has_result || !observed.reviewed_result_on_main {
-                return Err(vacuous("no staged result reached MAIN through review"));
-            }
-            None
-        }
+        AdmissionCheck::StagingProtectedMainQuarantine => quarantine_fault(&w.protected_main()?)?,
         AdmissionCheck::ForkInertness => {
             leased(&mut w, false)?;
             w.fork()?;

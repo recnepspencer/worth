@@ -18,4 +18,5 @@ mod suite {
     mod schema_catalog;
     mod store_bitrot;
     mod transaction_tap;
+    mod workload_certification;
 }
