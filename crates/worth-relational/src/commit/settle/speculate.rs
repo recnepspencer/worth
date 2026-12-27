@@ -16,6 +16,7 @@ use self::stage::{
 use super::publish::{staged, Publication};
 use super::ready::{OrderedReady, RankSlot};
 use super::{scratch_work, Stages};
+use crate::constraints::preview_sees;
 use crate::derived::wave::{OrderKey, Visible};
 use crate::derived::{DerivedReport, DerivedState};
 use crate::indexes::IndexSet;
@@ -279,6 +280,10 @@ fn evaluate_chain(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         (guard.0.settlement_overlay(&base.rows)?, guard.1.clone())
     };
+    // The private frontier withholds what the canonical one does.
+    let previewer = overlay.previewer.clone();
+    let sees = |root| preview_sees(previewer.as_ref(), root);
+    let preview: Option<&Visible<'_>> = previewer.is_some().then_some(&sees);
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
     let mut publication = Publication {
@@ -365,7 +370,7 @@ fn evaluate_chain(
             break;
         }
         ready.leave(&stages.state, &current_nodes);
-        stages.ingest_ready(&mut ready, ctx.schema, None)?;
+        stages.ingest_ready(&mut ready, ctx.schema, preview)?;
         let states = (&stages.state, &base.derived);
         let next = next_private_stage(&mut ready, states, ctx.schema, slot.order.1)?;
         let Some((next_order, next_nodes)) = next else {
