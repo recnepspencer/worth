@@ -1,5 +1,5 @@
 //! Bind stages along the validated emission forest before any graph is built.
-//! Only authored tables claim ranks. An emitted table's prefix is keyed by
+//! Only roots claim ranks. A child table's prefix is keyed by
 //! the inherited position and the identity of each individual subject.
 use super::{Catalog, DerivedDecl, Order};
 use crate::Error;
@@ -13,6 +13,27 @@ use worth_id::{SchemaAspectId, TableId};
 pub(super) enum Phase {
     Ranked(u16),
     Terminal(u16),
+}
+
+impl super::Schema {
+    pub(crate) fn has_rank_parents(&self) -> bool {
+        !self.0.rank_parents.is_empty()
+    }
+
+    pub(crate) fn inherits_rank(&self, table: TableId) -> bool {
+        self.emitted(table) || self.rank_parent(table).is_some()
+    }
+
+    pub(crate) fn moves_inherited_rank(&self, field: SchemaAspectId) -> bool {
+        self.0
+            .rank_parents
+            .iter()
+            .any(|(&table, &via)| via == field || self.rank_field(table) == Some(field))
+    }
+
+    pub(crate) fn rank_parent(&self, table: TableId) -> Option<SchemaAspectId> {
+        self.0.rank_parents.get(&table).copied()
+    }
 }
 
 fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, Error> {
@@ -59,11 +80,22 @@ fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, 
             if catalog.emitted.contains_key(&table) && aspect(&field)?.table() != table {
                 continue;
             }
-            if indexes.get(&table) != Some(&field)
+            let root = aspect(&field)?.table();
+            if root != table {
+                if indexes.contains_key(&table)
+                    || catalog.emitted.contains_key(&root)
+                    || catalog.classes.class_of(table) != catalog.classes.class_of(root)
+                    || catalog.classes.child(table).is_none()
+                {
+                    return Err(Error::Schema("rank parent must share the disclosure owner"));
+                }
+                catalog.rank_parents.insert(table, owner);
+            }
+            if indexes.get(&root) != Some(&field)
                 || !stored(owner, table)
                 || owners
-                    .insert(table, owner)
-                    .is_some_and(|prior| prior != owner)
+                    .insert(table, (field, owner))
+                    .is_some_and(|prior| prior != (field, owner))
             {
                 return Err(Error::Schema(
                     "ranked outputs require one shared index and owner",

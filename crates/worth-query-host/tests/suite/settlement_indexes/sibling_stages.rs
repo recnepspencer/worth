@@ -341,3 +341,4 @@ fn the_commit_reports_reused_rank_chains_through_the_session() {
     assert!(report.retained_across_rescan > 0);
     assert!(report.settlement_waves < report.phases as usize);
 }
+mod authored;

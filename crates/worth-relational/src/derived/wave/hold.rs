@@ -131,7 +131,7 @@ impl DerivedState {
         rows: &RowSpace,
         sees: Option<&Visible<'_>>,
     ) -> impl Iterator<Item = Result<(NodeId, EntityId, &'s DerivedDecl), Error>> {
-        let preview = sees.filter(|_| schema.has_footprints());
+        let preview = sees.filter(|_| schema.has_footprints() || schema.has_rank_parents());
         let visible = move |node| {
             let (number, id) = self
                 .target_of(node)

@@ -33,8 +33,11 @@ impl FootprintIndex {
         for key in keys {
             ids.extend(schema.footprint_moves(&key).map(|s| (s, key.entity())));
             let member = key.entity();
-            if schema.emitted(member.table())
-                && (key == directory_key(member) || key == source_record(member))
+            if (schema.emitted(member.table())
+                && (key == directory_key(member) || key == source_record(member)))
+                || schema.rank_parent(member.table()).is_some_and(|via| {
+                    key == directory_key(member) || key.bundled() && key.aspect() == via
+                })
             {
                 moved.insert(member);
             }
