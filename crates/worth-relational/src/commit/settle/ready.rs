@@ -4,11 +4,15 @@
 //! A node enters once when it is marked or declared and leaves once when it
 //! settles or its target goes. Choosing a stage seeks the producers' queues
 //! instead of visiting the remaining population, so `N` distinct ranks cost
-//! `O(N log N)` whether they settle one by one or in speculative chains.
+//! `O(N log N)` whether they settle one by one, in speculative chains
+//! or, for a refined schema, through the prefix that `ranked` feeds.
+mod follow;
+mod order;
 mod queue;
+mod ranked;
 mod window;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
@@ -17,6 +21,7 @@ use worth_signal::NodeId;
 
 pub(in crate::commit) use self::queue::after;
 use self::queue::Queue;
+pub(super) use self::ranked::Ranked;
 use crate::derived::wave::{is_scalar, order_in_target, Dispatch, OrderKey, Visible};
 use crate::derived::{DerivedReport, DerivedState};
 use crate::indexes::IndexSet;
@@ -42,6 +47,9 @@ pub(super) enum NextStage {
 pub(super) struct OrderedReady {
     entries: PTree<NodeId, (u32, OrderKey), Count, HeapNodeStore>,
     queues: BTreeMap<u32, Queue>,
+    /// Empty unless the schema is refined, which never speculates: a fork
+    /// for a speculative chain has nothing here to copy.
+    pub(super) ranked: Ranked,
     pub(super) rank_lookups: u64,
     /// Nodes and queues visited by every decision above.
     pub(super) visits: u64,
@@ -52,6 +60,7 @@ impl OrderedReady {
         Self {
             entries: PTree::new(HeapNodeStore::new()),
             queues: BTreeMap::new(),
+            ranked: Ranked::default(),
             rank_lookups: 0,
             visits: 0,
         }
@@ -66,6 +75,7 @@ impl OrderedReady {
     ) -> Result<(), Error> {
         self.entries = PTree::new(HeapNodeStore::new());
         self.queues.clear();
+        self.ranked.clear();
         self.ingest(state, schema, rows, sees, state.unsettled())
     }
 
@@ -98,7 +108,13 @@ impl OrderedReady {
             {
                 continue;
             }
-            self.rank_lookups += u64::from(matches!(decl.order, Order::Ranked { .. }));
+            if let Order::Ranked { stage, .. } = decl.order {
+                self.rank_lookups += 1;
+                if schema.refined() {
+                    let root = (state.item(schema, rows, node)?, state.partition(node)?);
+                    self.ranked.enter(node, root, stage);
+                }
+            }
             let order = order_in_target(schema, rows, decl, target)?;
             fresh.insert(node, (target.0, order));
             places.entry(target.0).or_default().push((order, node));
@@ -124,18 +140,23 @@ impl OrderedReady {
     pub(super) fn leave(&mut self, state: &DerivedState, nodes: &[NodeId]) {
         for &node in nodes {
             self.visits += 1;
-            if !state.graph.is_current(node).unwrap_or(true) {
-                continue;
+            if state.graph.is_current(node).unwrap_or(true) {
+                self.drop(node);
             }
-            if let Some((decl, order)) = self.place(node) {
-                let Ok(entries) = self.entries.remove(&node);
-                self.entries = entries;
-                if let Some(queue) = self.queues.get_mut(&decl) {
-                    queue.remove(order, node);
-                    if queue.is_empty() {
-                        self.queues.remove(&decl);
-                    }
-                }
+        }
+    }
+
+    fn drop(&mut self, node: NodeId) {
+        let Some((decl, order)) = self.place(node) else {
+            return;
+        };
+        let Ok(entries) = self.entries.remove(&node);
+        self.entries = entries;
+        self.ranked.leave(node);
+        if let Some(queue) = self.queues.get_mut(&decl) {
+            queue.remove(order, node);
+            if queue.is_empty() {
+                self.queues.remove(&decl);
             }
         }
     }
@@ -168,8 +189,9 @@ impl OrderedReady {
                     state.hold_lower(first);
                 }
                 // The producer's later stages: its keyed children by depth.
-                let later = (first.0, first.1, first.2.saturating_add(1));
-                at = (!ranked).then(|| queue.first_from(later)).flatten();
+                // The last stage has none, so the walk strictly advances.
+                let later = (first.2.checked_add(1)).filter(|_| !ranked);
+                at = later.and_then(|stage| queue.first_from((first.0, first.1, stage)));
             }
         }
         state.hold_unnamed(schema, unnamed)?;
@@ -186,67 +208,6 @@ impl OrderedReady {
             held = held.into_iter().chain(key).min();
         }
         Ok(state.hold_from(held))
-    }
-
-    /// The producers that wait for no unsettled output.
-    fn dispatchable(&self, schema: &Schema) -> Result<Vec<&Queue>, Error> {
-        let mut unsettled = BTreeSet::new();
-        for &decl in self.queues.keys() {
-            unsettled.insert(schema.numbered(decl)?.output());
-        }
-        let mut ready = Vec::new();
-        for (&decl, queue) in &self.queues {
-            if schema.numbered(decl)?.awaits().is_disjoint(&unsettled) {
-                ready.push(queue);
-            }
-        }
-        Ok(ready)
-    }
-
-    /// The first dispatchable order at or after `from` that no unsettled
-    /// name blocks, with its nodes.
-    pub(super) fn next_ready(
-        &mut self,
-        state: &DerivedState,
-        schema: &Schema,
-        mut from: OrderKey,
-    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
-        let ready = self.dispatchable(schema)?;
-        let mut visits = worth_id::usize_to_u64(self.queues.len());
-        let mut nodes = Vec::new();
-        let found = loop {
-            visits += worth_id::usize_to_u64(ready.len());
-            let Some(order) = ready.iter().filter_map(|q| q.first_from(from)).min() else {
-                break None;
-            };
-            if !state.holds_blocked(order) {
-                ready.iter().for_each(|queue| queue.at(order, &mut nodes));
-                nodes.sort_unstable();
-                visits += worth_id::usize_to_u64(nodes.len());
-                break Some((order, nodes));
-            }
-            // Past the first hold only unranked scalars may still run.
-            let next = match order.0 {
-                0..=3 if state.hold_closes(order) => Some((4, 0, 0)),
-                5 if state.hold_closes(order) => Some((6, 0, 0)),
-                _ => after(order),
-            };
-            let Some(next) = next else { break None };
-            from = next;
-        };
-        self.visits += visits;
-        Ok(found)
-    }
-
-    /// The next stage a chain at `rank` may run, itself or a prerequisite.
-    pub(super) fn next_for_rank(
-        &mut self,
-        state: &DerivedState,
-        schema: &Schema,
-        rank: u64,
-    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
-        let next = self.next_ready(state, schema, FIRST)?;
-        Ok(next.filter(|(order, _)| *order <= (1, rank, u16::MAX)))
     }
 
     /// Select and settle the next stage from the incremental ready set.
@@ -268,7 +229,17 @@ impl OrderedReady {
                 },
             );
         }
-        if schema.has_footprints() {
+        if schema.refined() {
+            // The prefix picks the ranked nodes: here only the producers
+            // before them, and whether any of them may run.
+            let ranked = self.next_order(state, schema, (1, 0, 0))?;
+            if ranked.is_some_and(|order| order.0 == 1) {
+                let before = self.next_order(state, schema, FIRST)?;
+                let before = before.filter(|order| order.0 == 0);
+                let nodes = before.map(|order| self.nodes_at(schema, order));
+                return Ok(NextStage::Dag(nodes.transpose()?.unwrap_or_default()));
+            }
+        } else if schema.has_footprints() {
             let (mut ranked, mut from) = (Vec::new(), Some(FIRST));
             while let Some(at) = from
                 && let Some((order, nodes)) = self.next_ready(state, schema, at)?

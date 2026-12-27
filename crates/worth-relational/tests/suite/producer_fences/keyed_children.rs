@@ -2,7 +2,7 @@
 //! which rows the lost children had settled except the rows' owner.
 use super::*;
 use std::collections::BTreeSet;
-use worth_relational::{CausalBudget, ReadView};
+use worth_relational::{CausalBudget, DerivedReads, ReadView, Unproduced};
 use worth_value::InlineBytes;
 
 const FIT: TableId = TableId::new(81);
@@ -14,7 +14,18 @@ const LOAD: SchemaAspectId = SchemaAspectId::new(83);
 const PLACE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn fits() -> Schema {
-    let spawn = DerivedDecl::tracked(FITTED, |reads, part| {
+    fits_with(|_, _| Ok(()))
+}
+
+/// The same, whose root also runs `extra`.
+fn fits_with(
+    extra: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), Unproduced>
+        + Send
+        + Sync
+        + 'static,
+) -> Schema {
+    let spawn = DerivedDecl::tracked(FITTED, move |reads, part| {
+        extra(reads, part)?;
         let partners = reads.get(part, PARTNERS)?;
         for (at, partner) in partners.iter().flat_map(|p| p.iter().enumerate()) {
             if *partner == Value::Entity(part) {
@@ -114,4 +125,39 @@ fn a_rebuilt_graph_explains_a_settled_row_through_its_child() {
         weighed.extend(inputs.into_iter().filter(|(_, field)| *field == SCORE));
     }
     assert_eq!(weighed, BTreeSet::from([(first, SCORE), (second, SCORE)]));
+}
+
+/// Nothing would store a row its root emitted beside its children's, nor
+/// retire it, so the commit refuses even where the callback goes on.
+#[test]
+fn a_producer_with_keyed_children_refuses_a_row_its_root_emits() {
+    for swallowed in [false, true] {
+        let db = Race::new(fits_with(move |reads, _| {
+            let load = vec![(LOAD, vec![Value::Int(1)])];
+            let key = InlineBytes::default();
+            let emitted = reads.emit_witnessed(FIT, key, load, BTreeSet::new());
+            if swallowed {
+                return Ok(());
+            }
+            emitted
+        }));
+        let mut tx = db.begin(&db.genesis, 1);
+        let team = tx.create_owner(TEAM, PLACE).unwrap();
+        let part = tx.create_child(MEMBER, team).unwrap();
+        tx.put(part, OWNER, vec![Value::Entity(team)]).unwrap();
+        tx.put(part, SCORE, vec![Value::Int(5)]).unwrap();
+        let sealed = Prepared::seal_tx(
+            tx,
+            None,
+            None,
+            ExecutionRequestPolicy::Serial,
+            db.store.blobs(),
+            &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
+        );
+        let refused = sealed.map(drop);
+        assert!(
+            matches!(refused, Err(Error::Producer(_))),
+            "a root's row was accepted: {refused:?}"
+        );
+    }
 }

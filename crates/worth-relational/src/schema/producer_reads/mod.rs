@@ -120,6 +120,8 @@ pub struct DerivedReads<'r, 'g> {
     probe: Option<&'r mut Probe<'r>>,
     emitted: Emissions,
     emission_failed: bool,
+    /// Evaluates the root of keyed children, which alone own its rows.
+    children_own_rows: bool,
     /// A refusal the callback cannot catch: the output refuses with it.
     undisclosed: bool,
     standing: Option<&'static str>,
@@ -149,6 +151,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             probe: None,
             emitted: Emissions::default(),
             emission_failed: false,
+            children_own_rows: false,
             undisclosed: false,
             standing: None,
             pending: None,
@@ -169,6 +172,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         decl: &DerivedDecl,
         child: Option<(&[u8], &[u8])>,
     ) -> Result<Produced, Pending> {
+        self.children_own_rows = child.is_none() && decl.has_children();
         let result = self.run(decl, child);
         if self.undisclosed {
             return Ok(Err(ProducerFailure::Undisclosed));

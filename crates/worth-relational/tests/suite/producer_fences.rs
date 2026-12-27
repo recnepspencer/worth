@@ -4,6 +4,7 @@ mod keyed_children;
 mod lane_stages;
 mod linked_replay;
 mod mixed_grids;
+mod moved_ranks;
 mod paged_ranges;
 mod ranked_probes;
 mod ranked_scaling;

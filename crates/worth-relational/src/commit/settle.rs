@@ -97,6 +97,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let mut stages = Stages {
         entered: None,
         ready_entered: Vec::new(),
+        moved: Vec::new(),
         reseeded: false,
         projected: Default::default(),
         private: false,
@@ -170,8 +171,8 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                     stages.ingest_ready(&mut ready, &schema, preview)?;
                 }
                 NextStage::Dag(nodes) => {
-                    publication.dag(&mut stages, nodes, work, &mut prefix)?;
-                    stages.reseed(&mut ready, &schema, preview)?;
+                    publication.dag(&mut stages, (nodes, &mut ready), work, &mut prefix)?;
+                    stages.ingest_ready(&mut ready, &schema, preview)?;
                 }
                 NextStage::Speculate(window) => {
                     first_blocked = publication.speculate_undeclared(
@@ -255,6 +256,8 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
 struct Stages<'a> {
     entered: Option<Vec<NodeId>>,
     ready_entered: Vec<NodeId>,
+    /// Emitted rows whose rank may have changed with their provenance.
+    moved: Vec<EntityId>,
     reseeded: bool,
     projected: crate::derived::wave::Projections,
     /// A worker writes only its own phases and stops at a cold miss.
@@ -268,35 +271,6 @@ struct Stages<'a> {
 }
 
 impl Stages<'_> {
-    fn reseed(
-        &mut self,
-        ready: &mut OrderedReady,
-        schema: &Schema,
-        preview: Option<&crate::derived::wave::Visible<'_>>,
-    ) -> Result<(), Error> {
-        self.ready_entered.clear();
-        self.state.departed.clear();
-        ready.seed(&self.state, schema, &self.materialized.1, preview)
-    }
-
-    fn ingest_ready(
-        &mut self,
-        ready: &mut OrderedReady,
-        schema: &Schema,
-        preview: Option<&crate::derived::wave::Visible<'_>>,
-    ) -> Result<(), Error> {
-        if std::mem::take(&mut self.reseeded) {
-            return self.reseed(ready, schema, preview);
-        }
-        let departed = std::mem::take(&mut self.state.departed);
-        ready.leave(&self.state, &departed);
-        let fresh = std::mem::take(&mut self.ready_entered);
-        if !fresh.is_empty() {
-            ready.ingest(&self.state, schema, &self.materialized.1, preview, fresh)?;
-        }
-        Ok(())
-    }
-
     fn open(&mut self, tx: &mut Tx, base: &RowSpace, clock: u64) -> Result<(), Error> {
         let (changes, head) = &self.materialized;
         let mut mark = |phase, before: &RowSpace, rows: &RowSpace, edits: &[RowChange]| {
@@ -378,6 +352,7 @@ impl Stages<'_> {
             delta.extend_from_slice(&entered);
         }
         self.ready_entered.extend(entered);
+        self.note_moved(&outputs);
         fence_reads(tx, &self.state, &refreshed)?;
         if let Some(roots) = &mut self.indexes {
             roots.advance_stage(&tx.schema, &rows, outputs.iter())?;

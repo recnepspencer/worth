@@ -291,6 +291,7 @@ fn evaluate_chain(
     let mut stages = Stages {
         entered: None,
         ready_entered: Vec::new(),
+        moved: Vec::new(),
         reseeded: false,
         projected: Default::default(),
         private: true,

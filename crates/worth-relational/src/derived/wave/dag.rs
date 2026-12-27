@@ -298,6 +298,8 @@ pub(crate) struct Dag {
     ready: BTreeSet<Item>,
     clean: BTreeSet<Item>,
     bridges: Vec<Item>,
+    // The first slot of each partition that may still be blocked.
+    firsts: BTreeMap<u64, usize>,
 }
 
 impl Dag {
@@ -329,6 +331,7 @@ impl Dag {
         for slot in 0..self.nodes.len() {
             let (prefix, rest) = self.nodes.split_at_mut(slot + 1);
             let node = prefix.last().ok_or(Error::Corrupt("missing vertex"))?;
+            self.firsts.entry(node.cluster).or_insert(slot);
             if node.degree == 0 {
                 if self.clean.contains(&node.item) {
                     self.bridges.push(node.item)
@@ -346,14 +349,20 @@ impl Dag {
         Ok(())
     }
 
-    // Vertices are appended in partition and rank order. After the
-    // zero-degree clean vertices drain, include every reachable blocked
-    // root, even one whose graph node is still current.
-    pub(crate) fn blocked(&self) -> impl Iterator<Item = (u64, Item)> + '_ {
-        self.nodes
-            .iter()
-            .filter(|v| v.degree > 0)
-            .map(|v| (v.cluster, v.item))
+    /// The rank of the first blocked root in `cluster`, clean ones included
+    /// once `take_wave` drained those that wait for nothing. Slots follow
+    /// rank and never block again, so each is passed once in all.
+    pub(crate) fn limit(&mut self, cluster: u64) -> Option<u64> {
+        let slot = self.firsts.get_mut(&cluster)?;
+        while let Some(vertex) = self.nodes.get(*slot)
+            && vertex.cluster == cluster
+        {
+            if vertex.degree > 0 {
+                return Some(vertex.item.0);
+            }
+            *slot += 1;
+        }
+        None
     }
 
     pub(crate) fn take_wave(&mut self) -> Result<BTreeSet<Item>, Error> {
