@@ -72,12 +72,15 @@ impl Subset {
         // Include its downstream cone before advancing this phase.
         let next = rows.1;
         let mut pending = Vec::new();
+        let inherited = super::crossings::inherited_moves(schema, changes, |key, into| {
+            self.index.readers(key, into)
+        })?;
         if !self.index.regions.is_empty() {
-            for change in super::crossings::crossings(schema, rows, changes)? {
+            for change in super::crossings::crossings(schema, rows, changes, &inherited)? {
                 (self.index.regions).crossed(&change, |(target, _), _| pending.push(*target))?;
             }
         }
-        let mut declared = BTreeSet::new();
+        let mut declared = BTreeSet::from_iter(inherited);
         for change in changes {
             let key = change.key;
             self.index.readers(key, &mut pending)?;

@@ -33,8 +33,11 @@ impl FootprintIndex {
         for key in keys {
             ids.extend(schema.footprint_moves(&key).map(|s| (s, key.entity())));
             let member = key.entity();
-            if schema.emitted(member.table())
-                && (key == directory_key(member) || key == source_record(member))
+            if (schema.emitted(member.table())
+                && (key == directory_key(member) || key == source_record(member)))
+                || schema.rank_parent(member.table()).is_some_and(|via| {
+                    key == directory_key(member) || key.bundled() && key.aspect() == via
+                })
             {
                 moved.insert(member);
             }
@@ -85,7 +88,7 @@ impl FootprintIndex {
         let mut ids = Vec::new();
         rows.scan(&directory, |key, _| {
             let table = key.entity().table();
-            if schema.rank_field(table).is_some() && !schema.emitted(table) {
+            if schema.rank_field(table).is_some() && !schema.inherits_rank(table) {
                 ids.push(key.entity());
             }
         })?;

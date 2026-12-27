@@ -96,6 +96,13 @@ impl DerivedState {
                 buckets.entry(order).or_default().push((node, id, decl));
             }
         }
+        if schema.has_rank_parents() {
+            for ((tier, _, _), bucket) in &mut buckets {
+                if *tier == 1 {
+                    bucket.sort_unstable_by_key(|(_, id, d)| (*id, d.output()));
+                }
+            }
+        }
         Ok(buckets)
     }
 
@@ -130,9 +137,9 @@ impl DerivedState {
             if declared {
                 return Ok(Stage::Dag(ranked));
             }
-            if preview.is_some() && buckets.is_empty() && self.has_unsettled() {
-                return Ok(Stage::Withheld);
-            }
+        }
+        if preview.is_some() && buckets.is_empty() && self.has_unsettled() {
+            return Ok(Stage::Withheld);
         }
         let width = work.policy().max_workers().get().min(16);
         if let Some(causes) = causes

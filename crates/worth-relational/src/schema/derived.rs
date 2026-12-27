@@ -1,8 +1,7 @@
 //! Required derived outputs: pure producers whose results are materialized as
 //! rows (inline fields or a blob reference) in the same visible revision as
 //! the inputs they were computed from. Every entity of the output aspect's
-//! table has one output per declaration, kept current by the branch's
-//! long-lived dependency graph.
+//! table has one output per declaration, kept current by the dependency graph.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -300,15 +299,16 @@ impl Schema {
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.derived().iter().any(|d| {
-            d.witnessed
-                || d.footprint.is_some()
-                || d.automatic
-                || d.terminal.is_some()
-                || d.indexed > 0
-                || d.follows_emissions()
-                || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
-        })
+        self.has_rank_parents()
+            || self.derived().iter().any(|d| {
+                d.witnessed
+                    || d.footprint.is_some()
+                    || d.automatic
+                    || d.terminal.is_some()
+                    || d.indexed > 0
+                    || d.follows_emissions()
+                    || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+            })
     }
 
     pub fn disclosure_owner_table(&self, table: TableId) -> bool {

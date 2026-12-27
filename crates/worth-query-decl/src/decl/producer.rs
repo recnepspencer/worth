@@ -202,16 +202,23 @@ impl ProducerDecl {
     }
 
     /// Order a required output by a stored unsigned field within the
-    /// subject's disclosure owner. An emitted subject can name its root's
-    /// fields directly. Its stage must follow its writer. Without an explicit
-    /// stage a keyed writer inherits the next stage by default. Register
+    /// subject's disclosure owner. For an independently authored child,
+    /// name its required reference to a co-disclosed ranked parent as
+    /// the owner and the parent's position as the rank, for example
+    /// `rank = Booking::POSITION, owner = Task::BOOKING`. Both tables
+    /// must share a disclosure owner. Siblings sort by identity within
+    /// a rank and `earlier()` excludes that entire rank.
+    ///
+    /// An emitted subject can name its root's fields directly. Its stage
+    /// must follow its writer. Without an explicit stage a keyed writer
+    /// inherits the next stage by default. Register
     /// it with `HomeBuilder::produce_terminal_rows` to see all settled ranks
     /// instead. An indexed probe sees earlier stages through the subject's
     /// own rank, and its own stage only for strictly lower ranks.
-    pub const fn ranked<E, O, const R: u16, const P: u16>(
+    pub const fn ranked<E, C: WorthEntity, O, const R: u16, const P: u16>(
         self,
         rank: FieldRef<E, u64, R>,
-        owner: FieldRef<E, O, P>,
+        owner: FieldRef<C, O, P>,
         stage: u16,
     ) -> Self
     where
@@ -234,10 +241,16 @@ impl ProducerDecl {
     }
 
     /// Derive the stage from the emitting writers and named scalar inputs.
-    pub const fn ranked_auto<E: WorthEntity, O: FieldType, const R: u16, const P: u16>(
+    pub const fn ranked_auto<
+        E: WorthEntity,
+        C: WorthEntity,
+        O: FieldType,
+        const R: u16,
+        const P: u16,
+    >(
         self,
         rank: FieldRef<E, u64, R>,
-        owner: FieldRef<E, O, P>,
+        owner: FieldRef<C, O, P>,
     ) -> Self {
         Self {
             automatic: true,
@@ -274,7 +287,7 @@ impl ProducerDecl {
         self.automatic
     }
 
-    /// The authored rank field, partition field and stage (zero before inference).
+    /// The authored rank field, owner reference and stage (zero before inference).
     pub const fn rank(&self) -> Option<(FieldId, FieldId, u16)> {
         self.rank
     }

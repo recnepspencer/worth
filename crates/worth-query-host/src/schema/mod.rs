@@ -210,6 +210,12 @@ impl Lowered {
             if let Some(meter) = output.meter {
                 meters.insert(output.producer, meter);
             }
+            if matches!(output.derived.order(), worth_relational::Order::Index(_))
+                && let Some(layout) = layouts.get(&output.table)
+                && let Some(ClassSide::Child { via, .. }) = layout.class
+            {
+                builder = builder.partition_index(output.aspect.id(), layout.aspect_of(via)?);
+            }
             produced.insert(output.producer, (output.table, output.aspect.id()));
             builder = builder.aspect(output.aspect).derived(output.derived);
         }

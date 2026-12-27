@@ -18,9 +18,9 @@ pub(super) fn resolve(
     let mut publishers = Vec::with_capacity(posting.references().len());
     for &member in posting.references() {
         // Missing, unranked and foreign emissions leave a barrier. An
-        // authored reference stands for itself, without a provenance read.
+        // independent root stands for itself, without a provenance read.
         let mut publisher = None;
-        if !schema.emitted(member.table()) {
+        if !schema.inherits_rank(member.table()) {
             publisher = Some(member);
         } else if home.is_some() && placement(rows, member)? == home {
             let (rank, root) = position(schema, rows, member)?;
