@@ -145,7 +145,7 @@ impl ReadView {
     /// recovering any missing links from the first-parent history.
     fn merge_inputs(&self, source: &CommitNode) -> Result<MergeInputs, Error> {
         let mut candidates = Vec::new();
-        let mut origin = self.selected.clone();
+        let mut origin = self.selected.commit().clone();
         loop {
             if let Some(id) = origin.meta.account().and_then(|meta| meta.replayed_from) {
                 let prior = self.root.commit(id)?;

@@ -7,6 +7,7 @@ use worth_authz::Audience;
 
 use worth_id::CommitId;
 
+use super::selected::Selected;
 use super::ReadView;
 use crate::commit::{diff_rows, keeps_epoch, DbRoot, Prepared};
 use crate::schema::Schema;
@@ -40,7 +41,7 @@ impl ReadView {
         self.access = None;
         self.merged = true;
         Arc::make_mut(&mut self.head).snapshot = snapshot;
-        self.selected = self.head.clone();
+        self.selected = Selected::new(self.head.clone());
         Ok(self)
     }
 
@@ -59,9 +60,10 @@ impl ReadView {
 
     /// These rows under this disclosure, for later reads to be compared
     /// with. It holds neither the home open nor its blobs in place, and it
-    /// keeps no evidence: nothing is answered through it.
+    /// keeps no evidence and no derived graph: nothing is answered through it.
     pub fn basis(&self) -> Self {
         Self {
+            selected: Selected::new(self.selected.commit().clone()),
             access: None,
             observed: None,
             held: None,

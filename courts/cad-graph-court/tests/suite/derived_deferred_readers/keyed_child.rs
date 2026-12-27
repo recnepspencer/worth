@@ -70,7 +70,7 @@ fn load(home: &Home) -> Result<i64, Error> {
 fn a_woken_keyed_child_runs_with_the_key_and_payload_it_was_spawned_with() {
     let directory = directory("keyed-child");
     let runs = Runs::default();
-    let (home, source, _) = reopen_damaged_with(&directory, || fits(&runs), |home, _| load(home));
+    let (home, source, ..) = reopen_damaged_with(&directory, || fits(&runs), |home, _| load(home));
     let child = Some((KEY.to_vec(), PAYLOAD.to_le_bytes().to_vec()));
     runs.lock().unwrap().clear();
     assert_eq!(load(&home).unwrap(), 7 + PAYLOAD);

@@ -160,6 +160,7 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod scoped_locality_and_rollback;
+    mod shared_causal_graphs;
     mod speculative_discard_lanes;
     mod speculative_read_faults;
     mod spilled_backups;

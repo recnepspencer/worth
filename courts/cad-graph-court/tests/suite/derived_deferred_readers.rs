@@ -153,17 +153,23 @@ const BUDGET: CausalBudget = CausalBudget {
 };
 
 fn reopen_damaged(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId) {
+    let (home, source, copier, _) = reopen_damaged_slot(name, mode);
+    (home, source, copier)
+}
+
+fn reopen_damaged_slot(name: &str, mode: CopyFrom) -> (Home, EntityId, EntityId, u64) {
     let answer = |home: &Home, copier| read(home, copier, COPIED);
     reopen_damaged_with(&directory(name), || items(mode), answer)
 }
 
 /// Reopens a home whose fallback row alone sits on a damaged page. The
-/// fallback's 7 reached `answer` before, and nothing of it is lost.
+/// fallback's 7 reached `answer` before, and nothing of it is lost: the
+/// slot answered last holds it again once flipped back.
 fn reopen_damaged_with(
     directory: &Path,
     schema: impl Fn() -> Schema,
     answer: impl Fn(&Home, EntityId) -> Result<i64, Error>,
-) -> (Home, EntityId, EntityId) {
+) -> (Home, EntityId, EntityId, u64) {
     let _ = fs::remove_dir_all(directory);
     fs::create_dir_all(directory).unwrap();
     let open = || {
@@ -207,7 +213,20 @@ fn reopen_damaged_with(
     .expect("a page holds the fallback's row alone");
     flip_slot(directory, damaged);
 
-    (open().unwrap(), source, copier)
+    (open().unwrap(), source, copier, damaged)
+}
+
+#[test]
+fn a_view_that_deferred_a_reader_answers_once_its_page_loads_again() {
+    let name = "healed-page";
+    let (home, source, copier, slot) = reopen_damaged_slot(name, CopyFrom::Point);
+    let view = home.view(MAIN, READER, None).unwrap();
+    check_deferred(&view, source, copier, BUDGET);
+    flip_slot(&directory(name), slot);
+    assert_eq!(
+        view.impact(source, DOUBLED, BUDGET).unwrap().derived,
+        [(copier, COPIED)]
+    );
 }
 
 #[test]

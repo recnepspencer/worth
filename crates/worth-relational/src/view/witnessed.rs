@@ -83,7 +83,7 @@ impl ReadView {
     /// the schema settles none, so nothing is hidden that way.
     pub(super) fn as_then_read(&self) -> Option<Self> {
         self.schema.has_witnessed_rows().then(|| Self {
-            head: self.selected.clone(),
+            head: self.selected.commit().clone(),
             access: None,
             observed: None,
             ..self.share()

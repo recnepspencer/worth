@@ -51,6 +51,7 @@ mod suite {
     mod capability_probes;
     mod causal_inspection;
     mod changed_row_rules;
+    mod cold_formula_causes;
     mod cold_formula_sibling_writes;
     mod commit_accounts;
     mod compile_fences;
@@ -174,6 +175,7 @@ mod suite {
     mod secret_reveal;
     mod settlement_indexes;
     mod shadow_row_types;
+    mod shared_causal_graphs;
     mod spatial_and_each_indexes;
     mod spatial_partition;
     mod speculative_branches_at_close;
