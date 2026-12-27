@@ -6,6 +6,10 @@ use worth_relational::DerivedReport;
 use worth_value::Footprint;
 
 const MEASURE: SchemaAspectId = SchemaAspectId::new(26);
+/// Visits are counted, not timed, so these sizes tell `N log N` from `N * N`
+/// by a factor of seven. A debug build also walks the whole graph after each
+/// of its `N` publications, which makes larger ones slow and proves no more.
+const RANKS: [u64; 2] = [250, 500];
 
 fn undeclared_ranked_schema() -> Schema {
     let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
@@ -143,7 +147,7 @@ fn undeclared_ranked_roots_scale_across_distinct_ranks() {
 fn scheduler_visits_stay_quasi_linear_in_distinct_ranks() {
     let parallel = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     for policy in [ExecutionRequestPolicy::Serial, parallel] {
-        for count in [250_u64, 2_000] {
+        for count in RANKS {
             let report = settle_distinct_ranks(undeclared_ranked_schema(), count, policy);
             assert_eq!(report.evaluated, 2 * count);
             // Each rank enters once: its order is computed once.
@@ -153,7 +157,7 @@ fn scheduler_visits_stay_quasi_linear_in_distinct_ranks() {
                 report.rank_lookups
             );
             // Visiting what remains at each of `N` steps would take
-            // `N * (N + 1) / 2`: 2,001,000 at 2,000 ranks.
+            // `N * (N + 1) / 2`: 125,250 at 500 ranks, over a bound of 16,000.
             let bound = 4 * count * u64::from(count.ilog2());
             assert!(
                 (count..=bound).contains(&report.scheduler_visits),
@@ -167,7 +171,7 @@ fn scheduler_visits_stay_quasi_linear_in_distinct_ranks() {
 /// A chain of ranks settles one rank at a time, in two dispatches each.
 /// None of them looks at the ranks still waiting.
 fn settle_chain(chain: Chain) {
-    for count in [250_u64, 1_000] {
+    for count in RANKS {
         let runs = Runs::default();
         let serial = ExecutionRequestPolicy::Serial;
         let report = settle_distinct_ranks(chained_schema(chain, &runs), count, serial);
@@ -177,7 +181,7 @@ fn settle_chain(chain: Chain) {
         assert_eq!(*runs.lock().unwrap(), order);
         assert_eq!(report.dag_waves, order.len(), "one rank in each wave");
         // Looking at what remains at each of `2 * N` dispatches would take
-        // over `N * N`: 1,000,000 at 1,000 ranks.
+        // over `N * N`: 250,000 at 500 ranks, over a bound of 32,000.
         let bound = 8 * count * u64::from(count.ilog2());
         assert!(
             (count..=bound).contains(&report.scheduler_visits),

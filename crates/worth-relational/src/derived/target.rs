@@ -3,6 +3,7 @@
 use std::ops::RangeInclusive;
 
 use worth_id::{Derivation, Domain, EntityId, TableId};
+use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
@@ -60,6 +61,47 @@ impl Target {
 
     pub(crate) const fn children_range(decl: u32, entity: EntityId) -> RangeInclusive<Self> {
         Self(decl, entity, FIRST_CHILD)..=Self(decl, entity, LAST_CHILD)
+    }
+}
+
+/// The targets one commit gathers. Every speculative chain forks the set and
+/// it grows with the commit, so a fork shares it whole.
+#[derive(Clone)]
+pub(crate) struct TargetSet(PTree<Target, (), Count, HeapNodeStore>);
+
+impl Default for TargetSet {
+    fn default() -> Self {
+        Self(PTree::new(HeapNodeStore::new()))
+    }
+}
+
+impl TargetSet {
+    pub(crate) fn contains(&self, target: &Target) -> bool {
+        let Ok(found) = self.0.get(target);
+        found.is_some()
+    }
+
+    pub(crate) fn insert(&mut self, target: Target) {
+        // A target is touched when it wakes and again when it settles.
+        if !self.contains(&target) {
+            let Ok(next) = self.0.insert(target, ());
+            self.0 = next;
+        }
+    }
+
+    pub(crate) fn remove(&mut self, target: &Target) {
+        if self.contains(target) {
+            let Ok(next) = self.0.remove(target);
+            self.0 = next;
+        }
+    }
+
+    /// Every target, least first.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Target> + '_ {
+        self.0.iter().map(|entry| {
+            let Ok((target, ())) = entry;
+            target
+        })
     }
 }
 

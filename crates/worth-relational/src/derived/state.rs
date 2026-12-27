@@ -6,7 +6,7 @@
 //! Cloning forks it in O(1): the graph, its source tree and both maps are
 //! persistent and share every page until one side writes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
@@ -16,7 +16,7 @@ use worth_value::InlineBytes;
 
 use super::fault::signal;
 use super::persist::Deferred;
-pub(crate) use super::target::Target;
+pub(crate) use super::target::{Target, TargetSet};
 use crate::indexes::Probes;
 use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
@@ -59,11 +59,12 @@ pub struct DerivedState {
     /// Whether rows that keyed children emitted may outlive the graph that
     /// knew them, until a settlement compares both.
     pub(crate) unowned_rows: bool,
-    pub(crate) changed_targets: BTreeSet<Target>,
+    /// Targets declared, forgotten or settled since the last capture.
+    pub(crate) changed_targets: TargetSet,
     /// Targets woken by a region crossing in the current commit, so
     /// undeclared-footprint speculation avoids running them ahead of an
     /// earlier unsettled rank in the same cluster.
-    pub(crate) crossed_targets: BTreeSet<Target>,
+    pub(crate) crossed_targets: TargetSet,
     /// Nodes forgotten since the ready set last looked.
     pub(crate) departed: Vec<NodeId>,
     /// In-flight parent -> child membership and child -> emitted rows caches

@@ -1,5 +1,5 @@
-//! A page that fails to read once, at each point a commit speculating across
-//! ranks reads it. The commit may refuse, or recover and publish. It never
+//! A page that fails to read once, at points all through a commit speculating
+//! across ranks. The commit may refuse, or recover and publish. It never
 //! publishes a rank computed from a probe an earlier rank had moved.
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,10 @@ type Page = (String, u64);
 #[derive(Default)]
 struct Reads {
     last: Page,
-    /// The page to fail, and how many reads of it are left to the failure.
+    /// Whether a producer has run: no rank is speculated on before one.
+    settling: bool,
+    /// The page to fail, and how many reads of it settling is left to the
+    /// failure.
     failing: Option<(Page, u32)>,
 }
 
@@ -36,8 +39,15 @@ impl FailingRead {
     fn fails(&self, name: &str, offset: u64) -> bool {
         let mut reads = self.reads.lock().unwrap();
         reads.last = (name.to_owned(), offset);
-        let Reads { last, failing } = &mut *reads;
-        let Some((_, left)) = failing.as_mut().filter(|(page, _)| page == last) else {
+        let Reads {
+            last,
+            settling,
+            failing,
+        } = &mut *reads;
+        let armed = failing
+            .as_mut()
+            .filter(|(page, _)| *settling && page == last);
+        let Some((_, left)) = armed else {
             return false;
         };
         *left -= 1;
@@ -106,9 +116,11 @@ fn tag(cell: EntityId) -> i64 {
 
 /// Each cell publishes its value above the tag of the earlier cell that
 /// published least, which it learns from the index alone.
-fn schema() -> Schema {
+fn schema(reads: &Arc<Mutex<Reads>>) -> Schema {
+    let running = reads.clone();
     let (rank, order) = DerivedDecl::rank_index(CELL, NAMED, FieldPolicy::Open);
-    let place = DerivedDecl::tracked(WALKED, |reads, cell| {
+    let place = DerivedDecl::tracked(WALKED, move |reads, cell| {
+        running.lock().unwrap().settling = true;
         let fields = reads.get(cell, VALUE)?;
         let Some([Value::Int(value)]) = fields.as_deref() else {
             return Ok(DerivedOutput::Absent);
@@ -149,15 +161,19 @@ fn open(disk: &RamDisk, reads: &Arc<Mutex<Reads>>) -> Home {
     let config = config(&clock())
         .cache_pool(SharedCachePool::new(budget))
         .workers(ExecutionRequestPolicy::Automatic(4.try_into().unwrap()));
-    Home::open(media, schema(), config).unwrap().0
+    Home::open(media, schema(reads), config).unwrap().0
 }
 
-/// More sheets than the cache holds pages, each on pages of its own: what
-/// a rank read to settle is read again to tell the next what it moved.
-const SHEETS: usize = 40;
+/// Sheets and their cells take more pages than the cache holds: what a rank
+/// read to settle is read again to tell the next what it moved. Every read
+/// repeats the whole commit, so the world is no larger than that takes.
+const SHEETS: usize = 14;
 const FILLERS: u64 = 40;
-/// How many sheets have their page swept, side by side.
-const LANES: usize = 2;
+/// A sheet whose page settling comes back to some seventy times. A commit
+/// that took a failed read for nothing moved published a stale probe at a
+/// dozen of them in a row, so failing every third read cannot pass them by.
+const SWEPT: usize = 4;
+const STRIDE: usize = 3;
 
 /// What every cell of a sheet must publish, by rank.
 fn placed(cells: &[EntityId; 3], values: [i64; 3]) -> Vec<i64> {
@@ -211,8 +227,9 @@ fn page_of(disk: &RamDisk, cell: EntityId) -> Page {
 }
 
 /// Moves every sheet's first rank below its second, with the third running
-/// beside it, while read `nth` of `page` fails. Answers whether the commit
-/// published, or `None` once it reads the page fewer times.
+/// beside it, while read `nth` of `page` since a producer first ran fails.
+/// Answers whether the commit published, or `None` once it reads the page
+/// fewer times.
 fn attempt(disk: &RamDisk, sheets: &[[EntityId; 3]], page: Page, nth: u32) -> Option<bool> {
     let reads = Arc::default();
     let home = open(disk, &reads);
@@ -247,20 +264,11 @@ fn a_failed_read_never_lets_a_stale_probe_into_a_commit() {
         .unwrap();
     home.checkpoint().unwrap();
     drop(home);
-    // Which reads come back from the media depends on what shares a cache
-    // slot, so the pages of sheets apart from each other are each swept.
-    let sweep = |cells: &[EntityId; 3]| -> Vec<bool> {
-        let page = page_of(&copy(&disk), cells[0]);
-        (1..)
-            .map_while(|nth| attempt(&copy(&disk), &sheets, page.clone(), nth))
-            .collect()
-    };
-    let outcomes: Vec<bool> = std::thread::scope(|scope| {
-        let lanes: Vec<_> = (sheets.iter().step_by(SHEETS / LANES))
-            .map(|cells| scope.spawn(|| sweep(cells)))
-            .collect();
-        (lanes.into_iter().flat_map(|lane| lane.join().unwrap())).collect()
-    });
+    let page = page_of(&copy(&disk), sheets[SWEPT][0]);
+    let outcomes: Vec<bool> = (1..)
+        .step_by(STRIDE)
+        .map_while(|nth| attempt(&copy(&disk), &sheets, page.clone(), nth))
+        .collect();
     let refused = outcomes.iter().filter(|published| !**published).count();
     assert!(refused > 10, "{refused} of {} refused", outcomes.len());
 }

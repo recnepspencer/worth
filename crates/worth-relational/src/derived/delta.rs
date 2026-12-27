@@ -105,7 +105,7 @@ impl DerivedDelta {
         let Some(state) = state else {
             return Ok(Self::default());
         };
-        let targets = std::mem::take(&mut state.changed_targets);
+        let targets = std::mem::take(&mut state.changed_targets).iter().collect();
         let mut after = state.records(&targets)?;
         let mut before = records(base, schema, rows.0, &targets)?;
         let mut changes = Vec::new();

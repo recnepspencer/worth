@@ -219,7 +219,7 @@ impl DerivedState {
                 return Err(Error::Corrupt("derived target stamps or edges"));
             }
         }
-        state.changed_targets.clear();
+        state.changed_targets = Default::default();
         Ok(state)
     }
 
