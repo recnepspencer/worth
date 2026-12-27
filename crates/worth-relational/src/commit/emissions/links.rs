@@ -1,7 +1,7 @@
 //! Each relation has one writer and one anchoring side. Diff just that
 //! subject's adjacency ranges. Both halves go through the native edge door.
 use super::{DerivedDecl, Emissions, Error, Owned, Tx};
-use crate::rows::{require, sources, targets, Edge};
+use crate::rows::{incident, require, sources, targets, Edge};
 use crate::schema::EmittedEndpoint;
 use std::collections::BTreeSet;
 use worth_id::{EntityId, TableId};
@@ -99,6 +99,33 @@ pub(super) fn replace(
     }
     for edge in wanted.difference(&prior) {
         edge.put(&mut tx.rows)?;
+    }
+    Ok(())
+}
+
+/// The target can author a link on a row that the source meanwhile split
+/// and reunited. The link follows its name to the one row that has it now.
+/// Where no single row does, the relation's delete rule decides as usual.
+pub(super) fn follow(tx: &mut Tx, row: EntityId) -> Result<(), Error> {
+    let from = std::mem::take(&mut tx.imported);
+    let heir = from.heir(tx, row);
+    tx.imported = from;
+    let Some(heir) = heir? else {
+        return Ok(());
+    };
+    let moved = |id| if id == row { heir } else { id };
+    for edge in incident(&mut tx.rows, row)? {
+        let relation = tx.schema.relation(edge.kind)?;
+        if tx.schema.emitted_link(edge.kind) || relation.identified().is_some() {
+            continue;
+        }
+        tx.drop_edge(edge)?;
+        Edge {
+            from: moved(edge.from),
+            to: moved(edge.to),
+            ..edge
+        }
+        .put(&mut tx.rows)?;
     }
     Ok(())
 }

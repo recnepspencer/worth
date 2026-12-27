@@ -2,7 +2,7 @@
 //! departures while their pool may still run. Splits, merges and births
 //! that need a later handoff wait without blocking readers.
 use super::landing::Landed;
-use super::names::{birth_name, complete_split, held, parents, Pool};
+use super::names::{birth_name, complete_split, held, Pool};
 use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
 use crate::derived::wave::{order_of, Visible};
@@ -45,7 +45,7 @@ impl Boundary {
 }
 
 /// The disclosure owner whose pool the rows `subject` emits settle in.
-fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
+pub(super) fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
     let Some(via) = (tx.schema.classes().child(subject.table())).map(|class| class.via) else {
         return Ok(subject);
     };
@@ -287,7 +287,7 @@ impl Pool {
             PlannedName::Split(..) | PlannedName::Merge(_) if named => {
                 return Ok((false, Vec::new()));
             }
-            PlannedName::Split(..) | PlannedName::Merge(_) => parents(local.0, plan),
+            PlannedName::Split(..) | PlannedName::Merge(_) => plan.parents(local.0),
             PlannedName::MergeKeeping(keeper, absorbed) => {
                 let stood = settled.get(&id).map(|stood| &stood.merge);
                 if named

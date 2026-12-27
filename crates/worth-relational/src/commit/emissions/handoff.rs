@@ -3,7 +3,7 @@
 //! wave, its authored links are swept last.
 use super::boundary::Boundary;
 use super::names::{continues, held, Departing, Pool};
-use super::{source, Error, Local, Tx};
+use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
@@ -219,6 +219,9 @@ impl Pending {
                     pending.push(other);
                 }
             }
+        }
+        for &row in gone.keys() {
+            links::follow(tx, row)?;
         }
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {

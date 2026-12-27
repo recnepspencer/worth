@@ -19,12 +19,12 @@ use worth_id::{EntityId, SchemaAspectId};
 pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
-    slots: BTreeMap<RowKey, Owned>,
+    pub(super) slots: BTreeMap<RowKey, Owned>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
     /// What the source forked from.
     pub(super) bases: Vec<RowSpace>,
-    ids: BTreeMap<EntityId, EntityId>,
+    pub(super) ids: BTreeMap<EntityId, EntityId>,
     /// Back from each target row that stands for another source row.
     origins: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
