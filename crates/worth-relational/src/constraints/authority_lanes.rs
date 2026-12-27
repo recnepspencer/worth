@@ -3,15 +3,17 @@
 //! status, the groups it joined and its grants on entities and scopes), and
 //! branch grants loaded on demand. Built from the home rows the first time a
 //! posture is asked for, then carried across every commit by the rows it
-//! changes, like the membership closure. It is a function of the home rows
-//! alone, so a replay, a checkpoint and a reopen all reach the same lanes,
-//! and no second record of authority is ever kept.
+//! changes in persistent trees (`PTree`) for O(1) clone and O(log N) update,
+//! like the membership closure. It is a function of the home rows alone, so a
+//! replay, a checkpoint and a reopen all reach the same lanes, and no second
+//! record of authority is ever kept.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
 use worth_authz::GrantTarget;
 use worth_id::{BranchId, EntityId, Stamp};
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_value::Timestamp;
 
 use super::grant_rows::{grant_key, granted_branch, ENTITY_TARGET};
@@ -28,6 +30,14 @@ pub enum Lane {
     Subject(EntityId),
     /// A subject's grants on one branch.
     SubjectOn(EntityId, BranchId),
+}
+
+impl Lane {
+    fn subject(self) -> EntityId {
+        match self {
+            Self::Subject(subject) | Self::SubjectOn(subject, _) => subject,
+        }
+    }
 }
 
 /// What an authorization row adds to a subject's reach.
@@ -56,15 +66,32 @@ pub struct LaneRow {
     pub(crate) elevated_on: Option<u64>,
 }
 
-/// The rows of every lane, where each row lies, and who holds each grant.
-#[derive(Clone, Debug, Default)]
+/// The rows of every lane, where each row lies, and who holds each grant,
+/// stored in persistent trees so cloning is O(1) and each update is O(log N).
+#[derive(Clone, Debug)]
 pub struct Lanes {
-    rows: BTreeMap<Lane, BTreeMap<RowKey, LaneRow>>,
-    placed: BTreeMap<RowKey, Lane>,
+    rows: PTree<(Lane, RowKey), LaneRow, Count>,
+    placed: PTree<RowKey, Lane, Count>,
     entity_grants: usize,
     timed: usize,
     /// Grant id to the rows installing it, each with its subject.
-    holders: BTreeMap<EntityId, BTreeMap<RowKey, EntityId>>,
+    holders: PTree<(EntityId, RowKey), EntityId, Count>,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self {
+            rows: PTree::new(HeapNodeStore::new()),
+            placed: PTree::new(HeapNodeStore::new()),
+            entity_grants: 0,
+            timed: 0,
+            holders: PTree::new(HeapNodeStore::new()),
+        }
+    }
+}
+
+fn is_entity_grant(key: &RowKey) -> bool {
+    key.cluster() == SystemCluster::HomeGrants.id() && key.aspect() == ENTITY_TARGET
 }
 
 impl Lanes {
@@ -83,7 +110,8 @@ impl Lanes {
                 .map(|a| classify(key, a.cell(), a.stamp()).map(|(lane, _)| lane))
                 .transpose();
         }
-        Ok(self.placed.get(key).copied())
+        let Ok(found) = self.placed.get(key);
+        Ok(found.map(|lane| *lane))
     }
 
     /// Only the reached subjects of the inspected partition. A sibling
@@ -112,8 +140,14 @@ impl Lanes {
     }
 
     /// The rows of `lane`, in key order.
-    pub fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
-        self.rows.get(&lane).into_iter().flatten()
+    pub fn lane(&self, lane: Lane) -> impl Iterator<Item = (RowKey, LaneRow)> {
+        let mut found = Vec::new();
+        let Ok(_) = self.rows.visit(
+            (lane, RowKey::MIN)..=(lane, RowKey::MAX),
+            |_| true,
+            |(_, key), row| found.push((*key, *row)),
+        );
+        found.into_iter()
     }
 
     /// Visit the installed grant rows for exactly these subjects, including
@@ -127,8 +161,8 @@ impl Lanes {
         for &subject in subjects {
             for (key, _) in self.lane(Lane::Subject(subject)) {
                 if key.cluster() == SystemCluster::HomeGrants.id() {
-                    let row = home.get(key)?.ok_or(Error::Corrupt("laned grant row"))?;
-                    visit(*key, row);
+                    let row = home.get(&key)?.ok_or(Error::Corrupt("laned grant row"))?;
+                    visit(key, row);
                 }
             }
         }
@@ -141,55 +175,56 @@ impl Lanes {
     }
 
     /// The subjects holding grant `grant` on any target.
-    pub fn holders_of(&self, grant: EntityId) -> impl Iterator<Item = EntityId> + '_ {
-        self.holders
-            .get(&grant)
-            .into_iter()
-            .flatten()
-            .map(|(_, s)| *s)
+    pub fn holders_of(&self, grant: EntityId) -> impl Iterator<Item = EntityId> {
+        let mut found = Vec::new();
+        let Ok(_) = self.holders.visit(
+            (grant, RowKey::MIN)..=(grant, RowKey::MAX),
+            |_| true,
+            |_, subject| found.push(*subject),
+        );
+        found.into_iter()
     }
 
     /// Places the row at `key`, as `after` holds it stamped `stamp`, or
     /// removes it when `after` is `None`.
     fn place(&mut self, key: RowKey, after: Option<(&StoredCell, Stamp)>) -> Result<(), Error> {
-        let entity_grant =
-            key.cluster() == SystemCluster::HomeGrants.id() && key.aspect() == ENTITY_TARGET;
-        if let Some(lane) = self.placed.remove(&key)
-            && let Some(rows) = self.rows.get_mut(&lane)
-        {
-            if let Some(old) = rows.remove(&key) {
+        let entity_grant = is_entity_grant(&key);
+        let prior = {
+            let Ok(found) = self.placed.get(&key);
+            found.map(|lane| *lane)
+        };
+        if let Some(lane) = prior {
+            let Ok(placed) = self.placed.remove(&key);
+            self.placed = placed;
+            let old = {
+                let Ok(found) = self.rows.get(&(lane, key));
+                found.map(|row| *row)
+            };
+            if let Some(old) = old {
                 self.entity_grants -= usize::from(entity_grant);
                 self.timed -= usize::from(old.window != [None, None]);
-            }
-            if rows.is_empty() {
-                self.rows.remove(&lane);
+                let Ok(rows) = self.rows.remove(&(lane, key));
+                self.rows = rows;
             }
         }
-        let grant = key.item();
-        if key.cluster() == SystemCluster::HomeGrants.id()
-            && let Some(rows) = self.holders.get_mut(&grant)
-        {
-            rows.remove(&key);
-            if rows.is_empty() {
-                self.holders.remove(&grant);
-            }
+        if key.cluster() == SystemCluster::HomeGrants.id() {
+            let Ok(holders) = self.holders.remove(&(key.item(), key));
+            self.holders = holders;
         }
         let Some((cell, stamp)) = after else {
             return Ok(());
         };
         let (lane, row) = classify(&key, cell, stamp)?;
-        if let (Lane::Subject(subject) | Lane::SubjectOn(subject, _), true) =
-            (lane, key.cluster() == SystemCluster::HomeGrants.id())
-        {
-            self.holders
-                .entry(key.item())
-                .or_default()
-                .insert(key, subject);
+        if key.cluster() == SystemCluster::HomeGrants.id() {
+            let Ok(holders) = self.holders.insert((key.item(), key), lane.subject());
+            self.holders = holders;
         }
         self.entity_grants += usize::from(entity_grant);
         self.timed += usize::from(row.window != [None, None]);
-        self.rows.entry(lane).or_default().insert(key, row);
-        self.placed.insert(key, lane);
+        let Ok(rows) = self.rows.insert((lane, key), row);
+        self.rows = rows;
+        let Ok(placed) = self.placed.insert(key, lane);
+        self.placed = placed;
         Ok(())
     }
 }
@@ -255,19 +290,42 @@ impl AuthorityLanes {
         if let Some(built) = self.0.get() {
             return Ok(built);
         }
-        let mut lanes = Lanes::default();
+        let (mut rows, mut placed, mut holders) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut entity_grants, mut timed) = (0usize, 0usize);
         let mut failed = None;
         for cluster in laned_clusters() {
             let range = RowKey::cluster_range(Scope::Home, cluster.id());
             home.scan(&range, |key, row| {
-                if failed.is_none() {
-                    failed = lanes.place(*key, Some((row.cell(), row.stamp()))).err();
+                if failed.is_some() {
+                    return;
+                }
+                match classify(key, row.cell(), row.stamp()) {
+                    Ok((lane, lane_row)) => {
+                        entity_grants += usize::from(is_entity_grant(key));
+                        timed += usize::from(lane_row.window != [None, None]);
+                        rows.push(Edit::Put((lane, *key), lane_row));
+                        placed.push(Edit::Put(*key, lane));
+                        if key.cluster() == SystemCluster::HomeGrants.id() {
+                            holders.push(Edit::Put((key.item(), *key), lane.subject()));
+                        }
+                    }
+                    Err(error) => failed = Some(error),
                 }
             })?;
         }
         if let Some(error) = failed {
             return Err(error);
         }
+        let Ok(rows) = PTree::new(HeapNodeStore::new()).edit_batch(rows);
+        let Ok(placed) = PTree::new(HeapNodeStore::new()).edit_batch(placed);
+        let Ok(holders) = PTree::new(HeapNodeStore::new()).edit_batch(holders);
+        let lanes = Lanes {
+            rows,
+            placed,
+            entity_grants,
+            timed,
+            holders,
+        };
         Ok(self.0.get_or_init(|| lanes))
     }
 

@@ -20,9 +20,7 @@ use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
-use crate::schema::{
-    decl_numbers, row_layout, DerivedReads, ProbeRows, Produced, RowStore, Schema,
-};
+use crate::schema::{row_layout, DerivedReads, ProbeRows, Produced, RowStore, Schema};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore, RowRegions>;
@@ -302,11 +300,6 @@ fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
 /// Every target `rows` hold: each declaration with each entity of its
 /// table, from the entity directory.
 fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
-    let decls = schema.derived();
-    let tables = decls
-        .iter()
-        .map(|decl| schema.derived_table(decl))
-        .collect::<Result<Vec<_>, Error>>()?;
     let mut targets = Vec::new();
     let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
     let mut corrupt = None;
@@ -314,10 +307,8 @@ fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
         if let Err(error) = DirectoryRow::decode(row.cell()) {
             corrupt.get_or_insert(error);
         }
-        for (decl, table) in decl_numbers(&tables) {
-            if key.entity().table() == *table {
-                targets.push((decl, key.entity()));
-            }
+        for (decl, _) in schema.derived_for_table(key.entity().table()) {
+            targets.push((decl, key.entity()));
         }
     })?;
     if let Some(error) = corrupt {

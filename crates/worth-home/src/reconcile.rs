@@ -144,4 +144,28 @@ impl Home {
         self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary)
             .into_result()
     }
+
+    /// Refuses a write to a branch not reconciled to the program's rule set when the home rolls
+    /// rules out strictly, or while a grant or deny of the home names a row disclosed with an
+    /// owner, as the commit leaves the home: the one revoking the last of them is admitted. A
+    /// reconciling commit — one that checked every rule — is what such a branch still admits.
+    pub(super) fn rollout_admits(&self, tx: &mut worth_relational::Tx) -> Result<(), Error> {
+        let schema = &self.shared.schema;
+        let pending = match self.shared.config.rollout {
+            worth_relational::RolloutPosture::Strict if !tx.reconciles() => {
+                !tx.opening_ref()
+                    .reconciled
+                    .covers(schema.invariant_digest())
+                    || tx.has_class_grant(schema)?
+            }
+            worth_relational::RolloutPosture::Strict
+            | worth_relational::RolloutPosture::Ratchet => false,
+        };
+        match pending {
+            true => Err(Error::BranchNeedsReconciliation {
+                branch: tx.branch(),
+            }),
+            false => Ok(()),
+        }
+    }
 }

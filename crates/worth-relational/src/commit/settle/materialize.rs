@@ -1,5 +1,5 @@
 use crate::commit::{emissions, Tx};
-use crate::constraints::{check_shape, move_claims, Held, Observation};
+use crate::constraints::{check_shape, move_claims, sync_isolated_refs, Held, Observation};
 use crate::derived::{signal, DerivedState};
 use crate::rows::{aspect_key, locate, Scope};
 use crate::schema::ProducerFailure;
@@ -93,10 +93,10 @@ pub(super) fn materialize(
             }
             tx.note_endpoints(aspect);
             if !tx.schema.unique().is_empty() && !tx.schema.emitted(entity.table()) {
-                released.push((entity, placement, aspect, current));
+                released.push((entity, placement, aspect, current.clone()));
                 taken.push((entity, placement, aspect, after.clone()));
             }
-            rows.push((key, after));
+            rows.push((key, current, after));
         }
         if later.len() == waiting.len() {
             break;
@@ -106,9 +106,18 @@ pub(super) fn materialize(
     emissions::erase_unclaimed(tx, names)?;
     let observes = tx.previewer.as_ref();
     move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
-    for (key, after) in rows {
+    for (key, before, after) in rows {
+        if locate(&mut tx.rows, key.entity())?.is_none() {
+            continue;
+        }
+        sync_isolated_refs(
+            &tx.schema,
+            &mut tx.rows,
+            key.entity(),
+            key.aspect(),
+            (before.as_ref(), after.as_ref()),
+        )?;
         match after {
-            _ if locate(&mut tx.rows, key.entity())?.is_none() => {}
             Some(after) => tx.rows.put(key, after)?,
             None => tx.rows.delete(key)?,
         }

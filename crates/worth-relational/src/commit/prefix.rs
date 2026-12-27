@@ -1,7 +1,8 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
+use super::feed::{aspect_at, materialize_opt, IndexChanges, MaterializedChange};
 use super::FieldReader;
-use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet};
 use crate::regions::{Lane, RowCrossing};
 use crate::rows::{Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
@@ -62,10 +63,6 @@ fn originals<'a>(changes: impl Iterator<Item = &'a crate::rows::RowChange>) -> O
         .collect()
 }
 
-fn at(key: RowKey, aspect: SchemaAspectId) -> RowKey {
-    RowKey::new(key.scope(), key.cluster(), key.entity(), aspect)
-}
-
 impl IndexSet {
     /// A single candidate index root for all probes on this draft prefix.
     pub(crate) fn prefix(&self, schema: &Schema, rows: &mut Draft) -> Result<Self, Error> {
@@ -103,20 +100,19 @@ impl IndexSet {
                     || inputs.contains(&key.aspect())
                     || schema.index_owner(aspect) == Some(key.aspect())
                 {
-                    affected.insert(at(*key, aspect));
+                    affected.insert(aspect_at(*key, aspect));
                 }
             }
         }
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
-        let values = |c: &Option<StoredCell>| c.as_ref().map(|v| v.materialize(&pages)).transpose();
-        let (mut crossings, mut edits) = (Vec::new(), Vec::new());
+        let (mut crossings, mut batch) = (Vec::new(), IndexChanges::default());
         for key in affected {
             let (aspect, entity) = (key.aspect(), key.entity());
             let decl = schema.aspect(aspect)?;
             let inputs = decl.index_sources();
             let mut pair = |aspect| -> Result<_, Error> {
-                let k = at(key, aspect);
+                let k = aspect_at(key, aspect);
                 let now = rows.get(&k)?;
                 Ok([originals.get(&k).unwrap_or(&now).clone(), now])
             };
@@ -132,7 +128,10 @@ impl IndexSet {
                 let fixed = schema.producer(aspect).and_then(|(_, d)| d.fixed.as_ref());
                 let project = fixed.ok_or(Error::Schema("missing index projection"))?;
                 let image = |cells: Vec<Option<StoredCell>>| {
-                    let fields = cells.iter().map(values).collect::<Result<Vec<_>, _>>()?;
+                    let fields = cells
+                        .iter()
+                        .map(|c| materialize_opt(&pages, c.as_ref()))
+                        .collect::<Result<Vec<_>, _>>()?;
                     let fields = fields.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
                     match project(entity, &fields).map_err(Error::Producer)? {
                         DerivedOutput::Inline(values) => StoredCell::from_values(values).map(Some),
@@ -148,34 +147,22 @@ impl IndexSet {
             let mut boxes = [None; 2];
             if let (Some(_), [source, ..]) = (decl.spatial_bounds(), inputs) {
                 for (area, image) in boxes.iter_mut().zip(&pair(*source)?) {
-                    *area = box_of(decl, values(image)?.as_deref())?;
+                    *area = box_of(decl, materialize_opt(&pages, image.as_ref())?.as_deref())?;
                 }
             }
-            let (before_values, after_values) = (values(&before)?, values(&after)?);
-            let change = IndexedChange {
+            let entry = MaterializedChange {
+                key,
                 owners,
-                key: &key,
-                before: before_values.as_deref(),
-                after: after_values.as_deref(),
+                before: materialize_opt(&pages, before.as_ref())?,
+                after: materialize_opt(&pages, after.as_ref())?,
                 text_scope: None,
             };
-            stage_crossings(schema, &change, boxes, &pages, &mut crossings)?;
+            stage_crossings(schema, &entry.as_indexed(), boxes, &pages, &mut crossings)?;
             if before != after || owners[0] != owners[1] {
-                edits.push((key, before_values, after_values, owners));
+                batch.push(entry);
             }
         }
-        let mut changes: Vec<_> = edits
-            .iter()
-            .map(|(key, before, after, owners)| IndexedChange {
-                owners: *owners,
-                key,
-                before: before.as_deref(),
-                after: after.as_deref(),
-                text_scope: None,
-            })
-            .collect();
-        changes.sort_by_key(|change| change.after.is_some());
-        self.apply(schema, &changes, IndexDecl::probeable)?;
+        batch.apply(self, schema, IndexDecl::probeable)?;
         Ok(crossings)
     }
 }

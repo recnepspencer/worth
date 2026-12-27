@@ -317,10 +317,16 @@ impl DerivedReads<'_, '_> {
         };
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several such outputs. Each bounds the prefix.
-        for input in self.schema.derived().iter().filter(|d| {
-            (index.index_sources().is_empty() && d.output == aspect)
-                || index.index_sources().contains(&d.output)
-        }) {
+        let sources = index.index_sources();
+        let watched = if sources.is_empty() {
+            std::slice::from_ref(&aspect)
+        } else {
+            sources
+        };
+        for &output in watched {
+            let Some((_, input)) = self.schema.producer(output) else {
+                continue;
+            };
             match input.order {
                 Order::Ranked { .. } => {
                     limit = limit.min(self.settled_ranks(input.output, earlier)?)

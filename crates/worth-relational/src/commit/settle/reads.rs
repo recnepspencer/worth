@@ -40,11 +40,21 @@ pub(super) fn fence_reads(
                     key
                 }
                 SettledRead::Range { low, high, .. } => {
-                    // Rank postings live only in the graph source. Fence the
-                    // whole owner cluster. A parent rank change in another
-                    // table can move a child into an empty prefix.
+                    // Rank postings live only in the graph source. Direct authored
+                    // ranks live in their own table inside the owner's cluster;
+                    // inherited ranks (emitted or rank-parent child tables) depend
+                    // on a parent rank in another table, so retain the owner-cluster
+                    // fence for tables that inherit rank.
                     if low.scope() == Scope::Volatile {
-                        let range = RowKey::cluster_range(Scope::Branch, low.cluster());
+                        let tables = [low.entity().table(), high.entity().table()];
+                        let range = if tables
+                            .into_iter()
+                            .any(|table| tx.schema.inherits_rank(table))
+                        {
+                            RowKey::cluster_range(Scope::Branch, low.cluster())
+                        } else {
+                            RowKey::tables_range(Scope::Branch, low.cluster(), tables)
+                        };
                         fence.range(*range.start(), *range.end())?;
                     } else {
                         fence.range(low, high)?;

@@ -98,11 +98,19 @@ impl Tx {
             audience,
             disclose: &mut disclose,
         };
+        let target = self.schema.invariant_digest();
+        let reconciled = self.reconciles || self.reference.reconciled.covers(target);
+        let markers_ready = self.reconciles
+            || self
+                .base
+                .commit(self.reference.head)?
+                .reconciled
+                .covers(target);
         check_stage(
             &self.schema,
             &mut self.rows,
             &changes,
-            self.transition.laws(),
+            (self.transition.laws(), reconciled, markers_ready),
             (floors, access, work),
             self.previewer.as_ref(),
         )

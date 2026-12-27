@@ -6,19 +6,27 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use super::candidate::RowCandidate;
+use super::candidate::{RowCandidate, SavedWrite};
 use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
-use super::read_set::ReadSet;
+use super::read_set::{ReadSet, SettlementReads};
 use super::space::{RowChange, RowSpace};
 use crate::Error;
+
+/// Records each key's first pre-stage state: candidate snapshot for O(touched)
+/// rollback and, when requested by `begin_stage`, its prior cell image.
+#[derive(Clone)]
+pub(super) struct StageLog {
+    cells: bool,
+    pub(super) entries: BTreeMap<RowKey, (Option<Option<StoredCell>>, SavedWrite)>,
+}
 
 #[derive(Clone)]
 pub struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
-    pub(super) originals: Option<BTreeMap<RowKey, Option<StoredCell>>>,
+    pub(super) originals: Option<StageLog>,
 }
 
 impl Draft {
@@ -70,18 +78,48 @@ impl Draft {
         self.candidate = saved.candidate;
     }
 
-    /// Roll back only pending writes on refusal. The caller can act on
-    /// the refusal, so every read that decided it still fences publication.
+    /// Roll back only pending writes on refusal, unwinding touched keys via
+    /// stage records in O(touched log W) instead of cloning the full candidate.
+    /// The caller can act on the refusal, so every read that decided it still
+    /// fences publication.
     pub(crate) fn try_write(
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let saved = self.fork();
-        if let Err(error) = write(self) {
-            self.restore(saved);
-            return Err(error);
+        let outer = self.originals.take();
+        let phase = self.candidate.phase();
+        self.originals = Some(StageLog {
+            cells: outer.is_some(),
+            entries: BTreeMap::new(),
+        });
+        let result = write(self);
+        let inner = self.originals.take();
+        match result {
+            Ok(()) => {
+                if let Some(mut outer) = outer {
+                    if let Some(inner) = inner {
+                        for (key, record) in inner.entries {
+                            outer.entries.entry(key).or_insert(record);
+                        }
+                    }
+                    self.originals = Some(outer);
+                }
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(inner) = inner
+                    && (!inner.entries.is_empty() || self.candidate.phase() != phase)
+                {
+                    let candidate = Arc::make_mut(&mut self.candidate);
+                    for (key, (_, saved)) in inner.entries {
+                        candidate.restore_key(key, saved);
+                    }
+                    candidate.enter_phase(phase);
+                }
+                self.originals = outer;
+                Err(error)
+            }
         }
-        Ok(())
     }
 
     pub fn get(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
@@ -156,64 +194,6 @@ impl Draft {
         true
     }
 
-    /// Walks up to `limit` live keyed records in `space` matching `prefix`
-    /// after `after`, joining this draft's read set and merging staged writes.
-    pub(crate) fn scan_keyed_records(
-        &mut self,
-        space: &str,
-        prefix: &[u8],
-        after: Option<RowKey>,
-        limit: usize,
-        now: Option<worth_value::Timestamp>,
-    ) -> Result<
-        (
-            Vec<(RowKey, worth_value::InlineBytes, Vec<worth_value::Value>)>,
-            Option<RowKey>,
-        ),
-        Error,
-    > {
-        use super::keyed_record::{
-            keyed_record_prefix_range, keyed_row_parts, next_keyed_record_key,
-        };
-        if limit == 0 {
-            return Ok((Vec::new(), None));
-        }
-        let base = keyed_record_prefix_range(space, prefix);
-        let start = match after {
-            Some(prev) => match next_keyed_record_key(prev) {
-                Some(next) => next.max(*base.start()),
-                None => return Ok((Vec::new(), None)),
-            },
-            None => *base.start(),
-        };
-        if start > *base.end() {
-            return Ok((Vec::new(), None));
-        }
-        let pages = self.candidate.base().pages().clone();
-        let mut items = Vec::with_capacity(limit.min(256));
-        let mut has_more = false;
-        self.scan_while(&(start..=*base.end()), false, |key, cell| {
-            let Some((ukey, expiry, payload)) =
-                keyed_row_parts(Some(cell.materialize(&pages)?.to_vec()))?
-            else {
-                return Ok(true);
-            };
-            if !ukey.as_bytes().starts_with(prefix)
-                || matches!((now, expiry), (Some(at), Some(exp)) if exp <= at)
-            {
-                return Ok(true);
-            }
-            if items.len() == limit {
-                has_more = true;
-                return Ok(false);
-            }
-            items.push((*key, ukey, payload));
-            Ok(true)
-        })?;
-        let next = has_more.then(|| items.last().map(|(k, _, _)| *k)).flatten();
-        Ok((items, next))
-    }
-
     pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
         self.note_range_read(range)?;
         self.candidate.count(range)
@@ -221,19 +201,30 @@ impl Draft {
 
     /// Capture each pre-stage cell once, including indirect edge cleanup.
     pub fn begin_stage(&mut self) {
-        self.originals = Some(BTreeMap::new());
+        self.originals = Some(StageLog {
+            cells: true,
+            entries: BTreeMap::new(),
+        });
     }
 
     pub fn end_stage(&mut self) -> BTreeMap<RowKey, Option<StoredCell>> {
-        self.originals.take().unwrap_or_default()
+        let Some(stage) = self.originals.take() else {
+            return BTreeMap::new();
+        };
+        stage
+            .entries
+            .into_iter()
+            .map(|(key, (cell, _))| (key, cell.flatten()))
+            .collect()
     }
 
     fn note_write(&mut self, key: RowKey) -> Result<(), Error> {
         self.note_read(&key)?;
-        if let Some(originals) = &mut self.originals
-            && let Entry::Vacant(at) = originals.entry(key)
+        if let Some(stage) = &mut self.originals
+            && let Entry::Vacant(at) = stage.entries.entry(key)
         {
-            at.insert(self.candidate.get(&key)?);
+            let cell = stage.cells.then(|| self.candidate.get(&key)).transpose()?;
+            at.insert((cell, self.candidate.snapshot_key(&key)));
         }
         Ok(())
     }
@@ -325,14 +316,7 @@ impl Draft {
     /// Fence the base in dependency order. Keep separate leaf positions
     /// for entity bundles, directory rows and the edges between them.
     pub(crate) fn settlement_reads(&mut self) -> SettlementReads<'_> {
-        let base = self.candidate.base();
-        SettlementReads {
-            reads: &mut self.reads,
-            base,
-            fields: RowCursor::new(base),
-            system: RowCursor::new(base),
-            edges: RowCursor::new(base),
-        }
+        SettlementReads::new(&mut self.reads, self.candidate.base())
     }
 
     /// Records a read of `key` made on the draft's behalf through another
@@ -351,42 +335,6 @@ impl Draft {
         let bounds = (*range.start(), *range.end());
         if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse(bounds)) {
             let seen = self.candidate.base().range_stamp(range)?;
-            entry.insert(seen);
-        }
-        Ok(())
-    }
-}
-
-/// The graph evaluates against authored rows. Its observations name
-/// keys, while the writer's proof must always use pre-action versions.
-pub(crate) struct SettlementReads<'a> {
-    reads: &'a mut ReadSet,
-    base: &'a RowSpace,
-    fields: RowCursor<'a>,
-    system: RowCursor<'a>,
-    edges: RowCursor<'a>,
-}
-
-impl SettlementReads<'_> {
-    pub(crate) fn point(&mut self, key: RowKey) -> Result<(), Error> {
-        if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(key)) {
-            let cursor = if key.bundled() {
-                &mut self.fields
-            } else {
-                &mut self.system
-            };
-            entry.insert(cursor.atom(&key)?.map(|row| row.stamp()));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn range(&mut self, low: RowKey, high: RowKey) -> Result<(), Error> {
-        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse((low, high))) {
-            let range = low..=high;
-            let seen = match self.edges.adjacency(&range) {
-                Some((stamp, _)) => stamp,
-                None => self.base.range_stamp(&range)?,
-            };
             entry.insert(seen);
         }
         Ok(())

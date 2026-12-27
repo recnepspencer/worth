@@ -223,7 +223,6 @@ impl DerivedDecl {
     pub fn keyed(&self) -> bool {
         !self.emits.is_empty() || !self.links.is_empty()
     }
-
     pub fn output(&self) -> SchemaAspectId {
         self.output
     }
@@ -239,18 +238,17 @@ impl Schema {
         self.0.phases.get(&output).copied()
     }
 
-    /// The producer of `output`, with the number its targets carry.
-    pub(crate) fn producer(&self, output: SchemaAspectId) -> Option<(u32, &DerivedDecl)> {
-        decl_numbers(self.derived()).find(|(_, d)| d.output == output)
-    }
-
     pub(crate) fn numbered(&self, decl: u32) -> Result<&DerivedDecl, Error> {
         (self.derived().get(worth_id::u32_to_usize(decl)))
             .ok_or(Error::Schema("a derived target names no declaration"))
     }
 
     pub(crate) fn produces(&self, aspect: SchemaAspectId) -> bool {
-        self.producer(aspect).is_some()
+        self.0.derived_by_output.contains_key(&aspect)
+    }
+
+    pub(crate) fn has_derived_for_table(&self, table: TableId) -> bool {
+        self.0.derived_by_table.contains_key(&table)
     }
 
     /// Whether an action supplies this table’s witness lists.
@@ -284,11 +282,6 @@ impl Schema {
         self.0.ranks.get(&table).copied()
     }
 
-    /// Whether rows use their disclosure owner's cluster, including emitted children.
-    pub fn in_disclosure_class(&self, table: TableId) -> bool {
-        self.classes().class_of(table).is_some()
-    }
-
     /// Whether producers may name the rows they emit.
     pub(crate) fn names_emissions(&self) -> bool {
         !self.0.schemes.is_empty() && !self.0.emitted.is_empty()
@@ -309,14 +302,6 @@ impl Schema {
                     || d.follows_emissions()
                     || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
             })
-    }
-
-    pub fn disclosure_owner_table(&self, table: TableId) -> bool {
-        self.classes().class_of(table) == Some(table)
-    }
-
-    pub(crate) fn disclosed_output(&self, table: TableId) -> bool {
-        self.emitted(table) && self.classes().child(table).is_some()
     }
 
     pub fn emitted_link(&self, kind: u32) -> bool {
@@ -372,8 +357,11 @@ impl Schema {
         key: &crate::rows::RowKey,
         authored: bool,
     ) -> Result<bool, Error> {
-        use crate::rows::{ClusterSpec, RowMergeMode};
-        if key.cluster() == crate::rows::SystemCluster::Witnesses.id() {
+        use crate::rows::{ClusterSpec, RowMergeMode, SystemCluster};
+        if key.cluster() == SystemCluster::Witnesses.id()
+            || key.cluster() == SystemCluster::IsolatedRefs.id()
+            || key.cluster() == SystemCluster::Noncanonical.id()
+        {
             return Ok(false);
         }
         if !authored

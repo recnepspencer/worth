@@ -303,7 +303,7 @@ fn fold_lane(
         if matches!(fold, Fold::Basis(_)) && row.opens_branch {
             continue;
         }
-        hash = fold_key(hash.fixed(&[1]), key)
+        hash = fold_key(hash.fixed(&[1]), &key)
             .fixed(&row.stamp.epoch().get().to_le_bytes())
             .fixed(&row.stamp.seq().get().to_le_bytes());
         let [valid_from, expires_at] = row.window;

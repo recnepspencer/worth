@@ -241,8 +241,8 @@ pub(super) fn check_retirement_clock<'a>(
 /// The rule set a commit sealed with `stamp` on `seen` carries once rebased onto `current`. A
 /// commit lands reconciled on a reconciled head; one that reconciled the branch itself (every
 /// row it read still holds) stays reconciled; one that only inherited the stamp of a head since
-/// rewound past its reconciliation is refused, as what it relied on changed; any other lands
-/// with the head's own set.
+/// rewound past its reconciliation is refused, as what it relied on changed; a pending write
+/// under another rule set clears inherited reconciliation evidence.
 fn restamped(
     stamp: InvariantSetDigest,
     (seen, current): (&BranchRef, &BranchRef),
@@ -253,7 +253,7 @@ fn restamped(
         (true, _) => Ok(target),
         (false, true) if reconciling => Ok(target),
         (false, true) => Err(Error::Conflict(ConflictReason::ReadSetChanged)),
-        (false, false) => Ok(current.reconciled),
+        (false, false) => Ok(InvariantSetDigest::UNRECONCILED),
     }
 }
 

@@ -189,11 +189,12 @@ pub(crate) fn seal(
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
     // Sealing checked every edited row against the program's rules; a
-    // branch whose other rows were known to keep them still does.
+    // branch whose other rows were known to keep them still does, while a
+    // pending write under another rule set invalidates inherited evidence.
     let target = tx.schema.invariant_digest();
     let reconciled = match tx.reconciles || tx.reference.reconciled.covers(target) {
         true => target,
-        false => tx.reference.reconciled,
+        false => crate::schema::InvariantSetDigest::UNRECONCILED,
     };
     // Break glass must be able to record its audit while a gate refuses.
     let mut snapshot = if governed || tx.audits {
