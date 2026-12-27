@@ -1,7 +1,7 @@
 //! Home-ledger rows a branch movement or a transaction reads back: a tag's
 //! commit and a branch's count of references to a global record.
 
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
 use worth_merge::ApprovalDigest;
 use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
 
@@ -110,7 +110,7 @@ impl MergeReviewRow {
     /// the writer's root. A racing review forces the decision to repeat.
     pub fn deletions(
         rows: &crate::rows::RowSpace,
-        pair: (BranchId, BranchId),
+        pair: worth_id::BranchMergePair,
     ) -> Result<Vec<crate::rows::LoggedWrite>, Error> {
         let mut deleted = Vec::new();
         rows.scan(&Self::base(pair).items_range(), |key, _| {
@@ -121,7 +121,7 @@ impl MergeReviewRow {
 
     // Records aspects 0 and 1 hold ordinary records and reference markers.
     // Both full-width branch ids fit in one EntityId, without hashing.
-    pub fn base((target, source): (BranchId, BranchId)) -> RowKey {
+    pub fn base(worth_id::BranchMergePair { target, source }: worth_id::BranchMergePair) -> RowKey {
         let bytes = (u128::from(source.get()) << 64) | u128::from(target.get());
         RowKey::system(
             SystemCluster::Records,

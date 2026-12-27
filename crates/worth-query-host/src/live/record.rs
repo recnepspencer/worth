@@ -19,6 +19,8 @@ impl<P> Home<P> {
     /// Wakes `watcher` when durable keyed record `key` of `R` is written or
     /// deleted, or when its own authority on its branch moves. `wake` runs
     /// once until [`RecordWatch::changed`] and should only schedule a read.
+    /// An expired record reads as absent from its deadline, and wakes when
+    /// the home retires it.
     /// Records are governance's to read, so only a holder of the home may
     /// tell a session when one moves; a session of another home is refused.
     pub fn watch_record<R: WorthRecord>(

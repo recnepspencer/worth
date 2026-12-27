@@ -45,8 +45,8 @@ impl ReadingKey {
     pub fn branch(self) -> BranchId {
         self.branch
     }
-    // Only name observations without a relation policy compare across placements.
-    fn for_names(mut self) -> Self {
+    // Exact observations can cross placements only without a relation policy.
+    fn across_placements(mut self) -> Self {
         if !self.policy_bound {
             self.epoch = None;
         }
@@ -158,7 +158,7 @@ impl Readings {
         let (before, after) = roots;
         for edit in &step.steps {
             match edit {
-                Step::Fork(from, to, _) => {
+                Step::Fork(worth_id::BranchTransition { from, branch: to }, _) => {
                     if let Ok(reference) = after.reference(*to) {
                         self.parents.insert(*to, (*from, reference.head()));
                     }
@@ -219,8 +219,8 @@ impl Readings {
             .get_mut(&key.branch)
             .ok_or(Error::UnknownBranch(key.branch))?;
         b.used = self.tick;
-        let key = if reads.names_only() {
-            key.for_names()
+        let key = if reads.compares_placements() {
+            key.across_placements()
         } else {
             key
         };

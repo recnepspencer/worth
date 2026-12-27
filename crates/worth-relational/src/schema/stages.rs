@@ -185,6 +185,17 @@ fn projections(c: &mut Catalog) -> Result<(), Error> {
                 .ok_or(Error::UnknownAspect(*writer))?
                 .table();
         }
+        if c.rank_parents.contains_key(&table) {
+            let rank = c
+                .ranks
+                .get(&table)
+                .ok_or(Error::Schema("missing parent rank"))?;
+            table = c
+                .aspects
+                .get(rank)
+                .ok_or(Error::UnknownAspect(*rank))?
+                .table();
+        }
         let slot = c
             .footprints
             .entry(table)
@@ -271,6 +282,7 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
             Order::Ranked { .. } => !matches!(c.phases.get(field), Some(Phase::Ranked(_))),
             Order::Unranked => true,
         } || c.emitted.contains_key(&table)
+            || c.rank_parents.contains_key(&table)
             || c.aspects.get(field).is_none_or(|a| {
                 a.table() != table
                     || a.policies()

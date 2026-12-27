@@ -46,8 +46,8 @@ pub use query::{
     CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
 };
 pub use record::{
-    AdmitsReader, BranchRead, Owned, RecordAccess, RecordDecl, RecordPlacement, WorthAspect,
-    WorthRecord,
+    AdmitsReader, BranchRead, Expiring, Owned, Permanent, RecordAccess, RecordDecl, RecordExpiry,
+    RecordPlacement, WorthAspect, WorthRecord,
 };
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
 pub use scheme::{NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme};

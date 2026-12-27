@@ -140,9 +140,19 @@ pub struct EffectIntent {
     pub destination: u64,
     pub operation: u64,
     pub payload: EffectPayload,
+    /// Per-effect send limit; `None` uses the home's [`EffectRetry`](super::EffectRetry) default.
+    pub max_sends: Option<u32>,
 }
 
 impl EffectIntent {
+    /// Whether `self` and `other` name the same provider operation,
+    /// ignoring per-effect scheduling metadata such as `max_sends`.
+    pub fn same_operation(&self, other: &Self) -> bool {
+        self.destination == other.destination
+            && self.operation == other.operation
+            && self.payload == other.payload
+    }
+
     /// The key this intent is sent under from `home`.
     pub fn key(&self, home: HomeId) -> IdempotencyKey {
         let hash = Derivation::new(Domain::Effect);
@@ -303,6 +313,7 @@ pub fn encode_effect(record: &EffectRecord) -> StoredCell {
                 destination,
                 operation,
                 payload,
+                max_sends,
             },
         origin,
         origin_clock,
@@ -317,6 +328,7 @@ pub fn encode_effect(record: &EffectRecord) -> StoredCell {
         destination: *destination,
         operation: *operation,
         payload: payload.cell(),
+        max_sends: *max_sends,
         origin: origin.get(),
         origin_clock: *origin_clock,
         claims: *claims,
@@ -334,6 +346,7 @@ pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
         destination,
         operation,
         payload,
+        max_sends,
         origin,
         origin_clock,
         claims,
@@ -348,6 +361,7 @@ pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
             destination,
             operation,
             payload: EffectPayload::of_cell(payload),
+            max_sends,
         },
         origin: BranchId::new(origin),
         origin_clock,

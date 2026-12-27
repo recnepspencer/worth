@@ -143,7 +143,12 @@ fn mutually_producing_nodes_refuse_at_the_lean_cycle_vector_node() {
         .collect();
     let cycle_at = nodes[usize::try_from(expected[0]).expect("index")];
     let settled = graph.settle_eager(&serial()).map(|_| ());
-    assert_eq!(settled, Err(Error::Cycle { node: cycle_at }));
+    assert_eq!(
+        settled,
+        Err(worth_signal::StoreFault::Domain(Error::Cycle {
+            node: cycle_at
+        }))
+    );
 }
 
 #[test]

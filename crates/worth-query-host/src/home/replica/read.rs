@@ -2,7 +2,8 @@
 //! without holding any writer, disclosure or reactor lock. Disconnect,
 //! saturation and timeout all take the same local re-open path.
 use super::{Core, Digest, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource};
-use crate::{home::Fenced, EntityId, Error, Value};
+use crate::home::ReplicaRow;
+use crate::{home::Fenced, EntityId, Error};
 use std::{
     sync::{
         mpsc::{sync_channel, SyncSender},
@@ -13,7 +14,6 @@ use std::{
 use worth_home::{ReplicaGrant, WorkLaneMask};
 use worth_signal::DeliveryCursor;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
-type Row = Option<Vec<Option<Option<Value>>>>;
 struct Pending {
     digest: Digest,
     request: Option<Vec<u8>>,
@@ -100,7 +100,7 @@ impl ReplicaConnection {
         let resume = source.resume(receipt)?;
         let mut routes = source.home.core.replica.lock()?;
         if self.route.channel != source.channel() || !routes.active(&self.route) {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         let mut lane = self.route.lane.lock()?;
         lane.applied = None;
@@ -116,7 +116,7 @@ impl ReplicaConnection {
         } else if expected.is_none() {
             routes.reset()?;
         } else {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(())
     }
@@ -127,14 +127,14 @@ impl ReplicaConnection {
         resume: &[u8],
     ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
         if self.route.channel != source.channel() {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         self.take_published()?;
         source.offer(self.route.principal, resume, Some(&self.route))
     }
 
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {
-        let core = self.core.upgrade().ok_or(Error::ReplicaRole)?;
+        let core = self.core.upgrade().ok_or(worth_store::Error::ReplicaRole)?;
         let routes = core.replica.lock()?;
         let mut lane = self.route.lane.lock()?;
         if !routes.active(&self.route) || !lane.applied.is_some_and(|p| routes.delegates(p)) {
@@ -144,7 +144,9 @@ impl ReplicaConnection {
         Ok(lane.pending.as_mut().and_then(|p| p.request.take()))
     }
     pub fn answer(&self, bytes: &[u8]) -> Result<(), Error> {
-        let (digest, response) = bytes.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+        let (digest, response) = bytes
+            .split_first_chunk::<32>()
+            .ok_or(worth_store::Error::ReplicaRole)?;
         let mut lane = self.route.lane.lock()?;
         if lane
             .pending
@@ -202,7 +204,7 @@ impl Route {
         core: &Core,
         fenced: &Fenced,
         id: EntityId,
-    ) -> Option<(Row, i64, ReplicaPoint)> {
+    ) -> Option<(ReplicaRow, i64, ReplicaPoint)> {
         let point = self.lane.lock().ok()?.applied?;
         if !self.eligible(core, fenced, point) {
             return None;
@@ -275,10 +277,10 @@ impl<P> ReadReplica<P> {
     pub fn respond(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let (digest, _) = request
             .split_first_chunk::<32>()
-            .ok_or(Error::ReplicaRole)?;
+            .ok_or(worth_store::Error::ReplicaRole)?;
         let grant = self.inner.rel.admit(&self.site().key, request)?;
         let layout = self.inner.lowered.layout(grant.row().table())?;
-        let row: Row = grant
+        let row: ReplicaRow = grant
             .fields(&layout.field_aspects())?
             .map(|(_, fields)| {
                 layout

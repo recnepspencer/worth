@@ -28,6 +28,7 @@ fn intent(operation: u64) -> EffectIntent {
         destination: 9,
         operation,
         payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+        max_sends: None,
     }
 }
 

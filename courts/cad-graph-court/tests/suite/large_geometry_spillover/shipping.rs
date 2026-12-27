@@ -13,7 +13,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, ArchivePlan, BackupArchive, BackupId, BackupRequest, CommitId, EntityId, Error, Grant,
     GrantTarget, Home, HomeId, PinnedSnapshot, RamDisk, RamMedia, RangeReceipt, ReadReplica,
-    RecoveryLimits, ReplicaSite, Rights, MAIN,
+    RecoveryLimits, ReplicaSite, Rights, StoreError, MAIN,
 };
 
 use super::program::{
@@ -202,7 +202,7 @@ fn replicate(
             Ok(Some((_, packet))) => packet,
             Ok(None) => return (parts, bytes),
             // A base cuts a checkpoint, which waits for the archive.
-            Err(Error::ArchiveBehind) => {
+            Err(Error::Store(e)) if matches!(*e, StoreError::ArchiveBehind) => {
                 ship(home, archive);
                 continue;
             }

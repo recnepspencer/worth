@@ -31,7 +31,9 @@ fn source_of_fifty() -> (CellGraph, SourceId) {
     (graph, source)
 }
 
-fn row_reader(source: SourceId) -> worth_signal::Signal<u64, i64, Cell> {
+fn row_reader(
+    source: SourceId,
+) -> worth_signal::Signal<worth_signal::SignalFamily<u64, i64, Cell>> {
     over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)))
 }
 
@@ -189,7 +191,9 @@ fn subset_hydration_after_a_producer_is_declared_refuses_a_stale_reader_of_hydra
     // it no longer shows the graph, though the stamps still agree.
     assert_eq!(
         cold.hydrate_settled_subset(only(down)),
-        Err(Error::InvalidSettled { node: down })
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: down
+        }))
     );
     assert_eq!(cold.get(down, &serial()).expect("get"), Some(&8));
 }

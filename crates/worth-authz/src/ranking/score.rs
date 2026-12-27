@@ -14,7 +14,7 @@ use super::store::{CorpusStore, DocumentKey};
 use crate::disclosure::Disclosure;
 use crate::facts::RowRef;
 use crate::rebac::PartitionAccess;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
@@ -61,9 +61,9 @@ where
         query: &[&str],
         disclosure: &Disclosure<'_>,
         limit: usize,
-    ) -> Result<Vec<RankedRow>, Error<E>> {
+    ) -> Result<Vec<RankedRow>, StoreFault<E>> {
         if limit == 0 {
-            return Err(Error::ZeroLimit);
+            return Err(StoreFault::Domain(Error::ZeroLimit));
         }
         let mut visible = VisibleCorpus::for_query(query);
         let scopes = self
@@ -72,19 +72,19 @@ where
             .map(|entry| entry.map(|(scope, _)| scope));
         let scopes: Vec<ScopeKey> = scopes
             .collect::<Result<_, E>>()
-            .map_err(Error::CorpusStore)?;
+            .map_err(StoreFault::Storage)?;
         for scope in scopes {
             match disclosure.partition_access(scope, self.needs) {
                 PartitionAccess::Whole => self
                     .fold_whole_partition(scope, &mut visible)
-                    .map_err(Error::CorpusStore)?,
+                    .map_err(StoreFault::Storage)?,
                 PartitionAccess::PerRow => {
                     self.fold_visible_rows(scope, disclosure, &mut visible)?
                 }
                 PartitionAccess::Hidden => {}
             }
         }
-        visible.top(limit)
+        Ok(visible.top(limit)?)
     }
 
     /// A wholly visible partition: its maintained summaries are exactly its
@@ -142,7 +142,7 @@ where
         scope: ScopeKey,
         disclosure: &Disclosure<'_>,
         visible: &mut VisibleCorpus<'_>,
-    ) -> Result<(), Error<E>> {
+    ) -> Result<(), StoreFault<E>> {
         let mut members: Vec<EntityId> = Vec::new();
         self.documents
             .visit(
@@ -150,16 +150,16 @@ where
                 |_| true,
                 |(_, entity), _| members.push(*entity),
             )
-            .map_err(Error::CorpusStore)?;
+            .map_err(StoreFault::Storage)?;
         for entity in members {
             let row = RowRef::new(entity, scope);
-            if !disclosure.allows(row, self.needs).map_err(Error::widen)? {
+            if !disclosure.allows(row, self.needs)? {
                 continue;
             }
             let Some(entry) = self
                 .documents
                 .get(&(scope, entity))
-                .map_err(Error::CorpusStore)?
+                .map_err(StoreFault::Storage)?
             else {
                 continue;
             };
@@ -203,7 +203,7 @@ impl<'q> VisibleCorpus<'q> {
 
     /// Scores every candidate against the visible statistics, then keeps the
     /// best `limit`.
-    fn top<E>(self, limit: usize) -> Result<Vec<RankedRow>, Error<E>> {
+    fn top(self, limit: usize) -> Result<Vec<RankedRow>, Error> {
         if self.documents == 0 || self.total_length == 0 {
             return Ok(Vec::new());
         }
@@ -237,7 +237,7 @@ impl<'q> VisibleCorpus<'q> {
                         .map_err(|error| Error::Expression(error.to_string()))?,
                 })
             })
-            .collect::<Result<_, Error<E>>>()?;
+            .collect::<Result<_, Error>>()?;
         // Equal scores rank by entity, never by the scope that holds them.
         ranked.sort_by(|left, right| {
             (right.score.cmp(&left.score)).then(left.row.entity().cmp(&right.row.entity()))

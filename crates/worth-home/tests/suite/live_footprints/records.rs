@@ -1,7 +1,7 @@
 //! A home record belongs to no branch and no row, so only an interest that
 //! names it hears of it.
 use super::*;
-use worth_relational::record_id;
+use worth_relational::keyed_record_key;
 
 const SPACE: &str = "worth.record.job";
 
@@ -13,7 +13,7 @@ fn write(home: &Home, key: &[u8], fields: Option<Vec<Value>>) {
 #[test]
 fn a_home_record_wakes_only_the_interest_that_names_it_until_it_is_renamed_or_dropped() {
     let (home, node) = world();
-    let named = |key: &[u8]| WatchFootprint::new().home_record(record_id(SPACE, key));
+    let named = |key: &[u8]| WatchFootprint::new().home_record(keyed_record_key(SPACE, key));
     let first = home.subscribe(MAIN, principal(READER)).unwrap();
     first.narrow(named(b"first")).unwrap();
     let second = first.share().unwrap();
@@ -43,7 +43,7 @@ fn a_reader_that_may_not_enter_its_branch_hears_of_no_record() {
     let home = home();
     let watch = home.subscribe(MAIN, principal(READER)).unwrap();
     watch
-        .narrow(WatchFootprint::new().home_record(record_id(SPACE, b"job")))
+        .narrow(WatchFootprint::new().home_record(keyed_record_key(SPACE, b"job")))
         .unwrap();
     let wakes = woken(&watch);
     write(&home, b"job", Some(vec![Value::UInt(1)]));

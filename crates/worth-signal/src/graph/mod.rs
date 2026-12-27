@@ -22,7 +22,7 @@
 //! [`Graph::clone`] costs the same whatever the row count, and the first
 //! write after a fork copies a page or a tree path, never a whole index. A
 //! source's rows are the caller's own tree, never a copy. A row the store
-//! fails to load refuses the call with [`Error::SourceRead`] and leaves the
+//! fails to load refuses the call with [`StoreFault::Storage`](crate::StoreFault::Storage) and leaves the
 //! graph as it was.
 //!
 //! Nodes come and go: [`Batch::remove`] takes one out in a commit,
@@ -91,7 +91,9 @@ pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 pub use explain::{Cause, Explanation, ReadRole, Reading};
 pub use impact::{CausalBudget, Impact, ImpactSeed};
 pub use layout::SourceLayout;
-pub use node::{EvaluationMode, External, History, NodeId, NodeSpec, Pure, Settlement, Signal};
+pub use node::{
+    EvaluationMode, External, History, NodeId, NodeSpec, Pure, Settlement, Signal, SignalFamily,
+};
 pub use obligation::{
     AsyncPolicy, AttemptId, Backoff, Command, Completion, CompletionToken, ObligationParts, Phase,
     RetryLimit, RetryPolicy, Serving, Supersede,
@@ -104,11 +106,11 @@ pub use source::SourceId;
 pub use stage::EvaluatedWave;
 
 use crate::graph::branch::Branch;
-use crate::graph::node::Derived;
+
 use crate::graph::schema::{GraphSchema, Kind};
 use crate::graph::slot::Slot;
 use crate::graph::source::SourceState;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// A graph of inputs, keyed row sources and derived nodes over values `V`,
 /// reading rows `R` keyed by `K` from snapshots whose nodes live in `N`, and
@@ -162,20 +164,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
     }
 
-    pub fn add_input(&mut self, value: V) -> Result<NodeId, Error<N::Error>> {
+    pub fn add_input(&mut self, value: V) -> Result<NodeId, Error> {
         let slot = Slot::new(Some(value), true);
         self.push(Kind::Input, slot)
     }
 
     /// Adds a derived node. It has no output until it first settles.
-    pub fn add(
-        &mut self,
-        spec: impl Into<NodeSpec<K, V, R, N, G>>,
-    ) -> Result<NodeId, Error<N::Error>> {
+    pub fn add(&mut self, spec: impl Into<NodeSpec<K, V, R, N, G>>) -> Result<NodeId, Error> {
         self.add_derived(spec.into().0.ok_or(Error::DuplicateGate)?)
     }
 
-    fn add_derived(&mut self, derived: Derived<K, V, R, N, G>) -> Result<NodeId, Error<N::Error>> {
+    fn add_derived(&mut self, derived: SignalFamily<K, V, R, N, G>) -> Result<NodeId, Error> {
         if let Some((node, _)) = derived.predicate {
             self.check(node)?;
         }
@@ -207,7 +206,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub fn add_source(
         &mut self,
         rows: PTree<K, R, CountAndMaxStamp, N>,
-    ) -> Result<SourceId, Error<N::Error>> {
+    ) -> Result<SourceId, Error> {
         self.add_source_with(rows, SourceLayout::whole())
     }
 
@@ -218,7 +217,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         rows: PTree<K, R, CountAndMaxStamp, N>,
         layout: SourceLayout<K, R>,
-    ) -> Result<SourceId, Error<N::Error>> {
+    ) -> Result<SourceId, Error> {
         let source = SourceId::new(self.schema.sources);
         if rows
             .summary()
@@ -240,7 +239,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         node: NodeId,
         work: &worth_exec::Work,
-    ) -> Result<Option<&V>, Error<N::Error>> {
+    ) -> Result<Option<&V>, StoreFault<N::Error>> {
         self.check(node)?;
         let mut report = SettleReport::default();
         let savepoint = self.savepoint();
@@ -255,6 +254,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         let result = self.conclude(savepoint, result);
         result?;
         self.assert_structure();
-        self.peek(node)
+        Ok(self.peek(node)?)
     }
 }

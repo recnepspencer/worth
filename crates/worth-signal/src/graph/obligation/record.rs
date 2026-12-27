@@ -84,7 +84,7 @@ impl Record {
 
     /// Evaluate policy before the final reader set is known. A running
     /// attempt can end here, but its replacement cannot start here.
-    pub(super) fn step<E>(&self, event: Event, now: Tick) -> Result<Self, Error<E>> {
+    pub(super) fn step(&self, event: Event, now: Tick) -> Result<Self, Error> {
         let mut next = self.clone();
         match event {
             Event::Invalidate | Event::Defer => next.invalidate(now, event == Event::Defer)?,
@@ -95,12 +95,12 @@ impl Record {
 
     /// Commit records an outcome only. A serialized rerun becomes a stale
     /// success or a cancelled failure, both eligible for a subsequent start.
-    pub(crate) fn complete<E>(
+    pub(crate) fn complete(
         &self,
         attempt: AttemptId,
         succeeded: bool,
         now: Tick,
-    ) -> Result<Self, Error<E>> {
+    ) -> Result<Self, Error> {
         let Phase::Running {
             attempt: current,
             try_number,
@@ -174,14 +174,14 @@ impl Record {
         self.needs_start().then_some(1)
     }
 
-    pub(in crate::graph) fn deadline<E>(&self, now: Tick) -> Result<Option<Tick>, Error<E>> {
+    pub(in crate::graph) fn deadline(&self, now: Tick) -> Result<Option<Tick>, Error> {
         self.policy
             .timeout
             .map(|span| now.after(span).ok_or(Error::TimeOverflow))
             .transpose()
     }
 
-    pub(super) fn start<E>(&mut self, try_number: u32, now: Tick) -> Result<AttemptId, Error<E>> {
+    pub(super) fn start(&mut self, try_number: u32, now: Tick) -> Result<AttemptId, Error> {
         debug_assert!(!self.waiters.is_empty() && self.due(now) == Some(try_number));
         let deadline = self.deadline(now)?;
         let attempt = AttemptId::new(self.next_attempt);
@@ -222,7 +222,7 @@ impl Record {
         }
     }
 
-    fn invalidate<E>(&mut self, now: Tick, deferred: bool) -> Result<(), Error<E>> {
+    fn invalidate(&mut self, now: Tick, deferred: bool) -> Result<(), Error> {
         self.deferred = deferred;
         if self.next_attempt == 0 {
             return Ok(());

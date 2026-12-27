@@ -19,7 +19,7 @@ fn cell(value: &i64, stamp: Stamp) -> Option<Cell> {
 }
 
 /// A node summing the rows of `source` in `0..=9`.
-fn sum_of(source: SourceId) -> worth_signal::Signal<u64, i64, Cell> {
+fn sum_of(source: SourceId) -> worth_signal::Signal<worth_signal::SignalFamily<u64, i64, Cell>> {
     over_cells(move |reads| {
         let mut sum = 0;
         reads.scan(source, &0..=&9, |_, row| sum += row.value)?;
@@ -206,7 +206,9 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
     let (mut cold, ..) = declare();
     assert_eq!(
         cold.hydrate_settled(stale),
-        Err(Error::InvalidSettled { node: scan })
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: scan
+        }))
     );
     cold.hydrate_settled(parts).expect("hydrate");
     assert_eq!(cold.peek(scan).expect("peek"), Some(&44));

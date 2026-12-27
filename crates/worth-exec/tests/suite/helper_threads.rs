@@ -1,9 +1,7 @@
-//! Work reporting its helpers names, for each one running a piece, the
-//! thread that handed it the piece, through every nested operation, and
-//! forgets it once the piece ends, a panicking one included.
+//! Reported helpers inherit the scope active at their fork.
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Barrier, Mutex};
-use std::thread::{self, ThreadId};
+use std::sync::Barrier;
+use std::thread;
 
 use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
 use worth_exec::{Error, ExecutionRequestPolicy, HelperThreads, Work};
@@ -13,71 +11,75 @@ fn reporting(threads: &HelperThreads) -> Work {
     issue_root_work(four, unbounded_budget(), uncancellable_token()).reporting(threads)
 }
 
-/// The thread at the start of `at`'s chain of callers.
-fn origin(threads: &HelperThreads, mut at: ThreadId) -> ThreadId {
-    while let Some(caller) = threads.caller_of(at) {
-        at = caller;
-    }
-    at
-}
-
 #[test]
-fn every_piece_of_a_map_leads_back_to_the_thread_that_started_it() {
-    let (threads, here) = (HelperThreads::default(), thread::current().id());
+fn every_piece_marks_only_its_innermost_scope() {
+    let threads = HelperThreads::default();
     let gate = Barrier::new(4);
-    let ran = reporting(&threads)
-        .map_ordered(&[(); 4], |_, _| {
-            gate.wait();
-            let at = thread::current().id();
-            assert_eq!(threads.caller_of(at), (at != here).then_some(here));
-            Ok::<_, Error>(at)
-        })
-        .unwrap();
-    for at in ran {
-        assert_eq!(threads.caller_of(at), None, "its piece ended");
-    }
+    let (_, outer) = threads.scoped(|| {
+        let (marks, inner) = threads.scoped(|| {
+            reporting(&threads)
+                .map_ordered(&[(); 4], |_, _| {
+                    gate.wait();
+                    Ok::<_, Error>(threads.mark_scope())
+                })
+                .unwrap()
+        });
+        assert_eq!(marks, [true; 4]);
+        assert!(inner);
+    });
+    assert!(!outer);
+    assert!(!threads.mark_scope());
 }
 
 #[test]
-fn a_nested_map_on_a_helper_leads_back_through_it() {
-    let (threads, here) = (HelperThreads::default(), thread::current().id());
-    let (gate, seen) = (Barrier::new(4), Mutex::new(Vec::new()));
-    let leaf = |_: &Work, _: &()| {
-        gate.wait();
-        let at = thread::current().id();
-        assert_eq!(origin(&threads, at), here);
-        seen.lock().unwrap().push(at);
-        Ok::<_, Error>(())
-    };
-    reporting(&threads)
-        .map_ordered(&[(); 2], |_, _| {
-            reporting(&threads).map_ordered(&[(); 2], leaf)
-        })
-        .unwrap();
-    let ran = seen.into_inner().unwrap();
-    assert_eq!(ran.len(), 4);
-    assert!(ran.iter().all(|at| threads.caller_of(*at).is_none()));
+fn a_helpers_own_helper_marks_the_original_scope() {
+    let threads = HelperThreads::default();
+    let root = thread::current().id();
+    let gate = Barrier::new(4);
+    let (marks, marked) = threads.scoped(|| {
+        reporting(&threads)
+            .map_ordered(&[(); 2], |_, _| {
+                let parent = thread::current().id();
+                reporting(&threads).map_ordered(&[(); 2], |_, _| {
+                    gate.wait();
+                    // Only the second-generation helper can set the mark.
+                    Ok::<_, Error>(
+                        parent != root && thread::current().id() != parent && threads.mark_scope(),
+                    )
+                })
+            })
+            .unwrap()
+    });
+    assert_eq!(marks.into_iter().flatten().filter(|m| *m).count(), 1);
+    assert!(marked);
 }
 
 #[test]
-fn a_helper_whose_piece_panics_is_forgotten() {
-    let (threads, here) = (HelperThreads::default(), thread::current().id());
-    let (gate, helper) = (Barrier::new(2), Mutex::new(None));
+fn a_panicking_helpers_mark_survives_the_callers_retry() {
+    let threads = HelperThreads::default();
+    let here = thread::current().id();
+    let gate = Barrier::new(2);
     let started = AtomicUsize::new(0);
-    reporting(&threads)
-        .map_ordered(&[(); 2], |_, _| {
-            // The two pieces meet once; a retry of the lost one runs alone.
-            if started.fetch_add(1, Ordering::SeqCst) < 2 {
-                gate.wait();
-            }
-            let at = thread::current().id();
-            if at != here {
-                *helper.lock().unwrap() = Some(at);
-                std::panic::resume_unwind(Box::new("a piece ends badly"));
-            }
-            Ok::<_, Error>(())
-        })
-        .expect("the caller ran the lost piece again");
-    let helper = helper.into_inner().unwrap().expect("a helper ran");
-    assert_eq!(threads.caller_of(helper), None);
+    let (_, marked) = threads.scoped(|| {
+        reporting(&threads)
+            // Either thread may claim item zero. Replay both attempts on the caller.
+            .map_ordered_checked(
+                &[(); 2],
+                |_, _| {
+                    if started.fetch_add(1, Ordering::SeqCst) < 2 {
+                        gate.wait();
+                    }
+                    if thread::current().id() != here {
+                        threads.mark_scope();
+                        std::panic::resume_unwind(Box::new("a piece ends badly"));
+                    }
+                    Ok::<_, Error>(())
+                },
+                |_| false,
+            )
+            .expect("the caller replayed both pieces");
+    });
+    assert_eq!(started.into_inner(), 4);
+    assert!(marked);
+    assert!(!threads.mark_scope());
 }

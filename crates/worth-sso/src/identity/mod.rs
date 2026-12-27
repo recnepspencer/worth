@@ -23,9 +23,9 @@ mod stepup;
 mod subjects;
 mod totp;
 mod watermark;
-mod window;
 mod workloads;
 
+pub use crate::webauthn::ceremony::PasskeyAssertion;
 pub(crate) use authenticator::bearer;
 pub use authenticator::SsoAuthenticator;
 pub(crate) use browser::BrowserAccess;
@@ -33,7 +33,6 @@ pub(crate) use federation::Provider;
 pub use isolated::IsolatedIdentityHome;
 pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
-pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
 pub use program::Identity;
 pub use provisioning::ScimUserWrite;
@@ -47,7 +46,7 @@ pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, Ste
 pub use subjects::SubjectId;
 pub(crate) use subjects::{hex, unhex};
 pub use totp::{TotpAlg, TotpEnrollment};
-pub use watermark::watermark_stream;
+pub use watermark::{watermark_page_stream, watermark_stream, IdentityWorker};
 pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};

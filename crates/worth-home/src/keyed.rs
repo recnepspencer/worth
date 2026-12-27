@@ -264,8 +264,8 @@ impl Home {
 
 pub struct SignedClaim(BranchId, EntityId, [u8; 32], [u8; 32], Arc<KeyHold>);
 
-pub enum SignedLookup {
-    Available(Option<SignedClaim>),
+pub enum SignedLookup<T> {
+    Available(T),
     Busy,
     Conflict,
     Published(worth_authz::SignedAction, worth_id::CommitId, Stamp),
@@ -316,34 +316,53 @@ impl SignedClaim {
     }
 }
 impl Home {
-    pub fn signed_lookup(
+    pub fn claim_signed(
         &self,
         branch: BranchId,
         principal: EntityId,
         key: [u8; 32],
         digest: worth_merge::ApprovalDigest,
-        claim: bool,
-    ) -> Result<SignedLookup, Error> {
-        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
-        self.check_health()?;
-        let hold = if claim {
-            self.shared.keyed.claim((branch, key))?
-        } else {
-            None
-        };
-        let busy = if claim {
-            hold.is_none()
-        } else {
-            self.shared
+    ) -> Result<SignedLookup<SignedClaim>, Error> {
+        self.lookup_signed(branch, principal, key, digest, |bound| {
+            Ok(self
+                .shared
+                .keyed
+                .claim((branch, key))?
+                .map(|hold| SignedClaim(branch, principal, key, bound, hold)))
+        })
+    }
+    pub fn signed_status(
+        &self,
+        branch: BranchId,
+        principal: EntityId,
+        key: [u8; 32],
+        digest: worth_merge::ApprovalDigest,
+    ) -> Result<SignedLookup<()>, Error> {
+        self.lookup_signed(branch, principal, key, digest, |_| {
+            let busy = self
+                .shared
                 .keyed
                 .0
                 .lock()
                 .map_err(|_| Error::Poisoned)?
                 .get(&(branch, key))
-                .is_some_and(|v| v.strong_count() > 0)
-        };
-        let mut tx = self.begin_tx(&pass, branch, Some(principal.into()))?;
+                .is_some_and(|v| v.strong_count() > 0);
+            Ok((!busy).then_some(()))
+        })
+    }
+    fn lookup_signed<T>(
+        &self,
+        branch: BranchId,
+        principal: EntityId,
+        key: [u8; 32],
+        digest: worth_merge::ApprovalDigest,
+        reserve: impl FnOnce([u8; 32]) -> Result<Option<T>, Error>,
+    ) -> Result<SignedLookup<T>, Error> {
+        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
+        self.check_health()?;
         let bound = binding(principal, request(self.home_id(), branch, digest), &[])?;
+        let available = reserve(bound)?;
+        let mut tx = self.begin_tx(&pass, branch, Some(principal.into()))?;
         Ok(
             match tx.decide_key(
                 run_key(branch, key),
@@ -355,10 +374,10 @@ impl Home {
                 KeyDecision::Signed(a, id, stamp) if a.digest == digest.to_bytes() => {
                     SignedLookup::Published(a, id, stamp)
                 }
-                KeyDecision::Run if busy => SignedLookup::Busy,
-                KeyDecision::Run => SignedLookup::Available(
-                    hold.map(|h| SignedClaim(branch, principal, key, bound, h)),
-                ),
+                KeyDecision::Run => match available {
+                    Some(value) => SignedLookup::Available(value),
+                    None => SignedLookup::Busy,
+                },
                 KeyDecision::Foreign => return Err(Error::ReleaseUnavailable),
                 KeyDecision::IdempotencyUnknown => return Err(Error::Poisoned),
                 KeyDecision::Signed(..) | KeyDecision::Conflict | KeyDecision::Replayed { .. } => {

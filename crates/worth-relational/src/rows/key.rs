@@ -208,6 +208,9 @@ system_clusters! {
     /// carries authored lists and back references through reconciliation.
     Witnesses = 36 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Witness, NoEntity, DecidesOnBranch, Forbidden, Idle;
+    /// Expiring keyed records ordered by `(expiry_ts, record_key)`.
+    RecordExpiries = 37 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden, Expiries;
 }
 
 impl SystemCluster {

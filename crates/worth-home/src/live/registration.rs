@@ -3,9 +3,9 @@
 use super::{AuthorityPosture, Reader, Subscription, Watch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
-use worth_id::{EntityId, TableId};
+use worth_id::TableId;
 use worth_ptree::{HeapNodeStore, RegionEdit, RegionIndex};
-use worth_relational::{RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
+use worth_relational::{RowKey, RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Destination {
@@ -98,7 +98,7 @@ impl Routes {
 
 /// Watched home records, which belong to no branch.
 #[derive(Default)]
-pub(super) struct RecordRoutes(BTreeMap<EntityId, BTreeSet<Destination>>);
+pub(super) struct RecordRoutes(BTreeMap<RowKey, BTreeSet<Destination>>);
 
 impl RecordRoutes {
     pub(super) fn replace(
@@ -120,7 +120,7 @@ impl RecordRoutes {
         }
     }
 
-    pub(super) fn watching(&self, record: EntityId) -> impl Iterator<Item = Destination> + '_ {
+    pub(super) fn watching(&self, record: RowKey) -> impl Iterator<Item = Destination> + '_ {
         self.0.get(&record).into_iter().flatten().copied()
     }
 }

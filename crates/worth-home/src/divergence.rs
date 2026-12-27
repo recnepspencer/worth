@@ -1,7 +1,7 @@
 //! How two branches diverged: the merge bases of their heads and how many
 //! commits each head holds that the other does not, read on one root.
 
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchMergePair, CommitId};
 
 use super::Home;
 use crate::Error;
@@ -23,7 +23,13 @@ pub struct Divergence {
 
 impl Home {
     /// How `branch` and `other` diverged, both heads read on one root.
-    pub fn divergence(&self, (branch, other): (BranchId, BranchId)) -> Result<Divergence, Error> {
+    pub fn divergence(
+        &self,
+        BranchMergePair {
+            target: branch,
+            source: other,
+        }: BranchMergePair,
+    ) -> Result<Divergence, Error> {
         let root = self.root()?;
         let head = root.reference(branch)?.head;
         let other_head = root.reference(other)?.head;

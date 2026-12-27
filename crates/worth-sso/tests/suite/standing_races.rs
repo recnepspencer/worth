@@ -185,15 +185,23 @@ fn a_key_rotated_and_retired_through_another_handle_moves_every_ring_at_once() -
     let ring = idp.idp.ring();
     assert_eq!(ring.active_key()?, other.ring().active_key()?);
     assert_eq!(ring.state(old)?, Some(KeyState::Retiring));
+    let mut worker = idp.idp.worker()?;
     let published = idp.idp.publish_watermark()?;
-    assert!(idp.idp.next_publish_at()? > NOW, "nothing is due out");
+    while worker.step()? > 0 {}
+    assert!(
+        worker.wake_deadline().is_some_and(|at| at > NOW),
+        "nothing is due out"
+    );
     other.retire_signing_key(old)?;
     assert_eq!(ring.state(old)?, Some(KeyState::Retired));
     assert_refused!(
         tokens.verify(&before.access, NOW),
         Error::RetiredKey(refused) if refused == old
     );
-    assert_eq!(idp.idp.next_publish_at()?, NOW, "a retirement is due out");
+    assert!(
+        worker.step()? >= 1,
+        "a retirement triggers immediate publish"
+    );
     assert_ne!(idp.idp.publish_watermark()?, published);
     Ok(())
 }

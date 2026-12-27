@@ -41,7 +41,8 @@ pub(super) fn fence_reads(
                 }
                 SettledRead::Range { low, high, .. } => {
                     // Rank postings live only in the graph source. Fence the
-                    // owner's authored cluster against concurrent gap inserts.
+                    // whole owner cluster. A parent rank change in another
+                    // table can move a child into an empty prefix.
                     if low.scope() == Scope::Volatile {
                         let range = RowKey::cluster_range(Scope::Branch, low.cluster());
                         fence.range(*range.start(), *range.end())?;

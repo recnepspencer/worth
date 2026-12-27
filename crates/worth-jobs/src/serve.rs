@@ -59,12 +59,10 @@ impl<P: JobProgram> JobHost<P> {
         Ok(worker
             .on_effect::<JobDispatch<J>>(move |send, message| {
                 // Uncertain until a probe reads the job's record.
-                dispatch(&sends, send, message, (agent, &deliver))
-                    .unwrap_or_else(|error| failed(&error, DriverOutcome::Uncertain))
+                Ok(dispatch(&sends, send, message, (agent, &deliver))?)
             })
             .on_reconcile::<JobDispatch<J>>(move |probe, message| {
-                reconcile(&probes, probe, message)
-                    .unwrap_or_else(|error| failed(&error, ReconcileOutcome::StillUncertain))
+                Ok(reconcile(&probes, probe, message)?)
             }))
     }
 }
@@ -92,7 +90,6 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     )?;
     let ended = match issued {
         Issued::Lease(expires_at) => Ok(expires_at),
-        Issued::Exhausted => Err(DriverOutcome::Failed),
         Issued::Ended => Err(DriverOutcome::Completed),
     };
     let expires_at = match ended {
@@ -129,7 +126,7 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     if job != crate::JobId::of::<J>(probe.origin(), message.input())? {
         return Ok(ReconcileOutcome::ProvenNotExecuted);
     }
-    let probed = inner.settle(job, |run, now| Ok(run.probe(generation, now)))?;
+    let probed = inner.settle(job, |run, now| run.probe(generation, now))?;
     // The intakes no attempt it closed can record any more are retired
     // before the ledger may send the job again.
     Ok(match probed {
@@ -146,12 +143,4 @@ fn reconcile<P: JobProgram, J: WorthJob>(
             ReconcileOutcome::ProvenNotExecuted
         }
     })
-}
-
-/// Reports a handler that could not answer, as the home's worker reports
-/// its own, and answers `fallback`, which never lets a job be sent again.
-pub(crate) fn failed<T>(error: &Error, fallback: T) -> T {
-    use std::io::Write;
-    let _written = writeln!(std::io::stderr(), "Job handler failed: {error}");
-    fallback
 }

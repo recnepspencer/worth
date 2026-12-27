@@ -77,9 +77,9 @@ def metaVector : Body := [0, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45
 def suffixVector : Body := [1, 0, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- RootDelta::Transaction carries two publication writes after the first
 -- commit and none after the second. These offsets locate the account tag.
-def accountOffsets : Body := [354, 784]
-def lengthVector : Body := [542, 844]
-def digestVector : Body := [99, 195, 64, 176, 141, 112, 227, 73, 111, 60, 2, 137, 170, 195, 69, 133, 225, 68, 244, 143, 103, 207, 24, 189, 201, 68, 31, 7, 244, 141, 41, 205, 167, 78, 140, 127, 214, 233, 53, 32, 247, 57, 156, 63, 60, 217, 81, 36, 124, 208, 105, 167, 44, 255, 79, 239, 141, 198, 115, 252, 148, 185, 187, 100]
+def accountOffsets : Body := [355, 785]
+def lengthVector : Body := [543, 845]
+def digestVector : Body := [61, 83, 131, 7, 187, 188, 237, 227, 226, 52, 62, 200, 216, 161, 55, 212, 95, 35, 47, 229, 196, 71, 184, 26, 50, 168, 208, 51, 253, 160, 209, 112, 80, 152, 60, 49, 148, 111, 210, 57, 121, 10, 112, 55, 238, 140, 231, 126, 216, 216, 173, 102, 211, 58, 59, 141, 91, 122, 63, 189, 6, 47, 25, 222]
 
 theorem vector_conforms :
     suffix none = [0,0,0,0,0,0] ∧ suffix (some metaVector) = suffixVector ∧

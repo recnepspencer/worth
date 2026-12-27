@@ -84,7 +84,7 @@ pub type CellGraph = Graph<u64, i64, Cell>;
 
 /// A fresh node reading [`Cell`] rows: naming the row type lets the
 /// computation read row fields.
-pub fn over_cells<F>(compute: F) -> Signal<u64, i64, Cell>
+pub fn over_cells<F>(compute: F) -> Signal<worth_signal::SignalFamily<u64, i64, Cell>>
 where
     F: Fn(&mut Reads<'_, u64, i64, Cell>) -> Result<i64, Pending> + Send + Sync + 'static,
 {
@@ -165,7 +165,7 @@ where
         &mut self,
         graph: &mut Graph<u64, i64, Cell, N>,
         seq: u64,
-    ) -> Result<worth_signal::Invalidation, Error<N::Error>> {
+    ) -> Result<worth_signal::Invalidation, worth_signal::StoreFault<N::Error>> {
         let mut batch = Batch::new();
         self.stage(&mut batch, seq);
         graph.commit(stamp(seq), batch)

@@ -64,7 +64,12 @@ pub trait EnqueuesJob<J: WorthJob> {
     #[doc(hidden)]
     fn origin(&self) -> (BranchId, u64, PrincipalId);
     #[doc(hidden)]
-    fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error>;
+    fn stage(
+        &mut self,
+        run: JobRun,
+        dispatch: &JobDispatch<J>,
+        max_attempts: u32,
+    ) -> Result<(), Error>;
 }
 
 impl<P, A, J> EnqueuesJob<J> for Draft<'_, P, A>
@@ -77,12 +82,18 @@ where
         let (branch, ordinal) = self.effect_origin();
         (branch, ordinal, self.principal())
     }
-    fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error> {
-        if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {
+    fn stage(
+        &mut self,
+        run: JobRun,
+        dispatch: &JobDispatch<J>,
+        max_attempts: u32,
+    ) -> Result<(), Error> {
+        if let Some(existing) = self.record::<JobRun>(&dispatch.job().key()?)? {
+            existing.validate_state()?;
             return Err(Error::JobExists);
         }
         self.put_record(run)?;
-        Ok(self.send(dispatch)?)
+        Ok(self.send_with_limit(dispatch, max_attempts)?)
     }
 }
 
@@ -100,19 +111,12 @@ pub fn enqueue<J: WorthJob>(
     let encoded = worth_value::encode_column(input)?;
     let origin = draft.origin();
     let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes());
-    let run = JobRun::pending::<J>(
-        job,
-        origin,
-        encoded.as_bytes(),
-        options.authority,
-        lease,
-        options.max_attempts,
-    )?;
+    let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, lease)?;
     let dispatch = JobDispatch {
         job: job.to_bytes(),
         input: input.clone(),
         kind: PhantomData,
     };
-    draft.stage(run, &dispatch)?;
+    draft.stage(run, &dispatch, options.max_attempts)?;
     Ok(job)
 }

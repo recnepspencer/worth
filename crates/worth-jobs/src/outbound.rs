@@ -22,8 +22,7 @@ use worth_value::{encode_column, KeyProvider};
 
 use crate::ingress::WorthWebhookIngress;
 use crate::intake_records::hex;
-use crate::serve::failed;
-use crate::verify::{open_key, HmacAlg, SealedSecret, WEBHOOK_DOMAIN};
+use crate::verify::{open_key, sign_webhook_request, HmacAlg, SealedSecret};
 use crate::webhook::WebhookProgram;
 use crate::wire::{encode_signature, signed_content, whole_seconds, WebhookHeaders};
 use crate::Error;
@@ -95,17 +94,13 @@ impl<P: WebhookProgram> OutboundWebhooks<P> {
         let (outbound, probes) = (self.clone(), self.clone());
         worker
             .on_effect::<W>(move |send, message| {
-                outbound
-                    .sign(send, message)
-                    .and_then(&deliver)
-                    .unwrap_or_else(|error| failed(&error, DriverOutcome::Uncertain))
+                Ok(outbound.sign(send, message).and_then(&deliver)?)
             })
             .on_reconcile::<W>(move |probe, _| {
-                match probes.0 .0.replied(outbound_event(probe.key())) {
-                    Ok(true) => ReconcileOutcome::Confirmed,
-                    Ok(false) => ReconcileOutcome::StillUncertain,
-                    Err(error) => failed(&error, ReconcileOutcome::StillUncertain),
-                }
+                Ok(match probes.0 .0.replied(outbound_event(probe.key()))? {
+                    true => ReconcileOutcome::Confirmed,
+                    false => ReconcileOutcome::StillUncertain,
+                })
             })
     }
 
@@ -119,24 +114,18 @@ impl<P: WebhookProgram> OutboundWebhooks<P> {
         let body = encode_column(message)?.into_vec();
         let event = outbound_event(send.key());
         let id = hex(&event);
-        let seconds = whole_seconds(home.clock()?);
-        let content = signed_content(&id, seconds, &body);
-        let signature = signer.key.sign_in_domain(WEBHOOK_DOMAIN, &content)?;
-        let kid = signer.key.key_id();
+        let at = home.clock()?;
+        let seconds = whole_seconds(at);
         let effect = send.pin().effect();
-        let mut headers = HeaderMap::new();
-        let worth = WebhookHeaders::WORTH;
-        let signature = format!("v1,kid={kid},sig={}", encode_signature(&signature));
+        let mut headers = sign_webhook_request(&signer.key, &id, at, &body)?;
         let mut fields = vec![
-            (worth.event_id, id.clone()),
-            (worth.timestamp, seconds.to_string()),
-            (worth.signature, signature),
             (EFFECT_HEADER, effect.to_string()),
             ("idempotency-key", id.clone()),
             ("content-type", "application/octet-stream".to_owned()),
         ];
         if let Some(legacy) = &signer.legacy {
             let standard = WebhookHeaders::STANDARD;
+            let content = signed_content(&id, seconds, &body);
             let tag = hmac::sign(legacy, &content);
             fields.push((standard.event_id, id));
             fields.push((standard.timestamp, seconds.to_string()));

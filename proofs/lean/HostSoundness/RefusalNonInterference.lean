@@ -775,7 +775,8 @@ def adjudicated : List (String × Ruling) := [
   ("STORE_INVALID_NAME", .home), ("STORE_LEASE_BUSY", .home), ("STORE_LEASE_MISSING", .home),
   ("STORE_MEDIA", .home), ("STORE_NOT_FOUND", .home), ("STORE_OUTSIDE_COVERAGE", .home),
   ("STORE_PAGE_MISSING", .home), ("STORE_PIN_REFUSED", .home), ("STORE_POISONED", .home),
-  ("STORE_REPLICA_ROLE", .home), ("STORE_SEED_OVER_HISTORY", .home),
+  ("STORE_READ_ONLY_SNAPSHOT", .home), ("STORE_REPLICA_ROLE", .home),
+  ("STORE_SEED_OVER_HISTORY", .home),
   ("STORE_SEEK_BEFORE_START", .home), ("STORE_STALE_GENERATION", .home),
   ("STORE_TOO_LARGE", .home), ("STORE_WRITER_LOCKED", .home),
   -- A branch the caller entered.

@@ -139,7 +139,10 @@ fn work_running_out_keeps_every_unvisited_push_for_the_next_settlement() {
         let work = crate::budgeted(ExecutionRequestPolicy::Serial, units);
         match graph.settle_eager(&work) {
             Ok(_) => assert!(units >= 10, "{units} units settled ten links"),
-            Err(error) => assert!(matches!(error, Error::Work(_)), "{error:?}"),
+            Err(error) => assert!(
+                matches!(error, worth_signal::StoreFault::Domain(Error::Work(_))),
+                "{error:?}"
+            ),
         }
         let report = graph.settle_eager(&serial()).expect("finish");
         assert_eq!(

@@ -172,3 +172,57 @@ fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_ov
     });
     assert!(matches!(typed, Err(ProduceError::Host(Error::Exec(_)))));
 }
+
+#[test]
+fn every_storage_error_through_relational_classifies_as_passing_in_memo() {
+    let disk = RamDisk::new();
+    let home = open(&disk, workers(0));
+    let editor = principal(&home, "editor", EDITOR);
+    let pin = home.session(editor).unwrap().pin().unwrap();
+    let backup = worth_store::BackupId::from_bytes([9; 64]);
+    let cases = [
+        ("ArchiveBehind", worth_store::Error::ArchiveBehind),
+        ("ArchivePressure", worth_store::Error::ArchivePressure),
+        ("ArchiveDiverged", worth_store::Error::ArchiveDiverged),
+        ("ReplicaRole", worth_store::Error::ReplicaRole),
+        ("ArchiveState", worth_store::Error::ArchiveState),
+        (
+            "ArchiveLimit",
+            worth_store::Error::ArchiveLimit { required: 4 },
+        ),
+        ("OutsideCoverage", worth_store::Error::OutsideCoverage),
+        (
+            "BackupIndeterminate",
+            worth_store::Error::BackupIndeterminate { id: backup },
+        ),
+    ];
+    for (label, store_error) in cases {
+        let host_direct = Error::from(store_error.clone());
+        let host_via_rel = Error::from(worth_relational::Error::Store(store_error.clone()));
+        assert!(
+            matches!(host_direct, Error::Store(_)),
+            "{label}: direct store error was not normalized to Error::Store: {host_direct:?}"
+        );
+        assert!(
+            matches!(host_via_rel, Error::Store(_)),
+            "{label}: relational store error was not normalized to Error::Store: {host_via_rel:?}"
+        );
+        let key = format!("memo-store-norm-{label}");
+        let reading = Reading::for_rows(key.as_bytes(), &[]).with_dynamic_reads();
+        let mut runs = 0u32;
+        for _ in 0..2 {
+            let err = host_via_rel.clone();
+            let answer = pin.produce::<Report>(reading, |c| {
+                runs += 1;
+                let child = c.produce::<Measure, _, _>(reading, |_| Err(err));
+                assert!(matches!(child, Err(Error::Store(_))), "{label}: {child:?}");
+                Ok(42)
+            });
+            assert_eq!(answer.unwrap(), 42);
+        }
+        assert_eq!(
+            runs, 2,
+            "{label}: storage error through worth-relational was cached as settled instead of passing"
+        );
+    }
+}

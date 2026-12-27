@@ -1,7 +1,8 @@
 use super::{
-    ledger::sign_out,
+    ledger::{sign_out, STANDING_RECONCILE},
     program::{IdentityStore, Record},
     provisioning::propagate,
+    records::ReconcileStanding,
     roster::enlist,
     IdentityHome,
 };
@@ -48,9 +49,7 @@ pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     (hex(&bytes) == text).then_some(bytes)
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+pub(crate) use worth_query_host::encode_hex as hex;
 
 impl IdentityHome {
     /// Registers `subject` as a principal of the identity home, active,
@@ -60,12 +59,16 @@ impl IdentityHome {
     /// it suspended.
     pub fn register_subject(&self, subject: SubjectId) -> Result<PrincipalId, Error> {
         let principal_key = subject.principal_key();
-        let mut apps = self.applications()?;
         let principal = self.0.home.govern(|g| {
             set_standing(g, &principal_key, true)?;
+            let revision = STANDING_RECONCILE.bump(g)?;
+            g.send_effect(&ReconcileStanding {
+                principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                revision,
+            })?;
             Ok::<_, Error>(g.principal_id(&principal_key))
         })?;
-        propagate(&mut apps, &principal_key, true)?;
+        self.drive_standing_reconciliation();
         Ok(principal)
     }
 

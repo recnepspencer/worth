@@ -304,9 +304,16 @@ fn a_rollup_inside_the_range_it_scans_reads_only_its_fields_producers() {
         )
     });
     let looped = store.graph.add(whole.produces(source, (3, 4), produced));
-    let refused = looped.and_then(|_| store.graph.settle_eager(&serial()).map(drop));
+    let refused = looped
+        .map_err(worth_signal::StoreFault::Domain)
+        .and_then(|_| store.graph.settle_eager(&serial()).map(drop));
     assert!(
-        matches!(refused, Err(worth_signal::Error::Cycle { .. })),
+        matches!(
+            refused,
+            Err(worth_signal::StoreFault::Domain(
+                worth_signal::Error::Cycle { .. }
+            ))
+        ),
         "{refused:?}"
     );
 

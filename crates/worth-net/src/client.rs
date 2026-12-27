@@ -2,11 +2,11 @@ use crate::{
     lease::{self, Lease},
     tls::ALPN,
     wire,
-    wire::report::{self, Packet},
+    wire::report::{self, Delivery, ServerFrame},
     Error, Identity, ProjectionStream, ProjectionValue, WorthFrame, LIVE, MAX_FRAME_BYTES,
 };
 use rustls::{client::UnbufferedClientConnection, pki_types::ServerName};
-use std::{collections::VecDeque, io::Write, marker::PhantomData};
+use std::{collections::VecDeque, io::Write};
 use worth_http::{Declares, Observed, Query, RecordLayer, WorthQuery};
 use worth_query_host::{ReportStatus, Timestamp, WorthObservedChannel};
 
@@ -16,16 +16,10 @@ pub struct WorthNetClient<P> {
     tls: RecordLayer<UnbufferedClientConnection>,
     decoder: wire::Decoder,
     outgoing: VecDeque<Vec<u8>>,
-    follower: Option<Box<crate::replica::Follower<P>>>,
+    role: ClientRole<P>,
     cert: [u8; 32],
     verifier: Vec<u8>,
-    audience: Option<[u8; 32]>,
     lease: Option<Lease>,
-    channel: Option<&'static str>,
-    pending_report: Option<u64>,
-    receipt: Option<(u64, ReportStatus)>,
-    closed: bool,
-    program: PhantomData<fn() -> P>,
 }
 impl<P> WorthNetClient<P> {
     pub fn new(
@@ -38,35 +32,34 @@ impl<P> WorthNetClient<P> {
             .map_err(|_| Error::Configuration)?;
         Ok(Self {
             tls: RecordLayer::new(tls),
-            follower: None,
+            role: ClientRole::Idle,
             cert,
             verifier,
-            audience: None,
             lease: None,
-            channel: None,
-            pending_report: None,
-            receipt: None,
-            closed: false,
             decoder: wire::Decoder::default(),
             outgoing: VecDeque::new(),
-            program: PhantomData,
         })
     }
     /// Follow on a fresh mutually authenticated connection. Drive step
     /// until the source closes or the operator chooses to disconnect.
     pub fn follow(&mut self, replica: &worth_query_host::ReadReplica<P>) -> Result<(), Error> {
-        if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
+        if !matches!(self.role, ClientRole::Idle) || !self.outgoing.is_empty() {
             return Err(Error::Busy);
         }
         let (follower, hello) = crate::replica::Follower::new(replica)?;
-        self.audience = Some(replica.channel());
-        self.follower = Some(Box::new(follower));
+        self.role = ClientRole::Replica(Box::new(follower));
         self.outgoing.push_back(hello);
         Ok(())
     }
     /// Completed evaluations at this admitted follower, before release.
     pub fn replica_executions(&self) -> u64 {
-        self.follower.as_ref().map_or(0, |f| f.executed)
+        match &self.role {
+            ClientRole::Replica(f) => f.executed,
+            ClientRole::Idle
+            | ClientRole::Closed
+            | ClientRole::Projection(_)
+            | ClientRole::Reports { .. } => 0,
+        }
     }
     pub fn negotiated_group(&self) -> Option<rustls::NamedGroup> {
         self.tls
@@ -76,7 +69,7 @@ impl<P> WorthNetClient<P> {
     }
     /// Drive another step to transmit the request.
     pub fn refresh_traffic_keys(&mut self) -> Result<(), Error> {
-        if self.closed || !self.tls.ready() || self.wants_write() {
+        if matches!(self.role, ClientRole::Closed) || !self.tls.ready() || self.wants_write() {
             return Err(Error::Busy);
         }
         self.tls.refresh_traffic_keys()?;
@@ -93,13 +86,15 @@ impl<P> WorthNetClient<P> {
         !self.tls.pending().is_empty() || self.tls.ready() && !self.outgoing.is_empty()
     }
     fn send(&mut self, frame: WorthFrame) -> Result<(), Error> {
-        if self.closed {
+        if matches!(self.role, ClientRole::Closed) {
             return Err(Error::Draining);
         }
-        if self.follower.is_some() {
+        if matches!(self.role, ClientRole::Replica(_)) {
             return Err(Error::Invalid);
         }
-        if self.channel.is_some() && !matches!(frame, WorthFrame::Unsubscribe) {
+        if matches!(self.role, ClientRole::Reports { .. })
+            && !matches!(frame, WorthFrame::Unsubscribe)
+        {
             return Err(Error::Invalid);
         }
         if self.outgoing.len() >= 8 {
@@ -114,12 +109,16 @@ impl<P> WorthNetClient<P> {
     where
         P: Declares<Observed, C>,
     {
-        if self.closed || self.audience.is_some() || !self.outgoing.is_empty() {
+        if !matches!(self.role, ClientRole::Idle) || !self.outgoing.is_empty() {
             return Err(Error::Busy);
         }
         self.outgoing.push_back(report::enroll(C::NAME)?);
-        self.channel = Some(C::NAME);
-        self.audience = Some(report::audience(&self.cert, C::NAME));
+        self.role = ClientRole::Reports {
+            channel: C::NAME,
+            audience: report::audience(&self.cert, C::NAME),
+            pending: None,
+            receipt: None,
+        };
         Ok(())
     }
 
@@ -128,12 +127,21 @@ impl<P> WorthNetClient<P> {
     where
         P: Declares<Observed, C>,
     {
-        if sequence == 0 || self.channel != Some(C::NAME) {
+        let ClientRole::Reports {
+            channel,
+            pending,
+            receipt,
+            ..
+        } = &mut self.role
+        else {
+            return Err(Error::Invalid);
+        };
+        if sequence == 0 || *channel != C::NAME {
             return Err(Error::Invalid);
         }
         if self.lease.is_none()
-            || self.pending_report.is_some()
-            || self.receipt.is_some()
+            || pending.is_some()
+            || receipt.is_some()
             || !self.outgoing.is_empty()
         {
             return Err(Error::Busy);
@@ -141,12 +149,18 @@ impl<P> WorthNetClient<P> {
         let bytes = value.encode_report().map_err(|_| Error::Invalid)?;
         self.outgoing
             .push_back(report::report(C::NAME, sequence, &bytes)?);
-        self.pending_report = Some(sequence);
+        *pending = Some(sequence);
         Ok(())
     }
 
     pub fn take_report_status(&mut self) -> Option<(u64, ReportStatus)> {
-        self.receipt.take()
+        match &mut self.role {
+            ClientRole::Reports { receipt, .. } => receipt.take().map(|p| (p.sequence, p.status)),
+            ClientRole::Idle
+            | ClientRole::Closed
+            | ClientRole::Projection(_)
+            | ClientRole::Replica(_) => None,
+        }
     }
 
     pub fn subscribe<Q: WorthQuery>(
@@ -157,7 +171,7 @@ impl<P> WorthNetClient<P> {
     where
         P: Declares<Query, Q>,
     {
-        if self.audience.is_some() || !self.outgoing.is_empty() {
+        if !matches!(self.role, ClientRole::Idle) || !self.outgoing.is_empty() {
             return Err(Error::Busy);
         }
         let path = Q::QUERY.name().to_owned();
@@ -171,7 +185,7 @@ impl<P> WorthNetClient<P> {
             },
             None => WorthFrame::Subscribe { path, params },
         })?;
-        self.audience = Some(audience);
+        self.role = ClientRole::Projection(audience);
         self.credit(LIVE, 1)
     }
     pub fn credit(&mut self, stream: u32, frames: u16) -> Result<(), Error> {
@@ -189,48 +203,71 @@ impl<P> WorthNetClient<P> {
     }
     fn withdraw(&mut self) {
         self.lease = None;
-        self.pending_report = None;
-        self.receipt = None;
-        self.follower = None;
-        self.closed = true;
+        self.role = ClientRole::Closed;
         self.outgoing.clear();
     }
-    fn observe(&mut self, frame: &WorthFrame, now: Timestamp) -> Result<(), Error> {
-        if self.channel.is_some()
-            && !matches!(frame, WorthFrame::Withdraw | WorthFrame::Revoked)
-            && !(self.lease.is_none() && matches!(frame, WorthFrame::UpToDate { .. }))
-        {
-            return Err(Error::Invalid);
+    fn accept_lease(
+        &mut self,
+        audience: &[u8; 32],
+        cursor: &str,
+        now: Timestamp,
+    ) -> Result<(), Error> {
+        let lease = Lease::verify(&self.verifier, audience, cursor).ok_or(Error::Unauthorized)?;
+        if lease.until.is_expired_at(now) || self.sequence().is_some_and(|s| s >= lease.sequence) {
+            return Err(Error::Unauthorized);
         }
-        match frame {
-            WorthFrame::Delta { cursor, .. }
-            | WorthFrame::Reset { cursor, .. }
-            | WorthFrame::UpToDate { cursor } => {
-                let audience = self.audience.as_ref().ok_or(Error::Invalid)?;
-                let lease =
-                    Lease::verify(&self.verifier, audience, cursor).ok_or(Error::Unauthorized)?;
-                if lease.until.is_expired_at(now)
-                    || self.sequence().is_some_and(|s| s >= lease.sequence)
-                {
-                    return Err(Error::Unauthorized);
-                }
-                self.lease = Some(lease);
-            }
-            WorthFrame::PageTooLarge | WorthFrame::Withdraw | WorthFrame::Revoked => {
-                self.withdraw()
-            }
-            WorthFrame::BlobChunk(_) | WorthFrame::Ack { .. } if self.lease.is_some() => {}
-            WorthFrame::Credit { .. }
-            | WorthFrame::KeepAlive
-            | WorthFrame::Answer(_)
-            | WorthFrame::Subscribe { .. }
-            | WorthFrame::Unsubscribe
-            | WorthFrame::Resume { .. }
-            | WorthFrame::Action { .. }
-            | WorthFrame::BlobChunk(_)
-            | WorthFrame::Ack { .. } => return Err(Error::Invalid),
-        }
+        self.lease = Some(lease);
         Ok(())
+    }
+    fn delivery(&mut self, frame: Delivery, now: Timestamp) -> Result<WorthFrame, Error> {
+        match frame {
+            Delivery::Reset { page, cursor } => {
+                let ClientRole::Projection(audience) = self.role else {
+                    return Err(Error::Invalid);
+                };
+                self.accept_lease(&audience, &cursor, now)?;
+                Ok(WorthFrame::Reset { page, cursor })
+            }
+            Delivery::Delta { changes, cursor } => {
+                let ClientRole::Projection(audience) = self.role else {
+                    return Err(Error::Invalid);
+                };
+                self.accept_lease(&audience, &cursor, now)?;
+                Ok(WorthFrame::Delta { changes, cursor })
+            }
+            Delivery::UpToDate(cursor) => {
+                let audience = match self.role {
+                    ClientRole::Projection(audience) => audience,
+                    ClientRole::Reports { audience, .. } if self.lease.is_none() => audience,
+                    ClientRole::Idle
+                    | ClientRole::Closed
+                    | ClientRole::Replica(_)
+                    | ClientRole::Reports { .. } => return Err(Error::Invalid),
+                };
+                self.accept_lease(&audience, &cursor, now)?;
+                Ok(WorthFrame::UpToDate { cursor })
+            }
+            Delivery::Payload(payload)
+                if self.lease.is_some() && matches!(self.role, ClientRole::Projection(_)) =>
+            {
+                Ok(payload)
+            }
+            Delivery::PageTooLarge
+                if matches!(self.role, ClientRole::Projection(_) | ClientRole::Idle) =>
+            {
+                self.withdraw();
+                Ok(WorthFrame::PageTooLarge)
+            }
+            Delivery::Withdraw => {
+                self.withdraw();
+                Ok(WorthFrame::Withdraw)
+            }
+            Delivery::Revoked => {
+                self.withdraw();
+                Ok(WorthFrame::Revoked)
+            }
+            Delivery::Payload(_) | Delivery::PageTooLarge => Err(Error::Invalid),
+        }
     }
     pub fn step(
         &mut self,
@@ -238,7 +275,7 @@ impl<P> WorthNetClient<P> {
         out: &mut impl Write,
         now: Timestamp,
     ) -> Result<Vec<WorthFrame>, Error> {
-        if self.closed {
+        if matches!(self.role, ClientRole::Closed) {
             return Err(Error::Draining);
         }
         if self
@@ -270,13 +307,15 @@ impl<P> WorthNetClient<P> {
             if self.tls.ready() && self.tls.state().alpn_protocol() != Some(ALPN) {
                 return Err(Error::Unauthorized);
             }
-            for frame in self.decoder.feed(&plain)? {
-                if self.closed {
+            for frame in self.decoder.feed(&plain, ServerFrame::decode)? {
+                if matches!(self.role, ClientRole::Closed) {
                     return Err(Error::Invalid);
                 }
                 match frame {
-                    Packet::Replica(bytes) => {
-                        let follower = self.follower.as_mut().ok_or(Error::Invalid)?;
+                    ServerFrame::Replica(bytes) => {
+                        let ClientRole::Replica(follower) = &mut self.role else {
+                            return Err(Error::Invalid);
+                        };
                         let cert = self
                             .tls
                             .state()
@@ -292,22 +331,19 @@ impl<P> WorthNetClient<P> {
                             self.withdraw();
                         }
                     }
-                    Packet::Frame(ref frame)
-                        if self.follower.is_some()
-                            && !matches!(frame, WorthFrame::Revoked | WorthFrame::Withdraw) =>
-                    {
-                        return Err(Error::Invalid)
-                    }
-                    Packet::Frame(frame) => {
-                        self.observe(&frame, now)?;
-                        frames.push(frame);
-                    }
-                    Packet::Receipt(seq, status) if self.pending_report == Some(seq) => {
-                        self.pending_report = None;
-                        self.receipt = Some((seq, status));
-                    }
-                    Packet::Receipt(..) | Packet::Enroll(_) | Packet::Report(..) => {
-                        return Err(Error::Invalid)
+                    ServerFrame::Delivery(event) => frames.push(self.delivery(event, now)?),
+                    ServerFrame::Receipt(packet) => {
+                        let ClientRole::Reports {
+                            pending, receipt, ..
+                        } = &mut self.role
+                        else {
+                            return Err(Error::Invalid);
+                        };
+                        if *pending != Some(packet.sequence) {
+                            return Err(Error::Invalid);
+                        }
+                        *pending = None;
+                        *receipt = Some(packet);
                     }
                 }
             }
@@ -316,7 +352,10 @@ impl<P> WorthNetClient<P> {
             }
             rest = tail;
         }
-        while !self.closed && wire::flush(&mut self.tls, out)? && self.tls.ready() {
+        while !matches!(self.role, ClientRole::Closed)
+            && wire::flush(&mut self.tls, out)?
+            && self.tls.ready()
+        {
             let Some(packet) = self.outgoing.pop_front() else {
                 break;
             };
@@ -324,4 +363,17 @@ impl<P> WorthNetClient<P> {
         }
         Ok(frames)
     }
+}
+
+enum ClientRole<P> {
+    Idle,
+    Projection([u8; 32]),
+    Replica(Box<crate::replica::Follower<P>>),
+    Reports {
+        channel: &'static str,
+        audience: [u8; 32],
+        pending: Option<u64>,
+        receipt: Option<report::Packet>,
+    },
+    Closed,
 }

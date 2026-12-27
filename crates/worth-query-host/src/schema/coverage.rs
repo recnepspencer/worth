@@ -19,6 +19,7 @@ pub enum UndecidedReason {
     Input,
     Cycle,
     TooDeep,
+    MissingTerminal,
 }
 
 impl UndecidedReason {
@@ -29,6 +30,7 @@ impl UndecidedReason {
             Self::Input => "input".into(),
             Self::Cycle => "cycle".into(),
             Self::TooDeep => "depth".into(),
+            Self::MissingTerminal => "missing-terminal".into(),
         }
     }
 
@@ -38,6 +40,7 @@ impl UndecidedReason {
             "input" => Self::Input,
             "cycle" => Self::Cycle,
             "depth" => Self::TooDeep,
+            "missing-terminal" => Self::MissingTerminal,
             text => Self::Refused(text.strip_prefix("refused:")?.to_owned()),
         })
     }
@@ -49,7 +52,7 @@ pub(crate) struct Settling {
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
     pub(crate) row: &'static str,
-    /// The key fields the engine fills: a root, or both ends of a pair.
+    /// The key fields the engine fills: a root and any terminal, or both ends of a pair.
     pub(crate) sides: Vec<SchemaAspectId>,
     /// Both ends of a pair, in the order of `sides`; none for a path.
     pub(crate) ends: Vec<End>,
@@ -66,12 +69,12 @@ pub(crate) struct End {
 
 impl Settling {
     pub(crate) fn status(&self) -> SchemaAspectId {
-        aspect_id(self.producer, "status", 0)
+        status_id(self.producer)
     }
 
     /// The posting of undecided rows by one side of their key.
     pub(crate) fn gap(&self, side: usize) -> SchemaAspectId {
-        aspect_id(self.producer, "gap", side)
+        gap_id(self.producer, side)
     }
 }
 
@@ -94,7 +97,7 @@ pub(super) fn settling(
         let table = row.layout().table();
         let layout = layout_of(layouts, row.name())?;
         let sides = match row.key() {
-            SettledKey::Path { root } => vec![root],
+            SettledKey::Path { root, terminal } => std::iter::once(root).chain(terminal).collect(),
             SettledKey::Pair { left, right } => vec![left, right],
         };
         let sides = sides.into_iter().map(|at| layout.aspect_of(at.into()));
@@ -179,4 +182,11 @@ pub(super) fn install(
     }
     let status = AspectDecl::fields(settling.status(), settling.table, &[FieldPolicy::Open; 2]);
     Ok(builder.aspect(status))
+}
+
+pub(crate) fn status_id(producer: &str) -> SchemaAspectId {
+    aspect_id(producer, "status", 0)
+}
+pub(crate) fn gap_id(producer: &str, side: usize) -> SchemaAspectId {
+    aspect_id(producer, "gap", side)
 }

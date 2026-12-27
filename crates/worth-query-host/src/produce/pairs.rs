@@ -135,7 +135,7 @@ impl Inputs {
                 plan: lowered
                     .ok_or(Error::Undeclared { name: index.name() })?
                     .plan,
-                status: producer.map(|(_, producer)| aspect_id(producer, "status", 0)),
+                status: producer.map(|(_, producer)| crate::schema::status_id(producer)),
             })
         };
         let links = pair.linked.iter().map(|input| {
@@ -188,7 +188,7 @@ impl Inputs {
         match self.pair.row.key() {
             Pair { left, right } => [left.into(), right.into()],
             // Assembly gave a pair producer a pair's row.
-            Path { root } => [root.into(); 2],
+            Path { root, .. } => [root.into(); 2],
         }
     }
 }

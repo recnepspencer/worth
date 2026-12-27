@@ -68,6 +68,7 @@ struct Catalog {
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
     ranks: BTreeMap<TableId, SchemaAspectId>,
+    rank_parents: BTreeMap<TableId, SchemaAspectId>,
     footprints: BTreeMap<TableId, BTreeMap<u16, Option<stages::Binding>>>,
     refined: bool,
     indexes: Vec<IndexDecl>,

@@ -32,11 +32,9 @@ fn gated_home(disk: &RamDisk, gate: &Arc<Gate>) -> Home {
         .unwrap()
         .0
 }
-
 fn reference(id: BlobId) -> Value {
     Value::blob(BlobRef::new(id.to_bytes(), id.to_bytes(), 1))
 }
-
 fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId) {
     let len = home.blobs().reader(id).unwrap().len();
     let blob = BlobRef::new(id.to_bytes(), id.to_bytes(), len);
@@ -49,7 +47,6 @@ fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId
         .unwrap();
     (node, receipt.commit().unwrap())
 }
-
 fn sweep(home: &Home) -> u64 {
     home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
         .unwrap()
@@ -161,6 +158,7 @@ fn a_write_after_the_checkpoint_cut_preserves_new_references_without_stalling_co
             destination: 3,
             operation: 7,
             payload: EffectPayload::Blob(BlobRef::new(effect.to_bytes(), effect.to_bytes(), 1)),
+            max_sends: None,
         });
         tx.put_record(key, vec![reference(retained)])
     })
@@ -355,9 +353,11 @@ fn checkpoint_inventory_excludes_reader_only_history_and_writes_after_the_cut() 
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     let blobs = home.blobs();
-    let old = blobs.put(b"o").unwrap();
-    let record = blobs.put(b"r").unwrap();
-    let late = blobs.put(b"l").unwrap();
+    let (old, record, late) = (
+        blobs.put(b"o").unwrap(),
+        blobs.put(b"r").unwrap(),
+        blobs.put(b"l").unwrap(),
+    );
     insert_blob(&home, branch, old);
     let reader = home.begin(branch, None).unwrap();
     home.delete_branch(branch, None, worth_home::DeleteNote::None)

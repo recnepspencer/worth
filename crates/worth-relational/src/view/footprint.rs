@@ -3,7 +3,7 @@
 //! changes to them, and a view diff bounded by one reads and counts nothing
 //! else.
 
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{SchemaAspectId, TableId};
 
 use crate::rows::{RowKey, PRESENCE, RESERVED_CLUSTERS};
 
@@ -17,7 +17,7 @@ pub struct WatchFootprint {
     aspects: Box<[(TableId, SchemaAspectId)]>,
     /// Of a table named here, only changes to rows the selector meets.
     selectors: Box<[(TableId, super::Selector)]>,
-    home_records: Box<[EntityId]>,
+    home_records: Box<[RowKey]>,
 }
 
 /// Adds `item` to an ascending set. A parked query holds its footprint for
@@ -61,9 +61,9 @@ impl WatchFootprint {
         self
     }
 
-    /// Also watches writes of the home record `record`
-    /// ([`crate::record_id`]), which no branch row change carries.
-    pub fn home_record(mut self, record: EntityId) -> Self {
+    /// Also watches writes of the keyed home record stored at `record`
+    /// ([`crate::keyed_record_key`]), which no branch row change carries.
+    pub fn home_record(mut self, record: RowKey) -> Self {
         include(&mut self.home_records, record);
         self
     }
@@ -77,7 +77,7 @@ impl WatchFootprint {
         held.map(|(_, selector)| selector)
     }
 
-    pub fn home_records(&self) -> impl Iterator<Item = EntityId> + '_ {
+    pub fn home_records(&self) -> impl Iterator<Item = RowKey> + '_ {
         self.home_records.iter().copied()
     }
 

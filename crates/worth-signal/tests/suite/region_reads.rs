@@ -141,7 +141,10 @@ fn a_refused_settlement_puts_back_the_regions_it_replaced() {
     batch.set(floor, 2);
     graph.commit(stamp(1), batch).unwrap();
     let refused = graph.settle_eager(&serial()).unwrap_err();
-    assert_eq!(refused, Error::UnknownNode { node: stranger });
+    assert_eq!(
+        refused,
+        worth_signal::StoreFault::Domain(Error::UnknownNode { node: stranger })
+    );
     let reached = |floor| {
         let seed = ImpactSeed::Region(source, moved(None, Some((floor, 5))));
         graph.impact(&[seed], FUEL).unwrap().readers.len()
@@ -248,7 +251,7 @@ fn a_reopened_graph_is_crossed_by_what_crossed_its_exporter() {
     }];
     assert!(matches!(
         reopened.graph.hydrate_settled(torn),
-        Err(Error::UnknownSource { source }) if source == stranger
+        Err(worth_signal::StoreFault::Domain(Error::UnknownSource { source })) if source == stranger
     ));
     reopened.graph.hydrate_settled(parts).unwrap();
     assert_eq!(reopened.settle().1, [], "nothing runs on opening");
@@ -303,5 +306,10 @@ fn a_removed_reader_is_crossed_by_nothing() {
     let source = other.add_source(rows).unwrap();
     unknown.crossings(source, vec![moved(None, Some((1, 1)))]);
     let refused = plane.graph.commit(stamp(2), unknown);
-    assert_eq!(refused, Err(Error::UnknownSource { source }));
+    assert_eq!(
+        refused,
+        Err(worth_signal::StoreFault::Domain(Error::UnknownSource {
+            source
+        }))
+    );
 }

@@ -73,13 +73,14 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
-    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
-    GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
-    InstalledRelease, IsolatedHome, IssuedWork, MemoRetirement, ObservedValue, PrincipalId,
-    ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection,
-    ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
-    TimeSelection, VerifiedBase, VerifiedPrefix,
+    audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
+    ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
+    HomeWork, HomeWorker, InspectionRevision, InstalledRelease, IsolatedHome, IssuedWork,
+    MemoRetirement, ObservedValue, PrincipalId, ProtectedBranch, ReadReplica, ReplicaConnection,
+    ReplicaSite, ReplicaSource, ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker,
+    StandingBinding, StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
+pub use worth_home::{HomeRecord, RecordKey, RecordPage};
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{
@@ -114,11 +115,11 @@ pub use write::{
 };
 
 pub use worth_authz::{
-    Ability, ApprovalDiscard, ApprovalFreshness, ApprovalSubject, AuthChallengePolicy,
-    AuthenticatedEvent, BranchOperation, BranchProtection, DisclosedField, DisclosedRow,
-    FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
-    GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule, PurposeId, RefOrigin, Rights,
-    RuleId, MAX_DELEGATION_DEPTH,
+    plugin_forbidden_rights, Ability, ApprovalDiscard, ApprovalFreshness, ApprovalSubject,
+    AuthChallengePolicy, AuthenticatedEvent, BranchOperation, BranchProtection, DisclosedField,
+    DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
+    FreshAuthenticator, Grant, GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule,
+    PurposeId, RefOrigin, Rights, RuleId, MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
@@ -140,8 +141,8 @@ pub use worth_home::{
 };
 pub use worth_home::{CommitNotice, PostureChange, Reconciled, ReconciliationStatus};
 pub use worth_id::{
-    BranchId, CommitId, CommitSeq, Derivation, Domain, EntityId, HomeId, RecoveryEpoch, ScopeKey,
-    Stamp, TableId,
+    encode_hex, BranchId, BranchMergePair, CommitId, CommitSeq, Derivation, Domain, EntityId,
+    HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId,
 };
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_decl::ProgramDecl;
@@ -174,10 +175,10 @@ pub use worth_signal::{
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, BlobTransferNeed,
-    BlobTransferOffer, CacheStats, DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk,
-    RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
-    ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor,
-    StorageBudgetEnvelope, TailFence,
+    BlobTransferOffer, CacheStats, DirectoryMode, Error as StoreError, FsMedia, Media,
+    MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
+    RecoveryLimits, RecoveryPoint, ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport,
+    SharedCachePool, SignedAnchor, StorageBudgetEnvelope, TailFence,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

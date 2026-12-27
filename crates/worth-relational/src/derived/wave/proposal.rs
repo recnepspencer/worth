@@ -161,7 +161,13 @@ impl DerivedState {
         (before, after, changes): (&RowSpace, &RowSpace, &[RowChange]),
     ) -> Option<Moved> {
         let named: Vec<_> = changes.iter().collect();
-        let crossings = crate::indexes::crossings(&self.schema, (before, after), &named).ok()?;
+        let crossings = crate::indexes::crossings(
+            &self.schema,
+            (before, after),
+            &named,
+            &self.inherited_moves(&named).ok()?,
+        )
+        .ok()?;
         let source = self.source;
         Some(Moved {
             crossings: crossings.into_iter().map(|c| (source, c)).collect(),

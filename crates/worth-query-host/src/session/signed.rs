@@ -11,7 +11,8 @@ use std::{
     marker::PhantomData,
     sync::{Arc, Weak},
 };
-use worth_home::{CommitPreview, SignedClaim, SignedLookup};
+use worth_home::{CommitPreview, SignedLookup};
+use worth_id::BranchMergePair;
 use worth_query_decl::{Action, Declares, WorthAction, WorthProgram, WorthRow};
 use worth_relational::{Error::MergePlanChanged, Reader};
 use worth_value::{encode_column, Value};
@@ -97,7 +98,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         }
         let session = self.door.session;
         let choices = reviewed.resolutions();
-        let (_, source, _) = choices.binding.branches()?;
+        let (BranchMergePair { target: _, source }, _) = choices.binding.branches()?;
         if !Arc::ptr_eq(&reviewed.bound(&choices)?, &session.core)
             || !reviewed.conflicts().is_empty()
             || session.branch()? != self.target
@@ -193,10 +194,11 @@ impl<P: WorthProgram> Session<P> {
         {
             return Err(MergePlanChanged.into());
         }
-        let claim = match self.lookup_signed(plan.ticket, plan.digest(), true)? {
-            Ok(c) => c,
-            Err(s) => return Ok(SignedMergePreparation::Answered(s)),
-        };
+        let claim: worth_home::SignedClaim =
+            match self.lookup_signed(plan.ticket, plan.digest(), worth_home::Home::claim_signed)? {
+                Ok(c) => c,
+                Err(s) => return Ok(SignedMergePreparation::Answered(s)),
+            };
         // A joint challenge names the action subject explicitly. A branch-wide
         // proof alone suffices for some standalone actions.
         if A::ACTION.fresh_auth_policy().is_some()
@@ -243,7 +245,11 @@ impl<P: WorthProgram> Session<P> {
             .into_result()
         {
             Ok(_) => Ok(
-                match self.lookup_signed(staged.ticket, staged.digest, false) {
+                match self.lookup_signed(
+                    staged.ticket,
+                    staged.digest,
+                    worth_home::Home::signed_status,
+                ) {
                     Ok(Err(SignedMergeStatus::Published(r))) if r.target == target => {
                         SignedMergeStatus::Published(r)
                     }
@@ -262,16 +268,22 @@ impl<P: WorthProgram> Session<P> {
         expected: ApprovalDigest,
     ) -> Result<SignedMergeStatus, Error> {
         Ok(self
-            .lookup_signed(ticket, expected, false)?
+            .lookup_signed(ticket, expected, worth_home::Home::signed_status)?
             .err()
             .unwrap_or(SignedMergeStatus::Unused))
     }
-    fn lookup_signed(
+    fn lookup_signed<T>(
         &self,
         ticket: [u8; 32],
         digest: ApprovalDigest,
-        claim: bool,
-    ) -> Result<Result<SignedClaim, SignedMergeStatus>, Error> {
+        lookup: impl FnOnce(
+            &worth_home::Home,
+            crate::BranchId,
+            crate::EntityId,
+            [u8; 32],
+            ApprovalDigest,
+        ) -> Result<SignedLookup<T>, worth_relational::Error>,
+    ) -> Result<Result<T, SignedMergeStatus>, Error> {
         use SignedMergeStatus as Status;
         self.core.require_open()?;
         let target = self.branch()?;
@@ -287,15 +299,8 @@ impl<P: WorthProgram> Session<P> {
                     return Ok(Err(Status::Withheld));
                 }
                 Ok(Err(
-                    match self.core.rel.signed_lookup(
-                        target,
-                        self.principal(),
-                        ticket,
-                        digest,
-                        claim,
-                    ) {
-                        Ok(SignedLookup::Available(Some(c))) => return Ok(Ok(c)),
-                        Ok(SignedLookup::Available(None)) => Status::Unused,
+                    match lookup(&self.core.rel, target, self.principal(), ticket, digest) {
+                        Ok(SignedLookup::Available(c)) => return Ok(Ok(c)),
                         Ok(SignedLookup::Busy) => Status::InFlight,
                         Ok(SignedLookup::Conflict) => Status::Conflict,
                         Ok(SignedLookup::Published(action, commit, stamp)) => {

@@ -35,14 +35,6 @@ impl Error {
             Self::SpeculativeCut { .. } => ErrorSpec::new("HOST_SPECULATIVE_CUT", Validation, FINAL, ORACLE, 409, "Inspect this point offline or select a durable point explicitly."),
             Self::RevokedLater(_) => ErrorSpec::new("HOST_REVOKED_LATER", Validation, FINAL, ORACLE, 409, "Apply the later revocations with later_authority, or acknowledge the reported ones; any counted as inapplicable can only be acknowledged."),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.spec(),
-            Self::ArchiveBehind => worth_store::Error::ArchiveBehind.spec(),
-            Self::ArchivePressure => worth_store::Error::ArchivePressure.spec(),
-            Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.spec(),
-            Self::ReplicaRole => worth_store::Error::ReplicaRole.spec(),
-            Self::ArchiveState => worth_store::Error::ArchiveState.spec(),
-            Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.spec(),
-            Self::OutsideCoverage => worth_store::Error::OutsideCoverage.spec(),
-            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: **id }.spec(),
             Self::Declaration(_) => ErrorSpec::new("HOST_DECLARATION", Validation, FINAL, SAFE, 422, "Fix the program declaration or the typed value it names."),
             Self::Authz(error) => error.spec(),
             Self::Exec(_) => ErrorSpec::new("HOST_EXECUTION_STOPPED", Unavailable, FINAL, SAFE, 503, "Raise the work budget or deadline, or narrow the request."),
@@ -83,6 +75,7 @@ impl Error {
             Self::InvalidReport => ErrorSpec::new("HOST_INVALID_REPORT", Validation, FINAL, SAFE, 422, "Use a positive increasing sequence and a representable deadline."),
             Self::ObservationCapacity => ErrorSpec::new("HOST_OBSERVATION_CAPACITY", Unavailable, FINAL, ORACLE, 503, "Review the channel entry limit on this branch."),
             Self::ScheduleFailures(_) => ErrorSpec::new("HOST_SCHEDULE_FAILURES", Unavailable, !self.is_fatal(), ORACLE, 503, "Inspect the failed schedules and their causes."),
+            Self::EffectHandler { .. } => ErrorSpec::new("HOST_EFFECT_HANDLER", Unavailable, RETRY, ORACLE, 503, "Inspect the effect handler error reported to on_error."),
             Self::LiveClosed => ErrorSpec::new("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
         }
     }

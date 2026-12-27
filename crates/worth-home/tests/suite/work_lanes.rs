@@ -8,7 +8,7 @@ use std::time::Duration;
 use worth_authz::Ability;
 use worth_home::WorkLaneMask;
 use worth_relational::MAIN;
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 use super::fixture::{admit, home, labelled, principal, SCOPE};
 
@@ -40,11 +40,20 @@ fn a_publication_names_the_lanes_it_moved_and_wakes_once_until_they_are_taken() 
     assert!(moved.intersects(WorkLaneMask::LOG));
     assert!(!moved.intersects(WorkLaneMask::HOME_WORK));
 
+    let later = Timestamp::from_unix_micros(i64::MAX);
+    home.act(MAIN, |tx| {
+        tx.write_expiring_program_record("worth.record.job", b"job", Vec::new(), later)
+    })
+    .unwrap();
+    let moved = WorkLaneMask::take(&lanes).unwrap();
+    assert!(moved.intersects(WorkLaneMask::EXPIRIES));
+    assert!(!moved.intersects(WorkLaneMask::LEASES.union(WorkLaneMask::EFFECTS)));
+
     let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     home.acquire_lease(&mut tx, subject, actor, None, Duration::from_secs(1))
         .unwrap();
     home.commit(tx).into_result().unwrap();
-    assert_eq!(wakes.load(Ordering::SeqCst), 2);
+    assert_eq!(wakes.load(Ordering::SeqCst), 3);
     let moved = WorkLaneMask::take(&lanes).unwrap();
     assert!(moved.intersects(WorkLaneMask::LEASES));
     assert!(!moved.intersects(WorkLaneMask::EFFECTS.union(WorkLaneMask::SCHEDULES)));
@@ -67,6 +76,7 @@ fn a_reader_that_fell_behind_takes_every_lane() {
         WorkLaneMask::SCHEDULES,
         WorkLaneMask::EFFECTS,
         WorkLaneMask::LEASES,
+        WorkLaneMask::EXPIRIES,
         WorkLaneMask::LOG,
     ] {
         assert!(moved.intersects(lane), "{lane:?}");

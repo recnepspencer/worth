@@ -9,8 +9,7 @@ use worth_id::usize_to_u64;
 use super::format::{check, inventory_digest, size, Header};
 use super::verify::{Contents, Page};
 use super::{
-    bad, part_digest, BackupArchive, Digest, RecoveryLimits, VerifiedCheckpoint, BLOB, CHUNK,
-    HEADER, PAGE,
+    bad, part_digest, BackupArchive, Digest, PartKind, RecoveryLimits, VerifiedCheckpoint, HEADER,
 };
 use crate::blob::{
     sha256, BlobId, BlobReadView, BlobStore, BlobTransferOffer, OfferedBlob, CHUNK_BYTES,
@@ -42,8 +41,7 @@ impl VerifiedBase {
     }
 }
 
-const BASE_TAG: u8 = 1;
-const PART_TAG: u8 = 4;
+use super::ObjectTag;
 
 struct StreamInput<'a> {
     src: &'a mut dyn Read,
@@ -61,9 +59,9 @@ impl StreamInput<'_> {
         Ok(buf)
     }
 
-    fn object(&mut self, expected_tag: u8, exact: Option<u64>) -> Result<Vec<u8>, Error> {
+    fn object(&mut self, expected_tag: ObjectTag, exact: Option<u64>) -> Result<Vec<u8>, Error> {
         let [tag] = self.read()?;
-        if tag != expected_tag {
+        if tag != expected_tag.byte() {
             return Err(bad("base stream object order"));
         }
         let length = u64::from_le_bytes(self.read()?);
@@ -118,7 +116,7 @@ impl BackupArchive {
             src: &mut *src,
             left: limits.max_bytes,
         };
-        let base_bytes = base_in.object(BASE_TAG, Some(usize_to_u64(HEADER + 32)))?;
+        let base_bytes = base_in.object(ObjectTag::Base, Some(usize_to_u64(HEADER + 32)))?;
         let (attempt, body) = base_bytes
             .split_first_chunk::<32>()
             .ok_or(Error::ArchiveDiverged)?;
@@ -132,7 +130,7 @@ impl BackupArchive {
             left: limits.max_bytes,
         };
         let inv_len = receipt.parts.checked_mul(41).ok_or(Error::Exhausted)?;
-        let inv_bytes = inv_in.object(PART_TAG, Some(inv_len))?;
+        let inv_bytes = inv_in.object(ObjectTag::Part, Some(inv_len))?;
         if inventory_digest(receipt.parts, &inv_bytes) != header.inventory {
             return Err(bad("inventory digest"));
         }
@@ -147,7 +145,7 @@ impl BackupArchive {
         let ingest_res = (|| -> Result<(), Error> {
             let mut cursor = LeReader::new("inventory", &inv_bytes);
             for _ in 0..receipt.parts {
-                let kind = cursor.u8()?;
+                let kind = PartKind::decode(cursor.u8()?)?;
                 let digest = cursor.array()?;
                 if previous
                     .replace((kind, digest))
@@ -158,28 +156,27 @@ impl BackupArchive {
                 let len = cursor.u64()?;
                 total = total.checked_add(len).ok_or(Error::Exhausted)?;
                 check(total, receipt.bytes)?;
-                let part = inv_in.object(PART_TAG, Some(len))?;
+                let part = inv_in.object(ObjectTag::Part, Some(len))?;
                 match kind {
-                    PAGE => {
-                        if part_digest(PAGE, &part) != digest {
+                    PartKind::Page => {
+                        if part_digest(PartKind::Page, &part) != digest {
                             return Err(bad("part digest"));
                         }
                         contents.insert_page(digest, Page::decode(&part)?);
                     }
-                    BLOB => {
-                        if part_digest(BLOB, &part) != digest {
+                    PartKind::Blob => {
+                        if part_digest(PartKind::Blob, &part) != digest {
                             return Err(bad("part digest"));
                         }
                         descriptors.push(part);
                     }
-                    CHUNK => {
+                    PartKind::Chunk => {
                         if sha256(&part) != digest {
                             return Err(bad("chunk digest"));
                         }
                         chunks.insert(digest, len);
                         session.push_chunk(digest, part)?;
                     }
-                    _ => return Err(bad("unknown object kind")),
                 }
             }
             cursor.end()?;

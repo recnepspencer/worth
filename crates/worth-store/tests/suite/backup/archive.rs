@@ -355,3 +355,17 @@ fn archive_reservation_publishes_only_once_while_held() {
         ArchiveState::Starting
     );
 }
+
+#[test]
+fn audit_requires_a_known_base_tag_before_the_first_object() {
+    let mut bank =
+        include_bytes!("../../../../worth-query-host/tests/suite/bank_world/audit.bin").to_vec();
+    let read = |mut bytes: &[u8]| worth_store::AuditPackage::read(&mut bytes, Default::default());
+    assert!(read(&bank).is_ok());
+    // WRTEXAM1 header and object count are followed by the base tag.
+    assert_eq!(bank[20], 1);
+    for invalid in [2, 255] {
+        bank[20] = invalid;
+        assert!(matches!(read(&bank), Err(Error::Corrupt { .. })));
+    }
+}

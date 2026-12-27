@@ -12,13 +12,13 @@ use std::marker::PhantomData;
 use std::num::NonZeroU8;
 
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
-use worth_home::{CommitOutcome, HomeRecords};
+use worth_home::{CommitOutcome, HomeRecords, RecordKey, RecordPage};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, Record, WorthRecord};
+use worth_query_decl::{Declares, Expiring, Permanent, Record, WorthRecord};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
-use super::{read_keyed, write_keyed, Core, Home, PrincipalId};
+use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home, PrincipalId};
 use crate::schema::HomeLayout;
 use crate::Error;
 
@@ -38,7 +38,7 @@ pub struct ProtectedBranch {
 /// exposes only the read methods. Enumerations read the opening root,
 /// ignoring this attempt's writes unless a method says otherwise.
 pub struct GovernanceTx<'a, P, const WRITE: bool = true> {
-    pub(super) tx: &'a mut Tx,
+    pub(crate) tx: &'a mut Tx,
     core: &'a Core,
     program: PhantomData<fn() -> P>,
 }
@@ -174,10 +174,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.protection(branch)?)
     }
 
-    /// Refuses unless grant `grant` on `target`, held by `subject`, stands
-    /// for `purpose` as committed when this attempt began, and again if it
-    /// lapses before the commit seals. A change that lands after the attempt
-    /// began reruns it.
+    /// Refuses unless grant `grant` on `target`, held by `subject`, stands for `purpose`.
     pub fn require_grant_stands(
         &mut self,
         subject: PrincipalId,
@@ -191,12 +188,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
             .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
-    /// Refuses unless `principal` holds `ability` on `branch` itself, as
-    /// committed when this attempt began: an active principal, through its
-    /// own grants or its groups', within their windows. The facts join the
-    /// read set and the commit is fenced to the next grant boundary, so a
-    /// revocation, suspension or lapse landing before the commit seals
-    /// runs the attempt again, which refuses.
+    /// Refuses unless `principal` holds `ability` on `branch`, fenced to the next grant boundary.
     pub fn require_branch_right(
         &mut self,
         principal: PrincipalId,
@@ -209,8 +201,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
             .require_branch_ability((principal, at), branch, ability)?)
     }
 
-    /// `branch`'s approval group thresholds as this attempt leaves them,
-    /// in group order.
+    /// `branch`'s approval group thresholds in group order.
     pub fn approval_groups(
         &mut self,
         branch: BranchId,
@@ -218,13 +209,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.approval_groups(branch)?)
     }
 
-    /// Every branch whose protection is not open, in branch order, with
-    /// its name, protection and approval groups, for `steward`: refused
-    /// unless it holds [`Ability::Protect`] on `MAIN`, the right that
-    /// governs the home, checked in this attempt. It lists each such
-    /// branch whether or not `steward` may enter it, read through this
-    /// attempt's read set, so a protection, name or group change landing
-    /// meanwhile runs it again.
+    /// Every branch whose protection is not open, in branch order, for `steward`.
     pub fn protected_branches(
         &mut self,
         steward: PrincipalId,
@@ -248,10 +233,27 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         P: Declares<Record, R>,
     {
         let home = self.durable(R::ROW_NAME)?;
-        let row = read_keyed(self.tx, &home, key)?;
+        let now = self.now()?;
+        let row = read_keyed(self.tx, &home, key, now)?;
         Ok(row
             .map(|row| R::from_slots(&home.decode(&row)))
             .transpose()?)
+    }
+
+    /// Scans up to `limit` live keyed records of `R` whose encoded key starts
+    /// with `prefix`, strictly after `after`, joining this governance read set.
+    pub fn scan_records<R: WorthRecord>(
+        &mut self,
+        prefix: &[u8],
+        after: Option<&RecordKey>,
+        limit: usize,
+    ) -> Result<RecordPage<R>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        let home = self.durable(R::ROW_NAME)?;
+        let now = self.now()?;
+        scan_keyed(self.tx, &home, prefix, after, limit, now)
     }
 
     /// Whether `digest` is spent in nonce space `space`, as this attempt
@@ -318,8 +320,8 @@ impl<P> GovernanceTx<'_, P> {
         Ok(self.tx.set_approval_group(branch, group, None)?)
     }
 
-    /// Writes durable keyed record `record`, replacing the one under its key.
-    pub fn put_record<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    /// Writes permanent durable keyed record `record`, replacing the one under its key.
+    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
     where
         P: Declares<Record, R>,
     {
@@ -327,6 +329,21 @@ impl<P> GovernanceTx<'_, P> {
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
         write_keyed(self.tx, &home, &key, Some(home.encode(slots)?))
+    }
+
+    /// Writes declared expiring keyed record `record` expiring at `expires_at`.
+    pub fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+    {
+        let home = self.durable(R::ROW_NAME)?;
+        let slots = record.into_slots()?;
+        let key = home.key_of(&slots)?;
+        write_expiring_keyed(self.tx, &home, &key, home.encode(slots)?, expires_at)
     }
 
     /// Deletes the durable keyed record of `R` under `key`.

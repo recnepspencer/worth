@@ -39,7 +39,7 @@ impl Ledger {
         let level = graph.add_input(5).expect("level");
         let gate = graph.add_input(1).expect("gate");
         let run = tick();
-        let smooth = Signal::<u64, i64>::derive(move |reads| {
+        let smooth = Signal::<worth_signal::SignalFamily<u64, i64>>::derive(move |reads| {
             run();
             Ok(*reads.get(level)?)
         });
@@ -48,34 +48,42 @@ impl Ledger {
             .expect("smooth");
         let run = tick();
         let coarse = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(*reads.get(smooth)?)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(*reads.get(smooth)?)
+                },
+            ))
             .expect("coarse");
         let run = tick();
         let sign = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(reads.get(level)?.signum())
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(reads.get(level)?.signum())
+                },
+            ))
             .expect("sign");
         let run = tick();
         let signed = graph
-            .add(Signal::<u64, i64>::derive(move |reads| {
-                run();
-                Ok(reads.get(sign)? * 100)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::derive(
+                move |reads| {
+                    run();
+                    Ok(reads.get(sign)? * 100)
+                },
+            ))
             .expect("signed");
         let run = tick();
         let history = graph
-            .add(Signal::<u64, i64>::history(move |reads, previous| {
-                run();
-                Ok(previous.copied().unwrap_or(0) + reads.get(level)?)
-            }))
+            .add(Signal::<worth_signal::SignalFamily<u64, i64>>::history(
+                move |reads, previous| {
+                    run();
+                    Ok(previous.copied().unwrap_or(0) + reads.get(level)?)
+                },
+            ))
             .expect("history");
         let run = tick();
-        let gated = Signal::<u64, i64>::derive(move |reads| {
+        let gated = Signal::<worth_signal::SignalFamily<u64, i64>>::derive(move |reads| {
             run();
             Ok(reads.get(level)? * 2)
         });
@@ -239,7 +247,10 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
         let before = cold.export_settled();
         let mut bad = parts.clone();
         corrupt(&mut bad);
-        assert_eq!(cold.hydrate_settled(bad), refusal);
+        assert_eq!(
+            cold.hydrate_settled(bad),
+            refusal.map_err(worth_signal::StoreFault::Domain)
+        );
         assert_eq!(cold.export_settled(), before, "{refusal:?} left state");
         let report = cold.settle_eager(&serial()).expect("settle");
         assert_eq!(report.evaluated(), 6, "{refusal:?}");
@@ -252,6 +263,9 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
     inputs
         .nodes
         .retain(|settled| settled.shape == SettledShape::Input);
-    assert_eq!(cold.hydrate_settled(inputs), invalid(reopened.level));
+    assert_eq!(
+        cold.hydrate_settled(inputs),
+        invalid(reopened.level).map_err(worth_signal::StoreFault::Domain)
+    );
     assert_eq!(cold.peek(reopened.level).expect("level"), Some(&5));
 }

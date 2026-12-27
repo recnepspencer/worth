@@ -42,6 +42,7 @@ every_variant! {
     Error::DirectoryOccupied => Error::DirectoryOccupied,
     Error::BackupIndeterminate { .. } => Error::BackupIndeterminate { id: worth_store::BackupId::from_bytes([0; 64]) },
     Error::SeedOverHistory => Error::SeedOverHistory,
+    Error::ReadOnlySnapshot => Error::ReadOnlySnapshot,
     Error::InvalidConfig { .. } => Error::InvalidConfig { reason: "zero frames" },
     Error::BudgetExceeded { .. } => Error::BudgetExceeded {
         resource: BudgetResource::Dirty,

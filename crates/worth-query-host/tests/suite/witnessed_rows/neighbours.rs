@@ -1,6 +1,7 @@
 //! Placed members of one assembly that stand close settle a row, joined on
 //! rows that are settled themselves. A member with no pose can be in no
 //! pair, so each page tells of it beside its hits.
+mod preview;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 

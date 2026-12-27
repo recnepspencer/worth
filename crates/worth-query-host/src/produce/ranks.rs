@@ -161,8 +161,10 @@ impl ProducerRegistry {
             let Some(source) = layout.fields.get(rank.index()) else {
                 return Err(Error::unsupported(name, "unknown rank field"));
             };
-            if owner.row() != subject
-                || !matches!(layout.class, Some(ClassSide::Child { via, .. }) if via == owner.index())
+            let Some(ClassSide::Child { via, .. }) = layout.class else {
+                return Err(Error::unsupported(name, "rank requires a disclosure owner"));
+            };
+            if (owner.row() == subject && via != owner.index())
                 || source.derivation().is_some()
                 || source.formula().is_some()
                 || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
@@ -173,7 +175,7 @@ impl ProducerRegistry {
                 ));
             }
             let field = layout.aspect_of(rank.index())?;
-            let owner = layout.aspect_of(owner.index())?;
+            let owner = layout.aspect_of(via)?;
             let order = orders.entry(table).or_insert_with(|| {
                 let (aspect, derived) =
                     DerivedDecl::rank_index(table, field, source.shape().policy());
@@ -208,5 +210,37 @@ impl ProducerRegistry {
             order.index.derived = bind(layout, order.index.derived.clone())?;
         }
         Ok(orders)
+    }
+}
+
+impl Order {
+    pub(super) fn owner_for(
+        &self,
+        registration: &super::Registration,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+        rank: worth_query_decl::FieldId,
+        via: worth_query_decl::FieldId,
+    ) -> Result<worth_id::SchemaAspectId, Error> {
+        if via.row() == rank.row() {
+            return Ok(self.owner);
+        }
+        let child = layouts
+            .get(&registration.subject.table())
+            .ok_or(Error::Undeclared { name: via.row() })?;
+        if via.row() != registration.subject.name()
+            || !child.fields.get(via.index()).is_some_and(|f| {
+                f.shape().target() == Some(rank.row())
+                    && !f.shape().is_optional()
+                    && f.members().is_none()
+                    && f.derivation().is_none()
+                    && f.formula().is_none()
+            })
+        {
+            return Err(Error::unsupported(
+                registration.decl.name(),
+                "rank owner must reference the ranked parent",
+            ));
+        }
+        child.aspect_of(via.index())
     }
 }

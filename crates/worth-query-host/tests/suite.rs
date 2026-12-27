@@ -146,6 +146,7 @@ mod suite {
     mod rank_stage_holds;
     mod ranked_ties;
     mod readiness_disclosure;
+    mod record_expiry;
     mod records_and_home_rows;
     mod refusal_kinds;
     mod refusal_rulings;

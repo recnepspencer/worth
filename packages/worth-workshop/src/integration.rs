@@ -102,7 +102,10 @@ impl PurchaseDesk {
         reviewer: &Session<Workshop>,
         intake: BranchId,
     ) -> Result<MergeReview<Workshop>, Error> {
-        Ok(reviewer.branches().preview_merge(intake, None)?)
+        Ok(self
+            .ingress()
+            .intakes()
+            .preview_land(reviewer, intake, None)?)
     }
 
     /// `approver`'s approval of landing `intake` exactly as `review` showed.

@@ -54,7 +54,7 @@ fn rank(
     let policy = RebacPolicy::new();
     let access =
         Authorizer::new(world, &policy).access(Audience::new(principal(1), MAIN, at(0)))?;
-    corpus.rank(query, &Disclosure::at_head(access), limit)
+    Ok(corpus.rank(query, &Disclosure::at_head(access), limit)?)
 }
 
 fn assert_agrees(ranked: &[RankedRow], expected: &[(RowRef, f64)]) {

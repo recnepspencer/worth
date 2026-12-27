@@ -163,7 +163,7 @@ impl Home {
             let history = plan.protection == ForkProtection::HistoryLine;
             let home = opening_rows(
                 root,
-                (from, branch),
+                worth_id::BranchTransition { from, branch },
                 protection,
                 (note, history),
                 Vec::new(),
@@ -193,7 +193,18 @@ impl Home {
         by: Option<EntityId>,
         note: DeleteNote,
     ) -> Result<Receipt, Error> {
-        self.delete_seen(branch, by, note, None)
+        self.delete_seen(branch, by, note, None, None)
+    }
+    /// Deletes `branch` and appends `write`'s home-row updates in the same
+    /// atomic WAL frame.
+    pub fn delete_branch_with_writes(
+        &self,
+        branch: BranchId,
+        by: Option<EntityId>,
+        note: DeleteNote,
+        write: crate::proposal::PublicationWrite,
+    ) -> Result<Receipt, Error> {
+        self.delete_seen(branch, by, note, None, Some(write))
     }
     /// [`Home::delete_branch`] of a named branch, with its name, only while it is still at `head`
     /// and carries the grants `sharing` saw. Both are decided on the root the deletion publishes
@@ -207,7 +218,7 @@ impl Home {
         head: &ExpectedHeadToken,
         sharing: &ExpectedSharingToken,
     ) -> Result<Receipt, Error> {
-        self.delete_seen(branch, by, DeleteNote::Held, Some((head, sharing)))
+        self.delete_seen(branch, by, DeleteNote::Held, Some((head, sharing)), None)
     }
     fn delete_seen(
         &self,
@@ -215,6 +226,7 @@ impl Home {
         by: Option<EntityId>,
         note: DeleteNote,
         seen: Option<(&ExpectedHeadToken, &ExpectedSharingToken)>,
+        extra: Option<crate::proposal::PublicationWrite>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
@@ -242,8 +254,12 @@ impl Home {
                 require_branch_unmoved(root, branch, seen)?;
             }
             records.delete(note, branch)?;
+            let mut writes = records.settled(Vec::new())?;
+            if let Some(hook) = &extra {
+                writes.extend(hook(root, root.reference(branch)?.head)?);
+            }
             let ops = super::git::closing(root, branch, root.reference(branch)?.gesture_of);
-            Ok::<_, Error>(RootDelta::transaction(ops, records.settled(Vec::new())?))
+            Ok::<_, Error>(RootDelta::transaction(ops, writes))
         })
     }
     /// Refuses a history fork of `from` unless `note` says whose history it is and `by` may
@@ -308,7 +324,7 @@ fn history_protection(root: &DbRoot, from: BranchId) -> Result<BranchProtection,
 /// the records `note` answers, landing with `beside`.
 pub(super) fn opening_rows(
     root: &DbRoot,
-    (from, branch): (BranchId, BranchId),
+    worth_id::BranchTransition { from, branch }: worth_id::BranchTransition,
     protection: Option<BranchProtection>,
     (note, history): (ForkNote, bool),
     mut beside: Vec<LoggedWrite>,
@@ -327,12 +343,18 @@ pub(super) fn opening_rows(
 /// [`opening_rows`] for a line of `from`'s own history.
 pub(super) fn history_rows(
     root: &DbRoot,
-    (from, line): (BranchId, BranchId),
+    worth_id::BranchTransition { from, branch: line }: worth_id::BranchTransition,
     note: ForkNote,
     beside: Vec<LoggedWrite>,
 ) -> Result<Vec<LoggedWrite>, Error> {
     let protection = history_protection(root, from)?;
-    opening_rows(root, (from, line), Some(protection), (note, true), beside)
+    opening_rows(
+        root,
+        worth_id::BranchTransition { from, branch: line },
+        Some(protection),
+        (note, true),
+        beside,
+    )
 }
 
 /// Refuses deleting `branch` when it is main or a gesture is open over it;

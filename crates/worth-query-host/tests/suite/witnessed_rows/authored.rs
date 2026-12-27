@@ -181,6 +181,67 @@ fn branch(w: &World) -> BranchId {
 }
 
 #[test]
+fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
+    use worth_query_host::{BranchProtection, PurposeId};
+
+    let w = apart(false, &OWNERS);
+    let source = branch(&w);
+    let row = publish(&w, &w.author, 7).unwrap();
+    edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 21));
+    w.author.branches().switch(MAIN).unwrap();
+    let governance = w.home.governance();
+    let protection = BranchProtection::open()
+        .forbid_direct_writes()
+        .require_distinct_approver();
+    governance.protect(MAIN, protection).unwrap();
+    let reviewer = w.reader.with_purpose(Some(PurposeId::new(1)));
+    let who = reviewer.principal();
+    grant(
+        &w.home,
+        ("approve", who),
+        &[Ability::Approve],
+        GrantTarget::Branch(MAIN),
+    );
+    grant(&w.home, ("enter", who), &[], GrantTarget::Branch(source));
+    let branches = reviewer.branches();
+    let main = w.author.branches();
+    let before = reviewer.pin().unwrap().commit();
+    for scope in OWNERS {
+        let target = GrantTarget::Scope(scope);
+        let label = format!("reader in {}", scope.get());
+        governance
+            .revoke(target, governance.grant_id(label.as_bytes()))
+            .unwrap();
+        let review = branches.preview_merge(source, None).unwrap();
+        assert_eq!(
+            review.landed_of::<Chunk>().unwrap().is_empty(),
+            scope != OWNERS[2]
+        );
+        assert!(matches!(
+            branches.approve(review.proposal()),
+            Err(Error::Authz(e)) if matches!(*e, worth_authz::Error::RowsOutOfReach {
+                ability: Ability::Read, ..
+            })
+        ));
+        grant(&w.home, (&label, who), VIEWER, target);
+    }
+    let review = branches.preview_merge(source, None).unwrap();
+    assert_eq!(review.landed_of::<Chunk>().unwrap().len(), 1);
+    let digest = Some(review.digest());
+    assert!(matches!(
+        main.merge_branch(source, None, digest, None),
+        Err(Error::Authz(e)) if matches!(*e, worth_authz::Error::ApproverRequired { .. })
+    ));
+    assert_eq!(reviewer.pin().unwrap().commit(), before);
+    let approval = branches.approve(review.proposal()).unwrap();
+    main.merge_branch(source, None, digest, Some(&approval))
+        .unwrap();
+    let pin = reviewer.pin().unwrap();
+    assert_eq!(bytes(&pin, row).unwrap(), 7u64.to_le_bytes());
+    assert_eq!(pin.get(w.parts[2]).unwrap().unwrap().gap, 21);
+}
+
+#[test]
 fn landing_and_cold_reopen_preserve_the_joint_blob_or_drop_it_with_a_lost_witness() {
     for lost in [false, true] {
         let disk = RamDisk::new();

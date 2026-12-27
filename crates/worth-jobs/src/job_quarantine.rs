@@ -57,6 +57,7 @@ impl<P: JobProgram> Inner<P> {
         }
         let admission = self.admitted(token, attempt, acted, Some(intake.branch))?;
         self.retire(policy, token.job(), |_| true)?;
+        self.confirm_effect(token.effect());
         Ok(admission)
     }
 
@@ -128,6 +129,7 @@ impl<P: JobProgram> Inner<P> {
             let mut run = d
                 .record::<JobRun>(&token.job().key()?)?
                 .ok_or(Error::UnknownJob)?;
+            run.validate_state()?;
             if run.replays(attempt, digest) {
                 return Ok::<_, Error>(false);
             }

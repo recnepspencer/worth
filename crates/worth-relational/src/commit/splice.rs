@@ -14,12 +14,15 @@ use crate::{
     effects::{effect_key, EffectIntent, EffectState, AUDIT_DESTINATION},
     git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot},
     pages::Spilled,
-    rows::{CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED},
+    rows::{
+        CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, RowKey, SystemCluster, AUTHORED,
+        KEYED_RECORD_TABLE,
+    },
     schema::InvariantSetDigest,
     Error,
 };
 use std::sync::Arc;
-use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeIncarnation};
+use worth_id::{usize_to_u64, BranchId, CommitId, HomeIncarnation};
 
 /// A commit node staged before its log position is known: the position
 /// gives it its arrival ordinal and its effects' ids.
@@ -60,7 +63,10 @@ pub enum Step {
     Graph(Node),
     Ref(BranchId, Option<BranchRef>),
     Derived(BranchId, Option<BranchDerived>),
-    Fork(BranchId, BranchId, crate::constraints::ForkGrantCeiling),
+    Fork(
+        worth_id::BranchTransition,
+        crate::constraints::ForkGrantCeiling,
+    ),
     Incarnation(HomeIncarnation),
 }
 
@@ -91,8 +97,8 @@ impl Staged {
             Step::Graph(_) | Step::Ref(..) | Step::Derived(..) => false,
         })
     }
-    /// The home records the delta writes or deletes.
-    pub fn home_records(&self) -> impl Iterator<Item = EntityId> + '_ {
+    /// Where the keyed home records the delta writes or deletes are stored.
+    pub fn home_records(&self) -> impl Iterator<Item = RowKey> + '_ {
         (self.steps.iter())
             .filter_map(|step| match step {
                 Step::Home { writes, .. } => Some(writes),
@@ -105,19 +111,21 @@ impl Staged {
             })
             .flatten()
             .map(|write| write.key)
-            .filter(|key| *key == super::record_key(key.entity()))
-            .map(|key| key.entity())
+            .filter(|key| {
+                key.cluster() == SystemCluster::Records.id()
+                    && key.entity().table() == KEYED_RECORD_TABLE
+            })
     }
     pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {
         self.steps.iter().filter_map(|step| {
-            if let Step::Fork(_, branch, _) = step {
+            if let Step::Fork(worth_id::BranchTransition { branch, .. }, _) = step {
                 Some(*branch)
             } else {
                 None
             }
         })
     }
-    pub fn installs_plane(&self, key: crate::rows::RowKey) -> bool {
+    pub fn installs_plane(&self, key: RowKey) -> bool {
         self.opened().any(|branch| {
             key == crate::constraints::protection_key(branch)
                 || key == crate::constraints::approval_groups_key(branch)
@@ -260,7 +268,7 @@ pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<V
                 root.derived.insert(*branch, slot);
             }
             Step::Derived(branch, None) => root.derived.remove(branch),
-            Step::Fork(from, branch, ceiling) => {
+            Step::Fork(worth_id::BranchTransition { from, branch }, ceiling) => {
                 root.next_branch = root.next_branch.max(branch.get() + 1);
                 root.home_rows
                     .fork_grants(*from, *branch, ceiling.kept(), at.stamp)?;

@@ -23,7 +23,7 @@ use crate::graph::slot::Slot;
 use crate::graph::staging::Staged;
 use crate::graph::Graph;
 use crate::kernel::extend_cone;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// The parts of a graph the dirty-cone walk updates.
 struct Marking<'g, K, V, G: RegionLaw> {
@@ -81,7 +81,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         stamp: Stamp,
         batch: Batch<K, V, R, N, G>,
-    ) -> Result<Invalidation<G>, Error<N::Error>> {
+    ) -> Result<Invalidation<G>, StoreFault<N::Error>> {
         let staged = self.admit(stamp, &batch)?;
         self.branch.scratch.refreshed.clear();
         self.branch.revision = stamp;
@@ -125,24 +125,26 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         stamp: Stamp,
         batch: &Batch<K, V, R, N, G>,
-    ) -> Result<Vec<Staged<K>>, Error<N::Error>> {
+    ) -> Result<Vec<Staged<K>>, StoreFault<N::Error>> {
         let revision = self.branch.revision;
         if stamp <= revision {
             return Err(Error::StaleStamp {
                 current: revision,
                 presented: stamp,
-            });
+            }
+            .into());
         }
         if let Some(to) = batch.clock.filter(|to| *to < self.branch.clock) {
             return Err(Error::ClockRegressed {
                 current: self.branch.clock,
                 presented: to,
-            });
+            }
+            .into());
         }
         for (input, _) in &batch.inputs {
             self.check(*input)?;
             if !self.schema.is_input(input.index()) {
-                return Err(Error::NotAnInput { node: *input });
+                return Err(Error::NotAnInput { node: *input }.into());
             }
         }
         self.admit_async(batch)?;

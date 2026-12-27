@@ -138,7 +138,8 @@ fn audit_bank_window_preserves_every_durable_move() {
         // the archive to take that frame.
         assert!(matches!(
             reopened.checkpoint(),
-            Err(worth_query_host::Error::ArchiveBehind)
+            Err(worth_query_host::Error::Store(e))
+                if matches!(&*e, worth_query_host::StoreError::ArchiveBehind)
         ));
         let tip = drain(&reopened, &mut dst);
         assert_eq!(tip.through(), sealed.through() + 1);

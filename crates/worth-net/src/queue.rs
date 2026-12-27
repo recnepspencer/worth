@@ -76,13 +76,14 @@ impl Queue {
         };
         Ok(())
     }
-    pub fn queued(&self) -> (usize, usize) {
+    pub fn queued(&self) -> worth_http::RecordStats {
         self.control
             .iter()
             .chain(self.ack.iter())
             .chain(self.live.iter())
             .chain(self.blobs.iter().map(|(_, b)| b))
-            .fold((0, 0), |(n, len), v| (n + 1, len + v.len()))
+            .map(Vec::len)
+            .collect()
     }
     fn ready_blob(&self) -> Option<(usize, usize)> {
         self.blobs.iter().enumerate().find_map(|(i, (stream, _))| {

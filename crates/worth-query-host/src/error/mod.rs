@@ -27,18 +27,6 @@ pub enum Error {
     /// The relational spine refused.
     Relational(Box<worth_relational::Error>),
     Store(Box<worth_store::Error>),
-    ArchiveBehind,
-    ArchivePressure,
-    ArchiveDiverged,
-    ReplicaRole,
-    ArchiveState,
-    ArchiveLimit {
-        required: u64,
-    },
-    OutsideCoverage,
-    BackupIndeterminate {
-        id: Box<worth_store::BackupId>,
-    },
     SpeculativeBranches,
     SpeculativeCut {
         point: Box<worth_store::RecoveryPoint>,
@@ -179,6 +167,10 @@ pub enum Error {
     /// Failures in firing order, ending at the first fatal failure.
     /// Worker callbacks receive one entry at a time.
     ScheduleFailures(Vec<(EntityId, Error)>),
+    /// An effect dispatch or reconciliation handler returned an error.
+    EffectHandler {
+        reason: Box<str>,
+    },
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -201,14 +193,6 @@ impl fmt::Display for Error {
             Self::RevokedLater(found) => write!(f, "the archive revokes access after recovery point {:?}: {:?}", found.point, found.later_revocations),
             Self::SpeculativeCut { point, gesture: None } => write!(f, "memory-only branch at recovery point {point:?}"),
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
-            Self::ArchiveBehind => worth_store::Error::ArchiveBehind.fmt(f),
-            Self::ArchivePressure => worth_store::Error::ArchivePressure.fmt(f),
-            Self::ArchiveDiverged => worth_store::Error::ArchiveDiverged.fmt(f),
-            Self::ReplicaRole => worth_store::Error::ReplicaRole.fmt(f),
-            Self::ArchiveState => worth_store::Error::ArchiveState.fmt(f),
-            Self::ArchiveLimit { required } => worth_store::Error::ArchiveLimit { required: *required }.fmt(f),
-            Self::OutsideCoverage => worth_store::Error::OutsideCoverage.fmt(f),
-            Self::BackupIndeterminate { id } => worth_store::Error::BackupIndeterminate { id: **id }.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
@@ -257,71 +241,43 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Self::EffectHandler { reason } => write!(f, "effect handler failed: {reason}"),
             Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Declaration(error) = self {
+            return Some(error.as_ref());
+        }
+        if let Self::Relational(error) = self {
+            return Some(error.as_ref());
+        }
+        if let Self::Store(error) = self {
+            return Some(error.as_ref());
+        }
+        if let Self::Authz(error) = self {
+            return Some(error.as_ref());
+        }
+        if let Self::Exec(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}
 
 impl Error {
     /// The execution stop this refusal is, apart from any domain refusal.
     pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
-        match self {
-            Self::Exec(error) => Some(error.stop()),
-            Self::Relational(error) => error.stop(),
-            Self::Declaration(_)
-            | Self::Store(_)
-            | Self::SpeculativeCut { .. }
-            | Self::RevokedLater(_)
-            | Self::SpeculativeBranches
-            | Self::ArchiveBehind
-            | Self::ArchivePressure
-            | Self::ArchiveDiverged
-            | Self::ReplicaRole
-            | Self::ArchiveState
-            | Self::ArchiveLimit { .. }
-            | Self::OutsideCoverage
-            | Self::BackupIndeterminate { .. }
-            | Self::Authz(_)
-            | Self::Unsupported { .. }
-            | Self::Undeclared { .. }
-            | Self::NotFound(_)
-            | Self::Cursor(_)
-            | Self::Invariant { .. }
-            | Self::HeadMoved { .. }
-            | Self::AccessDenied { .. }
-            | Self::UnconfinedRead
-            | Self::LeaseChanged
-            | Self::ForeignView
-            | Self::Contended { .. }
-            | Self::ReleaseUnavailable
-            | Self::NotExecuted { .. }
-            | Self::UnknownBookmark
-            | Self::BranchName { .. }
-            | Self::StepUpRequired(_)
-            | Self::Withheld { .. }
-            | Self::GestureOpen(_)
-            | Self::SpeculativeBranch { .. }
-            | Self::NoMergeContribution
-            | Self::SpeculativeEffect { .. }
-            | Self::UndeclaredWrite { .. }
-            | Self::AggregateOverflow { .. }
-            | Self::SnapshotStale { .. }
-            | Self::ProducerUnregistered { .. }
-            | Self::ProducerStageCycle
-            | Self::CyclicProducerDependency
-            | Self::ProducerRefused { .. }
-            | Self::IdempotencyUnknown { .. }
-            | Self::Formula { .. }
-            | Self::OutsideFootprint { .. }
-            | Self::UndeclaredEffect
-            | Self::ObservationUnavailable
-            | Self::InvalidReport
-            | Self::ObservationCapacity
-            | Self::ScheduleFailures(_)
-            | Self::LiveClosed => None,
+        if let Self::Exec(error) = self {
+            return Some(error.stop());
         }
+        if let Self::Relational(error) = self {
+            return error.stop();
+        }
+        None
     }
 
     pub(crate) fn unsupported(item: &'static str, why: &'static str) -> Self {

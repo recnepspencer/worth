@@ -125,9 +125,19 @@ fn nodes_left_out_settle_themselves_and_are_never_hydrated_over() {
     // may start from the exporter's state.
     let before = standing(&cold);
     let refused = cold.graph.hydrate_settled_subset(parts(&[live.band]));
-    assert_eq!(refused, Err(Error::InvalidSettled { node: cold.band }));
+    assert_eq!(
+        refused,
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: cold.band
+        }))
+    );
     let refused = cold.graph.hydrate_settled_subset(parts(&[live.tail]));
-    assert_eq!(refused, Err(Error::InvalidSettled { node: cold.tail }));
+    assert_eq!(
+        refused,
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: cold.tail
+        }))
+    );
     assert_eq!(standing(&cold), before);
 
     live.commit(3, |plant, batch| {
@@ -146,9 +156,12 @@ fn refused_subsets_change_nothing() {
     let live = Plant::exporting();
     let parts = |nodes: &[NodeId]| live.graph.export_settled_nodes(nodes.iter().copied());
     let invalid = |node: NodeId| Err(Error::InvalidSettled { node });
-    let refuse = |cold: &mut Plant, parts: SettledParts<u64, i64>, expected| {
+    let refuse = |cold: &mut Plant, parts: SettledParts<u64, i64>, expected: Result<(), Error>| {
         let before = standing(cold);
-        assert_eq!(cold.graph.hydrate_settled_subset(parts), expected);
+        assert_eq!(
+            cold.graph.hydrate_settled_subset(parts),
+            expected.map_err(worth_signal::StoreFault::Domain)
+        );
         assert_eq!(standing(cold), before);
     };
 

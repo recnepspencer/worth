@@ -10,16 +10,15 @@ use super::{
     IdentityHome,
 };
 use crate::{
-    webauthn::ceremony::{challenge_of, Demands, RelyingParty},
+    webauthn::ceremony::{challenge_of, Demands, PasskeyAssertion, RelyingParty},
     Error,
 };
 use aws_lc_rs::{
     digest::{digest, SHA256},
     rand::{SecureRandom, SystemRandom},
 };
-use worth_query_decl::{InlineBytes, WorthBinaryValue};
+use worth_query_decl::InlineBytes;
 use worth_query_host::{Draft, Timestamp};
-use worth_value::InlineBytes as Bytes;
 
 /// What a ceremony's challenge was drawn for.
 pub(crate) const REGISTER: u8 = 0;
@@ -28,17 +27,6 @@ pub(crate) const STEP_UP: u8 = 2;
 
 /// How long a challenge may wait for its answer, in microseconds.
 const CEREMONY_TTL: u64 = 300_000_000;
-
-/// A passkey's assertion, as `navigator.credentials.get` returns it.
-// v2-guard: plain-data
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "worth.sso.passkey_assertion")]
-pub struct PasskeyAssertion {
-    pub credential_id: Bytes,
-    pub authenticator_data: Bytes,
-    pub client_data_json: Bytes,
-    pub signature: Bytes,
-}
 
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0; N];
@@ -91,9 +79,7 @@ pub(super) fn assert_passkey(
         challenge,
         &key.ok_or(Error::CredentialRefused)?,
         passkey.sign_count,
-        assertion.authenticator_data.as_bytes(),
-        assertion.client_data_json.as_bytes(),
-        assertion.signature.as_bytes(),
+        assertion,
     );
     passkey.sign_count = u64::from(count.ok_or(Error::CredentialRefused)?);
     let subject = passkey.subject.clone();
@@ -115,12 +101,16 @@ impl IdentityHome {
             if let Some(subject) = &subject {
                 require_active(w, subject.as_bytes())?;
             }
-            Ok(w.put_record(Ceremony {
-                challenge: bytes(&challenge)?,
-                kind,
-                subject: subject.clone(),
-                expires_at: after(self.now()?, CEREMONY_TTL)?,
-            })?)
+            let expires_at = after(self.now()?, CEREMONY_TTL)?;
+            Ok(w.write_expiring_record(
+                Ceremony {
+                    challenge: bytes(&challenge)?,
+                    kind,
+                    subject: subject.clone(),
+                    expires_at,
+                },
+                expires_at,
+            )?)
         })?;
         Ok(challenge)
     }

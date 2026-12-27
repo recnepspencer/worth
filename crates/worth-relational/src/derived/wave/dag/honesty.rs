@@ -28,11 +28,16 @@ fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
 
 /// A ranked writer: its rank and root, and the root's partition. Ranks
 /// order only one partition, and a reader never sees another's rows.
-type Writer = (u64, EntityId, u64);
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct Writer {
+    rank: u64,
+    root: EntityId,
+    partition: u64,
+}
 const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
-    let (rank, root) = if schema.emitted(id.table()) {
+    let (rank, root) = if schema.inherits_rank(id.table()) {
         let (rank, Some(root)) = crate::indexes::position(schema, rows, id)? else {
             return Ok(None);
         };
@@ -42,7 +47,11 @@ fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Wr
     } else {
         return Ok(None);
     };
-    Ok(cluster(rows, root)?.map(|c| (rank, root, c)))
+    Ok(cluster(rows, root)?.map(|partition| Writer {
+        rank,
+        root,
+        partition,
+    }))
 }
 
 #[derive(Default)]
@@ -95,7 +104,7 @@ impl DerivedState {
         let mut points = BTreeMap::new();
         let mut ranges = BTreeMap::<_, Vec<_>>::new();
         let mut add = |key: RowKey, writer: Writer| -> Result<(), Error> {
-            if sees(writer.1)? {
+            if sees(writer.root)? {
                 points.insert(key, writer);
                 let range = ranges.entry(key.physical()).or_default();
                 range.push((key.aspect(), writer));
@@ -120,7 +129,7 @@ impl DerivedState {
                         return Ok(None);
                     };
                     Ok(publisher(schema, rows, id)?.map(|writer| {
-                        let key = RowKey::rank_key(c, id.table(), field, writer.0);
+                        let key = RowKey::rank_key(c, id.table(), field, writer.rank);
                         (key.with_item(id), writer)
                     }))
                 };
@@ -146,7 +155,12 @@ impl DerivedState {
                 let Some(at) = writer else {
                     return Ok(());
                 };
-                let Some((r, id, c)) = publisher(schema, rows, id)? else {
+                let Some(Writer {
+                    rank: r,
+                    root: id,
+                    partition: c,
+                }) = publisher(schema, rows, id)?
+                else {
                     return Ok(());
                 };
                 if id == root || c != home || !sees(id)? {
@@ -197,7 +211,11 @@ impl DerivedState {
                         if let Some(&(r, id)) = members.get(&t)
                             && let Some(c) = cluster(after, id)?
                         {
-                            conflicts.insert((r, id, c));
+                            conflicts.insert(Writer {
+                                rank: r,
+                                root: id,
+                                partition: c,
+                            });
                         }
                     }
                     SettledRead::Row { key, .. } => {
@@ -243,7 +261,12 @@ impl DerivedState {
                     }
                 }
             }
-            for (r, id, c) in conflicts {
+            for Writer {
+                rank: r,
+                root: id,
+                partition: c,
+            } in conflicts
+            {
                 if id != root && c == home {
                     discovered.record((r, id), reader, Some(target), work)?;
                 }

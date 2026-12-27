@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use worth_jobs::{Error, JobHost, JobStatus, SignedJobLease};
 use worth_query_host::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, EffectState, HomeId, Probe,
-    RamDisk, RamMedia, ReconcileOutcome,
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, HomeId, Probe, RamDisk,
+    RamMedia, ReconcileOutcome,
 };
 
 use super::world::{attach, config, RenderOutput, Test, World, LEASE};
@@ -84,9 +84,15 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
         JobStatus::DeadLettered { effect_id: effect }
     );
     assert_eq!(
-        w.home.effects().effect(effect)?.state(),
-        EffectState::Failed
+        w.home.effects().effect(effect)?.disposition(),
+        worth_query_host::EffectDisposition::SendsExhausted
     );
+    assert!(w
+        .home
+        .effects()
+        .dead_letters(None, 16)?
+        .iter()
+        .any(|row| row.id() == effect));
     let late = w.jobs.verify(&only.lease)?;
     assert!(w
         .jobs

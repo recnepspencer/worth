@@ -168,7 +168,7 @@ impl<V: Clone> ObligationTable<V> {
 
     /// Applying policy may stop a running attempt. A replacement is only
     /// possible at the later driver handoff, after net demand is known.
-    pub(crate) fn step<E>(&mut self, node: usize, event: Event, now: Tick) -> Result<(), Error<E>> {
+    pub(crate) fn step(&mut self, node: usize, event: Event, now: Tick) -> Result<(), Error> {
         if let Some(old) = self.get(node) {
             let next = old.record.step(event, now)?;
             self.install(&old, next);
@@ -195,12 +195,12 @@ impl<V: Clone> ObligationTable<V> {
     }
 
     /// The sole point that issues an identity and its completion authority.
-    pub(in crate::graph) fn dispatch<E>(
+    pub(in crate::graph) fn dispatch(
         &mut self,
         old: &Obligation<V>,
         try_number: u32,
         now: Tick,
-    ) -> Result<Command<V>, Error<E>> {
+    ) -> Result<Command<V>, Error> {
         let id = old.id;
         let request = old.request.clone().ok_or(Error::NotAsync { node: id })?;
         let mut record = old.record.clone();
@@ -220,13 +220,13 @@ impl<V: Clone> ObligationTable<V> {
 
     /// Applies the end of `attempt` at `now`. A refused completion changes
     /// nothing.
-    pub(crate) fn complete<E>(
+    pub(crate) fn complete(
         &mut self,
         node: NodeId,
         attempt: AttemptId,
         completion: Completion<V>,
         now: Tick,
-    ) -> Result<(), Error<E>> {
+    ) -> Result<(), Error> {
         let obligation = self.get(node.index()).ok_or(Error::NotAsync { node })?;
         // Admission checked the token and timeout transition. Let the same
         // elapse step consume a coincident poll in either callback order.

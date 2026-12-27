@@ -1,7 +1,10 @@
 //! Which durable work a publication may have moved, so a reader of one lane
 //! sleeps through the others.
 
-use worth_relational::{ClusterSpec, Error, RowKey, Staged, Step, WorkInput};
+use worth_relational::{
+    cell_expiry, ClusterSpec, Error, LoggedWrite, Staged, Step, SystemCluster, WorkInput,
+    KEYED_RECORD_TABLE,
+};
 use worth_signal::{DeliveryCursor, Wakes};
 
 use super::Home;
@@ -19,8 +22,13 @@ impl WorkLaneMask {
     pub const LEASES: Self = Self(1 << 2);
     /// How far the log can be shipped.
     pub const LOG: Self = Self(1 << 3);
+    /// When a keyed record next expires.
+    pub const EXPIRIES: Self = Self(1 << 4);
     /// What the home's own driver works from.
-    pub const HOME_WORK: Self = Self::SCHEDULES.union(Self::EFFECTS).union(Self::LEASES);
+    pub const HOME_WORK: Self = Self::SCHEDULES
+        .union(Self::EFFECTS)
+        .union(Self::LEASES)
+        .union(Self::EXPIRIES);
     const ALL: Self = Self::HOME_WORK.union(Self::LOG);
 
     #[must_use]
@@ -50,7 +58,7 @@ impl WorkLaneMask {
             false => Self::LOG,
         };
         for change in &staged.changes {
-            lanes = lanes.union(Self::written(&change.key));
+            lanes = lanes.union(Self::written(change.key.cluster()));
         }
         for step in &staged.steps {
             let moved = match step {
@@ -62,7 +70,7 @@ impl WorkLaneMask {
                         false => Self::EFFECTS,
                     };
                     (writes.iter()).fold(enqueued, |lanes, write| {
-                        lanes.union(Self::written(&write.key))
+                        lanes.union(Self::written(deciding(write)))
                     })
                 }
                 // A branch's own effects are withdrawn with its plane.
@@ -77,15 +85,29 @@ impl WorkLaneMask {
         lanes
     }
 
-    /// The lanes a write of `key` may move, as its cluster declares.
-    fn written(key: &RowKey) -> Self {
-        match ClusterSpec::declared(key.cluster()).map(|laws| laws.work) {
+    /// The lanes a write in `cluster` may move, as the cluster declares.
+    fn written(cluster: u64) -> Self {
+        match ClusterSpec::declared(cluster).map(|laws| laws.work) {
             None | Some(WorkInput::Idle) => Self::default(),
             Some(WorkInput::Schedules) => Self::SCHEDULES,
             Some(WorkInput::Effects) => Self::EFFECTS,
             Some(WorkInput::SchedulesAndEffects) => Self::SCHEDULES.union(Self::EFFECTS),
             Some(WorkInput::Leases) => Self::LEASES,
+            Some(WorkInput::Expiries) => Self::EXPIRIES,
         }
+    }
+}
+
+/// The cluster whose laws say what work `write` decides. The log carries an
+/// expiring record without the expiry row the row space projects from it,
+/// so the record answers for that row.
+fn deciding(write: &LoggedWrite) -> u64 {
+    let cluster = write.key.cluster();
+    let keyed =
+        cluster == SystemCluster::Records.id() && write.key.entity().table() == KEYED_RECORD_TABLE;
+    match write.after.as_ref().filter(|_| keyed).map(cell_expiry) {
+        None | Some(Ok(None)) => cluster,
+        Some(_) => SystemCluster::RecordExpiries.id(),
     }
 }
 

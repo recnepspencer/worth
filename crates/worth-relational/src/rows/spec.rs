@@ -147,6 +147,8 @@ pub enum WorkInput {
     SchedulesAndEffects,
     /// When a lease next expires.
     Leases,
+    /// When a keyed record next expires.
+    Expiries,
 }
 
 /// One cluster's laws.

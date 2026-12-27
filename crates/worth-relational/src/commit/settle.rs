@@ -103,7 +103,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         stages.advance(tx, |tx, s| {
-            prepare_children(tx, &s.materialized.0, &mut names)
+            prepare_children(tx, &s.materialized, &s.state, &mut names)
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);
@@ -367,8 +367,8 @@ fn settle_passes(
 
 /// The graph's refusal of a settlement as this crate's: a cycle names the
 /// output that reads itself.
-fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Error>) -> Error {
-    if let worth_signal::Error::Cycle { node } = error
+fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::StoreFault<Error>) -> Error {
+    if let worth_signal::StoreFault::Domain(worth_signal::Error::Cycle { node }) = error
         && let Some((decl, entity)) = state.target_of(node)
         && let Ok(declared) = schema.numbered(decl)
     {

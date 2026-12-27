@@ -102,6 +102,7 @@ impl AuditEffect {
             destination: AUDIT_DESTINATION,
             operation,
             payload: EffectPayload::Inline(InlineBytes::try_new(bytes)?),
+            max_sends: None,
         })
     }
 }

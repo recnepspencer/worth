@@ -13,12 +13,13 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
+use worth_home::{RecordKey, RecordPage};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    AdmitsReader, Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity,
-    WorthRecord, Writes,
+    AdmitsReader, Declares, Entity, EntityRef, Expiring, Permanent, Record, RowScope, WorthAspect,
+    WorthEntity, WorthRecord, Writes,
 };
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 use super::Draft;
 use crate::schema::HomeLayout;
@@ -63,9 +64,10 @@ impl<P, A> Draft<'_, P, A> {
         Ok(())
     }
 
-    /// Writes durable keyed record `record`, replacing the one under its
-    /// key. Every entity its key names must be visible to the writer.
-    pub fn put_record<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
+    /// Writes permanent durable keyed record `record`, replacing the one under
+    /// its key. Every entity its key names must be visible to the writer.
+    /// Expiring records must be written through [`Self::write_expiring_record`].
+    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
     where
         P: Declares<Record, R>,
         A: Writes<R>,
@@ -74,6 +76,78 @@ impl<P, A> Draft<'_, P, A> {
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
         self.keyed(&home, &key, Some(home.encode(slots)?))
+    }
+
+    /// Writes declared expiring keyed record `record` with explicit expiry
+    /// timestamp `expires_at`, indexing it for bounded Maintenance sweeping.
+    pub fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+        A: Writes<R>,
+    {
+        let home = self.home(R::ROW_NAME)?;
+        let slots = record.into_slots()?;
+        let key = home.key_of(&slots)?;
+        self.require_key_visible(&key)?;
+        crate::home::write_expiring_keyed(self.tx, &home, &key, home.encode(slots)?, expires_at)
+    }
+
+    /// Scans up to `limit` live keyed records of `R` whose encoded key starts
+    /// with `prefix`, strictly after `after`, joining this attempt's read set
+    /// and enforcing tracked entity-key visibility on every returned record.
+    pub fn scan_records<R: WorthRecord>(
+        &mut self,
+        prefix: &[u8],
+        after: Option<&RecordKey>,
+        limit: usize,
+    ) -> Result<RecordPage<R>, Error>
+    where
+        P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
+    {
+        let now = self.core.now()?;
+        self.scan_records_at(prefix, after, limit, now)
+    }
+
+    /// As [`Self::scan_records`], using caller-pinned expiry cutoff `at` so
+    /// multi-page scans and signed outputs share one consistent timestamp.
+    pub fn scan_records_at<R: WorthRecord>(
+        &mut self,
+        prefix: &[u8],
+        after: Option<&RecordKey>,
+        limit: usize,
+        at: Timestamp,
+    ) -> Result<RecordPage<R>, Error>
+    where
+        P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
+    {
+        let home = self.core.lowered.home(R::ROW_NAME)?.clone();
+        self.require_home_read(&home)?;
+        let created = &self.log.fields.created;
+        crate::home::scan_keyed_filtered(
+            self.tx,
+            &home,
+            prefix,
+            after,
+            limit,
+            at,
+            |tx, key_vals| {
+                for value in key_vals {
+                    if let Value::Entity(entity) = value
+                        && !created.contains(entity)
+                        && !tx.field_reader()?.visible(*entity)?
+                    {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            },
+        )
     }
 
     /// Deletes the durable keyed record of `R` under `key`, one value per
@@ -107,11 +181,7 @@ impl<P, A> Draft<'_, P, A> {
             .transpose()?)
     }
 
-    fn home_record(
-        &mut self,
-        home: &HomeLayout,
-        key: &[Value],
-    ) -> Result<Option<Vec<Value>>, Error> {
+    fn require_home_read(&mut self, home: &HomeLayout) -> Result<(), Error> {
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(
                 home.name,
@@ -119,14 +189,6 @@ impl<P, A> Draft<'_, P, A> {
             ));
         }
         self.require_tracked(Ability::Read)?;
-        for value in key {
-            if let Value::Entity(entity) = value {
-                self.visible(*entity)?;
-            }
-        }
-        let Some(row) = crate::home::read_keyed(self.tx, home, key)? else {
-            return Ok(None);
-        };
         let shape = RowShape::new(home.fields.iter().map(|field| field.shape().policy()));
         let disclosure = self.view.branch_disclosure(&shape)?;
         let disclosure = disclosure.ok_or_else(|| self.missing(Ability::Enter))?;
@@ -138,7 +200,27 @@ impl<P, A> Draft<'_, P, A> {
                 });
             }
         }
-        Ok(Some(row))
+        Ok(())
+    }
+
+    fn home_record(
+        &mut self,
+        home: &HomeLayout,
+        key: &[Value],
+    ) -> Result<Option<Vec<Value>>, Error> {
+        self.require_home_read(home)?;
+        self.require_key_visible(key)?;
+        let now = self.core.now()?;
+        crate::home::read_keyed(self.tx, home, key, now)
+    }
+
+    fn require_key_visible(&mut self, key: &[Value]) -> Result<(), Error> {
+        for value in key {
+            if let Value::Entity(entity) = value {
+                self.visible(*entity)?;
+            }
+        }
+        Ok(())
     }
 
     /// Refuses unless the writer holds `ability` on the branch, decided
@@ -166,11 +248,7 @@ impl<P, A> Draft<'_, P, A> {
         key: &[Value],
         fields: Option<Vec<Value>>,
     ) -> Result<(), Error> {
-        for value in key {
-            if let Value::Entity(entity) = value {
-                self.visible(*entity)?;
-            }
-        }
+        self.require_key_visible(key)?;
         crate::home::write_keyed(self.tx, home, key, fields)
     }
 
@@ -278,25 +356,14 @@ impl<P, A> super::EditStage<'_, P, A> {
         let homes = |row: &[Option<Value>]| -> BTreeSet<EntityId> {
             row.iter()
                 .flatten()
-                .filter_map(|value| match value {
-                    Value::Entity(target) if lowered.is_home_entity(target.table()) => {
+                .filter_map(|value| {
+                    if let Value::Entity(target) = value
+                        && lowered.is_home_entity(target.table())
+                    {
                         Some(*target)
+                    } else {
+                        None
                     }
-                    Value::Entity(_)
-                    | Value::Bool(_)
-                    | Value::Int(_)
-                    | Value::UInt(_)
-                    | Value::Float(_)
-                    | Value::Decimal(_)
-                    | Value::BigInt(_)
-                    | Value::Text(_)
-                    | Value::Bytes(_)
-                    | Value::Date(_)
-                    | Value::Timestamp(_)
-                    | Value::Name(_)
-                    | Value::Blob(_)
-                    | Value::Secret(_)
-                    | Value::Stamp(_) => None,
                 })
                 .collect()
         };

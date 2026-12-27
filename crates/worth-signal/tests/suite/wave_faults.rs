@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{Edit, PTree};
-use worth_signal::{Batch, Error, NodeId, RowChange, SourceId};
+use worth_signal::{Batch, Error, NodeId, RowChange, SourceId, StoreFault};
 
 use super::storage_faults::{cold, fresh, value, Faulty, FaultyGraph, Injected, Rows};
 use crate::{policies, serial, stamp, Cell};
@@ -113,7 +113,7 @@ fn failed_read_later_in_a_wave_refuses_before_an_earlier_pull_retries_it() {
             wave.store.heal();
             let fault = format!("{policy:?} load {allowed}, every later: {every_later}");
             assert!(
-                matches!(settled, Err(Error::SourceRead(Injected))),
+                matches!(settled, Err(StoreFault::Storage(Injected))),
                 "{fault}: {settled:?}"
             );
             assert_eq!(wave.observed(), before, "{fault}");
@@ -137,9 +137,12 @@ fn failed_read_in_a_wave_is_not_masked_by_work_running_out() {
             wave.store.heal();
             let case = format!("{policy:?} with {units} units: {settled:?}");
             match units {
-                1 => assert!(matches!(settled, Err(Error::Work(_))), "{case}"),
+                1 => assert!(
+                    matches!(settled, Err(StoreFault::Domain(Error::Work(_)))),
+                    "{case}"
+                ),
                 _ => assert!(
-                    matches!(settled, Err(Error::SourceRead(Injected))),
+                    matches!(settled, Err(StoreFault::Storage(Injected))),
                     "{case}"
                 ),
             }

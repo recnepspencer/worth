@@ -63,7 +63,7 @@ impl ParkedConn {
         }
     }
 
-    pub fn queued(&self) -> (usize, usize) {
+    pub fn queued(&self) -> crate::RecordStats {
         self.out.queued()
     }
 

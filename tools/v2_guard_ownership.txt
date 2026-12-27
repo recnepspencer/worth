@@ -143,7 +143,6 @@ crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController next_posture_boundary on_dirty
 crates/worth-id/src/derive.rs reference KeyedRun
 crates/worth-macros/src/program.rs program::expand observed
-crates/worth-net/src/client.rs client::WorthNetClient ReportStatus
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
 crates/worth-net/src/client.rs reference ReportStatus
@@ -163,10 +162,7 @@ crates/worth-net/src/projection.rs reference LiveStreamController Slot
 crates/worth-net/src/server.rs reference ReportConnection
 crates/worth-net/src/server.rs server::Enroll ReportConnection
 crates/worth-net/src/server.rs server::WorthNetServer::register_report enroll_reporter
-crates/worth-net/src/server/peer.rs server::peer::Peer Subscription
 crates/worth-net/src/server/peer.rs server::peer::Peer::command report
-crates/worth-net/src/server/peer.rs server::peer::Peer::subscribe Subscription
-crates/worth-net/src/server/peer.rs server::peer::Subscription Subscription
 crates/worth-net/src/server/peer/replica.rs reference ReplicaConnection
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping ReplicaConnection
 crates/worth-net/src/server/peer/replica.rs server::peer::replica::Shipping::send take_request
@@ -197,11 +193,7 @@ crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::report report
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::resume_probe resume_probe resume_probe
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::set_effect_posture EffectPosture set_effect_posture set_effect_posture
 crates/worth-query-host/src/effects.rs reference EffectPosture EffectRecord
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure ArchivePressure ArchivePressure ArchiveState ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate BackupIndeterminate EffectPosture EffectState
-crates/worth-query-host/src/error/mod.rs error::Error ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::stop ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
+crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectPosture EffectState
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion confirm_completion
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage RangeReceipt
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::discover discover discover
@@ -497,7 +489,6 @@ crates/worth-store/src/enrollment.rs enrollment::RangeReceipt RangeReceipt
 crates/worth-store/src/enrollment.rs reference RangeReceipt
 crates/worth-store/src/error.rs error::Error ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/error.rs error::Error::fmt ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-store/src/error.rs error::Error::from ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/error.rs error::Error::spec ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/lib.rs reference ArchiveState ArchiveStatus RangeReceipt
 crates/worth-store/src/recovery/reader.rs recovery::reader::RecoveryReader::new RangeReceipt

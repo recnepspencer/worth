@@ -57,127 +57,180 @@ type Route = fn(&Sso, &Parts, &[u8]) -> Reply;
 const BODY: usize = 16 * 1024;
 const NONE: usize = 0;
 
-/// Every path, whether it takes a POST, its largest body, its handler and
-/// its one refusal.
-const ROUTES: [(&str, bool, usize, Route, fn() -> Response<Bytes>); 20] = [
-    (
+/// Expected request body framing and media type for one SSO route.
+#[derive(Clone, Copy)]
+enum PostBody {
+    /// Empty `POST` body that still requires the binary CSRF media type.
+    BinaryEmpty,
+    /// Bounded WORTH binary `POST` body (`application/octet-stream`).
+    Binary,
+    /// Bounded OAuth form `POST` body (`application/x-www-form-urlencoded`).
+    Form,
+}
+
+impl PostBody {
+    const fn max_bytes(self) -> usize {
+        match self {
+            Self::BinaryEmpty => NONE,
+            Self::Binary | Self::Form => BODY,
+        }
+    }
+
+    fn require_media(self, parts: &Parts) -> Result<(), Error> {
+        match self {
+            Self::BinaryEmpty | Self::Binary => require_media(parts, true),
+            Self::Form => require_media(parts, false),
+        }
+    }
+}
+
+struct RouteRow {
+    request: RequestKind,
+    path: &'static str,
+    handler: Route,
+    refused: fn() -> Response<Bytes>,
+}
+enum RequestKind {
+    Get,
+    Post(PostBody),
+}
+
+const fn get(path: &'static str, handler: Route, refused: fn() -> Response<Bytes>) -> RouteRow {
+    RouteRow {
+        request: RequestKind::Get,
+        path,
+        handler,
+        refused,
+    }
+}
+
+const fn post(
+    path: &'static str,
+    body: PostBody,
+    handler: Route,
+    refused: fn() -> Response<Bytes>,
+) -> RouteRow {
+    RouteRow {
+        request: RequestKind::Post(body),
+        path,
+        handler,
+        refused,
+    }
+}
+
+fn oauth_invalid_request() -> Response<Bytes> {
+    oauth_refused("invalid_request")
+}
+
+fn oauth_invalid_grant() -> Response<Bytes> {
+    oauth_refused("invalid_grant")
+}
+
+/// Every mounted HTTP route, its method, explicit body kind, handler and
+/// one refusal.
+const ROUTES: [RouteRow; 20] = [
+    post(
         "/auth/passkey/login/begin",
-        true,
-        NONE,
+        PostBody::BinaryEmpty,
         auth_routes::login_begin,
         auth_refused,
     ),
-    (
+    post(
         "/auth/passkey/login/finish",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::login_finish,
         auth_refused,
     ),
-    (
+    post(
         "/auth/passkey/register/begin",
-        true,
-        NONE,
+        PostBody::BinaryEmpty,
         auth_routes::register_begin,
         auth_refused,
     ),
-    (
+    post(
         "/auth/passkey/register/finish",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::register_finish,
         auth_refused,
     ),
-    (
+    post(
         "/auth/totp/enroll",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::totp_enroll,
         auth_refused,
     ),
-    (
+    post(
         "/auth/totp/verify",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::totp_verify,
         auth_refused,
     ),
-    (
+    post(
         "/auth/recovery/redeem",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::recovery_redeem,
         auth_refused,
     ),
-    (
+    post(
         "/auth/stepup/begin",
-        true,
-        NONE,
+        PostBody::BinaryEmpty,
         auth_routes::step_up_begin,
         auth_refused,
     ),
-    (
-        "/auth/session",
-        false,
-        NONE,
-        auth_routes::session,
-        auth_refused,
-    ),
-    (
+    get("/auth/session", auth_routes::session, auth_refused),
+    post(
         "/auth/logout",
-        true,
-        NONE,
+        PostBody::BinaryEmpty,
         auth_routes::logout,
         auth_refused,
     ),
-    ("/auth/tx", false, NONE, auth_routes::tx_view, auth_refused),
-    (
+    get("/auth/tx", auth_routes::tx_view, auth_refused),
+    post(
         "/auth/tx/complete",
-        true,
-        BODY,
+        PostBody::Binary,
         auth_routes::tx_complete,
         auth_refused,
     ),
-    (
+    get(
         "/.well-known/openid-configuration",
-        false,
-        NONE,
         oauth_routes::discovery,
-        || oauth_refused("invalid_request"),
+        oauth_invalid_request,
     ),
-    (
+    get(
         "/.well-known/jwks.json",
-        false,
-        NONE,
         oauth_routes::jwks,
-        || oauth_refused("invalid_request"),
+        oauth_invalid_request,
     ),
-    (
+    get(
         "/oauth/authorize",
-        false,
-        NONE,
         oauth_routes::authorize,
-        || oauth_refused("invalid_request"),
+        oauth_invalid_request,
     ),
-    (
+    post(
         "/oauth/authorize",
-        true,
-        BODY,
+        PostBody::Form,
         oauth_routes::authorize,
-        || oauth_refused("invalid_request"),
+        oauth_invalid_request,
     ),
-    ("/oauth/token", true, BODY, oauth_routes::token, || {
-        oauth_refused("invalid_grant")
-    }),
-    ("/oauth/revoke", true, BODY, oauth_routes::revoke, || {
-        oauth_refused("invalid_request")
-    }),
-    ("/oauth/logout", false, NONE, oauth_routes::logout, || {
-        oauth_refused("invalid_request")
-    }),
-    ("/oauth/logout", true, BODY, oauth_routes::logout, || {
-        oauth_refused("invalid_request")
-    }),
+    post(
+        "/oauth/token",
+        PostBody::Form,
+        oauth_routes::token,
+        oauth_invalid_grant,
+    ),
+    post(
+        "/oauth/revoke",
+        PostBody::Form,
+        oauth_routes::revoke,
+        oauth_invalid_request,
+    ),
+    get("/oauth/logout", oauth_routes::logout, oauth_invalid_request),
+    post(
+        "/oauth/logout",
+        PostBody::Form,
+        oauth_routes::logout,
+        oauth_invalid_request,
+    ),
 ];
 
 impl WorthSso {
@@ -217,23 +270,24 @@ impl WorthSso {
 
     /// Serves every route on `router`.
     pub fn mount<P: WorthProgram>(&self, router: &mut WorthHttpRouter<P>) -> Result<(), Error> {
-        for (path, post, max_body, route, refused) in ROUTES {
+        for row in ROUTES {
             let sso = Arc::clone(&self.0);
-            let binary = post && path.starts_with("/auth/");
-            let method = if post { Method::POST } else { Method::GET };
+            let (method, limit) = match row.request {
+                RequestKind::Get => (Method::GET, NONE),
+                RequestKind::Post(body) => (Method::POST, body.max_bytes()),
+            };
+            let route = row.handler;
+            let refused = row.refused;
             let handler = move |parts: &Parts, body: Bytes, _| {
-                // `/auth` bodies are binary, OAuth bodies are forms.
-                let media = if post {
-                    require_media(parts, binary)
-                } else {
-                    Ok(())
-                };
-                Ok(media
-                    .and_then(|()| route(&sso, parts, &body))
-                    .unwrap_or_else(|_| refused()))
+                Ok(match row.request {
+                    RequestKind::Get => Ok(()),
+                    RequestKind::Post(kind) => kind.require_media(parts),
+                }
+                .and_then(|()| route(&sso, parts, &body))
+                .unwrap_or_else(|_| refused()))
             };
             router
-                .protocol_route(method, path, max_body, handler)
+                .protocol_route(method, row.path, limit, handler)
                 .map_err(|_| Error::InvalidConfig)?;
         }
         self.mount_federation(router)

@@ -3,10 +3,7 @@
 use super::{Peer, Service};
 use crate::{
     lease,
-    replica::{
-        challenge, handshake, Sealed, ACK, ANSWER, CHUNK, CREDIT, DATA, HELLO, PING, READ, RESEED,
-        RESUME, WELCOME,
-    },
+    replica::{challenge, handshake, ReplicaTag, Sealed, CHUNK},
     Error,
 };
 use mio::Waker;
@@ -67,16 +64,20 @@ impl Shipping {
         }
         let msg = self.sealed.open(packet)?;
         match msg.kind {
-            RESUME | ACK
-                if (msg.kind == RESUME && self.resume.is_none())
-                    || (msg.kind == ACK
+            ReplicaTag::Resume | ReplicaTag::Ack
+                if (msg.kind == ReplicaTag::Resume && self.resume.is_none())
+                    || (msg.kind == ReplicaTag::Ack
                         && self.pending.is_some()
                         && !self.credit
                         && self.object.is_empty()) =>
             {
                 match self.route.acknowledge(&source, &msg.data, self.pending) {
                     Ok(()) => {}
-                    Err(worth_query_host::Error::OutsideCoverage) => self.retired = true,
+                    Err(worth_query_host::Error::Store(error))
+                        if *error == worth_query_host::StoreError::OutsideCoverage =>
+                    {
+                        self.retired = true
+                    }
                     Err(_) => return Err(Error::Unauthorized),
                 }
                 if self.pending.take().is_some() {
@@ -85,14 +86,24 @@ impl Shipping {
                 self.resume = Some(msg.data);
                 self.credit = true;
             }
-            CREDIT if !self.credit && !self.object.is_empty() && msg.data.is_empty() => {
+            ReplicaTag::Credit
+                if !self.credit && !self.object.is_empty() && msg.data.is_empty() =>
+            {
                 self.credit = true
             }
-            ANSWER => self.route.answer(&msg.data)?,
-            PING if self.heartbeat.is_none() && msg.data.is_empty() => {
+            ReplicaTag::Answer => self.route.answer(&msg.data)?,
+            ReplicaTag::Ping if self.heartbeat.is_none() && msg.data.is_empty() => {
                 self.heartbeat = Some(next_ping(now))
             }
-            _ => return Err(Error::Invalid),
+            ReplicaTag::Hello
+            | ReplicaTag::Welcome
+            | ReplicaTag::Resume
+            | ReplicaTag::Data
+            | ReplicaTag::Credit
+            | ReplicaTag::Ack
+            | ReplicaTag::Read
+            | ReplicaTag::Reseed
+            | ReplicaTag::Ping => return Err(Error::Invalid),
         }
         Ok(())
     }
@@ -107,13 +118,13 @@ impl Shipping {
         };
         if self.retired {
             self.resume = None;
-            return self.sealed.control(RESEED, &[]).map(Some);
+            return self.sealed.control(ReplicaTag::Reseed, &[]).map(Some);
         }
         // An unacknowledged extension can advance the follower past the grant.
         if self.pending.is_none()
             && let Some(request) = self.route.take_request()?
         {
-            return self.sealed.control(READ, &request).map(Some);
+            return self.sealed.control(ReplicaTag::Read, &request).map(Some);
         }
         if !self.credit {
             return Ok(None);
@@ -127,17 +138,19 @@ impl Shipping {
                 }
                 Ok(None) if self.heartbeat.is_some_and(|at| at.is_expired_at(now)) => {
                     self.heartbeat = None;
-                    return self.sealed.control(PING, &[]).map(Some);
+                    return self.sealed.control(ReplicaTag::Ping, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
-                Err(worth_query_host::Error::OutsideCoverage) => {
+                Err(worth_query_host::Error::Store(error))
+                    if *error == worth_query_host::StoreError::OutsideCoverage =>
+                {
                     if resume.is_empty() {
                         self.retry = Some(now.saturating_add_duration(BASE_RETRY));
                         return Ok(None);
                     }
                     self.resume = None;
                     self.retired = true;
-                    return self.sealed.control(RESEED, &[]).map(Some);
+                    return self.sealed.control(ReplicaTag::Reseed, &[]).map(Some);
                 }
                 Err(_) => return Err(Error::Invalid),
             }
@@ -147,7 +160,7 @@ impl Shipping {
         let chunk = self.object.get(self.offset..end).ok_or(Error::Invalid)?;
         let frame = self
             .sealed
-            .seal(DATA, self.handle, self.offset, last, chunk)?;
+            .seal(ReplicaTag::Data, self.handle, self.offset, last, chunk)?;
         self.offset = end;
         if last {
             self.object = Vec::new();
@@ -164,10 +177,13 @@ impl Peer {
         now: Timestamp,
         packet: &[u8],
     ) -> Result<(), Error> {
-        if self.stream.is_some() || self.reporter.is_some() {
+        if matches!(
+            self.role,
+            super::ServerPeerRole::Stream { .. } | super::ServerPeerRole::Reports(_)
+        ) {
             return Err(Error::Invalid);
         }
-        if let Some(shipping) = &mut self.shipping {
+        if let super::ServerPeerRole::Shipping(shipping) = &mut self.role {
             let source = service.home.replica_source(shipping.site.clone())?;
             shipping.receive(source, packet, now)?;
             self.until = self.lease(now, None)?;
@@ -184,14 +200,14 @@ impl Peer {
         let principal = service.active(&identity.caller, now)?;
         let source = service.home.replica_source(site.clone())?;
         let channel = source.channel();
-        let client = challenge(packet, HELLO, &channel)?;
+        let client = challenge(packet, ReplicaTag::Hello, &channel)?;
         let server = site.challenge()?;
         let sealed = Sealed::new(&site, channel, client, server, true)?;
         let wake = waker.clone();
         let route = source
             .connect(principal, sealed.id, move || drop(wake.wake()))
             .map_err(|_| Error::Unauthorized)?;
-        self.shipping = Some(Box::new(Shipping {
+        self.role = super::ServerPeerRole::Shipping(Box::new(Shipping {
             sealed,
             site,
             principal,
@@ -209,14 +225,14 @@ impl Peer {
         }));
         self.queue
             .get_or_insert_default()
-            .reply(handshake(WELCOME, &channel, &server)?)
+            .reply(handshake(ReplicaTag::Welcome, &channel, &server)?)
     }
     pub(super) fn ship<P: WorthProgram>(
         &mut self,
         service: &Service<P>,
         now: Timestamp,
     ) -> Result<(), Error> {
-        if let Some(shipping) = &mut self.shipping {
+        if let super::ServerPeerRole::Shipping(shipping) = &mut self.role {
             // A frame still leaving holds the next back until it is gone.
             shipping.owed = self.started || self.queue.is_some();
             if shipping.owed {
