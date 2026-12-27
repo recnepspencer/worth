@@ -188,12 +188,7 @@ impl RefTransaction<'_> {
                     .into_iter()
                     .filter(|k| !restamped.iter().any(|(r, _)| r == k)),
             );
-            let mut writes = Writes::landing(&trial, &inputs, &keys)?;
-            writes.include(
-                home.schema(),
-                &keys,
-                [trial.branch_draft().base(), &proposed.rows],
-            )?;
+            let writes = Writes::landing(&trial, &inputs, &keys, Some(&proposed.rows))?;
             let terms = Terms {
                 basis,
                 reader,
