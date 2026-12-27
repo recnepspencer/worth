@@ -4033,7 +4033,10 @@ with a `std::num::NonZeroU8` page size and an empty catalog. One read-only
 snapshot yields each current installation once, including installing and
 suspended plugins. The page size counts audit records too. The host skips
 them and continues scanning. Use the catalog only after the call succeeds.
-Open a session separately to act as an active plugin.
+While a writer holds the directory, use `Home::open_read_only` and call
+`PluginHost::visit_isolated_installations(&snapshot, page_size, |p| catalog.push(p))?`.
+The same rules apply. Reopen the snapshot to see later changes. Only the
+writable home can open a session to act as an active plugin.
 
 **Two front doors.** `buyer_server` mounts the provider's `/auth` and
 OAuth routes and admits browser-session tokens. `integration_server`

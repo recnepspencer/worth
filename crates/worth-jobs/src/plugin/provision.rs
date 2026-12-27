@@ -2,7 +2,7 @@
 //! homes, its grants, and its workload's registration and retirement.
 use std::time::Duration;
 
-use worth_query_host::{Derivation, Domain, EntityId, Grant, Home, Rights};
+use worth_query_host::{Derivation, Domain, EntityId, Grant, Home, HomeId, Rights};
 use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
 
 use super::manifest::{GrantSpec, PluginId, PluginManifest};
@@ -23,19 +23,22 @@ pub(super) struct Names {
 }
 
 pub(super) fn names<P>(home: &Home<P>, id: &PluginId, generation: u64) -> Names {
-    let home_id = home.home_id().to_bytes();
-    let digest = Derivation::new(Domain::Effect)
-        .fixed(b"worth.jobs.plugin_workload\0")
-        .fixed(&home_id)
-        .fixed(&generation.to_le_bytes())
-        .fixed(id.as_str().as_bytes())
-        .finish();
-    let workload = format!("plugin.{}", hex(digest.get(..28).unwrap_or_default()));
+    let workload = workload_name(home.home_id(), id, generation);
     Names {
         key: format!("worth:workload:{workload}").into_bytes(),
         audience: audience(home),
         workload,
     }
+}
+
+pub(super) fn workload_name(home: HomeId, id: &PluginId, generation: u64) -> String {
+    let digest = Derivation::new(Domain::Effect)
+        .fixed(b"worth.jobs.plugin_workload\0")
+        .fixed(&home.to_bytes())
+        .fixed(&generation.to_le_bytes())
+        .fixed(id.as_str().as_bytes())
+        .finish();
+    format!("plugin.{}", hex(digest.get(..28).unwrap_or_default()))
 }
 
 /// The audience every plugin workload token of `home` names.
