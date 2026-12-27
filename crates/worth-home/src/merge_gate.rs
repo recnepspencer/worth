@@ -240,7 +240,7 @@ impl Home {
         keys: &BTreeSet<RowKey>,
         actor: Option<worth_id::EntityId>,
     ) -> Result<(), Error> {
-        let writes = Writes::landing(tx, inputs, keys)?;
+        let writes = Writes::landing(tx, inputs, keys, None)?;
         let touched = writes.touched();
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();

@@ -233,7 +233,7 @@ impl Home {
         }
         let (mut written, mut restamped) = inputs.landing_keys(&tx)?;
         let mut evidence = MergeEvidence {
-            writes: Writes::landing(&tx, &inputs, &written)?,
+            writes: Writes::landing(&tx, &inputs, &written, None)?,
             authors: authors_of(&root, proposal.subject(), &bases)?.0,
             proposal,
             resolving: resolving(&tx, source_rows)?,
@@ -266,7 +266,7 @@ impl Home {
                 if written.len() == previous {
                     return Ok(());
                 }
-                evidence.writes = Writes::landing(tx, &inputs, &written)?;
+                evidence.writes = Writes::landing(tx, &inputs, &written, None)?;
                 self.admit_landing(tx, source, &inputs, &written, judged, &evidence)
                     .map(drop)
             },

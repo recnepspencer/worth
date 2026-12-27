@@ -71,8 +71,8 @@ impl<'a> Changes<'a> {
         }
         Ok(removed)
     }
-    /// Only authorization omits automatic cleanup. The merge still
-    /// applies the full delta and checks its referential integrity.
+    /// Authorization omits producer-owned outputs and automatic cleanup.
+    /// The merge still applies and checks the full delta.
     pub(crate) fn authority_keys<'k>(
         &self,
         schema: &Schema,
@@ -227,14 +227,18 @@ impl Writes {
         tx: &Tx,
         inputs: &MergeInputs,
         keys: &BTreeSet<RowKey>,
+        proposed: Option<&RowSpace>,
     ) -> Result<Self, Error> {
-        let changes = Changes::merging(inputs, Some(tx.branch_draft()));
+        let draft = tx.branch_draft();
+        let changes = Changes::merging(inputs, Some(draft));
         let judged = changes.authority_keys(tx.schema(), keys)?;
-        Self::merging(
-            tx.schema(),
-            &judged,
-            [tx.branch_draft().base(), &inputs.source],
-        )
+        let mut writes = Self::merging(tx.schema(), &judged, [draft.base(), &inputs.source])?;
+        // A signed action can add placements. Judge them on the same keys
+        // so settlement cannot reintroduce outputs as independent writes.
+        if let Some(rows) = proposed {
+            writes.include(tx.schema(), &judged, [draft.base(), rows])?;
+        }
+        Ok(writes)
     }
     pub(super) fn merging(
         schema: &Schema,
