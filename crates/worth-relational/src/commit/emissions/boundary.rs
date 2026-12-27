@@ -165,13 +165,20 @@ impl Pending {
             } else {
                 // Newly born names must also wait for unconsumed departures.
                 let landed = pool.carry(tx, key, &self.settled)?;
-                if tx.imported.source.is_some() {
-                    pool.bind_renewals(tx, self)?;
-                }
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }
-                later.departing = pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                // Live successors consume their parents in apply. Only now
+                // can a renewable root choose its occurrence and holder.
+                if pool.plans.values().any(|set| set.renewals.is_some()) {
+                    pool.bind_renewals(tx, self)?;
+                    if keep {
+                        pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
+                    }
+                    pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                }
+                later.departing = pool.finish(tx, keep)?;
             }
             if !later.is_empty() {
                 self.pools.insert(key, later);

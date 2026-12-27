@@ -243,3 +243,157 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
         .unwrap());
     assert_eq!(landed.row(original.entity).unwrap().price, 90);
 }
+
+// The second commit restores the root slot alongside the live successors
+// of its first occupant. Landing has to perform both commits in one pool.
+fn live_successors(join: bool) -> World {
+    let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_terminal_rows::<Pack, Order>(0, move |r, id, rows| {
+            let mode = r.field(id, Order::MODE)?;
+            let price = r.field(id, Order::PRICE)?;
+            let package = |part| Package { part, price };
+            if matches!(mode, 1 | 3 | 5) {
+                let key: &[u8] = if mode == 5 { b"new" } else { b"whole" };
+                let whole = rows.put(key, package(0))?;
+                rows.name(whole, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+            }
+            if mode == 1 && join {
+                let other = rows.put(b"other", package(1))?;
+                rows.name(other, NamePlan::birth::<Names>(b"other"))?;
+            } else if mode >= 2 && join {
+                let joined = rows.put(b"joined", package(2))?;
+                rows.name(joined, NamePlan::merge(&[b"whole", b"other"]))?;
+            } else if mode >= 2 {
+                for index in 1_u64..=2 {
+                    let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                    // Keep the parts while dropping the renewed root.
+                    if mode == 4 {
+                        continue;
+                    }
+                    rows.name(
+                        slot,
+                        NamePlan::split::<Names, _>(b"whole", Role::Side, Side { index }),
+                    )?;
+                }
+            }
+            Ok(mode)
+        })
+        .produce::<Contents, Package>(|r, id| {
+            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
+        })
+        .produce::<Total, Order>(|r, id| r.field(id, Order::MODE))
+        .open()
+        .unwrap()
+        .0;
+    start_with(home, 1)
+}
+
+fn merge_beside_successors(join: bool) {
+    let w = live_successors(join);
+    let original = current(&w.s);
+    let source = w.fork();
+    w.mode(2).unwrap();
+    let successors = current(&w.s);
+    assert_eq!(successors.len(), if join { 1 } else { 2 });
+    for next in &successors {
+        assert_eq!(next.parents.len(), original.len());
+        assert!(original.iter().all(|p| next.parents.contains(&p.name)));
+    }
+    w.mode(3).unwrap();
+    let expected = current(&w.s);
+    assert_eq!(expected[1..], successors);
+    let renewed = &expected[0];
+    assert_ne!(renewed.name, original[0].name);
+    assert_ne!(renewed.entity, original[0].entity);
+    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        d.relate::<Note>(w.manifest, renewed.entity)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let b = w.s.branches();
+    b.switch(MAIN).unwrap();
+    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        d.set(w.manifest, Manifest::REVISION, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let review = b.preview_merge(source, None).unwrap();
+    assert!(!review.fast_forward());
+    let choices = review.resolutions();
+    let shown = review
+        .with_candidate(&choices, |v| {
+            assert!(v.edge::<Note>(w.manifest, renewed.entity)?);
+            histories(v)
+        })
+        .unwrap();
+    assert_eq!(shown, expected);
+    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
+        .unwrap();
+    assert_eq!(current(&w.s), expected);
+    assert!(w
+        .s
+        .pin()
+        .unwrap()
+        .edge::<Note>(w.manifest, renewed.entity)
+        .unwrap());
+}
+
+#[test]
+fn a_renewed_root_lands_beside_its_live_split_parts() {
+    merge_beside_successors(false);
+}
+
+#[test]
+fn a_renewed_root_lands_beside_the_live_result_of_a_merge() {
+    merge_beside_successors(true);
+}
+
+#[test]
+fn adopting_a_gesture_keeps_the_renewed_root_and_live_successors() {
+    for join in [false, true] {
+        let w = live_successors(join);
+        let gesture = w.s.begin_gesture().unwrap();
+        for mode in [2, 3] {
+            gesture
+                .act::<Ship, _>(Run::Fresh, gesture.principal(), None, |d| {
+                    d.set(w.order, Order::MODE, mode)
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+        let expected = histories(&gesture.pin().unwrap()).unwrap();
+        gesture.adopt().unwrap();
+        assert_eq!(current(&w.s), expected);
+    }
+}
+
+#[test]
+fn a_reviewed_revert_restores_the_renewed_root_beside_its_live_parts() {
+    let w = live_successors(false);
+    w.mode(2).unwrap();
+    w.mode(3).unwrap();
+    let expected = current(&w.s);
+    w.mode(4).unwrap();
+    let b = w.s.branches();
+    let review = b.review_revert(w.s.pin().unwrap().commit()).unwrap();
+    let (shown, candidate) = review.inspect(|v| histories(v)).unwrap();
+    assert_eq!(candidate, expected);
+    b.land_revert(shown).unwrap();
+    assert_eq!(current(&w.s), expected);
+}
+
+#[test]
+fn a_disjoint_slot_can_renew_a_root_consumed_in_the_same_commit() {
+    for join in [false, true] {
+        let w = live_successors(join);
+        let original = current(&w.s);
+        w.mode(5).unwrap();
+        let now = current(&w.s);
+        assert_ne!(now[0].name, original[0].name);
+        assert_ne!(now[0].entity, original[0].entity);
+        assert_eq!(now.len(), if join { 2 } else { 3 });
+        assert!(now[1..]
+            .iter()
+            .all(|p| p.parents.contains(&original[0].name)));
+    }
+}

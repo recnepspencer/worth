@@ -1,5 +1,5 @@
-//! Materialize independent slots first. On import, renewable roots
-//! and links that may reference them wait for its actual lineage landing.
+//! Materialize independent slots first. Renewable roots and their links
+//! wait until the pool has settled every plan that consumes a parent.
 use super::names::{Departing, Pool, Set};
 use super::{
     birth, inherited, links, move_descendants, placement, previous, relocate, slots, witnessed,
@@ -53,7 +53,7 @@ pub(in crate::commit) fn materialize(
         at,
         rank,
     };
-    let (ready, renewals) = context.partition(tx, rows);
+    let (ready, renewals) = context.partition(rows);
     let (mut set, old) = context.write(tx, names, &ready, None)?;
     if renewals.is_none() {
         links::replace(tx, decl, subject, &set.rows, rows)?;
@@ -79,15 +79,8 @@ pub(in crate::commit) fn materialize(
 }
 
 impl Context {
-    fn partition<'a>(
-        self,
-        tx: &Tx,
-        rows: &'a Emissions,
-    ) -> (Cow<'a, Emissions>, Option<Box<Renewals>>) {
+    fn partition(self, rows: &Emissions) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
         let mut ready = Cow::Borrowed(rows);
-        if tx.imported.source.is_none() {
-            return (ready, None);
-        }
         let mut later = Emissions::default();
         for (local, plan) in &rows.names {
             if matches!(plan, PlannedName::Birth((_, Occurrence::Renewable(_)))) {
@@ -244,24 +237,31 @@ impl Context {
 }
 
 impl Pool {
-    /// The only decision about which retirements count was made by carry.
-    /// All holder choices below read the resulting transaction rows.
+    /// After carry and the live split and merge plans have settled, bind
+    /// roots from that history. Only these new plans remain to be applied.
     pub(super) fn bind_renewals(&mut self, tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
         let schema = tx.schema.clone();
-        for set in self.plans.values_mut() {
-            let Some(waiting) = set.renewals.take() else {
+        let mut claimed = BTreeSet::new();
+        for (subject, mut set) in std::mem::take(&mut self.plans) {
+            let Some(waiting) = set.renewals else {
                 continue;
             };
             let Renewals { context, rows } = *waiting;
             let writer = context.writer;
             let (bound, _) = context.write(tx, names, &rows, Some(&self.departing))?;
-            set.rows.extend(bound.rows);
-            set.plans.extend(bound.plans);
+            if !self.departing.is_empty() {
+                claimed.extend(bound.rows.values().copied());
+            }
             let (_, decl) = schema
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing emitted writer"))?;
-            links::replace(tx, decl, writer.entity(), &set.rows, &rows)?;
+            if !decl.links.is_empty() {
+                set.rows.extend(bound.rows.clone());
+                links::replace(tx, decl, subject, &set.rows, &rows)?;
+            }
+            self.plans.insert(subject, bound);
         }
+        self.part(|id| !claimed.contains(id));
         Ok(())
     }
 }

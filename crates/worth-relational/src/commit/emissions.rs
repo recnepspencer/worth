@@ -16,7 +16,7 @@ pub(super) use boundary::Boundary;
 pub(super) use handoff::Pending;
 use handoff::{slot_key, Settled};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
@@ -138,6 +138,7 @@ fn move_descendants(
 
 fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Result<(), Error> {
     let schema = tx.schema.clone();
+    let mut cancelled = BTreeSet::new();
     while let Some(subject) = deleted.pop() {
         if !preview_sees(tx.previewer.as_ref(), subject)? {
             continue;
@@ -155,12 +156,29 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
                 continue;
             }
             links::replace(tx, writer, subject, &Owned::new(), &Emissions::default())?;
-            for (local, child) in slots(tx, key, &mut names.settled)? {
+            let held = slots(tx, key, &mut names.settled)?;
+            if held.is_empty() && !names.pools.is_empty() {
+                cancelled.insert(key);
+            }
+            for (local, child) in held {
                 names.depart(tx, key, local, child)?;
                 names.unclaimed.insert(child, erase(tx, child)?);
                 deleted.push(child);
             }
             names.lent.retain(|(writer, _)| *writer != key);
+        }
+    }
+    // A delayed root can be the entire set. No slot then called depart,
+    // and erasure may already have removed the subject's owner edge.
+    if !cancelled.is_empty() {
+        for (&(output, _), pool) in &mut names.pools {
+            pool.plans.retain(|&subject, _| {
+                if cancelled.contains(&ownership(subject, output)) {
+                    pool.ranks.remove(&subject);
+                    return false;
+                }
+                true
+            });
         }
     }
     Ok(())

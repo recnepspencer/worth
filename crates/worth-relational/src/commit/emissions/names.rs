@@ -202,16 +202,16 @@ impl Pool {
         })
     }
 
-    /// Settles the pool's names. With `keep`, a departing row that no
-    /// lineage consumed keeps its name and is returned, still departing.
+    /// Apply one set of ready plans. Remove consumed departures, leaving
+    /// the rest available for a returning row until the pool is finished.
     pub(super) fn apply(
-        &self,
+        &mut self,
         tx: &mut Tx,
         (output, keep): (SchemaAspectId, bool),
         landed: &Landed,
         settled: &Settled,
-    ) -> Result<Departing, Error> {
-        // Retired names land first, so another row can continue a birth.
+    ) -> Result<(), Error> {
+        let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
         let mut used = BTreeSet::new();
@@ -245,6 +245,9 @@ impl Pool {
                 let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(spec), None) => {
+                        if !keep && !self.departing.is_empty() {
+                            transfers.insert(birth_name(spec));
+                        }
                         batch.birth(id, spec.clone());
                     }
                     (PlannedName::Birth(..), Some(_)) => {
@@ -289,21 +292,37 @@ impl Pool {
             }
             batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);
         }
-        let mut kept = Departing::new();
-        for (local, holders) in &self.departing {
-            for (&subject, &id) in holders.iter().filter(|(_, id)| !used.contains(id)) {
-                match keep {
-                    true => drop(kept.entry(local.clone()).or_default().insert(subject, id)),
-                    false => retired.push(id),
+        self.part(|id| !used.contains(id));
+        // An explicit handoff needs its old holder released before the
+        // same name can be born on another row in this batch.
+        if !transfers.is_empty() {
+            for &id in self.departing.values().flat_map(BTreeMap::values) {
+                if held(tx, id)?.is_some_and(|name| transfers.contains(&name)) {
+                    retired.push(id);
                 }
             }
         }
         for id in retired.into_iter().filter(|id| !used.contains(id)) {
-            if let Some(name) = held(tx, id)? {
-                tx.with_naming(|n| n.retire(name))?;
-            }
+            retire(tx, id)?;
         }
-        tx.with_naming(|n| batch.apply_emitted(n))?;
-        Ok(kept)
+        tx.with_naming(|n| batch.apply_emitted(n))
     }
+
+    /// Only the final boundary can retire a name no plan reclaimed.
+    pub(super) fn finish(self, tx: &mut Tx, keep: bool) -> Result<Departing, Error> {
+        if keep {
+            return Ok(self.departing);
+        }
+        for id in self.departing.into_values().flat_map(BTreeMap::into_values) {
+            retire(tx, id)?;
+        }
+        Ok(Departing::new())
+    }
+}
+
+fn retire(tx: &mut Tx, id: EntityId) -> Result<(), Error> {
+    if let Some(name) = held(tx, id)? {
+        tx.with_naming(|n| n.retire(name))?;
+    }
+    Ok(())
 }

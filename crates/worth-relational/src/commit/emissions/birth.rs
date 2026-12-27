@@ -72,8 +72,8 @@ fn available(
     let spec = |ordinal| NameSpec::from_digest(scheme, digest).discriminator(ordinal);
     let mut taken = |ordinal| {
         let name = birth_name(&spec(ordinal));
-        // Only the transaction's lineage counts. Pool::carry has already
-        // resolved any draft at the boundary, including dropped splits.
+        // Carry has landed any imported history and apply has committed
+        // the live splits and merges. Only those records count.
         tx.with_naming(|n| {
             let Some(record) = n.read(name)? else {
                 return Ok(false);

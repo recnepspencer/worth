@@ -114,6 +114,40 @@ fn shelves(s: &Session<Cases>, full: usize) -> (EntityRef<Warehouse>, Vec<Entity
 
 #[test]
 fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
+    check_restored_cases(open_cases);
+}
+
+#[test]
+fn an_imported_tag_waits_for_its_endpoint_in_a_later_terminal_stage() {
+    for renewable in [false, true] {
+        check_restored_cases(|| {
+            Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
+                .produce_terminal_rows::<Encase, Shelf>(0, |r, id, rows| {
+                    for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
+                        let slot = rows.put(key.as_bytes(), Case { key: text(key) })?;
+                        rows.name(slot, NamePlan::birth::<CaseNames>(origin.as_bytes()))?;
+                    }
+                    Ok(0)
+                })
+                .produce_terminal_rows::<Fill, Case>(1, move |r, id, rows| {
+                    let key = r.field(id, Case::KEY)?;
+                    let slot = rows.put(b"inside", Parcel { shelf: 0, key })?;
+                    let plan = if renewable {
+                        NamePlan::renewable_birth::<ParcelNames>(b"inside")
+                    } else {
+                        NamePlan::birth::<ParcelNames>(b"inside")
+                    };
+                    rows.name(slot, plan)?;
+                    Ok(0)
+                })
+                .open()
+                .unwrap()
+                .0
+        });
+    }
+}
+
+fn check_restored_cases(open: impl Fn() -> Home<Cases>) {
     for (from, to, gone) in [
         (0, 1, false),
         (1, 0, false),
@@ -122,7 +156,7 @@ fn a_restored_case_lands_with_its_parcel_and_the_tags_the_draft_left() {
         (1, 0, true),
     ] {
         for (before, after) in [(true, false), (false, true), (true, true), (false, false)] {
-            let home = open_cases();
+            let home = open();
             let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
             let (warehouse, shelves) = shelves(&s, from);
             let (case, parcel) = ids(&s.pin().unwrap());
