@@ -304,30 +304,8 @@ impl<P> Session<P> {
     /// for none. A branch or row the principal may not see answers `false` exactly as one that
     /// does not exist.
     pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
-        self.core.require_open()?;
-        let reading = matches!(
-            ability,
-            Ability::Read
-                | Ability::ReadSensitive
-                | Ability::Reveal
-                | Ability::Enter
-                | Ability::Custom(_)
-        );
-        let branch = match target {
-            GrantTarget::Branch(branch) => branch,
-            GrantTarget::Entity(_) | GrantTarget::Scope(_) => self.branch()?,
-        };
-        let found = match (ability, target) {
-            // The delete door finds the branch as the session reads.
-            (Ability::Delete, GrantTarget::Branch(_)) => self.readable(branch)?,
-            _ => true,
-        };
-        // Only a fork that names its protection is made for a purpose.
-        let actor = match ability == Ability::Fork {
-            true => Reader::new(self.principal()),
-            false => self.reader(),
-        };
-        Ok(found && self.core.may((branch, actor), (ability, target), reading)?)
+        self.core
+            .may(self.reader(), || self.branch(), ability, target)
     }
     /// Pins `commit` of the session's branch history as the principal may observe it now: what
     /// [`Session::pin`] would have pinned had it been taken there, disclosed under the authority

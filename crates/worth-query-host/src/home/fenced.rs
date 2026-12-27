@@ -201,22 +201,46 @@ impl Core {
         self.decide(branch, actor, None, ability).map(drop)
     }
 
-    /// Whether `actor` may exercise `ability` on `target` on `branch` now,
-    /// as [`ReadView::permits`] decides it on the head, once the door
-    /// opens on the right the attempt itself is gated by: `ability` on a
-    /// branch target, entering `branch` to read rows (`reading`), and
-    /// committing to it to change them. A branch the home does not hold
-    /// answers `false`, exactly as one that gate refuses.
+    /// Shared capability probe. Only row and scope targets depend on the
+    /// caller's selected branch. Branch targets name their own gate.
     pub(crate) fn may(
         &self,
-        (branch, actor): (BranchId, Reader),
-        (ability, target): (Ability, GrantTarget),
-        reading: bool,
+        actor: Reader,
+        selected: impl FnOnce() -> Result<BranchId, Error>,
+        ability: Ability,
+        target: GrantTarget,
     ) -> Result<bool, Error> {
-        let gate = match target {
-            GrantTarget::Branch(_) => ability,
-            GrantTarget::Entity(_) | GrantTarget::Scope(_) if reading => Ability::Enter,
-            GrantTarget::Entity(_) | GrantTarget::Scope(_) => Ability::Commit,
+        self.require_open()?;
+        let (branch, gate) = match target {
+            GrantTarget::Branch(branch) => {
+                // Delete must also find the branch as the caller reads it.
+                if ability == Ability::Delete && self.try_open_view(branch, actor, None)?.is_none()
+                {
+                    return Ok(false);
+                }
+                (branch, ability)
+            }
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) => {
+                let gate = if matches!(
+                    ability,
+                    Ability::Read
+                        | Ability::ReadSensitive
+                        | Ability::Reveal
+                        | Ability::Enter
+                        | Ability::Custom(_)
+                ) {
+                    Ability::Enter
+                } else {
+                    Ability::Commit
+                };
+                (selected()?, gate)
+            }
+        };
+        // Only a fork that names its protection is made for a purpose.
+        let actor = if ability == Ability::Fork {
+            Reader::new(actor.principal())
+        } else {
+            actor
         };
         match self.decide(branch, actor, None, gate) {
             Ok(view) => self.release_through(&view, || view.permits(ability, target)),

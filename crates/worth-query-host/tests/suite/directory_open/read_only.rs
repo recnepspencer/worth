@@ -1,4 +1,5 @@
 //! Directory snapshots coexist with a live writer, without recovery writes.
+mod capabilities;
 mod governed;
 mod processes;
 mod warm_memos;
@@ -28,7 +29,7 @@ fn reader(path: &Path) -> IsolatedHome<Drive> {
     Home::open_read_only(path, config(HOME)).unwrap()
 }
 
-fn unchanged(path: &Path, inspect: impl FnOnce()) {
+pub(super) fn unchanged(path: &Path, inspect: impl FnOnce()) {
     let before = image(path);
     let metadata = || {
         before
