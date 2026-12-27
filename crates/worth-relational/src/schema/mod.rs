@@ -29,6 +29,7 @@ use worth_id::{SchemaAspectId, TableId};
 use crate::rows::PRESENCE;
 use crate::Error;
 pub use derived::{decl_numbers, DerivedDecl, PathInputs};
+pub(crate) use index::IndexDispatch;
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
@@ -61,6 +62,8 @@ struct Catalog {
     authored_witnesses: BTreeSet<TableId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
+    identified_by_aspect: BTreeMap<SchemaAspectId, u32>,
+    dispatch: Arc<IndexDispatch>,
     links: BTreeMap<TableId, Vec<(u32, SchemaAspectId, bool)>>,
     unique: Vec<UniqueDecl>,
     one_of: Vec<Vec<SchemaAspectId>>,
@@ -132,6 +135,10 @@ impl Schema {
 
     pub(crate) fn relations(&self) -> impl Iterator<Item = &RelationDecl> {
         self.0.relations.values()
+    }
+
+    pub(crate) fn identified_by_aspect(&self) -> &BTreeMap<SchemaAspectId, u32> {
+        &self.0.identified_by_aspect
     }
 
     pub(crate) fn has_links(&self) -> bool {
@@ -306,15 +313,8 @@ impl SchemaBuilder {
         catalog.policy = std::mem::take(&mut catalog.policy)
             .leaving(|kind| Some(catalog.relations.get(&kind.get())?.from()));
         stages::bind_lookup(&mut catalog)?;
-        for relation in catalog.relations.values() {
-            if let Some((field, optional)) = relation.linked_field() {
-                catalog.links.entry(relation.from()).or_default().push((
-                    relation.kind(),
-                    field,
-                    optional,
-                ));
-            }
-        }
+        catalog.dispatch = Arc::new(IndexDispatch::bind(&catalog)?);
+        catalog.bind_relations();
         catalog.sensitive = catalog
             .aspects
             .values()

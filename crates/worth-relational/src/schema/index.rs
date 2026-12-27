@@ -1,5 +1,6 @@
 //! Index declarations. Every index is a derived structure fed by row changes.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::SchemaAspectId;
@@ -68,7 +69,79 @@ impl Extractor {
     }
 }
 
+/// Bound after all synthetic declarations have been installed. Positions
+/// retain declaration order, including multiple fields of one aspect.
+#[derive(Default)]
+pub(crate) struct IndexDispatch {
+    slots: BTreeMap<SchemaAspectId, Vec<usize>>,
+    prefix: BTreeMap<SchemaAspectId, BTreeSet<SchemaAspectId>>,
+    owned: BTreeMap<SchemaAspectId, Vec<SchemaAspectId>>,
+}
+
+impl IndexDispatch {
+    pub(super) fn bind(catalog: &super::Catalog) -> Result<Self, Error> {
+        let mut dispatch = Self::default();
+        for (position, decl) in catalog.indexes.iter().enumerate() {
+            let aspect = decl.aspect();
+            dispatch.slots.entry(aspect).or_default().push(position);
+            if decl.probeable() {
+                let index = catalog
+                    .aspects
+                    .get(&aspect)
+                    .ok_or(Error::UnknownAspect(aspect))?;
+                let sources = std::iter::once(&aspect)
+                    .chain(index.index_sources())
+                    .chain(catalog.index_owners.get(&aspect));
+                for &source in sources {
+                    dispatch.prefix.entry(source).or_default().insert(aspect);
+                }
+            }
+        }
+        for (&aspect, &owner) in &catalog.index_owners {
+            if dispatch.slots.contains_key(&aspect) {
+                dispatch.owned.entry(owner).or_default().push(aspect);
+            }
+        }
+        Ok(dispatch)
+    }
+}
+
 impl super::Schema {
+    pub(crate) fn index_dispatch(&self) -> &Arc<IndexDispatch> {
+        &self.0.dispatch
+    }
+
+    pub(crate) fn index_slots(
+        &self,
+        aspect: SchemaAspectId,
+    ) -> impl Iterator<Item = (usize, &IndexDecl)> {
+        self.index_dispatch()
+            .slots
+            .get(&aspect)
+            .into_iter()
+            .flatten()
+            .filter_map(|&at| self.indexes().get(at).map(|decl| (at, decl)))
+    }
+
+    pub(crate) fn prefix_indexes(
+        &self,
+        source: SchemaAspectId,
+    ) -> impl Iterator<Item = SchemaAspectId> {
+        self.index_dispatch()
+            .prefix
+            .get(&source)
+            .into_iter()
+            .flatten()
+            .copied()
+    }
+
+    pub(crate) fn owned_indexes(&self, owner: SchemaAspectId) -> &[SchemaAspectId] {
+        self.index_dispatch()
+            .owned
+            .get(&owner)
+            .map_or(&[], Vec::as_slice)
+    }
+
     pub(crate) fn index_owner(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
         self.0.index_owners.get(&aspect).copied()
     }

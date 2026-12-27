@@ -69,7 +69,7 @@ impl DerivedDelta {
         {
             if parent.get(&write.key)?.is_none() {
                 let mut roots = Vec::new();
-                super::advance::declare_for(schema, write.key.entity(), &mut roots)?;
+                super::advance::declare_for(schema, write.key.entity(), &mut roots);
                 for root in roots {
                     targets.push(root);
                     let range = Target::children_range(root.0, root.1);

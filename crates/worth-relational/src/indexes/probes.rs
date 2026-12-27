@@ -14,14 +14,14 @@ impl IndexSet {
     pub(super) fn slot(
         &self,
         schema: &Schema,
+        aspect: SchemaAspectId,
         wanted: impl Fn(&IndexDecl) -> bool,
     ) -> Result<Option<&IndexSlot>, Error> {
         self.check_slots(schema)?;
         Ok(schema
-            .indexes()
-            .iter()
-            .position(wanted)
-            .and_then(|at| self.slots.get(at)))
+            .index_slots(aspect)
+            .find(|(_, decl)| wanted(decl))
+            .and_then(|(at, _)| self.slots.get(at)))
     }
 
     /// Entities whose `field` of `aspect` lies in `range`; `None` when no
@@ -33,7 +33,9 @@ impl IndexSet {
         field: usize,
         range: &KeyRange,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field })? {
+        match self.slot(schema, aspect, |decl| {
+            *decl == IndexDecl::Ordered { aspect, field }
+        })? {
             Some(IndexSlot::Ordered(index)) => index.range(range).map(Some),
             _ => Ok(None),
         }
@@ -44,10 +46,9 @@ impl IndexSet {
         schema: &Schema,
         aspect: worth_id::SchemaAspectId,
     ) -> Result<Option<&Corpus>, Error> {
-        match self.slot(
-            schema,
-            |decl| matches!(decl, IndexDecl::Text { aspect: a, .. } if *a == aspect),
-        )? {
+        match self.slot(schema, aspect, |decl| {
+            matches!(decl, IndexDecl::Text { .. })
+        })? {
             Some(IndexSlot::Text(index)) => Ok(Some(&index.corpus)),
             _ => Ok(None),
         }
@@ -60,10 +61,9 @@ impl IndexSet {
         aspect: SchemaAspectId,
         point: &Value,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(
-            schema,
-            |decl| matches!(decl, IndexDecl::Interval { aspect: a, .. } if *a == aspect),
-        )? {
+        match self.slot(schema, aspect, |decl| {
+            matches!(decl, IndexDecl::Interval { .. })
+        })? {
             Some(IndexSlot::Interval(index)) => index.stab(point).map(Some),
             _ => Ok(None),
         }
@@ -76,8 +76,9 @@ impl IndexSet {
         aspect: SchemaAspectId,
         probe: KeyProbe<'_>,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        let Some(IndexSlot::Multikey(index)) =
-            self.slot(schema, |decl| *decl == IndexDecl::Multikey { aspect })?
+        let Some(IndexSlot::Multikey(index)) = self.slot(schema, aspect, |decl| {
+            *decl == IndexDecl::Multikey { aspect }
+        })?
         else {
             return Ok(None);
         };

@@ -110,7 +110,8 @@ impl AuthorizedDraft<'_> {
     ) -> Result<(Option<Settlement>, CheckedDraft), Error> {
         let tx = self.tx;
         let mut settled = settled;
-        if tx.rows.changes()? != edited {
+        let current = tx.rows.changes()?;
+        if !std::ptr::eq(current.as_slice(), edited) && current.as_slice() != edited {
             settled = settle_derived(tx, work)?.or(settled);
             tx.check(Some(work))?;
         }
@@ -168,9 +169,7 @@ pub(super) fn authorize<'t>(
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.
-        let committed = tx.rows.base().placement(entity)?;
-        if let Some(at) = committed {
-            let row = CommittedRowRef(RowRef::new(entity, at.scope));
+        if let Some(row) = CommittedRowRef::committed(&mut tx.rows, entity)? {
             needed.record(row, &mut written, &mut linked);
             // A replay or adoption has no host Draft::relate call. Recheck
             // visibility on the committed target under the same fence.

@@ -331,11 +331,13 @@ impl Tx {
     /// transaction's phased changes match; feed only post-settlement diffs.
     pub fn candidate(
         &self,
-        materialized: Option<(Vec<RowChange>, RowSpace, Option<IndexSet>)>,
+        materialized: Option<(Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>)>,
     ) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
         let (rows, settled_indexes) = match materialized {
-            Some((applied, rows, indexes)) if applied == changes => {
+            Some((applied, rows, indexes))
+                if Arc::ptr_eq(&applied, &changes) || applied == changes =>
+            {
                 let settled = indexes.map(|idx| (applied, rows.clone(), idx));
                 (rows, settled)
             }

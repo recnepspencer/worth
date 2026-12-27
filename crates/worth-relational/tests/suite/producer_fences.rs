@@ -11,6 +11,7 @@ mod ranked_probes;
 mod ranked_scaling;
 mod ranked_waves;
 mod region_covers;
+mod seal_work;
 mod settled_names;
 mod settled_stages;
 mod unseen_rows;

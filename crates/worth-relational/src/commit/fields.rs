@@ -301,9 +301,13 @@ impl FieldWrites<'_> {
     fn finish_stage(&mut self, state: &mut FieldSnapshot) -> Result<FieldChanges, Error> {
         self.tx.follow_written_edges()?;
         let originals = self.tx.rows.end_stage();
-        let indexes = state
-            .current
-            .advance_prefix(&state.schema, &mut self.tx.rows, &originals)?;
+        let mut indexes = Vec::new();
+        state.current.advance_prefix(
+            &state.schema,
+            &mut self.tx.rows,
+            &originals,
+            Some(&mut indexes),
+        )?;
         let mut changed = Vec::new();
         for (key, before) in originals {
             if self.tx.rows.peek(&key)? != before {

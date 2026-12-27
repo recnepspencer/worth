@@ -10,8 +10,8 @@ use worth_authz::{
 use worth_home::{ForkNote, Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, Error, NameSpec, NamingBatch, NamingScheme, OfRelation,
-    RelationDecl, RelationEdge, Schema, MAIN,
+    AspectDecl, ConflictReason, DurabilityPolicy, Error, NameSpec, NamingBatch, NamingScheme,
+    OfRelation, RelationDecl, RelationEdge, Schema, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw};
@@ -217,6 +217,47 @@ fn twins(movement: Movement) {
         }
     }
     assert!(failures.is_empty(), "{movement:?}: {failures:?}");
+}
+
+#[test]
+fn removing_an_unnamed_edge_conflicts_when_its_source_moves_out_of_write_reach() {
+    let home = shop();
+    let writer = principal(ACTOR);
+    admit(&home, writer, SCOPE, EDIT);
+    admit(&home, writer, CATALOG, &[Ability::Read, LINK_PART]);
+    let ((from, to), _) = home
+        .act(MAIN, |tx| {
+            let from = tx.create(NODE, 0, SCOPE)?;
+            let to = tx.create(OTHER, 0, CATALOG)?;
+            tx.relate(LINK, from, to)?;
+            Ok((from, to))
+        })
+        .unwrap();
+    let remove = || {
+        let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
+        tx.unrelate(LINK, from, to).unwrap();
+        tx
+    };
+    let stale = remove();
+    home.act(MAIN, |tx| tx.move_scope(from, CATALOG)).unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let result = home.commit(stale).into_result();
+    assert!(
+        matches!(result, Err(Error::Conflict(ConflictReason::ReadSetChanged))),
+        "{result:?}"
+    );
+    assert!(matches!(
+        home.commit(remove()).into_result(),
+        Err(Error::Authz(AuthzError::RowsOutOfReach {
+            ability: Ability::Write,
+            ..
+        }))
+    ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    assert_eq!(
+        home.begin(MAIN, None).unwrap().targets(LINK, from).unwrap(),
+        [to]
+    );
 }
 
 #[test]

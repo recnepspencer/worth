@@ -158,3 +158,20 @@ fn aspect_table(catalog: &Catalog, id: SchemaAspectId) -> Result<TableId, Error>
         .ok_or(Error::UnknownAspect(id))?
         .table())
 }
+
+impl super::Catalog {
+    pub(super) fn bind_relations(&mut self) {
+        for relation in self.relations.values() {
+            if let Some(aspect) = relation.identified() {
+                self.identified_by_aspect.insert(aspect, relation.kind());
+            }
+            if let Some((field, optional)) = relation.linked_field() {
+                self.links.entry(relation.from()).or_default().push((
+                    relation.kind(),
+                    field,
+                    optional,
+                ));
+            }
+        }
+    }
+}

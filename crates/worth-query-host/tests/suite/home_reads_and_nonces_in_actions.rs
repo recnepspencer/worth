@@ -45,30 +45,46 @@ fn rate(session: &Session<Cad>) -> i64 {
 
 #[test]
 fn a_tracked_record_read_reruns_an_attempt_writing_elsewhere_when_the_record_moves() {
-    let (home, editor) = editor_home();
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.put_record(unit(1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let other = home.session(editor.principal()).unwrap();
-    let mut seen = Vec::new();
-    let (_, committed) = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
-            if seen.is_empty() {
-                bump(&other);
-            }
-            seen.push(now.per_metre);
-            // A branch row priced from the rate: only the read ties them.
-            w.insert(part("bolt", now.per_metre, 0)).map(drop)
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(seen, vec![1, 2], "the rerun reads the landed write");
-    assert_eq!(committed.attempts(), 2);
-    assert_eq!(rate(&editor), 2);
+    for run in [
+        Run::Fresh,
+        Run::Keyed {
+            key: worth_query_host::RunKey::unbounded([8; 32]),
+            request: [9; 32],
+        },
+    ] {
+        let (home, editor) = editor_home();
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.put_record(unit(1))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let other = home.session(editor.principal()).unwrap();
+        let mut seen = Vec::new();
+        let (_, committed) = editor
+            .act::<Edit, _>(run, editor.principal(), None, |w| {
+                let now = w.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
+                if seen.is_empty() {
+                    bump(&other);
+                }
+                seen.push(now.per_metre);
+                // A branch row priced from the rate: only the read ties them.
+                w.insert(part("bolt", now.per_metre, 0)).map(drop)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(seen, vec![1, 2], "the rerun reads the landed write");
+        assert_eq!(committed.attempts(), 2);
+        assert_eq!(rate(&editor), 2);
+        if matches!(run, Run::Keyed { .. }) {
+            let replay = editor
+                .act::<Edit, ()>(run, editor.principal(), None, |_| {
+                    panic!("replay must not enter the callback")
+                })
+                .unwrap();
+            assert!(matches!(replay, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
+        }
+    }
 }
 
 #[test]

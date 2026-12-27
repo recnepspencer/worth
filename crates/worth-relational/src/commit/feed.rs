@@ -75,11 +75,7 @@ impl IndexChanges {
             .iter()
             .map(MaterializedChange::as_indexed)
             .collect();
-        // A rekey has two physical rows but one posting per entity and
-        // value. Retire old keys before installing any destination keys,
-        // even when the destination cluster sorts first.
-        watched.sort_by_key(|change| change.after.is_some());
-        indexes.apply(schema, &watched, include)
+        indexes.apply(schema, &mut watched, include)
     }
 }
 
@@ -133,9 +129,8 @@ pub(crate) fn feed_indexes_matching(
     let mut batch = IndexChanges::default();
     let text = |key: &RowKey| {
         schema
-            .indexes()
-            .iter()
-            .any(|decl| matches!(decl, IndexDecl::Text { aspect, .. } if *aspect == key.aspect()))
+            .index_slots(key.aspect())
+            .any(|(_, decl)| matches!(decl, IndexDecl::Text { .. }))
     };
     let mut moved = crate::rows::scope_updates(rows.0, changes, text)?;
     // Reparenting changes a partition even if the index key itself is unchanged.
@@ -145,11 +140,7 @@ pub(crate) fn feed_indexes_matching(
         .iter()
         .filter(|c| c.key.bundled() && c.before.is_some() && c.after.is_some())
     {
-        for decl in schema.indexes() {
-            let aspect = decl.aspect();
-            if schema.index_owner(aspect) != Some(change.key.aspect()) {
-                continue;
-            }
+        for &aspect in schema.owned_indexes(change.key.aspect()) {
             let key = aspect_at(change.key, aspect);
             if keys.insert(key)
                 && let Some(before) = rows.0.get(&key)?
@@ -204,14 +195,14 @@ pub(crate) fn finish_candidate_indexes(
     base_rows: &RowSpace,
     rows: &RowSpace,
     changes: &[RowChange],
-    settled: Option<(Vec<RowChange>, RowSpace, IndexSet)>,
+    settled: Option<(Arc<Vec<RowChange>>, RowSpace, IndexSet)>,
 ) -> Result<IndexSet, Error> {
     let Some((applied, applied_rows, mut indexes)) = settled else {
         return feed_indexes(schema, base_indexes.clone(), (base_rows, rows), changes);
     };
-    if applied != changes {
+    if !std::ptr::eq(applied.as_slice(), changes) && applied.as_slice() != changes {
         let mut prior = std::collections::BTreeMap::new();
-        for change in &applied {
+        for change in applied.iter() {
             prior.insert(change.key, change.after.as_ref());
         }
         let mut post = Vec::new();
