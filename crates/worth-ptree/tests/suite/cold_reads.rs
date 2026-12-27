@@ -171,3 +171,24 @@ fn inverted_directional_seeks_load_no_pages() {
     }
     assert_eq!(store.since(before).loads, 0);
 }
+
+#[test]
+fn sequential_points_load_each_cold_path_once_in_either_direction() {
+    let (tree, store, _) = opened();
+    let pages = tree.visit(.., |_| true, |_, _| {}).unwrap() as u64;
+    let mut cursor = tree.range_cursor();
+    for reverse in [false, true] {
+        let before = store.counts();
+        for i in 0..ROWS {
+            let key = if reverse { ROWS - 1 - i } else { i };
+            assert_eq!(cursor.get(&key).unwrap(), Some(&stamp(key % 97)));
+        }
+        let loads = store.since(before).loads;
+        assert!(
+            loads <= pages,
+            "reverse={reverse} pages={pages} loads={loads}"
+        );
+    }
+    drop(cursor);
+    assert_eq!(store.held_outside_cache(), 0);
+}

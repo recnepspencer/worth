@@ -1,10 +1,10 @@
 //! Range summaries and visits prune children before loading them.
 
-use std::borrow::Cow;
-use std::ops::{Bound, Range, RangeBounds, RangeInclusive};
-use std::sync::Arc;
+mod cursor;
+pub use cursor::RangeCursor;
+use std::ops::{Bound, RangeBounds};
 
-use crate::node::{Body, Child, Link, Node};
+use crate::node::{Body, Child, Link};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;
@@ -116,14 +116,11 @@ fn overlapping<'a, K: Ord, V, S, H>(
 }
 
 /// A narrow probe need only examine the matching part of a sorted leaf.
-fn matching<'a, K: Ord, V>(
-    entries: &'a [(K, V)],
-    range: &'a impl RangeBounds<K>,
-) -> impl DoubleEndedIterator<Item = &'a (K, V)> {
+fn matching<'a, K: Ord, V>(entries: &'a [(K, V)], range: &'a impl RangeBounds<K>) -> &'a [(K, V)] {
     let first = entries.partition_point(|(key, _)| !from_start(key, range.start_bound()));
     let end = range.end_bound();
     let last = entries.partition_point(|(key, _)| !after_end(key, end));
-    entries.get(first..last).unwrap_or_default().iter()
+    entries.get(first..last).unwrap_or_default()
 }
 
 /// The summary of `range` below `link`; `high_inside`: every key below
@@ -142,10 +139,7 @@ where
 {
     let node = link.fetch(store)?;
     match &node.body {
-        Body::Leaf(entries) => Ok(matching(entries, range)
-            .fold(S::empty(), |summary, (key, value)| {
-                summary.combine(&S::entry(key, value))
-            })),
+        Body::Leaf(entries) => Ok(S::leaf(matching(entries, range))),
         Body::Branch(children) => {
             let children = overlapping(children, range.start_bound());
             let mut summary = S::empty();
@@ -195,7 +189,7 @@ impl<R, E, F> Visit<'_, R, E, F> {
         self.entered += 1;
         match &node.body {
             Body::Leaf(entries) => {
-                let mut entries = matching(entries, self.range);
+                let mut entries = matching(entries, self.range).iter();
                 let each = |(k, v): &(K, V)| (self.each)(k, v);
                 Ok(if self.reverse {
                     entries.rev().all(each)
@@ -238,163 +232,4 @@ fn before_start<K: Ord>(next: &K, start: Bound<&K>) -> bool {
         Bound::Included(start) | Bound::Excluded(start) => next <= start,
         Bound::Unbounded => false,
     }
-}
-
-/// Nearby probes of one immutable tree. A resident leaf can answer a
-/// whole probe between its first and last keys. Point lookups may also
-/// hold one fetched leaf for the duration of the walk.
-pub struct RangeCursor<'a, K, V, S, N: NodeStore<K, V, S>> {
-    store: &'a N,
-    root: Option<Cow<'a, Link<K, V, S, N::Handle>>>,
-    leaf: Option<Cow<'a, Arc<Node<K, V, S, N::Handle>>>>,
-    next: usize,
-}
-
-impl<K, V, S, N: NodeStore<K, V, S>> PTree<K, V, S, N> {
-    pub fn range_cursor(&self) -> RangeCursor<'_, K, V, S, N> {
-        RangeCursor {
-            store: &self.store,
-            root: self.root.as_ref().map(|root| root.link()),
-            leaf: None,
-            next: 0,
-        }
-    }
-}
-
-impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
-    /// Return the matching entries only when both ends of the probe
-    /// are known to be in this leaf. A gap between adjacent entries is
-    /// enough to prove an empty result.
-    fn local(&mut self, low: &K, high: &K) -> Option<Range<usize>> {
-        let Body::Leaf(entries) = &self.leaf.as_ref()?.body else {
-            return None;
-        };
-        let mut first = self.next;
-        if first == 0 || entries.get(first - 1)?.0 >= *low || entries.get(first)?.0 < *low {
-            if entries.first()?.0 > *low {
-                return None;
-            }
-            first = entries.partition_point(|(key, _)| key < low);
-        }
-        let mut end = first;
-        while let Some((key, _)) = entries.get(end) {
-            if key > high {
-                break;
-            }
-            end += 1;
-        }
-        if end == entries.len() && entries.last()?.0 < *high {
-            return None;
-        }
-        self.next = end;
-        Some(first..end)
-    }
-
-    /// Probe nearby keys in one immutable snapshot. Release the previous
-    /// leaf on a miss and propagate every error from the next descent.
-    pub fn get(&mut self, key: &K) -> Result<Option<&V>, N::Error> {
-        if !self.covers(key) && self.seek(key).is_none() {
-            self.leaf = None;
-            self.leaf = self.load_leaf(key)?.map(Cow::Owned);
-            self.next = 0;
-        }
-        let Some(Body::Leaf(entries)) = self.leaf.as_ref().map(|node| &node.body) else {
-            return Ok(None);
-        };
-        if entries.get(self.next).is_none_or(|(k, _)| k != key) {
-            self.next = entries.partition_point(|(k, _)| k < key);
-        }
-        let found = entries.get(self.next).filter(|(k, _)| k == key);
-        self.next += usize::from(found.is_some());
-        Ok(found.map(|(_, v)| v))
-    }
-
-    fn covers(&self, key: &K) -> bool {
-        self.leaf.as_ref().is_some_and(|node| match &node.body {
-            Body::Leaf(entries) => {
-                entries.get(self.next).is_some_and(|(k, _)| k == key)
-                    || (entries.first().is_some_and(|(k, _)| k <= key)
-                        && entries.last().is_some_and(|(k, _)| k >= key))
-            }
-            Body::Branch(_) => false,
-        })
-    }
-
-    fn load_leaf(&self, key: &K) -> Result<Option<Arc<Node<K, V, S, N::Handle>>>, N::Error> {
-        let Some(root) = &self.root else {
-            return Ok(None);
-        };
-        let mut node = root.shared(self.store)?;
-        while let Body::Branch(_) = &node.body {
-            let Some(child) = node.covering_link(key) else {
-                return Ok(None);
-            };
-            node = child.shared(self.store)?;
-        }
-        Ok(Some(node))
-    }
-
-    fn seek(&mut self, low: &K) -> Option<()> {
-        let leaf = match self.root.as_ref()? {
-            Cow::Borrowed(link) => Cow::Borrowed(resident_leaf(link, low)?),
-            Cow::Owned(link) => Cow::Owned(resident_leaf(link, low)?.clone()),
-        };
-        self.leaf = Some(leaf);
-        self.next = 0;
-        Some(())
-    }
-
-    /// Borrow from the tree for a reader that outlives this cursor.
-    /// Only a fixed resident root can lend its leaf for that long.
-    pub fn resident(&mut self, range: &RangeInclusive<K>) -> Option<&'a [(K, V)]> {
-        if range.is_empty() {
-            return Some(&[]);
-        }
-        let Cow::Borrowed(_) = self.root.as_ref()? else {
-            return None;
-        };
-        let found = self.interval(range)?;
-        let Cow::Borrowed(node) = self.leaf.as_ref()? else {
-            return None;
-        };
-        match &node.body {
-            Body::Leaf(entries) => entries.get(found),
-            Body::Branch(_) => None,
-        }
-    }
-
-    /// Borrow for the current probe only. The cursor can also lend a
-    /// shared root's leaf while a checkpoint releases the original.
-    /// Neither kind of borrow loads a page on a miss.
-    pub fn window(&mut self, range: &RangeInclusive<K>) -> Option<&[(K, V)]> {
-        if range.is_empty() {
-            return Some(&[]);
-        }
-        let found = self.interval(range)?;
-        match &self.leaf.as_ref()?.body {
-            Body::Leaf(entries) => entries.get(found),
-            Body::Branch(_) => None,
-        }
-    }
-
-    fn interval(&mut self, range: &RangeInclusive<K>) -> Option<Range<usize>> {
-        let (low, high) = (range.start(), range.end());
-        self.local(low, high).or_else(|| {
-            self.seek(low)?;
-            self.local(low, high)
-        })
-    }
-}
-
-fn resident_leaf<'a, K: Ord, V, S, H>(
-    mut link: &'a Link<K, V, S, H>,
-    low: &K,
-) -> Option<&'a Arc<Node<K, V, S, H>>> {
-    while let Link::Resident(node) = link {
-        if matches!(node.body, Body::Leaf(_)) {
-            return Some(node);
-        }
-        link = node.covering_link(low)?;
-    }
-    None
 }

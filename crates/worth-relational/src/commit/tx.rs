@@ -57,6 +57,7 @@ pub struct Tx {
     pub(crate) undo_group: u64,
     pub(crate) advancing: Advancing,
     pub(crate) stages: usize,
+    pub(super) field_conflict_checks: usize,
     /// Preconditions on the head this action read.
     pub(crate) expectations: Vec<Expectation>,
     /// Index predicates this action ran, re-run at the fence.

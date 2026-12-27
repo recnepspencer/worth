@@ -139,10 +139,16 @@ impl RowSpace {
         if key.bundled() && key.item() != NO_ITEM {
             return Ok(None);
         }
-        let Some(row) = self.0.get(&key.physical())? else {
-            return Ok(None);
-        };
-        match (&*row, key.bundled()) {
+        self.atom(key, self.0.get(&key.physical())?.as_deref())
+    }
+
+    pub(super) fn atom(
+        &self,
+        key: &RowKey,
+        row: Option<&RowVersion>,
+    ) -> Result<Option<Atom>, Error> {
+        let Some(row) = row else { return Ok(None) };
+        match (row, key.bundled()) {
             (RowVersion::Bundle(bundle), true) => Ok(bundle.get(key.aspect())),
             (RowVersion::Cell { stamp, cell }, false) => {
                 Atom::read(key, (*stamp, cell), self.pages()).map(Some)
