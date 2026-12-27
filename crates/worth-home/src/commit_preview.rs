@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use worth_id::{BranchId, BranchMergePair, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
     admit, apply, ActAsPrincipalOp, ActOp, CommitNode, DbRoot, GatePass, GatedOp,
-    InvariantSetDigest, LogPosition, MergeSeal, Prepared, ReadView, Reader, RevertCommitOp, Tx,
+    InvariantSetDigest, LogPosition, MergeSeal, Prepared, ReadView, Reader, ReplayReview, Tx,
 };
 use worth_store::BlobStore;
 use worth_value::Timestamp;
@@ -89,10 +89,7 @@ impl CommitPreview {
             Evidence::Action(prepared, fresh, _) => (prepared, fresh),
             Evidence::PreparedMove(prepared, fresh, _, movement) => {
                 prepared.check_fresh(|| self.home.now(), fresh.lease_deadline)?;
-                let source = match movement.as_ref() {
-                    PreparedMove::Signed(s, ..) => Some(*s),
-                    PreparedMove::Revert(_) => None,
-                };
+                let source = movement.source();
                 return self
                     .home
                     .release_on(views, cached, until, false, |published| {
@@ -171,26 +168,28 @@ impl Home {
             Evidence::Action(prepared, fresh, hold)
         })
     }
-    pub(super) fn preview_revert(
+    pub(super) fn preview_replay(
         &self,
-        pass: &GatePass<RevertCommitOp>,
+        review: ReplayReview<'_>,
         tx: Tx,
-        reader: Reader,
+        (reader, source): (Reader, BranchId),
         node: Arc<CommitNode>,
     ) -> Result<CommitPreview, Error> {
-        let merge = MergeSeal::Direct {
+        let merge = Some(MergeSeal::Direct {
             restamped: Vec::new(),
-            from: Some(tx.branch()),
-            review: Some(pass),
+            from: Some(source),
+            review: Some(review),
+        });
+        let movement = match review {
+            ReplayReview::CherryPick(_) => PreparedMove::CherryPick(source, node),
+            ReplayReview::Revert(_) => PreparedMove::Revert(node),
         };
-        self.preview_admitted(pass, tx, Some(merge), |prepared, fresh| {
-            Evidence::PreparedMove(
-                prepared,
-                fresh,
-                reader,
-                Box::new(PreparedMove::Revert(node)),
-            )
-        })
+        let evidence =
+            |prepared, fresh| Evidence::PreparedMove(prepared, fresh, reader, Box::new(movement));
+        match review {
+            ReplayReview::CherryPick(pass) => self.preview_admitted(pass, tx, merge, evidence),
+            ReplayReview::Revert(pass) => self.preview_admitted(pass, tx, merge, evidence),
+        }
     }
     pub(crate) fn preview_signed(
         &self,

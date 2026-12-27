@@ -147,18 +147,6 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
 }
 
 impl<P: WorthProgram> Session<P> {
-    fn lend_signed<R>(
-        &self,
-        preview: &CommitPreview,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<R, Error> {
-        let reader = self.reader();
-        let view = self.core.preview_view(preview, reader)?;
-        let snapshot =
-            PinnedSnapshot::previewed((&self.core, preview.blobs().clone()), view, reader);
-        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
-        snapshot.release_preview(preview, None, answer)
-    }
     pub fn inspect_signed_merge<A: WorthAction + WorthRow, R>(
         &self,
         plan: &SignedMergePlan<P, A>,
@@ -174,7 +162,7 @@ impl<P: WorthProgram> Session<P> {
         }
         let ready = self.approval_readiness(plan.proposal())?;
         let preview = plan.plan.inspect(&self.core.rel, self.reader())?;
-        self.lend_signed(&preview, |v| {
+        PinnedSnapshot::inspect_preview(&self.core, &preview, self.reader(), |v| {
             Ok((ready, inspect(&A::from_slots(&plan.slots)?, v)?))
         })
     }
@@ -220,7 +208,7 @@ impl<P: WorthProgram> Session<P> {
                     run.fence(tx, self.principal())?;
                     Ok(run.admission)
                 })?;
-        let answer = self.lend_signed(&preview, inspect)?;
+        let answer = PinnedSnapshot::inspect_preview(&self.core, &preview, self.reader(), inspect)?;
         Ok(SignedMergePreparation::Staged(
             StagedSignedMerge {
                 preview: Box::new(preview),
@@ -292,7 +280,7 @@ impl<P: WorthProgram> Session<P> {
         };
         let view = &fenced.view;
         self.core
-            .release_after(worth_home::ReleaseFence::Review(view), None, || {
+            .release_after(worth_home::ReleaseFence::Review(&[view]), None, || {
                 if !view.has_unrestricted_read_disclosure(true)?
                     || !view.allows_on_branch(Ability::Commit)?
                 {

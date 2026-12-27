@@ -16,6 +16,27 @@ fn fast_forwarded(w: &World) -> (i64, Vec<usize>) {
     shown
 }
 
+fn picked(w: &World) -> (i64, Vec<usize>) {
+    w.set(MAIN, 1, 20);
+    w.set(w.work, 0, 10);
+    let branches = w.maker.branches();
+    branches.switch(w.work).unwrap();
+    let selected = w.maker.pin().unwrap().commit();
+    branches.switch(MAIN).unwrap();
+    let (shown, total) = branches
+        .review_cherry_pick(selected)
+        .unwrap()
+        .inspect(|head| {
+            assert_eq!(head.query_all(Sided { side: 10 })?.len(), 1);
+            w.ran.previewed(head, &w.ids)
+        })
+        .unwrap();
+    assert_eq!(total, 100 + 400 + 9);
+    let ran = w.ran.take();
+    assert!(branches.land_cherry_pick(shown).unwrap().changed());
+    (total, ran)
+}
+
 fn reverted(w: &World) -> (i64, Vec<usize>) {
     for (at, side) in [(0, 10), (1, 20)] {
         w.set(MAIN, at, side);
@@ -66,10 +87,11 @@ fn acted_again(w: &World) -> (i64, Vec<usize>) {
     (shown.unwrap(), ran)
 }
 
-const DOORS: [(&str, Land); 5] = [
+const DOORS: [(&str, Land); 6] = [
     ("merge", merged),
     ("fast-forward", fast_forwarded),
     ("revert", reverted),
+    ("cherry-pick", picked),
     ("staged action", published),
     ("the same action again", acted_again),
 ];

@@ -106,7 +106,7 @@ pub use commit::{
     sharing_fields, sharing_of, splice, stage, stage_prepared, unavailable, with_bypass, Advance,
     Advancing, DbRoot, DeclarationBinding, Destination, Expectation, GateFence, LogPosition,
     LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedCommitBytes, PreparedLog, RefOp,
-    Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    Remap, ReplayReview, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,

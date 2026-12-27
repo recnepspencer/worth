@@ -101,12 +101,13 @@ pub use read::{
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
-    reveal_intent, ActionPlan, Approval, ChangeKind, CommitLogPage, CommitRecord,
-    DelegatedGovernance, EdgeChange, FieldConflict, InspectedRevert, LandedEdge, LandedRow,
-    LandingOutcome, LandingRequest, LifecycleConflict, LiveId, MergeConflict, MergeResolutions,
-    MergeReview, RefTransaction, RevertReview, RevertSide, RowChange, Session, SessionBlobs,
-    SessionBranches, SessionSecrets, SessionUndo, SignedMergePlan, SignedMergePreparation,
-    SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
+    reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
+    DelegatedGovernance, EdgeChange, FieldConflict, InspectedCherryPick, InspectedRevert,
+    LandedEdge, LandedRow, LandingOutcome, LandingRequest, LifecycleConflict, LiveId,
+    MergeConflict, MergeResolutions, MergeReview, RefTransaction, RevertReview, RevertSide,
+    RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    SignedMergePlan, SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus,
+    StagedSignedMerge, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{

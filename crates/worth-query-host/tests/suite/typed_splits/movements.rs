@@ -332,13 +332,23 @@ fn nested_split_replay_requires_its_parent_then_reverts_as_one_change() {
         matches!(branches.cherry_pick(second), Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::MergeConflicts { .. }))
     );
+    assert!(
+        matches!(branches.review_cherry_pick(second), Err(Error::Relational(inner))
+        if matches!(*inner, worth_relational::Error::MergeConflicts { .. }))
+    );
     let pin = s.pin().unwrap();
     assert_eq!(pin.commit(), before);
     assert_eq!(pin.name_of(root.id()).unwrap(), Some(parent));
     assert!(!pin.exists(c).unwrap());
     assert!(pin.verify_name(nested[0].id().to_bytes()).is_err());
     branches.cherry_pick(first).unwrap();
-    branches.cherry_pick(second).unwrap();
+    let (shown, name) = branches
+        .review_cherry_pick(second)
+        .unwrap()
+        .inspect(|v| worth_query_host::SnapshotRead::name_of(v, d.id()))
+        .unwrap();
+    assert_eq!(name, Some(nested[1]));
+    branches.land_cherry_pick(shown).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.name_of(a.id()).unwrap(), None);
     assert_eq!(pin.name_of(d.id()).unwrap(), Some(nested[1]));

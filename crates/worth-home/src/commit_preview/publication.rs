@@ -7,8 +7,8 @@ use crate::{
 use std::sync::Arc;
 use worth_id::BranchId;
 use worth_relational::{
-    admit, ActAsPrincipalOp, ActOp, DbRoot, GatePass, GatedOp, KeyedRunOp, Prepared, Reader,
-    RevertCommitOp,
+    admit, ActAsPrincipalOp, ActOp, CherryPickOp, CommitOp, DbRoot, GatePass, GatedOp, KeyedRunOp,
+    Prepared, Reader, RevertCommitOp,
 };
 use worth_store::BlobStore;
 impl CommitPreview {
@@ -42,24 +42,18 @@ impl Home {
         reader: Reader,
         shown: CommitPreview,
     ) -> Result<Receipt, Error> {
-        let Evidence::PreparedMove(prepared, fresh, actor, node) = shown.evidence else {
-            return Err(Error::MergePlanChanged);
-        };
-        if !Arc::ptr_eq(&self.shared, &shown.home.shared)
-            || !matches!(*node, PreparedMove::Revert(_))
-            || actor != reader
-            || prepared.branch() != branch
-        {
-            return Err(Error::MergePlanChanged);
-        }
-        let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
-        self.publish_preview_admitted(
-            &pass,
-            (prepared, shown.base, shown.blobs),
-            fresh,
-            Some(node),
-        )
-        .into_result()
+        self.publish_movement::<RevertCommitOp>(branch, reader, shown)?
+            .into_result()
+    }
+    /// Publish the prepared pick once, refusing a moved target even for disjoint writes.
+    pub fn land_cherry_pick(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        shown: CommitPreview,
+    ) -> Result<Receipt, Error> {
+        self.publish_movement::<CherryPickOp>(branch, reader, shown)?
+            .into_result()
     }
     pub fn publish_signed(
         &self,
@@ -67,19 +61,38 @@ impl Home {
         reader: Reader,
         shown: CommitPreview,
     ) -> Result<CommitOutcome, Error> {
-        let Evidence::PreparedMove(p, f, actor, m) = shown.evidence else {
+        self.publish_movement::<worth_relational::MergeBranchOp>(branch, reader, shown)
+    }
+    fn publish_movement<Op: CommitOp>(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        shown: CommitPreview,
+    ) -> Result<CommitOutcome, Error> {
+        let Evidence::PreparedMove(prepared, fresh, actor, movement) = shown.evidence else {
             return Err(Error::MergePlanChanged);
         };
-        if !Arc::ptr_eq(&self.shared, &shown.home.shared)
-            || !matches!(*m, PreparedMove::Signed(..))
+        let admitted = match movement.as_ref() {
+            PreparedMove::Revert(_) => Op::ROW == RevertCommitOp::ROW,
+            PreparedMove::CherryPick(..) => Op::ROW == CherryPickOp::ROW,
+            PreparedMove::Signed(..) => {
+                Op::ROW == worth_relational::MergeBranchOp::ROW && prepared.durable()
+            }
+        };
+        if !admitted
+            || !Arc::ptr_eq(&self.shared, &shown.home.shared)
             || actor != reader
-            || p.branch() != branch
-            || !p.durable()
+            || prepared.branch() != branch
         {
             return Err(Error::MergePlanChanged);
         }
-        let pass = admit::<worth_relational::MergeBranchOp>(&self.shared.admission)?;
-        Ok(self.publish_preview_admitted(&pass, (p, shown.base, shown.blobs), f, Some(m)))
+        let pass = admit::<Op>(&self.shared.admission)?;
+        Ok(self.publish_preview_admitted(
+            &pass,
+            (prepared, shown.base, shown.blobs),
+            fresh,
+            Some(movement),
+        ))
     }
     fn publish_preview_admitted<Op: GatedOp>(
         &self,
@@ -98,8 +111,14 @@ impl Home {
         };
         let mut branches = vec![branch];
         branches.extend(prepared.adopted());
-        if let Some(PreparedMove::Signed(source, edits, _)) = movement.as_deref() {
-            branches.push(*source);
+        // Hold both reviewed histories through the writer's decision.
+        branches.extend(
+            movement
+                .as_deref()
+                .and_then(PreparedMove::source)
+                .filter(|&s| s != branch),
+        );
+        if let Some(PreparedMove::Signed(_, edits, _)) = movement.as_deref() {
             branches = edits.lanes(branches);
         }
         let action = Submission {

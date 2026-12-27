@@ -187,7 +187,8 @@ let mass = home.produce_persisted::<Mass>(&session.pin()?, reading, compute)?;
 ```
 
 There is nothing to pass from one to the other. The same holds for a reviewed
-revert, a prepared or repeated action, and a second preview of the same plan.
+cherry-pick or revert, a prepared or repeated action, and a second preview
+of the same plan.
 An answer is reused only if every row, range and predicate it read is the same
 on the head that asks, for the same principal, purpose and disclosure. The
 host compares them; it trusts no digest, commit ID or log position. If another

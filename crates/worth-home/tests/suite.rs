@@ -153,6 +153,7 @@ mod suite {
     mod replay_vectors;
     mod replayed_laws;
     mod restamp_vectors;
+    mod reviewed_cherry_pick;
     mod reviewed_revert;
     mod route_vectors;
     mod rule_rollout;

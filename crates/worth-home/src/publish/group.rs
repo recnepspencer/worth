@@ -16,7 +16,17 @@ pub(crate) struct KeyHold;
 
 pub(crate) enum PreparedMove {
     Revert(Arc<worth_relational::CommitNode>),
+    CherryPick(BranchId, Arc<worth_relational::CommitNode>),
     Signed(BranchId, crate::proposal::Edits, Arc<KeyHold>),
+}
+
+impl PreparedMove {
+    pub(crate) fn source(&self) -> Option<BranchId> {
+        match self {
+            Self::Signed(source, ..) | Self::CherryPick(source, _) => Some(*source),
+            Self::Revert(_) => None,
+        }
+    }
 }
 
 pub(crate) enum FenceCheck {

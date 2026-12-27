@@ -105,6 +105,19 @@ impl<P> PinnedSnapshot<P> {
         }
     }
 
+    /// Lend a movement's settled head and release its observations together.
+    pub(crate) fn inspect_preview<R>(
+        core: &Arc<Core>,
+        preview: &CommitPreview,
+        reader: Reader,
+        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let view = core.preview_view(preview, reader)?;
+        let snapshot = Self::previewed((core, preview.blobs().clone()), view, reader);
+        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
+        snapshot.release_preview(preview, None, answer)
+    }
+
     /// Pins one published side of a revert, for a comparison to read.
     pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {

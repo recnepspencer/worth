@@ -68,6 +68,13 @@ pub struct Advancing {
     pub adopts: Option<(BranchId, CommitId)>,
 }
 
+/// Only the admitted replay may defer the direct-write check until publication.
+#[derive(Clone, Copy)]
+pub enum ReplayReview<'a> {
+    CherryPick(&'a crate::GatePass<crate::CherryPickOp>),
+    Revert(&'a crate::GatePass<crate::RevertCommitOp>),
+}
+
 /// Admission of the complete merge, including any cleanup discovered
 /// only when the merged inputs settle. The gate reads tracked facts.
 pub enum MergeSeal<'a> {
@@ -79,7 +86,7 @@ pub enum MergeSeal<'a> {
     /// An adoption or a replay remains a direct write, with no merge gate.
     Direct {
         /// Inspection only. Home must obtain fresh direct admission at publication.
-        review: Option<&'a crate::lifecycle::GatePass<crate::lifecycle::RevertCommitOp>>,
+        review: Option<ReplayReview<'a>>,
         restamped: Vec<Restamp>,
         from: Option<BranchId>,
     },
@@ -115,8 +122,11 @@ pub(crate) fn seal(
     now: &dyn Fn() -> Result<worth_value::Timestamp, Error>,
 ) -> Result<Prepared, Error> {
     if let Some(MergeSeal::Direct { review, .. }) = &merge {
-        tx.governed.reviewing =
-            review.is_some() && tx.transition == crate::lifecycle::Transition::Revert;
+        tx.governed.reviewing = match review {
+            Some(ReplayReview::Revert(pass)) => tx.transition == pass.transition(),
+            Some(ReplayReview::CherryPick(pass)) => tx.transition == pass.transition(),
+            None => false,
+        };
     }
     let work = issue_root_work(policy, tx.budget, uncancellable_token());
     let mut stages = vec![CommitStage::ApplyEdits];

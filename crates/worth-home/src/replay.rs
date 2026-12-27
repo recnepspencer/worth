@@ -128,19 +128,14 @@ impl Home {
         let by = by.principal();
         let tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
         let plan::Plan {
-            mut tx,
+            tx,
             node,
-            conflicts,
-            mut restamped,
+            restamped,
             ..
-        } = self.plan_replay(pass, tx, (commit, replayed), by, &Resolutions::new(), None)?;
-        if !conflicts.is_empty() {
-            return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
-            });
-        }
+        } = self
+            .plan_replay(pass, tx, (commit, replayed), by, &Resolutions::new(), None)?
+            .finish(note)?;
         let reverting = replayed == Replayed::Revert;
-        super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
         let source = match by {

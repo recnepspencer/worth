@@ -331,3 +331,34 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
     expired(b.land_revert(shown).unwrap_err(), "revert", waiver);
     assert_eq!(session.expected_head().unwrap(), before);
 }
+
+#[test]
+fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
+    let time = clock();
+    let home = Home::<Releases>::open(RamMedia::new(&RamDisk::new()), config_at(time.clone()))
+        .unwrap()
+        .0;
+    let session = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let waiver = insert(&session, END);
+    let b = session.branches();
+    let work = b.create("work").unwrap();
+    b.switch(work).unwrap();
+    let selected = revise(&session, waiver, Run::Fresh)
+        .unwrap()
+        .executed()
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    b.switch(MAIN).unwrap();
+    let before = session.expected_head().unwrap();
+    let (shown, revision) = b
+        .review_cherry_pick(selected)
+        .unwrap()
+        .inspect(|v| Ok(v.view(waiver)?.revision))
+        .unwrap();
+    assert_eq!(revision, 1);
+    time.advance(Duration::from_micros(1)).unwrap();
+    expired(b.land_cherry_pick(shown).unwrap_err(), "commit", waiver);
+    assert_eq!(session.expected_head().unwrap(), before);
+}
