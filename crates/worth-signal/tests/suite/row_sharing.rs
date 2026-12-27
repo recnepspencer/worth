@@ -52,7 +52,7 @@ type CountedGraph = Graph<u64, i64, Counted>;
 
 fn node(
     compute: impl Fn(&mut Reads<'_, u64, i64, Counted>) -> Result<i64, Pending> + Send + Sync + 'static,
-) -> Signal<u64, i64, Counted> {
+) -> Signal<worth_signal::SignalFamily<u64, i64, Counted>> {
     Signal::derive(compute)
 }
 

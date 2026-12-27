@@ -85,7 +85,7 @@ pub type CellGraph = Graph<u64, i64, Cell>;
 
 /// A fresh node reading [`Cell`] rows: naming the row type lets the
 /// computation read row fields.
-pub fn over_cells<F>(compute: F) -> Signal<u64, i64, Cell>
+pub fn over_cells<F>(compute: F) -> Signal<worth_signal::SignalFamily<u64, i64, Cell>>
 where
     F: Fn(&mut Reads<'_, u64, i64, Cell>) -> Result<i64, Pending> + Send + Sync + 'static,
 {

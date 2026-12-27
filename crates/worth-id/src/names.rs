@@ -141,3 +141,19 @@ impl fmt::Display for CommitId {
             .try_for_each(|byte| write!(f, "{byte:02x}"))
     }
 }
+
+/// Ordered branch identities for review and landing.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BranchMergePair {
+    pub target: BranchId,
+    pub source: BranchId,
+}
+
+/// A new branch and the branch it opens from.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BranchTransition {
+    pub from: BranchId,
+    pub branch: BranchId,
+}

@@ -70,7 +70,13 @@ impl Opened {
                 reconciled: source.reconciled,
             }),
         ));
-        (staged.steps).push(Step::Fork(self.from, self.branch, self.ceiling));
+        (staged.steps).push(Step::Fork(
+            worth_id::BranchTransition {
+                from: self.from,
+                branch: self.branch,
+            },
+            self.ceiling,
+        ));
         let derived = match self.origin {
             RefOrigin::BranchHead => base.derived.entry(self.from),
             RefOrigin::LandedCommit => staged

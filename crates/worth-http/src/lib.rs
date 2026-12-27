@@ -81,7 +81,7 @@ pub use reactor::Reactor;
 pub use router::{BlobTarget, WorthHttpRouter};
 #[cfg(feature = "http")]
 pub use server::WorthHttpServer;
-pub use slab_reactor::{ConnectionId, Progress, SlabReactor};
+pub use slab_reactor::{ConnectionId, Progress, RecordStats, SlabReactor};
 pub use source::LiveSource;
 #[cfg(feature = "http")]
 pub use step_up::StepUpChallenge;

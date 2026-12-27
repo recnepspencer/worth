@@ -31,7 +31,9 @@ fn source_of_fifty() -> (CellGraph, SourceId) {
     (graph, source)
 }
 
-fn row_reader(source: SourceId) -> worth_signal::Signal<u64, i64, Cell> {
+fn row_reader(
+    source: SourceId,
+) -> worth_signal::Signal<worth_signal::SignalFamily<u64, i64, Cell>> {
     over_cells(move |reads| Ok(reads.row(source, &5)?.map_or(0, |row| row.value)))
 }
 

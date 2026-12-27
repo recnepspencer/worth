@@ -1,7 +1,4 @@
-use super::{
-    challenge, handshake, Digest, Sealed, ACK, ANSWER, CHUNK, CREDIT, DATA, HELLO, PING, READ,
-    RESEED, RESUME, WELCOME,
-};
+use super::{challenge, handshake, Digest, ReplicaTag, Sealed, CHUNK};
 use crate::Error;
 use worth_query_host::ReadReplica;
 
@@ -16,7 +13,7 @@ pub(crate) struct Follower<P> {
 impl<P> Follower<P> {
     pub fn new(replica: &ReadReplica<P>) -> Result<(Self, Vec<u8>), Error> {
         let nonce = replica.challenge()?;
-        let hello = handshake(HELLO, &replica.channel(), &nonce)?;
+        let hello = handshake(ReplicaTag::Hello, &replica.channel(), &nonce)?;
         Ok((
             Self {
                 replica: replica.clone(),
@@ -36,10 +33,10 @@ impl<P> Follower<P> {
         }
         let Some(sealed) = &mut self.sealed else {
             let channel = self.replica.channel();
-            let server = challenge(bytes, WELCOME, &channel)?;
+            let server = challenge(bytes, ReplicaTag::Welcome, &channel)?;
             let mut sealed = Sealed::new(site, channel, self.nonce, server, false)?;
             self.replica.connected(self.nonce, server)?;
-            let packet = sealed.control(RESUME, &self.replica.resume()?)?;
+            let packet = sealed.control(ReplicaTag::Resume, &self.replica.resume()?)?;
             self.sealed = Some(sealed);
             return Ok(Some(packet));
         };
@@ -52,9 +49,10 @@ impl<P> Follower<P> {
     fn process(&mut self, msg: super::Message) -> Result<Option<Vec<u8>>, Error> {
         let sealed = self.sealed.as_mut().ok_or(Error::Invalid)?;
         let bytes = match msg.kind {
-            DATA if msg.handle == self.handle
-                && msg.offset == self.staged.len()
-                && !msg.data.is_empty() =>
+            ReplicaTag::Data
+                if msg.handle == self.handle
+                    && msg.offset == self.staged.len()
+                    && !msg.data.is_empty() =>
             {
                 if self.staged.len() + msg.data.len() > ReadReplica::<P>::MAX_TRANSFER {
                     return Err(Error::TooLarge);
@@ -65,30 +63,38 @@ impl<P> Follower<P> {
                     self.replica.receive(&bytes).map_err(|_| Error::Invalid)?;
                     self.replica.apply().map_err(|_| Error::Invalid)?;
                     self.handle = self.handle.checked_add(1).ok_or(Error::Invalid)?;
-                    sealed.control(ACK, &self.replica.resume()?)?
+                    sealed.control(ReplicaTag::Ack, &self.replica.resume()?)?
                 } else {
-                    sealed.control(CREDIT, &[])?
+                    sealed.control(ReplicaTag::Credit, &[])?
                 }
             }
-            READ => {
+            ReplicaTag::Read => {
                 let (digest, _) = msg.data.split_first_chunk::<32>().ok_or(Error::Invalid)?;
                 if let Ok(answer) = self.replica.respond(&msg.data)
                     && answer.len() <= CHUNK
                 {
                     self.executed = self.executed.saturating_add(1);
-                    sealed.control(ANSWER, &answer)?
+                    sealed.control(ReplicaTag::Answer, &answer)?
                 } else {
                     // Decline only this placement. The digest wakes the source
                     // to reopen locally without interrupting WAL delivery.
-                    sealed.control(ANSWER, digest)?
+                    sealed.control(ReplicaTag::Answer, digest)?
                 }
             }
-            RESEED if msg.data.is_empty() => {
+            ReplicaTag::Reseed if msg.data.is_empty() => {
                 self.replica.retired()?;
                 return Ok(None);
             }
-            PING if msg.data.is_empty() => sealed.control(PING, &[])?,
-            _ => return Err(Error::Invalid),
+            ReplicaTag::Ping if msg.data.is_empty() => sealed.control(ReplicaTag::Ping, &[])?,
+            ReplicaTag::Hello
+            | ReplicaTag::Welcome
+            | ReplicaTag::Resume
+            | ReplicaTag::Data
+            | ReplicaTag::Credit
+            | ReplicaTag::Ack
+            | ReplicaTag::Answer
+            | ReplicaTag::Reseed
+            | ReplicaTag::Ping => return Err(Error::Invalid),
         };
         Ok(Some(bytes))
     }

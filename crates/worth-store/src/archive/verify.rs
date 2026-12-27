@@ -1,6 +1,6 @@
 use super::format::{check, inventory_digest, size, Header};
 use super::{
-    bad, name, part_digest, BackupArchive, BackupReceipt, Digest, RecoveryLimits, BLOB, CHUNK, PAGE,
+    bad, name, part_digest, BackupArchive, BackupReceipt, Digest, PartKind, RecoveryLimits,
 };
 use crate::blob::{content_id_of, hex, sha256, CHUNK_BYTES};
 use crate::little_endian::LeReader;
@@ -164,13 +164,13 @@ impl Contents {
         input.end()?;
         if let Some(target) = target {
             target.ingest_archive_blob(id, total, ids, |digest, want| {
-                archive.read(&name(namespace, CHUNK, *digest), want)
+                archive.read(&name(namespace, PartKind::Chunk, *digest), want)
             })?;
         } else {
             let mut left = total;
             let actual = content_id_of(ids.into_iter().map(|digest| {
                 let len = left.min(width);
-                let body = archive.read(&name(namespace, CHUNK, digest), size(len)?)?;
+                let body = archive.read(&name(namespace, PartKind::Chunk, digest), size(len)?)?;
                 if sha256(&body) != digest {
                     return Err(bad("chunk digest"));
                 }
@@ -245,7 +245,7 @@ impl BackupArchive {
         let mut descriptors = Vec::new();
         let mut chunks = BTreeMap::new();
         for _ in 0..parts {
-            let kind = input.u8()?;
+            let kind = PartKind::decode(input.u8()?)?;
             let digest = input.array()?;
             if previous
                 .replace((kind, digest))
@@ -256,7 +256,7 @@ impl BackupArchive {
             let len = input.u64()?;
             total = total.checked_add(len).ok_or(Error::Exhausted)?;
             check(total, bytes)?;
-            if kind == CHUNK {
+            if kind == PartKind::Chunk {
                 chunks.insert(digest, len);
                 continue;
             }
@@ -265,11 +265,11 @@ impl BackupArchive {
                 return Err(bad("part digest"));
             }
             match kind {
-                PAGE if top.is_some() => {
+                PartKind::Page if top.is_some() => {
                     result.pages.insert(digest, Page::decode(&part)?);
                 }
-                BLOB => descriptors.push(part),
-                _ => return Err(bad("unknown object kind")),
+                PartKind::Blob => descriptors.push(part),
+                PartKind::Page | PartKind::Chunk => return Err(bad("unknown object kind")),
             }
         }
         if total != bytes {

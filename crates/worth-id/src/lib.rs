@@ -55,7 +55,9 @@ pub use error::Error;
 pub use error_spec::{ErrorSpec, RefusalKind};
 pub use extent::closed_extents_meet;
 pub use linear::{LinearResource, TerminalReceipt, TerminalState};
-pub use names::{BranchId, CommitId, HomeId, SchemaAspectId, ScopeKey};
+pub use names::{
+    BranchId, BranchMergePair, BranchTransition, CommitId, HomeId, SchemaAspectId, ScopeKey,
+};
 pub use stamp::{CommitSeq, HomeIncarnation, HomeIncarnationFence, RecoveryEpoch, Stamp};
 pub use system_table::SystemTable;
 pub use width::{u32_to_usize, usize_to_u64};

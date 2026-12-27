@@ -137,7 +137,13 @@ fn a_law_required_by_either_base_is_reported_in_both_base_orders() {
         home.merge_branch(MAIN, right, &merge, None).unwrap();
         home.merge_branch(right, left, &merge, None).unwrap();
         put(right, TAGS, vec![Value::Int(1), Value::Int(2)]);
-        let bases = home.divergence((MAIN, right)).unwrap().bases;
+        let bases = home
+            .divergence(worth_id::BranchMergePair {
+                target: MAIN,
+                source: right,
+            })
+            .unwrap()
+            .bases;
         assert_eq!(bases.len(), 2);
         assert!(bases.contains(&left_base) && bases.contains(&right_base));
         orders[usize::from(bases[0] == left_base)] = true;
