@@ -291,15 +291,14 @@ fn disclosed_keys_follow_the_same_routing_vector_as_live_pages() {
     let pages = [1, 2, 3].map(|key| {
         let page = home.subscribe(MAIN, reader).unwrap();
         let range = worth_value::KeyRange::of(&(Value::Int(key)..=Value::Int(key))).unwrap();
-        page.narrow(
-            WatchFootprint::new()
-                .with(NODE, LABEL)
-                .select(Selector::Keys {
-                    aspect: LABEL,
-                    field: 1,
-                    ranges: vec![range],
-                }),
-        )
+        page.narrow(WatchFootprint::new().with(NODE, LABEL).select(
+            NODE,
+            Selector::Keys {
+                aspect: LABEL,
+                field: 1,
+                ranges: vec![range],
+            },
+        ))
         .unwrap();
         page
     });

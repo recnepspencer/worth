@@ -3,7 +3,7 @@
 //! to send, fire or renew: those checks still run at the durable cut.
 use super::{Error, Home, MAIN};
 use std::{sync::Arc, time::Duration};
-use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue};
+use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue, WorkLaneMask};
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
     NodeId, RetryLimit, RetryPolicy, Signal, SignalFamily, Tick, TickSpan,
@@ -115,7 +115,7 @@ impl Deadline {
 /// One graph, one authority clock and one earliest wake for the driver.
 pub struct HomeWork<P> {
     graph: EdgeGraph<Input>,
-    roots: DeliveryCursor<()>,
+    roots: DeliveryCursor<WorkLaneMask>,
     pub(super) home: Home<P>,
     lanes: [(HomeTask, Lane); 3],
     lease: Deadline,
@@ -138,7 +138,7 @@ impl<P> Home<P> {
 }
 
 impl<P> HomeWork<P> {
-    fn new(home: Home<P>, roots: DeliveryCursor<()>) -> Result<Self, Error> {
+    fn new(home: Home<P>, roots: DeliveryCursor<WorkLaneMask>) -> Result<Self, Error> {
         let now = tick_of(home.clock()?);
         let mut graph = EdgeGraph::new();
         let at = now.after(MAINTENANCE);
@@ -224,7 +224,7 @@ impl<P: 'static> HomeWork<P> {
 
     fn plan(&mut self, effects: bool, on_error: &dyn Fn(&Error)) -> Result<Vec<IssuedWork>, Error> {
         self.home.core.require_open()?;
-        let changed = self.roots.changed().map_err(signal)?;
+        let changed = WorkLaneMask::take(&self.roots)?.intersects(WorkLaneMask::HOME_WORK);
         let mut batch = Batch::new();
         let retry = self.peek(self.retry.input)?.0;
         if let Some(at) = retry {

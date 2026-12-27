@@ -6,7 +6,7 @@ use worth_authz::{Ability, Audience, Authorizer, Disclosure};
 use worth_id::{BranchId, EntityId};
 
 use super::range::FieldRange;
-use super::{CommitNotice, Home, LiveChange};
+use super::{CommitNotice, Home};
 use crate::Error;
 use worth_relational::{CommitNode, DbRoot, Facts, RowChange, RowSpace};
 
@@ -29,22 +29,21 @@ impl Home {
         })
     }
 
+    /// What the audience is told of the commit: its head, when it observes
+    /// one of `changes` or `told` says it observes the commit otherwise.
     pub(super) fn disclosed_change(
         &self,
         audience: Audience,
         range: Option<FieldRange>,
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
-        disclosed_edge: bool,
-    ) -> Result<Option<LiveChange>, Error> {
+        told: bool,
+    ) -> Result<Option<CommitNotice>, Error> {
         self.with_live_disclosures(audience, roots, None, |heads, disclosures| {
-            let rows = self.observed_rows(range, disclosures, heads, changes)?;
-            Ok((disclosed_edge || !rows.is_empty()).then_some(LiveChange {
-                notice: CommitNotice {
-                    branch: audience.branch(),
-                    head: heads.1.id,
-                },
-                rows,
+            let observed = told || self.observes(range, disclosures, heads, changes)?;
+            Ok(observed.then_some(CommitNotice {
+                branch: audience.branch(),
+                head: heads.1.id,
             }))
         })
     }

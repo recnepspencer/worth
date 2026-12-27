@@ -18,12 +18,12 @@ EffectState EffectRetry EffectPosture EffectDue EffectDead EffectFlight EffectWa
 AdmittedDriver KeyedOutcome KeyedReceiptRow RetentionRow KeyedRun KeyedRuns EffectRecord
 SchedulePosture PostureWatch PostureWakes ReconciliationWatch WatchIndex
 ReportStatus ObservedValue ReportConnection LeaseState LeaseExpiries
-ArchiveState ArchiveStatus FlightState SharedPage DirtySignal WorthNetDaemon
+ArchiveState ArchiveStatus FlightState SharedPage WorthNetDaemon
 RollbackState CampaignStatus VoterStatus DrainStatus
-Subscription Keyed Pacer LiveCursor Watches LiveReport LiveStreamController ImmediatePages EntryWatch
+Subscription Keyed Pacer LiveCursor Watches LiveReport LiveStreamController EntryWatch
 DueWork FlightKey RunKey ObservationRevision Observations ReconciliationStatus
 ReplicaConnection ReplicaGrant RangeReceipt ArchivePressure BackupIndeterminate
-shared_page live_streams immediate_pages plan_poll subscribe_range watch_entry
+shared_page live_streams plan_poll subscribe_range watch_entry
 next_posture_boundary continuous_posture assignment_withdrawn fire_due
 effect_posture schedule_posture due_key wait_key flight_key dead_key project_effects
 enroll_reporter require_observation watch_reconciliation reconciliation_status
@@ -33,7 +33,7 @@ run_with_key retire_keyed_runs idempotency_retention_watermark expect_head expec
 act_expected claim_effect drive_effects due_effects dead_letters resume_probe
 tick_schedules set_schedule_posture set_effect_posture next_lease_expiry
 acquire_lease renew_lease release_lease archive_step archive_status on_due_work next_due
-on_dirty watch_posture watch_postures subscribe_invalidations publish_group
+on_dirty watch_posture watch_postures publish_group
 effect_pin set_effect_driver observe_watch
 """.split())
 # Unqualified names like Worker cannot be banned across all crates.
@@ -149,15 +149,64 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root)
 
 
+# The audience-wide page watch and its signal gave way to one interest per
+# relayed page on the same audience subscription.
+# Each row moves one retired allowance to the one reference that replaced it.
+_HOST, _NET = "crates/worth-query-host/src/live/", "crates/worth-net/src/projection.rs"
+_PAGES, _STREAMS = "live::controller::ImmediatePages", "live::controller::LiveStreamController"
+_RELAYED = "live::relayed::"
+PAGE_INTERESTS = [
+    ((_NET, "reference", "ImmediatePages"), (_NET, "reference", "LiveStreamController")),
+    ((_NET, "projection::Open", "ImmediatePages"),
+     (_NET, "projection::Open", "LiveStreamController")),
+    ((_NET, "projection::Routes", "ImmediatePages"),
+     (_NET, "projection::Routes", "LiveStreamController")),
+    ((_NET, "projection::Routes::join", "next_posture_boundary"),
+     (_NET, "projection::Routes::register", "next_posture_boundary")),
+    ((_HOST + "controller.rs", _STREAMS + "::cursor", "subscribe"),
+     (_HOST + "controller.rs", _STREAMS + "::interest", "subscribe")),
+    ((_HOST + "controller.rs", _STREAMS + "::immediate_pages", "immediate_pages"),
+     (_HOST + "controller.rs", _STREAMS + "::interest", "Subscription")),
+    ((_HOST + "controller.rs", _STREAMS + "::immediate_pages", "subscribe_invalidations"),
+     (_HOST + "controller.rs", _STREAMS + "::interest", "continuous_posture")),
+    ((_HOST + "controller.rs", "reference", "ImmediatePages"),
+     (_HOST + "relayed.rs", "reference", "Subscription")),
+    ((_HOST + "controller.rs", "reference", "LiveStreamController"),
+     (_HOST + "relayed.rs", "reference", "LiveStreamController")),
+    ((_HOST + "controller.rs", _PAGES, "Subscription"),
+     (_HOST + "relayed.rs", _RELAYED + "RelayedPage", "Subscription")),
+    ((_HOST + "controller.rs", _PAGES, "ImmediatePages"),
+     (_HOST + "relayed.rs", _RELAYED + "Audience", "LiveStreamController")),
+    *[((_HOST + "controller.rs", _PAGES + "::next_posture_boundary", "next_posture_boundary"),
+       (_HOST + "relayed.rs", _RELAYED + "RelayedPage::next_posture_boundary",
+        "next_posture_boundary"))] * 2,
+    ((_HOST + "controller.rs", _STREAMS + "::immediate_pages", "ImmediatePages"),
+     (_HOST + "relayed.rs", _RELAYED + "RelayedPage::open", "LiveStreamController")),
+    ((_HOST + "controller.rs", _STREAMS + "::immediate_pages", "ImmediatePages"),
+     (_HOST + "relayed.rs", _RELAYED + "RelayedPage::open", "on_dirty")),
+]
+
+
+def relocate_page_interests(counts):
+    # An inventory without the retired signal has already moved.
+    if not counts[_HOST + "controller.rs", _STREAMS + "::immediate_pages", "immediate_pages"]:
+        return counts
+    for retired, owner in PAGE_INTERESTS:
+        if counts[retired]:
+            counts[retired] -= 1
+            counts[owner] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
-        return inventory(git(root, "show", f"{rev}:{BASE}").decode())
+        return relocate_page_interests(inventory(git(root, "show", f"{rev}:{BASE}").decode()))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
                          for m in tree if m.isfile()})
-    return Counter(key for key, _ in entries(ws))
+    return relocate_page_interests(Counter(key for key, _ in entries(ws)))
 
 
 def check(guard, root, rev=None):

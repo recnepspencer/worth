@@ -23,7 +23,7 @@ use crate::Error;
 
 /// Cap incremental reverse propagation so an adversarial fan-in falls back
 /// cleanly to the full cluster scan rather than doing more work than it.
-fn cap_for(old: &RowSpace, new: &RowSpace) -> usize {
+pub(super) fn cap_for((old, new): (&RowSpace, &RowSpace)) -> usize {
     (old.entries().max(new.entries()) / 4).max(256)
 }
 
@@ -38,34 +38,32 @@ pub(super) fn affected_entities(
     same_filter: bool,
 ) -> Result<Option<BTreeSet<EntityId>>, Error> {
     if same_filter {
-        let mut moved = BTreeSet::new();
-        for row in rows {
-            if row.key == directory_key(row.key.entity())
-                && matches!(
-                    (&row.before, &row.after),
-                    (Some(a), Some(b)) if a.cell() != b.cell()
-                )
-            {
-                moved.insert(row.key.entity());
-            }
-        }
-        return Ok(Some(moved));
+        let moved = rows.iter().filter(|row| {
+            let sides = row.before.as_ref().zip(row.after.as_ref());
+            row.key == directory_key(row.key.entity())
+                && sides.is_some_and(|(a, b)| a.cell() != b.cell())
+        });
+        return Ok(Some(moved.map(|row| row.key.entity()).collect()));
     }
     if !incremental_eligible(view, from)? {
         return Ok(None);
     }
     let keys = rows.iter().map(|row| &row.key);
-    reached(view.schema.policy(), (from.rows(), view.rows()), keys)
+    let sides = (from.rows(), view.rows());
+    reached(view.schema.policy(), sides, keys, cap_for(sides))
 }
 
 /// Entities whose disclosure the change of `keys` between two row spaces
-/// could decide, or `None` past the propagation cap.
-pub(super) fn reached<'k>(
+/// could decide, or `None` once more than `cap` of them could. A conflict
+/// rule withholds rights only where its relation starts, so its other end is
+/// not reached; an inheriting or path relation is followed from either end
+/// its rule reads it by, on both sides.
+pub fn reached<'k>(
     policy: &RebacPolicy,
     (old, new): (&RowSpace, &RowSpace),
     keys: impl IntoIterator<Item = &'k RowKey>,
+    cap: usize,
 ) -> Result<Option<BTreeSet<EntityId>>, Error> {
-    let cap = cap_for(old, new);
     let mut affected = BTreeSet::new();
     let mut inherit_seeds = Vec::new();
     let mut changed_edges = Vec::new();

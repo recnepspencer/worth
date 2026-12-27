@@ -4,7 +4,7 @@ use super::{bounds, grid, IndexPlan};
 use crate::Error;
 use worth_id::SchemaAspectId;
 use worth_query_decl::IndexProbe;
-use worth_relational::IndexQuery;
+use worth_relational::{IndexQuery, Selector};
 use worth_value::Value;
 /// One physical lookup, followed for a spatial index by exact refinement.
 pub(crate) struct Predicate {
@@ -127,6 +127,16 @@ impl Predicate {
             aspect,
             query,
             window,
+        })
+    }
+    /// The selector a live run of a spatial lookup is routed by.
+    pub(crate) fn selector(&self) -> Option<Selector> {
+        let window = self.window.as_ref()?;
+        let (low, high) = window.area;
+        Some(Selector::Area {
+            aspect: self.aspect,
+            partition: window.partition.map(|_| window.key.clone()),
+            corners: Box::new((low.map(f64::to_bits), high.map(f64::to_bits))),
         })
     }
 }

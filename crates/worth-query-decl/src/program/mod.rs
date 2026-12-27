@@ -1,8 +1,10 @@
 //! Programs: one declaration of everything an application stores, derives
 //! and accepts, assembled and checked as a whole.
 
+mod access;
 mod assemble;
 mod assembled;
+mod bounds;
 mod classes;
 mod detail;
 mod face;
@@ -16,6 +18,7 @@ mod pairs;
 mod parts;
 mod path;
 mod paths;
+mod plan;
 mod policy;
 mod references;
 mod settled;
@@ -24,6 +27,7 @@ mod tables;
 mod uses;
 mod whole_rows;
 
+pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange};
 pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
@@ -32,6 +36,7 @@ pub use kind::{
 };
 pub use listed::{Declares, Listed, Listing, Place};
 pub use parts::ProgramParts;
+pub use plan::QueryAccessPlan;
 
 use worth_authz::BranchAuthorization;
 

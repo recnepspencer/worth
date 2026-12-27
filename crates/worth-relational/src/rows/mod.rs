@@ -66,7 +66,7 @@ pub(crate) use read::{Committed, RowCursor};
 pub(crate) use read_set::{ReadCheck, ReadSet};
 pub use space::{aspect_of, RowChange, RowSpace};
 pub(crate) use space::{RangeStamp, RowDiffed};
-pub use spec::{ClusterSpec, DisclosureInput, RowMergeMode};
+pub use spec::{ClusterSpec, DisclosureInput, RowMergeMode, WorkInput};
 pub(crate) use spec::{OnDelete, ReferentialRule, StorageTier};
 pub(crate) use spill::stays_inline;
 pub use spill::{SpillKind, SpillRef, StoredValue, SPILL_THRESHOLD_BYTES};

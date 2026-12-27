@@ -1,5 +1,6 @@
-//! An audience shares the host watch. Each stream tracks its own disclosed
-//! page and delivery count. Identical disclosed rows can share storage.
+//! An audience shares the host watch, on which each stream holds its own
+//! interest: a commit wakes only the streams whose query reads what it
+//! changed. Each stream tracks its own disclosed page and delivery count. Identical disclosed rows can share storage.
 mod rows;
 use crate::{lease, Error, ProjectedRow, ProjectionValue as Data, Scalar, WorthBin, WorthFrame};
 use mio::Waker;
@@ -11,8 +12,8 @@ use std::{
 };
 use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
-    DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
-    PurposeId, RowDelta, Session, Timestamp, Value,
+    DisclosedEntity, DisclosedField, Frame, LiveDelivery, LiveStreamController, PageFrame,
+    PrincipalId, PurposeId, RelayedPage, RowDelta, Session, Timestamp, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -29,20 +30,23 @@ impl<Q: WorthQuery> ProjectionStream<Q> {
     }
 }
 
-type Poll =
-    Box<dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send>;
-type Open<P> = dyn Fn(&[u8], &Arc<ImmediatePages<P>>) -> Result<Poll, Error> + Send + Sync;
+type Open<P> = dyn Fn(&[u8], &Arc<LiveStreamController<P>>, Arc<Waker>) -> Result<Box<Stream>, Error>
+    + Send
+    + Sync;
+/// Evaluates one query's page, whatever its row type, and answers the
+/// fence that evaluation stands behind.
+type Poll = dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send;
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
     /// One live watch per audience: one principal acting for two purposes
     /// may be shown different rows, so it never shares a page across them.
-    watches: BTreeMap<(PrincipalId, Option<PurposeId>), Weak<ImmediatePages<P>>>,
+    audiences: BTreeMap<(PrincipalId, Option<PurposeId>), Weak<LiveStreamController<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {
         Self {
             open: BTreeMap::new(),
-            watches: BTreeMap::new(),
+            audiences: BTreeMap::new(),
         }
     }
     pub fn register<Q: WorthQuery>(
@@ -59,10 +63,17 @@ impl<P: 'static> Routes<P> {
         let recent = Arc::new(Mutex::new(BTreeMap::new()));
         self.open.insert(
             name,
-            Box::new(move |params, watch| {
-                let poll = watch.page(decode(params).ok_or(Error::Invalid)?)?;
-                let recent = recent.clone();
-                Ok(projection::<Q>(poll, recent))
+            Box::new(move |params, shared, waker| {
+                let query = decode(params).ok_or(Error::Invalid)?;
+                let page = shared.relayed(query, move || drop(waker.wake()))?;
+                Ok(Box::new(Stream {
+                    fence: page.delivery(),
+                    boundary: page.next_posture_boundary()?,
+                    hash: None,
+                    sequence: 0,
+                    resume: None,
+                    poll: projection(page, recent.clone()),
+                }))
             }),
         );
         Ok(())
@@ -76,33 +87,33 @@ impl<P: 'static> Routes<P> {
     ) -> Result<Slot, Error> {
         let audience = (session.principal(), session.purpose());
         let open = self.open.get(path).ok_or(Error::Invalid)?;
-        self.watches.retain(|_, w| w.strong_count() > 0);
-        let watch = match self.watches.get(&audience).and_then(Weak::upgrade) {
-            Some(w) if w.delivery()?.posture()?.is_some() => w,
-            _ => {
-                let wake = waker.clone();
-                let w = Arc::new(
-                    session
-                        .live_streams()?
-                        .immediate_pages(move || drop(wake.wake()))?,
-                );
-                self.watches.insert(audience, Arc::downgrade(&w));
-                w
+        self.audiences.retain(|_, a| a.strong_count() > 0);
+        let shared = match self.audiences.get(&audience).and_then(Weak::upgrade) {
+            Some(shared) => shared,
+            None => {
+                let shared = Arc::new(session.live_streams()?);
+                self.audiences.insert(audience, Arc::downgrade(&shared));
+                shared
             }
         };
-        Ok(Slot {
-            fence: watch.delivery()?,
-            boundary: watch.next_posture_boundary()?,
-            poll: open(params, &watch)?,
-            hash: None,
-        })
+        let stream = open(params, &shared, waker.clone())?;
+        Ok(Slot { stream })
     }
 }
+/// A peer's stream, parked behind one pointer.
 pub(crate) struct Slot {
+    pub stream: Box<Stream>,
+}
+/// One stream, in a single allocation with the page it tells.
+pub(crate) struct Stream<S: ?Sized = Poll> {
     fence: LiveDelivery,
+    /// When its reader's authority next moves with no commit.
     pub boundary: Option<Timestamp>,
-    poll: Poll,
     pub hash: Option<[u8; 32]>,
+    pub sequence: u64,
+    /// The page a resuming peer already holds, until the first answer.
+    pub resume: Option<Box<[u8; 32]>>,
+    poll: S,
 }
 pub(crate) struct Snapshot {
     pub page: Data,
@@ -111,24 +122,24 @@ pub(crate) struct Snapshot {
 }
 impl Slot {
     pub fn withdrawn(&self) -> bool {
-        self.fence.assignment_withdrawn().unwrap_or(false)
+        self.stream.fence.assignment_withdrawn().unwrap_or(false)
     }
     pub fn authorized(&self) -> bool {
-        matches!(self.fence.posture(), Ok(Some(_)))
+        matches!(self.stream.fence.posture(), Ok(Some(_)))
     }
     pub fn wake_deadline(&self) -> Option<Timestamp> {
-        self.fence.wake_deadline()
+        self.stream.fence.wake_deadline()
     }
     pub fn evaluate(&mut self, reset: bool) -> Result<Option<Snapshot>, Error> {
-        let (update, fence) = (self.poll)(reset)?;
-        self.fence = fence;
+        let (update, fence) = (self.stream.poll)(reset)?;
+        self.stream.fence = fence;
         if !self.authorized() {
             return Err(Error::Unauthorized);
         }
-        let Some(next) = update.filter(|next| reset || self.hash != Some(next.hash)) else {
+        let Some(next) = update.filter(|next| reset || self.stream.hash != Some(next.hash)) else {
             return Ok(None);
         };
-        self.hash = Some(next.hash);
+        self.stream.hash = Some(next.hash);
         Ok(Some(next))
     }
 }
@@ -313,22 +324,18 @@ fn fields<'a, Q: WorthQuery>(
         .collect()
 }
 
-type Evaluation<E> =
-    Result<(PageFrame<E>, Vec<DisclosedEntity<E>>, LiveDelivery), worth_query_host::Error>;
-
-fn projection<Q: WorthQuery>(
-    mut poll: impl FnMut(Option<&[Arc<DisclosedEntity<Q::From>>]>) -> Evaluation<Q::From>
-        + Send
-        + 'static,
+fn projection<P: 'static, Q: WorthQuery>(
+    mut relayed: RelayedPage<P, Q>,
     recent: Pool<Q::From>,
-) -> Poll {
+) -> impl FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send {
     let mut page = Page {
         rows: Baseline::new(recent),
         ids: Box::default(),
         next: 0,
     };
-    Box::new(move |reset| {
-        let (frame, rows, fence) = poll(page.rows.current())?;
-        Ok((page.update::<Q>(frame, rows, reset)?, fence))
-    })
+    move |reset| {
+        let (frame, rows) = relayed.evaluate(page.rows.current())?;
+        let update = page.update::<Q>(frame, rows, reset)?;
+        Ok((update, relayed.delivery()))
+    }
 }

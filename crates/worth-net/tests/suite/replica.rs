@@ -1,6 +1,7 @@
 mod adversarial;
 mod bank_recovery;
 mod continuity;
+mod publication_wakes;
 mod wide_transfers;
 use super::bank::*;
 use bank_program::{Bank, Operations};

@@ -34,15 +34,15 @@ pub(super) fn moved(change: &RowChange) -> bool {
 }
 
 impl Home {
-    /// The changes this audience may observe across the two heads.
-    pub(super) fn observed_rows(
+    /// Whether this audience may observe one of `changes` across the two
+    /// heads.
+    pub(super) fn observes(
         &self,
         range: Option<FieldRange>,
         (before, after): (&Disclosure<'_>, &Disclosure<'_>),
         (old, new): (&CommitNode, &CommitNode),
         changes: &[RowChange],
-    ) -> Result<Vec<RowRef>, Error> {
-        let mut rows = Vec::new();
+    ) -> Result<bool, Error> {
         let mut moves = BTreeSet::new();
         for change in changes.iter().filter(|change| moved(change)) {
             let entity = change.key.entity();
@@ -51,16 +51,17 @@ impl Home {
             }
             if scope_of(&new.snapshot.rows, entity)? == Some(ScopeKey::WITNESSED) {
                 let sides = (&old.snapshot.rows, &new.snapshot.rows);
-                rows.extend(self.regrounded_row(sides, entity, (before, after), range)?);
+                if self.regrounded_row(sides, entity, (before, after), range)? {
+                    return Ok(true);
+                }
                 continue;
             }
-            let was = self.moved_row(&old.snapshot.rows, entity, (before, after), range, true)?;
-            let now = self.moved_row(&new.snapshot.rows, entity, (before, after), range, false)?;
-            if let Some(reference) = now.or(was) {
-                rows.push(reference);
+            for (rows, leaving) in [(&old.snapshot.rows, true), (&new.snapshot.rows, false)] {
+                if self.moved_row(rows, entity, (before, after), range, leaving)? {
+                    return Ok(true);
+                }
             }
         }
-        let mut disclosed = BTreeSet::new();
         for change in changes
             .iter()
             .filter(|change| change.key.cluster() < RESERVED_CLUSTERS)
@@ -88,17 +89,11 @@ impl Home {
                 change.after.as_ref(),
             );
             let pages = new.snapshot.rows.pages();
-            if !observed((before, after), (reference, &shape), cells, range, pages)? {
-                continue;
-            }
-            // A same-scope re-placement can interleave old and new rows
-            // with another entity's. Keep the first disclosed reference,
-            // still judging every cell for errors. A single change needs no set.
-            if changes.len() == 1 || disclosed.insert(entity) {
-                rows.push(reference);
+            if observed((before, after), (reference, &shape), cells, range, pages)? {
+                return Ok(true);
             }
         }
-        Ok(rows)
+        Ok(false)
     }
 
     /// A settled row stands where it stood, so only what its witnesses let
@@ -109,7 +104,7 @@ impl Home {
         entity: EntityId,
         disclosures: (&Disclosure<'_>, &Disclosure<'_>),
         range: Option<FieldRange>,
-    ) -> Result<Option<RowRef>, Error> {
+    ) -> Result<bool, Error> {
         let reference = RowRef::new(entity, ScopeKey::WITNESSED);
         let watched = range.map(|range| range.key.0);
         let mut judged = BTreeSet::new();
@@ -136,10 +131,10 @@ impl Home {
                 now.as_ref().map(|r| r.cell()),
             );
             if observed(disclosures, (reference, &shape), cells, range, new.pages())? {
-                return Ok(Some(reference));
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
     /// A footprint observes presence, even for a fieldless entity. An
@@ -151,9 +146,9 @@ impl Home {
         disclosures: (&Disclosure<'_>, &Disclosure<'_>),
         range: Option<FieldRange>,
         leaving: bool,
-    ) -> Result<Option<RowRef>, Error> {
+    ) -> Result<bool, Error> {
         let Some(at) = rows.placement(entity)? else {
-            return Ok(None);
+            return Ok(false);
         };
         let reference = RowRef::new(entity, at.scope);
         let tell = |shape: &RowShape, values: &StoredCell| {
@@ -164,19 +159,18 @@ impl Home {
             };
             observed(disclosures, (reference, shape), cells, range, rows.pages())
         };
-        let shown = if let Some(range) = range {
+        if let Some(range) = range {
             let aspect = range.key.0;
             if aspect == PRESENCE {
-                return Ok(None);
+                return Ok(false);
             }
             let Some(cell) = rows.get(&aspect_key(at, entity, aspect))? else {
-                return Ok(None);
+                return Ok(false);
             };
-            tell(&self.shared.schema.aspect(aspect)?.shape(), cell.cell())?
+            tell(&self.shared.schema.aspect(aspect)?.shape(), cell.cell())
         } else {
-            tell(&RowShape::new([]), &cell(Vec::new()))?
-        };
-        Ok(shown.then_some(reference))
+            tell(&RowShape::new([]), &cell(Vec::new()))
+        }
     }
 }
 

@@ -85,8 +85,8 @@ pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{
     Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
-    GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveSettled, LiveStats,
-    LiveStreamController, Pace, PageFrame, Paged, RowDelta, SettledDelta, Unfolded,
+    GroupFrame, Grouped, Live, LiveDelivery, LiveSettled, LiveStats, LiveStreamController, Pace,
+    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{

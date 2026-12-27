@@ -13,6 +13,7 @@ use super::classes::check_classes;
 use super::formulas::check_formulas;
 use super::governance::check_governance;
 use super::parts::ProgramParts;
+use super::plan::QueryAccessPlan;
 use super::policy::check_policies;
 use super::storage::check_storage;
 use super::uses::check_uses;
@@ -38,6 +39,7 @@ pub struct ProgramDecl {
     schemas: BTreeMap<&'static str, SchemaDescriptor>,
     expressions: Expressions,
     filters: BTreeMap<&'static str, RowFilter>,
+    access: BTreeMap<&'static str, QueryAccessPlan>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
     produced: BTreeMap<&'static str, FieldPolicy>,
@@ -95,7 +97,14 @@ impl ProgramDecl {
             .chain(parts.declared_indexes())
             .copied()
             .collect();
-        let filters = check_uses(&catalog, &mut indexes)?;
+        let mut filters = BTreeMap::new();
+        let mut access = BTreeMap::new();
+        for (name, query) in check_uses(&catalog, &mut indexes)? {
+            if let Some(filter) = query.filter {
+                filters.insert(name, RowFilter::from(filter));
+            }
+            access.insert(name, query.access);
+        }
         let abilities = check_governance(&catalog)?;
         check_policies(&catalog, abilities, &mut expressions)?;
         let produced = check_storage(&catalog, &filters)?;
@@ -143,6 +152,7 @@ impl ProgramDecl {
             parts: *parts,
             schemas,
             filters,
+            access,
             expressions,
             indexes,
             abilities,
@@ -270,6 +280,11 @@ impl ProgramDecl {
     /// The admitted filter of the query `name`, if it declares one.
     pub fn query_filter(&self, name: &str) -> Option<&RowFilter> {
         self.filters.get(name)
+    }
+
+    /// How the rows of the query `name` are found.
+    pub fn query_access(&self, name: &str) -> Option<&QueryAccessPlan> {
+        self.access.get(name)
     }
 
     /// Every index: those declared as index types, then those declared on

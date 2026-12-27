@@ -876,7 +876,7 @@ Inspection never publishes a revision or wakes subscribers.
   reads only the query's filter and parameter fields, the key and the
   folded field, never what the query selects or orders by.
 - **Footprints.** A live handle narrows its `worth-home` subscription
-  to a `WatchFootprint` of the table and the aspects its evaluation reads,
+  to a `WatchFootprint` of the tables and the aspects its evaluation reads,
   from the moment it opens, so a row's birth or removal reaches it even when
   its entity declares no field. The release fence judges only changes to them and tells only
   those the reader observes. An evaluation re-reads only rows whose read
@@ -888,8 +888,16 @@ Inspection never publishes a revision or wakes subscribers.
   no change a view shows is missed, that deltas rebuild the fresh page,
   and that grouped folds match a fresh grouping touching at most two
   buckets per changed row, alike for withheld and absent fields.
-- **Predicate routing.** For eligible indexed integer equalities the
-  inverse tree stores (watch, interest) destinations. On a changed table
+- **Access plans.** Assembly resolves one `QueryAccessPlan` per query, from
+  its parameters, the comparisons of its filter with constants and its
+  order. Binding a call's parameters picks one index choice. A page reads
+  through it, `Draft::query` tracks exactly what it read through it, and a
+  live query is routed by it.
+- **Predicate routing.** For key, range and box selectors over open fields the
+  inverse tree stores (watch, interest) destinations. A footprint has at most
+  one selector per table. A table without one tells its interests of any
+  changed row, so `live_settled` narrows its rows and still
+  hears of every change behind a gap. On a changed table
   each reader, purpose and field probes both disclosed heads. A stable
   posture allows direct lookup of the hits. Uncertain rows go to every
   member of that tree, and a posture mismatch or failed decision keeps
@@ -901,8 +909,7 @@ Inspection never publishes a revision or wakes subscribers.
   each query window. Authority interrupts and poll-time posture changes
   remain independent of hits. See the [fan-out measurements](live-query-fanout.md).
 - **Callback lifetime.** Streaming queries register a dirty signal on their
-  window. A page that rebuilds from the head keeps a standalone signal
-  and counts missed changes without a window. A disclosure failure or
+  window. So does a page `worth-net` relays, on an interest of its own. A disclosure failure or
   authority change can wake an unarmed subscriber
   without publishing data or moving its cursor. A raise during a callback
   requests another pass when it returns. The live lock protects capture,
@@ -1791,8 +1798,11 @@ wake the poller, which also waits for the earliest posture, pacing, read,
 write, keepalive or pending-answer deadline.
 
 The parked-subscriber test charges the connection slab and retained Rust
-allocations. Its 3 KiB limit excludes native AWS-LC allocations and
-allocator overhead. Measure process RSS separately with warmed connections
+allocations. A one-row page of a reader who shares a watch parks within 3 KiB.
+A 16-row page there parks within 3.2 KiB, and a reader with a watch of its own
+within 4.2 KiB. Each page keeps its own footprint and index posting, so a
+commit it does not read never evaluates it. These limits exclude native
+AWS-LC allocations and allocator overhead. Measure process RSS separately with warmed connections
 before sizing a deployment.
 
 A slow peer resynchronizes from a reset or disconnects. Each live write checks
@@ -1825,7 +1835,11 @@ One peer has one transfer, one fragment credit and at most one pending
 row request. Each turn emits at most one 16 KiB frame. The terminal control
 slot displaces queued data on revocation or expiry. A receipt follows durable
 import and publication. Only a source-authenticated resume token can move
-the source's routing point. The stream shares the mio reactor with ordinary
+the source's routing point. A peer with nothing owed sleeps until a
+publication moves the log lane, its ping is due or a refused base is due for
+another try. An extension that loses a race for the archive manifest is
+therefore offered again at the next publication or ping at the latest, ten
+seconds on. The stream shares the mio reactor with ordinary
 subscriptions and never installs a projection or a permanent retention hold.
 The bounded Store transfer accepts at most 32 MiB and 32,768 parts, including
 the checkpoint or a single frame with its dependencies.

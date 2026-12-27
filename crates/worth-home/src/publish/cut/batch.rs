@@ -3,7 +3,7 @@
 use super::{Change, Need, Prepared};
 use crate::{
     blob_gc::Reachability, close::WriterGuard, publish::group::Submission, shown::Showing, Error,
-    Home, Writer,
+    Home, WorkLaneMask, Writer,
 };
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
@@ -322,6 +322,7 @@ impl Batch {
                     // for a future strict write. Promote the prior shown tail.
                     drop(writer);
                     home.cover_held_tail().map_err(Failure::Rejected)?;
+                    wakes.extend(home.publish_lanes(WorkLaneMask::LOG));
                 }
                 return Err(Failure::Rejected(error.into()));
             }

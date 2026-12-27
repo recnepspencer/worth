@@ -36,7 +36,6 @@ fn sharing_the_release_fence_never_shares_a_window_or_its_missed_count() {
         ..
     } = labels.poll().unwrap();
     assert_eq!((changed.len(), missed), (1, 0));
-    assert_eq!(changed[0].rows.len(), 1);
     drop(labels);
     home.act(MAIN, |tx| {
         tx.put(node, LABEL, vec![Value::text("retired"), Value::Int(3)])
@@ -83,22 +82,18 @@ fn a_row_born_by_a_commit_is_told_whatever_aspects_it_holds() {
     let (subscription, wakes) = watching(&home, READER, LABEL);
     let presence = subscription.share().unwrap();
     presence.narrow(WatchFootprint::new().table(NODE)).unwrap();
-    let born = home
-        .act(MAIN, |tx| {
-            let node = tx.create(NODE, 0, SCOPE)?;
-            tx.put(node, NOTE, vec![Value::text("unlabelled")])?;
-            Ok(node)
-        })
-        .unwrap()
-        .0;
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, NOTE, vec![Value::text("unlabelled")])
+    })
+    .unwrap();
     assert_eq!(
         wakes.load(Ordering::SeqCst),
         1,
         "a born row may enter its view"
     );
     let (told, _) = told(&subscription);
-    assert_eq!(told[0].rows.len(), 1);
-    assert_eq!(told[0].rows[0].entity(), born);
+    assert_eq!(told.len(), 1);
     assert_eq!(presence.poll().unwrap().changes, told);
     home.act(MAIN, |tx| {
         label(tx, "labelled", 3);
@@ -180,10 +175,8 @@ fn a_polled_watch_rekeys_all_siblings_while_an_idle_peer_keeps_fallback() {
 }
 
 #[test]
-fn an_uncertain_row_and_a_double_hit_share_one_ordered_delivery() {
+fn an_uncertain_row_and_a_hit_in_one_commit_share_one_delivery() {
     let (home, node) = indexed(RebacPolicy::new());
-    // Entity IDs are allocated independently of creation order. Put the
-    // missing cell first in delta order so appending fallback would fail.
     let (missing, hit) = home
         .act(MAIN, |tx| {
             let other = tx.create(NODE, 0, SCOPE)?;
@@ -207,61 +200,9 @@ fn an_uncertain_row_and_a_double_hit_share_one_ordered_delivery() {
         tx.put(hit, NOTE, vec![Value::Int(5)])
     })
     .unwrap();
-    for (page, expected) in [
-        (&ordinary, vec![missing, hit]),
-        (&first, vec![missing, hit]),
-        (&second, vec![missing]),
-    ] {
+    for page in [&ordinary, &first, &second] {
         let poll = page.poll().unwrap();
-        assert_eq!(poll.lagged, 0);
-        assert_eq!(poll.changes.len(), 1);
-        let rows: Vec<_> = poll.changes[0].rows.iter().map(|r| r.entity()).collect();
-        assert_eq!(rows, expected);
-    }
-}
-
-#[test]
-fn interleaved_cluster_changes_disclose_each_entity_once_in_first_seen_order() {
-    use worth_authz::RowRef;
-
-    let (home, a) = indexed(RebacPolicy::new());
-    let b = home
-        .act(MAIN, |tx| {
-            let b = tx.create(NODE, 1, SCOPE)?;
-            tx.put(b, LABEL, vec![Value::Int(1)])?;
-            tx.put(b, NOTE, vec![Value::Int(4)])?;
-            Ok(b)
-        })
-        .unwrap()
-        .0;
-    let ordinary = home.subscribe(MAIN, principal(READER)).unwrap();
-    let indexed = ordinary.share().unwrap();
-    indexed.narrow(by_label(1)).unwrap();
-    let refs = [a, b].map(|id| RowRef::new(id, SCOPE));
-    let expected: Vec<_> = super::super::formal_vectors::live_vector("interleavedVector")
-        .into_iter()
-        .map(|i| refs[i as usize])
-        .collect();
-    assert_eq!(expected, refs);
-    // Physical order is A (cluster 0), B (1), A (2). Then leave the
-    // visible scope on the return, so the directory owns A's reference.
-    for (cluster, scope, rank) in [
-        (2, SCOPE, 5),
-        (0, worth_id::ScopeKey::__from_raw_storage(2), 6),
-    ] {
-        home.act(MAIN, |tx| {
-            tx.delete(a)?;
-            tx.insert(a, cluster, scope)?;
-            tx.put(a, LABEL, vec![Value::Int(1)])?;
-            tx.put(b, NOTE, vec![Value::Int(rank)])
-        })
-        .unwrap();
-        for page in [&indexed, &ordinary] {
-            let poll = page.poll().unwrap();
-            assert_eq!(poll.lagged, 0);
-            assert_eq!(poll.changes.len(), 1);
-            assert_eq!(poll.changes[0].rows, expected);
-        }
+        assert_eq!((poll.changes.len(), poll.lagged), (1, 0));
     }
 }
 
@@ -337,4 +278,57 @@ fn an_exhausted_inheritance_walk_widens_its_position_and_leaves_the_next_edit_ex
         pages.map(|page| page.poll().unwrap().changes.len()),
         [1, 0, 0]
     );
+}
+
+/// Neither row holds its table's key, so both selectors are uncertain. Only
+/// the second table's edit is to an aspect the footprint watches.
+#[test]
+fn an_uncertain_row_of_every_watched_table_is_judged_in_one_commit() {
+    const CODE: worth_id::SchemaAspectId = worth_id::SchemaAspectId::new(61);
+    const REMARK: worth_id::SchemaAspectId = worth_id::SchemaAspectId::new(62);
+    let open_field = |aspect, table| AspectDecl::field(aspect, table, FieldPolicy::Open);
+    let ordered = |aspect| IndexDecl::Ordered { aspect, field: 0 };
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .aspect(open_field(LABEL, NODE))
+        .aspect(open_field(NOTE, NODE))
+        .aspect(open_field(CODE, OTHER))
+        .aspect(open_field(REMARK, OTHER))
+        .index(ordered(LABEL))
+        .index(ordered(CODE))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let (node, other) = home
+        .act(MAIN, |tx| {
+            Ok((tx.create(NODE, 0, SCOPE)?, tx.create(OTHER, 0, SCOPE)?))
+        })
+        .unwrap()
+        .0;
+    let keyed = |aspect| worth_relational::Selector::Keys {
+        aspect,
+        field: 0,
+        ranges: vec![worth_value::KeyRange::of(&(Value::Int(1)..=Value::Int(1))).unwrap()],
+    };
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(
+        WatchFootprint::new()
+            .with(NODE, LABEL)
+            .with(OTHER, CODE)
+            .with(OTHER, REMARK)
+            .select(NODE, keyed(LABEL))
+            .select(OTHER, keyed(CODE)),
+    )
+    .unwrap();
+    let wakes = woken(&page);
+    home.act(MAIN, |tx| {
+        tx.put(node, NOTE, vec![Value::Int(4)])?;
+        tx.put(other, REMARK, vec![Value::Int(5)])
+    })
+    .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let poll = page.poll().unwrap();
+    assert_eq!((poll.changes.len(), poll.lagged), (1, 0));
 }

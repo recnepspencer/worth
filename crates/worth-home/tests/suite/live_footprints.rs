@@ -7,6 +7,8 @@
 //! does not watch never reaches its disclosure at all.
 
 mod interrupts;
+mod records;
+mod rereading;
 mod shared;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -103,8 +105,6 @@ fn commits_to_unwatched_aspects_and_tables_never_wake_a_footprint() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "a watched change wakes it");
     let (told, missed) = told(&narrowed);
     assert_eq!((told.len(), missed), (1, 0));
-    assert_eq!(told[0].rows.len(), 1);
-    assert_eq!(told[0].rows[0].entity(), node);
 }
 
 /// The wakes of `reader`'s subscription watching `GUARDED` when only its
@@ -276,11 +276,16 @@ fn by_label(key: i64) -> WatchFootprint {
     WatchFootprint::new()
         .with(NODE, LABEL)
         .with(NODE, NOTE)
-        .select(worth_relational::Selector::Keys {
-            aspect: LABEL,
-            field: 0,
-            ranges: vec![worth_value::KeyRange::of(&(Value::Int(key)..=Value::Int(key))).unwrap()],
-        })
+        .select(
+            NODE,
+            worth_relational::Selector::Keys {
+                aspect: LABEL,
+                field: 0,
+                ranges: vec![
+                    worth_value::KeyRange::of(&(Value::Int(key)..=Value::Int(key))).unwrap(),
+                ],
+            },
+        )
 }
 
 /// If the fence cannot decide access, a guessed value must not decide
@@ -339,7 +344,7 @@ fn a_hidden_relation_in_the_same_commit_cannot_reveal_itself_by_a_nonmatch_wake(
 }
 
 #[test]
-fn renarrowing_replaces_the_old_key_and_preserves_table_only_presence() {
+fn renarrowing_replaces_the_old_key_and_keeps_another_table_whole() {
     let (home, node) = indexed(RebacPolicy::new());
     let page = home.subscribe(MAIN, principal(READER)).unwrap();
     let write = |v| {
@@ -353,10 +358,10 @@ fn renarrowing_replaces_the_old_key_and_preserves_table_only_presence() {
     write(2);
     assert_eq!(told(&page), (Vec::new(), 0));
     page.narrow(by_label(2).table(OTHER)).unwrap();
-    let other = home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE)).unwrap().0;
-    assert_eq!(told(&page).0[0].rows[0].entity(), other);
-    write(3);
+    home.act(MAIN, |tx| tx.create(OTHER, 0, SCOPE)).unwrap();
     assert_eq!(told(&page).0.len(), 1);
+    write(3);
+    assert_eq!(told(&page), (Vec::new(), 0), "still outside its keys");
 }
 
 #[test]
@@ -373,7 +378,4 @@ fn an_absent_indexed_cell_keeps_the_other_watched_aspects_in_the_fence() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     let (changes, lagged) = told(&page);
     assert_eq!((changes.len(), lagged), (2, 0));
-    for change in changes {
-        assert_eq!(change.rows, [worth_authz::RowRef::new(node, SCOPE)]);
-    }
 }

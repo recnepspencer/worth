@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use worth_authz::{
     Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
 };
-use worth_home::{ForkNote, Home, HomeConfig, LiveChange, MergeOptions, Subscription};
+use worth_home::{CommitNotice, ForkNote, Home, HomeConfig, MergeOptions, Subscription};
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, IndexDecl, InvariantDecl,
@@ -172,7 +172,7 @@ pub(crate) fn home() -> Home {
 }
 
 /// What `subscription` was told since its last poll, and what it missed.
-pub(crate) fn told(subscription: &Subscription) -> (Vec<Arc<LiveChange>>, u64) {
+pub(crate) fn told(subscription: &Subscription) -> (Vec<Arc<CommitNotice>>, u64) {
     let polled = subscription.poll().expect("polls");
     (polled.changes, polled.lagged)
 }

@@ -103,6 +103,7 @@ mod tags;
 mod transition;
 mod uploads;
 mod visible;
+mod work_lanes;
 use std::{
     collections::BTreeMap,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
@@ -132,9 +133,7 @@ pub use home_records::{keyed_record_write, HomeRecord, HomeRecords, RecordKey, R
 pub use inventory::{recovery_lineage, recovery_release};
 pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;
-pub use live::{
-    CommitNotice, DispatchMeter, EntryWatch, LiveChange, LiveDispatch, Polled, Subscription,
-};
+pub use live::{CommitNotice, DispatchMeter, EntryWatch, LiveDispatch, Polled, Subscription};
 pub use merge_inputs::MergeOptions;
 pub use merge_preview::MergeLanding;
 pub use merging::MergePreview;
@@ -156,6 +155,7 @@ pub use retention::LineRetirement;
 pub use schedules::{Fired, Firing, ScheduleTick};
 pub use shown::PostureChange;
 pub use uploads::BlobUpload;
+pub use work_lanes::WorkLaneMask;
 
 /// An action a schedule runs when it fires.
 type Action = Arc<dyn Fn(&mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
@@ -203,7 +203,7 @@ pub(crate) struct Shared {
     pub(crate) reconciliation: worth_signal::SharedWindow<Reconciled>,
     pub(crate) posture: worth_signal::SharedWindow<PostureChange>,
     pub(crate) transactions: worth_signal::SharedWindow<TransactionEvent>,
-    pub(crate) revisions: worth_signal::SharedWindow<()>,
+    pub(crate) revisions: worth_signal::SharedWindow<work_lanes::WorkLaneMask>,
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,

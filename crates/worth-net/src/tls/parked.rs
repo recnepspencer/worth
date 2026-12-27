@@ -18,8 +18,8 @@ type Handshake = RecordLayer<UnbufferedServerConnection>;
 pub(crate) struct Channel {
     handshake: Option<Box<Handshake>>,
     active: Option<Box<Traffic>>,
-    incoming: Vec<u8>,
-    pending: Vec<u8>,
+    incoming: wire::Transit,
+    pending: wire::Transit,
 }
 struct Traffic {
     kernel: KernelConnection<ServerConnectionData>,
@@ -39,8 +39,8 @@ impl Channel {
         Ok(Self {
             handshake: Some(Box::new(RecordLayer::new(conn))),
             active: None,
-            incoming: Vec::new(),
-            pending: Vec::new(),
+            incoming: None,
+            pending: None,
         })
     }
     pub fn ready(&self) -> bool {
@@ -65,24 +65,27 @@ impl Channel {
         scratch: &mut [u8],
         map: impl FnOnce(&[u8]) -> Option<AuthenticatedCaller>,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        self.incoming.extend_from_slice(data);
+        self.incoming
+            .get_or_insert_default()
+            .extend_from_slice(data);
         // Feed exactly one record at a time until Finished. The next record
         // may already request a reciprocal update under the application keys.
         while let Some(tls) = self.handshake.as_mut() {
-            let [_, _, _, hi, lo, ..] = self.incoming.as_slice() else {
+            let incoming = self.incoming.get_or_insert_default();
+            let [_, _, _, hi, lo, ..] = incoming.as_slice() else {
                 return Ok(Zeroizing::new(Vec::new()));
             };
             let size = 5 + usize::from(u16::from_be_bytes([*hi, *lo]));
             if size > MAX_FRAME_BYTES + 261 {
                 return Err(Error::Transport);
             }
-            let Some(record) = self.incoming.get(..size) else {
+            let Some(record) = incoming.get(..size) else {
                 return Ok(Zeroizing::new(Vec::new()));
             };
             if !tls.receive(record, scratch)?.is_empty() {
                 return Err(Error::Transport);
             }
-            self.incoming.drain(..size);
+            incoming.drain(..size);
             if tls.ready() {
                 self.establish(map)?;
                 break;
@@ -90,7 +93,9 @@ impl Channel {
         }
         let active = self.active.as_mut().ok_or(Error::Transport)?;
         let mut plain = Zeroizing::new(Vec::new());
-        let mut rest = self.incoming.as_mut_slice();
+        let incoming = self.incoming.get_or_insert_default();
+        let pending = self.pending.get_or_insert_default();
+        let mut rest = incoming.as_mut_slice();
         while let [typ, major, minor, hi, lo, ..] = &*rest {
             let n = usize::from(u16::from_be_bytes([*hi, *lo]));
             if (*typ, *major, *minor) != (23, 3, 3) || !(17..=MAX_FRAME_BYTES + 256).contains(&n) {
@@ -101,12 +106,15 @@ impl Channel {
             }
             let (_, body) = rest.split_at_mut(5);
             let (payload, tail) = body.split_at_mut(n);
-            active.receive(payload, &mut plain, &mut self.pending)?;
+            active.receive(payload, &mut plain, pending)?;
             rest = tail;
         }
         let rest = rest.to_vec();
-        self.incoming.zeroize();
-        self.incoming = rest;
+        incoming.zeroize();
+        self.incoming = (!rest.is_empty()).then(|| Box::new(rest));
+        if pending.is_empty() {
+            self.pending = None;
+        }
         Ok(plain)
     }
     fn establish(
@@ -145,7 +153,7 @@ impl Channel {
         if !incoming.is_empty() {
             return Err(Error::Transport);
         }
-        self.pending = pending;
+        self.pending = Some(Box::new(pending));
         self.active = Some(Box::new(Traffic {
             kernel,
             tx: Record::new(&records.tx)?,
@@ -155,29 +163,28 @@ impl Channel {
         Ok(())
     }
     pub fn pending(&self) -> &[u8] {
-        self.handshake
-            .as_ref()
-            .map_or(&self.pending, |h| h.pending())
+        match &self.handshake {
+            Some(tls) => tls.pending(),
+            None => self.pending.as_deref().map_or(&[], Vec::as_slice),
+        }
     }
     pub fn flush(&mut self, out: &mut dyn Write) -> Result<bool, Error> {
         if let Some(tls) = self.handshake.as_mut() {
             return wire::flush(tls, out);
         }
-        while !self.pending.is_empty() {
-            let Some(n) = wire::write(out, &self.pending)? else {
+        while let Some(pending) = self.pending.as_mut().filter(|p| !p.is_empty()) {
+            let Some(n) = wire::write(out, pending)? else {
                 return Ok(false);
             };
-            self.pending.drain(..n);
+            pending.drain(..n);
         }
-        self.pending = Vec::new();
+        self.pending = None;
         Ok(true)
     }
     pub fn encrypt(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        self.pending = self
-            .active
-            .as_mut()
-            .ok_or(Error::Transport)?
-            .seal(ContentType::ApplicationData, bytes)?;
+        let active = self.active.as_mut().ok_or(Error::Transport)?;
+        let sealed = active.seal(ContentType::ApplicationData, bytes)?;
+        self.pending = Some(Box::new(sealed));
         Ok(())
     }
 }
@@ -185,7 +192,9 @@ impl Channel {
 impl Drop for Channel {
     // A refused record leaves the records before it decrypted in place.
     fn drop(&mut self) {
-        self.incoming.zeroize();
+        if let Some(incoming) = &mut self.incoming {
+            incoming.zeroize();
+        }
     }
 }
 

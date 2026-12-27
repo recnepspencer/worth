@@ -358,3 +358,26 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
         .0;
     assert_eq!(rows, 0);
 }
+
+#[test]
+fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([9; 32]));
+    let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let mut work = home.home_work(|| {}).unwrap();
+    assert!(work.advance(None, &|e| panic!("{e}")).unwrap().is_empty());
+    let soon = (home.clock().unwrap())
+        .checked_add_whole_micros(Duration::from_secs(5))
+        .unwrap();
+    assert!(work.wake_deadline().unwrap() > soon);
+    session
+        .act::<Begin, _>(Run::Fresh, session.principal(), None, |d| {
+            let challenge = text("login:00");
+            d.write_expiring_record(Ceremony { challenge, kind: 1 }, soon)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(work.advance(None, &|e| panic!("{e}")).unwrap().is_empty());
+    assert_eq!(work.wake_deadline(), Some(soon));
+}

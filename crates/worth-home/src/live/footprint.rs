@@ -11,10 +11,11 @@
 //! Authority posture has its own wake path, which no footprint narrows.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use worth_id::EntityId;
 
-use super::registration::Route;
+use super::registration::Routes;
 use super::release::moved;
 use super::{Live, Posting, Subscription};
 use crate::Error;
@@ -50,32 +51,35 @@ impl Subscription {
     pub fn narrow(&self, footprint: WatchFootprint) -> Result<(), Error> {
         let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let Live {
-            watches, ranges, ..
+            watches,
+            ranges,
+            records,
+            ..
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        let posture = watch.posture;
+        let (branch, reader, posture) = (watch.branch, watch.reader, watch.posture);
+        let footprint = (watch.interests())
+            .filter_map(|(_, sibling)| sibling.footprint.as_ref())
+            .find(|held| ***held == footprint)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(footprint));
         let interest = watch.interest(self.interest)?;
         if interest.range.is_none() {
-            let next = footprint.selector().and_then(|(table, selector)| {
-                Route::new(
-                    &self.home.shared.schema,
-                    self.reader,
-                    table,
-                    selector.clone(),
-                    Some(&footprint),
-                )
-            });
-            ranges
-                .get_mut(&self.branch)
-                .ok_or(Error::Poisoned)?
-                .replace(
-                    self.destination(),
-                    Some(Posting::of(interest.route.as_deref(), posture)),
-                    Some(Posting::of(next.as_deref(), posture)),
-                );
-            interest.route = next;
+            let schema = &self.home.shared.schema;
+            let held = interest.routes(schema, reader);
+            let next = Routes::of(schema, reader, &footprint);
+            ranges.entry(branch).or_default().replace(
+                self.destination(),
+                Some(Posting::of(held.as_ref(), posture)),
+                Some(Posting::of(Some(&next), posture)),
+            );
         }
-        **interest.footprint.get_or_insert_default() = footprint;
+        records.replace(
+            self.destination(),
+            interest.footprint.as_deref(),
+            Some(&footprint),
+        );
+        interest.footprint = Some(footprint);
         Ok(())
     }
 }

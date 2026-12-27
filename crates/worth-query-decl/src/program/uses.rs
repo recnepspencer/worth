@@ -3,20 +3,29 @@
 
 use std::collections::BTreeMap;
 
-use worth_authz::{FieldPolicy, RowFilter};
+use worth_authz::FieldPolicy;
 use worth_value::ValueKind;
 
 use super::assemble::Catalog;
+use super::plan::{require_index, QueryAccessPlan};
+use crate::filter::ExpressionFilter;
 use crate::{
     ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
     ProducerDecl, QueryDecl,
 };
 
-/// Checks every use and returns each query's admitted filter.
+/// What assembly resolved of one query: its admitted filter, and how its
+/// rows are found.
+pub(super) struct ResolvedQuery {
+    pub(super) filter: Option<ExpressionFilter>,
+    pub(super) access: QueryAccessPlan,
+}
+
+/// Checks every use and resolves each query.
 pub(super) fn check_uses(
     catalog: &Catalog<'_>,
     indexes: &mut Vec<IndexDecl>,
-) -> Result<BTreeMap<&'static str, RowFilter>, Error> {
+) -> Result<BTreeMap<&'static str, ResolvedQuery>, Error> {
     let parts = catalog.parts;
     let mut emitted = std::collections::BTreeSet::new();
     for producer in parts.producers {
@@ -132,11 +141,9 @@ pub(super) fn check_uses(
             }
         }
     }
-    let mut filters = BTreeMap::new();
+    let mut filters = Vec::new();
     for query in parts.queries {
-        if let Some(filter) = check_query(catalog, query, indexes)? {
-            filters.insert(query.name(), filter);
-        }
+        filters.push((query, check_query(catalog, query, indexes)?));
     }
     for producer in parts.producers {
         if !producer.automatic_stage() && !producer.upstream().is_empty() {
@@ -202,19 +209,25 @@ pub(super) fn check_uses(
             return Err(Error::invalid(rule.name(), "foreign group class"));
         }
     }
-    Ok(filters)
+    // A query may read through a probe a later one required.
+    (filters.into_iter())
+        .map(|(query, filter)| {
+            let entity = catalog.entity(query.name(), query.from())?;
+            let access = QueryAccessPlan::new(query, entity, filter.as_ref(), indexes);
+            Ok((query.name(), ResolvedQuery { filter, access }))
+        })
+        .collect()
 }
 
 fn check_query(
     catalog: &Catalog<'_>,
     query: &QueryDecl,
     indexes: &mut Vec<IndexDecl>,
-) -> Result<Option<RowFilter>, Error> {
+) -> Result<Option<ExpressionFilter>, Error> {
     let entity = catalog.entity(query.name(), query.from())?;
     for field in query.selected() {
         query_field(query, entity, *field, "a selected field")?;
     }
-    let mut spatial_plan = false;
     // A sort key and a parameter both read the field's stored bytes.
     let sorts =
         (query.order_decls().iter()).map(|key| (key.field(), "a sort key".to_owned(), None));
@@ -236,7 +249,7 @@ fn check_query(
                 Some("compares a secret field; secrets are never selected by value")
             }
             _ if field.identity().evolves() => Some("reads the bytes of a field holding an evolving type, whose earlier layouts stay stored as written; read the field and order or compare its values"),
-            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne)) => None,
+            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne) | ParamOp::Member) => None,
             Some(ParamOp::Overlaps { partition }) => {
                 let matches = |index: &IndexDecl| {
                     index.on() == query.from() && matches!(index.kind(),
@@ -249,11 +262,6 @@ fn check_query(
                     return Err(Error::invalid(query.name(),
                         format!("{what} needs a spatial index spatial({key}{})", field.name())));
                 }
-                spatial_plan |= !shape.is_optional() && partition.is_none_or(|at| {
-                    entity.field_decls().get(usize::from(at)).is_some_and(|f| !f.shape().is_optional())
-                        && query.param_decls().iter().any(|p| p.field().index() == usize::from(at)
-                            && p.op() == ParamOp::Compare(CompareOp::Eq))
-                });
                 None
             }
             Some(ParamOp::Compare(CompareOp::StartsWith)) if shape.kind() != ValueKind::Text => {
@@ -267,51 +275,11 @@ fn check_query(
             return Err(Error::invalid(query.name(), format!("{what} {reason}")));
         }
     }
-    if query.requires_index() && !spatial_plan {
-        require_index(indexes, query, entity)?;
+    let filter = query.admit_filter(entity)?;
+    if query.requires_index() {
+        require_index(indexes, query, entity, filter.as_ref())?;
     }
-    query.admit_filter(entity)
-}
-
-/// A parameter has the type of its field. An optional parameter can be
-/// omitted, so it cannot guarantee an index for every call.
-fn require_index(
-    indexes: &mut Vec<IndexDecl>,
-    query: &QueryDecl,
-    entity: &EntityDecl,
-) -> Result<(), Error> {
-    let fields = entity.field_decls();
-    let usable = |index: &IndexDecl| {
-        index.on() == query.from()
-            && index.open_leading_key(fields).is_some_and(|key| {
-                fields.get(key).is_some_and(|f| !f.shape().is_optional())
-                    && query.param_decls().iter().any(|param| {
-                        param.field().index() == key
-                            && !matches!(
-                                param.op(),
-                                ParamOp::Compare(CompareOp::Ne) | ParamOp::Overlaps { .. }
-                            )
-                    })
-            })
-    };
-    if indexes.iter().any(usable) {
-        return Ok(());
-    }
-    // Claim hashes enforce uniqueness but cannot narrow an ordered prefix.
-    // Append just the missing access path, shared by subsequent queries.
-    for unique in entity.unique_decls() {
-        let kind = IndexKind::Ordered {
-            fields: unique.fields,
-        };
-        let probe = IndexDecl::new(query.name(), entity.name(), kind);
-        if usable(&probe) && probe.validate(entity).is_ok() {
-            indexes.push(probe);
-            return Ok(());
-        }
-    }
-    Err(Error::QueryRequiresIndex {
-        query: query.name(),
-    })
+    Ok(filter)
 }
 
 /// The field of `query`'s entity that `field` addresses, refusing a field

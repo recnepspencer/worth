@@ -4,7 +4,6 @@
 //! placement lookup and one bundle lookup; only the requested aspects are
 //! disclosed, and only those the audience observes are ever read.
 
-use std::ops::Bound;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -169,38 +168,6 @@ impl ReadView {
             usize_to_u64(rows) * usize_to_u64(aspects),
             Ordering::Relaxed,
         );
-    }
-
-    /// Project the union of ordered ranges on a single-field aspect once.
-    /// Raw candidates stay inside the view. The caller tests its predicates
-    /// on the disclosed cells. None means the index could not narrow.
-    /// Overlapping ranges charge each visible row only once.
-    pub fn ordered_fields(
-        &self,
-        aspect: SchemaAspectId,
-        ranges: &[(Bound<Value>, Bound<Value>)],
-        aspects: &[SchemaAspectId],
-        charge: Option<(&Work, ChargedBytes)>,
-    ) -> Result<Option<Vec<DisclosedFields>>, Error> {
-        if !Self::narrows(&self.shape(aspect)?, &(0..1)) {
-            return Ok(None);
-        }
-        let mut ids = Vec::new();
-        for bounds in ranges {
-            if let Some(range) = crate::indexes::KeyRange::of(bounds) {
-                let Some(found) = self.selected.snapshot.indexes.ordered_range(
-                    &self.schema,
-                    aspect,
-                    0,
-                    &range,
-                )?
-                else {
-                    return Ok(None);
-                };
-                ids.extend(found);
-            }
-        }
-        self.batch_fields(ids, None, aspects, charge).map(Some)
     }
 
     /// How many aspects field reads on this view (and its clones) have

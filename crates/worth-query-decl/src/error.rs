@@ -132,7 +132,7 @@ impl fmt::Display for Error {
                 found.get(),
                 expected.get()
             ),
-            Self::QueryRequiresIndex { query } => write!(f, "query `{query}` requires an ordered index with open keys and a required equality, membership, range or prefix parameter on its leading field"),
+            Self::QueryRequiresIndex { query } => write!(f, "query `{query}` requires an ordered index with open keys and a required equality, membership, range or prefix parameter on its leading field, or a spatial index with an open box and one open partition fixed in every call"),
             Self::Filter { query, reason } => write!(
                 f,
                 "query `{query}` filter does not admit: {reason}; write a boolean expression over the queried entity's fields"

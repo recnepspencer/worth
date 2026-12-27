@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use super::diff_scope::{affected_entities, reached};
+use super::diff_scope::{affected_entities, cap_for, reached};
 use super::posture::relation_bound;
 use super::{ClassOwner, ReadView};
 use crate::rows::{
@@ -140,7 +140,7 @@ pub(super) fn with_settled(
         return Ok(keys);
     }
     let [old, new] = sides;
-    let settled = match reached(schema.policy(), (old, new), &keys)? {
+    let settled = match reached(schema.policy(), (old, new), &keys, cap_for((old, new)))? {
         Some(witnesses) => schema.settled_from(witnesses, sides)?,
         None => every_settled(sides)?,
     };

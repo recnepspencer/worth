@@ -219,16 +219,15 @@ pub fn changes(session: &Session<Moves>) -> View {
     View::new("changes", dirty, Box::new(turn))
 }
 
-/// The page a consumer holds through the shared immediate evaluator,
-/// which keeps no ranked index between evaluations.
-pub fn immediate(streams: &LiveStreamController<Moves>) -> Result<View, Error> {
+/// The page a consumer relays without row handles, which keeps no ranked
+/// index between evaluations.
+pub fn relayed(streams: &Arc<LiveStreamController<Moves>>) -> Result<View, Error> {
     let (dirty, wake) = flag();
-    let pages = Arc::new(streams.immediate_pages(wake)?);
-    let mut next = pages.page(Lowest)?;
+    let mut page = streams.relayed(Lowest, wake)?;
     let mut rows: Option<Vec<_>> = None;
     let turn = move |woken, session: &Session<Moves>| {
         if woken {
-            let (frame, now, _) = next(rows.as_deref()).unwrap();
+            let (frame, now) = page.evaluate(rows.as_deref()).unwrap();
             if let Frame::Reset(_) | Frame::Delta(_) = frame {
                 rows = Some(now.into_iter().map(Arc::new).collect());
             }
@@ -251,5 +250,5 @@ pub fn immediate(streams: &LiveStreamController<Moves>) -> Result<View, Error> {
         let held: Vec<_> = held.into_iter().map(|row| (row.rank, Some(row))).collect();
         (format!("{held:?}"), format!("{fresh:?}"))
     };
-    Ok(View::new("immediate lowest", dirty, Box::new(turn)))
+    Ok(View::new("relayed lowest", dirty, Box::new(turn)))
 }

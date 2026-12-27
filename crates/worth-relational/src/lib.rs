@@ -89,10 +89,11 @@ pub use schema::{
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
-    AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree, DisclosedCommit,
-    DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, ExpectedSharingToken, FieldMerge,
-    ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization,
-    RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
+    reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
+    DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage,
+    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow,
+    OrderedRows, OrderedScan, ReadView, Reader, RevealAuthorization, RevealRequest, RowDiff,
+    Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -151,7 +152,7 @@ pub use rows::{
     CommitWrite, CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource,
     GrantRow, GrantWire, HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
     ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope,
-    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow,
+    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow, WorkInput,
     ALL_DESTINATIONS, AUTHORED, KEYED_RECORD_TABLE, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
     SPILL_THRESHOLD_BYTES,
 };

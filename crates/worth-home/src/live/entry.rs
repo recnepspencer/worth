@@ -34,13 +34,13 @@ impl EntryWatch {
 
 impl Watch {
     pub(super) fn entry_only(&self) -> bool {
-        self.first
-            .as_ref()
+        self.interests
+            .first()
             .is_some_and(|(_, interest)| matches!(interest.listener, Listener::Entry))
     }
 
     fn entry_continuous(&mut self, now: Timestamp) -> bool {
-        let Some((_, interest)) = &mut self.first else {
+        let Some((_, interest)) = self.interests.first_mut() else {
             return false;
         };
         if self
@@ -72,7 +72,7 @@ impl authority::WatchIndex {
         if let Some(state) = state {
             watch.posture = state.posture;
             self.update(id, watch, Some(state));
-        } else if let Some((_, interest)) = &mut watch.first {
+        } else if let Some((_, interest)) = watch.interests.first_mut() {
             interest.interrupted = true;
         }
     }

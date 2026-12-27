@@ -113,7 +113,7 @@ impl RowRegion {
             projected: Default::default(),
             lane,
             limit,
-            predecessor,
+            predecessor: predecessor.map(Box::new),
             extent,
         };
         let ids = match output {
@@ -126,7 +126,7 @@ impl RowRegion {
                     range.contract(predecessor, key.clone());
                     *first = Some(*id);
                 }
-                return Ok(region(Extent::First(range, predecessor, hit)));
+                return Ok(region(Extent::First(range, predecessor, hit.map(Box::new))));
             }
             ProbeRows::All(ids, _) => ids,
         };
@@ -169,7 +169,7 @@ impl RowRegion {
         probes: &mut Probes,
     ) -> Result<Observation, Error> {
         let mut found = Vec::new();
-        let (limit, predecessor) = (self.limit, self.predecessor);
+        let (limit, predecessor) = (self.limit, self.predecessor.as_deref().copied());
         let visible = |id| position(schema, rows, id).map(|p| in_scope(p, limit, predecessor));
         let query = match &self.extent {
             Extent::Keys(lo, hi) => IndexQuery::Range(lo.clone(), hi.clone()),
@@ -189,7 +189,7 @@ impl RowRegion {
                     .map(Observation::First);
             }
             Extent::Gap(range) => {
-                indexes.ordered_entries(schema, self.lane, range, false, |(key, id)| {
+                indexes.listed(schema, self.lane, range, false, |(key, id)| {
                     if let Some(rank) = visible(*id)? {
                         found.push((rank, *id, key.clone()));
                     }

@@ -1,7 +1,7 @@
 //! Moving an entity between partitions needs the write right in the one it
 //! leaves and in the one it enters, for a direct write and for a merge.
 
-use worth_authz::{Ability, RebacPolicy, RowRef};
+use worth_authz::{Ability, RebacPolicy};
 use worth_home::{CommitOutcome, Home};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{Error, Tx, WatchFootprint, MAIN};
@@ -104,7 +104,6 @@ fn a_scope_move_tells_only_the_visible_reference_once_even_with_no_cell_edit() {
                 assert!(changes.is_empty());
             } else {
                 assert_eq!(changes.len(), 1);
-                assert_eq!(changes[0].rows, [RowRef::new(node, SCOPE)]);
             }
         }
         assert_eq!(told(&misses), (Vec::new(), 0));

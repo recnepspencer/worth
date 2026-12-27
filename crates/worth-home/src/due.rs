@@ -195,12 +195,6 @@ impl Home {
     pub(super) fn effect_time(&self) -> Result<u64, Error> {
         Ok(u64::try_from(self.now()?.unix_micros()).unwrap_or(0))
     }
-    /// Observe the installation of a new durable work basis. Reading the
-    /// cursor before the indexes ensures a concurrent publication wakes us.
-    pub fn work_revisions(&self) -> worth_signal::DeliveryCursor<()> {
-        self.shared.revisions.cursor()
-    }
-
     /// Observe deadlines on one root, skipping the provider indexes when
     /// the caller has no driver or its provider lane is occupied.
     pub fn work_due(&self, branch: BranchId, with_effects: bool) -> Result<WorkDue, Error> {

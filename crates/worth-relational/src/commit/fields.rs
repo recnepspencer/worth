@@ -101,7 +101,7 @@ impl FieldSnapshot {
         let reader = FieldReader {
             committed: false,
             prefix: Some(PrefixReader {
-                basis: &mut basis,
+                basis: Some(&mut basis),
                 base: &self.base,
                 current: &self.current,
                 probes: &mut probes,
@@ -129,7 +129,7 @@ impl FieldSnapshot {
 }
 
 impl FieldReader<'_> {
-    fn committed_at(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+    pub(super) fn committed_at(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
         let at = self.rows.get_committed(&directory_key(entity))?;
         at.map(|at| DirectoryRow::decode(&at)).transpose()
     }
@@ -171,10 +171,16 @@ impl FieldReader<'_> {
 
 impl Tx {
     pub fn field_reader(&mut self) -> Result<FieldReader<'_>, Error> {
+        let audience = self.audience()?;
         Ok(FieldReader {
             committed: false,
-            prefix: None,
-            audience: self.audience()?,
+            prefix: Some(PrefixReader {
+                basis: None,
+                base: &self.indexes,
+                current: &self.indexes,
+                probes: self.probes.get_mut(),
+            }),
+            audience,
             schema: &self.schema,
             rows: &mut self.rows,
             home: &mut self.home,

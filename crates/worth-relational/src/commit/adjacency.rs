@@ -10,12 +10,13 @@ impl FieldReader<'_> {
     /// Reborrow the same tracked draft on its immutable opening rows.
     /// These observations fence publication but never stale within a wave.
     pub fn before(&mut self) -> Result<FieldReader<'_>, Error> {
-        let prefix = self
+        let basis = self
             .prefix
             .as_mut()
+            .and_then(|prefix| prefix.basis.as_deref_mut())
             .ok_or(Error::Schema("basis outside ordered evaluation"))?;
         Ok(FieldReader {
-            rows: prefix.basis,
+            rows: basis,
             home: self.home,
             schema: self.schema,
             audience: self.audience,

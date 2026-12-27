@@ -4,7 +4,8 @@ use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLe
 use std::sync::Arc;
 use worth_query_decl::{Declares, Record, WorthProgram};
 use worth_query_host::{
-    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RefusalKind, Timestamp,
+    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RecordWatch, RefusalKind,
+    Session, Timestamp,
 };
 use worth_sso::HybridSigningKey;
 
@@ -97,6 +98,20 @@ impl<P: JobProgram> JobHost<P> {
                 }
             }
         })
+    }
+
+    /// Wakes `watcher` when job `job`'s record changes: an attempt leased,
+    /// progress told, a result landed or the job refused. Read
+    /// [`Self::status`] on each wake; the ledger dead-letters a dispatch
+    /// without writing the job's record.
+    pub fn watch(
+        &self,
+        job: JobId,
+        watcher: &Session<P>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<RecordWatch, Error> {
+        let home = &self.0.home;
+        Ok(home.watch_record::<JobRun>(watcher, &job.key()?, wake)?)
     }
 }
 

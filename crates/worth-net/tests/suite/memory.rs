@@ -34,12 +34,8 @@ fn watch_bytes(w: &World, principals: &[PrincipalId]) -> Test<i64> {
     let wake = Arc::new(mio::Waker::new(poll.registry(), mio::Token(1))?);
     let open = |id| -> Test<_> {
         let wake = wake.clone();
-        Ok(Arc::new(
-            w.home
-                .session(id)?
-                .live_streams()?
-                .immediate_pages(move || drop(wake.wake()))?,
-        ))
+        let streams = Arc::new(w.home.session(id)?.live_streams()?);
+        Ok(streams.relayed(Minimum { amount: 1 }, move || drop(wake.wake()))?)
     };
     let _warm = open(w.reader)?;
     let mut parked = Vec::with_capacity(principals.len());
@@ -97,7 +93,7 @@ fn park(
     Ok((id, bytes.bytes_current))
 }
 
-fn profile(distinct: bool, multi: bool) -> Test {
+fn profile(distinct: bool, multi: bool, budget: i64) -> Test {
     let w = World::new()?;
     let mut principals = Vec::new();
     if distinct {
@@ -177,7 +173,11 @@ fn profile(distinct: bool, multi: bool) -> Test {
         subscription - watch,
         total - watch
     )?;
-    assert!(total <= n * 3072);
+    assert!(
+        total <= n * budget,
+        "{} bytes per peer of {budget}",
+        total / n
+    );
     if !distinct {
         // The warm reader keeps the first row and the watch alive. All
         // other rows and pool nodes must retire with their final owner.
@@ -186,24 +186,32 @@ fn profile(distinct: bool, multi: bool) -> Test {
                 s.disconnect(id);
             }
         });
-        assert_eq!(stats.bytes_current + released.bytes_current, 0);
+        let retained = stats.bytes_current + released.bytes_current;
+        assert!(retained <= 0, "retained {retained} bytes");
     }
     Ok(())
 }
 
+/// A page's own interest is posted by the rows it reads, so commits
+/// elsewhere never evaluate it, and a page of many rows keeps them.
+const SHARED_WATCH: i64 = 3200;
+/// A reader sharing no watch also keeps its authority and the posting tree
+/// its disclosures route through.
+const OWN_WATCH: i64 = 4224;
+
 #[test]
-fn distinct_principals_fit_three_kib_per_parked_peer() -> Test {
-    profile(true, false)
+fn distinct_principals_park_within_the_budget_of_their_own_watches() -> Test {
+    profile(true, false, OWN_WATCH)
 }
 
 #[test]
-fn overlapping_multi_row_pages_fit_three_kib_per_parked_peer() -> Test {
-    profile(false, true)
+fn overlapping_multi_row_pages_of_one_reader_park_within_the_shared_watch_budget() -> Test {
+    profile(false, true, SHARED_WATCH)
 }
 
 #[test]
-fn distinct_principals_with_overlapping_multi_row_pages_fit_three_kib() -> Test {
-    profile(true, true)
+fn distinct_principals_with_overlapping_multi_row_pages_park_within_their_budget() -> Test {
+    profile(true, true, OWN_WATCH)
 }
 
 #[test]

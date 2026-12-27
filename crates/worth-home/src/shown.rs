@@ -19,7 +19,7 @@ pub struct PostureChange {
     pub branches: Vec<BranchId>,
 }
 
-use crate::Error;
+use crate::{Error, WorkLaneMask};
 use worth_relational::{resplice, DbRoot, LogPosition, Staged};
 
 struct Waiting {
@@ -34,6 +34,7 @@ struct Waiting {
 pub(super) struct Publication {
     pub root: Arc<DbRoot>,
     pub transitions: Vec<Transition>,
+    pub lanes: WorkLaneMask,
 }
 
 pub(super) struct Transition {
@@ -48,14 +49,16 @@ impl Publication {
         Self {
             root: root.clone(),
             transitions: Vec::new(),
+            lanes: WorkLaneMask::default(),
         }
     }
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
+        self.lanes = self.lanes.union(WorkLaneMask::of(&waiting.staged));
         let before = (waiting.staged.branch.is_some()
             || waiting.staged.moves_branch_set()
             || waiting.showing.reconcile
             || waiting.showing.posture.is_some()
-            || !waiting.staged.changes.is_empty())
+            || moves_rows(&waiting.staged))
         .then(|| self.root.clone());
         if let Some(root) = newest {
             self.root = root.clone();
@@ -73,6 +76,11 @@ impl Publication {
         }
         Ok(())
     }
+}
+
+/// Whether a live subscriber may be told of the delta.
+fn moves_rows(staged: &Staged) -> bool {
+    !staged.changes.is_empty() || staged.home_records().next().is_some()
 }
 
 /// Appended deltas readers cannot see yet, by LSN.
@@ -203,11 +211,14 @@ impl Shown {
                 !w.showing.reconcile
                     && w.showing.posture.is_none()
                     && w.staged.rewind.is_none()
-                    && w.staged.changes.is_empty()
+                    && !moves_rows(&w.staged)
             })
         {
-            self.waiting.clear();
-            return Ok(Some(Publication::at(newest)));
+            let mut next = Publication::at(newest);
+            for waiting in std::mem::take(&mut self.waiting).values() {
+                next.lanes = next.lanes.union(WorkLaneMask::of(&waiting.staged));
+            }
+            return Ok(Some(next));
         }
         let mut next = Publication::at(published);
         for lsn in shown {

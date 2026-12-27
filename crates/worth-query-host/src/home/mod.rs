@@ -45,8 +45,8 @@ pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub use provider_standing::{StandingBinding, StandingBindings};
 pub(crate) use records::{
-    corrupt, governance_record_write, program_space, read_keyed, scan_keyed, scan_keyed_filtered,
-    write_expiring_keyed, write_keyed,
+    corrupt, governance_record_write, program_space, read_keyed, record_of, scan_keyed,
+    scan_keyed_filtered, write_expiring_keyed, write_keyed,
 };
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::{ExpiredRecordRetirement, HomeStorage, MemoRetirement};

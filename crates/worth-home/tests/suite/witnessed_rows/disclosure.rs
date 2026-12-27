@@ -1,9 +1,7 @@
 //! Only a reader of every witness sees the row. To everyone else each door
 //! answers as in a world that never settled it.
 
-use std::sync::Arc;
-
-use worth_home::{ForkNote, LiveChange, MergeLanding};
+use worth_home::{ForkNote, MergeLanding};
 use worth_relational::{DurabilityPolicy, Resolutions, RowDiff, WatchFootprint};
 
 use super::*;
@@ -14,7 +12,7 @@ use crate::suite::fixture::{lifecycle, told};
 struct Seen {
     page: Vec<EntityId>,
     fields: Vec<Option<Vec<Value>>>,
-    live: Vec<Vec<EntityId>>,
+    live: usize,
     lagged: u64,
     diff: Vec<RowDiff>,
     history: Vec<EntityId>,
@@ -27,11 +25,6 @@ fn chosen(bits: usize) -> Vec<ScopeKey> {
     held.filter(|(at, _)| bits & (1 << at) != 0)
         .map(|(_, scope)| *scope)
         .collect()
-}
-
-fn entities(changes: &[Arc<LiveChange>]) -> Vec<Vec<EntityId>> {
-    let rows = |change: &Arc<LiveChange>| change.rows.iter().map(|row| row.entity()).collect();
-    changes.iter().map(rows).collect()
 }
 
 fn seen(twin: bool, bits: usize) -> Seen {
@@ -58,7 +51,7 @@ fn seen(twin: bool, bits: usize) -> Seen {
     Seen {
         page,
         fields,
-        live: entities(&changes),
+        live: changes.len(),
         lagged,
         diff,
         history: past.entities(PAIR, None).unwrap(),
@@ -87,7 +80,7 @@ fn review(twin: bool, bits: usize) -> MergeLanding {
 fn only_a_reader_of_every_witness_sees_the_row_through_any_door() {
     for bits in 0..8 {
         let (told, twin) = (seen(false, bits), seen(true, bits));
-        assert!(twin.page.is_empty() && twin.live.is_empty());
+        assert!(twin.page.is_empty() && twin.live == 0);
         if bits != 7 {
             assert_eq!(told, twin, "witnesses {bits:03b}");
             continue;
@@ -95,7 +88,7 @@ fn only_a_reader_of_every_witness_sees_the_row_through_any_door() {
         let row = told.page[0];
         assert_eq!(told.page, [row]);
         assert_eq!(told.fields, [Some(vec![Value::UInt(7)])]);
-        assert_eq!(told.live, [vec![row], vec![row]], "born, then retracted");
+        assert_eq!(told.live, 2, "born, then retracted");
         assert_eq!(told.history, [row]);
         let of_row = |entities: Vec<EntityId>| entities.contains(&row);
         assert!(of_row(told.diff.iter().map(|d| d.entity).collect()));

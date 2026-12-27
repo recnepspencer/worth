@@ -1,0 +1,58 @@
+//! A wake for one durable program record, which no branch row carries.
+use std::sync::Arc;
+
+use worth_query_decl::{Declares, Record, WorthRecord};
+use worth_relational::WatchFootprint;
+use worth_value::Value;
+
+use super::Changes;
+use crate::home::record_of;
+use crate::{Error, Home, Session};
+
+/// Keeps a record's wake registered. Drop it to stop listening.
+#[must_use = "dropping the watch unsubscribes it"]
+pub struct RecordWatch {
+    changes: Changes,
+}
+
+impl<P> Home<P> {
+    /// Wakes `watcher` when durable keyed record `key` of `R` is written or
+    /// deleted, or when its own authority on its branch moves. `wake` runs
+    /// once until [`RecordWatch::changed`] and should only schedule a read.
+    /// An expired record reads as absent from its deadline, and wakes when
+    /// the home retires it.
+    /// Records are governance's to read, so only a holder of the home may
+    /// tell a session when one moves; a session of another home is refused.
+    pub fn watch_record<R: WorthRecord>(
+        &self,
+        watcher: &Session<P>,
+        key: &[Value],
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<RecordWatch, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        if !Arc::ptr_eq(&self.core, &watcher.core) {
+            return Err(Error::unsupported(
+                R::ROW_NAME,
+                "a record is watched by a session of its own home",
+            ));
+        }
+        let mut changes = watcher.changes()?;
+        let record = record_of(&self.core, R::ROW_NAME, key)?;
+        let footprint = WatchFootprint::new().home_record(record);
+        changes.cursor.listen_to(footprint, wake)?;
+        Ok(RecordWatch { changes })
+    }
+}
+
+impl RecordWatch {
+    /// Whether the record or the watcher's authority may have moved since
+    /// the last call, which the next move then wakes again. Ask before
+    /// reading the record, so no write falls between. Follows the watcher
+    /// onto the branch it stands on now, and refuses once it may no longer
+    /// enter that branch.
+    pub fn changed(&mut self) -> Result<bool, Error> {
+        Ok(self.changes.cursor.poll()?.any())
+    }
+}

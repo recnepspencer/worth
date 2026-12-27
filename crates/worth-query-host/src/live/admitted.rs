@@ -18,6 +18,7 @@ use worth_authz::RowOrder;
 use worth_exec::{issue_root_work, CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::{QueryDecl, QueryParam};
+use worth_relational::{ReadView, WatchFootprint};
 
 use super::cursor::Moved;
 use super::fold::Fold;
@@ -39,10 +40,9 @@ pub(super) struct Touched {
     pub(super) buckets: u64,
 }
 
-/// One evaluation's reading of the branch: the snapshot, the query's
-/// admission and order.
+/// One evaluation's reading of the branch: the query's admission
+/// and order.
 struct Reading<'r> {
-    pinned: &'r Pinned,
     matcher: &'r Matcher<'r>,
     order: Arc<RowOrder>,
     work: Work,
@@ -168,7 +168,6 @@ impl Admitted {
             return Ok(());
         }
         let reading = Reading {
-            pinned,
             matcher,
             order: Arc::new(matcher.decl.row_order()),
             work: issue_root_work(
@@ -179,7 +178,7 @@ impl Admitted {
         };
         match at {
             Some(at) if at == now => {}
-            Some(at) => match changed(&reading, at, len)? {
+            Some(at) => match changed((pinned, &*pinned.view()?), matcher.footprint(), at, len)? {
                 Some(rows) if rows.is_empty() => {}
                 Some(rows) => self.apply(&reading, &rows)?,
                 None => self.rebuild(&reading, transition)?,
@@ -256,7 +255,7 @@ impl Admitted {
         reading: &Reading<'_>,
         transition: Option<Transition<'_>>,
     ) -> Result<(), Error> {
-        let (rows, plan) = reading.matcher.candidates(Some(&reading.work))?;
+        let (rows, plan) = reading.matcher.candidates(&reading.work)?;
         let mut admitted = Vec::new();
         for (row, slots) in rows {
             if reading.matcher.admits(&slots)? {
@@ -313,28 +312,31 @@ impl Admitted {
     }
 }
 
-/// The rows of the query's entity whose read fields changed since `at`,
-/// on its branch or the one the live query followed its session to;
-/// `None` when more of them changed than [`DensityAdaptive`] allows among
+/// The rows `footprint` covers whose watched fields changed since `at`, on
+/// its branch or the one the live handle followed its session to; `None`
+/// when more of them changed than [`DensityAdaptive`] allows among
 /// `admitted` rows, or `at` can no longer be read under the posture it
 /// was evaluated under, or other authority decides the branch it is on
 /// now, so the rows are rebuilt. No other row is disclosed or counted.
-fn changed(
-    reading: &Reading<'_>,
+///
+/// The commits delivered since `at` are not asked which rows they changed:
+/// this one diff also covers an undo, a branch switch and rows changed and
+/// changed back, and reads only what differs between the two commits.
+pub(super) fn changed(
+    (pinned, view): (&Pinned, &ReadView),
+    footprint: &WatchFootprint,
     at: Mark,
     admitted: usize,
 ) -> Result<Option<Vec<EntityId>>, Error> {
-    let (pinned, matcher) = (reading.pinned, reading.matcher);
     let reopened = pinned.core.reopen(at, pinned.reader)?;
-    let view = pinned.view()?;
     let Some(from) = reopened.filter(|from| from.posture == at.posture) else {
         return Ok(None);
     };
-    if !discloses_alike(&from.view, &view)? {
+    if !discloses_alike(&from.view, view)? {
         return Ok(None);
     }
     let budget = DensityAdaptive::budget(admitted);
-    let between = view.changed_rows_within(&from.view, matcher.footprint(), budget);
+    let between = view.changed_rows_within(&from.view, footprint, budget);
     Ok(Unknown::Commit
         .absent(between.map_err(Error::from))?
         .flatten())

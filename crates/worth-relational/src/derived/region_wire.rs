@@ -52,7 +52,7 @@ impl WorthBinaryValue for RowRegion {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.lane)?;
         out.write(&self.limit)?;
-        out.write(&self.predecessor)?;
+        out.write(&self.predecessor.as_deref().copied())?;
         match &self.extent {
             Extent::Keys(low, high) => {
                 out.write_tag_u8(0);
@@ -72,7 +72,7 @@ impl WorthBinaryValue for RowRegion {
                 out.write(range)?;
                 out.write(predecessor)?;
                 out.write(&hit.is_some())?;
-                if let Some((key, id)) = hit {
+                if let Some((key, id)) = hit.as_deref() {
                     out.write_opaque(key, KeyRange::MAX_KEY_BYTES)?;
                     out.write(id)?;
                 }
@@ -98,12 +98,13 @@ impl WorthBinaryValue for RowRegion {
                 let range: KeyRange = input.read()?;
                 let reverse = input.read()?;
                 let hit = if input.read::<bool>()? {
-                    Some((input.read_opaque(KeyRange::MAX_KEY_BYTES)?, input.read()?))
+                    let key = input.read_opaque(KeyRange::MAX_KEY_BYTES)?;
+                    Some(Box::new((key, input.read()?)))
                 } else {
                     None
                 };
                 if hit
-                    .as_ref()
+                    .as_deref()
                     .is_some_and(|(key, _)| !range.ends_at(reverse, key))
                 {
                     return Err(invalid());
@@ -123,7 +124,7 @@ impl WorthBinaryValue for RowRegion {
             projected: Default::default(),
             lane,
             limit,
-            predecessor,
+            predecessor: predecessor.map(Box::new),
             extent,
         })
     }
