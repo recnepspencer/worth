@@ -1,4 +1,6 @@
 //! Signed declarations and the boundary between generations of one plugin.
+mod discovery;
+
 use super::plugin_world::{config, key, spec, Mart, SyncOrder, Test, World, ERP, HOME, SHIPPING};
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginSection, PluginState, SectionSchema};
 use worth_query_host::{Home, RamDisk, RamMedia};

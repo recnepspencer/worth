@@ -4,10 +4,10 @@
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
 use worth_query_decl::{Declares, InlineBytes, Record, WorthProgram, WorthRecord};
-use worth_query_host::{Derivation, Domain, GovernanceTx, Home, PrincipalId, Timestamp, Value};
+use worth_query_host::{Derivation, Domain, GovernanceTx, HomeId, PrincipalId, Timestamp, Value};
 
 use super::manifest::{PluginId, VerifiedPluginManifest, MAX_MANIFEST};
-use super::provision::names;
+use super::provision::workload_name;
 use crate::Error;
 
 const INSTALLING: u64 = 0;
@@ -201,7 +201,7 @@ impl PluginRecord {
     }
 
     /// Decode a committed manifest and restore its publisher evidence.
-    pub(crate) fn installed<P>(&self, home: &Home<P>) -> Result<InstalledPlugin, Error> {
+    pub(crate) fn installed(&self, home: HomeId) -> Result<InstalledPlugin, Error> {
         let principal: [u8; 16] = self
             .principal
             .as_bytes()
@@ -217,7 +217,7 @@ impl PluginRecord {
             publisher,
             signature: self.signature.as_bytes().to_vec(),
         };
-        let workload = names(home, manifest.plugin_id(), self.generation).workload;
+        let workload = workload_name(home, manifest.plugin_id(), self.generation);
         Ok(InstalledPlugin {
             generation: self.generation,
             sequence: self.sequence,
