@@ -14,7 +14,7 @@ impl Home {
         let (store, recovered) =
             Store::open_snapshot(dir, config.store(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, declarations, config.home)
+                rebuild(reader, roots, records, &schema, &declarations, config.home)
             })?;
         let incarnation = recovered.root.incarnation.get();
         Self::assemble(

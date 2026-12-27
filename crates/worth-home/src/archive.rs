@@ -182,7 +182,7 @@ pub(super) fn reconstruct(
         (base, cut.authority_floor),
         selected,
         schema,
-        Declarations::installed(schema)?,
+        &Declarations::installed(schema)?,
         true,
         Some(cut.through),
     )?;

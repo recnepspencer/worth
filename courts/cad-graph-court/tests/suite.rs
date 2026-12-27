@@ -26,6 +26,7 @@ mod suite {
     mod index_history;
     mod index_probes;
     mod indexed_disclosure;
+    mod inherited_grants;
     mod journal_scaling;
     mod keyed_runs;
     mod large_geometry_spillover;
@@ -42,9 +43,11 @@ mod suite {
     mod naming_merges;
     mod paged_checkpoints;
     mod part_graph;
+    mod plate_publication;
     mod policy_equivalence;
     mod post_checkpoint_equivalence;
     mod process_kill_and_reopen;
+    mod recorded_read_costs;
     mod recovered_sharing;
     mod referential_integrity;
     mod relational_signal_vectors;
@@ -56,6 +59,7 @@ mod suite {
     mod soundness_traps_on_effects_and_time;
     mod supplier_settled_pairs;
     mod table_scoped_reads;
+    mod upstream_history;
     mod walks;
     mod warm_reads;
 }
