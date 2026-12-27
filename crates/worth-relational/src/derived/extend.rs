@@ -43,7 +43,7 @@ impl DerivedState {
         let Some(mut backing) = self.backing.take() else {
             return Ok(false);
         };
-        backing.seed(schema, (before, after), outputs)?;
+        backing.seed(schema, (before, after), outputs, &[])?;
         let mut replaced = false;
         if !backing.fresh.is_empty() {
             if self.has_unsettled() && !schema.staged_indexes() {

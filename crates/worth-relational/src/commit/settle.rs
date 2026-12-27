@@ -66,9 +66,11 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         return Ok(None);
     }
     let changes = tx.rows.changes()?;
+    let incoming = tx.standing_slots()?;
     let heads = &tx.base.derived;
     // Names a landed draft consumed settle even where no row of it is new.
-    if !tx.imported.consumes()
+    if incoming.is_none()
+        && !tx.imported.consumes()
         && (changes.is_empty()
             || heads.unaffected(&schema, tx.branch, tx.reference.head, &changes)?)
     {
@@ -84,12 +86,17 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
+    let writers = incoming
+        .as_ref()
+        .map(|i| i.writers(&schema))
+        .unwrap_or_default();
     let state = tx.base.derived.scratch(tx.branch).for_changes(
         &schema,
         tx.branch,
         tx.reference.head,
         (&base, &authored),
         &changes,
+        &writers,
     )?;
     let previewer = tx.previewer.clone();
     let canonical = canonical && previewer.is_none();
@@ -120,7 +127,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     stages.restore_footprints(tx)?;
     stages.open(tx, &base, clock)?;
     let mut names = Pending::default();
-    let incoming = tx.standing_slots()?;
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         stages.advance(tx, |tx, s| {
