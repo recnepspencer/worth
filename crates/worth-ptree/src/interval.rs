@@ -88,6 +88,12 @@ impl<B: Ord + Clone, Id> Summary<(B, Id), B> for IntervalSummary<B> {
         }
     }
 
+    fn leaf(entries: &[((B, Id), B)]) -> Self {
+        let lowest = entries.first().map(|((low, _), _)| low.clone());
+        let highest = entries.iter().map(|(_, high)| high).max().cloned();
+        Self::new(worth_id::usize_to_u64(entries.len()), lowest, highest)
+    }
+
     fn combine(&self, right: &Self) -> Self {
         let pick = |left: &Option<B>, right: &Option<B>, keep_left: fn(&B, &B) -> bool| match (
             left, right,

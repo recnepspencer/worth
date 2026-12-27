@@ -231,7 +231,7 @@ pub(crate) fn stage_crossings(
 ) -> Result<(), Error> {
     let aspect = change.key.aspect();
     let exact = schema.aspect(aspect)?.spatial_bounds().is_some();
-    for decl in schema.indexes().iter().filter(|d| d.aspect() == aspect) {
+    for (_, decl) in schema.index_slots(aspect) {
         let boxed_index = exact && matches!(decl, IndexDecl::Spatial { .. });
         let mut images = [None, None];
         for ((image, fields), area) in images

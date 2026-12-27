@@ -111,28 +111,15 @@ impl<'a> RowCursor<'a> {
         }
     }
 
-    /// Adjacent output writes tend to sit together on a resident leaf.
+    /// Adjacent output writes tend to sit together on one leaf.
     pub(super) fn atom(&mut self, key: &RowKey) -> Result<Option<Atom>, Error> {
         if super::grants::partition(key).is_some()
             || (key.bundled() && key.item() != super::NO_ITEM)
         {
             return self.space.get(key);
         }
-        let physical = key.physical();
-        match self.cursor.get_mut().window(&(physical..=physical)) {
-            Some(rows) if !key.bundled() => match rows.first() {
-                // Read as `RowSpace::get` reads it: a row of relational's
-                // own clusters with its spilled fields in memory.
-                Some((_, RowVersion::Cell { stamp, cell })) => {
-                    Atom::read(key, (*stamp, cell), self.space.pages()).map(Some)
-                }
-                None => Ok(None),
-                Some((_, RowVersion::Bundle(_))) => Err(super::space::misshapen()),
-            },
-            Some(rows) => Ok(as_bundle(rows.first().map(|(_, row)| row))?
-                .and_then(|bundle| bundle.get(key.aspect()))),
-            None => self.space.get(key),
-        }
+        let row = self.cursor.get_mut().get(&key.physical())?;
+        self.space.atom(key, row)
     }
 
     /// A complete resident adjacency supplies both its rows and its

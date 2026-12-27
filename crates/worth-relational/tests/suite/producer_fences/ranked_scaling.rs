@@ -121,7 +121,7 @@ fn settle_distinct_ranks(
         Ok(worth_value::Timestamp::UNIX_EPOCH)
     })
     .unwrap();
-    let (report, _, _) = prepared.take_details();
+    let (report, _) = prepared.take_details();
     report
 }
 

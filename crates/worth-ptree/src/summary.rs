@@ -13,6 +13,13 @@ use crate::kernel::{count_sum, stamp_max};
 pub trait Summary<K, V>: Clone {
     fn empty() -> Self;
     fn entry(key: &K, value: &V) -> Self;
+    /// Equivalent to folding the entries of a sorted leaf in key order.
+    fn leaf(entries: &[(K, V)]) -> Self {
+        entries.iter().fold(Self::empty(), |sum, (key, value)| {
+            sum.combine(&Self::entry(key, value))
+        })
+    }
+
     /// This summary followed by `right`.
     fn combine(&self, right: &Self) -> Self;
 }

@@ -241,13 +241,12 @@ impl Home {
 
 impl Submission {
     pub(crate) fn details(&mut self) -> super::Details {
-        let (derived, mut stages, affected) = self.prepared.take_details();
+        let (derived, mut stages) = self.prepared.take_details();
         stages.push(worth_relational::CommitStage::CompareAndSwapRoot);
         super::Details {
             unchanged_head: None,
             derived,
             stages,
-            affected,
             spends: self.prepared.take_spends(),
         }
     }

@@ -22,8 +22,8 @@ pub(crate) use tracked::selection;
 mod text;
 mod wire;
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::FieldPolicy;
 use worth_id::ScopeKey;
@@ -79,9 +79,6 @@ pub(crate) struct IndexedChange<'a> {
 
 impl IndexedChange<'_> {
     fn feeds(&self, decl: &IndexDecl) -> bool {
-        if self.key.aspect() != decl.aspect() {
-            return false;
-        }
         // Several ordered keys can read different fields of one aspect.
         // Owner moves still feed their partitions below. A text posting
         // can move scopes even when every field is unchanged.
@@ -101,6 +98,9 @@ impl IndexedChange<'_> {
 
 #[derive(Clone)]
 pub struct IndexSet {
+    // Cold roots arrive without a schema. Share their first successful
+    // validation across clones. Slot updates cannot change the layout.
+    checked: Arc<OnceLock<Arc<crate::schema::IndexDispatch>>>,
     slots: slots::Slots,
     partitions: partitions::Partitions,
     pages: Pages,
@@ -115,11 +115,14 @@ impl IndexSet {
             .enumerate()
             .map(|(position, decl)| Self::empty_slot(schema, pages, position, decl, &mut empty))
             .collect::<Result<_, Error>>()?;
-        Ok(Self {
+        let set = Self {
+            checked: Arc::default(),
             slots: slots::Slots::new(slots),
             partitions: partitions::Partitions::new(PagedTreeStore::over(pages)),
             pages: pages.clone(),
-        })
+        };
+        set.check_slots(schema)?;
+        Ok(set)
     }
 
     /// The pages this head's indexes live on.
@@ -152,15 +155,19 @@ impl IndexSet {
     pub(crate) fn watches(schema: &Schema, key: &RowKey) -> bool {
         key.scope() == Scope::Branch
             && key.cluster() < RESERVED_CLUSTERS
-            && schema
-                .indexes()
-                .iter()
-                .any(|decl| decl.aspect() == key.aspect())
+            && schema.index_slots(key.aspect()).next().is_some()
     }
 
     /// Cold slots are positional. A partial zip or an absent probe would
     /// silently turn a damaged snapshot into a plausible incomplete answer.
     pub fn check_slots(&self, schema: &Schema) -> Result<(), Error> {
+        if self
+            .checked
+            .get()
+            .is_some_and(|d| Arc::ptr_eq(d, schema.index_dispatch()))
+        {
+            return Ok(());
+        }
         if schema.indexes().len() != self.slots.len() {
             return Err(Error::Corrupt("index slot count"));
         }
@@ -184,6 +191,7 @@ impl IndexSet {
                 _ => return Err(Error::Corrupt("index slot does not match its declaration")),
             }
         }
+        self.checked.get_or_init(|| schema.index_dispatch().clone());
         Ok(())
     }
 
@@ -192,23 +200,32 @@ impl IndexSet {
     pub(crate) fn apply(
         &mut self,
         schema: &Schema,
-        changes: &[IndexedChange<'_>],
+        changes: &mut [IndexedChange<'_>],
         include: impl Fn(&IndexDecl) -> bool,
     ) -> Result<(), Error> {
         self.check_slots(schema)?;
         if changes.is_empty() {
             return Ok(());
         }
-        for (position, decl) in schema.indexes().iter().enumerate() {
-            // A text index may share an ordered field. Its disclosure
-            // scopes are fed only from complete committed row images.
-            if include(decl) && changes.iter().any(|change| change.feeds(decl)) {
-                let slot = self
-                    .slots
-                    .get_mut(position)
-                    .ok_or(Error::Corrupt("index slot count"))?;
-                Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
+        // One slice per aspect. A rekey must retire the old posting before
+        // installation even if its destination cluster sorts first. Feed
+        // slots in declaration order to preserve the first refusal.
+        changes.sort_by_key(|change| (change.key.aspect(), change.after.is_some()));
+        let mut pending = BTreeMap::new();
+        for group in changes.chunk_by(|a, b| a.key.aspect() == b.key.aspect()) {
+            let Some(first) = group.first() else { continue };
+            for (position, decl) in schema.index_slots(first.key.aspect()) {
+                if include(decl) && group.iter().any(|change| change.feeds(decl)) {
+                    pending.insert(position, (decl, group));
+                }
             }
+        }
+        for (position, (decl, group)) in pending {
+            let slot = self
+                .slots
+                .get_mut(position)
+                .ok_or(Error::Corrupt("index slot count"))?;
+            Self::feed_slot(&self.pages, schema, group, decl, slot)?;
         }
         self.apply_partitions(schema, changes)
     }
@@ -252,17 +269,12 @@ impl IndexSet {
                 .map(|fields| Self::row_keys(schema, decl, fields, pages))
                 .transpose()
         };
-        let mine = || {
-            changes
-                .iter()
-                .filter(|change| change.key.aspect() == decl.aspect())
-        };
         match (decl, slot) {
             (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => {
-                Arc::make_mut(index).update(mine())?
+                Arc::make_mut(index).update(changes.iter())?
             }
             (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
-                Arc::make_mut(index).update(mine().map(|change| {
+                Arc::make_mut(index).update(changes.iter().map(|change| {
                     (
                         change.key.entity(),
                         change.before.and_then(|fields| fields.get(*field)),
@@ -271,17 +283,17 @@ impl IndexSet {
                 }))?
             }
             (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => {
-                Arc::make_mut(index).update(mine())?
+                Arc::make_mut(index).update(changes.iter())?
             }
             (IndexDecl::Spatial { .. }, IndexSlot::Grids(grids)) => {
-                spatial::update_grids(Arc::make_mut(grids), pages, mine())?
+                spatial::update_grids(Arc::make_mut(grids), pages, changes.iter())?
             }
             (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
-                Arc::make_mut(index).update(mine(), |fields| keys(fields, decl))?;
+                Arc::make_mut(index).update(changes.iter(), |fields| keys(fields, decl))?;
             }
             (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
                 let of = |fields: &[Value]| interval_of(fields, *low, *high);
-                Arc::make_mut(index).update(mine().map(|change| {
+                Arc::make_mut(index).update(changes.iter().map(|change| {
                     (
                         change.key.entity(),
                         change.before.and_then(of),
@@ -296,7 +308,7 @@ impl IndexSet {
                         .unwrap_or_default())
                 };
                 let mut postings = Vec::new();
-                for change in mine() {
+                for change in changes {
                     postings.push((change.key.entity(), of(change.before)?, of(change.after)?));
                 }
                 Arc::make_mut(index).update(postings)?;

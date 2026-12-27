@@ -31,7 +31,6 @@ pub struct Receipt {
     effects: Vec<u64>,
     derived: DerivedReport,
     stages: Vec<CommitStage>,
-    affected: usize,
 }
 impl Receipt {
     /// The commit published, or the branch head moved to.
@@ -65,18 +64,12 @@ impl Receipt {
     pub fn stages(&self) -> &[CommitStage] {
         &self.stages
     }
-    /// How many partitions the commit's writes reach through relations
-    /// without the action having opened them.
-    pub fn affected_scopes(&self) -> usize {
-        self.affected
-    }
 }
 #[derive(Default)]
 pub(crate) struct Details {
     pub(crate) unchanged_head: Option<(BranchId, CommitId)>,
     pub(crate) derived: DerivedReport,
     pub(crate) stages: Vec<CommitStage>,
-    pub(crate) affected: usize,
     /// Landed with the change, once its cut has flushed.
     pub(crate) spends: PendingSpends,
 }
@@ -228,7 +221,6 @@ impl<'a, E, T> Cut<'a, E, T> {
                     effects: change.map_or_else(Vec::new, |c| c.effects),
                     derived: details.derived,
                     stages: details.stages,
-                    affected: details.affected,
                 };
                 if !matches!(value, DecisionValue::Change(..))
                     && let Basis::Writer { through } = basis

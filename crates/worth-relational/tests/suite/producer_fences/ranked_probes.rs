@@ -165,7 +165,7 @@ fn spatial_layout(builder: SchemaBuilder) -> Schema {
 }
 
 // Round-trip the same commit pages and derived heads the home manifest links.
-fn cold(root: &DbRoot) -> Arc<DbRoot> {
+pub(super) fn cold(root: &DbRoot) -> Arc<DbRoot> {
     use worth_relational::{put_heads, put_tree, take_heads, take_tree, Incoming, Outgoing};
     let mut copy = root.clone();
     root.pages

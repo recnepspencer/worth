@@ -111,10 +111,7 @@ impl Twins {
                 d.phases,
             )
         };
-        assert_eq!(
-            (logical(charges.0), charges.1, charges.2),
-            (logical(other.0), other.1, other.2)
-        );
+        assert_eq!((logical(charges.0), charges.1), (logical(other.0), other.1));
         assert_eq!(serial, concurrent, "commit {}", self.step);
         assert_eq!(
             left.reference(MAIN).unwrap().head(),

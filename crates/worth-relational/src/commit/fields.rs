@@ -1,9 +1,11 @@
 //! Only the candidate and its observed branch and home reads enter a wave.
 //! No worker owns a transaction, opens a view or takes the publication lock.
 
-use std::cell::RefCell;
+mod conflicts;
+
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Mutex, PoisonError};
 
 use worth_authz::Audience;
 use worth_exec::Work;
@@ -12,7 +14,7 @@ use worth_value::{BlobRef, Value};
 
 use super::{prefix::PrefixReader, StagedBlobId, Tx};
 use crate::indexes::{IndexProbe, IndexSet};
-use crate::regions::{mixes, RowCrossing};
+use crate::regions::RowCrossing;
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
@@ -27,6 +29,7 @@ struct FieldSnapshot {
     audience: Audience,
     base: IndexSet,
     current: IndexSet,
+    opening: bool,
 }
 
 /// A point reader of ordinary or speculative draft rows.
@@ -54,28 +57,6 @@ struct FieldChanges {
     indexes: Vec<RowCrossing>,
 }
 
-impl FieldReads {
-    fn conflicts(&self, prior: &[FieldChanges], base: &FieldSnapshot) -> bool {
-        // Home reads decide authority on the committed basis. A staged
-        // record reference cannot affect what the evaluator may read.
-        let asked: Vec<_> = self.probes.iter().map(IndexProbe::region).collect();
-        // A changed row counts wherever either image lies in a region the
-        // evaluation asked of the accepted prefix, found or empty.
-        let reaches = |change: &RowCrossing| {
-            asked
-                .iter()
-                .any(|region| region.as_ref().is_none_or(|r| change.touches(r)))
-        };
-        let mixed = |change| asked.iter().flatten().any(|region| mixes(change, region));
-        self.panicked
-            || prior.iter().any(|write| {
-                write.keys.iter().any(|key| self.rows.observes(key))
-                    || (write.indexes.iter())
-                        .any(|change| mixed(change) || reaches(change) && base.observable(change))
-            })
-    }
-}
-
 impl FieldSnapshot {
     fn observable(&self, change: &RowCrossing) -> bool {
         let Some(image) = change.before.as_ref().or(change.after.as_ref()) else {
@@ -93,7 +74,12 @@ impl FieldSnapshot {
         visible(id).unwrap_or(true)
     }
 
-    fn evaluate<D>(&self, run: impl FnOnce(FieldReader<'_>) -> D) -> (Option<D>, FieldReads) {
+    fn evaluate<D>(
+        &self,
+        wave: &Mutex<conflicts::Wave>,
+        item: usize,
+        run: impl FnOnce(FieldReader<'_>) -> D,
+    ) -> (Option<D>, FieldReads) {
         let mut rows = self.rows.fork();
         let mut home = self.home.fork();
         let mut basis = self.rows.fork();
@@ -115,6 +101,11 @@ impl FieldSnapshot {
         // As in ordered_batch, never reuse a speculative panic after item zero.
         let answer = catch_unwind(AssertUnwindSafe(|| run(reader))).ok();
         let panicked = answer.is_none();
+        if self.opening && item != 0 && !probes.is_empty() && !panicked {
+            wave.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .watch(item, &probes);
+        }
         (
             answer,
             FieldReads {
@@ -229,6 +220,7 @@ impl Tx {
         let base = FieldSnapshot {
             base: self.indexes.clone(),
             current,
+            opening: true,
             rows: self.rows.fork(),
             home: self.home.fork(),
             schema: self.schema.clone(),
@@ -246,6 +238,12 @@ impl Tx {
         Ok((rollback, base))
     }
 
+    /// Point and range lookups plus region nodes visited while validating
+    /// the last successful field batch. Serial execution needs no checks.
+    pub fn field_conflict_checks(&self) -> usize {
+        self.field_conflict_checks
+    }
+
     /// Roll back exactly the state writable through FieldWrites. Reads stay
     /// with this transaction even when the enclosing action catches a refusal.
     pub fn edit_fields<T: Sync, D: Send, E>(
@@ -259,23 +257,28 @@ impl Tx {
         E: From<Error> + From<worth_exec::Error> + Send,
     {
         let (mut rollback, base) = self.field_checkpoint()?;
-        let serial = RefCell::new((rollback.tx.field_writes(), &mut stage, 0usize));
+        let (mut writer, mut index) = (rollback.tx.field_writes(), 0);
+        // Every item is ready, so this invocation has exactly one wave.
+        let wave = Mutex::new(conflicts::Wave::default());
+        let conflicts = || wave.lock().unwrap_or_else(PoisonError::into_inner);
+        let indexed: Vec<_> = items.iter().enumerate().collect();
         work.speculate_ordered_waves(
             &base,
-            items,
+            &indexed,
             |_, _| true,
-            |child, state, item| Ok(state.evaluate(|reader| evaluate(child, reader, item))),
-            |prior, reads| reads.conflicts(prior, &base),
+            |child, state, &(at, item)| {
+                Ok(state.evaluate(&wave, at, |reader| evaluate(child, reader, item)))
+            },
+            |prior, reads| conflicts().conflicts(prior, reads, &base),
             |state, proposal, reads| {
-                let (writer, apply, index) = &mut *serial.borrow_mut();
                 writer.begin_stage(state, &base, reads);
-                let value =
-                    proposal.ok_or(worth_exec::Error::WorkerPanicked { index: *index })??;
-                *index += 1;
-                apply(writer.tx.field_writes(), value)?;
+                let value = proposal.ok_or(worth_exec::Error::WorkerPanicked { index })??;
+                index += 1;
+                stage(writer.tx.field_writes(), value)?;
                 writer.finish_stage(state).map_err(E::from)
             },
         )?;
+        rollback.tx.field_conflict_checks = conflicts().checks;
         rollback.saved = None;
         Ok(())
     }
@@ -285,6 +288,7 @@ impl FieldWrites<'_> {
     fn begin_stage(&mut self, state: &mut FieldSnapshot, base: &FieldSnapshot, reads: FieldReads) {
         // Release the last reference to the prior prefix before staging.
         // Only the first change copies the opening overlay.
+        state.opening = false;
         state.rows = base.rows.fork();
         state.home = base.home.fork();
         self.tx.probes.get_mut().extend(reads.probes);
@@ -297,9 +301,13 @@ impl FieldWrites<'_> {
     fn finish_stage(&mut self, state: &mut FieldSnapshot) -> Result<FieldChanges, Error> {
         self.tx.follow_written_edges()?;
         let originals = self.tx.rows.end_stage();
-        let indexes = state
-            .current
-            .advance_prefix(&state.schema, &mut self.tx.rows, &originals)?;
+        let mut indexes = Vec::new();
+        state.current.advance_prefix(
+            &state.schema,
+            &mut self.tx.rows,
+            &originals,
+            Some(&mut indexes),
+        )?;
         let mut changed = Vec::new();
         for (key, before) in originals {
             if self.tx.rows.peek(&key)? != before {

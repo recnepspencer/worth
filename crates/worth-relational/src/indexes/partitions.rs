@@ -58,10 +58,8 @@ impl IndexSet {
         let mut roots = super::EmptySlots::default();
         for (key, group) in groups {
             let (pos, decl) = schema
-                .indexes()
-                .iter()
-                .enumerate()
-                .filter(|(_, decl)| decl.aspect().get() == key.0 && decl.probeable())
+                .index_slots(worth_id::SchemaAspectId::new(key.0))
+                .filter(|(_, decl)| decl.probeable())
                 // An extracted field can also lead an ordered query. Only
                 // postings use that field's partition in this case.
                 .min_by_key(|(_, decl)| matches!(decl, IndexDecl::Ordered { .. }))
@@ -108,7 +106,7 @@ impl IndexSet {
                 Ok(slot.map(|s| s.clone()))
             }
             Lane::Global(aspect) => {
-                let slot = self.slot(schema, |d| d.aspect() == aspect && accepts(d))?;
+                let slot = self.slot(schema, aspect, accepts)?;
                 let slot = slot.ok_or(Error::Schema("probe requires its installed index"))?;
                 Ok(Some(slot.clone()))
             }

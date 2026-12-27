@@ -88,7 +88,7 @@ impl Backing {
             seeds.push(EdgeSeed::Row(key));
             if is_directory(&key) {
                 let mut targets = Vec::new();
-                declare_for(schema, key.entity(), &mut targets)?;
+                declare_for(schema, key.entity(), &mut targets);
                 if change.before.is_some() && self.rows.get(&key)?.is_some() {
                     seeds.extend(targets.iter().copied().map(EdgeSeed::Reader));
                     if change.after.is_none() {
@@ -165,7 +165,7 @@ impl Backing {
         }
         for subject in subjects {
             let mut targets = Vec::new();
-            declare_for(schema, subject, &mut targets)?;
+            declare_for(schema, subject, &mut targets);
             for target in targets {
                 if schema.numbered(target.0)?.rank_input().is_some() {
                     self.bind_earlier(schema, output(schema, rows, target)?)?;
@@ -186,7 +186,7 @@ impl Backing {
         self.head.edges.demanded(low, key, None, &mut earlier)?;
         let mut inputs = Vec::new();
         for Target(_, subject, _) in earlier {
-            declare_for(schema, subject, &mut inputs)?;
+            declare_for(schema, subject, &mut inputs);
         }
         inputs.into_iter().try_for_each(|input| self.hold(input))
     }

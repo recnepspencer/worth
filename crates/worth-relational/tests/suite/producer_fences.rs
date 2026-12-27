@@ -1,5 +1,6 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
 mod combined_fence;
+mod field_work;
 mod keyed_children;
 mod lane_stages;
 mod linked_replay;
@@ -10,6 +11,7 @@ mod ranked_probes;
 mod ranked_scaling;
 mod ranked_waves;
 mod region_covers;
+mod seal_work;
 mod settled_names;
 mod settled_stages;
 mod unseen_rows;

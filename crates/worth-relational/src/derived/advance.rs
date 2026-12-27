@@ -15,7 +15,7 @@ use crate::rows::{
     aspect_key, phase_stamp, source_record, DirectoryRow, RowChange, RowKey, RowSpace, Scope,
     SystemCluster, AUTHORED,
 };
-use crate::schema::{decl_numbers, Schema};
+use crate::schema::Schema;
 use crate::Error;
 
 /// How one commit changes the set of targets.
@@ -164,7 +164,6 @@ fn target_changes(
     changes: &[&RowChange],
     inherited: Vec<Target>,
 ) -> Result<TargetChanges, Error> {
-    let decls = schema.derived();
     let mut found = TargetChanges {
         remove: inherited.iter().filter_map(|&t| state.node_of(t)).collect(),
         declare: inherited.into_iter().map(|t| (t, None)).collect(),
@@ -177,7 +176,7 @@ fn target_changes(
             match (&change.before, &change.after) {
                 (None, Some(_)) => created.push(entity),
                 (Some(_), None) => {
-                    for (decl, _) in decl_numbers(decls) {
+                    for (decl, _) in schema.derived_for_table(entity.table()) {
                         state.nodes_of_entity(decl, entity, &mut found.remove);
                     }
                     deleted.insert(entity);
@@ -190,7 +189,7 @@ fn target_changes(
                     if DirectoryRow::decode(before.cell())?.cluster
                         != DirectoryRow::decode(after)?.cluster =>
                 {
-                    for (decl, _) in decl_numbers(decls) {
+                    for (decl, _) in schema.derived_for_table(entity.table()) {
                         found
                             .remove
                             .extend(state.node_of(Target::root(decl, entity)));
@@ -211,7 +210,7 @@ fn target_changes(
     }
     let mut roots = Vec::new();
     for entity in created {
-        declare_for(schema, entity, &mut roots)?;
+        declare_for(schema, entity, &mut roots);
     }
     found.declare.extend(roots.into_iter().map(|t| (t, None)));
     // A deleted entity's output rows go with it; no node replaces its own.
@@ -224,17 +223,12 @@ fn target_changes(
 }
 
 /// Every target of a created `entity`.
-pub(super) fn declare_for(
-    schema: &Schema,
-    entity: EntityId,
-    declare: &mut Vec<Target>,
-) -> Result<(), Error> {
-    for (decl, derived) in decl_numbers(schema.derived()) {
-        if schema.derived_table(derived)? == entity.table() {
-            declare.push(Target::root(decl, entity));
-        }
-    }
-    Ok(())
+pub(super) fn declare_for(schema: &Schema, entity: EntityId, declare: &mut Vec<Target>) {
+    declare.extend(
+        schema
+            .derived_for_table(entity.table())
+            .map(|(decl, _)| Target::root(decl, entity)),
+    );
 }
 
 pub(super) fn is_directory(key: &RowKey) -> bool {
