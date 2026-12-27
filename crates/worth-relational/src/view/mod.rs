@@ -82,6 +82,7 @@ pub struct ReadView {
     pub(crate) head: Arc<CommitNode>,
     // A merge substitutes candidate rows without publishing a new relation epoch.
     merged: bool,
+    pub(crate) preview_diffs: settled::PreviewDiffs,
     /// Whether [`Self::relation_epoch`] names what decides these rows. A
     /// merge candidate borrows its target's, and may have moved past it.
     certified: bool,
@@ -112,6 +113,7 @@ impl ReadView {
             selected: self.selected.clone(),
             head: self.head.clone(),
             merged: self.merged,
+            preview_diffs: Default::default(),
             certified: self.certified,
             audience: self.audience,
             projected: self.projected.clone(),
@@ -175,6 +177,7 @@ impl ReadView {
             selected,
             head,
             merged: false,
+            preview_diffs: Default::default(),
             certified: true,
             audience,
             projected: Arc::default(),
@@ -197,18 +200,14 @@ impl ReadView {
         Ok(self)
     }
 
-    /// How many rows queries on this view (and its clones) have projected
-    /// through disclosure: physical work, hidden rows and index candidates
-    /// included, for an operator only. An indexed probe that narrows
-    /// projects only its candidates; one that falls back projects every row
-    /// of the aspect.
+    /// Physical work across this view and its clones, including hidden
+    /// candidates and internal validation. For operators only.
     pub fn rows_projected(&self) -> u64 {
         self.projected.load(Ordering::Relaxed)
     }
 
-    /// How many of [`Self::rows_projected`] the audience observes: the
-    /// only count a reader may be told, since it never moves with a row
-    /// the audience may not see.
+    /// Rows shown to the audience. Internal comparisons must not change
+    /// this reader-visible count when an undisclosed row moves.
     pub fn rows_disclosed(&self) -> u64 {
         self.disclosed.load(Ordering::Relaxed)
     }

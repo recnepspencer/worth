@@ -55,6 +55,8 @@ pub(crate) type Samples = BTreeMap<Selection, ProducerStats>;
 pub struct ReadingStats {
     pub marked: u64,
     pub compared: u64,
+    /// Row diffs built for unpublished reading validation.
+    pub preview_diffs: u64,
     /// Durable slot lookups, including checks before writing a replacement.
     pub durable_lookups: u64,
     pub admitted: u64,

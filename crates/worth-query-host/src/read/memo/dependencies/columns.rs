@@ -1,5 +1,5 @@
 //! Expand whole rows once, retaining every explicitly requested output.
-use super::{Lowered, WatchFootprint};
+use super::Lowered;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::PRESENCE;
@@ -31,21 +31,4 @@ pub(super) fn include(
         keys.extend(selected);
     }
     true
-}
-
-impl Columns {
-    pub(super) fn watch(&self) -> WatchFootprint {
-        let mut watch = WatchFootprint::new();
-        for (table, selected) in self
-            .tables
-            .iter()
-            .map(|(&t, s)| (t, s))
-            .chain(self.rows.iter().map(|(r, s)| (r.table(), s)))
-        {
-            for &aspect in selected {
-                watch = watch.with(table, aspect);
-            }
-        }
-        watch
-    }
 }

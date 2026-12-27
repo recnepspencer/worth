@@ -24,6 +24,7 @@ pub(super) struct Backing {
     rows: RowSpace,
     pub(super) loaded: BTreeMap<Target, Settled>,
     reached: BTreeSet<Target>,
+    seed_visits: u64,
 }
 
 impl BranchDerived {
@@ -40,6 +41,7 @@ impl BranchDerived {
             rows: rows.0.clone(),
             loaded: BTreeMap::new(),
             reached: BTreeSet::new(),
+            seed_visits: 0,
         };
         let refs: Vec<_> = changes.iter().collect();
         backing.seed(schema, rows, &refs)?;
@@ -112,24 +114,36 @@ impl Backing {
             }
         }
         let prior_rows = &self.rows;
-        extend_cone_with_store(
+        let impact = extend_cone_with_store(
             &self.head.edges,
             &seeds,
             &mut self.reached,
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
-        self.bind_prefixes(schema, next)?;
-        self.load(self.reached.iter().copied().collect())
+        // The cone walk already excluded readers reached by earlier stages.
+        let readers: Vec<_> = impact
+            .readers
+            .into_iter()
+            .map(|(_, target)| target)
+            .collect();
+        self.bind_prefixes(schema, next, &readers)?;
+        self.seed_visits += usize_to_u64(readers.len());
+        self.load(readers)
     }
 
     /// A woken ranked reader may scan a prefix it never read before.
-    fn bind_prefixes(&mut self, schema: &Schema, rows: &RowSpace) -> Result<(), Error> {
+    fn bind_prefixes(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        readers: &[Target],
+    ) -> Result<(), Error> {
         if self.head.tree.len() > SMALL_RANK_PARTITION {
             return Ok(());
         }
         let mut subjects = BTreeSet::new();
-        for target in &self.reached {
+        for target in readers {
             if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. })
                 && rows.get(&directory_key(target.1))?.is_some()
             {
@@ -200,6 +214,10 @@ impl Backing {
 }
 
 impl DerivedState {
+    pub(crate) fn seed_visits(&self) -> u64 {
+        self.backing.as_ref().map_or(0, |b| b.seed_visits)
+    }
+
     pub(crate) fn loaded_targets(&self) -> u64 {
         let Some(backing) = &self.backing else {
             return 0;

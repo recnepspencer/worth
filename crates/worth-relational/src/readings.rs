@@ -6,7 +6,7 @@ mod recorded;
 mod stored;
 use crate::{commit::Step, DbRoot, Error, ReadView, RowChange, Staged};
 use branch::{Branch, Node};
-pub use recorded::{ReadSession, RecipeStamp, RecordedRead, RecordedReads};
+pub use recorded::{PageRoutes, ReadSession, RecipeStamp, RecordedRead, RecordedReads};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -177,6 +177,7 @@ impl Readings {
                             changes
                                 .filter(|_| step.branch == Some(*branch))
                                 .and_then(|rows| {
+                                    let head = after.head(*branch).ok()?;
                                     let areas = if b.areas.is_empty() {
                                         Vec::new()
                                     } else {
@@ -184,14 +185,15 @@ impl Readings {
                                             schema,
                                             (
                                                 &before.head(*branch).ok()?.snapshot.rows,
-                                                &after.head(*branch).ok()?.snapshot.rows,
+                                                &head.snapshot.rows,
                                             ),
                                             rows,
                                             b.areas.keys().copied(),
                                         )
                                         .ok()?
                                     };
-                                    b.advance(reference.head(), rows, areas).ok()
+                                    b.advance(reference.head(), rows, &head.snapshot.rows, areas)
+                                        .ok()
                                 });
                         if let Some(n) = advanced {
                             self.marked += n;

@@ -140,3 +140,55 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
         0
     );
 }
+
+#[test]
+fn empty_coverage_tracks_gaps_only_in_its_own_partition() {
+    let home = open(&RamDisk::new(), Arc::default());
+    let editor = home.session(principal(&home, "drafter", EDITOR)).unwrap();
+    let (root, own, other) = edit(&editor, |d| {
+        let a = d.insert(Container { size: 1 })?;
+        let b = d.insert(Container { size: 1 })?;
+        d.insert(Root { container: b })?;
+        Ok((
+            d.insert(Root { container: a })?,
+            d.insert(step(a, 1))?,
+            d.insert(step(b, 2))?,
+        ))
+    });
+    let calls = std::cell::Cell::new(0);
+    let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
+    let read = |name: &[u8]| {
+        editor
+            .pin()
+            .unwrap()
+            .produce::<Missing>(Reading::for_rows(name, &[]).with_queries(), |reads| {
+                calls.set(calls.get() + 1);
+                Ok(reads
+                    .settled::<ProjectedAreas>(&probe)?
+                    .into_parts()
+                    .1
+                    .len() as u64)
+            })
+            .unwrap()
+    };
+    assert_eq!(read(b"partition"), 0);
+    assert_eq!(calls.take(), 1);
+    let before = home.diagnostics().reading_stats();
+    edit(&editor, |d| d.set(other, Step::OFFSET, -1));
+    assert_eq!(read(b"partition"), 0);
+    let after = home.diagnostics().reading_stats();
+    assert_eq!(calls.take(), 0);
+    assert_eq!(
+        (after.marked, after.compared),
+        (before.marked, before.compared)
+    );
+    edit(&editor, |d| d.set(own, Step::OFFSET, -1));
+    assert_eq!(read(b"partition"), 1);
+    assert_eq!(calls.take(), 1);
+    // Start a second reading here so no previous complete answer can serve it.
+    assert_eq!(read(b"until deletion"), 1);
+    assert_eq!(calls.take(), 1);
+    edit(&editor, |d| d.delete(own));
+    assert_eq!(read(b"until deletion"), 0);
+    assert_eq!(calls.take(), 1);
+}

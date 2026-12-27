@@ -70,7 +70,8 @@ impl<P> Session<P> {
                             }
                             None => None,
                         };
-                        let page = partition.page(&view, reread.as_deref())?;
+                        let page =
+                            partition.page(&view, reread.as_deref(), &mut Default::default())?;
                         let at = Mark {
                             branch: pinned.branch(),
                             commit: pinned.commit(),

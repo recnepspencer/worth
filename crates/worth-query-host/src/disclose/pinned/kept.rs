@@ -1,8 +1,9 @@
 //! What a preview computes, held until everything it read is released.
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
+use worth_relational::ReadingKey;
 
 use super::{Fence, Pinned};
-use crate::memo::Answers;
+use crate::memo::{Answers, Cached};
 use crate::Error;
 
 impl Pinned {
@@ -15,6 +16,11 @@ impl Pinned {
             Fence::Attempt => self.kept.is_some(),
             Fence::Confined(source) => source.records(),
         }
+    }
+
+    /// Only completed answers whose ancestors allowed retention on this pin.
+    pub(crate) fn kept(&self, key: &ReadingKey) -> Option<Arc<Cached>> {
+        Some(self.kept.as_ref()?.lock().ok()?.get(key)?.cached.clone())
     }
 
     /// Holds `answers` of this preview for its release.

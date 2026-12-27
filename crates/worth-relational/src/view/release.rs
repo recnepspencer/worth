@@ -82,6 +82,16 @@ impl ReadView {
         })
     }
 
+    /// A hidden crossing may make validation reread visible partners.
+    /// Keep all release evidence and physical work, but never count these
+    /// internal reads as rows handed to the audience.
+    pub(crate) fn for_validation(&self) -> Self {
+        Self {
+            disclosed: Arc::default(),
+            ..self.share()
+        }
+    }
+
     pub fn still_disclosed(&self, root: &Arc<DbRoot>) -> Result<bool, Error> {
         let Some(observed) = &self.observed else {
             return Ok(false);
