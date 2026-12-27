@@ -14,7 +14,10 @@ pub(super) fn setup_empty() -> World {
     setup_mode(&RamDisk::new(), 0)
 }
 fn setup_mode(disk: &RamDisk, mode: u64) -> World {
-    let home = shipping(disk);
+    start_with(shipping(disk), mode)
+}
+
+pub(super) fn start_with(home: Home<Shipping>, mode: u64) -> World {
     let who = principal(&home, "packer", OWNER);
     let s = home.session(who).unwrap();
     let ((owner, order, manifest), _) = s

@@ -19,8 +19,14 @@ pub enum EmittedEndpoint {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum PlannedName {
-    Birth(u32, InlineBytes),
+pub(crate) enum Occurrence {
+    Authored(InlineBytes),
+    Renewable(InlineBytes),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PlannedName<B = (u32, Occurrence)> {
+    Birth(B),
     Split(InlineBytes, worth_schema::SplitKey),
     Merge(BTreeSet<InlineBytes>),
     /// The key whose name stays, then the keys it absorbs.
@@ -47,7 +53,7 @@ impl Emissions {
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 4);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 5);
     const MIN_WIRE_BYTES: usize = 16;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.children)?;
@@ -93,12 +99,17 @@ impl WorthBinaryValue for EmittedEndpoint {
 }
 
 impl WorthBinaryValue for PlannedName {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emitted_name", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emitted_name", 2);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
-            Self::Birth(scheme, key) => {
+            Self::Birth((scheme, Occurrence::Authored(key))) => {
                 out.write_tag_u8(0);
+                out.write(scheme)?;
+                out.write(key)
+            }
+            Self::Birth((scheme, Occurrence::Renewable(key))) => {
+                out.write_tag_u8(5);
                 out.write(scheme)?;
                 out.write(key)
             }
@@ -126,7 +137,14 @@ impl WorthBinaryValue for PlannedName {
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         match input.read_tag_u8()? {
-            0 => Ok(Self::Birth(input.read()?, input.read()?)),
+            0 => Ok(Self::Birth((
+                input.read()?,
+                Occurrence::Authored(input.read()?),
+            ))),
+            5 => Ok(Self::Birth((
+                input.read()?,
+                Occurrence::Renewable(input.read()?),
+            ))),
             1 => Ok(Self::Split(
                 input.read()?,
                 worth_schema::SplitKey {
@@ -305,7 +323,35 @@ impl DerivedReads<'_, '_> {
         scheme: u32,
         occurrence: InlineBytes,
     ) -> Result<(), Unproduced> {
-        self.plan(table, key, PlannedName::Birth(scheme, occurrence))
+        self.plan(
+            table,
+            key,
+            PlannedName::Birth((scheme, Occurrence::Authored(occurrence))),
+        )
+    }
+
+    /// Resolve this occurrence after landing the disclosure pool's history.
+    pub fn emit_renewable_birth(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        scheme: u32,
+        occurrence: InlineBytes,
+    ) -> Result<(), Unproduced> {
+        if !matches!(self.position, Some(super::rank::Position::Terminal(_)))
+            || !self.schema.disclosed_output(table)
+            || occurrence.as_bytes().is_empty()
+        {
+            self.emission_failed = true;
+            return Err(Unproduced::refused(
+                "expected a disclosed terminal birth with an occurrence",
+            ));
+        }
+        self.plan(
+            table,
+            key,
+            PlannedName::Birth((scheme, Occurrence::Renewable(occurrence))),
+        )
     }
 
     pub fn emit_split<D: WorthBinaryValue + Eq>(

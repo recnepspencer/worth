@@ -90,8 +90,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
-    Below, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep, ProducerReads,
-    Reached, RowSet, Slot,
+    Below, Departing, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep,
+    ProducerReads, Reached, RowSet, Slot,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

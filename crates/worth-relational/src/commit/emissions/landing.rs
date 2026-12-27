@@ -175,8 +175,17 @@ impl Pool {
         (output, settled): (SchemaAspectId, &Settled),
     ) -> Result<(), Error> {
         let mut judged = BTreeSet::new();
-        for (&subject, (rows, plans)) in &self.plans {
+        for (&subject, set) in &self.plans {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, &id) in rows {
+                // A delayed birth has no parents to follow in the draft.
+                if set
+                    .renewals
+                    .as_ref()
+                    .is_some_and(|w| w.rows.names.contains_key(local))
+                {
+                    continue;
+                }
                 let named = n.schema.disclosed_output(id.table());
                 let Some(origin) = landing.from.origin(id).filter(|_| named) else {
                     continue;
@@ -187,11 +196,12 @@ impl Pool {
                 let held = held_by(n.rows, NameHolder::Entity(id))?;
                 match plans.get(local) {
                     Some(PlannedName::MergeKeeping(keeper, absorbed)) => {
-                        let slot = source_slot(landing.source, (origin, output))?;
-                        let merge = slot.and_then(|(_, slot)| slot.settled);
-                        if let Some(merge) = merge.filter(|m| m.states(keeper, absorbed))
+                        if let Some((at, slot)) = source_slot(landing.source, (origin, output))?
+                            && let Some(merge) = slot.settled.filter(|m| m.states(keeper, absorbed))
                             && settled.get(&id).is_none_or(|here| here.merge != merge)
                         {
+                            let draft = (landing.from, landing.source, at);
+                            set.check_inputs(local, keeper, absorbed, Some(draft))?;
                             landing.settle(name, id, merge);
                         }
                     }

@@ -9,24 +9,12 @@ use worth_value::PersistentNameId;
 use super::ReadView;
 use crate::naming::{
     disclosed, held, holder_disclosed, lineage_record, resolve_raw, resolve_selected, typed,
-    EntityName, GroupName, Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows,
-    NameSelection, NameState, OfEntity, OfGroup, PersistentName, Record, RelationEdge,
+    EntityLineage, EntityName, GroupName, LineageSource, NameAudience, NameHolder, NameKind,
+    NameRows, NameSelection, NameState, OfEntity, OfGroup, PersistentName, Record, RelationEdge,
     RelationName, ResolutionSelection, ResolvedName,
 };
 use crate::rows::{RowKey, StoredCell};
 use crate::Error;
-
-/// A live entity name and its immediately adjacent visible names. Raw
-/// operation tags and discriminators could expose an invisible split.
-/// The entity coordinate is typed by the consumer facade.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct EntityLineage<T> {
-    pub entity: T,
-    pub name: EntityName,
-    pub parents: Vec<EntityName>,
-    pub successors: Vec<EntityName>,
-}
 
 impl LineageSource for &ReadView {
     type Fault = Error;
@@ -106,29 +94,7 @@ impl ReadView {
             return Ok(None);
         };
         let mut source = self;
-        let Some(mut record) = source.record(name.id())? else {
-            return Ok(None);
-        };
-        if record.kind != OfEntity::TAG || !source.visible(&record)? {
-            return Ok(None);
-        }
-        for links in [&mut record.parents, &mut record.successors] {
-            for peer in std::mem::take(links) {
-                if let Some(found) = source.record(peer)?
-                    && found.kind == OfEntity::TAG
-                    && source.visible(&found)?
-                {
-                    links.push(peer);
-                }
-            }
-        }
-        let lineage = Lineage::<OfEntity>::new(record);
-        Ok(Some(EntityLineage {
-            entity,
-            name,
-            parents: lineage.parents(),
-            successors: lineage.successors(),
-        }))
+        EntityLineage::visible(&mut source, entity, name)
     }
 
     /// The name relation edge `edge` holds, when the audience sees the edge.

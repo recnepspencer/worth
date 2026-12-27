@@ -138,14 +138,14 @@ impl Pending {
             }
             // A lender cannot assign the borrowed name to a replacement.
             if let Some(pool) = self.pools.get_mut(&key)
-                && let Some((_, plans)) = pool.plans.get_mut(&writer.entity())
+                && let Some(set) = pool.plans.get_mut(&writer.entity())
             {
-                plans.remove(local);
+                set.plans.remove(local);
             }
         }
         let mut pools = std::mem::take(&mut self.pools);
         let plans = pools.values().flat_map(|pool| pool.plans.values());
-        let live: BTreeSet<_> = plans.flat_map(|(rows, _)| rows.values().copied()).collect();
+        let live: BTreeSet<_> = plans.flat_map(|set| set.rows.values().copied()).collect();
         // A draft can consume names even with no new rows.
         let mut drafted = BTreeSet::new();
         for key in tx.imported.drafted.pools() {
@@ -168,7 +168,17 @@ impl Pending {
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }
-                later.departing = pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                // Live successors consume their parents in apply. Only now
+                // can a renewable root choose its occurrence and holder.
+                if pool.plans.values().any(|set| set.renewals.is_some()) {
+                    pool.bind_renewals(tx, self)?;
+                    if keep {
+                        pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
+                    }
+                    pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+                }
+                later.departing = pool.finish(tx, keep)?;
             }
             if !later.is_empty() {
                 self.pools.insert(key, later);
@@ -221,7 +231,8 @@ impl Pool {
         let mut users = BTreeMap::<_, Vec<_>>::new();
         let mut inputs = BTreeMap::<_, Vec<_>>::new();
         let mut waiting: Vec<_> = later.plans.keys().copied().collect();
-        for (&subject, (rows, plans)) in self.plans.iter().chain(&later.plans) {
+        for (&subject, set) in self.plans.iter().chain(&later.plans) {
+            let (rows, plans) = (&set.rows, &set.plans);
             for (local, plan) in plans {
                 let Some(&id) = rows.get(local) else { continue };
                 if landed.rows.contains(&id) || landed.merges.contains_key(&id) {
@@ -263,14 +274,13 @@ impl Pool {
         &self,
         tx: &mut Tx,
         (subject, local, id): (EntityId, &super::Local, EntityId),
-        plan: &PlannedName,
+        plan: &PlannedName<crate::naming::NameSpec>,
         (settled, kept): (&Settled, &BTreeSet<PersistentNameId>),
     ) -> Result<Lineage, Error> {
         let named = held(tx, id)?.is_some();
         let needs: Vec<_> = match plan {
-            PlannedName::Birth(scheme, occurrence) => {
-                let wait =
-                    !named && !kept.is_empty() && kept.contains(&birth_name(*scheme, occurrence));
+            PlannedName::Birth(spec) => {
+                let wait = !named && !kept.is_empty() && kept.contains(&birth_name(spec));
                 return Ok((wait, Vec::new()));
             }
             PlannedName::Retire => return Ok((false, Vec::new())),
@@ -304,7 +314,7 @@ impl Pool {
 
     /// Every row the pool holds or saw depart.
     fn rows(&self) -> impl Iterator<Item = EntityId> + '_ {
-        let planned = self.plans.values().flat_map(|(rows, _)| rows.values());
+        let planned = self.plans.values().flat_map(|set| set.rows.values());
         let departing = self.departing.values().flat_map(BTreeMap::values);
         planned.chain(departing).copied()
     }

@@ -1,6 +1,7 @@
 //! A shipment produces packages. Labels and manifests are authored.
 mod admission;
 mod branches;
+mod departing;
 mod movements;
 mod protection;
 mod reviews;

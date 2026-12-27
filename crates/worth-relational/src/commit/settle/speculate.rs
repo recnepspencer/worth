@@ -209,6 +209,7 @@ impl Publication<'_> {
                             ctx.work,
                             self.report,
                             ctx.canonical,
+                            None,
                         )?;
                         (accepted, false)
                     }
@@ -222,6 +223,7 @@ impl Publication<'_> {
                         ctx.work,
                         self.report,
                         ctx.canonical,
+                        None,
                     )?;
                     (accepted, false)
                 };
@@ -338,7 +340,7 @@ fn evaluate_chain(
         let published_nodes = if order.0 == 0 {
             stages
                 .state
-                .settle_bucket(&nodes, roots, &local, publication.report, false)?
+                .settle_bucket(&nodes, roots, &local, publication.report, false, None)?
                 .0
         } else {
             ctx.attempted.fetch_add(1, Ordering::Relaxed);

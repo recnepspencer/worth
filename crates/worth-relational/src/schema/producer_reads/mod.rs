@@ -4,10 +4,12 @@
 mod disclosure;
 mod emission;
 pub use emission::EmittedEndpoint;
-pub(crate) use emission::{Emissions, Local, PlannedName};
+pub(crate) use emission::{Emissions, Local, Occurrence, PlannedName};
 mod linked;
 mod logical;
 mod pair;
+mod parent;
+pub(crate) use parent::{Parent, Terminal};
 mod path;
 mod rank;
 mod stored;
@@ -109,6 +111,7 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     pages: &'r Pages,
+    parent: Option<&'r Parent<'r>>,
     source: SourceId,
     subject: EntityId,
     output: SchemaAspectId,
@@ -134,6 +137,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
         (reads, pages): (&'r mut GraphReads<'g>, &'r Pages),
         source: SourceId,
+        parent: Option<&'r Parent<'r>>,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
         deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
@@ -141,6 +145,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         Self {
             reads,
             pages,
+            parent,
             source,
             subject,
             output,

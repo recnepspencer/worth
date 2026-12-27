@@ -36,6 +36,7 @@ type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
             Option<(&RowSpace, &crate::indexes::IndexSet)>,
+            Option<&crate::schema::Parent<'_>>,
         ) -> Result<(Produced, Probes), worth_signal::Pending>
         + Send
         + Sync,
@@ -276,11 +277,17 @@ impl DerivedState {
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let (deferred, pages) = (Arc::clone(&self.deferred), rows.pages().clone());
         let child_input = child.clone();
-        let bound: Bound = Arc::new(move |reads, roots| {
+        let bound: Bound = Arc::new(move |reads, roots, parent| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
             let reads = (reads, &pages);
-            let reader =
-                DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
+            let reader = DerivedReads::new(
+                reads,
+                source,
+                parent,
+                (entity, producer.output),
+                &schema,
+                &fault,
+            );
             let mut probes = Probes::default();
             let spec = child_input
                 .as_ref()
@@ -299,7 +306,7 @@ impl DerivedState {
         });
         let compute = bound.clone();
         let node = Signal::derive(move |reads: &mut GraphReads<'_>| {
-            compute(reads, None).map(|pair| pair.0)
+            compute(reads, None, None).map(|pair| pair.0)
         });
         let node = self
             .graph
