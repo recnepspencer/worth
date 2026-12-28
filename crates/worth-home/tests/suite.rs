@@ -48,6 +48,7 @@ mod suite {
     mod branch_policies;
     mod branch_scoped_history;
     mod bulk_index_load;
+    mod bulk_placement;
     mod changed_row_rules;
     mod chunked_commits;
     mod clean_reopen;

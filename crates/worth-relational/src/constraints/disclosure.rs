@@ -6,13 +6,13 @@
 //! may not see.
 //!
 //! Each law is checked for the entities a stage places or moves and the
-//! children whose `via` edges it adds or removes, with O(log N) range
-//! counts per entity, and a moved owner's children once each; a program
+//! children whose `via` edges it adds or removes, with range counts once
+//! per cluster and owner, and a moved owner's children once each; a program
 //! transition or a reconcile checks every entity, and every grant row.
 
 use std::collections::BTreeSet;
 
-use worth_id::EntityId;
+use worth_id::{EntityId, TableId};
 use worth_value::GraphBreach;
 
 use crate::rows::{
@@ -51,11 +51,12 @@ pub(super) fn check_classes(
         .iter()
         .filter(|e| classes.child(e.table()).is_some());
     let entities: BTreeSet<EntityId> = placed.entities.iter().chain(linked).copied().collect();
+    let mut checked = ClusterChecks::default();
     for entity in entities {
         let Some(at) = locate(draft, entity)? else {
             continue;
         };
-        check_entity(schema, draft, entity, at)?;
+        check_entity(classes, draft, &mut checked, entity, at)?;
         if placed.moved.contains(&entity) {
             check_children(classes, draft, entity, at)?;
         }
@@ -73,23 +74,34 @@ pub(super) fn check_every_class(
     if classes.is_empty() {
         return Ok(());
     }
+    let mut checked = ClusterChecks::default();
     for entity in entities {
         if let Some(at) = locate(draft, *entity)? {
-            check_entity(schema, draft, *entity, at)?;
+            check_entity(classes, draft, &mut checked, *entity, at)?;
         }
     }
     Ok(())
 }
 
+/// A validation pass only reads the candidate. The exclusion ranges depend
+/// on the cluster and resolved owner, never on which child led us there.
+/// Keep the evidence in the draft and forget the results before any edit.
+#[derive(Default)]
+struct ClusterChecks {
+    checked: BTreeSet<(u64, Option<EntityId>)>,
+    classed: Option<Vec<[TableId; 2]>>,
+    unclassed: Option<Vec<[TableId; 2]>>,
+}
+
 /// A child's one owner shares its placement; `entity`'s cluster holds no
 /// row of another class or of another owner.
 fn check_entity(
-    schema: &Schema,
+    classes: &CoDisclosure,
     draft: &mut Draft,
+    checks: &mut ClusterChecks,
     entity: EntityId,
     at: DirectoryRow,
 ) -> Result<(), Error> {
-    let classes = schema.classes();
     let owner = match classes.child(entity.table()) {
         Some(child) => {
             let target = owner_of(draft, entity, child.via, at)?;
@@ -104,16 +116,24 @@ fn check_entity(
         }
         None => classes.class_of(entity.table()).map(|_| entity),
     };
+    if !checks.checked.insert((at.cluster, owner)) {
+        return Ok(());
+    }
     let foreign = match owner {
         Some(owner) => other_owners(classes, draft, at.cluster, owner)? > 0,
         None => false,
     };
-    let runs = classes.runs(owner.is_none());
-    let mixed = runs.into_iter().try_fold(false, |mixed, run| {
+    let runs = match owner {
+        Some(_) => checks.unclassed.get_or_insert_with(|| classes.runs(false)),
+        None => checks.classed.get_or_insert_with(|| classes.runs(true)),
+    };
+    for &run in runs.iter() {
         let range = RowKey::tables_range(Scope::Branch, at.cluster, run);
-        Ok::<_, Error>(mixed || draft.count(&range)? > 0)
-    })?;
-    match foreign || mixed {
+        if draft.count(&range)? > 0 {
+            return Err(refuse(GraphBreach::SamePartition, entity));
+        }
+    }
+    match foreign {
         true => Err(refuse(GraphBreach::SamePartition, entity)),
         false => Ok(()),
     }

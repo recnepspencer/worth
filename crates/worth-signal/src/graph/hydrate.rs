@@ -317,7 +317,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         for settled in parts.nodes {
             let node = settled.node.index();
             let deps = settled.reads.into_iter().map(dep_of).collect();
-            self.relink(node, deps);
+            self.stage_relink(node, deps);
             // Admission checked every node, so its slot is always found.
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.value = settled.value;
@@ -343,6 +343,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);
         }
+        self.flush_readers();
     }
 }
 

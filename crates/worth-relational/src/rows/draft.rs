@@ -11,7 +11,7 @@ use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
 use super::read_set::{ReadSet, SettlementReads};
-use super::space::{RowChange, RowSpace};
+use super::space::{RangeStamp, RowChange, RowSpace};
 use crate::Error;
 
 /// Records each key's first pre-stage state: candidate snapshot for O(touched)
@@ -195,8 +195,8 @@ impl Draft {
     }
 
     pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
-        self.note_range_read(range)?;
-        self.candidate.count(range)
+        let seen = self.note_range_read(range)?;
+        self.candidate.count(range, seen.count)
     }
 
     /// Capture each pre-stage cell once, including indirect edge cleanup.
@@ -333,12 +333,14 @@ impl Draft {
     }
 
     /// Records a range read so the fence re-checks count and newest stamp.
-    pub(crate) fn note_range_read(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
+    pub(crate) fn note_range_read(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+    ) -> Result<RangeStamp, Error> {
         let bounds = (*range.start(), *range.end());
-        if let Entry::Vacant(entry) = self.reads.ranges.entry(Reverse(bounds)) {
-            let seen = self.candidate.base().range_stamp(range)?;
-            entry.insert(seen);
+        match self.reads.ranges.entry(Reverse(bounds)) {
+            Entry::Occupied(entry) => Ok(*entry.get()),
+            Entry::Vacant(entry) => Ok(*entry.insert(self.candidate.base().range_stamp(range)?)),
         }
-        Ok(())
     }
 }
