@@ -1,7 +1,8 @@
 //! Disclosure of a proposed merge across its two pinned views.
 use super::{DisclosedLookup, ReadView};
+use crate::commit::{DisputePair, Tx};
 use crate::naming::{is_lineage_row, LineageSource, Record};
-use crate::rows::{ClusterSpec, RowKey, PRESENCE};
+use crate::rows::{ClusterSpec, DerivedDispute, RowKey, PRESENCE};
 use crate::Error;
 use std::collections::BTreeSet;
 impl ReadView {
@@ -85,5 +86,110 @@ impl ReadView {
             }
         }
         Ok(true)
+    }
+}
+
+impl DisputePair {
+    /// Every side on which the output or an alternative stands must
+    /// disclose it, including the output's folded input policy.
+    fn visible(&self, views: &[&ReadView]) -> Result<bool, Error> {
+        let output = RowKey::new(crate::rows::Scope::Branch, 0, self.subject, self.output);
+        let [a, b] = self.rows;
+        Ok(ReadView::merge_choice_visible(views, &output)?
+            && ReadView::merge_choice_visible(views, &crate::rows::out_key(a, self.relation, b))?)
+    }
+}
+
+impl DerivedDispute {
+    pub fn visible(&self, views: &[&ReadView]) -> Result<bool, Error> {
+        DisputePair {
+            subject: self.subject,
+            output: self.output,
+            relation: self.relation,
+            rows: [self.target, self.source],
+        }
+        .visible(views)
+    }
+}
+
+impl Tx {
+    /// Only disclosed pairs can affect a review. An unassignable pair
+    /// blocks the landing projection without offering a direction.
+    pub fn preview_disputes(
+        &self,
+        views: Option<[&ReadView; 2]>,
+    ) -> Result<(Vec<DerivedDispute>, bool), Error> {
+        let Some(views) = views else {
+            return Ok((
+                self.derived_conflicts().to_vec(),
+                !self.unassignable_disputes().is_empty(),
+            ));
+        };
+        let mut choices = Vec::new();
+        for &dispute in self.derived_conflicts() {
+            if dispute.visible(&views)? {
+                choices.push(dispute);
+            }
+        }
+        for pair in self.unassignable_disputes() {
+            if pair.visible(&views)? {
+                return Ok((choices, true));
+            }
+        }
+        Ok((choices, false))
+    }
+}
+
+impl crate::git::Resolutions {
+    /// An earlier choice does not outlive the reader's authority.
+    pub fn require_disclosed(&self, views: [&ReadView; 2]) -> Result<(), Error> {
+        for dispute in self.derived.keys() {
+            if !dispute.visible(&views)? {
+                return Err(Error::MergePlanChanged);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReadView {
+    /// Recheck the exact dispute against the current views before accepting
+    /// an answer. Use the same lowered manual rule as merge escalation.
+    pub fn admit_merge_choices(
+        &self,
+        source: &Self,
+        rows: &[&crate::git::MergeConflict],
+        derived: Option<&crate::rows::DerivedDispute>,
+    ) -> Result<(), Error> {
+        use worth_authz::{Ability, GrantTarget};
+        let views = [self, source];
+        if let Some(dispute) = derived
+            && !dispute.visible(&views)?
+        {
+            return Err(Error::MergePlanChanged);
+        }
+        for row in rows {
+            if !Self::merge_choice_visible(&views, &row.row_key())? {
+                return Err(Error::MergePlanChanged);
+            }
+            if row.kind() == crate::git::ConflictKind::Manual
+                && let Some(id) = self
+                    .schema()
+                    .aspect(row.aspect())?
+                    .manual_rule()
+                    .and_then(|rule| rule.resolution_ability())
+            {
+                let ability = Ability::Custom(id);
+                if !self.permits_acting(ability, GrantTarget::Entity(row.entity()))? {
+                    return Err(worth_authz::Error::RowsOutOfReach {
+                        ability,
+                        branch: self.branch(),
+                        unreachable: 1,
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(())
     }
 }

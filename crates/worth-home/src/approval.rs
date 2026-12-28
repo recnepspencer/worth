@@ -29,6 +29,8 @@ impl Home {
         )?;
         if landing.preview.proposal.digest() != proposal.digest()
             || !landing.preview.conflicts.is_empty()
+            || !landing.preview.derived.is_empty()
+            || landing.preview.unassignable
         {
             return Err(Error::MergePlanChanged);
         }
@@ -45,14 +47,17 @@ impl Home {
         let subject = proposal.subject();
         let target = subject.target();
         let expected = proposal.digest();
-        let review = if let Operation::Branch(p, _) = &proposal.operation
-            && let Some(s) = p.signed()
+        let review = if let Operation::Branch(p, choices) = &proposal.operation
+            && (p.signed().is_some() || choices.has_derived_choices())
         {
             let root = self.root()?;
             let (BranchMergePair { target: _, source }, _) = proposal.merge_source()?;
             let pair = BranchMergePair { target, source };
             let views = self.views_of(&root, pair, reader)?;
-            s.check(self.review_basis(&root, pair)?, &views)?;
+            choices.require_disclosed([&views.0, &views.1])?;
+            if let Some(s) = p.signed() {
+                s.check(self.review_basis(&root, pair)?, &views)?;
+            }
             Some((root, views))
         } else {
             None
@@ -72,17 +77,21 @@ impl Home {
                 ) => {
                     limits.grant(root, actor.on_branch(source))?;
                     let (into, from, (_, bases)) = self.plan(root, target, source)?;
-                    let inputs = merge_inputs(root, (into, from), &bases)?;
+                    let mut inputs = merge_inputs(root, (into, from), &bases)?;
+                    inputs.source_keys.extend(choices.derived_writes());
                     let head = &root.commit(into)?.snapshot.rows;
-                    let touched = if let Some(s) = publication.signed() {
-                        let (old, views) = review.as_ref().ok_or(Error::StalePlan)?;
-                        if s.basis != self.review_basis(root, BranchMergePair { target, source })?
+                    if let Some((old, views)) = &review
+                        && ((into, from) != (views.0.commit(), views.1.commit())
                             || !root.authority_unchanged(old, [target, source])?
                             || self.posture_on_root(old, target, reader, at)?
                                 != views.0.posture()?
                             || self.posture_on_root(old, source, reader, at)?
-                                != views.1.posture()?
-                        {
+                                != views.1.posture()?)
+                    {
+                        return Err(Error::MergePlanChanged);
+                    }
+                    let touched = if let Some(s) = publication.signed() {
+                        if s.basis != self.review_basis(root, BranchMergePair { target, source })? {
                             return Err(Error::MergePlanChanged);
                         }
                         s.touched.clone()

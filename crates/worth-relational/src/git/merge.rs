@@ -36,7 +36,7 @@ use worth_value::encode_column;
 use super::manual::ManualMerge;
 use super::{MergeDecision, SharedCounters};
 use crate::naming::is_lineage_row;
-use crate::rows::{Atom, RowKey, RowSpace, Scope, StoredCell};
+use crate::rows::{Atom, DerivedDispute, RowKey, RowSpace, Scope, StoredCell};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -56,7 +56,10 @@ pub enum Side {
 /// A caller's resolutions of previewed conflicts. Its [`MergePlan`] digest
 /// names the merge it describes.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Resolutions(BTreeMap<Vec<u8>, Side>);
+pub struct Resolutions {
+    rows: BTreeMap<Vec<u8>, Side>,
+    pub(crate) derived: BTreeMap<DerivedDispute, Side>,
+}
 
 impl Resolutions {
     pub fn new() -> Self {
@@ -77,7 +80,7 @@ impl Resolutions {
         aspect: SchemaAspectId,
         side: Side,
     ) -> &mut Self {
-        self.0.insert(aspect_subject(entity, aspect), side);
+        self.rows.insert(aspect_subject(entity, aspect), side);
         self
     }
 
@@ -85,10 +88,33 @@ impl Resolutions {
     /// unresolved.
     #[must_use]
     pub fn merged_with(mut self, more: &Self) -> Self {
-        for (subject, side) in &more.0 {
-            self.0.entry(subject.clone()).or_insert(*side);
+        for (subject, side) in &more.rows {
+            self.rows.entry(subject.clone()).or_insert(*side);
+        }
+        for (key, side) in &more.derived {
+            self.derived.entry(*key).or_insert(*side);
         }
         self
+    }
+
+    pub fn choose_derived(&mut self, dispute: DerivedDispute, side: Side) {
+        self.derived.insert(dispute, side);
+    }
+
+    pub fn derived_choice(&self, dispute: &DerivedDispute) -> Option<Side> {
+        self.derived.get(dispute).copied()
+    }
+
+    pub fn has_derived_choices(&self) -> bool {
+        !self.derived.is_empty()
+    }
+
+    /// Include both halves in the approval's touched placements, even
+    /// when one endpoint has no changes in the source contribution.
+    pub fn derived_writes(&self) -> impl Iterator<Item = RowKey> + '_ {
+        self.derived
+            .iter()
+            .flat_map(|(d, side)| d.alternative(*side).keys())
     }
 
     /// The worth-merge plan these resolutions make for one merge in
@@ -104,9 +130,23 @@ impl Resolutions {
     ) -> Result<MergePlan, Error> {
         let mut plan = MergePlan::new(target, source, bases);
         plan.resolve(PLAN_HOME, &home.to_bytes())?;
-        for (subject, side) in &self.0 {
+        for (subject, side) in &self.rows {
             plan.resolve(
                 subject,
+                match side {
+                    Side::Target => b"target",
+                    Side::Source => b"source",
+                },
+            )?;
+        }
+        for (dispute, side) in &self.derived {
+            let mut subject = b"worth.relational.merge_plan.derived".to_vec();
+            // Even a source-pinned vote must not carry an answer over to
+            // a different target's evaluation of the same pair.
+            subject.extend(target.to_bytes());
+            subject.extend(encode_column(dispute)?.as_bytes());
+            plan.resolve(
+                &subject,
                 match side {
                     Side::Target => b"target",
                     Side::Source => b"source",
@@ -117,14 +157,14 @@ impl Resolutions {
     }
 
     pub fn choose_key(&mut self, key: &RowKey, side: Side) {
-        self.0.insert(subject(key), side);
+        self.rows.insert(subject(key), side);
     }
 
     pub fn choice(&self, key: &RowKey) -> Option<Side> {
-        if self.0.is_empty() {
+        if self.rows.is_empty() {
             return None;
         }
-        self.0.get(&subject(key)).copied()
+        self.rows.get(&subject(key)).copied()
     }
 }
 

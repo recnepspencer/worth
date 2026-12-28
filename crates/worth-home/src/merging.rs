@@ -22,9 +22,33 @@ use worth_relational::{
 pub struct MergePreview {
     pub proposal: crate::ApprovalProposal,
     pub conflicts: Vec<MergeConflict>,
+    pub derived: Vec<worth_relational::DerivedDispute>,
+    /// A disclosed producer pair has no justified target/source assignment.
+    pub unassignable: bool,
     pub fast_forward: bool,
     pub up_to_date: bool,
 }
+impl Home {
+    /// Both heads, the target movement and the merge bases on this root.
+    pub(super) fn plan(
+        &self,
+        root: &worth_relational::DbRoot,
+        target: BranchId,
+        source: BranchId,
+    ) -> Result<Planned, Error> {
+        let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
+        let (advance, bases) = root.graph.advance(into, from)?;
+        Ok((into, from, (advance, bases)))
+    }
+}
+
+/// The two heads, movement and merge bases before applying resolutions.
+pub(super) type Planned = (
+    CommitId,
+    CommitId,
+    (worth_merge::MergeAdvance, Vec<CommitId>),
+);
+
 impl Home {
     /// Fast-forward or commit a three-way merge on the target, holding both lanes in ascending
     /// order. An up-to-date target needs no new commit. Unresolved conflicts, changed plans,
@@ -71,7 +95,11 @@ impl Home {
             )?
         };
         let rows = crate::merge_touches::Changes::merging(inputs, None);
-        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
+        let conflicts = self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)?;
+        if conflicts.is_empty() {
+            tx.apply_derived_choices(decided.0, self.shared.config.workers)?;
+        }
+        Ok(conflicts)
     }
     /// Track each inspected key for the commit fence. Only a replay has no shared ancestry with
     /// its supplied base. Derived outputs and unique claims are rebuilt from the merged rows.

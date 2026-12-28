@@ -9,10 +9,8 @@ use worth_id::{BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
     admit, ConflictKind, DbRoot, GatePass, LoggedWrite, MergeReviewRow, PreviewMergeOp, ReadView,
-    Reader, Resolutions, RootDelta, RowKey, Side, WriteRecordsOp,
+    Reader, Resolutions, RootDelta, Side, WriteRecordsOp,
 };
-
-type Choices = [(RowKey, bool)];
 
 fn heads(
     root: &DbRoot,
@@ -21,10 +19,13 @@ fn heads(
     Ok([root.reference(target)?.head, root.reference(source)?.head])
 }
 
-fn resolutions(choices: &Choices) -> Resolutions {
+fn resolutions(draft: &MergeReviewRow) -> Resolutions {
     let mut result = Resolutions::new();
-    for (key, source) in choices {
+    for (key, source) in &draft.choices {
         result.choose_key(key, if *source { Side::Source } else { Side::Target });
+    }
+    for &(dispute, source) in &draft.derived {
+        result.choose_derived(dispute, if source { Side::Source } else { Side::Target });
     }
     result
 }
@@ -49,7 +50,7 @@ impl Home {
             let views = self.views_of(now, pair, reader)?;
             limits.grant(now, views.0.audience())?;
             limits.grant(now, views.1.audience())?;
-            if heads(now, pair)? != draft.heads || !self.can_review(now, &views, &draft.choices)? {
+            if heads(now, pair)? != draft.heads || !self.can_review(now, &views, &draft)? {
                 return Err(Error::MergePlanChanged);
             }
             Ok(Some((
@@ -74,6 +75,7 @@ impl Home {
         let bound = heads(&root, pair)?;
         let mut accepted = Resolutions::new();
         let mut selected = Vec::new();
+        let mut derived = Vec::new();
         let views = self.views_of(&root, pair, reader)?;
         let seen = Some((reader, &views));
         let publication = Publication::new(intent, None, crate::proposal::Route::Merge(None));
@@ -95,7 +97,7 @@ impl Home {
         // endpoint. Each round must add a new submitted subject, so at
         // most one disclosed preview per submitted choice can be needed.
         loop {
-            let before = selected.len();
+            let before = selected.len() + derived.len();
             for conflict in &review.landing.preview.conflicts {
                 let key = &conflict.row_key();
                 if conflict.kind() != ConflictKind::Law
@@ -106,7 +108,15 @@ impl Home {
                     selected.push((*key, side == Side::Source));
                 }
             }
-            if selected.len() == before {
+            for dispute in &review.landing.preview.derived {
+                if accepted.derived_choice(dispute).is_none()
+                    && let Some(side) = choices.derived_choice(dispute)
+                {
+                    accepted.choose_derived(*dispute, side);
+                    derived.push((*dispute, side == Side::Source));
+                }
+            }
+            if selected.len() + derived.len() == before {
                 return Err(Error::MergePlanChanged);
             }
             if accepted == *choices {
@@ -118,6 +128,7 @@ impl Home {
             heads: bound,
             digest: expected,
             choices: selected,
+            derived,
         })
     }
     /// No draft and newly withheld choices answer alike.
@@ -142,10 +153,10 @@ impl Home {
             if heads(&root, pair)? != draft.heads {
                 return Err(Error::MergePlanChanged);
             }
-            if !self.can_review(&root, &views, &draft.choices)? {
+            if !self.can_review(&root, &views, &draft)? {
                 return Ok(None);
             }
-            let choices = resolutions(&draft.choices);
+            let choices = resolutions(&draft);
             let publication = Publication::new(intent, None, crate::proposal::Route::Merge(None));
             let mut review = self.reviewed(
                 &pass,
@@ -185,7 +196,7 @@ impl Home {
         &self,
         root: &Arc<DbRoot>,
         (target, source): &(ReadView, ReadView),
-        choices: &Choices,
+        draft: &MergeReviewRow,
     ) -> Result<bool, Error> {
         for view in [target, source] {
             if !view.allows_on_branch(Ability::Enter)? || !view.allows_on_branch(Ability::Read)? {
@@ -201,8 +212,13 @@ impl Home {
         if !actor.allows_on_branch(Ability::Merge)? && !actor.allows_on_branch(Ability::Approve)? {
             return Ok(false);
         }
-        for (key, _) in choices {
+        for (key, _) in &draft.choices {
             if !ReadView::merge_choice_visible(&[target, source], key)? {
+                return Ok(false);
+            }
+        }
+        for (dispute, _) in &draft.derived {
+            if !dispute.visible(&[target, source])? {
                 return Ok(false);
             }
         }

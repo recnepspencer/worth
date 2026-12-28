@@ -39,6 +39,22 @@ impl BranchDerived {
         self.head
     }
 
+    /// Read one producer answer without hydrating the rest of the head.
+    pub(crate) fn emissions(
+        &self,
+        target: Target,
+    ) -> Result<Option<crate::schema::Emissions>, Error> {
+        let Some(part) = self.tree.get(&target)? else {
+            return Ok(None);
+        };
+        Ok(part
+            .load()?
+            .value
+            .as_ref()
+            .ok()
+            .map(|(_, emitted)| emitted.clone()))
+    }
+
     pub(crate) fn empty(head: CommitId, pages: &Pages) -> Self {
         Self {
             head,

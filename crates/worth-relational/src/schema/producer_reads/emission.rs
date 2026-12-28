@@ -39,6 +39,7 @@ pub(super) struct Building {
     pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(super) rows: BTreeMap<Local, super::Fields>,
     links: BTreeSet<super::emitted::Link>,
+    pub(super) disputes: BTreeSet<super::emitted::Alternatives>,
     pub(super) names: BTreeMap<Local, PlannedName>,
 }
 
@@ -46,6 +47,7 @@ impl Building {
     pub(super) fn freeze(self) -> super::Emissions {
         super::Emissions {
             children: self.children.into(),
+            disputes: (!self.disputes.is_empty()).then(|| std::sync::Arc::new(self.disputes)),
             rows: self.rows.into(),
             links: (!self.links.is_empty()).then(|| std::sync::Arc::new(self.links)),
             names: self.names.into(),

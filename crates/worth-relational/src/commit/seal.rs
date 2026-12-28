@@ -87,6 +87,8 @@ pub enum MergeSeal<'a> {
         review: Option<ReplayReview<'a>>,
         restamped: Vec<Restamp>,
         from: Option<BranchId>,
+        /// A reapplication can disclose conflicts only through its admitted history.
+        disclose: Option<&'a dyn Fn(&Tx, CommitId) -> Result<(), Error>>,
     },
 }
 
@@ -157,16 +159,44 @@ pub(crate) fn seal(
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining((&edited, &restamped), settled, &work)?;
     drop(edited);
-    let merge_from = if let Some(MergeSeal::Branch {
-        source, readmit, ..
-    }) = merge
-    {
-        let unchanged = unchanged_keys(&tx, &refreshed)?;
-        readmit(&mut tx, &unchanged)?;
-        Some(source)
-    } else {
-        None
+    // Reapplying a merge is a direct write with a real second parent.
+    // The final settlement decides whether either kind of merge can land.
+    tx.disputes = match &settled {
+        Some(settlement) => settlement.disputes(&tx, &work)?,
+        None => Default::default(),
     };
+    if !tx.unassignable_disputes().is_empty() {
+        return Err(Error::ReleaseUnavailable);
+    }
+    let merge_from = match merge {
+        Some(MergeSeal::Branch {
+            source, readmit, ..
+        }) => {
+            let unchanged = unchanged_keys(&tx, &refreshed)?;
+            readmit(&mut tx, &unchanged)?;
+            Some(source)
+        }
+        Some(MergeSeal::Direct { disclose, .. }) => {
+            if !tx.derived_conflicts().is_empty()
+                && let Some(from) = tx.advancing.merge_source
+                && tx.authority.disclosure_audience().is_some()
+            {
+                disclose.ok_or(Error::ReleaseUnavailable)?(&tx, from)?;
+            }
+            None
+        }
+        None if !tx.derived_conflicts().is_empty()
+            && tx.authority.disclosure_audience().is_some() =>
+        {
+            return Err(Error::ReleaseUnavailable);
+        }
+        None => None,
+    };
+    if !tx.derived_conflicts().is_empty() {
+        return Err(Error::MergeConflicts {
+            conflicts: tx.derived_conflicts().len(),
+        });
+    }
     let (writes, home) = checked.into_writes();
     if !tx.reference.is_live()
         && home

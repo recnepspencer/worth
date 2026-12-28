@@ -180,18 +180,12 @@ impl ReadView {
                 budget,
                 uncancellable_token(),
             );
-            if self.schema.staged_indexes() {
-                let lookups = state.settle_history(
-                    &self.schema,
-                    rows,
-                    &self.selected.snapshot.indexes,
-                    &work,
-                )?;
+            let lookups =
+                state.settle_history(&self.schema, rows, &self.selected.snapshot.indexes, &work)?;
+            if lookups != 0 {
                 self.selected
                     .rank_lookups
                     .fetch_add(lookups, std::sync::atomic::Ordering::Relaxed);
-            } else {
-                state.graph.settle_eager(&work).map_err(signal)?;
             }
             whole = !state.has_deferred() && state.all_settled()?;
         }

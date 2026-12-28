@@ -103,6 +103,7 @@ pub struct MergeReviewRow {
     pub heads: [CommitId; 2],
     pub digest: ApprovalDigest,
     pub choices: Vec<(RowKey, bool)>,
+    pub derived: Vec<(super::DerivedDispute, bool)>,
 }
 
 impl MergeReviewRow {
@@ -135,17 +136,19 @@ impl MergeReviewRow {
             .heads
             .map(|id| Value::Bytes(InlineBytes::from_array(&id.to_bytes())));
         let bytes = encode_column(&self.choices)?;
+        let derived = encode_column(&self.derived)?;
         Ok(cell(vec![
             target,
             source,
             Value::Bytes(InlineBytes::from_array(self.digest.as_bytes())),
             Value::Bytes(InlineBytes::try_new(bytes.into_vec())?),
+            Value::Bytes(InlineBytes::try_new(derived.into_vec())?),
         ]))
     }
 
     pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
         let fields = cell.fields()?;
-        let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(digest), Value::Bytes(bytes)] =
+        let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(digest), Value::Bytes(bytes), Value::Bytes(derived)] =
             fields
         else {
             return Err(Error::Corrupt("merge review record"));
@@ -165,6 +168,7 @@ impl MergeReviewRow {
                     .map_err(|_| Error::Corrupt("merge review digest"))?,
             ),
             choices: decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)?,
+            derived: decode_admitted(derived.as_bytes(), DecodeBudget::STORED)?,
         })
     }
 }

@@ -91,6 +91,7 @@ pub struct Tx {
     pub(crate) observations: super::Observations,
     /// A merge preview's reader: only what it observes refuses (S8).
     pub(crate) previewer: Option<Observes>,
+    pub(super) disputes: super::disputes::Disputes,
     pub(super) blobs: super::blobs::Attachments,
     /// Its nonce distinguishes transactions prepared on the same head.
     pub(super) rehearsing: super::rehearsal::Rehearsing,

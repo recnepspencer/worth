@@ -34,9 +34,9 @@ pub use cell::{cell, RowVersion, StoredCell, AUTHORED};
 pub(crate) use cell::{phase_stamp, Atom, OUTPUTS, REPOINTED};
 pub use codec::{
     decode_witnesses, settled_from, source_record, validate_emission, validate_witness,
-    witness_list, ApprovalRow, BranchSharingRow, CommitWrite, CustodyRow, DirectoryRow, EffectRow,
-    EmissionSource, GrantRow, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
-    ReferenceMarkerRow, TagRow, UniqueClaimRow,
+    witness_list, ApprovalRow, BranchSharingRow, CommitWrite, CustodyRow, DerivedDispute,
+    DirectoryRow, EffectRow, EmissionSource, GrantRow, LoggedWrite, MergeReviewRow, NameHolderRow,
+    PrincipalRow, ReferenceMarkerRow, TagRow, UniqueClaimRow,
 };
 pub(crate) use codec::{
     ownership, witness_back, witness_basis, witness_records, EffectProgress, KeptMerge,

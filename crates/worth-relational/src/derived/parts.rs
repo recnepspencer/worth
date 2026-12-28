@@ -27,6 +27,7 @@ impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.relational.derived_settled", 6)
             .__derived_field("changed", Stamp::FINGERPRINT)
+            .__derived_field("emissions", crate::schema::Emissions::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
             .__derived_field("region", RowRegion::FINGERPRINT)
             .__derived_field("value", StoredCell::FINGERPRINT);

@@ -75,7 +75,7 @@ impl<P: WorthProgram> RevertReview<P> {
         Self {
             core: Arc::downgrade(core),
             reader,
-            disputes: Disputes::issue(core, plan.conflicts()),
+            disputes: Disputes::issue(core, plan.conflicts(), Vec::new()),
             plan,
             program: PhantomData,
         }

@@ -3140,6 +3140,31 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Hidden disputes keep the target during inspection and may prevent landing.
   Preview the complete choices again, then pass `Some(&choices)` and
   `Some(review.digest())` from that final preview to `merge_branch`.
+- **Producer disputes.** A required producer can call
+  `reads.dispute_precedence::<Precedes>(a, b)?` and return its ordinary
+  ambiguous answer. Both rows must be authored, readable by the producer
+  and in its disclosure class. Declare `Precedes` as a directed relation
+  from that row type to itself, with no independent edge row. WORTH
+  reviews a pair only when neither input's settled answer reported it.
+  One row exclusive to a head is enough to assign the pair if the other
+  row is shared or exclusive to the opposite head. For example, an edit
+  to a shared rule on the target can conflict with a source insertion.
+  For a disclosed pair with that assignment, `review.derived_conflicts()`
+  gives the reviewer a choice. Inspect `conflict.subject()` and
+  `conflict.alternative::<Precedes>(Side::Source)` to see the producer's
+  subject and the proposed edge from the source row to the target row.
+  `review.choose_derived(&mut choices, conflict, Side::Target)?` selects
+  the reverse edge. Argument order does not decide either direction.
+  The undecided candidate remains readable. Each choice is part of the
+  approval digest and saved draft. WORTH checks the producer's alternatives
+  again, admits the edge as an authored write and settles the result in
+  the merge commit. If both rows are shared or both are exclusive to the
+  same head, WORTH cannot assign directions. A reviewer who can see the
+  pair can still read the candidate with `with_candidate`, but `landed()`
+  returns `None` and there is no choice for that pair. Hidden pairs leave
+  the disclosed preview unchanged. Any outstanding new dispute blocks
+  publication. An unassignable or undisclosed pair returns
+  `ReleaseUnavailable` at publication.
 - **Save partial choices.** Preview the choices you have so far with
   `let review = branches.preview_merge(source, Some(&choices))?;` and call
   `branches.save_merge_review_choices(source, &choices, review.digest())?`.

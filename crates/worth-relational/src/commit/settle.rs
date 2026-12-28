@@ -394,7 +394,7 @@ pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(
     tx.retire_unwitnessed()?;
     let work = issue_root_work(workers, tx.budget, uncancellable_token());
     if let Some(settlement) = settle(tx, &work, false)? {
-        tx.rehearsed(settlement);
+        tx.rehearsed(settlement, &work)?;
     }
     Ok(())
 }

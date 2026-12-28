@@ -7,6 +7,7 @@ use worth_value::{
     ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, WorthBinaryValue,
 };
 
+pub(super) type Alternatives = (u32, (worth_id::EntityId, worth_id::EntityId));
 pub(super) type Link = (u32, (EmittedEndpoint, EmittedEndpoint));
 pub(crate) type Fields = Frozen<u32, StoredCell>;
 pub(crate) type EmittedRows = Frozen<Local, Fields>;
@@ -17,6 +18,7 @@ pub(crate) struct Emissions {
     /// Dynamic keyed child nodes published by this node (`child_key -> payload`).
     pub(crate) children: Children,
     pub(crate) rows: EmittedRows,
+    pub(crate) disputes: Option<Arc<BTreeSet<Alternatives>>>,
     pub(crate) links: Option<Arc<BTreeSet<Link>>>,
     pub(crate) names: Frozen<Local, PlannedName>,
 }
@@ -26,17 +28,19 @@ impl Emissions {
         self.children.is_empty()
             && self.rows.is_empty()
             && self.links.is_none()
+            && self.disputes.is_none()
             && self.names.is_empty()
     }
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 5);
-    const MIN_WIRE_BYTES: usize = 16;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 6);
+    const MIN_WIRE_BYTES: usize = 20;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.children)?;
         out.write(&self.rows)?;
         out.write(self.links.as_deref().unwrap_or(&BTreeSet::new()))?;
+        out.write(self.disputes.as_deref().unwrap_or(&BTreeSet::new()))?;
         out.write(&self.names)
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -46,6 +50,10 @@ impl WorthBinaryValue for Emissions {
             links: {
                 let links: BTreeSet<Link> = input.read()?;
                 (!links.is_empty()).then(|| Arc::new(links))
+            },
+            disputes: {
+                let disputes: BTreeSet<Alternatives> = input.read()?;
+                (!disputes.is_empty()).then(|| Arc::new(disputes))
             },
             names: input.read()?,
         })
