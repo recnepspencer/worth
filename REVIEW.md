@@ -157,6 +157,9 @@ each project's `mutants.py` killed, executable Rust conformance vectors), and
 keep formal targets out of the ordinary Rust compile closure. Follow
 [formal-verification](skills/formal-verification/SKILL.md).
 
+For Rust crate splits and dependency cuts, apply all six checks in
+[crate-split](skills/crate-split/SKILL.md).
+
 For Public storage, cold residency, lineage/naming, indexes, branching/forking,
 undo/checkout, and graph traversal, verify the 3-layer complexity stack:
 (1) Verus ghost-fuel / `decreases` step bounds or Lean 4 `TimeM` step-count
