@@ -213,9 +213,11 @@ fn no_proof_survives_a_write_inside_a_scanned_range() {
     let source = home.source;
     let reads = [SettledRead::Range {
         source,
-        low: 3,
-        high: 6,
-        part: None,
+        keys: std::sync::Arc::new(worth_signal::RangeKeys {
+            low: 3,
+            high: 6,
+            part: None,
+        }),
         count: 0,
         newest: None,
     }];

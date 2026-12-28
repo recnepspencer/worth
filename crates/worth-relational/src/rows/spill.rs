@@ -13,6 +13,7 @@
 //! their fields are private and their constructors crate-private, so a
 //! reference in a row always names bytes this crate classified or decoded.
 
+use std::sync::{Arc, Weak};
 use worth_id::usize_to_u64;
 use worth_store::BlobStore;
 use worth_value::{BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
@@ -118,9 +119,14 @@ enum StoredValueInner {
     /// Shorter than the threshold, or of a kind that never spills.
     Inline(Value),
     /// Spilled, with the bytes still in memory.
-    Resident { spill: SpillRef, value: Value },
-    /// Spilled, with only the reference in memory.
-    Cold { spill: SpillRef },
+    Resident { spill: SpillRef, value: Arc<Value> },
+    /// A later decision in the same publication batch may read the row
+    /// before the blob flush. Borrow the delta's allocation until then.
+    /// Once that owner drops, only the durable reference can serve it.
+    Cold {
+        spill: SpillRef,
+        pending: Weak<Value>,
+    },
 }
 
 impl StoredValue {
@@ -131,7 +137,10 @@ impl StoredValue {
                     kind,
                     blob: blob_ref(bytes),
                 };
-                Self(StoredValueInner::Resident { spill, value })
+                Self(StoredValueInner::Resident {
+                    spill,
+                    value: Arc::new(value),
+                })
             }
             None => Self(StoredValueInner::Inline(value)),
         }
@@ -168,7 +177,10 @@ impl StoredValue {
 
     /// A spilled field as a page or a log record names it.
     pub(crate) fn cold(spill: SpillRef) -> Self {
-        Self(StoredValueInner::Cold { spill })
+        Self(StoredValueInner::Cold {
+            spill,
+            pending: Weak::new(),
+        })
     }
 
     /// The blob this field keeps alive: an explicit blob field's, or the
@@ -177,7 +189,7 @@ impl StoredValue {
     pub fn held_blob(&self) -> Option<&BlobRef> {
         match &self.0 {
             StoredValueInner::Inline(value) => value.held_blob(),
-            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill } => {
+            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill, .. } => {
                 Some(&spill.blob)
             }
         }
@@ -187,7 +199,7 @@ impl StoredValue {
     pub fn value_kind(&self) -> ValueKind {
         match &self.0 {
             StoredValueInner::Inline(value) => value.kind(),
-            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill } => {
+            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill, .. } => {
                 match spill.kind {
                     SpillKind::Bytes => ValueKind::Bytes,
                     SpillKind::Text => ValueKind::Text,
@@ -200,7 +212,7 @@ impl StoredValue {
     pub fn spill(&self) -> Option<&SpillRef> {
         match &self.0 {
             StoredValueInner::Inline(_) => None,
-            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill } => {
+            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill, .. } => {
                 Some(spill)
             }
         }
@@ -219,7 +231,7 @@ impl StoredValue {
     pub(crate) fn withheld(&self) -> Result<Value, Error> {
         match &self.0 {
             StoredValueInner::Inline(value) => Ok(value.clone()),
-            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill } => {
+            StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill, .. } => {
                 Ok(match spill.kind {
                     SpillKind::Bytes => Value::Bytes(InlineBytes::try_new(Vec::new())?),
                     SpillKind::Text => Value::text(String::new()),
@@ -231,9 +243,8 @@ impl StoredValue {
     /// The field's value while it is in memory.
     pub(super) fn held(&self) -> Option<&Value> {
         match &self.0 {
-            StoredValueInner::Inline(value) | StoredValueInner::Resident { value, .. } => {
-                Some(value)
-            }
+            StoredValueInner::Inline(value) => Some(value),
+            StoredValueInner::Resident { value, .. } => Some(value),
             StoredValueInner::Cold { .. } => None,
         }
     }
@@ -241,9 +252,9 @@ impl StoredValue {
     /// The field with its bytes in memory, read and checked when cold.
     pub(super) fn warm(&self, pages: &Pages) -> Result<Self, Error> {
         match &self.0 {
-            StoredValueInner::Cold { spill } => Ok(Self(StoredValueInner::Resident {
+            StoredValueInner::Cold { spill, .. } => Ok(Self(StoredValueInner::Resident {
                 spill: *spill,
-                value: self.materialize(pages)?,
+                value: Arc::new(self.materialize(pages)?),
             })),
             StoredValueInner::Inline(_) | StoredValueInner::Resident { .. } => Ok(self.clone()),
         }
@@ -265,10 +276,14 @@ impl StoredValue {
     /// digest and, for text, its encoding.
     pub(crate) fn materialize(&self, pages: &Pages) -> Result<Value, Error> {
         let spill = match &self.0 {
-            StoredValueInner::Inline(value) | StoredValueInner::Resident { value, .. } => {
-                return Ok(value.clone())
+            StoredValueInner::Inline(value) => return Ok(value.clone()),
+            StoredValueInner::Resident { value, .. } => return Ok((**value).clone()),
+            StoredValueInner::Cold { spill, pending } => {
+                if let Some(value) = pending.upgrade() {
+                    return Ok((*value).clone());
+                }
+                spill
             }
-            StoredValueInner::Cold { spill } => spill,
         };
         let bytes = pages.blob(&spill.blob)?;
         let named = blob_ref(&bytes) == spill.blob;
@@ -294,8 +309,10 @@ impl PartialEq for StoredValue {
         match (&self.0, &other.0) {
             (StoredValueInner::Inline(a), StoredValueInner::Inline(b)) => a == b,
             (
-                StoredValueInner::Resident { spill: a, .. } | StoredValueInner::Cold { spill: a },
-                StoredValueInner::Resident { spill: b, .. } | StoredValueInner::Cold { spill: b },
+                StoredValueInner::Resident { spill: a, .. }
+                | StoredValueInner::Cold { spill: a, .. },
+                StoredValueInner::Resident { spill: b, .. }
+                | StoredValueInner::Cold { spill: b, .. },
             ) => a == b,
             (
                 StoredValueInner::Inline(_),
@@ -310,3 +327,24 @@ impl PartialEq for StoredValue {
 }
 
 impl Eq for StoredValue {}
+
+impl super::StoredCell {
+    /// The same cell without the bytes held by the publishing delta. Keep
+    /// inline siblings and the exact spill references, including their kind.
+    pub(crate) fn released(&self) -> Option<Self> {
+        self.unflushed().next()?;
+        Some(Self::from_slots(
+            self.slots()
+                .map(|slot| match &slot.0 {
+                    StoredValueInner::Resident { spill, value } => {
+                        StoredValue(StoredValueInner::Cold {
+                            spill: *spill,
+                            pending: Arc::downgrade(value),
+                        })
+                    }
+                    StoredValueInner::Inline(_) | StoredValueInner::Cold { .. } => slot,
+                })
+                .collect(),
+        ))
+    }
+}

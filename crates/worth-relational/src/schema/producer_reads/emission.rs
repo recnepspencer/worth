@@ -34,40 +34,22 @@ pub(crate) enum PlannedName<B = (u32, Occurrence)> {
     Retire,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Emissions {
-    /// Dynamic keyed child nodes published by this node (`child_key -> payload`).
-    pub(crate) children: BTreeMap<InlineBytes, InlineBytes>,
-    pub(crate) rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
-    pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
-    pub(crate) names: BTreeMap<Local, PlannedName>,
+#[derive(Default)]
+pub(super) struct Building {
+    pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
+    pub(super) rows: BTreeMap<Local, super::Fields>,
+    links: BTreeSet<super::emitted::Link>,
+    pub(super) names: BTreeMap<Local, PlannedName>,
 }
 
-impl Emissions {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.children.is_empty()
-            && self.rows.is_empty()
-            && self.links.is_empty()
-            && self.names.is_empty()
-    }
-}
-
-impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 5);
-    const MIN_WIRE_BYTES: usize = 16;
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.write(&self.children)?;
-        out.write(&self.rows)?;
-        out.write(&self.links)?;
-        out.write(&self.names)
-    }
-    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        Ok(Self {
-            children: input.read()?,
-            rows: input.read()?,
-            links: input.read()?,
-            names: input.read()?,
-        })
+impl Building {
+    pub(super) fn freeze(self) -> super::Emissions {
+        super::Emissions {
+            children: self.children.into(),
+            rows: self.rows.into(),
+            links: (!self.links.is_empty()).then(|| std::sync::Arc::new(self.links)),
+            names: self.names.into(),
+        }
     }
 }
 
@@ -229,7 +211,7 @@ impl DerivedReads<'_, '_> {
                 return Err(Unproduced::refused("duplicate or derived emitted field"));
             }
         }
-        self.emitted.rows.insert((table.get(), key), row);
+        self.emitted.rows.insert((table.get(), key), row.into());
         self.emission_failed = false;
         Ok(())
     }

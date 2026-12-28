@@ -90,6 +90,7 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw};
 
 pub use batch::{Batch, RowChange};
 pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
+pub use dependency::RangeKeys;
 pub use explain::{Cause, Explanation, ReadRole, Reading};
 pub use impact::{CausalBudget, Impact, ImpactSeed};
 pub use layout::SourceLayout;
@@ -103,7 +104,7 @@ pub use obligation::{
 pub use reads::{OutsidePhase, Pending, Reads, ReadsClear};
 pub use regions::NoRegions;
 pub use report::{Invalidation, InvalidationCost, SettleReport};
-pub use settled::{SettledNode, SettledParts, SettledRead, SettledShape};
+pub use settled::{SettledNode, SettledOutput, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
 pub use stage::EvaluatedWave;
 pub use storage::{extend_cone_with_store, EdgeDelta, EdgeSeed, EdgeStore};

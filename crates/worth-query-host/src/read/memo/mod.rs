@@ -213,7 +213,7 @@ impl<P> PinnedSnapshot<P> {
                         };
                         (value, view, nested)
                     }
-                    Some(Lookup::Retry | Lookup::Landed(Landed::Saved(_))) => continue,
+                    Some(Lookup::Retry | Lookup::Landed(Landed::Saved(..))) => continue,
                     Some(Lookup::Lead(leader)) => {
                         if let Some((value, view)) =
                             dependencies::resident(pinned, &disclosure, key)?

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
-use worth_ptree::{Count, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_signal::{Batch, Graph, NodeId, Reads, SettledRead, Signal, SourceId};
 use worth_value::InlineBytes;
 
@@ -20,9 +20,9 @@ pub(crate) use super::target::{Target, TargetSet};
 use crate::indexes::Probes;
 use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
-    directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, StoredCell, SystemCluster,
+    directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
-use crate::schema::{row_layout, DerivedReads, Local, ProbeRows, Produced, RowStore, Schema};
+use crate::schema::{row_layout, DerivedReads, ProbeRows, Produced, RowStore, Schema};
 use crate::Error;
 
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore, RowRegions>;
@@ -70,8 +70,8 @@ pub struct DerivedState {
     pub(crate) departed: Vec<NodeId>,
     /// In-flight parent -> child membership and child -> emitted rows caches
     /// for dynamic keyed child nodes during one commit's settlement waves.
-    pub(super) prior_children: BTreeMap<Target, BTreeMap<InlineBytes, InlineBytes>>,
-    pub(super) prior_rows: BTreeMap<Target, BTreeMap<Local, BTreeMap<u32, StoredCell>>>,
+    pub(super) prior_children: super::children::Prior<crate::schema::Children>,
+    pub(super) prior_rows: super::children::Prior<crate::schema::EmittedRows>,
     /// The stages whose names later producers wait for.
     pub(super) held: super::wave::Hold,
 }
@@ -120,16 +120,15 @@ impl DerivedState {
     }
 
     /// The index regions `node`'s last evaluation read, in read order.
-    pub(crate) fn regions(&self, node: NodeId) -> Result<Vec<Arc<RowRegion>>, Error> {
+    pub(crate) fn regions(
+        &self,
+        node: NodeId,
+    ) -> Result<impl Iterator<Item = Arc<RowRegion>> + '_, Error> {
         let reads = self.graph.recorded_reads(node).map_err(signal)?;
-        Ok(reads
-            .filter_map(|read| match read {
-                SettledRead::Region { region, .. } => Some(region),
-                SettledRead::Row { .. } | SettledRead::Range { .. } | SettledRead::Node { .. } => {
-                    None
-                }
-            })
-            .collect())
+        Ok(reads.filter_map(|read| match read {
+            SettledRead::Region { region, .. } => Some(region),
+            SettledRead::Row { .. } | SettledRead::Range { .. } | SettledRead::Node { .. } => None,
+        }))
     }
 
     pub(crate) fn record_settlement(
@@ -312,8 +311,9 @@ impl DerivedState {
             .graph
             .add(node.produces(source, output, output_row))
             .map_err(signal)?;
-        let Ok(nodes) = self.nodes.insert(target, node);
-        let Ok(targets) = self.targets.insert(node, (target, output, bound, child));
+        let Ok(nodes) = std::mem::take(&mut self.nodes).edit_owned([Edit::Put(target, node)]);
+        let Ok(targets) = std::mem::take(&mut self.targets)
+            .edit_owned([Edit::Put(node, (target, output, bound, child))]);
         (self.nodes, self.targets) = (nodes, targets);
         if self.deferred.contains_key(&target) {
             Arc::make_mut(&mut self.deferred).remove(&target);
@@ -344,12 +344,12 @@ impl DerivedState {
         let Some(target) = self.target_of(node) else {
             return;
         };
-        let Ok(targets) = self.targets.remove(&node);
+        let Ok(targets) = std::mem::take(&mut self.targets).edit_owned([Edit::Remove(node)]);
         self.targets = targets;
         self.departed.push(node);
         self.touch(target);
         if self.node_of(target) == Some(node) {
-            let Ok(nodes) = self.nodes.remove(&target);
+            let Ok(nodes) = std::mem::take(&mut self.nodes).edit_owned([Edit::Remove(target)]);
             self.nodes = nodes;
         }
     }

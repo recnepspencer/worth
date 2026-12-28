@@ -66,5 +66,7 @@ pub struct ReadingStats {
     /// release, and those a released preview keeps for its landing.
     pub staged: usize,
     pub read_units: usize,
+    /// Encoded payload bytes charged to staged and resident answers.
+    pub answer_bytes: usize,
     pub held_outside: usize,
 }

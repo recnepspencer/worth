@@ -50,12 +50,6 @@ pub(super) struct SpecChain {
     pub(super) rank: u64,
     pub(super) first_order: OrderKey,
     pub(super) stages: Vec<SpecStage>,
-    pub(super) blocked_first: bool,
-}
-
-pub(super) struct SpecReads {
-    pub(super) blocked_first: bool,
-    pub(super) first_reads: Vec<SettledRead<RowKey, RowRegions>>,
 }
 
 /// The later stage a chain at `rank` runs next on its private snapshot,
@@ -338,14 +332,15 @@ pub(super) fn translate_stage(
     true
 }
 
-pub(super) fn stage_conflicts(settled: &[WaveWrites], reads: &SpecReads) -> bool {
-    if reads.blocked_first {
+pub(super) fn stage_conflicts(settled: &[WaveWrites], chain: &SpecChain) -> bool {
+    let Some(first) = chain.stages.first() else {
         // Defer blocked later ranks to the next parallel wave instead of
         // serializing them one by one inside this wave.
         return false;
-    }
+    };
     for write in settled {
-        for read in &reads.first_reads {
+        let computed = first.members.values().filter_map(|(_, c)| c.as_ref());
+        for read in computed.flat_map(|c| &c.reads) {
             match read {
                 SettledRead::Row { key, .. } => {
                     if write.exact_keys.contains(key)
@@ -354,7 +349,8 @@ pub(super) fn stage_conflicts(settled: &[WaveWrites], reads: &SpecReads) -> bool
                         return true;
                     }
                 }
-                SettledRead::Range { low, high, .. } => {
+                SettledRead::Range { keys, .. } => {
+                    let (low, high) = (keys.low, keys.high);
                     if write
                         .keys
                         .iter()

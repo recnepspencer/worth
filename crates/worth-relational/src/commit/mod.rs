@@ -52,7 +52,7 @@ mod tx_standing;
 mod tx_stored;
 mod witnessed;
 
-pub use apply::{apply, diff_rows, LogPosition};
+pub use apply::{apply, diff_rows, stage_prepared, LogPosition};
 pub(crate) use authorized::committed_facts;
 pub use blobs::unavailable;
 pub use blobs::StagedBlobId;
@@ -78,7 +78,7 @@ pub use seal::{Advancing, MergeSeal, Prepared, ReplayReview};
 pub use settle::settle_unsealed;
 pub use spills::keep_spills;
 pub use splice::{lanes_of, resplice, splice, Staged, Step};
-pub use stage::{stage, stage_prepared};
+pub use stage::stage;
 pub use stages::check_preview_changes;
 pub use stages::CommitStage;
 pub use tx::Tx;

@@ -10,7 +10,7 @@ use worth_ptree::RegionLaw;
 use worth_id::Stamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
-use crate::graph::dependency::Dep;
+use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::edges::upstream_nodes;
 use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::regions::NoRegions;
@@ -27,6 +27,19 @@ pub struct SettledParts<K, V, G: RegionLaw = NoRegions> {
     pub revision: Stamp,
     /// In node order as exported.
     pub nodes: Vec<SettledNode<K, V, G>>,
+}
+
+// v2-guard: plain-data
+/// Exported state with borrowed outputs and a stream of reads. Consumers
+/// that keep another representation can build it in a single pass.
+pub struct SettledOutput<'a, V, I> {
+    pub node: NodeId,
+    pub shape: SettledShape,
+    pub value: Option<&'a V>,
+    pub changed: Stamp,
+    pub changed_beyond_tolerance: Stamp,
+    pub anchor: Option<&'a V>,
+    pub reads: I,
 }
 
 // v2-guard: plain-data
@@ -78,9 +91,7 @@ pub enum SettledRead<K, G: RegionLaw = NoRegions> {
     /// is named were read.
     Range {
         source: SourceId,
-        low: K,
-        high: K,
-        part: Option<K>,
+        keys: Arc<RangeKeys<K>>,
         count: u64,
         newest: Option<Stamp>,
     },
@@ -117,7 +128,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// a `when` gate is holding, nodes not up to date, and every node that
     /// reads a node left out.
     pub fn export_settled(&self) -> SettledParts<K, V, G> {
-        self.parts_of(self.exportable())
+        self.parts_of(None::<[NodeId; 0]>)
     }
 
     /// [`Graph::export_settled`] restricted to `nodes`: each node named
@@ -132,26 +143,50 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         nodes: impl IntoIterator<Item = NodeId>,
     ) -> SettledParts<K, V, G> {
+        self.parts_of(Some(nodes))
+    }
+
+    /// Stream the same nodes as a whole export (None) or restricted export
+    /// (Some), in node order, without allocating a read list for each.
+    pub fn settled_outputs(
+        &self,
+        nodes: Option<impl IntoIterator<Item = NodeId>>,
+    ) -> impl Iterator<Item = SettledOutput<'_, V, impl Iterator<Item = SettledRead<K, G>> + '_>> + '_
+    {
+        let included = match nodes {
+            None => self.exportable(),
+            Some(nodes) => self.exportable_subset(nodes),
+        };
+        included.into_iter().filter_map(|node| self.settled(node))
+    }
+
+    fn exportable_subset(&self, nodes: impl IntoIterator<Item = NodeId>) -> Vec<usize> {
         let named: BTreeSet<usize> = nodes
             .into_iter()
             .filter(|node| self.check(*node).is_ok())
             .map(NodeId::index)
             .collect();
         let mut verdicts = BTreeMap::new();
-        let included = named
+        named
             .into_iter()
             .filter(|node| self.exports_through(*node, &mut verdicts))
-            .collect();
-        self.parts_of(included)
+            .collect()
     }
 
-    /// The parts holding `included`, given in node order.
-    fn parts_of(&self, included: Vec<usize>) -> SettledParts<K, V, G> {
+    fn parts_of(&self, nodes: Option<impl IntoIterator<Item = NodeId>>) -> SettledParts<K, V, G> {
         SettledParts {
             revision: self.branch.revision,
-            nodes: included
-                .into_iter()
-                .filter_map(|node| self.settled(node))
+            nodes: self
+                .settled_outputs(nodes)
+                .map(|output| SettledNode {
+                    node: output.node,
+                    shape: output.shape,
+                    value: output.value.cloned(),
+                    changed: output.changed,
+                    changed_beyond_tolerance: output.changed_beyond_tolerance,
+                    anchor: output.anchor.cloned(),
+                    reads: output.reads.collect(),
+                })
                 .collect(),
         }
     }
@@ -242,20 +277,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// The exported state of `node`; `None` for a slot past the end, which
     /// no exported node is.
-    fn settled(&self, node: usize) -> Option<SettledNode<K, V, G>> {
+    fn settled(
+        &self,
+        node: usize,
+    ) -> Option<SettledOutput<'_, V, impl Iterator<Item = SettledRead<K, G>> + '_>> {
         let slot = self.branch.slots.get(node)?;
-        let reads = slot
-            .deps
-            .observed()
-            .map(|dep| self.settled_read(&dep))
-            .collect();
-        Some(SettledNode {
+        let reads = slot.deps.observed().map(|dep| self.settled_read(&dep));
+        Some(SettledOutput {
             node: self.id(node),
             shape: self.shape(node),
-            value: slot.value.clone(),
+            value: slot.value.as_ref(),
             changed: self.stamps(node).exact,
             changed_beyond_tolerance: self.stamps(node).tolerant,
-            anchor: slot.anchor().cloned(),
+            anchor: slot.anchor(),
             reads,
         })
     }
@@ -278,9 +312,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             },
             Dep::Range { source, keys, seen } => SettledRead::Range {
                 source: SourceId::new(*source),
-                low: keys.low.clone(),
-                high: keys.high.clone(),
-                part: keys.part.clone(),
+                keys: keys.clone(),
                 count: seen.count(),
                 newest: seen.max_stamp(),
             },

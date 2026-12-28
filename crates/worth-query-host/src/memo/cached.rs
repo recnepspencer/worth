@@ -77,6 +77,14 @@ impl Cached {
             demands: self.demands.clone(),
         }
     }
+    /// Charge each admission the full shared atomic encoding. Forks may
+    /// outlive one another, so neither depends on the other's reservation.
+    pub(crate) fn answer_bytes(&self) -> usize {
+        let Value::Bytes(bytes) = self.value.as_ref() else {
+            return usize::MAX;
+        };
+        bytes.as_bytes().len()
+    }
     pub(crate) fn units(&self) -> usize {
         self.reads.units()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()

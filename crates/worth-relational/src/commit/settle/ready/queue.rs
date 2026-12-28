@@ -23,12 +23,13 @@ impl Queue {
 
     pub(super) fn add(&mut self, places: Vec<(OrderKey, NodeId)>) {
         let puts = places.into_iter().map(|(o, n)| Edit::Put((o, Some(n)), ()));
-        let Ok(next) = self.0.edit_batch(puts);
+        let Ok(next) = std::mem::take(&mut self.0).edit_owned(puts);
         self.0 = next;
     }
 
-    pub(super) fn remove(&mut self, order: OrderKey, node: NodeId) {
-        let Ok(next) = self.0.remove(&(order, Some(node)));
+    pub(super) fn remove(&mut self, places: Vec<(OrderKey, NodeId)>) {
+        let removals = places.into_iter().map(|(o, n)| Edit::Remove((o, Some(n))));
+        let Ok(next) = std::mem::take(&mut self.0).edit_owned(removals);
         self.0 = next;
     }
 

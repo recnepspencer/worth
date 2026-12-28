@@ -35,6 +35,7 @@ pub struct Counts {
     pub persists: u64,
 }
 
+#[derive(Debug, Eq, PartialEq)]
 struct Page {
     bytes: Vec<u8>,
     children: Vec<PageId>,
@@ -242,4 +243,41 @@ where
         _ => return None,
     };
     node.ok().filter(|_| input.is_empty())
+}
+
+#[test]
+fn private_edits_flush_identical_pages_and_preserve_intermediate_snapshots() {
+    use worth_ptree::{Count, Edit, PTree};
+    let write = |owned| {
+        let store = PageStore::<u64, u64, Count>::default();
+        let mut draft = PTree::new(store.clone())
+            .edit_batch((0..4096).map(|n| Edit::Put(n, n)))
+            .unwrap();
+        let mut checkpoint = draft.clone();
+        for n in 0..4096 {
+            let k = n * 2053 % 4096;
+            let change = if k % 3 == 0 {
+                Edit::Remove(k)
+            } else {
+                Edit::Put(k + 1024, n)
+            };
+            draft = if owned {
+                draft.edit_owned([change])
+            } else {
+                draft.edit_batch([change])
+            }
+            .unwrap();
+            if n == 2047 {
+                checkpoint = draft.clone();
+            }
+        }
+        for version in [&draft, &checkpoint] {
+            let cold = version.flush().unwrap();
+            crate::tree_shape::assert_shape(&cold);
+            assert!(version.iter().eq(cold.iter()));
+        }
+        store
+    };
+    let (ordinary, owned) = (write(false), write(true));
+    assert_eq!(ordinary.0.borrow().pages, owned.0.borrow().pages);
 }

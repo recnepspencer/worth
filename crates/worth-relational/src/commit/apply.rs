@@ -9,6 +9,7 @@ use super::record::RootDelta;
 use super::root::DbRoot;
 use super::splice::splice;
 use super::stage::stage;
+use super::{logged::PreparedCommitBytes, splice::Staged};
 use crate::git::Snapshot;
 use crate::rows::{LoggedWrite, RowChange, RowSpace};
 use crate::schema::Schema;
@@ -36,6 +37,18 @@ pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<
             })
         })
         .collect()
+}
+
+/// Stage for publication and encode the leading commit once. The publisher
+/// must keep the delta's spills and flush them before exposing the staged
+/// root. In-memory previews use [`stage`] and retain their private bytes.
+pub fn stage_prepared(
+    base: &DbRoot,
+    schema: &Schema,
+    delta: &RootDelta,
+    sealed: Option<Snapshot>,
+) -> Result<(Staged, Option<PreparedCommitBytes>), Error> {
+    super::stage::prepare(base, schema, delta, sealed, base.pages.reads_blobs())
 }
 
 /// `root` after `delta` at `at`: recovery replays each WAL record so.

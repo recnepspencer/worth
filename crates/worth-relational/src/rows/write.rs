@@ -60,6 +60,41 @@ impl RowSpace {
         Ok(())
     }
 
+    /// Replace only the backing of the final physical rows. The publishing
+    /// delta still supplies their bytes and pins until publication succeeds.
+    /// A load failure discards the draft, never the opening snapshot.
+    pub(crate) fn release_spills(mut self, changes: &[RowChange]) -> Result<Self, Error> {
+        let keys: std::collections::BTreeSet<_> = changes
+            .iter()
+            .filter_map(|change| {
+                change.after.as_ref()?.unflushed().next()?;
+                Some(change.key.physical())
+            })
+            .collect();
+        if keys.is_empty() {
+            return Ok(self);
+        }
+        let mut edits = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(row) = self.0.get(&key)? else {
+                continue;
+            };
+            let mut row = row.clone();
+            match &mut row {
+                RowVersion::Cell { cell, .. } => {
+                    if let Some(cold) = cell.released() {
+                        *cell = cold;
+                    }
+                }
+                RowVersion::Bundle(bundle) => Arc::make_mut(bundle).release_spills(),
+            }
+            edits.push(Edit::Put(key, row));
+        }
+        self.0 = self.0.edit_owned(edits)?;
+        self.0.evict_on_flush(PagedTreeStore::when_pinned);
+        Ok(self)
+    }
+
     pub(super) fn write(
         &mut self,
         changes: &[RowChange],

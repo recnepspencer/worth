@@ -26,6 +26,7 @@ use crate::Error;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoBudget {
     max_entries: NonZeroUsize,
+    pub(super) answer_bytes: usize,
     max_durable_rows: u64,
 }
 
@@ -37,16 +38,21 @@ impl MemoBudget {
     pub const fn entries(max_entries: NonZeroUsize) -> Self {
         Self {
             max_entries,
+            answer_bytes: 32 << 20,
             max_durable_rows: DEFAULT_DURABLE_ROWS,
         }
     }
 
+    /// Cap resident and staged answer payloads (default 32 MiB).
+    pub const fn resident_bytes(mut self, bytes: usize) -> Self {
+        self.answer_bytes = bytes;
+        self
+    }
+
     /// This budget, retaining at most `max_durable_rows` durable rows.
-    pub const fn durable_rows(self, max_durable_rows: u64) -> Self {
-        Self {
-            max_durable_rows,
-            ..self
-        }
+    pub const fn durable_rows(mut self, max_durable_rows: u64) -> Self {
+        self.max_durable_rows = max_durable_rows;
+        self
     }
 
     pub const fn max_durable_rows(self) -> u64 {
@@ -206,7 +212,7 @@ pub(crate) enum FlightKey {
 pub(crate) enum Landed {
     Value(Arc<Cached>),
     /// The slot holds a row computed at this commit.
-    Saved(CommitId),
+    Saved(CommitId, Arc<[MemoBinding]>),
 }
 
 pub(crate) enum Lookup<'a> {
@@ -327,8 +333,8 @@ impl Leader<'_> {
     }
 
     /// The slot holds the row computed at `at`, whoever wrote it.
-    pub(crate) fn saved(mut self, at: CommitId) {
-        self.outcome = Some(Landed::Saved(at));
+    pub(crate) fn saved(mut self, at: CommitId, batch: Arc<[MemoBinding]>) {
+        self.outcome = Some(Landed::Saved(at, batch));
     }
 }
 

@@ -45,19 +45,35 @@ where
         &self,
         edits: impl IntoIterator<Item = Edit<K, V>>,
     ) -> Result<Self, N::Error> {
+        self.clone().edit_owned(edits)
+    }
+
+    /// Apply a batch to a private transaction root. Paths shared with the
+    /// opening snapshot or a speculative fork copy on first write. Later
+    /// batches reuse them until the next fork. A failed load consumes the
+    /// draft, leaving all snapshots intact.
+    pub fn edit_owned(
+        mut self,
+        edits: impl IntoIterator<Item = Edit<K, V>>,
+    ) -> Result<Self, N::Error> {
         let changes = latest_changes(edits);
         if changes.is_empty() {
-            return Ok(self.clone());
+            return Ok(self);
         }
         let mut root = match &self.root {
-            Some(root) => root.link().shared(&self.store)?,
+            Some(root) => root.link().shared(self.store())?,
             None => Arc::new(Node::new(Body::Leaf(Vec::new()))),
         };
+        // Retain the protected reader before releasing the old root.
+        if let Some(reader) = self.root.as_ref().and_then(crate::tree::Root::protected) {
+            self.store = reader.clone();
+        }
+        self.root = None;
         let height = apply(&mut root, changes, &self.store)?;
         let (root, height) = settle_root(root, height);
         let edited = Self {
             root: root.map(Into::into),
-            store: self.store().clone(),
+            store: self.store,
         };
         edited.assert_shape(height);
         Ok(edited)
@@ -138,9 +154,12 @@ where
                 if part.is_empty() {
                     continue;
                 }
-                let mut below = child.link.shared(store)?;
-                height = 1 + apply(&mut below, part, store)?;
-                child.link = Link::Resident(below);
+                if let Link::Cold(handle) = &child.link {
+                    child.link = Link::Resident(store.load(handle)?);
+                }
+                if let Link::Resident(below) = &mut child.link {
+                    height = 1 + apply(below, part, store)?;
+                }
                 child.refresh();
                 if rest.is_empty() {
                     break;
@@ -155,7 +174,27 @@ where
 }
 
 /// A sorted leaf with sorted, distinct changes applied.
-fn merged<K: Ord, V>(entries: Vec<(K, V)>, changes: Vec<Change<K, V>>) -> Vec<(K, V)> {
+fn merged<K: Ord, V>(mut entries: Vec<(K, V)>, mut changes: Vec<Change<K, V>>) -> Vec<(K, V)> {
+    // A single accepted stage usually moves one posting or replaces one
+    // value. Reuse the owned leaf buffer as well as its node.
+    if changes.len() == 1
+        && let Some((key, value)) = changes.pop()
+    {
+        let at = entries.binary_search_by(|(k, _)| k.cmp(&key));
+        match (at, value) {
+            (Ok(i), Some(value)) => {
+                if let Some(entry) = entries.get_mut(i) {
+                    *entry = (key, value);
+                }
+            }
+            (Ok(i), None) => {
+                entries.remove(i);
+            }
+            (Err(i), Some(value)) => entries.insert(i, (key, value)),
+            (Err(_), None) => {}
+        }
+        return entries;
+    }
     let mut out = Vec::with_capacity(entries.len() + changes.len());
     let mut entries = entries.into_iter().peekable();
     for (key, value) in changes {

@@ -390,3 +390,5 @@ fn a_large_encoded_output_survives_repeated_resident_hits() {
     let stats = home.memo_stats().unwrap();
     assert_eq!((stats.misses, stats.hits, stats.resident), (1, 32, 1));
 }
+
+mod resident_bytes;

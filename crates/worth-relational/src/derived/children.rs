@@ -10,9 +10,33 @@ use worth_value::InlineBytes;
 use super::fault::signal;
 use super::state::DerivedState;
 use super::target::Target;
-use crate::rows::{RowSpace, StoredCell};
-use crate::schema::{Emissions, Local, Schema};
+use crate::rows::RowSpace;
+use crate::schema::{Children, Emissions, EmittedRows, Fields, Local, Schema};
 use crate::Error;
+use worth_ptree::{Count, Edit, PTree};
+
+/// Speculative forks share prior images until their own stage replaces one.
+#[derive(Clone, Default)]
+pub(super) struct Prior<T>(PTree<Target, T, Count>);
+
+impl<T: Clone> Prior<T> {
+    fn get(&self, target: Target) -> Option<T> {
+        let Ok(value) = self.0.get(&target);
+        value.map(|v| v.clone())
+    }
+
+    fn set(&mut self, target: Target, value: T) {
+        let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Put(target, value)]);
+        self.0 = next;
+    }
+
+    fn remove(&mut self, target: Target) -> Option<T> {
+        let value = self.get(target)?;
+        let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Remove(target)]);
+        self.0 = next;
+        Some(value)
+    }
+}
 
 /// A witnessed row owned by a removed child node, to retire before materializing
 /// the surviving nodes of the current wave.
@@ -20,46 +44,43 @@ pub(crate) struct RetiredChildRow {
     pub(crate) decl: u32,
     pub(crate) subject: EntityId,
     pub(crate) local: Local,
-    pub(crate) fields: BTreeMap<u32, StoredCell>,
+    pub(crate) fields: Fields,
 }
 
 impl DerivedState {
     /// Reads the previously settled children map of `target`, either from the
     /// current commit's in-flight cache or from the backing paged head.
-    fn previous_children(
-        &self,
-        target: Target,
-    ) -> Result<BTreeMap<InlineBytes, InlineBytes>, Error> {
-        if let Some(children) = self.prior_children.get(&target) {
-            return Ok(children.clone());
+    fn previous_children(&self, target: Target) -> Result<Children, Error> {
+        if let Some(children) = self.prior_children.get(target) {
+            return Ok(children);
         }
         let Some(settled) = self.backing_settled(target)? else {
-            return Ok(BTreeMap::new());
+            return Ok(Default::default());
         };
         Ok(match &settled.value {
             Ok((_, emitted)) => emitted.children.clone(),
-            Err(_) => BTreeMap::new(),
+            Err(_) => Default::default(),
         })
     }
 
-    /// Reads the previously settled emitted rows of child `target` in O(1),
+    /// Shares the previously settled emitted rows of child `target`,
     /// updating the in-flight cache with `next_rows`.
     pub(crate) fn swap_prior_rows(
         &mut self,
         target: Target,
-        next_rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
-    ) -> Result<BTreeMap<Local, BTreeMap<u32, StoredCell>>, Error> {
-        let prev = match self.prior_rows.get(&target) {
-            Some(rows) => rows.clone(),
+        next_rows: EmittedRows,
+    ) -> Result<EmittedRows, Error> {
+        let prev = match self.prior_rows.get(target) {
+            Some(rows) => rows,
             None => match self.backing_settled(target)? {
                 Some(settled) => match &settled.value {
                     Ok((_, emitted)) => emitted.rows.clone(),
-                    Err(_) => BTreeMap::new(),
+                    Err(_) => Default::default(),
                 },
-                None => BTreeMap::new(),
+                None => Default::default(),
             },
         };
-        self.prior_rows.insert(target, next_rows);
+        self.prior_rows.set(target, next_rows);
         Ok(prev)
     }
 
@@ -100,7 +121,7 @@ impl DerivedState {
     /// Every row the keyed children of `root` emit, or `None` while any
     /// node of it is unsettled.
     pub(crate) fn child_rows(&self, root: Target) -> Result<Option<Emissions>, Error> {
-        let (mut nodes, mut all) = (Vec::new(), Emissions::default());
+        let (mut nodes, mut all) = (Vec::new(), BTreeMap::new());
         self.nodes_of_entity(root.0, root.1, &mut nodes);
         for node in nodes {
             let current = self.graph.is_current(node).map_err(signal)?;
@@ -109,9 +130,12 @@ impl DerivedState {
                 return Ok(None);
             };
             let rows = emitted.rows.iter().map(|(k, v)| (k.clone(), v.clone()));
-            all.rows.extend(rows);
+            all.extend(rows);
         }
-        Ok(Some(all))
+        Ok(Some(Emissions {
+            rows: all.into(),
+            ..Emissions::default()
+        }))
     }
 
     fn current_or_backing_emissions(&self, target: Target) -> Result<Option<Emissions>, Error> {
@@ -149,15 +173,15 @@ impl DerivedState {
             }
             let next = match self.graph.peek(node).map_err(signal)? {
                 Some(Ok((_, emitted))) => emitted.children.clone(),
-                _ => BTreeMap::new(),
+                _ => Default::default(),
             };
             let prev = self.previous_children(parent)?;
             if prev == next {
                 continue;
             }
-            self.prior_children.insert(parent, next.clone());
+            self.prior_children.set(parent, next.clone());
             let child_depth = parent.depth().saturating_add(1);
-            for (key, prev_payload) in &prev {
+            for (key, prev_payload) in prev.iter() {
                 let target = Target::slot(parent.0, parent.1, child_depth, key.as_bytes());
                 match next.get(key) {
                     None => to_remove.push(target),
@@ -167,7 +191,7 @@ impl DerivedState {
                     Some(_) => {}
                 }
             }
-            for (key, next_payload) in &next {
+            for (key, next_payload) in next.iter() {
                 if !prev.contains_key(key) {
                     let target = Target::slot(parent.0, parent.1, child_depth, key.as_bytes());
                     to_add.push((target, key.clone(), next_payload.clone()));
@@ -186,7 +210,7 @@ impl DerivedState {
             let emitted = self.current_or_backing_emissions(target)?;
             let sub_children = self
                 .prior_children
-                .remove(&target)
+                .remove(target)
                 .or_else(|| emitted.as_ref().map(|e| e.children.clone()))
                 .unwrap_or_default();
             let sub_depth = target.depth().saturating_add(1);
@@ -195,15 +219,15 @@ impl DerivedState {
             }
             let owned_rows = self
                 .prior_rows
-                .remove(&target)
+                .remove(target)
                 .or_else(|| emitted.map(|e| e.rows))
                 .unwrap_or_default();
-            for (local, fields) in owned_rows {
+            for (local, fields) in owned_rows.iter() {
                 retired.push(RetiredChildRow {
                     decl: target.0,
                     subject: target.1,
-                    local,
-                    fields,
+                    local: local.clone(),
+                    fields: fields.clone(),
                 });
             }
             if let Some(node) = self.node_of(target) {
@@ -220,10 +244,12 @@ impl DerivedState {
         for (target, _, _) in &to_replace {
             let emitted = self.current_or_backing_emissions(*target)?;
             if let Some(emitted) = emitted {
-                self.prior_children
-                    .entry(*target)
-                    .or_insert(emitted.children);
-                self.prior_rows.entry(*target).or_insert(emitted.rows);
+                if self.prior_children.get(*target).is_none() {
+                    self.prior_children.set(*target, emitted.children);
+                }
+                if self.prior_rows.get(*target).is_none() {
+                    self.prior_rows.set(*target, emitted.rows);
+                }
             }
             if let Some(node) = self.node_of(*target) {
                 batch.remove(node);

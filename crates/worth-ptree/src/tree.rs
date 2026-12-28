@@ -30,6 +30,15 @@ where
     pub(crate) store: N,
 }
 
+impl<K, V, S> Default for PTree<K, V, S> {
+    fn default() -> Self {
+        Self {
+            root: None,
+            store: HeapNodeStore::new(),
+        }
+    }
+}
+
 impl<K, V, S: Clone, N: NodeStore<K, V, S> + Clone> Clone for PTree<K, V, S, N> {
     fn clone(&self) -> Self {
         Self {

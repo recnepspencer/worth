@@ -95,7 +95,7 @@ fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
         .iter()
         .filter_map(|read| match read {
             Read::Row { key, .. } | Read::Output { row: key, .. } => Some((key, key)),
-            Read::Range(scan) => Some((&scan.low, &scan.high)),
+            Read::Range(scan) => Some((&scan.keys.low, &scan.keys.high)),
             Read::Region { .. } => None,
         })
         .collect();
