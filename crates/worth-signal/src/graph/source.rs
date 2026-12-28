@@ -18,7 +18,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_ptree::{
-    Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalIndex, NodeStore, PTree, RegionLaw,
+    Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalEdit, IntervalIndex, NodeStore, PTree,
+    RegionEdit, RegionLaw,
 };
 
 use crate::graph::layout::SourceLayout;
@@ -119,78 +120,49 @@ impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw>
     }
 }
 
-/// Reader-index edits gathered across one operation and applied as one
-/// batch per source, so the operation copies each touched path once.
-pub(crate) struct ReaderStage<K> {
-    touched: BTreeMap<(usize, K), KeyReaders>,
+/// Changes to one source's reverse indexes, in settlement order. In
+/// particular a shared key gets one reader-set edit for the entire fanout.
+pub(super) struct ReaderStage<K, G: RegionLaw> {
+    pub(super) points: BTreeMap<K, Vec<Edit<usize, ()>>>,
+    pub(super) ranges: Vec<IntervalEdit<K, RangeReader>>,
+    pub(super) regions: Vec<RegionEdit<G, RangeReader>>,
 }
 
-impl<K: Ord + Clone> ReaderStage<K> {
-    pub(crate) fn new() -> Self {
+impl<K, G: RegionLaw> Default for ReaderStage<K, G> {
+    fn default() -> Self {
         Self {
-            touched: BTreeMap::new(),
+            points: BTreeMap::new(),
+            ranges: Vec::new(),
+            regions: Vec::new(),
         }
     }
+}
 
-    /// The readers of `key` in `source` as staged, starting from the index.
-    /// Sources are never removed, so a staged source is always found.
-    pub(crate) fn entry<R, N, G: RegionLaw>(
-        &mut self,
-        sources: &[SourceState<K, R, N, G>],
-        source: usize,
-        key: &K,
-    ) -> &mut KeyReaders
-    where
-        N: NodeStore<K, R, CountAndMaxStamp>,
-    {
-        self.touched
-            .entry((source, key.clone()))
-            .or_insert_with(
-                || match sources.get(source).and_then(|state| state.readers_of(key)) {
-                    Some(readers) => KeyReaders::clone(&readers),
-                    None => KeyReaders::new(),
-                },
-            )
-    }
-
-    /// The staged readers of `key` in `source`, or `None` if no node reads
-    /// it.
-    pub(crate) fn existing<R, N, G: RegionLaw>(
-        &mut self,
-        sources: &[SourceState<K, R, N, G>],
-        source: usize,
-        key: &K,
-    ) -> Option<&mut KeyReaders>
-    where
-        N: NodeStore<K, R, CountAndMaxStamp>,
-    {
-        let at = (source, key.clone());
-        if !self.touched.contains_key(&at) {
-            let readers = sources.get(source)?.readers_of(key)?;
-            self.touched.insert(at.clone(), KeyReaders::clone(&readers));
-        }
-        self.touched.get_mut(&at)
-    }
-
-    /// Writes every staged entry back, dropping keys no node reads any more.
-    pub(crate) fn apply<R, N, G: RegionLaw>(self, sources: &mut [SourceState<K, R, N, G>])
-    where
-        N: NodeStore<K, R, CountAndMaxStamp>,
-    {
-        let mut by_source: BTreeMap<usize, Vec<Edit<K, Arc<KeyReaders>>>> = BTreeMap::new();
-        for ((source, key), readers) in self.touched {
-            let edit = match readers.is_empty() {
-                true => Edit::Remove(key),
-                false => Edit::Put(key, Arc::new(readers)),
-            };
-            by_source.entry(source).or_default().push(edit);
-        }
-        for (source, edits) in by_source {
-            let Some(state) = sources.get_mut(source) else {
-                continue;
-            };
+impl<K: Ord + Clone, G: RegionLaw> ReaderStage<K, G> {
+    pub(super) fn apply<R, N: NodeStore<K, R, CountAndMaxStamp>>(
+        self,
+        state: &mut SourceState<K, R, N, G>,
+    ) {
+        if !self.points.is_empty() {
+            let edits = self.points.into_iter().map(|(key, changes)| {
+                let mut readers = state.readers_of(&key).unwrap_or_default();
+                Arc::make_mut(&mut readers).edit(changes);
+                if readers.is_empty() {
+                    Edit::Remove(key)
+                } else {
+                    Edit::Put(key, readers)
+                }
+            });
             let Ok(edited) = state.readers.edit_batch(edits);
             state.readers = edited;
+        }
+        if !self.ranges.is_empty() {
+            let Ok(edited) = state.ranges.edit_batch(self.ranges);
+            state.ranges = edited;
+        }
+        if !self.regions.is_empty() {
+            let Ok(edited) = state.regions.edit_batch(self.regions);
+            state.regions = edited;
         }
     }
 }

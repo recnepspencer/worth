@@ -132,6 +132,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             }
             self.branch.obligations = savepoint.obligations;
             self.branch.frontier.truncate(savepoint.frontier);
+            self.branch.scratch.readers.clear();
+        } else {
+            self.flush_readers();
         }
         undo.clear();
         self.branch.scratch.undo = undo;
@@ -149,7 +152,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 .get(node)
                 .map(|slot| Arc::clone(&slot.deps.targets))
                 .unwrap_or_default();
-            self.reindex(node, &current, &prior.targets);
+            if !super::edges::same_shape(&current, &prior.targets) {
+                self.move_dependents(node, &current, &prior.targets);
+            }
             if let Some(slot) = self.branch.slots.get_mut(node) {
                 slot.deps = prior;
             }

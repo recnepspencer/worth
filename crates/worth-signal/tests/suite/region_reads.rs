@@ -315,3 +315,42 @@ fn a_removed_reader_is_crossed_by_nothing() {
         }))
     );
 }
+
+#[test]
+fn readers_moving_together_keep_exact_point_range_and_region_impact() {
+    let mut plane = Plane::new();
+    let source = plane.source;
+    let nodes = [plane.watch(span(1, 0, 0)), plane.watch(span(1, 0, 0))];
+    let settle = |plane: &mut Plane, base: u64| {
+        plane
+            .graph
+            .settle_wave(&nodes, &serial(), |node, reads| {
+                // Both readers share a point, but have disjoint closed ranges.
+                // The point repeats and the range's lower bound stays fixed.
+                let low = if node == nodes[0] { 10 } else { 20 };
+                reads.row(source, &base)?;
+                reads.row(source, &base)?;
+                reads.scan(source, &low..=&(low + base), |_, _| {})?;
+                reads.region(source, span(base, 0, 1))?;
+                Ok((0, ()))
+            })
+            .unwrap();
+    };
+    settle(&mut plane, 3);
+    let prior = plane.clone();
+    plane.graph.reschedule(&nodes).unwrap();
+    settle(&mut plane, 1);
+    let both = [(1, nodes[0]), (1, nodes[1])];
+    for (world, current, absent) in [(&plane, 1, 3), (&prior, 3, 1)] {
+        let impact = |seed| world.graph.impact(&[seed], FUEL).unwrap().readers;
+        assert_eq!(impact(ImpactSeed::Row(source, current)), both);
+        assert!(impact(ImpactSeed::Row(source, absent)).is_empty());
+        for (node, low) in nodes.into_iter().zip([10, 20]) {
+            assert_eq!(impact(ImpactSeed::Row(source, low + current)), [(1, node)]);
+            assert!(impact(ImpactSeed::Row(source, low + current + 1)).is_empty());
+        }
+        let region = |floor| ImpactSeed::Region(source, moved(None, Some((floor, 1))));
+        assert_eq!(impact(region(current)), both);
+        assert!(impact(region(absent)).is_empty());
+    }
+}

@@ -125,3 +125,57 @@ fn a_cluster_holding_a_sheet_admits_no_other_sheet_and_no_row_of_another_table()
     });
     assert_eq!(breach(sheet_on_loose), Some(GraphBreach::SamePartition));
 }
+
+#[test]
+fn a_merge_or_revert_cannot_restore_loose_rows_beside_a_new_owner() {
+    use worth_home::{ForkNote, MergeOptions, ReplayActor};
+    use worth_relational::DurabilityPolicy;
+
+    let world = World::new();
+    let home = &world.home;
+    let loose = EntityId::new(LOOSE, u64::MAX, u32::MAX);
+    world.act(|tx| tx.insert(loose, 0, SCOPE));
+    world.act(|tx| tx.delete(loose));
+    let removed = home.branch(MAIN).unwrap().head();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    home.act(fork, |tx| tx.insert(loose, 0, SCOPE)).unwrap();
+    world.act(|tx| {
+        cell(tx, 0, SCOPE, 1)?;
+        cell(tx, 0, SCOPE, 2)
+    });
+    let before = home.branch(MAIN).unwrap().head();
+    let merge = || home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
+    let revert = home.revert_commit(MAIN, removed, ReplayActor::System, None);
+    for result in [revert, merge()] {
+        assert_eq!(breach(result.map(drop)), Some(GraphBreach::SamePartition));
+        assert_eq!(home.branch(MAIN).unwrap().head(), before);
+    }
+    world.act(|tx| tx.delete(CELLS.owner_of(0)));
+    merge().unwrap();
+    assert!(home.begin(MAIN, None).unwrap().exists(loose).unwrap());
+}
+
+#[test]
+fn repeated_checks_still_validate_the_last_child_and_the_final_cluster() {
+    use worth_relational::{ConflictReason, RESERVED_CLUSTERS};
+
+    let world = World::new();
+    let last = RESERVED_CLUSTERS - 1;
+    let mut tx = world.home.begin(MAIN, None).unwrap();
+    cell(&mut tx, last, SCOPE, 1).unwrap();
+    let child = cell(&mut tx, last, SCOPE, 2).unwrap();
+    tx.check(None).unwrap();
+    let owner = CELLS.owner_of(last);
+    tx.unrelate(CELLS.via, child, owner).unwrap();
+    assert_eq!(breach(tx.check(None)), Some(GraphBreach::Cardinality));
+    tx.relate(CELLS.via, child, owner).unwrap();
+    tx.check(None).unwrap();
+    // The other writer fills an empty exclusion range after it was checked.
+    world.act(|other| other.create(LOOSE, last, SCOPE));
+    assert!(matches!(
+        world.home.commit(tx).into_result(),
+        Err(Error::Conflict(ConflictReason::ReadSetChanged))
+    ));
+}

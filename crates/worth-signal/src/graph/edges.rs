@@ -7,23 +7,21 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_ptree::{Interval, RegionLaw};
+use worth_ptree::{Edit, Interval, IntervalEdit, RegionEdit, RegionLaw};
 
 use super::recorded::Recorded;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::narrow::low_u32;
-use crate::graph::regions::RegionEdits;
 use crate::graph::slot::Slot;
-use crate::graph::source::ReaderStage;
 use crate::graph::Graph;
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
 {
-    /// Replaces the recorded reads of `node` with `deps`.
-    pub(crate) fn relink(&mut self, node: usize, deps: Vec<Dep<K, G>>) {
+    /// Replaces recorded reads, staging source edits until `flush_readers`.
+    pub(super) fn stage_relink(&mut self, node: usize, deps: Vec<Dep<K, G>>) {
         self.reindex_reads(node, &deps);
         let branch = &mut self.branch;
         // Every node relinked is live, so its slot is always found.
@@ -43,83 +41,92 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             && !same_shape(&slot.deps.targets, deps)
         {
             let old = Arc::clone(&slot.deps.targets);
-            self.unlink(node, &old);
-            self.link(node, deps);
+            self.move_dependents(node, &old, deps);
+            self.unlink_source_reads(node, &old);
+            self.link_source_reads(node, deps);
         }
     }
 
-    /// Moves the reverse-index entries of `node` from reads `old` to reads
-    /// `new`; two lists of equal shape need no change.
-    pub(super) fn reindex(&mut self, node: usize, old: &[Dep<K, G>], new: &[Dep<K, G>]) {
-        if !same_shape(old, new) {
-            self.unlink(node, old);
-            self.link(node, new);
+    /// Node links are visible during settlement, so rollback must move
+    /// these back even though it can simply discard staged source edits.
+    pub(super) fn move_dependents(&mut self, node: usize, old: &[Dep<K, G>], new: &[Dep<K, G>]) {
+        for upstream in upstream_nodes(old) {
+            self.branch.dependents.unlink(upstream, node);
+        }
+        for upstream in upstream_nodes(new) {
+            self.branch.dependents.link(upstream, node);
         }
     }
 
-    fn link(&mut self, node: usize, deps: &[Dep<K, G>]) {
-        let upstream = upstream_nodes(deps);
-        if !upstream.is_empty() {
-            for upstream in upstream {
-                self.branch.dependents.link(upstream, node);
+    /// Apply one batch per source after settlement, hydration or removal.
+    pub(super) fn flush_readers(&mut self) {
+        for (source, stage) in std::mem::take(&mut self.branch.scratch.readers) {
+            if let Some(state) = self.branch.sources.get_mut(source) {
+                stage.apply(state);
             }
         }
-        let mut stage = ReaderStage::new();
-        let mut regions = RegionEdits::new();
+    }
+
+    fn link_source_reads(&mut self, node: usize, deps: &[Dep<K, G>]) {
+        let stages = &mut self.branch.scratch.readers;
         for (ordinal, dep) in deps.iter().enumerate() {
+            let reader = (node, low_u32(ordinal));
             match dep {
                 Dep::Node { .. } => {}
                 Dep::Row { source, key, .. } => {
-                    stage.entry(&self.branch.sources, *source, key).insert(node);
+                    let stage = stages.entry(*source).or_default();
+                    stage
+                        .points
+                        .entry(key.clone())
+                        .or_default()
+                        .push(Edit::Put(node, ()));
                 }
                 Dep::Range { source, keys, .. } => {
-                    // Sources are never removed, so a read's source is found.
-                    if let Ok(range) = Interval::new(keys.low.clone(), keys.high.clone())
-                        && let Some(state) = self.branch.sources.get_mut(*source)
-                    {
-                        let Ok(inserted) = state.ranges.insert((node, low_u32(ordinal)), range);
-                        state.ranges = inserted;
+                    if let Ok(range) = Interval::new(keys.low.clone(), keys.high.clone()) {
+                        let stage = stages.entry(*source).or_default();
+                        stage.ranges.push(IntervalEdit::Put(reader, range));
                     }
                 }
-                Dep::Region { source, region } => regions.put(*source, (node, ordinal), region),
+                Dep::Region { source, region } => {
+                    let stage = stages.entry(*source).or_default();
+                    stage
+                        .regions
+                        .push(RegionEdit::Put(reader, G::Region::clone(region)));
+                }
             }
         }
-        stage.apply(&mut self.branch.sources);
-        regions.apply(&mut self.branch.sources);
     }
 
-    fn unlink(&mut self, node: usize, deps: &[Dep<K, G>]) {
-        let upstream = upstream_nodes(deps);
-        if !upstream.is_empty() {
-            for upstream in upstream {
-                self.branch.dependents.unlink(upstream, node);
-            }
-        }
-        let mut stage = ReaderStage::new();
-        let mut regions = RegionEdits::new();
+    fn unlink_source_reads(&mut self, node: usize, deps: &[Dep<K, G>]) {
+        let stages = &mut self.branch.scratch.readers;
         for (ordinal, dep) in deps.iter().enumerate() {
+            let reader = (node, low_u32(ordinal));
             match dep {
                 Dep::Node { .. } => {}
                 Dep::Row { source, key, .. } => {
-                    if let Some(entries) = stage.existing(&self.branch.sources, *source, key) {
-                        entries.remove(node);
-                    }
+                    let stage = stages.entry(*source).or_default();
+                    stage
+                        .points
+                        .entry(key.clone())
+                        .or_default()
+                        .push(Edit::Remove(node));
                 }
                 Dep::Range { source, keys, .. } => {
-                    if keys.low <= keys.high
-                        && let Some(state) = self.branch.sources.get_mut(*source)
-                    {
-                        let Ok(removed) = state
+                    if keys.low <= keys.high {
+                        let stage = stages.entry(*source).or_default();
+                        stage
                             .ranges
-                            .remove((node, low_u32(ordinal)), keys.low.clone());
-                        state.ranges = removed;
+                            .push(IntervalEdit::Remove(reader, keys.low.clone()));
                     }
                 }
-                Dep::Region { source, region } => regions.remove(*source, (node, ordinal), region),
+                Dep::Region { source, region } => {
+                    let stage = stages.entry(*source).or_default();
+                    stage
+                        .regions
+                        .push(RegionEdit::Remove(reader, G::Region::clone(region)));
+                }
             }
         }
-        stage.apply(&mut self.branch.sources);
-        regions.apply(&mut self.branch.sources);
     }
 }
 
@@ -137,7 +144,7 @@ pub(super) fn replace_reads<K, V, G: RegionLaw>(
 }
 
 /// Whether two read lists name the same targets in the same order.
-fn same_shape<K: Eq, G: RegionLaw>(old: &[Dep<K, G>], new: &[Dep<K, G>]) -> bool {
+pub(super) fn same_shape<K: Eq, G: RegionLaw>(old: &[Dep<K, G>], new: &[Dep<K, G>]) -> bool {
     old.len() == new.len() && old.iter().zip(new).all(|(old, new)| old.same_target(new))
 }
 

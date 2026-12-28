@@ -151,3 +151,25 @@ fn a_row_of_no_class_may_not_scan_a_cluster() {
     });
     assert!(matches!(refused, Err(Error::Producer(_))), "{refused:?}");
 }
+
+#[test]
+fn observers_sharing_an_owner_track_only_targets_inside_their_class() {
+    let world = World::new();
+    let (sibling, foreign, visible, hidden, absent) = world.act(|tx| {
+        let sibling = cell(tx, 1, SCOPE, 5)?;
+        let foreign = cell(tx, 2, HIDDEN, 6)?;
+        let visible = observer(tx, 1, sibling)?;
+        let hidden = observer(tx, 1, foreign)?;
+        let absent = observer(tx, 1, EntityId::new(CELLS.child, 4_242, 0))?;
+        Ok((sibling, foreign, visible, hidden, absent))
+    });
+    let shown = || [visible, hidden, absent].map(|id| world.shown(id, PEEK));
+    assert_eq!(shown(), [5, -1, -1]);
+    let (_, receipt) = world
+        .home
+        .act(MAIN, |tx| tx.put(foreign, VALUE, int(8)))
+        .unwrap();
+    assert_eq!(receipt.derived().evaluated, 0);
+    world.act(|tx| tx.put(sibling, VALUE, int(9)));
+    assert_eq!(shown(), [9, -1, -1]);
+}

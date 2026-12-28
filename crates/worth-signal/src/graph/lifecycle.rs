@@ -151,7 +151,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// recompute, whatever it read.
     fn forget_reads(&mut self, node: usize) {
         self.track_demand(node);
-        self.relink(node, Vec::new());
+        self.stage_relink(node, Vec::new());
+        self.flush_readers();
         // Only live nodes forget their reads, so the slot is always found.
         if let Some(slot) = self.branch.slots.get_mut(node) {
             slot.evaluated = false;

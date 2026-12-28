@@ -52,10 +52,12 @@ impl<T: Ord + Clone> OrderedSet<T> {
 
     /// Inserts every entry in one batch.
     pub(super) fn insert_all(&mut self, entries: impl IntoIterator<Item = T>) {
-        let Ok(inserted) = self
-            .entries
-            .edit_batch(entries.into_iter().map(|entry| Edit::Put(entry, ())));
-        self.entries = inserted;
+        self.edit(entries.into_iter().map(|entry| Edit::Put(entry, ())));
+    }
+
+    pub(super) fn edit(&mut self, edits: impl IntoIterator<Item = Edit<T, ()>>) {
+        let Ok(edited) = self.entries.edit_batch(edits);
+        self.entries = edited;
     }
 
     pub(crate) fn remove(&mut self, entry: T) {

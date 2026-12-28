@@ -10,11 +10,10 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{Crossing, HeapNodeStore, RegionEdit, RegionIndex, RegionLaw};
+use worth_ptree::{Crossing, HeapNodeStore, RegionIndex, RegionLaw};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
-use crate::graph::narrow::low_u32;
 use crate::graph::node::NodeId;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
@@ -59,50 +58,6 @@ impl RegionLaw for NoRegions {
 /// Who read each region of one source: the node at `.0` through its
 /// dependency numbered `.1`.
 pub(crate) type RegionReaders<G> = RegionIndex<G, (usize, u32)>;
-
-/// Region reads of one node, linked or unlinked together so a producer of
-/// many probes copies each touched path once.
-pub(super) struct RegionEdits<G: RegionLaw>(Vec<(usize, RegionEdit<G, (usize, u32)>)>);
-
-impl<G: RegionLaw> RegionEdits<G> {
-    pub(super) const fn new() -> Self {
-        Self(Vec::new())
-    }
-
-    pub(super) fn put(&mut self, source: usize, reader: (usize, usize), region: &Arc<G::Region>) {
-        let edit = RegionEdit::Put((reader.0, low_u32(reader.1)), G::Region::clone(region));
-        self.0.push((source, edit));
-    }
-
-    pub(super) fn remove(
-        &mut self,
-        source: usize,
-        reader: (usize, usize),
-        region: &Arc<G::Region>,
-    ) {
-        let edit = RegionEdit::Remove((reader.0, low_u32(reader.1)), G::Region::clone(region));
-        self.0.push((source, edit));
-    }
-
-    /// Sources are never removed, so a read's source is always found.
-    pub(super) fn apply<K, R, N: GraphStore<K, R>>(
-        mut self,
-        sources: &mut [super::source::SourceState<K, R, N, G>],
-    ) {
-        self.0.sort_by_key(|(source, _)| *source);
-        let mut edits = self.0.into_iter().peekable();
-        while let Some((source, first)) = edits.next() {
-            let mut batch = vec![first];
-            while let Some((_, edit)) = edits.next_if(|(at, _)| *at == source) {
-                batch.push(edit);
-            }
-            if let Some(state) = sources.get_mut(source) {
-                let Ok(edited) = state.regions.edit_batch(batch);
-                state.regions = edited;
-            }
-        }
-    }
-}
 
 pub(super) fn no_readers<G: RegionLaw>() -> RegionReaders<G> {
     RegionIndex::new(HeapNodeStore::new())

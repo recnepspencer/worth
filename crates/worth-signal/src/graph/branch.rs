@@ -7,7 +7,7 @@
 //! dirty eager nodes and the frontier are copied by a fork, and both are
 //! empty once a branch has settled.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
@@ -23,7 +23,7 @@ use crate::graph::marks::Marks;
 use crate::graph::ordered_set::OrderedSet;
 use crate::graph::paged::Paged;
 use crate::graph::slot::Slot;
-use crate::graph::source::SourceState;
+use crate::graph::source::{ReaderStage, SourceState};
 
 use crate::graph::obligation::ObligationTable;
 use crate::time::Tick;
@@ -122,6 +122,9 @@ pub(crate) struct Scratch<K, V, G: RegionLaw> {
     /// settlement first changed it, in change order.
     pub(crate) undo: Vec<Undo<K, V, G>>,
     pub(crate) journaling: bool,
+    /// Reverse source indexes are queried between settlements. Node
+    /// dependents, used during settlement itself, still change immediately.
+    pub(super) readers: BTreeMap<usize, ReaderStage<K, G>>,
 }
 
 impl<K, V, G: RegionLaw> Default for Scratch<K, V, G> {
@@ -136,6 +139,7 @@ impl<K, V, G: RegionLaw> Default for Scratch<K, V, G> {
             buffers: Buffers::default(),
             undo: Vec::new(),
             journaling: false,
+            readers: BTreeMap::new(),
         }
     }
 }

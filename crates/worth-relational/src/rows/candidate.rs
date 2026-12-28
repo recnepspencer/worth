@@ -222,8 +222,18 @@ impl RowCandidate {
 
     /// How many rows `range` holds: the base's O(log N) count corrected by
     /// the pending writes inside the range.
-    pub(crate) fn count(&self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
-        let mut count = self.root.range_stamp(range)?.count;
+    pub(super) fn count(
+        &self,
+        range: &RangeInclusive<RowKey>,
+        opening_count: u64,
+    ) -> Result<u64, Error> {
+        // Only a speculative worker sees a settled prefix different from
+        // the opening root whose stamp the draft has already recorded.
+        let mut count = if self.opening.is_some() {
+            self.root.range_stamp(range)?.count
+        } else {
+            opening_count
+        };
         for (key, cell) in self.overlay(range) {
             match (self.root.get(key)?.is_some(), cell.is_some()) {
                 (false, true) => count += 1,
