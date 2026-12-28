@@ -173,7 +173,7 @@ impl Inputs {
                 *input,
                 LinkedInput {
                     relation: input.relation().kind().get(),
-                    back: None,
+                    target: worth_relational::LinkedTarget::Direct,
                     field: field(input.field())?,
                 },
             ));

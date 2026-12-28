@@ -31,7 +31,9 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, Unproduced};
+use worth_relational::{
+    AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, LinkedTarget, Unproduced,
+};
 use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
@@ -269,7 +271,13 @@ impl ProducerRegistry {
                 .ok_or(Error::ReleaseUnavailable)?;
             let lowered = LinkedInput {
                 relation: input.relation().kind().get(),
-                back: input.back().map(|back| back.kind().get()),
+                target: if input.keyed_child().is_some() {
+                    LinkedTarget::KeyedChild
+                } else if let Some(back) = input.back() {
+                    LinkedTarget::Back(back.kind().get())
+                } else {
+                    LinkedTarget::Direct
+                },
                 field: layout.aspect_of(input.field().index())?,
             };
             linked.push((*input, lowered));

@@ -100,6 +100,7 @@ mod suite {
     mod keyed_idempotency;
     mod keyed_outputs;
     mod keyed_previews;
+    mod keyed_projections;
     mod keyed_rows;
     mod lapsing_reads;
     mod large_imports;

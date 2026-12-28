@@ -143,16 +143,6 @@ impl Tx {
         self.place_child(table, owner, Some(key))
     }
 
-    /// The shared address for insertion and disclosed lookup.
-    pub fn class_child_id(table: TableId, owner: EntityId, key: &[u8]) -> EntityId {
-        let slot = Derivation::new(Domain::KeyedClassChild)
-            .fixed(&table.get().to_le_bytes())
-            .fixed(&owner.to_le_bytes())
-            .framed(key)
-            .slot();
-        EntityId::new(table, slot, 0)
-    }
-
     fn place_child(
         &mut self,
         table: TableId,
@@ -168,7 +158,7 @@ impl Tx {
         };
         let placement = require(&mut self.rows, owner)?;
         let entity = match key {
-            Some(key) => Self::class_child_id(table, owner, key),
+            Some(key) => crate::rows::class_child_id(table, owner, key),
             None => self.mint(table, placement.scope),
         };
         self.insert(entity, placement.cluster, placement.scope)?;

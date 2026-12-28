@@ -156,7 +156,7 @@ impl Inputs {
                 *input,
                 LinkedInput {
                     relation,
-                    back: None,
+                    target: worth_relational::LinkedTarget::Direct,
                     field,
                 },
             ))

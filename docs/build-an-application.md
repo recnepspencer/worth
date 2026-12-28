@@ -169,6 +169,14 @@ For a cross-class producer input, declare the exact `linked(Relation, Target::FI
 and use `reads.linked_field` on the subject. To read a row pointing back at
 that target, such as a summary emitted for it, declare
 `linked(Relation, Back, Source::FIELD)` and use `reads.linked_through`.
+For one named child of the linked owner, declare
+`linked_keyed(Source, Parameter::EXPRESSION)` and call
+`reads.linked_keyed::<Source, _, _, _>(subject, name.as_bytes(), Parameter::EXPRESSION)?`.
+Use the same bytes as `draft.insert_class_child_keyed(workspace, key, row)?`.
+The workspace is the subject's sole `Source` target and the parameter's
+`disclosed_with` owner. A missing link, a workspace outside the subject's
+scope or an absent key returns `None`. Follow references by repeating the
+lookup with the next name. Only the keys actually consulted are tracked.
 Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.

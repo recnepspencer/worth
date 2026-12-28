@@ -56,7 +56,7 @@ fn built(pairs: PairInputs, linked: Option<SchemaAspectId>) -> Result<Schema, Er
     if let Some(field) = linked {
         join = join.linked_input(LinkedInput {
             relation: MADE_BY,
-            back: None,
+            target: worth_relational::LinkedTarget::Direct,
             field,
         });
     }

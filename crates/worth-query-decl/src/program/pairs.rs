@@ -52,6 +52,7 @@ impl Join<'_> {
         for input in pair.linked {
             if !self.catalog.parts.relations.contains(input.relation())
                 || input.back().is_some()
+                || input.keyed_child().is_some()
                 || input.field().row() != input.end()
                 || !self.field(input.field())?.is_public_projection()
             {

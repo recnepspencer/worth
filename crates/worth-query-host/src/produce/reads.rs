@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, LinkedInput,
-    ProducerDecl, RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
+    decode_atomic, ClassChild, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe,
+    LinkedInput, ProducerDecl, RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
 
@@ -211,7 +211,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, Unproduced> {
-        self.linked::<R, T>(from, ProducerDecl::linked_field::<R, T, I>(field), true)
+        let input = ProducerDecl::linked_field::<R, T, I>(field);
+        self.linked::<R, T>(from, input, true, None)
     }
 
     /// Read the sole S source sharing the subject's sole R target after
@@ -228,7 +229,41 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         T: FieldType,
     {
         let input = ProducerDecl::linked_through::<R, S, T, I>(field);
-        self.linked::<R, T>(from, input, S::RELATION.matches_endpoints::<S>())
+        self.linked::<R, T>(from, input, S::RELATION.matches_endpoints::<S>(), None)
+    }
+
+    /// Read one declared public projection by the same key used with
+    /// [`crate::Draft::insert_class_child_keyed`]. The subject's sole `R`
+    /// target must own the child in the subject's scope. Missing links,
+    /// withheld or missing children and cleared fields return `None`.
+    ///
+    /// ```
+    /// use worth_query_decl::{EntityRef, WorthSchema, WorthProducer};
+    /// use worth_query_host::{ProducerReads, Unproduced};
+    /// #[derive(WorthSchema)] #[worth(entity = "shop.catalog")] pub struct Catalog { pub number: u64 }
+    /// #[derive(WorthSchema)] #[worth(entity = "shop.line")] pub struct Line { pub count: u64 }
+    /// #[derive(WorthSchema)] #[worth(entity = "shop.item", disclosed_with = Catalog)]
+    /// pub struct Item { pub catalog: EntityRef<Catalog>, #[worth(public_projection)] pub price: u64 }
+    /// #[derive(WorthSchema)] #[worth(relation = "shop.uses", from = Line, to = Catalog, max_out = 1)] pub struct Uses;
+    /// #[derive(WorthProducer)] #[worth(producer = "shop.price", evaluation = fresh, required,
+    ///     output = u64, reads(Line), linked_keyed(Uses, Item::PRICE))] pub struct Price;
+    /// fn price(r: &mut ProducerReads<'_, '_, '_>, line: EntityRef<Line>) -> Result<u64, Unproduced> {
+    ///     Ok(r.linked_keyed::<Uses, _, _, _>(line, b"bolt", Item::PRICE)?.unwrap_or(0))
+    /// }
+    /// ```
+    pub fn linked_keyed<
+        R: WorthRelation,
+        E: ClassChild<Owner = R::To>,
+        T: FieldType,
+        const I: u16,
+    >(
+        &mut self,
+        from: EntityRef<R::From>,
+        key: &[u8],
+        field: FieldRef<E, T, I>,
+    ) -> Result<Option<T>, Unproduced> {
+        let input = ProducerDecl::linked_keyed::<R, E, T, I>(field);
+        self.linked::<R, T>(from, input, true, Some(key))
     }
 
     fn linked<R: WorthRelation, T: FieldType>(
@@ -236,6 +271,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         from: EntityRef<R::From>,
         input: LinkedInput,
         exact: bool,
+        key: Option<&[u8]>,
     ) -> Result<Option<T>, Unproduced> {
         let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
         let Some((_, lowered)) = declared.filter(|_| {
@@ -246,7 +282,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         }) else {
             return Err(self.reads.undisclosed_link());
         };
-        let value = self.reads.linked_field(*lowered)?;
+        let value = self.reads.linked_field(*lowered, key)?;
         value
             .as_ref()
             .map(T::from_value)

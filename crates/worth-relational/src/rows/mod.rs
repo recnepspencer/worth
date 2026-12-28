@@ -46,7 +46,7 @@ pub use effect_index::{
     dead_key, due_key, flight_key, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
     MAX_DESTINATIONS,
 };
-pub use graph::{all_edges, aspect_key, directory_key, locate, named, Edge};
+pub use graph::{all_edges, aspect_key, class_child_id, directory_key, locate, named, Edge};
 pub(crate) use graph::{
     directory_range, in_key, in_range, incident, out_key, out_range, presence_key, require,
     scope_updates, sources, targets, RECORD_REFERENCE,

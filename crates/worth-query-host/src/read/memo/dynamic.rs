@@ -43,7 +43,7 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            let id = EntityRef::new(worth_relational::Tx::class_child_id(
+            let id = EntityRef::new(worth_relational::class_child_id(
                 E::ENTITY.table(),
                 owner.id(),
                 key,
