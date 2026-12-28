@@ -160,7 +160,7 @@ pub(crate) enum FlightKey {
 pub(crate) enum Landed {
     Value(Arc<Cached>),
     /// The slot holds a row computed at this commit.
-    Saved(CommitId),
+    Saved(CommitId, Arc<[MemoBinding]>),
 }
 
 pub(crate) enum Lookup<'a> {
@@ -284,8 +284,8 @@ impl Leader<'_> {
     }
 
     /// The slot holds the row computed at `at`, whoever wrote it.
-    pub(crate) fn saved(mut self, at: CommitId) {
-        self.outcome = Some(Landed::Saved(at));
+    pub(crate) fn saved(mut self, at: CommitId, batch: Arc<[MemoBinding]>) {
+        self.outcome = Some(Landed::Saved(at, batch));
     }
 }
 

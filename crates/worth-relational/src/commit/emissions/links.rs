@@ -71,7 +71,13 @@ pub(super) fn replace(
                 }
             }
         }
-        for (_, (left, right)) in rows.links.iter().filter(|(k, _)| *k == kind) {
+        for (_, (left, right)) in rows
+            .links
+            .as_deref()
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| *k == kind)
+        {
             let from = endpoint(a, left, current)?;
             let to = endpoint(b, right, current)?;
             if !anchors.contains(&if out { from } else { to })

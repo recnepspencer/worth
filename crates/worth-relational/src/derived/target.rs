@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use worth_id::{Derivation, Domain, EntityId, TableId};
-use worth_ptree::{Count, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
@@ -84,14 +84,14 @@ impl TargetSet {
     pub(crate) fn insert(&mut self, target: Target) {
         // A target is touched when it wakes and again when it settles.
         if !self.contains(&target) {
-            let Ok(next) = self.0.insert(target, ());
+            let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Put(target, ())]);
             self.0 = next;
         }
     }
 
     pub(crate) fn remove(&mut self, target: &Target) {
         if self.contains(target) {
-            let Ok(next) = self.0.remove(target);
+            let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Remove(*target)]);
             self.0 = next;
         }
     }

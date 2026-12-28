@@ -7,12 +7,17 @@ use worth_relational::{ReadingId, ReadingKey, Standing};
 
 use super::entry::Entry;
 
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl MemoStore {
     fn remove(&mut self, id: ReadingId) {
         if let Some(entry) = self.entries.remove(&id) {
             self.by_use.remove(&entry.used);
-            let mut meter = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut meter = lock(&self.meter);
             meter.read_units -= entry.output.units();
+            meter.answer_bytes -= entry.output.answer_bytes();
             if Arc::strong_count(&entry.output) > 1 {
                 entry.output.outside.get_or_init(|| {
                     meter.held_outside += 1;
@@ -23,12 +28,7 @@ impl MemoStore {
         }
     }
     pub(super) fn prune(&mut self) {
-        if !self
-            .graph
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take_invalidations()
-        {
+        if !lock(&self.graph).take_invalidations() {
             return;
         }
         let expired: Vec<_> = self
@@ -69,14 +69,15 @@ impl MemoStore {
         };
         Ok(self.candidate(id).map(|value| (value, standing)))
     }
-    fn room(&mut self, units: usize, slot: bool) -> bool {
-        if units > 65536 {
+    fn room(&mut self, units: usize, bytes: usize, slot: bool) -> bool {
+        if units > 65536 || bytes > self.budget.max_resident_bytes() {
             return false;
         }
         loop {
-            let meter = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+            let meter = lock(&self.meter);
             if (!slot || self.entries.len() + meter.staged < self.budget.max_entries().get())
                 && meter.read_units + units <= 524288
+                && meter.answer_bytes <= self.budget.max_resident_bytes() - bytes
             {
                 return true;
             }
@@ -103,32 +104,19 @@ impl MemoStore {
         // Repeated fresh occurrences at the same pin replace the current
         // version. Older, disjoint spans still belong to their own pins.
         self.prune();
-        let current = self
-            .graph
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .standing(&key, output.from, &[]);
+        let current = lock(&self.graph).standing(&key, output.from, &[]);
         if let Standing::Current(id) = current {
             self.remove(id);
         }
         let units = output.units();
-        if !self.room(units, true) {
-            self.meter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .not_admitted += 1;
+        let bytes = output.answer_bytes();
+        if !self.room(units, bytes, true) {
+            lock(&self.meter).not_admitted += 1;
             return;
         }
-        let lease = self
-            .graph
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .admit(key, output.from, &output.reads);
+        let lease = lock(&self.graph).admit(key, output.from, &output.reads);
         let Ok(lease) = lease else {
-            self.meter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .not_admitted += 1;
+            lock(&self.meter).not_admitted += 1;
             return;
         };
         self.prune();
@@ -142,9 +130,10 @@ impl MemoStore {
                 used,
             },
         );
-        let mut meter = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut meter = lock(&self.meter);
         meter.admitted += 1;
         meter.read_units += units;
+        meter.answer_bytes += bytes;
     }
 }
 
@@ -153,12 +142,14 @@ impl MemoStore {
 pub(crate) struct Reservation {
     meter: Arc<std::sync::Mutex<crate::ReadingStats>>,
     units: usize,
+    bytes: usize,
 }
 impl Drop for Reservation {
     fn drop(&mut self) {
-        let mut stats = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stats = lock(&self.meter);
         stats.staged -= 1;
         stats.read_units -= self.units;
+        stats.answer_bytes -= self.bytes;
     }
 }
 impl MemoStore {
@@ -169,20 +160,20 @@ impl MemoStore {
     ) -> Option<Reservation> {
         let units = value.units();
         let added = units - recording.units;
-        if !self.room(added, true) {
-            self.meter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .not_admitted += 1;
+        let bytes = value.answer_bytes();
+        if !self.room(added, bytes, true) {
+            lock(&self.meter).not_admitted += 1;
             return None;
         }
-        let mut stats = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stats = lock(&self.meter);
         stats.staged += 1;
         stats.read_units += added;
+        stats.answer_bytes += bytes;
         recording.units = 0;
         Some(Reservation {
             meter: self.meter.clone(),
             units,
+            bytes,
         })
     }
 }
@@ -192,10 +183,7 @@ impl MemoStore {
 pub(crate) struct Outside(Arc<std::sync::Mutex<crate::ReadingStats>>);
 impl Drop for Outside {
     fn drop(&mut self) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .held_outside -= 1;
+        lock(&self.0).held_outside -= 1;
     }
 }
 
@@ -214,10 +202,7 @@ impl Recording {
         }
         if total < self.units {
             if let Some(meter) = &self.meter {
-                meter
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .read_units -= self.units - total;
+                lock(meter).read_units -= self.units - total;
             }
             self.units = total;
         }
@@ -225,20 +210,13 @@ impl Recording {
         if units == 0 {
             return true;
         }
-        let mut store = memo.lock().unwrap_or_else(PoisonError::into_inner);
-        if !store.room(units, false) {
-            store
-                .meter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .not_admitted += 1;
+        let mut store = lock(memo);
+        if !store.room(units, 0, false) {
+            lock(&store.meter).not_admitted += 1;
             return false;
         }
         let meter = self.meter.get_or_insert_with(|| store.meter.clone());
-        meter
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .read_units += units;
+        lock(meter).read_units += units;
         self.units += units;
         true
     }
@@ -247,10 +225,7 @@ impl Recording {
 impl Drop for Recording {
     fn drop(&mut self) {
         if let Some(meter) = &self.meter {
-            meter
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .read_units -= self.units;
+            lock(meter).read_units -= self.units;
         }
     }
 }

@@ -86,6 +86,16 @@ pub struct Staged {
 }
 
 impl Staged {
+    pub(super) fn new() -> Self {
+        Self {
+            steps: Vec::new(),
+            commit: None,
+            branch: None,
+            rewind: None,
+            changes: Vec::new(),
+            footprint: Vec::new(),
+        }
+    }
     /// Whether the delta changes home rows or the home's incarnation: such
     /// deltas are shown in log order.
     pub fn touches_home(&self) -> bool {

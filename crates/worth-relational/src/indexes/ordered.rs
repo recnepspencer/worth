@@ -59,7 +59,10 @@ impl OrderedIndex {
                 edits.push(Edit::Put((key, entity), ()));
             }
         }
-        self.0 = self.0.edit_batch(edits)?;
+        // Prefix updates own their slot. A failed stage discards the whole
+        // prefix, and the opening index remains a separate snapshot.
+        let empty = PTree::new(self.0.store().clone());
+        self.0 = std::mem::replace(&mut self.0, empty).edit_owned(edits)?;
         Ok(())
     }
 

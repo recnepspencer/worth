@@ -186,12 +186,11 @@ impl DerivedState {
                     {
                         wanted.extend(edges.owners.get(&key)?.map(|target| *target));
                     }
-                    SettledRead::Range {
-                        low, high, part, ..
-                    } if low.scope() == Scope::Volatile
-                        || part.is_none_or(|p| schema.produces(p.aspect())) =>
+                    SettledRead::Range { keys, .. }
+                        if keys.low.scope() == Scope::Volatile
+                            || keys.part.is_none_or(|p| schema.produces(p.aspect())) =>
                     {
-                        edges.demanded(low, high, part, &mut wanted)?;
+                        edges.demanded(keys.low, keys.high, keys.part, &mut wanted)?;
                     }
                     SettledRead::Row { .. }
                     | SettledRead::Range { .. }

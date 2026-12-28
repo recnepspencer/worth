@@ -15,6 +15,7 @@ mod region_covers;
 mod seal_work;
 mod settled_names;
 mod settled_stages;
+mod spill_residency;
 mod unseen_rows;
 
 use std::sync::Arc;

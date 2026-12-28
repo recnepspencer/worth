@@ -43,7 +43,7 @@ impl Standing {
     /// Whether settlement can land `emitted` on this image. The
     /// target cannot consume a row only the source held, nor land one
     /// member of a lineage without the rest.
-    fn admits(&self, emitted: &super::Emissions) -> bool {
+    fn admits(&self, emitted: &super::emission::Building) -> bool {
         let taken = |local: &Local, plan: &PlannedName| {
             let mut parents = plan.parents(local.0).into_iter().filter(|key| key != local);
             parents.any(|key| matches!(self.slots.get(&key), Some(Holder::Source { .. })))

@@ -142,16 +142,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K, G>]) -> bool {
         let mut nodes_read: Option<BTreeSet<NodeId>> = None;
         for read in reads {
-            let SettledRead::Range {
-                source,
-                low,
-                high,
-                part,
-                ..
-            } = read
-            else {
+            let SettledRead::Range { source, keys, .. } = read else {
                 continue;
             };
+            let super::dependency::RangeKeys { low, high, part } = keys.as_ref();
             let Some(state) = self.branch.sources.get(source.index()) else {
                 continue;
             };

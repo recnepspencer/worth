@@ -40,9 +40,9 @@ fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
         }
         Read::Range(scan) => {
             out.write_tag_u8(1);
-            out.write(&scan.low)?;
-            out.write(&scan.high)?;
-            out.write(&scan.part)?;
+            out.write(&scan.keys.low)?;
+            out.write(&scan.keys.high)?;
+            out.write(&scan.keys.part)?;
             out.write(&(scan.count, scan.newest))
         }
         Read::Output {
@@ -91,13 +91,11 @@ pub(super) fn get_read(
         1 => {
             let (low, high, part) = (input.read()?, input.read()?, input.read()?);
             let (count, newest) = input.read()?;
-            Read::Range(Box::new(Scan {
-                low,
-                high,
-                part,
+            Read::Range(Scan {
+                keys: Arc::new(worth_signal::RangeKeys { low, high, part }),
                 count,
                 newest,
-            }))
+            })
         }
         2 => {
             let (target, row) = (input.read()?, input.read()?);

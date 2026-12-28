@@ -39,7 +39,8 @@ pub(super) fn fence_reads(
                     };
                     key
                 }
-                SettledRead::Range { low, high, .. } => {
+                SettledRead::Range { keys, .. } => {
+                    let (low, high) = (keys.low, keys.high);
                     // Rank postings live only in the graph source. Direct authored
                     // ranks live in their own table inside the owner's cluster;
                     // inherited ranks (emitted or rank-parent child tables) depend

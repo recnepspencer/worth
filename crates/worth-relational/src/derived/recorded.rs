@@ -25,7 +25,7 @@ pub(crate) enum Read {
         seen: Stamp,
         tolerant: bool,
     },
-    Range(Box<Scan>),
+    Range(Scan),
     Region {
         region: Arc<RowRegion>,
     },
@@ -34,9 +34,7 @@ pub(crate) enum Read {
 /// A range read, naming the aspect it scanned if it scanned one.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Scan {
-    pub(super) low: RowKey,
-    pub(super) high: RowKey,
-    pub(super) part: Option<RowKey>,
+    pub(super) keys: Arc<worth_signal::RangeKeys<RowKey>>,
     pub(super) count: u64,
     pub(super) newest: Option<Stamp>,
 }
@@ -50,19 +48,15 @@ impl DerivedState {
                 seen: *seen,
             }),
             SettledRead::Range {
-                low,
-                high,
-                part,
+                keys,
                 count,
                 newest,
                 ..
-            } => Some(Read::Range(Box::new(Scan {
-                low: *low,
-                high: *high,
-                part: *part,
+            } => Some(Read::Range(Scan {
+                keys: keys.clone(),
                 count: *count,
                 newest: *newest,
-            }))),
+            })),
             SettledRead::Region { region, .. } => Some(Read::Region {
                 region: Arc::clone(region),
             }),
@@ -90,9 +84,7 @@ impl DerivedState {
             Read::Row { key, seen } => Some(SettledRead::Row { source, key, seen }),
             Read::Range(ref scan) => Some(SettledRead::Range {
                 source,
-                low: scan.low,
-                high: scan.high,
-                part: scan.part,
+                keys: scan.keys.clone(),
                 count: scan.count,
                 newest: scan.newest,
             }),

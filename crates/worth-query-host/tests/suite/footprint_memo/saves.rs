@@ -356,6 +356,7 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
                     parent.produce::<Cloth, _, _>(Reading::for_rows(key, &[id.id()]), |child| {
                         weave(child, id)
                     })?;
+                    assert!((BYTES..2 * BYTES).contains(&stats().answer_bytes));
                     assert_eq!(
                         (stats().nodes, stats().staged, stats().read_units),
                         // One staged child, the parent's deduplicated read and
@@ -378,8 +379,10 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
         (stats().nodes, stats().staged, stats().read_units),
         (0, 0, 0)
     );
+    assert_eq!(stats().answer_bytes, 0);
     assert_eq!(persist(&home, &pin, id), (cloth(1), true));
     assert_eq!(stats().nodes, 1);
+    assert!((BYTES..2 * BYTES).contains(&stats().answer_bytes));
 }
 mod memory;
 mod reopen;

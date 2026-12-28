@@ -94,6 +94,7 @@ use std::num::NonZeroUsize;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoBudget {
     max_entries: NonZeroUsize,
+    max_resident_bytes: usize,
     max_durable_rows: u64,
 }
 
@@ -105,8 +106,21 @@ impl MemoBudget {
     pub const fn entries(max_entries: NonZeroUsize) -> Self {
         Self {
             max_entries,
+            max_resident_bytes: 32 << 20,
             max_durable_rows: DEFAULT_DURABLE_ROWS,
         }
+    }
+
+    /// Cap the encoded payloads of resident and staged answers (default 32 MiB).
+    pub const fn resident_bytes(self, max_resident_bytes: usize) -> Self {
+        Self {
+            max_resident_bytes,
+            ..self
+        }
+    }
+
+    pub const fn max_resident_bytes(self) -> usize {
+        self.max_resident_bytes
     }
 
     /// This budget, retaining at most `max_durable_rows` durable rows.
@@ -153,5 +167,7 @@ pub struct ReadingStats {
     /// release, and those a released preview keeps for its landing.
     pub staged: usize,
     pub read_units: usize,
+    /// Encoded payload bytes charged to staged and resident answers.
+    pub answer_bytes: usize,
     pub held_outside: usize,
 }
