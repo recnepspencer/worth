@@ -8,8 +8,7 @@ use worth_id::Stamp;
 use super::record::RootDelta;
 use super::root::DbRoot;
 use super::splice::splice;
-use super::stage::stage;
-use super::{logged::PreparedCommitBytes, splice::Staged};
+use super::stage::prepare;
 use crate::git::Snapshot;
 use crate::rows::{LoggedWrite, RowChange, RowSpace};
 use crate::schema::Schema;
@@ -39,18 +38,6 @@ pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<
         .collect()
 }
 
-/// Stage for publication and encode the leading commit once. The publisher
-/// must keep the delta's spills and flush them before exposing the staged
-/// root. In-memory previews use [`stage`] and retain their private bytes.
-pub fn stage_prepared(
-    base: &DbRoot,
-    schema: &Schema,
-    delta: &RootDelta,
-    sealed: Option<Snapshot>,
-) -> Result<(Staged, Option<PreparedCommitBytes>), Error> {
-    super::stage::prepare(base, schema, delta, sealed, base.pages.reads_blobs())
-}
-
 /// `root` after `delta` at `at`: recovery replays each WAL record so.
 pub fn apply(
     root: &DbRoot,
@@ -59,7 +46,9 @@ pub fn apply(
     at: LogPosition,
     sealed: Option<Snapshot>,
 ) -> Result<DbRoot, Error> {
-    let mut staged = stage(root, schema, delta, sealed)?;
+    // A preview has no publishing cut to flush private spills. Replayed
+    // records already name durable blobs.
+    let mut staged = prepare(root, schema, delta, sealed, false)?;
     let mut next = root.clone();
     splice(&mut next, &mut staged, at)?;
     Ok(next)

@@ -9,7 +9,7 @@ use worth_value::Value;
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
     /// Identity of this admission, distinct even for a fork sharing all its data.
-    pub(crate) identity: Arc<()>,
+    pub(crate) identity: Arc<worth_home::MemoResidency>,
     pub(crate) outside: std::sync::OnceLock<super::resident::Outside>,
     /// Its number on the store's clock when it was computed here. An answer
     /// read back from a durable memo has none.
@@ -50,17 +50,7 @@ impl Demands {
         }
     }
 }
-#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub(crate) struct Witness {
-    pub entity: worth_id::EntityId,
-    pub scope: worth_id::ScopeKey,
-    pub needed: (u64, Vec<u64>),
-}
-impl Witness {
-    pub(crate) fn units(&self) -> usize {
-        (40 + 8 * self.needed.1.len()).div_ceil(64)
-    }
-}
+pub(crate) use worth_relational::MemoWitness as Witness;
 impl Cached {
     /// This answer admitted at `commit`, whose rows were found to give it.
     pub(crate) fn at(&self, commit: CommitId) -> Self {

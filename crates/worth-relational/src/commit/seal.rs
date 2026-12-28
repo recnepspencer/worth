@@ -257,7 +257,7 @@ pub(crate) fn seal(
             super::stages::check_transfer(&tx.base, &commit, merge_from, &changes)?;
         }
         Some(RootDelta::transaction(
-            vec![super::RefOp::PublishCommit(Box::new(commit))],
+            vec![super::RefOp::PublishCommit(commit.into())],
             Vec::new(),
         ))
     } else if !home.is_empty() || !effects.is_empty() {

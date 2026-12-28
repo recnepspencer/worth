@@ -97,7 +97,7 @@ impl<P> MemoWriter<P> {
         P: Declares<Producer, W>,
     {
         self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
+        snapshot.produce_owned::<W, _>(
             reading,
             produce,
             &mut Call {
@@ -119,7 +119,7 @@ impl<P> MemoWriter<P> {
         P: Declares<Producer, W>,
     {
         self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
+        snapshot.produce_owned::<W, _>(
             reading,
             |r| produce(r).map_err(ProduceError::Callback),
             &mut Call {

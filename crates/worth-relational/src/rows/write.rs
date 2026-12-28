@@ -35,8 +35,14 @@ impl RowSpace {
             c.key.cluster() == super::SystemCluster::Records.id()
                 && c.key.entity().table() == super::KEYED_RECORD_TABLE
         });
-        if has_effects || has_keyed {
+        let has_memos = changes
+            .iter()
+            .any(|c| c.key.cluster() == super::SystemCluster::Memo.id());
+        if has_effects || has_keyed || has_memos {
             let mut batch = changes.to_vec();
+            if has_memos {
+                Self::project_memos(&mut batch);
+            }
             if has_effects {
                 self.project_effects(&mut batch)?;
             }

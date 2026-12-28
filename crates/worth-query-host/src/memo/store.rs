@@ -4,7 +4,7 @@
 //! a wrong answer.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroUsize;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub(super) use super::cached::Cached;
@@ -17,59 +17,7 @@ use super::stored::MemoBinding;
 
 use crate::Error;
 
-/// How many memoized outputs one home keeps, resident and durable. A
-/// recording past the resident budget evicts the entry used least recently
-/// first, so memory never holds more than `max_entries` outputs. Durable
-/// rows past theirs are retired by storage maintenance, the oldest saved
-/// first
-/// ([`retire_memos_within_budget`](crate::HomeStorage::retire_memos_within_budget)).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MemoBudget {
-    max_entries: NonZeroUsize,
-    pub(super) answer_bytes: usize,
-    max_durable_rows: u64,
-}
-
-const DEFAULT_ENTRIES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4095);
-const DEFAULT_DURABLE_ROWS: u64 = 1 << 16;
-
-impl MemoBudget {
-    /// At most `max_entries` resident outputs, and 65,536 durable rows.
-    pub const fn entries(max_entries: NonZeroUsize) -> Self {
-        Self {
-            max_entries,
-            answer_bytes: 32 << 20,
-            max_durable_rows: DEFAULT_DURABLE_ROWS,
-        }
-    }
-
-    /// Cap resident and staged answer payloads (default 32 MiB).
-    pub const fn resident_bytes(mut self, bytes: usize) -> Self {
-        self.answer_bytes = bytes;
-        self
-    }
-
-    /// This budget, retaining at most `max_durable_rows` durable rows.
-    pub const fn durable_rows(mut self, max_durable_rows: u64) -> Self {
-        self.max_durable_rows = max_durable_rows;
-        self
-    }
-
-    pub const fn max_durable_rows(self) -> u64 {
-        self.max_durable_rows
-    }
-
-    pub const fn max_entries(self) -> NonZeroUsize {
-        self.max_entries
-    }
-}
-
-impl Default for MemoBudget {
-    /// 4096 resident outputs and 65,536 durable rows.
-    fn default() -> Self {
-        Self::entries(DEFAULT_ENTRIES)
-    }
-}
+pub use worth_home::MemoBudget;
 
 /// What the memo holds and has done since the home opened: the resident
 /// count it is bounded by, the hits, misses and evictions that explain its
@@ -322,12 +270,15 @@ impl Leader<'_> {
         self.outcome = Some(Landed::Value(output));
     }
 
+    pub(crate) fn uncount(&self) {
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.stats.misses = memo.stats.misses.saturating_sub(1);
+    }
+
     /// Answers this flight from its durable memo: no producer runs, so the
     /// election is no miss. Kept resident only when `keep`.
     pub(crate) fn recalled(mut self, output: Arc<Cached>, keep: bool) -> Arc<Cached> {
-        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        memo.stats.misses = memo.stats.misses.saturating_sub(1);
-        drop(memo);
+        self.uncount();
         self.outcome = keep.then(|| Landed::Value(output.clone()));
         output
     }

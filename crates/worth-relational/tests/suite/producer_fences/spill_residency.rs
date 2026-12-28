@@ -37,10 +37,19 @@ fn published_spills_release_the_original_bytes_and_reread_after_reopen() {
     let mut root = (*db.genesis).clone();
     {
         let (delta, snapshot) = prepared.admit_on_root(&root, None).unwrap().unwrap();
-        let (mut stage, _) =
-            worth_relational::stage_prepared(&root, &db.schema, &delta, snapshot).unwrap();
         let stamp = Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(1));
-        worth_relational::splice(&mut root, &mut stage, LogPosition { lsn: 1, stamp }).unwrap();
+        let position = LogPosition { lsn: 1, stamp };
+        let preview = apply(&root, &db.schema, &delta, position, snapshot.clone()).unwrap();
+        let preview_head = preview.head(MAIN).unwrap();
+        let rows = &preview_head.snapshot.rows;
+        let at = rows.placement(id).unwrap().unwrap();
+        for field in [SCORE, WINNER] {
+            let atom = rows.get(&aspect_key(at, id, field)).unwrap().unwrap();
+            assert_eq!(atom.cell().unflushed_blobs().count(), 1);
+        }
+        let mut stage = worth_relational::stage(&root, &db.schema, &delta, snapshot).unwrap();
+        assert_eq!(stage.commit, Some(preview_head.id));
+        worth_relational::splice(&mut root, &mut stage, position).unwrap();
     }
     let head = root.head(MAIN).unwrap();
     let rows = &head.snapshot.rows;

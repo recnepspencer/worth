@@ -370,17 +370,6 @@ fn apply_home(
     }
     crate::constraints::declare_scopes(&root.home_rows, &mut changes)?;
     changes.sort_by_key(|change| change.key);
-    for change in &mut changes {
-        if root.pages.reads_blobs()
-            && change.key.cluster() == crate::rows::SystemCluster::Memo.id()
-            && let Some(cold) = change
-                .after
-                .as_ref()
-                .and_then(crate::rows::StoredCell::released)
-        {
-            change.after = Some(cold);
-        }
-    }
     root.home_rows.apply(&changes, at.stamp)?;
     root.membership = root.membership.advanced(&changes)?;
     root.authority = root.authority.advanced(&changes, at.stamp)?;

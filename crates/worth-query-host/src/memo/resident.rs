@@ -70,14 +70,14 @@ impl MemoStore {
         Ok(self.candidate(id).map(|value| (value, standing)))
     }
     fn room(&mut self, units: usize, bytes: usize, slot: bool) -> bool {
-        if units > 65536 || bytes > self.budget.answer_bytes {
+        if units > 65536 || bytes > self.budget.max_resident_bytes() {
             return false;
         }
         loop {
             let meter = lock(&self.meter);
             if (!slot || self.entries.len() + meter.staged < self.budget.max_entries().get())
                 && meter.read_units + units <= 524288
-                && meter.answer_bytes <= self.budget.answer_bytes - bytes
+                && meter.answer_bytes <= self.budget.max_resident_bytes() - bytes
             {
                 return true;
             }

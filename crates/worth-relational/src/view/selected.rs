@@ -19,6 +19,7 @@ use crate::Error;
 #[derive(Clone)]
 pub(crate) struct Selected {
     commit: Arc<CommitNode>,
+    pub(super) rank_lookups: Arc<std::sync::atomic::AtomicU64>,
     graph: Arc<Mutex<Option<Arc<DerivedState>>>>,
 }
 
@@ -33,6 +34,7 @@ impl Selected {
         Self {
             commit,
             graph: Arc::default(),
+            rank_lookups: Arc::default(),
         }
     }
 
@@ -67,5 +69,15 @@ impl Deref for Selected {
 
     fn deref(&self) -> &CommitNode {
         &self.commit
+    }
+}
+
+impl super::ReadView {
+    /// Rank lookups while opening this selection's private causal graph.
+    /// For operators only, including work on undisclosed rows.
+    pub fn causal_rank_lookups(&self) -> u64 {
+        self.selected
+            .rank_lookups
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 }

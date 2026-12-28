@@ -46,6 +46,18 @@ pub fn keep_spills(store: &BlobStore, cells: &[StoredCell]) -> Result<Vec<BlobPi
     Ok(pins)
 }
 
+/// Only memo rows support cold output fields among home writes. Retain
+/// their inline metadata for causal postings and admission checks.
+pub(super) fn release_memos(writes: &mut [LoggedWrite]) {
+    for write in writes {
+        if write.key.cluster() == crate::rows::SystemCluster::Memo.id()
+            && let Some(cold) = write.after.as_ref().and_then(StoredCell::released)
+        {
+            write.after = Some(cold);
+        }
+    }
+}
+
 impl RootDelta {
     pub fn writes(&self) -> impl Iterator<Item = &LoggedWrite> + '_ {
         let branch = self
@@ -109,6 +121,7 @@ impl RootDelta {
         if let Self::Transaction { ops, writes, .. } = &mut warm {
             for op in ops {
                 if let RefOp::PublishCommit(c) = op {
+                    let c = &mut **c;
                     for write in c.writes.iter_mut().chain(&mut c.home) {
                         write.warm(pages)?;
                     }

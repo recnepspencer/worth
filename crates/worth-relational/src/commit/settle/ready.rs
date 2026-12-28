@@ -7,6 +7,7 @@
 //! `O(N log N)` whether they settle one by one, in speculative chains
 //! or, for a refined schema, through the prefix that `ranked` feeds.
 mod follow;
+mod history;
 mod order;
 mod queue;
 mod ranked;

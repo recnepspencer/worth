@@ -221,3 +221,7 @@ impl DbRoot {
         Ok((delta, retired))
     }
 }
+
+mod stored;
+
+pub use stored::{memo_metadata, memo_row, memo_standing, MemoMetadata, MemoWitness};

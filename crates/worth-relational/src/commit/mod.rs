@@ -52,7 +52,7 @@ mod tx_standing;
 mod tx_stored;
 mod witnessed;
 
-pub use apply::{apply, diff_rows, stage_prepared, LogPosition};
+pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;
 pub use blobs::unavailable;
 pub use blobs::StagedBlobId;
@@ -63,7 +63,7 @@ pub use fresh_auth::{FreshAuthSpend, PendingSpends};
 pub use governed::with_bypass;
 pub(crate) use governed::ActionQuorum;
 pub use identified::follow_identified_edges;
-pub use logged::{LoggedDelta, PreparedCommitBytes, PreparedLog};
+pub use logged::{LoggedDelta, PreparedLog};
 pub use movement::{sharing_fields, sharing_of, Move};
 pub(crate) use observations::Observations;
 pub use observations::{GateFence, ObservationRevision, Validity};

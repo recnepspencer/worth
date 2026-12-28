@@ -2,6 +2,7 @@
 //! rows that are settled themselves. A member with no pose can be in no
 //! pair, so each page tells of it beside its hits.
 mod preview;
+mod selection;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
