@@ -7,16 +7,16 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
     DetailOf, DetailPayload, EndRef, EntityRef, FieldId, FieldRef, FieldType, IndexDecl, JoinEnd,
-    OpenOf, PairDecl, ProducerDecl, ProgramDecl, WorthIndex, WorthPairProducer, WorthRelation,
-    WorthSettledRow,
+    OpenOf, PairDecl, ProgramDecl, WorthIndex, WorthPairProducer, WorthRelation, WorthSettledRow,
 };
-use worth_relational::{DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced};
+use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, Unproduced};
 use worth_value::Value;
 
 use super::fetch::{self, DirectRead, ReadOp};
+use super::settled::output;
 use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
@@ -53,7 +53,7 @@ struct Inputs {
     meter: Arc<WorkMeter>,
     pair: PairDecl,
     layouts: Layouts,
-    links: Vec<(worth_query_decl::LinkedInput, LinkedInput)>,
+    links: Vec<fetch::Link>,
     left: Joined,
     right: Joined,
     output: EntityLayout,
@@ -104,14 +104,7 @@ impl ProducerRegistry {
                 .on_retract(move |count| ret_meter.add_retracted(count))
                 .emits(W::Row::SETTLED.layout().table())
                 .pairs(binding);
-                Ok(super::settled::output(
-                    W::NAME,
-                    table,
-                    aspect,
-                    meter,
-                    links,
-                    derived,
-                ))
+                Ok(output(W::NAME, table, meter, links, derived))
             },
         );
         self.install_settled(W::NAME, install);
@@ -142,31 +135,19 @@ impl Inputs {
             let producer = producers.iter().find(|(row, _)| *row == index.on());
             let lowered = indexes.get(index.name());
             Ok::<_, Error>(Joined {
-                row: layout(layouts, index.on())?.clone(),
+                row: fetch::layout(layouts, index.on())?.clone(),
                 plan: lowered
                     .ok_or(Error::Undeclared { name: index.name() })?
                     .plan,
                 status: producer.map(|(_, producer)| crate::schema::status_id(producer)),
             })
         };
-        let links = pair.linked.iter().map(|input| {
-            let field = aspect_of(layouts, input.field())?;
-            let relation = input.relation().kind().get();
-            Ok((
-                *input,
-                LinkedInput {
-                    relation,
-                    target: worth_relational::LinkedTarget::Direct,
-                    field,
-                },
-            ))
-        });
         Ok(Self {
             meter: Arc::default(),
-            links: links.collect::<Result<_, Error>>()?,
+            links: fetch::links(layouts, pair.linked)?,
             left: joined(&pair.left)?,
             right: joined(&pair.right)?,
-            output: layout(layouts, pair.row.name())?.clone(),
+            output: fetch::layout(layouts, pair.row.name())?.clone(),
             layouts: layouts.clone(),
             pair,
         })
@@ -174,7 +155,7 @@ impl Inputs {
 
     fn binding(&self) -> Result<PairInputs, Error> {
         let aspects = |fields: &[FieldId]| {
-            let fields = fields.iter().map(|&id| aspect_of(&self.layouts, id));
+            let fields = fields.iter().map(|&id| fetch::aspect_of(&self.layouts, id));
             fields.collect::<Result<BTreeSet<_>, _>>()
         };
         let detail = self.pair.row.detail().map(usize::from);
@@ -199,16 +180,6 @@ impl Inputs {
             Path { root, .. } => [root.into(); 2],
         }
     }
-}
-
-fn layout<'l>(layouts: &'l Layouts, name: &'static str) -> Result<&'l EntityLayout, Error> {
-    layouts
-        .get(&TableId::derive(name))
-        .ok_or(Error::Undeclared { name })
-}
-
-fn aspect_of(layouts: &Layouts, field: FieldId) -> Result<SchemaAspectId, Error> {
-    layout(layouts, field.row())?.aspect_of(field.index())
 }
 
 impl Joined {
@@ -266,7 +237,7 @@ impl Access<'_> {
         let pair = &self.inputs.pair;
         let declared = pair.reads.contains(&field.id())
             || (self.restricted && pair.detail_reads.contains(&field.id()));
-        let layout = layout(&self.inputs.layouts, E::ROW_NAME).map_err(refusal)?;
+        let layout = fetch::layout(&self.inputs.layouts, E::ROW_NAME).map_err(refusal)?;
         if !declared || !layout.holds_fields_of::<E>() {
             return fetch::denied(self.read);
         }
@@ -274,18 +245,6 @@ impl Access<'_> {
             return fetch::denied(self.read);
         };
         Ok(fetch::field(self.read, layout, row, field)?.0)
-    }
-
-    fn linked<R: WorthRelation, T: FieldType, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        let input = ProducerDecl::linked_field::<R, T, I>(field);
-        match self.inputs.links.iter().find(|(d, _)| *d == input) {
-            Some((_, link)) => fetch::linked(self.read, from.id(), *link),
-            None => fetch::denied(self.read),
-        }
     }
 }
 
@@ -317,7 +276,7 @@ impl<W: WorthPairProducer> PairReads<'_, W> {
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, Unproduced> {
-        self.access.linked::<R, T, I>(from, field)
+        fetch::linked::<R, T, I>(self.access.read, &self.access.inputs.links, from, field)
     }
 }
 
@@ -343,7 +302,7 @@ impl<W: WorthPairProducer> DetailReads<'_, W> {
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, Unproduced> {
-        self.access.linked::<R, T, I>(from, field)
+        fetch::linked::<R, T, I>(self.access.read, &self.access.inputs.links, from, field)
     }
 }
 

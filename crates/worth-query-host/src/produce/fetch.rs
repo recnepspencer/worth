@@ -1,15 +1,55 @@
-//! Direct tracked read forwarding and binary encoding helpers for dynamic
-//! keyed child nodes. Every read goes straight to `worth-signal`'s `DerivedReads`
-//! with zero secondary decision or replay log.
+//! Lower producer inputs once. Dynamic nodes forward tracked reads to the spine.
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{FieldRef, FieldType, WorthBinaryValue, WorthRow};
-use worth_relational::{IndexQuery, LinkedInput, Unproduced};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_query_decl::{
+    EntityRef, FieldId, FieldRef, FieldType, ProducerDecl, WorthBinaryValue, WorthRelation,
+    WorthRow,
+};
+use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, Unproduced};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Value};
 
-use super::refusal;
+use super::{refusal, Layouts};
 use crate::schema::EntityLayout;
+use crate::Error;
+
+pub(super) fn layout<'l>(
+    layouts: &'l Layouts,
+    name: &'static str,
+) -> Result<&'l EntityLayout, Error> {
+    layouts
+        .get(&TableId::derive(name))
+        .ok_or(Error::Undeclared { name })
+}
+
+pub(super) fn aspect_of(layouts: &Layouts, field: FieldId) -> Result<SchemaAspectId, Error> {
+    layout(layouts, field.row())?.aspect_of(field.index())
+}
+
+pub(super) type Link = (worth_query_decl::LinkedInput, LinkedInput);
+
+pub(super) fn links(
+    layouts: &Layouts,
+    inputs: &[worth_query_decl::LinkedInput],
+) -> Result<Vec<Link>, Error> {
+    let mut links = Vec::new();
+    for input in inputs {
+        let target = if input.keyed_child().is_some() {
+            LinkedTarget::KeyedChild
+        } else {
+            input
+                .back()
+                .map_or(LinkedTarget::Direct, |r| LinkedTarget::Back(r.kind().get()))
+        };
+        let link = LinkedInput {
+            relation: input.relation().kind().get(),
+            target,
+            field: aspect_of(layouts, input.field())?,
+        };
+        links.push((*input, link));
+    }
+    Ok(links)
+}
 
 pub(super) enum ReadOp {
     Field(EntityId, SchemaAspectId),
@@ -57,17 +97,22 @@ pub(super) fn field<R: WorthRow, T: FieldType, const I: u16>(
     Ok((parsed, value))
 }
 
-pub(super) fn linked<T: FieldType>(
+pub(super) fn linked<R: WorthRelation, T: FieldType, const I: u16>(
     read: &mut DirectRead<'_>,
-    from: EntityId,
-    link: LinkedInput,
+    links: &[Link],
+    from: EntityRef<R::From>,
+    field: FieldRef<R::To, T, I>,
 ) -> Result<Option<T>, Unproduced> {
-    let values = read(ReadOp::Linked(from, link))?;
-    values
-        .first()
-        .map(T::from_value)
-        .transpose()
-        .map_err(refusal)
+    let input = ProducerDecl::linked_field::<R, T, I>(field);
+    let Some((_, link)) = links.iter().find(|(d, _)| *d == input) else {
+        return denied(read);
+    };
+    let values = read(ReadOp::Linked(from.id(), *link))?;
+    projected(values.first())
+}
+
+pub(super) fn projected<T: FieldType>(value: Option<&Value>) -> Result<Option<T>, Unproduced> {
+    value.map(T::from_value).transpose().map_err(refusal)
 }
 
 pub(super) fn denied<T>(read: &mut DirectRead<'_>) -> Result<T, Unproduced> {

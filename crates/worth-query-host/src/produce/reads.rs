@@ -17,7 +17,7 @@ pub(super) struct Inputs {
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
     /// Each declared cross-class input as the spine admits it.
-    pub(super) linked: Vec<(LinkedInput, worth_relational::LinkedInput)>,
+    pub(super) linked: Vec<super::fetch::Link>,
     /// Exact read and emission declarations exclude same-named twins.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
@@ -283,11 +283,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             return Err(self.reads.undisclosed_link());
         };
         let value = self.reads.linked_field(*lowered, key)?;
-        value
-            .as_ref()
-            .map(T::from_value)
-            .transpose()
-            .map_err(refusal)
+        super::fetch::projected(value.as_ref())
     }
 
     /// Direct targets in entity order. Both endpoint types must be in
