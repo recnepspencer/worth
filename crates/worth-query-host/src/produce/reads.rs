@@ -10,6 +10,7 @@ use worth_query_decl::{
 };
 use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
 
+use super::refusal;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
@@ -337,8 +338,4 @@ fn entities<E: WorthEntity>(ids: Vec<EntityId>) -> Result<Vec<EntityRef<E>>, Unp
     ids.into_iter()
         .map(|id| EntityRef::new(id).map_err(refusal))
         .collect()
-}
-
-fn refusal(error: impl std::fmt::Display) -> Unproduced {
-    Unproduced::refused(error.to_string())
 }

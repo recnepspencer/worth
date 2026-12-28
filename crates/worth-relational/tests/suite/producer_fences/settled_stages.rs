@@ -253,3 +253,15 @@ fn moving_the_nearest_item_fences_the_earlier_stage_row_it_exposes() {
         );
     }
 }
+
+#[test]
+fn successive_emission_stages_submit_each_reached_reader_only_once() {
+    let w = world(terminal_stages(), &[(1, 0), (2, 5), (3, 9)]);
+    let mut prepared = w.db.seal(w.edit(&w.base, (0, SCORE, Value::Int(20))));
+    let next = w.db.publish(&w.base, &prepared, 2);
+    assert_eq!(w.read(&next, w.team, WINNER), Value::Int(5));
+    let report = prepared.take_details().0;
+    // The edited maker and the team tally are the two reached readers.
+    assert_eq!(report.loaded_targets, 2);
+    assert_eq!(report.seed_visits, report.loaded_targets);
+}

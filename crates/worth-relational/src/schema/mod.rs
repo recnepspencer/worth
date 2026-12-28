@@ -13,9 +13,11 @@ mod naming;
 mod pairs;
 mod producer_reads;
 mod ranks;
+mod retained_edges;
 mod rollout;
 mod stages;
 mod stats;
+pub use retained_edges::RelationEnds;
 pub use stats::SettlementStats;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,14 +29,16 @@ use worth_id::{SchemaAspectId, TableId};
 use crate::rows::PRESENCE;
 use crate::Error;
 pub use derived::{decl_numbers, DerivedDecl, PathInputs};
+pub(crate) use index::IndexDispatch;
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::LinkedInput;
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, Emissions, Local, Occurrence, Parent, Parents, PlannedName, ProbeRows, Produced,
-    ProducerFailure, RowStore, StoredDerivedOutput, Terminal,
+    row_layout, Emissions, Holder, Incoming, Local, Occurrence, Opened, Parent, Parents,
+    PlannedName, ProbeRows, Produced, ProducerFailure, RowStore, Standing, StoredDerivedOutput,
+    Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
@@ -59,6 +63,8 @@ struct Catalog {
     authored_witnesses: BTreeSet<TableId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
+    identified_by_aspect: BTreeMap<SchemaAspectId, u32>,
+    dispatch: Arc<IndexDispatch>,
     links: BTreeMap<TableId, Vec<(u32, SchemaAspectId, bool)>>,
     unique: Vec<UniqueDecl>,
     one_of: Vec<Vec<SchemaAspectId>>,
@@ -137,35 +143,16 @@ impl Schema {
         self.0.relations.values()
     }
 
+    pub(crate) fn identified_by_aspect(&self) -> &BTreeMap<SchemaAspectId, u32> {
+        &self.0.identified_by_aspect
+    }
+
     pub(crate) fn has_links(&self) -> bool {
         !self.0.links.is_empty()
     }
 
     pub(crate) fn links(&self, table: TableId) -> &[(u32, SchemaAspectId, bool)] {
         self.0.links.get(&table).map_or(&[], Vec::as_slice)
-    }
-
-    /// Bind checkpoints and WALs to the exact linked field laws.
-    pub fn bind_links(&self, mut hash: worth_id::Derivation) -> worth_id::Derivation {
-        for relation in self.relations() {
-            if let Some((field, optional)) = relation.linked_field() {
-                hash = hash
-                    .fixed(b"link")
-                    .fixed(&relation.kind().to_le_bytes())
-                    .fixed(&relation.from().get().to_le_bytes())
-                    .fixed(&relation.to().get().to_le_bytes())
-                    .fixed(&field.get().to_le_bytes())
-                    .fixed(&[
-                        u8::from(optional),
-                        u8::from(
-                            self.aspect(field)
-                                .is_ok_and(|a| a.policies() == [worth_authz::FieldPolicy::Open]),
-                        ),
-                        u8::from(relation.on_delete() == worth_value::DeleteRule::Cascade),
-                    ]);
-            }
-        }
-        hash
     }
 
     /// The unique keys the program declares.
@@ -328,16 +315,12 @@ impl SchemaBuilder {
         stages::bind(&mut catalog)?;
         linked::bind(&mut catalog)?;
         validate(&catalog)?;
+        // `constraints::laws` refuses an edge that leaves any other table.
+        catalog.policy = std::mem::take(&mut catalog.policy)
+            .leaving(|kind| Some(catalog.relations.get(&kind.get())?.from()));
         stages::bind_lookup(&mut catalog)?;
-        for relation in catalog.relations.values() {
-            if let Some((field, optional)) = relation.linked_field() {
-                catalog.links.entry(relation.from()).or_default().push((
-                    relation.kind(),
-                    field,
-                    optional,
-                ));
-            }
-        }
+        catalog.dispatch = Arc::new(IndexDispatch::bind(&catalog)?);
+        catalog.bind_relations();
         catalog.sensitive = catalog
             .aspects
             .values()

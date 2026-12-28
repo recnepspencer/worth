@@ -361,7 +361,7 @@ impl Home {
             None,
             (root, clock),
             self.store().blobs(),
-            self.shared.declarations,
+            &self.shared.declarations,
         )
         .map(drop)
     }

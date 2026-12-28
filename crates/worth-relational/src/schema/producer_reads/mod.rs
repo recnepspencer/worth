@@ -9,7 +9,7 @@ mod linked;
 mod logical;
 mod pair;
 mod parent;
-pub(crate) use parent::{Parent, Parents, Terminal};
+pub(crate) use parent::{Holder, Incoming, Opened, Parent, Parents, Standing, Terminal};
 mod path;
 mod rank;
 mod stored;
@@ -111,7 +111,8 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     pages: &'r Pages,
-    parent: Option<&'r Parent>,
+    parent: Option<&'r Parent<'r>>,
+    image: parent::Image,
     source: SourceId,
     subject: EntityId,
     output: SchemaAspectId,
@@ -146,6 +147,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             reads,
             pages,
             parent,
+            image: Default::default(),
             source,
             subject,
             output,
@@ -178,7 +180,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         child: Option<(&[u8], &[u8])>,
     ) -> Result<Produced, Pending> {
         self.children_own_rows = child.is_none() && decl.has_children();
-        let result = self.run(decl, child);
+        let result = self.produce(decl, child);
         if self.undisclosed {
             return Ok(Err(ProducerFailure::Undisclosed));
         }

@@ -225,7 +225,7 @@ impl PageCodec for CountAndMaxStamp {
 }
 
 impl PageCodec for GridKey<EntityId> {
-    type Wire = (u8, (u64, EntityId));
+    type Wire = (u8, ([u64; 3], EntityId));
 
     fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
         Ok((self.level(), (self.cell(), *self.id())))

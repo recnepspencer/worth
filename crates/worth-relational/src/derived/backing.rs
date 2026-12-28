@@ -8,7 +8,7 @@ use worth_signal::{extend_cone_with_store, EdgeSeed, EdgeStore};
 
 use super::advance::{declare_for, is_directory, output, replacements};
 use super::heads::BranchDerived;
-use super::persist::{DerivedParts, Settled};
+use super::persist::{load_reads, DerivedParts, Settled};
 use super::state::{DerivedState, Target};
 use crate::regions::RowRegions;
 use crate::rows::{directory_key, RowChange, RowKey, RowSpace, Scope};
@@ -21,8 +21,22 @@ const SMALL_RANK_PARTITION: usize = 8;
 pub(super) struct Backing {
     pub(super) head: BranchDerived,
     pub(super) rows: RowSpace,
+    /// The targets in the forward cone, each with all it read.
     pub(super) loaded: BTreeMap<Target, Settled>,
+    /// Targets only read, each with its output alone. Nothing changes one
+    /// until a cone reaches it, and the walk over the head's edges finds it
+    /// before the commit that could mark it.
+    pub(super) outputs: BTreeMap<Target, Settled>,
+    /// What the working graph has not started yet, or not with its reads.
+    pub(super) fresh: BTreeMap<Target, Settled>,
+    /// Targets whose reads could be loaded, or were found `damaged`, with
+    /// everything they stand on.
+    checked: BTreeSet<Target>,
+    /// A page behind a checked target could not be loaded. The graph then
+    /// holds all of them with their reads, to defer whatever stands on it.
+    pub(super) damaged: bool,
     reached: BTreeSet<Target>,
+    seed_visits: u64,
     pub(super) offers: Vec<super::rehearsal::Offer>,
     /// Times an offered answer's reads were gone through.
     pub(super) examined: u64,
@@ -41,7 +55,12 @@ impl BranchDerived {
             head: self.clone(),
             rows: rows.0.clone(),
             loaded: BTreeMap::new(),
+            outputs: BTreeMap::new(),
+            fresh: BTreeMap::new(),
+            checked: BTreeSet::new(),
+            damaged: false,
             reached: BTreeSet::new(),
+            seed_visits: 0,
             offers: Vec::new(),
             examined: 0,
         };
@@ -74,7 +93,7 @@ impl Backing {
             seeds.push(EdgeSeed::Row(key));
             if is_directory(&key) {
                 let mut targets = Vec::new();
-                declare_for(schema, key.entity(), &mut targets)?;
+                declare_for(schema, key.entity(), &mut targets);
                 if change.before.is_some() && self.rows.get(&key)?.is_some() {
                     seeds.extend(targets.iter().copied().map(EdgeSeed::Reader));
                     if change.after.is_none() {
@@ -116,24 +135,33 @@ impl Backing {
             }
         }
         let prior_rows = &self.rows;
-        extend_cone_with_store(
+        let entered = extend_cone_with_store(
             &self.head.edges,
             &seeds,
             &mut self.reached,
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
-        self.bind_prefixes(schema, next)?;
-        self.load(self.reached.iter().copied().collect())
+        self.bind_prefixes(schema, next, &entered.readers)?;
+        self.seed_visits += usize_to_u64(entered.readers.len());
+        for (_, target) in entered.readers {
+            self.load(target)?;
+        }
+        self.check(schema)
     }
 
     /// A woken ranked reader may scan a prefix it never read before.
-    fn bind_prefixes(&mut self, schema: &Schema, rows: &RowSpace) -> Result<(), Error> {
+    fn bind_prefixes(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        readers: &[(usize, Target)],
+    ) -> Result<(), Error> {
         if self.head.tree.len() > SMALL_RANK_PARTITION {
             return Ok(());
         }
         let mut subjects = BTreeSet::new();
-        for target in &self.reached {
+        for (_, target) in readers {
             if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. })
                 && rows.get(&directory_key(target.1))?.is_some()
             {
@@ -142,7 +170,7 @@ impl Backing {
         }
         for subject in subjects {
             let mut targets = Vec::new();
-            declare_for(schema, subject, &mut targets)?;
+            declare_for(schema, subject, &mut targets);
             for target in targets {
                 if schema.numbered(target.0)?.rank_input().is_some() {
                     self.bind_earlier(schema, output(schema, rows, target)?)?;
@@ -163,35 +191,74 @@ impl Backing {
         self.head.edges.demanded(low, key, None, &mut earlier)?;
         let mut inputs = Vec::new();
         for Target(_, subject, _) in earlier {
-            declare_for(schema, subject, &mut inputs)?;
+            declare_for(schema, subject, &mut inputs);
         }
-        self.load(inputs)
+        inputs.into_iter().try_for_each(|input| self.hold(input))
     }
 
-    pub(super) fn load(&mut self, mut pending: Vec<Target>) -> Result<(), Error> {
+    /// Loads a target a cone entered with its reads, and the outputs of
+    /// what it read.
+    fn load(&mut self, target: Target) -> Result<(), Error> {
+        if self.loaded.contains_key(&target) {
+            return Ok(());
+        }
+        let settled = self.settled(target)?;
+        for input in settled.inputs() {
+            self.hold(input)?;
+        }
+        self.outputs.remove(&target);
+        self.fresh.insert(target, settled.clone());
+        self.loaded.insert(target, settled);
+        Ok(())
+    }
+
+    /// Loads the output of a target something reads.
+    pub(super) fn hold(&mut self, target: Target) -> Result<(), Error> {
+        if !self.holds(&target) {
+            let output = self.settled(target)?.output_only();
+            self.fresh.insert(target, output.clone());
+            self.outputs.insert(target, output);
+        }
+        Ok(())
+    }
+
+    /// Loads every page behind what is `fresh`, through all it stands on:
+    /// an output whose inputs can no longer be read is not built upon. The
+    /// graph starts none of that history while it can all be read.
+    pub(super) fn check(&mut self, schema: &Schema) -> Result<(), Error> {
+        let mut pending: Vec<_> = self.fresh.keys().copied().collect();
         while let Some(target) = pending.pop() {
-            if let std::collections::btree_map::Entry::Vacant(slot) = self.loaded.entry(target) {
-                let settled = self
-                    .head
-                    .tree
-                    .get(&target)?
-                    .ok_or(Error::Corrupt("missing derived target"))?
-                    .load()?;
+            if self.checked.insert(target) {
+                let settled = self.settled(target)?;
+                self.damaged = self.damaged || !readable(schema, &self.rows, target, &settled)?;
                 pending.extend(settled.inputs());
-                slot.insert(settled);
+            }
+        }
+        if self.damaged {
+            for target in self.checked.clone() {
+                self.load(target)?;
             }
         }
         Ok(())
     }
 
-    pub(super) fn hydrate(self: Box<Self>, schema: &Schema) -> Result<DerivedState, Error> {
+    pub(super) fn holds(&self, target: &Target) -> bool {
+        self.loaded.contains_key(target) || self.outputs.contains_key(target)
+    }
+
+    fn settled(&self, target: Target) -> Result<Settled, Error> {
+        let part = self.head.tree.get(&target)?;
+        part.ok_or(Error::Corrupt("missing derived target"))?.load()
+    }
+
+    pub(super) fn hydrate(mut self: Box<Self>, schema: &Schema) -> Result<DerivedState, Error> {
+        self.fresh.clear();
+        let held = self.loaded.iter().chain(&self.outputs);
+        let mut nodes: Vec<_> = held.map(|(t, s)| (*t, Some(s.clone()))).collect();
+        nodes.sort_unstable_by_key(|(t, _)| *t);
         let parts = DerivedParts {
             revision: self.head.revision,
-            nodes: self
-                .loaded
-                .iter()
-                .map(|(t, s)| (*t, Some(s.clone())))
-                .collect(),
+            nodes,
             child_specs: BTreeMap::new(),
         };
         let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
@@ -204,25 +271,41 @@ impl Backing {
 }
 
 impl DerivedState {
+    pub(crate) fn seed_visits(&self) -> u64 {
+        self.backing.as_ref().map_or(0, |b| b.seed_visits)
+    }
+
     pub(crate) fn loaded_targets(&self) -> u64 {
         let Some(backing) = &self.backing else {
             return 0;
         };
         if !self.schema.has_witnessed_rows() {
-            return usize_to_u64(backing.loaded.len());
+            return usize_to_u64(backing.loaded.len() + backing.outputs.len());
         }
         // A witnessed output loads inputs its writer may not see: count only
         // targets reachable from the writer's own outputs.
         let mut pending: Vec<_> = backing.reached.iter().copied().collect();
         let mut own = BTreeSet::new();
         while let Some(target) = pending.pop() {
-            if !self.witnesses(target)
-                && let Some(settled) = backing.loaded.get(&target)
-                && own.insert(target)
-            {
-                pending.extend(settled.inputs());
+            if !self.witnesses(target) && backing.holds(&target) && own.insert(target) {
+                let read = backing.loaded.get(&target).into_iter();
+                pending.extend(read.flat_map(|settled| settled.inputs()));
             }
         }
         usize_to_u64(own.len())
+    }
+}
+
+/// Whether every page that admitting `target` reads can be loaded.
+fn readable(
+    schema: &Schema,
+    rows: &RowSpace,
+    target: Target,
+    settled: &Settled,
+) -> Result<bool, Error> {
+    match output(schema, rows, target).and_then(|_| load_reads(rows, settled)) {
+        Ok(()) => Ok(true),
+        Err(Error::Store(_)) => Ok(false),
+        Err(error) => Err(error),
     }
 }

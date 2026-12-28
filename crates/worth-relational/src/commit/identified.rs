@@ -35,9 +35,7 @@ impl Tx {
     /// Notes a write to `aspect` of a row: an identified relation's
     /// endpoints leave their half edges to settle before the graph is read.
     pub(super) fn note_endpoints(&mut self, aspect: SchemaAspectId) {
-        if (self.schema.relations()).any(|decl| decl.identified() == Some(aspect)) {
-            self.unfollowed = true;
-        }
+        self.unfollowed |= self.schema.identified_by_aspect().contains_key(&aspect);
     }
 
     /// Settles the half edges of the identified rows this action wrote
@@ -58,14 +56,12 @@ pub fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
         EdgeLaw::Follow => {}
         EdgeLaw::Exempt => return Ok(()),
     }
-    let aspects: BTreeMap<SchemaAspectId, u32> = (tx.schema.relations())
-        .filter_map(|decl| decl.identified().map(|aspect| (aspect, decl.kind())))
-        .collect();
+    let aspects = tx.schema.identified_by_aspect();
     if aspects.is_empty() {
         return Ok(());
     }
     let mut touched: BTreeMap<Followed, BTreeSet<Edge>> = BTreeMap::new();
-    for change in tx.rows.changes()? {
+    for change in tx.rows.changes()?.iter() {
         let key = change.key;
         if key.scope() != Scope::Branch {
             continue;
@@ -80,15 +76,21 @@ pub fn follow_identified_edges(tx: &mut Tx) -> Result<(), Error> {
         let Some(edge) = Edge::from_out_row(&key) else {
             continue;
         };
-        let Some((aspect, _)) = aspects.iter().find(|(_, kind)| **kind == edge.kind) else {
+        let Some(aspect) = tx
+            .schema
+            .relation(edge.kind)
+            .ok()
+            .and_then(|r| r.identified())
+            .filter(|a| aspects.get(a) == Some(&edge.kind))
+        else {
             continue;
         };
-        let before = change.before.as_ref().map(|atom| atom.cell().clone());
-        for fields in [before, change.after].into_iter().flatten() {
-            if let Some(row) = named(&fields) {
+        let before = change.before.as_ref().map(|atom| atom.cell());
+        for fields in [before, change.after.as_ref()].into_iter().flatten() {
+            if let Some(row) = named(fields) {
                 let followed = Followed {
                     kind: edge.kind,
-                    aspect: *aspect,
+                    aspect,
                     row,
                 };
                 touched.entry(followed).or_default().insert(edge);

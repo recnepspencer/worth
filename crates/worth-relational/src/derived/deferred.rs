@@ -1,5 +1,6 @@
 //! Wake deferred targets on point, range, output and index changes.
-use super::persist::{Read, Settled};
+use super::persist::Settled;
+use super::recorded::Read;
 use super::state::{deferred_fault, ChildSpec, DerivedState, Target};
 use crate::rows::{RowChange, RowKey, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
 use crate::schema::Schema;
@@ -142,9 +143,9 @@ fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -
 fn read_touches(read: &Read, key: &RowKey, matches_part: impl Fn(&RowKey) -> bool) -> bool {
     match read {
         Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
-        Read::Range {
-            low, high, part, ..
-        } => (*low..=*high).contains(key) && part.as_ref().is_none_or(matches_part),
+        Read::Range(scan) => {
+            (scan.low..=scan.high).contains(key) && scan.part.as_ref().is_none_or(matches_part)
+        }
         // No key names a region. Its crossings are asked beside the keys.
         Read::Region { .. } => false,
     }
@@ -161,7 +162,7 @@ fn reads_changed(settled: &Settled, key: &RowKey, now: Option<&Settled>) -> bool
                 Read::Output { seen, tolerant, .. } => {
                     *seen != if *tolerant { now.tolerant } else { now.changed }
                 }
-                Read::Range { newest, .. } => newest.is_none_or(|newest| newest < now.changed),
+                Read::Range(scan) => scan.newest.is_none_or(|newest| newest < now.changed),
                 Read::Row { .. } | Read::Region { .. } => true,
             })
     })

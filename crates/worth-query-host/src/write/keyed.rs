@@ -13,10 +13,10 @@ use worth_id::BranchId;
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
 
-use super::act::withheld;
+use super::act::{withheld, Write};
 use super::action::ActionRun;
 use super::preview::Staging;
-use super::{Acted, Draft};
+use super::Acted;
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
 use crate::Error;
@@ -111,7 +111,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     (branch, actor): (BranchId, Reader),
     (key, request): (RunKey, [u8; 32]),
     action: &ActionRun,
-    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    write: Write<'_, P, A, R, E>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
     core.require_open()?;
@@ -127,7 +127,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
-            let drafted = action.draft(core, (tx, &*view), &mut write);
+            let drafted = action.draft(core, (tx, &*view), &mut *write);
             drafted.map_err(Refused::Caller)
         });
         let acted = match outcome? {

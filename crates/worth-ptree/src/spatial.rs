@@ -69,31 +69,43 @@ impl Aabb {
             .unwrap_or(TOP_LEVEL)
     }
 
-    /// The Morton code of the cell holding the minimum corner at `level`.
-    fn cell(&self, level: u8) -> u64 {
-        let axes = if level > TOP_LEVEL {
-            // Interleave 21 cell bits per axis at the box’s own scale.
-            // Higher bits can alias. Summary and entry checks always use
-            // full bin ranges. Points use the leading bits for locality.
-            let shift = if level == TOP_LEVEL + 1 {
-                32
-            } else {
-                ((level - TOP_LEVEL - 1) * 8).min(32)
-            };
-            self.min.map(|x| x.cast_unsigned() >> shift)
-        } else {
+    /// Keep the scale-specific 21-bit cell first. Break ties with the
+    /// remaining 32 bits of each binary64 bin, before comparing identities.
+    fn cell(&self, level: u8) -> [u64; 3] {
+        if level <= TOP_LEVEL {
             let shift = CELL_SHIFT + u32::from(level);
-            self.min.map(|x| (x + OFFSET).cast_unsigned() >> shift)
+            let axes = self.min.map(|x| (x + OFFSET).cast_unsigned() >> shift);
+            return [morton(axes), 0, 0];
+        }
+        let shift = if level == TOP_LEVEL + 1 {
+            32
+        } else {
+            ((level - TOP_LEVEL - 1) * 8).min(32)
         };
-        (0_usize..21).fold(0, |code, bit| {
-            code | axes
-                .iter()
-                .zip(0_usize..)
-                .fold(0, |bits, (axis_cell, axis)| {
-                    bits | ((axis_cell >> bit) & 1) << (3 * bit + axis)
-                })
-        })
+        let ranks = self.min.map(i64::cast_unsigned);
+        let low = (1_u64 << shift) - 1;
+        // Remove the slice used by the prefix, preserving the order of
+        // the bits above and below it. Points have no bits above it.
+        let rest = ranks.map(|x| ((x >> 21) & !low) | (x & low));
+        [
+            morton(ranks.map(|x| x >> shift)),
+            morton(rest.map(|x| x >> 21)),
+            morton(rest),
+        ]
     }
+}
+
+/// Interleave the low 21 bits of each axis, x in the least significant bit.
+fn morton([x, y, z]: [u64; 3]) -> u64 {
+    fn spread(mut n: u64) -> u64 {
+        n &= 0x1f_ffff;
+        n = (n | n << 32) & 0x001f_0000_0000_ffff;
+        n = (n | n << 16) & 0x001f_0000_ff00_00ff;
+        n = (n | n << 8) & 0x100f_00f0_0f00_f00f;
+        n = (n | n << 4) & 0x10c3_0c30_c30c_30c3;
+        (n | n << 2) & 0x1249_2492_4924_9249
+    }
+    spread(x) | spread(y) << 1 | spread(z) << 2
 }
 
 /// `combine` applied axis by axis to two corners.
@@ -111,13 +123,13 @@ fn zip_axes<T>(left: [i64; 3], right: [i64; 3], combine: impl Fn(i64, i64) -> T)
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct GridKey<Id> {
     level: u8,
-    cell: u64,
+    cell: [u64; 3],
     id: Id,
 }
 
 impl<Id> GridKey<Id> {
     /// A key decoded from a page.
-    pub const fn from_parts(level: u8, cell: u64, id: Id) -> Self {
+    pub const fn from_parts(level: u8, cell: [u64; 3], id: Id) -> Self {
         Self { level, cell, id }
     }
 
@@ -127,7 +139,7 @@ impl<Id> GridKey<Id> {
     }
 
     /// The Morton code of the cell holding the box's minimum corner.
-    pub const fn cell(&self) -> u64 {
+    pub const fn cell(&self) -> [u64; 3] {
         self.cell
     }
 

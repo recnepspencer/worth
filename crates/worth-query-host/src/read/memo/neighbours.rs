@@ -77,7 +77,7 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_relation::<R>(std::iter::once(owner), None)?;
             let pinned = self.snapshot.pinned()?;
-            self.call.observe(
+            self.call.evidence.borrow_mut().observe(
                 pinned,
                 worth_relational::RecordedRead::Neighbours {
                     relation: pinned.core.lowered.relation(R::ROW_NAME)?,
@@ -117,9 +117,7 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.batched::<R, _, M>((sources, false, rows), || {
-            self.snapshot.neighbors_many::<R, M>(sources, rows)
-        })
+        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
     }
 
     pub fn neighbors_in_many<R, M>(
@@ -132,26 +130,25 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.batched::<R, _, M>((sources, true, rows), || {
-            self.snapshot.neighbors_in_many::<R, M>(sources, rows)
-        })
+        self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
     }
 
-    fn batched<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
         &self,
-        (sources, incoming, rows): (&[EntityRef<S>], bool, usize),
-        read: impl FnOnce() -> Result<NeighborBatch<S, M>, Error>,
+        sources: &[EntityRef<S>],
+        direction: EdgeDirection,
+        rows: usize,
     ) -> Result<NeighborBatch<S, M>, Error> {
         let owners = || sources.iter().map(|id| id.id());
         self.call.read(|| {
             self.admit_relation::<R>(owners(), Some((M::Of::ROW_NAME, M::FIELDS)))?;
-            let batch = read()?;
-            let targets = batch.unique_targets();
-            for target in targets {
-                self.record(target.id(), M::FIELDS.iter().copied());
+            let batch = self.snapshot.batch::<R, S, M>(sources, direction, rows)?;
+            let targets = || batch.unique_targets().iter().map(|id| id.id());
+            for target in targets() {
+                self.record(target, M::FIELDS.iter().copied());
             }
-            let targets = targets.iter().map(|id| id.id());
-            self.batch_read::<M>(R::ROW_NAME, owners(), incoming, rows, targets)?;
+            let incoming = direction == EdgeDirection::In;
+            self.batch_read::<M>(R::ROW_NAME, owners(), incoming, rows, targets())?;
             Ok(batch)
         })
     }

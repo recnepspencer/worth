@@ -18,7 +18,7 @@ use super::state::{DerivedState, GraphReads};
 use super::Target;
 use crate::regions::RowRegions;
 use crate::rows::{Atom, ReadSet, RowChange, RowKey, RowSpace, StoredCell};
-use crate::schema::{Parents, Produced};
+use crate::schema::{Opened, Parents, Produced};
 use crate::Error;
 
 mod frontier;
@@ -297,7 +297,8 @@ impl DerivedState {
                 return None;
             }
             if let Some(parents) = parents {
-                parents.saw(node, part.opening.clone().unwrap_or_default());
+                let (reads, whole) = (part.opening.clone().unwrap_or_default(), true);
+                parents.saw(node, Opened { reads, whole });
             }
             Some(part.value.clone())
         }

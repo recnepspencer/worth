@@ -86,20 +86,6 @@ impl Tx {
         crate::naming::refresh_gates(&self.schema, &mut self.rows, &written)
     }
 
-    /// Rebuilds the gates when the branch's stamp names other classes than
-    /// the program's, before a producer runs, and answers the commit's
-    /// `changes` with every rebuilt gate, so a gate that moved wakes its
-    /// readers.
-    pub(super) fn verify_gates(
-        &mut self,
-        changes: Vec<RowChange>,
-    ) -> Result<Vec<RowChange>, Error> {
-        match crate::naming::verify_gates(&self.schema, &mut self.rows)? {
-            true => self.rows.changes(),
-            false => Ok(changes),
-        }
-    }
-
     /// Refreshes the lineage gates the rows this stage wrote can move, in
     /// the stage, so the gates wake their readers with its other writes.
     pub(super) fn refresh_stage_gates(&mut self) -> Result<(), Error> {

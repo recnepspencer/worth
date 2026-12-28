@@ -2,12 +2,11 @@
 use super::predicates::Probe;
 use super::{keys, Confined, Error, Pinned};
 use crate::memo::stored::{producer, stamp};
-use crate::read::settled::partitioned;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{usize_to_u64, EntityId, TableId};
-use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
+use worth_id::{EntityId, TableId};
+use worth_query_decl::{ProducerDecl, WorthProjection, WorthRow};
 use worth_relational::{ReadSession, RecordedRead as Read, RecordedReads};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
+use worth_value::{decode_admitted, DecodeBudget, Value};
 
 pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
     reads
@@ -77,17 +76,6 @@ pub(super) fn predicate(
             else {
                 return Err(Error::Undeclared { name: index });
             };
-            if core.lowered.settling(table).is_some() {
-                let (key, area): (Value, Value) = decode_admitted(&operands, DecodeBudget::STORED)?;
-                let probe = IndexProbe::OverlapsIn(key, area);
-                if let Some((by, side, key)) = partitioned(&core.lowered, index, &probe)? {
-                    let partition = (usize_to_u64(side), key);
-                    session.observe(Read::Coverage {
-                        producer: by.producer,
-                        partition: Some(encode_column(&partition)?.into_vec()),
-                    });
-                }
-            }
             // Every area of an index projects the same columns, so once the
             // index itself is recorded its operands need no decoding.
             if session.covers_areas(index, table) {
@@ -124,7 +112,6 @@ pub(super) fn predicate(
                 projected,
             });
         }
-        Probe::Pairs(producer) => session.observe(Read::Pairs { producer, operands }),
         Probe::Query(selector) => {
             let (_, layout) = core.lowered.registered_query(&core.program, selector)?;
             session.observe(Read::Query {

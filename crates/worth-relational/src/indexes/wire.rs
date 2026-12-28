@@ -41,6 +41,12 @@ pub(crate) enum SlotWire {
     Multikey([TreeWire<u64>; 3]),
 }
 
+// The slot payloads still hold the same tree summaries. Version only the
+// two spatial variants: tags 1 and 7 led to single-word Morton keys and
+// must be refused before a cold grid can be queried or edited.
+const SPATIAL: u8 = 8;
+const GRIDS: u8 = 9;
+
 impl WorthBinaryValue for SlotWire {
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.relational.index_slot", 3)
@@ -67,14 +73,14 @@ impl WorthBinaryValue for SlotWire {
             out.write(tree)
         }
         match self {
-            Self::Grids(tree) => root(out, 7, tree),
+            Self::Grids(tree) => root(out, GRIDS, tree),
             Self::GroupSum(binding, root) => {
                 out.write_tag_u8(6);
                 out.write(binding)?;
                 out.write(root)
             }
             Self::Ordered(tree) => root(out, 0, tree),
-            Self::Spatial(tree) => root(out, 1, tree),
+            Self::Spatial(tree) => root(out, SPATIAL, tree),
             Self::Text {
                 field,
                 sensitive,
@@ -95,10 +101,10 @@ impl WorthBinaryValue for SlotWire {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         Ok(match input.read_tag_u8()? {
-            7 => Self::Grids(input.read()?),
+            GRIDS => Self::Grids(input.read()?),
             6 => Self::GroupSum(input.read()?, input.read()?),
             0 => Self::Ordered(input.read()?),
-            1 => Self::Spatial(input.read()?),
+            SPATIAL => Self::Spatial(input.read()?),
             2 => Self::Text {
                 field: input.read()?,
                 sensitive: input.read()?,
@@ -253,6 +259,7 @@ impl IndexSet {
             .map(|slot| IndexSlot::decode(slot, incoming, &mut empty))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            checked: Arc::default(),
             slots: super::slots::Slots::new(slots),
             partitions: take_tree(partitions, incoming)?,
             pages: incoming.pages().clone(),

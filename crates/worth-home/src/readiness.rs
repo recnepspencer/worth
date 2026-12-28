@@ -339,8 +339,8 @@ impl Home {
         let blobs = self.blobs().overlay();
         let cells = draft
             .changes()?
-            .into_iter()
-            .filter_map(|row| row.after)
+            .iter()
+            .filter_map(|row| row.after.clone())
             .collect::<Vec<_>>();
         let pins = worth_relational::keep_spills(&blobs, &cells)?;
         Ok((snapshot, blobs, pins))

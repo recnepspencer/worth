@@ -187,14 +187,13 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
         views: &mut views,
     };
     let subject = (subject, proof);
-    let write = |draft: &mut Draft<'_, P, A>| write()?(draft);
     let mut prepared: PreparedPreview<P, W, R> = super::act::act(
         core,
         (branch, actor),
         subject,
         None,
         run,
-        write,
+        &mut |draft: &mut Draft<'_, P, A>| write()?(draft),
         Some(staging),
     )?;
     // Released through these; publishing releases through them again.

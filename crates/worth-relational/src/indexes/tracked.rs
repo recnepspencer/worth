@@ -1,10 +1,11 @@
 //! Predicate evidence is the disclosed opening answer, even for a miss.
 //! The evaluator reads the accepted prefix, which can differ on both sides.
-use super::{box_of, IndexProbe, IndexQuery, IndexSet};
+use super::{box_of, IndexProbe, IndexQuery, IndexSet, IndexSlot};
 use crate::regions::Lane;
 use crate::rows::Draft;
 use crate::schema::Schema;
 use crate::Error;
+use std::sync::Arc;
 use worth_authz::Audience;
 use worth_id::{EntityId, SchemaAspectId};
 
@@ -19,6 +20,31 @@ pub(crate) fn selection(
 }
 
 impl IndexSet {
+    /// The same disclosure closure, lane and query apply on both sides of
+    /// one tracked read. Only share answers from identical immutable roots.
+    fn shared_source(&self, base: &Self, schema: &Schema, lane: Lane, query: &IndexQuery) -> bool {
+        if std::ptr::eq(self, base) {
+            return true;
+        }
+        let Lane::Global(aspect) = lane else {
+            return self.partitions.shares_root(&base.partitions);
+        };
+        let Some(at) = schema
+            .indexes()
+            .iter()
+            .position(|d| d.aspect() == aspect && query.uses(d))
+        else {
+            return false;
+        };
+        match (self.slots.get(at), base.slots.get(at)) {
+            (Some(IndexSlot::Spatial(a)), Some(IndexSlot::Spatial(b))) => Arc::ptr_eq(a, b),
+            (Some(IndexSlot::Grids(a)), Some(IndexSlot::Grids(b))) => Arc::ptr_eq(a, b),
+            (Some(IndexSlot::Interval(a)), Some(IndexSlot::Interval(b))) => Arc::ptr_eq(a, b),
+            (Some(IndexSlot::Multikey(a)), Some(IndexSlot::Multikey(b))) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
     pub(crate) fn tracked(
         &self,
         schema: &Schema,
@@ -37,12 +63,18 @@ impl IndexSet {
         }
         if let Some((base, log)) = fence {
             let seen = selection(base.answer(schema, query, lane)?, &mut visible)?;
+            let shared = self
+                .shared_source(base, schema, lane, query)
+                .then(|| seen.clone());
             log.push(IndexProbe::Selection {
                 audience,
                 lane,
                 query: query.clone(),
                 seen,
             });
+            if let Some(found) = shared {
+                return Ok(found);
+            }
         }
         selection(self.answer(schema, query, lane)?, visible)
     }

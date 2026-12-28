@@ -173,7 +173,7 @@ impl Tx {
             return Ok(());
         }
         let mut retired = BTreeSet::new();
-        for change in self.rows.changes()? {
+        for change in self.rows.changes()?.iter() {
             let row = change.key.entity();
             if change.key == directory_key(row) && change.after.is_none() {
                 self.rows.scan(&settled_from(row), |key, _| {
@@ -184,9 +184,9 @@ impl Tx {
             }
             if change.key == witness_list(row)
                 && self.schema.authored_witnesses(row.table())
-                && let Some(list) = change.after
+                && let Some(list) = &change.after
             {
-                for witness in decode_witnesses(&list)? {
+                for witness in decode_witnesses(list)? {
                     if locate(&mut self.rows, witness)?.is_none() {
                         if self.governed.subject.is_some() && !self.is_merging() {
                             return Err(Error::UnknownEntity(witness));

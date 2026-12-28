@@ -278,7 +278,9 @@ fn stage_commit(
     let head = base.graph.get(reference.head)?;
     let on_original_head = sealed.is_some();
     let changes = match sealed.as_mut().and_then(|s| s.sealed_changes.take()) {
-        Some(changes) if changes.len() == commit.writes.len() => changes,
+        Some(changes) if changes.len() == commit.writes.len() => {
+            std::sync::Arc::unwrap_or_clone(changes)
+        }
         _ => changes_of(&head.snapshot.rows, &commit.writes)?,
     };
     if !reference.is_live() {

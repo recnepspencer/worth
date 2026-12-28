@@ -3,7 +3,7 @@
 //! followed instead, from the slots and absorptions that need it to the
 //! target's frontier. It never overwrites a different evolution there.
 use super::import::{slot_in, source_name, source_slot, Remap};
-use super::names::{parents, Pool};
+use super::names::Pool;
 use super::{Error, Local, Settled, Tx};
 use crate::naming::{
     held_by, is_lineage_row, lineage_key, LineageOp, NameHolder, NameState, Naming, Record,
@@ -11,6 +11,7 @@ use crate::naming::{
 use crate::rows::{KeptMerge, RowKey, RowSpace};
 use crate::schema::{PlannedName, Schema};
 mod frontier;
+mod standing;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::PersistentNameId;
@@ -209,7 +210,7 @@ impl Pool {
                     // The draft named this row in a commit before its last.
                     None => landing.pending.push(name),
                     Some(plan) => {
-                        let keys = parents(local.0, plan);
+                        let keys = plan.parents(local.0);
                         self.inherits(n, landing, &mut judged, (subject, &keys), name)?;
                     }
                 }

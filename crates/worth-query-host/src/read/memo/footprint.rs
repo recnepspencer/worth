@@ -98,14 +98,8 @@ impl<'a> Reading<'a> {
     /// reads: any change to one of those tables moves it.
     pub fn whole_tables(inputs: &'a [u8]) -> Self {
         Self {
-            nested_trace: false,
-            output: None,
-            inputs,
-            seed: 0,
-            queries: false,
-            dynamic: false,
-            relation: None,
             rows: None,
+            ..Self::for_rows(inputs, &[])
         }
     }
 

@@ -8,8 +8,9 @@ use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledShape};
 use worth_value::InlineBytes;
 
+use super::recorded::Read;
 use super::state::{DerivedState, Target};
-use crate::regions::{RowRegion, RowRegions};
+use crate::regions::RowRegions;
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::{Produced, Schema};
 use crate::Error;
@@ -51,35 +52,6 @@ pub(super) struct Deferred {
     pub(super) output: Option<RowKey>,
     pub(super) settled: Settled,
     pub(super) fault: worth_store::Error,
-}
-
-/// One read a settled node made. A row read names the logical row it
-/// returned and its stamp then, `None` if absent; a read of another output
-/// names that output's target and row, and the change stamp it saw; a
-/// range read names the aspect it scanned, if it scanned one; a region read
-/// names what an index probe asked for, found or not.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Read {
-    Row {
-        key: RowKey,
-        seen: Option<Stamp>,
-    },
-    Output {
-        target: Target,
-        row: RowKey,
-        seen: Stamp,
-        tolerant: bool,
-    },
-    Range {
-        low: RowKey,
-        high: RowKey,
-        part: Option<RowKey>,
-        count: u64,
-        newest: Option<Stamp>,
-    },
-    Region {
-        region: Arc<RowRegion>,
-    },
 }
 
 impl DerivedState {
@@ -176,7 +148,7 @@ impl DerivedState {
                 }
             }
         }
-        let settled = state.declare_parts(schema, rows, parts, false)?;
+        let settled = state.admit_parts(schema, rows, parts)?;
         if parts.revision < state.revision() {
             return Err(Error::Corrupt("stale derived revision"));
         }
@@ -185,31 +157,14 @@ impl DerivedState {
         Ok(state)
     }
 
-    /// Adds settled `parts` of the head this graph was opened from. Every
-    /// node already here keeps its record, so one a commit only marked is
-    /// still verified before it runs.
-    pub(super) fn extend(
+    /// Declares each target of `parts` this state neither holds nor has
+    /// deferred, and answers the settled ones as parts of its graph. Each
+    /// output they read is checked to be the one its target now produces.
+    pub(super) fn admit_parts(
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
         parts: &DerivedParts,
-    ) -> Result<(), Error> {
-        let changed = self.changed_targets.clone();
-        let settled = self.declare_parts(schema, rows, parts, true)?;
-        admitted(self.graph.extend_settled(settled))?;
-        self.changed_targets = changed;
-        Ok(())
-    }
-
-    /// Declares every target of `parts` that is not deferred and answers
-    /// the settled state of those whose inputs stand too: among the parts,
-    /// or when `extending`, already in the graph, which checks them.
-    fn declare_parts(
-        &mut self,
-        schema: &Schema,
-        rows: &RowSpace,
-        parts: &DerivedParts,
-        extending: bool,
     ) -> Result<SettledParts<RowKey, Produced, RowRegions>, Error> {
         let mut kept = Vec::with_capacity(parts.nodes.len());
         for (target, settled) in &parts.nodes {
@@ -220,10 +175,16 @@ impl DerivedState {
                 Some(settled) => settled.child.clone(),
                 None => parts.child_specs.get(target).cloned(),
             };
-            let node = self.declare(schema, rows, *target, child)?;
+            let node = match self.node_of(*target) {
+                Some(node) => node,
+                None => self.declare(schema, rows, *target, child)?,
+            };
             kept.extend(settled.as_ref().map(|settled| (*target, node, settled)));
         }
-        let fallen = fallen_readers(&kept, |input| extending && self.node_of(input).is_some());
+        let fallen = fallen_readers(&kept, |input| {
+            let node = self.node_of(input);
+            node.is_some_and(|node| self.graph.is_current(node) == Ok(true))
+        });
         if !fallen.is_empty() && self.deferred.is_empty() {
             return Err(Error::Corrupt("missing upstream derived target"));
         }
@@ -260,11 +221,12 @@ impl DerivedState {
     /// A node's settled state, if every read is one this crate records: an
     /// output it read is kept by that output's target.
     fn of_settled(&self, node: SettledNode<RowKey, Produced, RowRegions>) -> Option<Settled> {
-        let reads = node
-            .reads
-            .iter()
-            .map(|read| self.recorded(read))
-            .collect::<Option<Vec<_>>>()?;
+        // History keeps this list as long as the commit: spare room in it
+        // would be held as long.
+        let mut reads = Vec::with_capacity(node.reads.len());
+        for read in &node.reads {
+            reads.push(self.recorded(read)?);
+        }
         Some(Settled(Arc::new(Settlement {
             value: node.value?,
             changed: node.changed,
@@ -302,15 +264,28 @@ impl DerivedState {
 }
 
 impl Settled {
+    /// This output, at the stamps it changed, without what it read.
+    pub(super) fn output_only(&self) -> Self {
+        Self(Arc::new(Settlement {
+            value: self.value.clone(),
+            changed: self.changed,
+            tolerant: self.tolerant,
+            anchor: self.anchor.clone(),
+            reads: Vec::new(),
+            child: self.child.clone(),
+        }))
+    }
+
     pub(super) fn inputs(&self) -> impl Iterator<Item = Target> + '_ {
         self.reads.iter().filter_map(|read| match read {
             Read::Output { target, .. } => Some(*target),
-            Read::Row { .. } | Read::Range { .. } | Read::Region { .. } => None,
+            Read::Row { .. } | Read::Range(_) | Read::Region { .. } => None,
         })
     }
 }
 
-fn admitted(result: Result<(), worth_signal::StoreFault<Error>>) -> Result<(), Error> {
+/// The graph's answer to parts of a head, a store fault kept as it came.
+pub(super) fn admitted(result: Result<(), worth_signal::StoreFault<Error>>) -> Result<(), Error> {
     result.map_err(|fault| match fault {
         worth_signal::StoreFault::Storage(store) => store,
         worth_signal::StoreFault::Domain(_) => Error::Corrupt("derived target stamps or edges"),
@@ -356,6 +331,7 @@ fn input_faults(
 /// A settled target stands only on outputs that stand too. Both the
 /// parts tree and rewind supply targets in sorted order. Use that order
 /// for upstream lookups instead of rebuilding a map of every target.
+/// An input outside `kept` counts if it already `stands`.
 fn fallen_readers(
     kept: &[(Target, NodeId, &Settled)],
     stands: impl Fn(Target) -> bool,
@@ -381,11 +357,11 @@ fn fallen_readers(
 }
 
 /// Check each retained input, preserving the page fault for inspection.
-fn load_reads(rows: &RowSpace, settled: &Settled) -> Result<(), Error> {
+pub(super) fn load_reads(rows: &RowSpace, settled: &Settled) -> Result<(), Error> {
     for read in &settled.reads {
         match read {
             Read::Row { key, .. } => rows.get(key).map(drop)?,
-            Read::Range { low, high, .. } => rows.range_stamp(&(*low..=*high)).map(drop)?,
+            Read::Range(scan) => rows.range_stamp(&(scan.low..=scan.high)).map(drop)?,
             // A region holds no page: the graph asks each commit about it.
             Read::Output { .. } | Read::Region { .. } => {}
         }

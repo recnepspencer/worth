@@ -55,6 +55,7 @@ impl Tx {
                 adopts: None,
             },
             stages: 0,
+            field_conflict_checks: 0,
             expectations: Vec::new(),
             probes: RefCell::default(),
             budget: unbounded_budget(),

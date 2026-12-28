@@ -304,7 +304,7 @@ fn evaluate_chain(
         canonical: false,
         state: base.derived.clone(),
         indexes: Some(base.indexes.clone()),
-        materialized: (Vec::new(), base.rows.clone()),
+        materialized: (Default::default(), base.rows.clone()),
         phase: base.phase,
         observes: ctx.observes,
     };

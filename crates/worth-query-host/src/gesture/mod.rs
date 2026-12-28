@@ -78,13 +78,14 @@ impl<P> WorkspaceGesture<P> {
         run: Run,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error>
     where
         P: Declares<Action, A>,
     {
         let target = (self.gesture, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write, None)
+        let claim = (subject, proof);
+        crate::write::act(&self.core, target, claim, None, run, &mut write, None)
     }
 
     /// Lands every gesture change on the parent as one durable commit,

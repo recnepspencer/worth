@@ -6,7 +6,7 @@ use worth_query_decl::{
     Declares, EndRef, FieldType, Index, IndexProbe, PairProducer, Query, QueryParam, WorthEntity,
     WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
 };
-use worth_relational::{ReadView, WatchFootprint};
+use worth_relational::{ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 use super::{Confined, Error, MemoDisclosure, Pinned, DIFF_PAGE};
@@ -22,7 +22,6 @@ use crate::schema::{EntityLayout, IndexPlan, Predicate};
 pub(super) enum Probe {
     Spatial(&'static str),
     Query(&'static str),
-    Pairs(&'static str),
 }
 
 impl<P> Confined<'_, P> {
@@ -36,8 +35,20 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
-            let answer = self.snapshot.settled::<I>(probe);
-            self.track_settled(Probe::Spatial(name), spatial_operands(name, probe)?, answer)
+            let pin = self.snapshot.pinned()?;
+            let lowered = &pin.core.lowered;
+            let part = crate::read::Partition::of(lowered, name, probe)?;
+            let mut routes = super::dependencies::page_routes(lowered, part.by)?;
+            let answer = pin.read(|view| part.page(view, None, &mut routes));
+            self.track_settled(
+                &answer,
+                Read::Coverage {
+                    producer: part.by.producer,
+                    partition: Some((part.side, part.key)),
+                    routes,
+                },
+            );
+            self.track(Probe::Spatial(name), spatial_operands(name, probe)?, answer)
         })
     }
 
@@ -80,26 +91,38 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(W::Row::ROW_NAME)?;
             let asked = asked?;
+            let lowered = &self.snapshot.pinned()?.core.lowered;
+            let mut routes =
+                super::dependencies::page_routes(lowered, lowered.settled_by(W::NAME)?)?;
+            let answer = self.snapshot.paired::<W>(&asked, &mut routes);
             self.track_settled(
-                Probe::Pairs(W::NAME),
-                encode_column(&asked)?.into_vec(),
-                self.snapshot.paired::<W>(&asked),
-            )
+                &answer,
+                Read::Pairs {
+                    producer: W::NAME,
+                    operands: encode_column(&asked)?.into_vec(),
+                    routes,
+                },
+            );
+            answer
         })
     }
 
     fn track_settled<R: worth_query_decl::WorthSettledRow>(
         &self,
-        selector: Probe,
-        operands: Vec<u8>,
-        answer: Result<SettledPage<R>, Error>,
-    ) -> Result<SettledPage<R>, Error> {
-        if let Ok(page) = &answer {
+        answer: &Result<SettledPage<R>, Error>,
+        read: Read,
+    ) {
+        if let Ok(page) = answer {
             for row in &page.rows {
                 self.record_row(row.row.entity());
             }
+            self.call
+                .evidence
+                .borrow_mut()
+                .observe(&self.snapshot.pinned, read);
+        } else {
+            self.call.evidence.borrow_mut().incomplete = true;
         }
-        self.track(selector, operands, answer)
     }
 
     /// The first page of a declared query. A row or relation reading
@@ -301,16 +324,6 @@ pub(super) fn valid(
                 unaffected(views, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?
-            }
-            Probe::Pairs(name) => {
-                let by = core.lowered.settled_by(name)?;
-                let mut same = true;
-                for bytes in operands {
-                    let asked: PairsOf = decode_admitted(bytes, DecodeBudget::STORED)?;
-                    let [old, new] = views.map(|view| asked.answer(view, &core.lowered, by));
-                    same = same && old? == new?;
-                }
-                same
             }
             Probe::Query(name) => {
                 let (decl, _) = core.lowered.registered_query(&core.program, name)?;

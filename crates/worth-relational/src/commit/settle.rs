@@ -13,6 +13,7 @@ mod speculate;
 mod wakes;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{EntityId, SchemaAspectId};
@@ -25,6 +26,7 @@ use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::constraints::Observation;
 use crate::derived::{commit_phase, DerivedReport, DerivedState, Target};
+use crate::indexes::IndexSet;
 use crate::rows::{phase_stamp, ReadSet, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::schema::Schema;
 use crate::Error;
@@ -35,9 +37,8 @@ pub(super) struct Settlement {
     pub(super) state: DerivedState,
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
-    pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
-    /// What the last run of each terminal producer read of the opening head,
-    /// outside the graph.
+    pub(super) materialized: (Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>),
+    /// What each terminal producer read of the opening head.
     pub(super) opening: BTreeMap<Target, ReadSet>,
 }
 
@@ -74,7 +75,11 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         tx.require_handovers()?;
         return Ok(None);
     }
-    let changes = tx.verify_gates(changes)?;
+    let changes = if crate::naming::verify_gates(&schema, &mut tx.rows)? {
+        tx.rows.changes()?
+    } else {
+        changes
+    };
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
@@ -119,10 +124,16 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     stages.restore_footprints(tx)?;
     stages.open(tx, &base, clock)?;
     let mut names = Pending::default();
+    let incoming = tx.standing_slots()?;
     let levels = schema.derived().iter().filter(|d| d.keyed()).count();
     if levels != 0 {
         stages.advance(tx, |tx, s| {
-            prepare_children(tx, &s.materialized, &s.state, &mut names)
+            prepare_children(
+                tx,
+                (&s.materialized.0, &s.materialized.1),
+                &s.state,
+                &mut names,
+            )
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);
@@ -153,7 +164,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             } else {
                 Dispatch::Preview(preview)
             };
-            let parents = crate::schema::Parents::new(&base);
+            let parents = crate::schema::Parents::new(&base, incoming.as_ref());
             let stage = ready.next_stage(
                 &mut stages.state,
                 &schema,
@@ -162,11 +173,13 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 publication.report,
                 (std::mem::take(&mut first_blocked), dispatch),
             )?;
-            for (node, reads) in parents.into_seen() {
-                publication.tx.rows.adopt(reads.clone());
+            for (node, opened) in parents.into_seen() {
+                publication.tx.rows.adopt(opened.reads.clone());
                 match stages.state.target_of(node) {
-                    Some(target) if reads.unread() => drop(opening.remove(&target)),
-                    Some(target) => drop(opening.insert(target, reads)),
+                    Some(target) if opened.reads.unread() || !opened.whole => {
+                        opening.remove(&target);
+                    }
+                    Some(target) => drop(opening.insert(target, opened.reads)),
                     None => {}
                 }
             }
@@ -259,6 +272,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     // The one scheduler also looks at rows the writer may not see.
     if !schema.has_witnessed_rows() {
         report.scheduler_visits = ready.visits;
+        report.seed_visits = stages.state.seed_visits();
     }
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
@@ -283,7 +297,7 @@ struct Stages<'a> {
     canonical: bool,
     state: DerivedState,
     indexes: Option<crate::indexes::IndexSet>,
-    materialized: (Vec<RowChange>, RowSpace),
+    materialized: (Arc<Vec<RowChange>>, RowSpace),
     phase: u16,
     observes: &'a (dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Sync),
 }
@@ -308,7 +322,7 @@ impl Stages<'_> {
             return mark(AUTHORED, base, head, changes);
         }
         let mut phases = std::collections::BTreeMap::new();
-        for change in changes {
+        for change in changes.iter() {
             phases
                 .entry(change.phase)
                 .or_insert_with(Vec::new)
@@ -375,7 +389,7 @@ impl Stages<'_> {
         if let Some(roots) = &mut self.indexes {
             roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
         }
-        self.materialized.0.extend(outputs);
+        Arc::make_mut(&mut self.materialized.0).extend(outputs);
         self.materialized.1 = rows;
         self.phase = next_phase(self.phase)?;
         Ok(true)

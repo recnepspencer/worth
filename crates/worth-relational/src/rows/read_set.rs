@@ -2,7 +2,7 @@
 //! head it lands on holds.
 
 use std::cmp::Reverse;
-use std::collections::{btree_map::Entry, BTreeMap};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
@@ -53,12 +53,15 @@ impl ReadSet {
         self.is_empty() && !self.disclosure && self.release.get().is_none()
     }
 
-    pub(crate) fn observes(&self, key: &RowKey) -> bool {
-        self.points.contains_key(&Reverse(*key))
-            || self
-                .ranges
-                .keys()
-                .any(|Reverse((a, b))| a <= key && key <= b)
+    /// One logarithmic lookup per dependency, regardless of prefix length.
+    pub(crate) fn intersects(&self, writes: &BTreeSet<RowKey>, checks: &mut usize) -> bool {
+        self.points.keys().any(|Reverse(key)| {
+            *checks += 1;
+            writes.contains(key)
+        }) || self.ranges.keys().any(|Reverse((low, high))| {
+            *checks += 1;
+            low <= high && writes.range(*low..=*high).next().is_some()
+        })
     }
 
     /// Every dependency paired with what `current` holds now.

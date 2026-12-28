@@ -2,17 +2,19 @@
 //! No store or graph lock survives into disclosure.
 mod columns;
 use super::predicates::Probe;
-use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use super::{keys, record, Cached, Error, MemoDisclosure, Pinned};
 use crate::memo::stored::Demand;
-use crate::read::coverage::{corrupt, coverage, watched};
+use crate::read::{
+    coverage::{coverage, watched},
+    pairs::PairsOf,
+};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use columns::Columns;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ops::ControlFlow,
     sync::Arc,
 };
-use worth_id::{CommitId, EntityId};
+use worth_id::CommitId;
 use worth_relational::{
     EdgeDirection, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
     Standing, WatchFootprint,
@@ -161,34 +163,15 @@ pub(super) fn unmoved(
 
 impl Columns {
     fn unchanged(&self, old: &ReadView, new: &ReadView) -> Result<bool, Error> {
-        if self.tables.is_empty() {
-            if self.rows.is_empty() {
-                return Ok(true);
-            }
-            let keys: Vec<_> = self
-                .rows
-                .iter()
-                .flat_map(|(&row, fields)| fields.iter().map(move |&aspect| (row, aspect)))
-                .collect();
-            return Ok(new.same_observations(old, &keys)?);
+        if !self.tables.is_empty() {
+            return Ok(new.same_projection(old, &self.rows, &self.tables)?);
         }
-        let mut same = true;
-        new.changed_aspect_pages(old, Some(&self.watch()), DIFF_PAGE, |page| {
-            for row in page {
-                if self
-                    .rows
-                    .get(&row.entity)
-                    .into_iter()
-                    .chain(self.tables.get(&row.entity.table()))
-                    .any(|fields| fields.contains(&row.aspect))
-                {
-                    same = false;
-                    return Ok::<_, Error>(ControlFlow::Break(()));
-                }
-            }
-            Ok(ControlFlow::Continue(()))
-        })?;
-        Ok(same)
+        let keys: Vec<_> = self
+            .rows
+            .iter()
+            .flat_map(|(&row, fields)| fields.iter().map(move |&aspect| (row, aspect)))
+            .collect();
+        Ok(keys.is_empty() || new.same_observations(old, &keys)?)
     }
 }
 
@@ -202,14 +185,11 @@ fn route(relation: u32, incoming: bool) -> (u32, EdgeDirection) {
         },
     )
 }
-/// Whether no page of rows settled `by` one producer can have moved: neither
-/// its coverage, nor for pairs the rows and the boxes of their ends.
-fn pages_unchanged(
+/// The projection retained if too many distinct pages widen to one producer.
+pub(super) fn page_routes(
     lowered: &Lowered,
     by: &Settling,
-    old: &ReadView,
-    new: &ReadView,
-) -> Result<bool, Error> {
+) -> Result<worth_relational::PageRoutes, Error> {
     let mut watch = watched(lowered, by.table, WatchFootprint::new());
     if !by.ends.is_empty() {
         for slot in &lowered.layout(by.table)?.slots {
@@ -221,12 +201,7 @@ fn pages_unchanged(
             watch = watch.with(end.table, lowered.layout(end.table)?.aspect_of(field)?);
         }
     }
-    let mut same = true;
-    new.changed_row_pages(old, &watch, DIFF_PAGE, |_| {
-        same = false;
-        Ok::<_, Error>(ControlFlow::Break(()))
-    })?;
-    Ok(same)
+    Ok(worth_relational::PageRoutes::recording(&watch))
 }
 pub(super) fn compare(
     pinned: &Pinned,
@@ -328,26 +303,36 @@ pub(super) fn compare(
             Read::Coverage {
                 producer,
                 partition,
+                routes,
             } => {
                 let by = lowered.settled_by(producer)?;
-                let same = match partition {
-                    Some(bytes) => {
-                        let (side, key): (u64, EntityId) =
-                            decode_admitted(bytes, DecodeBudget::STORED)?;
-                        let sides = [usize::try_from(side).map_err(|_| corrupt())?];
-                        let asked = (by.table, sides.as_slice(), key);
-                        coverage(old, lowered, asked)? == coverage(new, lowered, asked)?
-                    }
-                    None => pages_unchanged(lowered, by, old, new)?,
+                let same = if let Some((side, key)) = partition {
+                    let asked = (by.table, std::slice::from_ref(side), *key);
+                    let was = coverage(old, lowered, asked, &mut Default::default())?;
+                    routes.still_covers(new, |view, now| {
+                        coverage(view, lowered, asked, now).map(|g| g == was)
+                    })?
+                } else {
+                    routes.unchanged(old, new)?
                 };
                 if !same {
                     return Ok(false);
                 }
             }
-            Read::Pairs { producer, operands } => predicates
-                .entry(Probe::Pairs(producer))
-                .or_default()
-                .push(operands),
+            Read::Pairs {
+                producer,
+                operands,
+                routes,
+            } => {
+                let by = lowered.settled_by(producer)?;
+                let asked: PairsOf = decode_admitted(operands, DecodeBudget::STORED)?;
+                let was = asked.answer(old, lowered, by, &mut Default::default())?;
+                if !routes.still_covers(new, |view, now| {
+                    asked.answer(view, lowered, by, now).map(|page| page == was)
+                })? {
+                    return Ok(false);
+                }
+            }
         }
     }
     if !relations.is_empty() {
@@ -366,9 +351,6 @@ pub(super) fn preview(
     disclosure: &MemoDisclosure,
     identity: [u8; 32],
 ) -> Result<Option<Arc<Cached>>, Error> {
-    if !disclosure.view.epoch_certified() {
-        return Ok(None);
-    }
     let key = disclosure.key(identity);
     let mut tried = Vec::new();
     loop {
@@ -383,7 +365,10 @@ pub(super) fn preview(
         let Some(old) = keys::previous(pinned, disclosure, basis)? else {
             continue;
         };
-        let reads = private.advance(&old.view, &disclosure.view)?;
+        let (reads, built) = private.advance(&old.view, &disclosure.view)?;
+        if built {
+            pinned.core.readings.lock()?.preview_diffs += 1;
+        }
         if record::installed(pinned, &cached.reads)
             && compare(pinned, disclosure, &cached.reads, &old.view, &reads)?
         {

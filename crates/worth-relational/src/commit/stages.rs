@@ -1,13 +1,8 @@
 //! The commit pipeline's stages, in the one order every commit runs them.
 
-use std::collections::BTreeSet;
-
-use worth_id::ScopeKey;
-
 use super::tx::Tx;
 use crate::effects::{EffectIntent, AUDIT_DESTINATION};
 use crate::git::DurabilityPolicy;
-use crate::rows::{all_edges, directory_key, DirectoryRow, Scope};
 use crate::Error;
 
 /// One stage of a commit, in pipeline order.
@@ -19,9 +14,6 @@ pub enum CommitStage {
     /// Derived outputs settle on the candidate head and its indexes take
     /// the new keys.
     UpdateIndirectIndexKeysAndDerivedViews,
-    /// Partitions the action never opened but whose rows its writes reach
-    /// through relations are found, every adjacency read recorded.
-    DiscoverUnopenedAffectedScopes,
     /// Laws, invariants and the actor's write rights are checked.
     RunConstraintsAndInvariants,
     /// Outputs the checks' own writes require settle.
@@ -70,40 +62,6 @@ pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
         return Err(refused());
     }
     Ok(())
-}
-
-/// The partitions of every entity related to an entity the action
-/// changed, other than those the changes themselves are in. Each
-/// adjacency is read through the action's tracked rows, so an edge that a
-/// racing commit adds — even to an entity with none — refuses this one.
-pub(super) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>, Error> {
-    let changes = tx.rows.changes()?;
-    let mut opened = BTreeSet::new();
-    let mut entities = BTreeSet::new();
-    for change in &changes {
-        if change.key.scope() != Scope::Branch {
-            continue;
-        }
-        entities.insert(change.key.entity());
-    }
-    let mut related = BTreeSet::new();
-    for entity in &entities {
-        if let Some(cell) = tx.rows.get(&directory_key(*entity))? {
-            opened.insert(DirectoryRow::decode(&cell)?.scope);
-        }
-        for range in all_edges(*entity) {
-            tx.rows.scan(&range, |key, _| {
-                related.insert(key.item());
-            })?;
-        }
-    }
-    let mut scopes = BTreeSet::new();
-    for entity in related {
-        if let Some(cell) = tx.rows.get(&directory_key(entity))? {
-            scopes.insert(DirectoryRow::decode(&cell)?.scope);
-        }
-    }
-    Ok(scopes.difference(&opened).copied().collect())
 }
 
 /// Only unchanged protected values from the admitted production snapshot

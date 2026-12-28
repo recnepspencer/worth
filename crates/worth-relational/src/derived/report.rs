@@ -7,6 +7,8 @@
 pub struct DerivedReport {
     /// Distinct checkpoint targets brought into the settlement graph.
     pub loaded_targets: u64,
+    /// Reader roots submitted to hydration across stages. Suppressed for witnessed rows.
+    pub seed_visits: u64,
     /// Producer evaluations.
     pub evaluated: u64,
     /// Evaluations whose output came out equal, stopping propagation.

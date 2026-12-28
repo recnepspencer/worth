@@ -57,6 +57,7 @@ pub struct Tx {
     pub(crate) undo_group: u64,
     pub(crate) advancing: Advancing,
     pub(crate) stages: usize,
+    pub(super) field_conflict_checks: usize,
     /// Preconditions on the head this action read.
     pub(crate) expectations: Vec<Expectation>,
     /// Index predicates this action ran, re-run at the fence.
@@ -332,11 +333,13 @@ impl Tx {
     /// transaction's phased changes match; feed only post-settlement diffs.
     pub fn candidate(
         &self,
-        materialized: Option<(Vec<RowChange>, RowSpace, Option<IndexSet>)>,
+        materialized: Option<(Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>)>,
     ) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
         let (rows, settled_indexes) = match materialized {
-            Some((applied, rows, indexes)) if applied == changes => {
+            Some((applied, rows, indexes))
+                if Arc::ptr_eq(&applied, &changes) || applied == changes =>
+            {
                 let settled = indexes.map(|idx| (applied, rows.clone(), idx));
                 (rows, settled)
             }

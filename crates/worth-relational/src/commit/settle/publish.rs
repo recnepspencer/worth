@@ -6,7 +6,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
 use super::{fence_reads, materialize, DerivedReport, Error, Pending, Stages, Target, Tx};
-use crate::derived::{signal, DerivedState};
+use crate::derived::{signal, Demand, DerivedState};
 use crate::indexes::IndexSet;
 use crate::rows::{RowChange, RowSpace};
 use crate::schema::{ProducerFailure, Schema};
@@ -36,14 +36,11 @@ impl Publication<'_> {
         let state = &mut stages.state;
         let schema = &self.tx.schema;
         if stages.indexes.is_some() {
-            if state.expand(
-                schema,
-                (!stages.private).then_some(stages.materialized.0.as_slice()),
-                stages.entered.is_some().then_some(&stages.materialized.1),
-                &touched,
-                self.clock,
-                stages.observes,
-            )? {
+            let demand = match stages.private {
+                true => Demand::Refuse,
+                false => Demand::Extend(&stages.materialized.1),
+            };
+            if state.expand(schema, demand, &touched, self.clock, stages.observes)? {
                 return Ok(false);
             }
             // Hydrate the entire attempt first. A refused read can be
@@ -154,7 +151,7 @@ pub(super) fn settle_passes(
             .graph
             .settle_eager(work)
             .map_err(|error| refusal(state, schema, error))?;
-        if state.expand(schema, Some(changes), None, &unsettled, clock, observes)? {
+        if state.expand(schema, Demand::Replay(changes), &unsettled, clock, observes)? {
             touched.clear();
             changed.clear();
             continue;

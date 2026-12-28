@@ -116,11 +116,18 @@ impl Codec for Aabb {
 impl<Id: Codec> Codec for GridKey<Id> {
     fn encode(&self, out: &mut Vec<u8>) {
         self.level().encode(out);
-        self.cell().encode(out);
+        for word in self.cell() {
+            word.encode(out);
+        }
         self.id().encode(out);
     }
     fn decode(input: &mut &[u8]) -> Option<Self> {
-        let (level, cell) = <(u8, u64)>::decode(input)?;
+        let level = u8::decode(input)?;
+        let cell = [
+            u64::decode(input)?,
+            u64::decode(input)?,
+            u64::decode(input)?,
+        ];
         Some(GridKey::from_parts(level, cell, Id::decode(input)?))
     }
 }

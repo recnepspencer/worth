@@ -1,5 +1,6 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
 mod combined_fence;
+mod field_work;
 mod keyed_children;
 mod lane_stages;
 mod linked_replay;
@@ -13,6 +14,7 @@ mod region_covers;
 mod reused_answers;
 mod reused_probes;
 mod reused_scaling;
+mod seal_work;
 mod settled_names;
 mod settled_stages;
 mod unseen_rows;

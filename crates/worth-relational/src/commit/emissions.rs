@@ -54,7 +54,7 @@ fn slots(tx: &mut Tx, writer: RowKey, settled: &mut Settled) -> Result<Owned, Er
 /// subject's node is already gone by the time outputs are reconciled.
 pub(super) fn prepare_children(
     tx: &mut Tx,
-    (changes, rows): &(Vec<RowChange>, crate::rows::RowSpace),
+    (changes, rows): (&[RowChange], &crate::rows::RowSpace),
     state: &crate::derived::DerivedState,
     names: &mut Pending,
 ) -> Result<(), Error> {

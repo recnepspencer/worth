@@ -257,7 +257,9 @@ impl Draft {
         self.candidate.get(key)
     }
 
-    pub fn changes(&self) -> Result<Vec<RowChange>, Error> {
+    /// Effective changes in key order, shared until a write or rebase
+    /// starts a new revision. Earlier images remain immutable.
+    pub fn changes(&self) -> Result<Arc<Vec<RowChange>>, Error> {
         self.candidate.changes()
     }
 

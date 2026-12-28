@@ -137,7 +137,7 @@ impl IndexSet {
     pub(crate) fn prefix(&self, schema: &Schema, rows: &mut Draft) -> Result<Self, Error> {
         let originals = originals(rows.changes()?.iter());
         let mut current = self.clone();
-        current.advance_prefix(schema, rows, &originals)?;
+        current.advance_prefix(schema, rows, &originals, None)?;
         Ok(current)
     }
 
@@ -147,35 +147,35 @@ impl IndexSet {
         rows: &crate::rows::RowSpace,
         changes: impl Iterator<Item = &'a crate::rows::RowChange>,
     ) -> Result<(), Error> {
-        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals(changes))
-            .map(drop)
+        self.advance_prefix(
+            schema,
+            &mut Draft::new(rows.clone()),
+            &originals(changes),
+            None,
+        )
     }
 
     /// Advance from the opening head (or the preceding accepted stage).
     /// A deletion retires all keys. A rekey retires before installing.
-    /// Answers both images of every row the stage moved.
+    /// Only ordered edits need crossings to fence speculative readers.
     pub(super) fn advance_prefix(
         &mut self,
         schema: &Schema,
         rows: &mut Draft,
         originals: &Originals,
-    ) -> Result<Vec<RowCrossing>, Error> {
+        mut crossings: Option<&mut Vec<RowCrossing>>,
+    ) -> Result<(), Error> {
         let mut affected = BTreeSet::new();
-        for decl in schema.indexes().iter().filter(|d| d.probeable()) {
-            let aspect = decl.aspect();
-            let inputs = schema.aspect(aspect)?.index_sources();
-            for key in originals.keys().filter(|k| k.bundled()) {
-                if key.aspect() == aspect
-                    || inputs.contains(&key.aspect())
-                    || schema.index_owner(aspect) == Some(key.aspect())
-                {
-                    affected.insert(aspect_at(*key, aspect));
-                }
-            }
+        for key in originals.keys().filter(|key| key.bundled()) {
+            affected.extend(
+                schema
+                    .prefix_indexes(key.aspect())
+                    .map(|aspect| aspect_at(*key, aspect)),
+            );
         }
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
-        let (mut crossings, mut batch) = (Vec::new(), IndexChanges::default());
+        let mut batch = IndexChanges::default();
         for key in affected {
             let (aspect, entity) = (key.aspect(), key.entity());
             let decl = schema.aspect(aspect)?;
@@ -213,6 +213,8 @@ impl IndexSet {
                 Some(owner) => pair(owner)?.map(|c| c.as_ref().and_then(crate::rows::named)),
                 None => [None; 2],
             };
+            // Decoding also rejects invalid spatial sources, even when
+            // no speculative reader needs the exact box.
             let mut boxes = [None; 2];
             if let (Some(_), [source, ..]) = (decl.spatial_bounds(), inputs) {
                 for (area, image) in boxes.iter_mut().zip(&pair(*source)?) {
@@ -226,12 +228,13 @@ impl IndexSet {
                 after: materialize_opt(&pages, after.as_ref())?,
                 text_scope: None,
             };
-            stage_crossings(schema, &entry.as_indexed(), boxes, &pages, &mut crossings)?;
+            if let Some(into) = crossings.as_deref_mut() {
+                stage_crossings(schema, &entry.as_indexed(), boxes, &pages, into)?;
+            }
             if before != after || owners[0] != owners[1] {
                 batch.push(entry);
             }
         }
-        batch.apply(self, schema, IndexDecl::probeable)?;
-        Ok(crossings)
+        batch.apply(self, schema, IndexDecl::probeable)
     }
 }
