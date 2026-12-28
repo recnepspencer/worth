@@ -159,6 +159,7 @@ impl Pair<'_> {
                     restricted: false,
                     read: &mut forward,
                 },
+                ends: (),
                 producer: PhantomData,
             };
             (run.decide)(&mut access, ends.0, ends.1)
@@ -206,12 +207,15 @@ impl Pair<'_> {
         let ends = (end_ref::<W::Left>(left)?, end_ref::<W::Right>(right)?);
         let result = {
             let mut forward = |op| direct_pair(reads, right, true, op);
-            let access = Access {
-                inputs: self.inputs,
-                restricted: true,
-                read: &mut forward,
+            let mut access = PairReads {
+                access: Access {
+                    inputs: self.inputs,
+                    restricted: true,
+                    read: &mut forward,
+                },
+                ends,
+                producer: PhantomData,
             };
-            let mut access = DetailReads { access, ends };
             (run.detail)(&mut access, &open)
         };
         let detail = match result {

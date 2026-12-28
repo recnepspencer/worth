@@ -116,7 +116,7 @@ pub(crate) struct Scratch<K, V, G: RegionLaw> {
     // A fork has independent scratch, even at an identical revision.
     pub(super) wave_snapshot: std::sync::OnceLock<Arc<()>>,
     pub(super) wave_owner: std::sync::OnceLock<Arc<()>>,
-    pub(super) unbound: Option<std::sync::Mutex<BTreeSet<K>>>,
+    pub(super) unbound: Option<std::sync::Mutex<BTreeSet<(K, super::NodeId)>>>,
     pub(crate) buffers: Buffers,
     /// While a settlement runs: each node as it stood before the
     /// settlement first changed it, in change order.

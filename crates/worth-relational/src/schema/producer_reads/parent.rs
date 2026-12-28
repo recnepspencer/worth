@@ -2,16 +2,36 @@
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
 use super::{rank::Position, DerivedReads, Local, PlannedName, Unproduced};
-use crate::rows::{ownership, Draft, ReadSet, RowKey, RowSpace};
+use crate::rows::{ownership, Draft, ReadCheck, ReadSet, RowKey, RowSpace};
 use crate::schema::{DerivedDecl, DerivedOutput};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_signal::NodeId;
 
+/// The opening head as one run of one producer reads it.
 pub(crate) struct Parent<'a> {
+    rows: RefCell<Draft>,
+    incoming: Option<&'a Incoming>,
+    /// The run was shown what a landing leaves standing.
+    landing: Cell<bool>,
+}
+
+/// The opening head as the producers of one wave read it.
+pub(crate) struct Parents<'a> {
     base: &'a RowSpace,
     incoming: Option<&'a Incoming>,
-    reads: Mutex<Vec<ReadSet>>,
+    seen: Mutex<BTreeMap<NodeId, Opened>>,
+}
+
+/// What a producer's last run, or the earlier answer it took over, read
+/// outside the graph.
+pub(crate) struct Opened {
+    pub(crate) reads: ReadSet,
+    /// `reads` is all of it. A run shown what a landing leaves standing
+    /// rests on that landing too, which no read set names.
+    pub(crate) whole: bool,
 }
 
 /// The slots a landing leaves standing, for each writer whose rows only
@@ -70,23 +90,52 @@ impl<B> PlannedName<B> {
     }
 }
 
-impl<'a> Parent<'a> {
+impl<'a> Parents<'a> {
     pub(crate) fn new(base: &'a RowSpace, incoming: Option<&'a Incoming>) -> Self {
         Self {
             base,
             incoming,
-            reads: Mutex::default(),
+            seen: Mutex::default(),
         }
     }
 
-    pub(crate) fn fence(self, rows: &mut Draft) {
-        for reads in self
-            .reads
+    pub(crate) fn run<T>(&self, node: NodeId, run: impl FnOnce(&Parent<'_>) -> T) -> T {
+        let parent = Parent {
+            rows: RefCell::new(Draft::new(self.base.clone())),
+            incoming: self.incoming,
+            landing: Cell::default(),
+        };
+        let result = run(&parent);
+        let opened = Opened {
+            reads: parent.rows.into_inner().into_reads(),
+            whole: !parent.landing.get(),
+        };
+        self.saw(node, opened);
+        result
+    }
+
+    /// Whether an answer of `writer` that rests on `reads` of its opening
+    /// head, and on nothing else outside the graph, stands on this one.
+    /// Whatever cannot be read here is not known to stand.
+    pub(crate) fn proves(&self, writer: &RowKey, reads: &ReadSet) -> bool {
+        let landing = |incoming: &Incoming| incoming.sets.contains_key(writer);
+        !self.incoming.is_some_and(landing)
+            && reads.checks(self.base).all(|check| match check {
+                Ok(ReadCheck::Point { seen, now }) => seen == now,
+                Ok(ReadCheck::Range { seen, now }) => seen == now,
+                Err(_) => false,
+            })
+    }
+
+    pub(crate) fn saw(&self, node: NodeId, opened: Opened) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.insert(node, opened);
+    }
+
+    pub(crate) fn into_seen(self) -> BTreeMap<NodeId, Opened> {
+        self.seen
             .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
-            rows.adopt(reads);
-        }
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -191,14 +240,9 @@ impl<'r> DerivedReads<'r, '_> {
         let incoming = self.incoming().filter(|_| self.image != Image::Opening);
         if incoming.is_some() {
             self.image = Image::Standing;
+            parent.landing.set(true);
         }
-        let mut rows = Draft::new(parent.base.clone());
-        let result = read(&mut rows, writer, incoming);
-        parent
-            .reads
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(rows.into_reads());
+        let result = read(&mut parent.rows.borrow_mut(), writer, incoming);
         result.map_err(|e| self.unread(e))
     }
 }

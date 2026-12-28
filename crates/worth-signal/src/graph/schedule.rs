@@ -102,17 +102,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     Err(Interrupt::Failed(error)) => Err(error),
                 }
             })?;
+            // What was worked out settles first: a pull for a node blocked on
+            // it, in this same level, would work it out again.
+            let mut blocked = Vec::new();
             for (node, outcome) in ready.iter().zip(outcomes) {
-                // A pull for an earlier node of this level may have settled it.
-                if !self.branch.marks[*node] {
-                    continue;
-                }
                 match outcome {
                     Ok(outcome) => self.apply(*node, outcome, report)?,
                     Err(upstream) => {
                         self.raise_height(*node, upstream);
-                        self.pull(*node, work, report, stack)?;
+                        blocked.push(*node);
                     }
+                }
+            }
+            for node in blocked {
+                // A pull for an earlier node of this level may have settled it.
+                if self.branch.marks[node] {
+                    self.pull(node, work, report, stack)?;
                 }
             }
         }

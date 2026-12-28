@@ -12,7 +12,7 @@ mod linked;
 mod logical;
 mod pair;
 mod parent;
-pub(crate) use parent::{Holder, Incoming, Parent, Standing, Terminal};
+pub(crate) use parent::{Holder, Incoming, Opened, Parent, Parents, Standing, Terminal};
 mod path;
 mod rank;
 mod stored;
@@ -141,7 +141,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
         (reads, pages): (&'r mut GraphReads<'g>, &'r Pages),
         source: SourceId,
-        parent: Option<&'r Parent<'r>>,
+        parent: Option<&'r Parent>,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
         deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,

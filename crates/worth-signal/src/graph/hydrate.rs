@@ -106,8 +106,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.branch.scratch.unbound = Some(Default::default());
     }
 
-    /// Finish tracking and return the distinct keys missed by this pass.
-    pub fn take_unbound_producers(&mut self) -> std::collections::BTreeSet<K> {
+    /// Finish tracking and return the distinct keys missed by this pass,
+    /// each with the node that looked it up.
+    pub fn take_unbound_producers(&mut self) -> std::collections::BTreeSet<(K, NodeId)> {
         self.branch
             .scratch
             .unbound

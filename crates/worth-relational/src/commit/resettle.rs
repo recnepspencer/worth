@@ -67,12 +67,11 @@ impl Tx {
             self.schema.clone(),
             base,
             (self.branch, reference),
-            None,
-            (self.transition, 0),
+            self.authority,
+            (self.transition, self.rehearsing.reopened()),
             (self.held.0.snapshot(), pin),
         )?;
-        tx.carry(self);
-        tx.authority = self.authority;
+        tx.carry(self)?;
         tx.rows = self.rows.onto(tx.rows.base().clone());
         tx.home = self.home.onto(tx.home.base().clone());
         tx.effects.clone_from(&self.effects);

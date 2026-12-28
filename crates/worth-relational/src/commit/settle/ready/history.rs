@@ -2,7 +2,7 @@
 //! declared children enter after seeding. No publication, speculation or
 //! movement of an emitted row is possible here.
 use super::{DerivedReport, DerivedState, Error, IndexSet, OrderedReady, RowSpace, Schema, Work};
-use crate::schema::Parent;
+use crate::schema::Parents;
 use worth_id::{CommitSeq, Stamp};
 
 impl DerivedState {
@@ -15,13 +15,13 @@ impl DerivedState {
     ) -> Result<u64, Error> {
         let mut ready = OrderedReady::new();
         ready.seed(self, schema, rows, None)?;
-        let parent = Parent::new(rows, None);
+        let parents = Parents::new(rows, None);
         let mut report = DerivedReport::default();
         while self.has_unsettled() {
             let settled = ready.settle_first(
                 self,
                 schema,
-                (rows, indexes, &parent),
+                (rows, indexes, &parents),
                 (work, false, false),
                 &mut report,
             )?;

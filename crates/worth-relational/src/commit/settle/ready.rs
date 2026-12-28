@@ -222,7 +222,7 @@ impl OrderedReady {
         &mut self,
         state: &mut DerivedState,
         schema: &Schema,
-        roots: (&RowSpace, &IndexSet, &crate::schema::Parent<'_>),
+        roots: (&RowSpace, &IndexSet, &crate::schema::Parents<'_>),
         work: &Work,
         report: &mut DerivedReport,
         (first_blocked, dispatch): (bool, Dispatch<'_>),
@@ -284,7 +284,7 @@ impl OrderedReady {
         &mut self,
         state: &mut DerivedState,
         schema: &Schema,
-        roots: (&RowSpace, &IndexSet, &crate::schema::Parent<'_>),
+        roots: (&RowSpace, &IndexSet, &crate::schema::Parents<'_>),
         (work, first_blocked, canonical): (&Work, bool, bool),
         report: &mut DerivedReport,
     ) -> Result<Vec<NodeId>, Error> {

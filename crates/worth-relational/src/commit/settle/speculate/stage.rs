@@ -120,7 +120,8 @@ pub(super) fn capture_stage(
     work: &Work,
 ) -> Result<Option<SpecStage>, Error> {
     state.graph.track_unbound_producers();
-    let compute = state.computations(nodes, roots, None)?;
+    let parts = state.rehearsed(nodes, roots.0)?;
+    let compute = state.computations(nodes, Some(roots), None, &parts)?;
     let wave = state
         .graph
         .evaluate_wave(nodes, work, compute)
@@ -214,7 +215,8 @@ pub(super) fn accept_stage(
     (mut spec, phases): (SpecStage, &[WaveWrites]),
     (work, report, canonical): (&Work, &mut DerivedReport, bool),
 ) -> Result<(Vec<NodeId>, bool), Error> {
-    let compute = state.computations(nodes, roots, None)?;
+    let parts = state.rehearsed(nodes, roots.0)?;
+    let compute = state.computations(nodes, Some(roots), None, &parts)?;
     let clock = spec.clock;
     let candidates = rebind_stage(&mut spec, state, nodes);
     let mut clear = BTreeMap::new();

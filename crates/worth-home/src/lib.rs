@@ -73,6 +73,7 @@ mod merge_gate;
 mod merge_inputs;
 mod merge_policy;
 mod merge_preview;
+mod merge_rehearsal;
 mod merge_review;
 mod merge_touches;
 mod merging;

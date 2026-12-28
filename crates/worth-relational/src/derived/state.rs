@@ -36,7 +36,7 @@ type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
             Option<(&RowSpace, &crate::indexes::IndexSet)>,
-            Option<&crate::schema::Parent<'_>>,
+            Option<&crate::schema::Parent>,
         ) -> Result<(Produced, Probes), worth_signal::Pending>
         + Send
         + Sync,
@@ -141,7 +141,6 @@ impl DerivedState {
         report.cut_off += settled.cut_off();
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
-        report.phases += 1;
         if canonical {
             for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
                 for &node in nodes {

@@ -24,6 +24,10 @@ impl Home {
         edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
+        let previewed_by = match &edits {
+            Some(edits) => Some(edits.reader),
+            None => options.actor.map(Reader::new),
+        };
         let mut edits = edits.filter(|e| {
             !e.edits.is_empty() || !e.expected.is_empty() || !e.commit_writes.is_empty()
         });
@@ -200,7 +204,9 @@ impl Home {
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
         }
-        tx.set_advance(merge_advancing(from));
+        tx.set_advance(merge_advancing(from))?;
+        let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
+        rehearsals.offer(&mut tx, previewed_by)?;
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
                 Planning::Reuse(plan)
@@ -271,7 +277,10 @@ impl Home {
                     .map(drop)
             },
         };
-        self.commit_with(&pass, tx, Some(merge), check)
-            .into_result()
+        let receipt = self
+            .commit_with(&pass, tx, Some(merge), check)
+            .into_result()?;
+        rehearsals.landed(&head);
+        Ok(receipt)
     }
 }

@@ -16,6 +16,12 @@ use worth_value::Value;
 use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
 
+mod kept_previews;
+mod merged_chains;
+mod previewed_landings;
+mod purposed_drafts;
+mod unloadable_readers;
+
 const CHAIN: TableId = TableId::new(30);
 /// The input each link adds.
 const VALUE: SchemaAspectId = SchemaAspectId::new(1);
@@ -43,6 +49,11 @@ fn int_of(fields: Option<&[Value]>) -> i64 {
 }
 
 fn chain_home() -> Home {
+    chain_home_on(&RamDisk::new(), |_| {})
+}
+
+/// A home of chains telling `ran` each link whose total was worked out.
+fn chain_home_on(disk: &RamDisk, ran: impl Fn(EntityId) + Send + Sync + 'static) -> Home {
     let open_field = [FieldPolicy::Open];
     let schema = Schema::builder()
         .table(CHAIN)
@@ -53,7 +64,8 @@ fn chain_home() -> Home {
         .aspect(AspectDecl::fields(VALUE, CHAIN, &open_field))
         .aspect(AspectDecl::fields(PREVIOUS, CHAIN, &open_field))
         .aspect(AspectDecl::fields(TOTAL, CHAIN, &open_field))
-        .derived(DerivedDecl::tracked(TOTAL, |reads, entity| {
+        .derived(DerivedDecl::tracked(TOTAL, move |reads, entity| {
+            ran(entity);
             let value = int_of(reads.get(entity, VALUE)?.as_deref());
             let before = match reads.follow(entity, PREVIOUS, 0)? {
                 Some(previous) => int_of(reads.get(previous, TOTAL)?.as_deref()),
@@ -63,7 +75,7 @@ fn chain_home() -> Home {
         }))
         .build()
         .expect("the chain schema is valid");
-    open(&RamDisk::new(), schema, &clock())
+    open(disk, schema, &clock())
 }
 
 /// Creates `links` links, each adding 1 and reading the one before.
@@ -255,116 +267,4 @@ fn one_subject_table_cannot_have_two_rank_fields() {
             .derived(index);
     }
     assert!(matches!(builder.build(), Err(Error::Schema(_))));
-}
-
-fn damaged_chain(catch: bool) -> (Home, EntityId, EntityId, worth_store::Error) {
-    const MARK: i64 = 0x4355_5252_454e_4359;
-    let disk = RamDisk::new();
-    let builder = Schema::builder()
-        .table(CHAIN)
-        .table(LINKED.owner)
-        .policy(LINKED.inherited(RebacPolicy::new()));
-    let schema = LINKED
-        .declare(builder)
-        .aspect(AspectDecl::field(VALUE, CHAIN, FieldPolicy::Open))
-        .aspect(AspectDecl::field(PREVIOUS, CHAIN, FieldPolicy::Open))
-        .aspect(AspectDecl::field(TOTAL, CHAIN, FieldPolicy::Open))
-        .derived(DerivedDecl::tracked(TOTAL, move |r, id| {
-            let value = int_of(r.get(id, VALUE)?.as_deref());
-            let prior = match r.follow(id, PREVIOUS, 0)? {
-                Some(parent) => match r.produced(parent, TOTAL) {
-                    Ok(Some(fields)) => int_of(Some(&fields)),
-                    Ok(_) => 0,
-                    Err(_) if catch => 0,
-                    Err(error) => return Err(error),
-                },
-                None => 0,
-            };
-            Ok(DerivedOutput::Inline(int(prior + value.min(10))))
-        }))
-        .build()
-        .unwrap();
-    let home = open(&disk, schema.clone(), &clock());
-    let ((healthy, reader, source), _) = home
-        .act(MAIN, |tx| {
-            // The source belongs to a different leaf from both readers.
-            let mut rows = (0..160)
-                .map(|_| LINKED.create(tx, 0, SCOPE))
-                .collect::<Result<Vec<_>, _>>()?;
-            rows.sort();
-            let (healthy, reader, middle, source) = (rows[0], rows[1], rows[2], rows[100]);
-            for row in rows {
-                tx.put(row, VALUE, int(0))?;
-            }
-            tx.put(source, VALUE, int(MARK))?;
-            tx.put(middle, PREVIOUS, vec![Value::Entity(source)])?;
-            tx.put(reader, PREVIOUS, vec![Value::Entity(middle)])?;
-            Ok((healthy, reader, source))
-        })
-        .unwrap();
-    home.checkpoint().unwrap();
-    drop(home);
-    // Damage only the input leaf, leaving the checkpoint's settled
-    // outputs, directory and the two readers' own inputs intact.
-    let file = "pages/slots.dat";
-    let pages = disk.contents(file).unwrap();
-    let (home, fault) = pages
-        .windows(8)
-        .enumerate()
-        .filter(|(_, w)| *w == MARK.to_le_bytes())
-        .find_map(|(at, _)| {
-            assert!(disk.corrupt(file, at, &[pages[at] ^ 1]));
-            if let Ok((candidate, _)) = Home::open(
-                worth_store::RamMedia::new(&disk),
-                schema.clone(),
-                super::fixture::config(&clock()),
-            ) && let Err(Error::Store(fault)) = candidate.act(MAIN, |tx| {
-                tx.get(reader, VALUE)?;
-                tx.get(source, VALUE)
-            }) {
-                return Some((candidate, fault));
-            }
-            assert!(disk.corrupt(file, at, &[pages[at]]));
-            None
-        })
-        .expect("damaged the source leaf");
-    let (_, receipt) = home.act(MAIN, |tx| tx.put(healthy, VALUE, int(7))).unwrap();
-    assert_eq!(receipt.derived().evaluated, 1);
-    assert_eq!(total(&home, healthy), 7);
-    (home, healthy, reader, fault)
-}
-
-#[test]
-fn a_faulted_input_defers_its_transitive_readers_but_not_independent_edits() {
-    let (home, _, reader, _) = damaged_chain(false);
-    let edit = home.act(MAIN, |tx| tx.put(reader, VALUE, int(2)));
-    assert!(matches!(edit, Err(Error::Store(_))), "{edit:?}");
-    assert_eq!(total(&home, reader), 10);
-}
-
-fn link_to_deferred_reader(catch: bool) {
-    let (home, healthy, reader, fault) = damaged_chain(catch);
-    let edit = home.act(MAIN, |tx| {
-        tx.put(healthy, PREVIOUS, vec![Value::Entity(reader)])
-    });
-    assert!(
-        matches!(&edit, Err(Error::Store(error)) if *error == fault),
-        "{edit:?}"
-    );
-    assert!(home
-        .act(MAIN, |tx| tx.get(healthy, PREVIOUS))
-        .unwrap()
-        .0
-        .is_none());
-    assert_eq!(total(&home, healthy), 7);
-}
-
-#[test]
-fn a_new_link_to_a_deferred_reader_reports_the_original_page_fault() {
-    link_to_deferred_reader(false);
-}
-
-#[test]
-fn catching_a_deferred_output_read_cannot_commit_a_fallback() {
-    link_to_deferred_reader(true);
 }

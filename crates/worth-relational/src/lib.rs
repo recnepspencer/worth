@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod reader;
 mod readings;
 mod regions;
 mod rows;
@@ -92,7 +93,7 @@ pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
     DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, ExpectedSharingToken, FieldMerge,
-    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView, Reader,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView,
     RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
@@ -105,8 +106,8 @@ pub use commit::{
     keep_spills, lanes_of, moves_relation, record_id, record_key, resplice, settle_unsealed,
     sharing_fields, sharing_of, splice, stage, unavailable, with_bypass, Advance, Advancing,
     DbRoot, DeclarationBinding, Destination, Expectation, GateFence, LogPosition, LoggedDelta,
-    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Remap, ReplayReview, RootDelta,
-    SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Rehearsal, Remap, ReplayReview,
+    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -123,6 +124,7 @@ pub use git::{
     WALK_BUDGET,
 };
 pub use indexes::text_policy;
+pub use reader::Reader;
 pub use readings::{
     Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,
     ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,

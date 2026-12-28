@@ -35,7 +35,7 @@ where
 {
     at: SnapshotId<K, V, R, N, G>,
     skipped: Vec<NodeId>,
-    missing: std::collections::BTreeSet<K>,
+    missing: std::collections::BTreeSet<(K, NodeId)>,
     blocked: bool,
     outcomes: Vec<Attempt<K, V, T, G>>,
 }
@@ -47,6 +47,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// host schedules a retry once an output they need is ready. A changed
     /// input never arrives this way. Its commit marks every reader.
     pub fn reschedule(&mut self, readers: &[NodeId]) -> Result<Vec<NodeId>, Error> {
+        self.revisit(readers, true)
+    }
+
+    /// Marks settled fresh readers without asking them to run: each settles
+    /// again from its recorded reads, and runs only if one of them changed.
+    /// A host puts back the rest of a wave it could not accept whole.
+    pub fn recheck(&mut self, readers: &[NodeId]) -> Result<Vec<NodeId>, Error> {
+        self.revisit(readers, false)
+    }
+
+    fn revisit(&mut self, readers: &[NodeId], recompute: bool) -> Result<Vec<NodeId>, Error> {
         let seeds = self.fresh_nodes(readers)?;
         if seeds.is_empty() {
             return Ok(Vec::new());
@@ -55,7 +66,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.branch.hydrated.forget();
         for &node in &seeds {
             if let Some(slot) = self.branch.slots.get_mut(node) {
-                slot.recompute = true;
+                slot.recompute |= recompute;
             }
         }
         Ok(self.mark_seeds(self.revision(), &seeds).entered().to_vec())
@@ -153,7 +164,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         })
     }
 
-    pub(super) fn note_unbound(&self, wave: Option<&super::wave::Wave<'_, K, R>>, key: &K) {
+    pub(super) fn note_unbound(
+        &self,
+        wave: Option<&super::wave::Wave<'_, K, R>>,
+        (key, reader): (&K, NodeId),
+    ) {
         let local = wave
             .and_then(|wave| wave.speculation)
             .map(|obs| &obs.missing);
@@ -161,7 +176,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             missing
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(key.clone());
+                .insert((key.clone(), reader));
         }
     }
 

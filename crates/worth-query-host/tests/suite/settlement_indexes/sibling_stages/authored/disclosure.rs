@@ -79,7 +79,7 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
                 .flat_map(|row| row.decode().unwrap().time.to_le_bytes())
                 .collect::<Vec<_>>())
         })?;
-        assert_eq!(drain(&runs), preview_runs);
+        assert_eq!(drain(&runs), [], "already run for the review");
         Ok((bytes, preview_runs))
     };
     let restricted = preview()?;
@@ -97,7 +97,8 @@ fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
         );
         let revealed = preview()?;
         assert_ne!(revealed.0, restricted.0);
-        assert_eq!(revealed.1.len(), 2 + hidden_count as usize);
+        // The visible two still answer from the reviewer's own last look.
+        assert_eq!(revealed.1.len(), hidden_count as usize);
     }
     Ok(restricted)
 }

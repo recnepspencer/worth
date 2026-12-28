@@ -1,5 +1,5 @@
 //! Canonical publication and unindexed settlement passes.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
@@ -146,6 +146,7 @@ pub(super) fn settle_passes(
     let (mut touched, mut changed) = (Vec::new(), Vec::new());
     loop {
         let unsettled = state.unsettled();
+        let mut waves = state.adopt_rehearsed(&unsettled, authored, work)?;
         let settled = state
             .graph
             .settle_eager(work)
@@ -155,12 +156,18 @@ pub(super) fn settle_passes(
             changed.clear();
             continue;
         }
-        state.record_settlement(&settled, report, canonical);
+        waves.push(settled);
+        // However many waves reused an answer, it is one pass over the graph.
+        report.phases += 1;
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        let woken = state.wake_readers_of(settled.changed().iter().copied());
         touched.extend(unsettled);
-        changed.extend_from_slice(settled.changed());
+        let mut woken = BTreeMap::new();
+        for settled in waves {
+            state.record_settlement(&settled, report, canonical);
+            woken.extend(state.wake_readers_of(settled.changed().iter().copied()));
+            changed.extend_from_slice(settled.changed());
+        }
         if woken.is_empty() {
             return Ok((touched, changed));
         }

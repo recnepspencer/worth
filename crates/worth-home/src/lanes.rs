@@ -42,6 +42,7 @@ pub(crate) struct Lanes {
     lanes: Mutex<BTreeMap<BranchId, Arc<Lane>>>,
     /// One speculative merge across all branch pairs, independent of lane ownership.
     pub(super) preview: super::merge_inputs::PreviewSlot,
+    pub(super) rehearsal: super::merge_rehearsal::RehearsalSlot,
 }
 
 /// Lanes one operation holds, released when dropped — by a panic too.

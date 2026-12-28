@@ -118,7 +118,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         };
         // The declaration determines the exact prefix: predicate, then
         // dynamic boundary, then the evaluator's own ordered reads.
-        let mut reads = Reads::new(self, &slot.deps, derived.asynchronous.is_some(), wave);
+        let mut reads = Reads::new(
+            (self, self.id(node)),
+            &slot.deps,
+            derived.asynchronous.is_some(),
+            wave,
+        );
         let predicate = match derived.predicate {
             Some((id, holds)) => operand(&mut reads, id)?.is_some_and(holds),
             None => true,

@@ -92,11 +92,11 @@ pub struct Tx {
     /// A merge preview's reader: only what it observes refuses (S8).
     pub(crate) previewer: Option<Observes>,
     pub(super) blobs: super::blobs::Attachments,
-    /// Distinguishes transactions prepared on the same head.
-    nonce: u64,
+    /// Its nonce distinguishes transactions prepared on the same head.
+    pub(super) rehearsing: super::rehearsal::Rehearsing,
     pub(super) created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
     /// Per-writer ordinals survive a second settlement while sealing.
-    ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
+    pub(super) ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
 }
 
 mod authority;
@@ -150,7 +150,7 @@ impl Tx {
     pub fn distinction(&self) -> Vec<u8> {
         let mut bytes = self.reference.head.to_bytes().to_vec();
         bytes.extend(self.reference.clock.to_le_bytes());
-        bytes.extend(self.nonce.to_le_bytes());
+        bytes.extend(self.nonce().to_le_bytes());
         bytes
     }
     pub fn create(
@@ -174,7 +174,7 @@ impl Tx {
             .fixed(b"scoped-birth")
             .u64(self.branch.get())
             .u64(self.reference.clock)
-            .u64(self.nonce)
+            .u64(self.nonce())
             .u64(scope.get())
             .fixed(&table.get().to_le_bytes())
             .u64(ordinal >> 48);

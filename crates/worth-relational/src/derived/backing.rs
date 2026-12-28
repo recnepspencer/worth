@@ -37,6 +37,9 @@ pub(super) struct Backing {
     pub(super) damaged: bool,
     reached: BTreeSet<Target>,
     seed_visits: u64,
+    pub(super) offers: Vec<super::rehearsal::Offer>,
+    /// Times an offered answer's reads were gone through.
+    pub(super) examined: u64,
 }
 
 impl BranchDerived {
@@ -59,6 +62,8 @@ impl BranchDerived {
             damaged: false,
             reached: BTreeSet::new(),
             seed_visits: 0,
+            offers: Vec::new(),
+            examined: 0,
         };
         let refs: Vec<_> = changes.iter().collect();
         backing.seed(schema, rows, &refs, writers)?;

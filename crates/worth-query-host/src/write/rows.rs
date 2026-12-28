@@ -49,14 +49,8 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let entity = self.field_stage().born(
-            layout,
-            row.into_slots()?,
-            None,
-            Placement::Witnessed(key, witnesses),
-        )?;
-        Ok(EntityRef::new(entity)?)
+        let placement = Placement::Witnessed(key, witnesses);
+        self.field_stage().place(row, placement)
     }
 
     /// Inserts a child under a semantic key local to this owner occurrence.
@@ -112,13 +106,8 @@ impl<P, A> Draft<'_, P, A> {
         {
             return Err(Error::NotFound(principal));
         }
-        let entity = self.field_stage().born(
-            layout,
-            row.into_slots()?,
-            None,
-            Placement::Principal(principal),
-        )?;
-        Ok(EntityRef::new(entity)?)
+        let placement = Placement::Principal(principal);
+        self.field_stage().place(row, placement)
     }
 
     /// Inserts `row` owned by `parent`: deleting the parent deletes it, and

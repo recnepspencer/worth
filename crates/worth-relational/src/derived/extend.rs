@@ -43,6 +43,9 @@ impl DerivedState {
         let Some(mut backing) = self.backing.take() else {
             return Ok(false);
         };
+        for offer in &mut backing.offers {
+            offer.follow(outputs, after)?;
+        }
         backing.seed(schema, (before, after), outputs, &[])?;
         let mut replaced = false;
         if !backing.fresh.is_empty() {
@@ -130,7 +133,7 @@ impl DerivedState {
         let Some(mut backing) = self.backing.take() else {
             return Ok(false);
         };
-        let wanted = self.demanded(schema, &backing, nodes)?;
+        let (wanted, unfed) = self.demanded(schema, &backing, nodes)?;
         let needed = wanted.iter().any(|target| !backing.holds(target));
         if !needed || matches!(demand, Demand::Refuse) {
             self.graph.track_unbound_producers();
@@ -144,7 +147,11 @@ impl DerivedState {
         match demand {
             Demand::Refuse => {}
             Demand::Extend(rows) => {
-                self.graph.reschedule(nodes).map_err(signal)?;
+                // The rest of the wave answered from what it read.
+                let (unfed, fed): (Vec<_>, Vec<_>) =
+                    nodes.iter().copied().partition(|n| unfed.contains(n));
+                self.graph.reschedule(&unfed).map_err(signal)?;
+                self.graph.recheck(&fed).map_err(signal)?;
                 self.extend_at(schema, rows, &mut backing)?;
                 self.graph.track_unbound_producers();
                 self.backing = Some(backing);
@@ -166,19 +173,24 @@ impl DerivedState {
         Ok(true)
     }
 
-    /// The head's targets whose outputs `nodes` read or scanned.
+    /// The head's targets whose outputs `nodes` read or scanned, and the
+    /// nodes that read one this graph does not hold yet.
     fn demanded(
         &mut self,
         schema: &Schema,
         backing: &Backing,
         nodes: &[NodeId],
-    ) -> Result<BTreeSet<Target>, Error> {
+    ) -> Result<(BTreeSet<Target>, BTreeSet<NodeId>), Error> {
         let edges = &backing.head.edges;
-        let mut wanted = BTreeSet::new();
-        for key in self.graph.take_unbound_producers() {
-            wanted.extend(edges.owners.get(&key)?.map(|target| *target));
+        let (mut demanded, mut unfed) = (BTreeSet::new(), BTreeSet::new());
+        for (key, node) in self.graph.take_unbound_producers() {
+            if let Some(target) = edges.owners.get(&key)? {
+                demanded.insert(*target);
+                unfed.insert(node);
+            }
         }
         for &node in nodes {
+            let mut wanted = BTreeSet::new();
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 match read {
                     SettledRead::Row { key, .. }
@@ -198,7 +210,11 @@ impl DerivedState {
                     | SettledRead::Node { .. } => {}
                 }
             }
+            if wanted.iter().any(|target| !backing.holds(target)) {
+                unfed.insert(node);
+            }
+            demanded.append(&mut wanted);
         }
-        Ok(wanted)
+        Ok((demanded, unfed))
     }
 }

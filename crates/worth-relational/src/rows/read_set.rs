@@ -43,6 +43,11 @@ impl ReadSet {
         self.points.is_empty() && self.ranges.is_empty()
     }
 
+    /// How many rows and ranges it names.
+    pub(crate) fn named(&self) -> usize {
+        self.points.len() + self.ranges.len()
+    }
+
     /// One logarithmic lookup per dependency, regardless of prefix length.
     pub(crate) fn intersects(&self, writes: &BTreeSet<RowKey>, checks: &mut usize) -> bool {
         self.points.keys().any(|Reverse(key)| {

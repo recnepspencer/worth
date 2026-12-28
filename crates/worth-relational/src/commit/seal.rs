@@ -56,7 +56,7 @@ pub struct Prepared {
 
 /// How a merge or adoption advances the branch, set by the operation that
 /// built the transaction.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
 pub struct Advancing {
     pub advance: Advance,

@@ -119,7 +119,8 @@ impl RefTransaction<'_> {
             self.check_review(shown, intent, (into, from))?;
             let inputs = merge_inputs(&root, (into, from), &bases)?;
             let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
-            tx.set_advance(crate::merging::merge_advancing(from));
+            tx.set_advance(crate::merging::merge_advancing(from))?;
+            (home.shared.lanes.rehearsal).offer(&mut tx, Some(reader))?;
             let super::blind::MergePreviewOutcome::Ready(mut tx) = home.merged(
                 tx,
                 (&inputs, root.reference(source)?.reconciled),
@@ -181,6 +182,10 @@ impl RefTransaction<'_> {
             settle_unsealed(&mut trial, home.shared.config.workers)?;
             trial.check(None)?;
             let settlement = commitment(&trial)?;
+            // Preparing settles these same rows again, on this same nonce.
+            if let Some(rehearsal) = trial.rehearsal() {
+                tx.offer(rehearsal.clone());
+            }
             let proposed = trial.candidate(None)?;
             keys.extend(
                 home.schema()

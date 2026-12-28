@@ -197,7 +197,7 @@ impl Home {
         // The replay's own clock (a re-applied merge's Lamport clock
         // included) stamps every row it writes, the merged ones too.
         tx.record_movement(kind);
-        tx.set_advance(advancing);
+        tx.set_advance(advancing)?;
         let merged = self.three_way_on(
             &mut tx,
             Changes::from_bases(rows.0, rows.1),
