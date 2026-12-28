@@ -76,3 +76,72 @@ fn a_sparse_prune_refills_every_level_instead_of_burying_underfull_leaves() {
         "a root and two leaves"
     );
 }
+
+#[test]
+fn successive_private_stages_copy_each_shared_leaf_once() {
+    use std::cell::Cell;
+    use std::io::Write;
+    use worth_ptree::Count;
+
+    // Exactly 128 full leaves, unchanged widths for this replacement workload.
+    // One sentinel per leaf counts copies of its body independently of totals.
+    struct Tracked<'a>(u64, &'a Cell<usize>, Option<&'a Cell<usize>>);
+    impl Clone for Tracked<'_> {
+        fn clone(&self) -> Self {
+            self.1.set(self.1.get() + 1);
+            if let Some(count) = self.2 {
+                count.set(count.get() + 1);
+            }
+            Self(self.0, self.1, self.2)
+        }
+    }
+    let copies = Cell::new(0);
+    let leaves = Cell::new(0);
+    let value = |key: u64, v| Tracked(v, &copies, key.is_multiple_of(32).then_some(&leaves));
+    let Ok(opening) =
+        PTree::<_, _, Count>::default().edit_batch((0..4096).map(|k| Edit::Put(k, value(k, 0))));
+    let bytes = |tree: &PTree<u64, Tracked<'_>, Count>| {
+        tree.iter()
+            .flat_map(|Ok((k, v))| k.to_le_bytes().into_iter().chain(v.0.to_le_bytes()))
+            .collect::<Vec<_>>()
+    };
+    let before = bytes(&opening);
+    for stride in [1, 2053] {
+        let keys = (0..4096).map(|k| k * stride % 4096);
+        let mut reference = opening.clone();
+        copies.set(0);
+        leaves.set(0);
+        for key in keys.clone() {
+            let Ok(next) = reference.insert(key, value(key, key + 1));
+            reference = next;
+        }
+        let separate = copies.replace(0);
+        let paths = leaves.replace(0);
+        let mut draft = opening.clone();
+        for key in keys {
+            let Ok(next) = draft.edit_owned([Edit::Put(key, value(key, key + 1))]);
+            draft = next;
+        }
+        let owned = copies.get();
+        let private = leaves.get();
+        assert_eq!((paths, private), (4096, 128));
+        assert!(private * 5 <= paths);
+        writeln!(
+            std::io::stdout(),
+            "stride={stride} leaf copies separate={paths} owned={private}"
+        )
+        .unwrap();
+        writeln!(
+            std::io::stdout(),
+            "stride={stride} leaf value clones separate={separate} owned={owned}"
+        )
+        .unwrap();
+        assert_eq!(owned, opening.len());
+        assert!(owned * 5 <= separate);
+        assert_eq!(bytes(&draft), bytes(&reference));
+        assert_eq!(draft.summary(), reference.summary());
+        assert_eq!(draft.height(), reference.height());
+        drop(draft);
+        assert_eq!(bytes(&opening), before);
+    }
+}

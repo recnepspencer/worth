@@ -213,7 +213,7 @@ pub(super) fn compare(
     let reads = recorded.reads();
     let mut columns = Columns::default();
     let lowered = &pinned.core.lowered;
-    let mut predicates = BTreeMap::<Probe, Vec<&[u8]>>::new();
+    let mut predicates = BTreeMap::<Probe<'_>, Vec<&[u8]>>::new();
     let new = &disclosure.view;
     let mut relations = BTreeSet::new();
     let selected: Vec<_> = match selection {
@@ -295,9 +295,12 @@ pub(super) fn compare(
                 .or_default()
                 .push(operands),
             Read::Area {
-                index, operands, ..
+                index,
+                operands,
+                projected,
+                ..
             } => predicates
-                .entry(Probe::Spatial(index))
+                .entry(Probe::Spatial(index, Some(projected)))
                 .or_default()
                 .push(operands),
             Read::Coverage {

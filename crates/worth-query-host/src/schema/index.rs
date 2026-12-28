@@ -352,3 +352,18 @@ fn extracting(extractor: ExtractorDecl) -> Extractor {
     })
     .with_binding(extractor.binding())
 }
+
+impl IndexPlan {
+    /// Membership needs the box followed by the optional partition key.
+    pub(crate) fn membership_columns(self) -> Option<Vec<usize>> {
+        let Self::Spatial {
+            field, partition, ..
+        } = self
+        else {
+            return None;
+        };
+        let mut fields = vec![field];
+        fields.extend(partition.map(|p| p.0));
+        Some(fields)
+    }
+}

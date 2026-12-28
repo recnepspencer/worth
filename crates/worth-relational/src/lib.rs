@@ -103,10 +103,10 @@ pub use worth_value::RankedFootprint;
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges,
     keep_spills, lanes_of, moves_relation, record_id, record_key, resplice, settle_unsealed,
-    sharing_fields, sharing_of, splice, stage, stage_prepared, unavailable, with_bypass, Advance,
-    Advancing, DbRoot, DeclarationBinding, Destination, Expectation, GateFence, LogPosition,
-    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedCommitBytes, PreparedLog, RefOp,
-    Remap, ReplayReview, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    sharing_fields, sharing_of, splice, stage, unavailable, with_bypass, Advance, Advancing,
+    DbRoot, DeclarationBinding, Destination, Expectation, GateFence, LogPosition, LoggedDelta,
+    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Remap, ReplayReview, RootDelta,
+    SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -124,9 +124,8 @@ pub use git::{
 };
 pub use indexes::text_policy;
 pub use readings::{
-    reads_installed, Candidate, DecodedRead, PageRoutes, ReadSession, ReadSource, ReadingId,
-    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
-    Standing, StoredReads,
+    Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,
+    ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;
@@ -141,7 +140,10 @@ pub use lifecycle::{
     SetEffectPostureOp, SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp,
     WriteRecordsOp,
 };
-pub use memo::{MemoCursor, MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits};
+pub use memo::{
+    memo_metadata, memo_row, memo_standing, MemoCursor, MemoMetadata, MemoRetired, MemoStanding,
+    MemoSweep, MemoSweepLimits, MemoWitness,
+};
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{
@@ -151,11 +153,11 @@ pub use rows::{
     ordered_time, policy_key, posture_key, record_expiry_range, source_record, turn_key,
     validate_emission, validate_witness, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec,
     CommitWrite, CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource,
-    GrantRow, GrantWire, HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
-    ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope,
-    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow, WorkInput,
-    ALL_DESTINATIONS, AUTHORED, KEYED_RECORD_TABLE, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
-    SPILL_THRESHOLD_BYTES,
+    GrantRow, GrantWire, HomePosture, LoggedWrite, MemoInput, MemoQuery, MergeReviewRow,
+    NameHolderRow, PrincipalRow, ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead,
+    RowSpace, RowVersion, Scope, SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster,
+    TagRow, UniqueClaimRow, WorkInput, ALL_DESTINATIONS, AUTHORED, KEYED_RECORD_TABLE,
+    MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{

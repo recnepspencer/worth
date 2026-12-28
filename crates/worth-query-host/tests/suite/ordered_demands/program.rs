@@ -58,6 +58,7 @@ pub struct Gate {
 }
 
 thread_local! {
+    pub static DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The gate the next [`Handed`] this thread decodes waits at.
     pub static GATE: RefCell<Option<Arc<Gate>>> = const { RefCell::new(None) };
 }
@@ -86,6 +87,7 @@ impl WorthBinaryValue for Handed {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        DECODES.set(DECODES.get() + 1);
         if let Some(gate) = GATE.take() {
             gate.answered.store(true, Ordering::SeqCst);
             await_raised(&gate.open);

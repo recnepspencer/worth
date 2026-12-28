@@ -3,8 +3,11 @@
 
 mod disclosure;
 mod emission;
+mod emitted;
+mod frozen;
 pub use emission::EmittedEndpoint;
-pub(crate) use emission::{Emissions, Local, Occurrence, PlannedName};
+pub(crate) use emission::{Local, Occurrence, PlannedName};
+pub(crate) use emitted::{Children, Emissions, EmittedRows, Fields};
 mod linked;
 mod logical;
 mod pair;
@@ -122,7 +125,7 @@ pub struct DerivedReads<'r, 'g> {
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
     probe: Option<&'r mut Probe<'r>>,
-    emitted: Emissions,
+    emitted: emission::Building,
     emission_failed: bool,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
@@ -156,7 +159,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             subject_placement: None,
             position: None,
             probe: None,
-            emitted: Emissions::default(),
+            emitted: emission::Building::default(),
             emission_failed: false,
             children_own_rows: false,
             undisclosed: false,
@@ -199,7 +202,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             )));
         }
         match result.map(StoredDerivedOutput::classify) {
-            Ok(Ok(output)) => Ok(Ok((output, self.emitted))),
+            Ok(Ok(output)) => Ok(Ok((output, self.emitted.freeze()))),
             Ok(Err(_)) => Ok(Err(ProducerFailure::Refused(
                 "a produced field exceeds the stored budget".into(),
             ))),

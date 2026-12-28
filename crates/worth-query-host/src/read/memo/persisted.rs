@@ -97,7 +97,7 @@ impl<P> MemoWriter<P> {
         P: Declares<Producer, W>,
     {
         self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
+        snapshot.produce_owned::<W, _>(
             reading,
             produce,
             &mut Call {
@@ -119,7 +119,7 @@ impl<P> MemoWriter<P> {
         P: Declares<Producer, W>,
     {
         self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_memo::<W, _>(
+        snapshot.produce_owned::<W, _>(
             reading,
             |r| produce(r).map_err(ProduceError::Callback),
             &mut Call {
@@ -346,23 +346,27 @@ impl Slot {
     /// Writes `saves` as one batch, once no producer callback of the caller
     /// is running. Every claim is held until the batch is written, and a
     /// slot a concurrent writer already filled is left as it is.
-    pub(super) fn save(pinned: &Pinned, saves: Saves) -> Result<(), Error> {
+    pub(super) fn save(pinned: &Pinned, mut saves: Saves) -> Result<(), Error> {
         let mut claims = Vec::new();
         let mut writes = Vec::new();
-        for (binding, save) in saves.0 {
+        'slots: while let Some((binding, save)) = saves.0.pop_first() {
             let slot = &save.slot;
             let claim = loop {
                 match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
-                    Lookup::Lead(claim) => break Some(claim),
-                    Lookup::Landed(Landed::Saved(at)) if at == pinned.commit() => break None,
+                    Lookup::Lead(claim) => break claim,
+                    Lookup::Landed(Landed::Saved(at, batch)) if at == pinned.commit() => {
+                        // The same atomic write covered these slots too. Do
+                        // not fetch their cold payloads to confirm it again.
+                        for id in batch.iter() {
+                            saves.0.remove(id);
+                        }
+                        continue 'slots;
+                    }
                     Lookup::Landed(_) | Lookup::Retry => {}
                 }
             };
-            let Some(claim) = claim else {
-                continue;
-            };
             if let Some(at) = slot.superseding(pinned, save.decl, &save.cached)? {
-                claim.saved(at);
+                claim.saved(at, Arc::default());
             } else if slot.disclosure.current(pinned)? {
                 let row = stored::encode(
                     &pinned.core.program,
@@ -385,8 +389,9 @@ impl Slot {
                 memo.backing.written(*binding, cached, retirement);
             }
         }
+        let batch: Arc<[_]> = claims.iter().map(|(_, key, _)| *key).collect();
         for (claim, _, _) in claims {
-            claim.saved(pinned.commit());
+            claim.saved(pinned.commit(), batch.clone());
         }
         Ok(())
     }

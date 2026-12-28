@@ -23,10 +23,8 @@ impl<K: Ord, G: RegionLaw> OutsidePhase<'_, K, G> {
                 .any(|(changed, crossing)| changed == source && crossing.crosses(region)),
             // A private write can hide an outside edit behind an equal
             // count and stamp.
-            SettledRead::Range {
-                source, low, high, ..
-            } => (self.keys.iter())
-                .any(|(changed, key)| changed == source && low <= key && key <= high),
+            SettledRead::Range { source, keys, .. } => (self.keys.iter())
+                .any(|(changed, key)| changed == source && &keys.low <= key && key <= &keys.high),
             SettledRead::Node { .. } | SettledRead::Row { .. } => false,
         }
     }

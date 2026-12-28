@@ -26,7 +26,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use group::GroupTotal;
-pub use memo::{Confined, MemoWriter, ProduceError, Reading};
+pub use memo::{Confined, MemoWriter, PreparedOrdered, ProduceError, Reading};
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;
 

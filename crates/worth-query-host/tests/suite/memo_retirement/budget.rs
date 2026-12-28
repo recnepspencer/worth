@@ -116,3 +116,62 @@ fn a_resident_hit_replaces_a_retired_durable_row() {
     assert_eq!(ran.weights(&session(&home).pin().unwrap(), &ids), [0]);
     assert!(ran.take().is_empty());
 }
+
+#[test]
+fn retiring_a_wide_memo_removes_every_input_posting_and_its_output() {
+    use worth_query_host::CausalBudget;
+    let disk = RamDisk::new();
+    let home = budgeted(&disk, 0);
+    let s = session(&home);
+    let ids = plates(&s, 761);
+    let (output, sources) = ids.split_first().unwrap();
+    let rows: Vec<_> = sources.iter().map(|id| id.id()).collect();
+    let pin = s.pin().unwrap();
+    home.produce_persisted::<Weigh>(
+        &pin,
+        Reading::for_rows(b"all", &rows).publishes(*output, Plate::SIZE),
+        |c| {
+            let mut sum = 0;
+            for id in sources {
+                sum += c.field(*id, Plate::SIZE)?.present().unwrap();
+            }
+            Ok(sum)
+        },
+    )
+    .unwrap();
+    drop((pin, s));
+    home.close().unwrap();
+    drop(home);
+    let home = budgeted(&disk, 0);
+    let pin = session(&home).pin().unwrap();
+    let budget = CausalBudget {
+        max_depth: 1,
+        max_nodes: 1,
+    };
+    let inspect = || {
+        let start = home.diagnostics().reading_stats().causal_memos;
+        let impact = pin
+            .impact_many(
+                &rows
+                    .iter()
+                    .map(|&id| (id, Plate::SIZE.id()))
+                    .collect::<Vec<_>>(),
+                budget,
+            )
+            .unwrap();
+        let why = pin.why_derived(*output, Plate::SIZE, budget).unwrap();
+        let visits = home.diagnostics().reading_stats().causal_memos - start;
+        (impact, why, visits)
+    };
+    let (impact, why, visits) = inspect();
+    assert!(impact
+        .iter()
+        .all(|r| r.derived == [(output.id(), Plate::SIZE.id())]));
+    assert!(why.unwrap().truncated);
+    assert_eq!(visits, 2);
+    assert_eq!(retire(&home, WHOLE), step(1, 1));
+    let (impact, why, visits) = inspect();
+    assert!(impact.iter().all(|r| r.derived.is_empty()));
+    assert!(why.is_none());
+    assert_eq!(visits, 0);
+}

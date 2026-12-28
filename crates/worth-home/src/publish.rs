@@ -16,8 +16,8 @@ pub use driving::{DriveReport, EffectDriver, ProviderFence};
 pub use receipt::CommitOutcome;
 use worth_id::BranchId;
 use worth_relational::{
-    stage_prepared, DbRoot, DurabilityPolicy, LoggedDelta, PreparedCommitBytes, PreparedLog, RefOp,
-    RootDelta, Snapshot, Staged, SystemCluster, Validity,
+    stage, DbRoot, DurabilityPolicy, LoggedDelta, PreparedLog, RefOp, RootDelta, Snapshot, Staged,
+    SystemCluster, Validity,
 };
 use worth_store::Store;
 
@@ -67,15 +67,7 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
 /// commit and its preview both pass here. It is the last size refusal with
 /// proof of no effect: the same error from media during append is ambiguous.
 pub(crate) fn record(delta: RootDelta, max_commit_bytes: u64) -> Result<PreparedLog, Error> {
-    record_with_commit(delta, None, max_commit_bytes)
-}
-
-pub(crate) fn record_with_commit(
-    delta: RootDelta,
-    encoded_commit: Option<&PreparedCommitBytes>,
-    max_commit_bytes: u64,
-) -> Result<PreparedLog, Error> {
-    let log = LoggedDelta::prepare_with_commit(delta, encoded_commit)?;
+    let log = LoggedDelta::prepare(delta)?;
     Store::validate_record_within(log.bytes(), max_commit_bytes)?;
     Ok(log)
 }
@@ -133,7 +125,7 @@ impl Home {
         validity: Validity,
     ) -> Result<Prepared, Error> {
         self.bind_effect_policy(base, &mut delta)?;
-        let (staged, encoded_commit) = stage_prepared(base, &self.shared.schema, &delta, sealed)?;
+        let staged = stage(base, &self.shared.schema, &delta, sealed)?;
         if !lanes.covers(&staged.footprint) {
             return Err(Error::Corrupt(
                 "a delta moves a branch whose lane its operation does not hold",
@@ -150,11 +142,7 @@ impl Home {
             sync: needs_sync(base, &delta, &staged),
             write_through,
             spills: delta.unflushed(),
-            log: record_with_commit(
-                delta,
-                encoded_commit.as_ref(),
-                self.store().max_commit_bytes(),
-            )?,
+            log: record(delta, self.store().max_commit_bytes())?,
             staged,
             validity,
         })

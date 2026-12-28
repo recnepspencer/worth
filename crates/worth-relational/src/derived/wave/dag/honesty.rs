@@ -243,9 +243,8 @@ impl DerivedState {
                         }
                         conflicts.extend(points.get(&key).copied());
                     }
-                    SettledRead::Range {
-                        low, high, part, ..
-                    } => {
+                    SettledRead::Range { keys, .. } => {
+                        let (low, high, part) = (keys.low, keys.high, keys.part);
                         // Even an empty adjacency observes its anchor.
                         if low.scope() == Scope::Branch
                             && (low.cluster() == SystemCluster::RelationOut.id()

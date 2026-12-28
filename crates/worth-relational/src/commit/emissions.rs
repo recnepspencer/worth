@@ -245,7 +245,7 @@ fn inherited(
 fn placement(
     tx: &Tx,
     table: TableId,
-    fields: &BTreeMap<u32, StoredCell>,
+    fields: &crate::schema::Fields,
     (owner, at): (EntityId, DirectoryRow),
 ) -> Result<DirectoryRow, Error> {
     if !tx.schema.disclosed_output(table) {

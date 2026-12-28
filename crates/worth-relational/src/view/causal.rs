@@ -4,6 +4,7 @@
 
 mod emissions;
 mod explanation;
+mod impact;
 mod invariants;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -15,7 +16,7 @@ use worth_exec::{
 };
 
 use worth_authz::Disclosure;
-use worth_id::{CommitSeq, EntityId, SchemaAspectId, Stamp, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_signal::{CausalBudget, NodeId, Reading};
 
 use super::selected::Opened;
@@ -180,18 +181,15 @@ impl ReadView {
                 uncancellable_token(),
             );
             if self.schema.staged_indexes() {
-                while state.graph.has_marked() {
-                    let settled = state.settle_view_stage(
-                        &self.schema,
-                        (rows, &self.selected.snapshot.indexes),
-                        &work,
-                    )?;
-                    // The rows stand, so only the nodes of children are new.
-                    let last = state.graph.revision();
-                    let next = CommitSeq::new(last.seq().get().saturating_add(1));
-                    let stamp = Stamp::new(last.epoch(), next);
-                    state.reconcile_children(&self.schema, rows, &settled, &mut None, stamp)?;
-                }
+                let lookups = state.settle_history(
+                    &self.schema,
+                    rows,
+                    &self.selected.snapshot.indexes,
+                    &work,
+                )?;
+                self.selected
+                    .rank_lookups
+                    .fetch_add(lookups, std::sync::atomic::Ordering::Relaxed);
             } else {
                 state.graph.settle_eager(&work).map_err(signal)?;
             }
@@ -273,50 +271,6 @@ impl ReadView {
         })
     }
 
-    /// What this field can affect at this commit, as the reader sees it.
-    pub fn impact<'a, F: Copy + Ord + 'a>(
-        &self,
-        entity: EntityId,
-        field: impl Into<CausalField<'a, F>>,
-        budget: CausalBudget,
-    ) -> Result<ImpactReport<F>, Error> {
-        let CausalField {
-            aspect,
-            project,
-            memos,
-        } = field.into();
-        self.disclose(|disclosure| {
-            let mut report = ImpactReport {
-                derived: Vec::new(),
-                invariants: Vec::new(),
-                truncated: false,
-            };
-            let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
-                return Ok(report);
-            };
-            let mut touched = BTreeSet::new();
-            if let Some(id) = project(entity.table(), aspect) {
-                touched.insert((entity.table(), id));
-            }
-            if !self.schema.derived().is_empty() || !memos.is_empty() {
-                let (visible, truncated) = self.downstream(
-                    key,
-                    budget,
-                    disclosure,
-                    project,
-                    &self.memo_reads(&memos, disclosure)?,
-                )?;
-                report.truncated = truncated;
-                for (_, cell) in visible {
-                    touched.insert((cell.0.table(), cell.1));
-                    report.derived.push(cell);
-                }
-            }
-            report.invariants = self.invariant_names(&touched, project);
-            Ok(report)
-        })
-    }
-
     // A disclosed reader can feed projected fields even if it has no
     // facade field of its own.
     fn check_readers(
@@ -334,31 +288,24 @@ impl ReadView {
         }
         Ok(())
     }
+}
 
+impl ReadView {
     fn downstream<F: Ord>(
         &self,
-        key: RowKey,
+        state: &DerivedState,
+        outputs: &BTreeMap<RowKey, usize>,
         budget: CausalBudget,
         disclosure: &Disclosure<'_>,
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
-        reads: &Reads,
     ) -> Result<(Downstream<F>, bool), Error> {
-        let state = self.causal_state()?;
-        self.check_readers(&state, key, disclosure)?;
-        // A graph has at most u32::MAX slots. No smaller raw
-        // cut can preserve the visible prefix under hidden fanout.
-        // One further layer witnesses a visible depth cutoff.
-        let fuel = CausalBudget {
-            max_depth: budget.max_depth.saturating_add(1),
-            max_nodes: worth_id::u32_to_usize(u32::MAX),
-        };
         let mut visible = BTreeSet::new();
         let mut truncated = false;
-        let outputs = self.affected(&state, key, reads, disclosure, fuel)?;
-        for (output, depth) in outputs {
+
+        for (&output, &depth) in outputs {
             // The intermediate can be hidden while its reader is visible.
             if depth <= budget.max_depth {
-                self.check_readers(&state, output, disclosure)?;
+                self.check_readers(state, output, disclosure)?;
             }
             let cell = (output.entity(), output.aspect());
             if self.disclosed_key(cell, disclosure)? == Some(output)

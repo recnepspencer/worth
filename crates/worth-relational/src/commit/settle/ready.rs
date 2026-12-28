@@ -7,6 +7,7 @@
 //! `O(N log N)` whether they settle one by one, in speculative chains
 //! or, for a refined schema, through the prefix that `ranked` feeds.
 mod follow;
+mod history;
 mod order;
 mod queue;
 mod ranked;
@@ -16,7 +17,7 @@ use std::collections::BTreeMap;
 
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_ptree::{Count, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_signal::NodeId;
 
 pub(in crate::commit) use self::queue::after;
@@ -123,8 +124,8 @@ impl OrderedReady {
                 .or_insert_with(Queue::new)
                 .add(places);
         }
-        let puts = fresh.into_iter().map(|(n, e)| worth_ptree::Edit::Put(n, e));
-        let Ok(entries) = self.entries.edit_batch(puts);
+        let puts = fresh.into_iter().map(|(n, e)| Edit::Put(n, e));
+        let Ok(entries) = std::mem::take(&mut self.entries).edit_owned(puts);
         self.entries = entries;
         Ok(())
     }
@@ -136,25 +137,33 @@ impl OrderedReady {
 
     /// Drops those of `nodes` a publication settled or removed.
     pub(super) fn leave(&mut self, state: &DerivedState, nodes: &[NodeId]) {
-        for &node in nodes {
-            self.visits += 1;
-            if state.graph.is_current(node).unwrap_or(true) {
-                self.drop(node);
-            }
-        }
+        self.visits += worth_id::usize_to_u64(nodes.len());
+        self.remove(
+            nodes
+                .iter()
+                .copied()
+                .filter(|&node| state.graph.is_current(node).unwrap_or(true)),
+        );
     }
 
-    fn drop(&mut self, node: NodeId) {
-        let Some((decl, order)) = self.place(node) else {
-            return;
-        };
-        let Ok(entries) = self.entries.remove(&node);
+    fn remove(&mut self, nodes: impl Iterator<Item = NodeId>) {
+        let mut removals = Vec::new();
+        let mut places = BTreeMap::<_, Vec<_>>::new();
+        for node in nodes {
+            if let Some((decl, order)) = self.place(node) {
+                removals.push(Edit::Remove(node));
+                self.ranked.leave(node);
+                places.entry(decl).or_default().push((order, node));
+            }
+        }
+        let Ok(entries) = std::mem::take(&mut self.entries).edit_owned(removals);
         self.entries = entries;
-        self.ranked.leave(node);
-        if let Some(queue) = self.queues.get_mut(&decl) {
-            queue.remove(order, node);
-            if queue.is_empty() {
-                self.queues.remove(&decl);
+        for (decl, places) in places {
+            if let Some(queue) = self.queues.get_mut(&decl) {
+                queue.remove(places);
+                if queue.is_empty() {
+                    self.queues.remove(&decl);
+                }
             }
         }
     }

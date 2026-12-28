@@ -66,7 +66,21 @@ pub(super) fn coverage(
     (table, sides, key): (TableId, &[usize], EntityId),
     routes: &mut PageRoutes,
 ) -> Result<Vec<Gap>, Error> {
-    let asked = sides.iter().map(|&side| Asked {
+    coverage_for(
+        view,
+        lowered,
+        sides.iter().map(|&side| (table, side, key)),
+        routes,
+    )
+}
+
+pub(super) fn coverage_for(
+    view: &ReadView,
+    lowered: &Lowered,
+    ends: impl Iterator<Item = (TableId, usize, EntityId)>,
+    routes: &mut PageRoutes,
+) -> Result<Vec<Gap>, Error> {
+    let asked = ends.map(|(table, side, key)| Asked {
         table,
         sides: BTreeMap::from([(side, key)]),
     });

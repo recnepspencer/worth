@@ -8,47 +8,38 @@ use worth_id::{BranchId, HomeIncarnation};
 
 use super::apply::changes_of;
 use super::feed::feed_indexes;
-use super::logged::PreparedCommitBytes;
+use super::logged::CommitPayload;
 use super::movement::Move;
 use super::opened::Opened;
-use super::record::{Advance, CommitRecord, RootDelta};
+use super::record::{Advance, RefOp, RootDelta};
 use super::relation::relation_epoch;
 use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
-use super::RefOp;
 use crate::git::{transition, Movement, Snapshot};
 use crate::pages::Spilled;
 use crate::schema::Schema;
 use crate::Error;
 
-/// Stages `delta` against `base`, with `sealed` as the commit's head when
-/// sealing already built it.
+/// Stage for publication. The publisher retains the delta's unflushed
+/// cells through the cut and flushes them before making the root visible.
+/// In-memory previews use [`super::apply`] to keep private spills resident.
 pub fn stage(
     base: &DbRoot,
     schema: &Schema,
     delta: &RootDelta,
     sealed: Option<Snapshot>,
 ) -> Result<Staged, Error> {
-    stage_prepared(base, schema, delta, sealed).map(|(staged, _)| staged)
+    prepare(base, schema, delta, sealed, base.pages.reads_blobs())
 }
 
-/// Stages `delta` against `base` and returns the canonical encoded bytes of
-/// any leading `CommitRecord` so publication can splice them without a second encode.
-pub fn stage_prepared(
+pub(super) fn prepare(
     base: &DbRoot,
     schema: &Schema,
     delta: &RootDelta,
     sealed: Option<Snapshot>,
-) -> Result<(Staged, Option<PreparedCommitBytes>), Error> {
-    let mut staged = Staged {
-        steps: Vec::new(),
-        commit: None,
-        branch: None,
-        rewind: None,
-        changes: Vec::new(),
-        footprint: Vec::new(),
-    };
-    let mut encoded_commit = None;
+    publish_spills: bool,
+) -> Result<Staged, Error> {
+    let mut staged = Staged::new();
     let delta = delta.warmed(base.home_rows.pages())?;
     match &*delta {
         RootDelta::Transaction {
@@ -64,13 +55,14 @@ pub fn stage_prepared(
                 }
                 match op {
                     RefOp::PublishCommit(commit) => {
-                        encoded_commit = Some(stage_commit(
+                        stage_commit(
                             base,
                             schema,
                             commit,
                             sealed.take(),
+                            publish_spills,
                             &mut staged,
-                        )?);
+                        )?;
                     }
                     RefOp::MoveRef { branch, movement } => {
                         stage_move(base, schema, branch, movement, &mut staged)?
@@ -122,6 +114,9 @@ pub fn stage_prepared(
             };
             let mut home = delta.commit().map(|c| c.home.clone()).unwrap_or_default();
             home.extend_from_slice(writes);
+            if publish_spills {
+                super::spills::release_memos(&mut home);
+            }
             let mut intents = delta
                 .commit()
                 .map(|c| c.effects.clone())
@@ -165,7 +160,7 @@ pub fn stage_prepared(
                 .push(Step::Incarnation(HomeIncarnation::new(*number)));
         }
     }
-    Ok((staged, encoded_commit))
+    Ok(staged)
 }
 
 fn retire_branch(staged: &mut Staged, branch: BranchId) {
@@ -259,10 +254,11 @@ fn stage_move(
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    commit: &CommitRecord,
+    commit: &CommitPayload,
     mut sealed: Option<Snapshot>,
+    publish_spills: bool,
     staged: &mut Staged,
-) -> Result<PreparedCommitBytes, Error> {
+) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
     if !reference.is_live()
         && commit
@@ -274,7 +270,7 @@ fn stage_commit(
             branch: commit.branch,
         });
     }
-    let (id, parents, clock, encoded) = commit.identity(base)?;
+    let (id, parents, clock) = commit.identity(base)?;
     let head = base.graph.get(reference.head)?;
     let on_original_head = sealed.is_some();
     let changes = match sealed.as_mut().and_then(|s| s.sealed_changes.take()) {
@@ -315,7 +311,7 @@ fn stage_commit(
             .entry(commit.branch)
             .filter(|entry| entry.head() == reference.head);
         let before = &head.snapshot.rows;
-        let delta = if on_original_head {
+        let mut delta = if on_original_head {
             commit.derived.clone()
         } else {
             commit.derived.receiving(
@@ -326,11 +322,19 @@ fn stage_commit(
                 clock,
             )?
         };
+        if publish_spills {
+            delta.release_spills();
+        }
         if previous.is_some() || head.clock == 0 {
             snapshot.release_derived();
         }
         let entry = match snapshot.derived.take() {
-            Some(state) => Some(BranchDerived::from_state(id, &state, &base.pages)?),
+            Some(state) => Some(BranchDerived::from_state(
+                id,
+                &state,
+                &base.pages,
+                publish_spills,
+            )?),
             None if previous.is_none() && head.clock != 0 => None,
             None => {
                 let phase = changes
@@ -357,6 +361,9 @@ fn stage_commit(
         };
         derived_delta = delta.retain(before, &commit.writes)?;
         staged.steps.push(Step::Derived(commit.branch, entry));
+    }
+    if publish_spills {
+        snapshot.rows = snapshot.rows.release_spills(&changes)?;
     }
     staged
         .steps
@@ -388,5 +395,5 @@ fn stage_commit(
     staged.changes = changes;
     staged.commit = Some(id);
     staged.branch = Some(commit.branch);
-    Ok(encoded)
+    Ok(())
 }

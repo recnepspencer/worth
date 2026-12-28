@@ -11,6 +11,7 @@ mod inserts;
 mod memoized;
 mod receipts;
 mod reopened;
+mod selection;
 mod work;
 
 use std::collections::{BTreeMap, BTreeSet};

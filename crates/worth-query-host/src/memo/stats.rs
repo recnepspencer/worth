@@ -48,23 +48,4 @@ impl ProducerStats {
 pub(crate) type Selection = (&'static str, [u8; 32], CommitId, Option<[u8; 32]>);
 pub(crate) type Samples = BTreeMap<Selection, ProducerStats>;
 
-/// Operator observations of raw invalidation and admission work.
-/// These counts can include changes hidden from individual readers.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct ReadingStats {
-    pub marked: u64,
-    pub compared: u64,
-    /// Row diffs built for unpublished reading validation.
-    pub preview_diffs: u64,
-    /// Durable slot lookups, including checks before writing a replacement.
-    pub durable_lookups: u64,
-    pub admitted: u64,
-    pub not_admitted: u64,
-    pub nodes: usize,
-    /// Readings charged to the budget but not resident: those awaiting their
-    /// release, and those a released preview keeps for its landing.
-    pub staged: usize,
-    pub read_units: usize,
-    pub held_outside: usize,
-}
+pub use worth_home::ReadingStats;

@@ -16,11 +16,14 @@ use crate::read::{
     pairs::{PairsOf, Side},
     SettledPage,
 };
-use crate::schema::{EntityLayout, IndexPlan, Predicate};
+use crate::schema::{EntityLayout, Predicate};
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Probe {
-    Spatial(&'static str),
+pub(super) enum Probe<'a> {
+    Spatial(
+        &'static str,
+        Option<&'a std::collections::BTreeSet<worth_id::SchemaAspectId>>,
+    ),
     Query(&'static str),
 }
 
@@ -48,7 +51,8 @@ impl<P> Confined<'_, P> {
                     routes,
                 },
             );
-            self.track(Probe::Spatial(name), spatial_operands(name, probe)?, answer)
+            let operands = super::record::spatial_operands(name, probe)?;
+            self.track(Probe::Spatial(name, None), operands, answer)
         })
     }
 
@@ -82,6 +86,35 @@ impl<P> Confined<'_, P> {
     {
         let end = end.to_value()?;
         self.paired::<W>(PairsOf::new::<W>(Side::Left, end, Some(clearance)))
+    }
+
+    /// Canonical pairs with both ends in the same disclosed spatial
+    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    pub fn settled_pairs_in<W: WorthPairProducer>(
+        &self,
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.call.read(|| {
+            let name = W::PAIRS.left.name();
+            let operands = super::record::spatial_operands(name, probe)?;
+            let asked = PairsOf::window::<W>(probe, clearance)?;
+            let lowered = &self.snapshot.pinned()?.core.lowered;
+            let index = lowered.index(name)?;
+            let layout = lowered.layout(index.table)?;
+            let keys = index
+                .plan
+                .membership_columns()
+                .ok_or(Error::Undeclared { name })?
+                .into_iter()
+                .map(|i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?;
+            let answer = self.paired::<W>(Ok(asked));
+            self.track(Probe::Spatial(name, Some(&keys)), operands, answer)
+        })
     }
 
     fn paired<W: WorthPairProducer>(
@@ -209,7 +242,7 @@ impl<P> Confined<'_, P> {
             let layout = lowered.layout(index.table)?;
             layout.admit_row_type::<I::On>()?;
             self.admit_query(layout.name)?;
-            let operands = spatial_operands(name, probe)?;
+            let operands = super::record::spatial_operands(name, probe)?;
             let answer = self.snapshot.probe::<I>(probe);
             for row in answer.iter().flatten() {
                 self.record_row(row.entity());
@@ -217,13 +250,13 @@ impl<P> Confined<'_, P> {
             if !self.queries {
                 return answer;
             }
-            self.track(Probe::Spatial(name), operands, answer)
+            self.track(Probe::Spatial(name, None), operands, answer)
         })
     }
 
     fn track<T>(
         &self,
-        selector: Probe,
+        selector: Probe<'_>,
         operands: Vec<u8>,
         answer: Result<T, Error>,
     ) -> Result<T, Error> {
@@ -241,26 +274,6 @@ impl<P> Confined<'_, P> {
             evidence.incomplete = true;
         }
         answer
-    }
-}
-
-// Keep the unpartitioned operand in its original single-value format.
-fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
-    match probe {
-        IndexProbe::Overlaps(area) => Ok(encode_column(area)?.into_vec()),
-        IndexProbe::OverlapsIn(key, area) => {
-            Ok(encode_column(&(key.clone(), area.clone()))?.into_vec())
-        }
-        IndexProbe::Exact(_)
-        | IndexProbe::All(_)
-        | IndexProbe::Any(_)
-        | IndexProbe::Range(..)
-        | IndexProbe::Predecessor { .. }
-        | IndexProbe::Successor { .. }
-        | IndexProbe::Stab(_) => Err(Error::unsupported(
-            name,
-            "a confined probe requires a spatial overlap",
-        )),
     }
 }
 
@@ -284,7 +297,7 @@ pub(super) fn valid(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     old: &ReadView,
-    predicates: BTreeMap<Probe, Vec<&[u8]>>,
+    predicates: BTreeMap<Probe<'_>, Vec<&[u8]>>,
 ) -> Result<bool, Error> {
     if predicates.is_empty() {
         return Ok(true);
@@ -293,26 +306,23 @@ pub(super) fn valid(
     let views = [old, disclosure.view.as_ref()];
     for (selector, operands) in predicates {
         let unchanged = match selector {
-            Probe::Spatial(name) => {
+            Probe::Spatial(name, projection) => {
                 let index = core.lowered.index(name)?;
-                let IndexPlan::Spatial {
-                    field, partition, ..
-                } = index.plan
-                else {
+                let Some(fields) = index.plan.membership_columns() else {
                     return Ok(false);
                 };
                 let layout = core.lowered.layout(index.table)?;
-                // Return full rows, but decide membership using both disclosed keys.
-                let fields: Vec<_> = std::iter::once(field)
-                    .chain(partition.map(|p| p.0))
-                    .collect();
-                let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
-                    w.with(layout.table, slot.aspect)
-                });
+                let watch = layout
+                    .slots
+                    .iter()
+                    .filter(|s| projection.is_none_or(|aspects| aspects.contains(&s.aspect)))
+                    .fold(WatchFootprint::new(), |w, slot| {
+                        w.with(layout.table, slot.aspect)
+                    });
                 let regions = operands
                     .into_iter()
                     .map(|bytes| {
-                        let probe = if partition.is_some() {
+                        let probe = if fields.len() == 2 {
                             let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
                             IndexProbe::OverlapsIn(key, area)
                         } else {

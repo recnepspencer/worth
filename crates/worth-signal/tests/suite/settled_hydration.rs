@@ -130,6 +130,29 @@ fn reopened(from: &Shop, revision: u64) -> Shop {
 }
 
 #[test]
+fn range_bounds_are_shared_through_export_and_hydration() {
+    let shop = exporting();
+    let bounds = |shop: &Shop| {
+        shop.graph
+            .recorded_reads(shop.band)
+            .unwrap()
+            .find_map(|read| match read {
+                SettledRead::Range { keys, .. } => Some(keys),
+                SettledRead::Node { .. } | SettledRead::Row { .. } | SettledRead::Region { .. } => {
+                    None
+                }
+            })
+            .unwrap()
+    };
+    let keys = bounds(&shop);
+    let mut cold = reopened(&shop, 2);
+    cold.graph
+        .hydrate_settled(shop.graph.export_settled())
+        .unwrap();
+    assert!(Arc::ptr_eq(&keys, &bounds(&cold)));
+}
+
+#[test]
 fn a_hydrated_reopen_evaluates_nothing_until_a_read_changes() {
     let mut live = exporting();
     let parts = live.graph.export_settled();

@@ -96,8 +96,8 @@ pub use produce::{
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
     Confined, Gap, GroupTotal, Incomplete, MemoWriter, NeighborBatch, PinnedSnapshot,
-    PreviewSnapshot, ProduceError, Reading, SettledPage, SettledView, SnapshotRead, Walk,
-    WalkRelation,
+    PreparedOrdered, PreviewSnapshot, ProduceError, Reading, SettledPage, SettledView,
+    SnapshotRead, Walk, WalkRelation,
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
@@ -109,6 +109,7 @@ pub use session::{
     SignedMergePlan, SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus,
     StagedSignedMerge, TagChange,
 };
+pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Committed, Draft, EditStage, EditView, PreparedPreview, Run, RunKey,
