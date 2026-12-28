@@ -179,6 +179,7 @@ impl Home {
             restamped: Vec::new(),
             from: Some(source),
             review: Some(review),
+            disclose: None,
         });
         let movement = match review {
             ReplayReview::CherryPick(_) => PreparedMove::CherryPick(source, node),

@@ -151,6 +151,10 @@ impl Home {
                 review: None,
                 restamped,
                 from: by.map(|by| by.source),
+                disclose: Some(&|tx, from| {
+                    let by = by.ok_or(Error::ReleaseUnavailable)?;
+                    self.disclose_disputes(tx, by.actor, by.source, Some(from))
+                }),
             }),
             super::publish::group::FenceCheck::Replay {
                 source,
@@ -266,6 +270,7 @@ impl Home {
             tx,
             Some(MergeSeal::Direct {
                 review: None,
+                disclose: None,
                 restamped,
                 from: Some(gesture),
             }),

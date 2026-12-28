@@ -272,19 +272,8 @@ impl Home {
             source,
             restamped,
             readmit: &mut |tx, refreshed| {
-                if !tx.derived_conflicts().is_empty()
-                    && let Some(reader) = previewed_by
-                {
-                    let views = self.views_of(
-                        tx.opening_root(),
-                        BranchMergePair { target, source },
-                        reader,
-                    )?;
-                    for dispute in tx.derived_conflicts() {
-                        if !dispute.visible(&[&views.0, &views.1])? {
-                            return Err(Error::ReleaseUnavailable);
-                        }
-                    }
+                if let Some(reader) = previewed_by {
+                    self.disclose_disputes(tx, reader, source, None)?;
                 }
                 let previous = written.len();
                 let keys = tx.schema().admission_keys(tx.branch_draft())?;

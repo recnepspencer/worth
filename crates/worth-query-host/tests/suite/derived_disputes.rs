@@ -23,6 +23,7 @@ pub enum Action {
 
 use Action::{Allow, Ambiguous, Deny};
 mod authority;
+mod contributions;
 mod publication;
 
 #[derive(WorthSchema)]

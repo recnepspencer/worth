@@ -13,6 +13,12 @@ impl DerivedState {
         indexes: &IndexSet,
         work: &Work,
     ) -> Result<u64, Error> {
+        if !schema.staged_indexes() {
+            self.graph
+                .settle_eager(work)
+                .map_err(crate::derived::signal)?;
+            return Ok(0);
+        }
         let mut ready = OrderedReady::new();
         ready.seed(self, schema, rows, None)?;
         let parents = Parents::new(rows, None);

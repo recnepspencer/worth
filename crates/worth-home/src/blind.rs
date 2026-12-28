@@ -88,6 +88,40 @@ impl Home {
             },
         ))
     }
+    /// A replay reads the original second parent through the branch that
+    /// admitted the replay, even when the original source has since moved.
+    pub(super) fn disclose_disputes(
+        &self,
+        tx: &Tx,
+        reader: Reader,
+        source: BranchId,
+        revision: Option<CommitId>,
+    ) -> Result<(), Error> {
+        if tx.derived_conflicts().is_empty() {
+            return Ok(());
+        }
+        let pair = BranchMergePair {
+            target: tx.branch(),
+            source,
+        };
+        let root = tx.opening_root();
+        let (target, mut incoming) = self.views_of(root, pair, reader)?;
+        if let Some(commit) = revision {
+            incoming = ReadView::at(
+                tx.schema().clone(),
+                root.clone(),
+                incoming.audience(),
+                Some(commit),
+            )?;
+        }
+        for dispute in tx.derived_conflicts() {
+            if !dispute.visible(&[&target, &incoming])? {
+                return Err(Error::ReleaseUnavailable);
+            }
+        }
+        Ok(())
+    }
+
     /// The audience's views of `target` and `source` on `root`.
     pub(super) fn views_of(
         &self,

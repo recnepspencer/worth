@@ -170,14 +170,7 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
         let w = World::new(&RamDisk::new(), "confidential");
         insert(&w.actor, MAIN, w.reports, b"local", Allow);
         insert(&w.actor, w.source, w.reports, b"remote", action);
-        let g = w.home.governance();
-        g.grant(&Grant::deny(
-            g.grant_id(b"private-actions"),
-            w.other.principal(),
-            Rights::of(&[Ability::ReadSensitive]),
-            GrantTarget::Scope(super::super::fixture::SCOPE),
-        ))
-        .unwrap();
+        hide_actions(&w);
         let branches = w.other.branches();
         let before = w.actor.pin().unwrap().commit();
         let review = branches.preview_merge(w.source, None).unwrap();
@@ -197,4 +190,61 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
             assert_eq!(w.actor.pin().unwrap().commit(), before);
         }
     }
+}
+
+fn hide_actions(w: &World) {
+    let g = w.home.governance();
+    g.grant(&Grant::deny(
+        g.grant_id(b"private-actions"),
+        w.other.principal(),
+        Rights::of(&[Ability::ReadSensitive]),
+        GrantTarget::Scope(super::super::fixture::SCOPE),
+    ))
+    .unwrap();
+}
+
+fn reapply_disputed_merge(hidden: bool) {
+    let w = World::new(&RamDisk::new(), "incoming");
+    let b = insert(&w.actor, w.source, w.reports, b"b", Deny);
+    insert(&w.actor, MAIN, w.billing, b"other", Allow);
+    let branches = w.actor.branches();
+    branches.merge_branch(w.source, None, None, None).unwrap();
+    let merged = w.actor.pin().unwrap().commit();
+    assert!(w.actor.pin().unwrap().exists(b).unwrap());
+    branches.revert_commit(merged).unwrap();
+    insert(&w.actor, MAIN, w.reports, b"a", Allow);
+    if hidden {
+        hide_actions(&w);
+    }
+    let before = w.actor.pin().unwrap().commit();
+    let result = w.other.branches().reapply_undone_merge(merged);
+    if hidden {
+        assert!(
+            matches!(result, Err(Error::ReleaseUnavailable)),
+            "{result:?}"
+        );
+    } else {
+        assert!(
+            matches!(&result, Err(Error::Relational(e)) if matches!(**e,
+            worth_relational::Error::MergeConflicts { conflicts: 1 })),
+            "{result:?}"
+        );
+    }
+    let pin = w.actor.pin().unwrap();
+    assert_eq!(pin.commit(), before);
+    assert!(!pin.exists(b).unwrap());
+    assert_eq!(
+        pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+        Some(Allow)
+    );
+}
+
+#[test]
+fn reapplying_a_reverted_merge_refuses_a_new_policy_dispute() {
+    reapply_disputed_merge(false);
+}
+
+#[test]
+fn reapplying_a_reverted_merge_withholds_a_private_policy_dispute() {
+    reapply_disputed_merge(true);
 }
