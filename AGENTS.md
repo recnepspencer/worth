@@ -160,6 +160,7 @@ use an isolated `CARGO_TARGET_DIR`.
 | [test-suite-simplify](skills/test-suite-simplify/SKILL.md) | Reduce the cost or fragility of an existing suite |
 | [spec-designer](skills/spec-designer/SKILL.md) | Design or revise phase-based specifications |
 | [formal-verification](skills/formal-verification/SKILL.md) | Lean, Quint and Verus models, their conformance and CI |
+| [crate-split](skills/crate-split/SKILL.md) | Plan, implement or review Rust crate splits and dependency cuts |
 | `cad-*` | CAD kernel work: use cad-qa-loop and cad-qa-tests in place of the generic pair |
 
 ## Search and navigation
