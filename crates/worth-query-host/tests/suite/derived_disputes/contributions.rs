@@ -55,9 +55,9 @@ fn editing_a_shared_rule_against_an_insert_requires_a_direction_in_either_merge_
     }
 }
 
-#[test]
-fn activating_an_existing_rule_against_an_edit_cannot_publish_an_unassigned_dispute() {
-    let w = World::new(&RamDisk::new(), "initial");
+// Both rules stand on both heads. Only the fork activates b.
+// Neither input reports a dispute, even when the target edits a.
+pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
     let a = insert(&w.actor, MAIN, w.reports, b"a", Allow);
     let b = insert(&w.actor, MAIN, w.reports, b"b", Allow);
     w.actor
@@ -68,7 +68,11 @@ fn activating_an_existing_rule_against_an_edit_cannot_publish_an_unassigned_disp
         .unwrap();
     let branches = w.actor.branches();
     let fork = branches.create("activate").unwrap();
-    deny(&w, a);
+    // Keep the heads divergent even in the agreeing world.
+    insert(&w.actor, MAIN, w.billing, b"local", Allow);
+    if disagree {
+        deny(w, a);
+    }
     branches.switch(fork).unwrap();
     w.actor
         .act::<Edit, _>(Run::Fresh, b.id(), None, |d| {
@@ -85,6 +89,26 @@ fn activating_an_existing_rule_against_an_edit_cannot_publish_an_unassigned_disp
         Some(Allow)
     );
     branches.switch(MAIN).unwrap();
+    fork
+}
+
+#[test]
+fn an_unassignable_dispute_keeps_the_candidate_readable_but_cannot_land() {
+    let w = World::new(&RamDisk::new(), "initial");
+    let fork = activate_against_edit(&w, true);
+    let branches = w.actor.branches();
+    let review = branches.preview_merge(fork, None).unwrap();
+    assert!(review.derived_conflicts().is_empty());
+    assert!(review.landed().is_none());
+    assert!(review.landed_values().is_none());
+    assert!(review.landed_edges().is_none());
+    assert_eq!(
+        review
+            .with_candidate(&review.resolutions(), |p| p
+                .produced::<EffectivePolicy, _>(w.reports))
+            .unwrap(),
+        Some(Ambiguous)
+    );
     let before = w.actor.pin().unwrap().commit();
     let result = branches.merge_branch(fork, None, None, None);
     assert!(

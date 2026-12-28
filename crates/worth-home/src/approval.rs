@@ -30,6 +30,7 @@ impl Home {
         if landing.preview.proposal.digest() != proposal.digest()
             || !landing.preview.conflicts.is_empty()
             || !landing.preview.derived.is_empty()
+            || landing.preview.unassignable
         {
             return Err(Error::MergePlanChanged);
         }

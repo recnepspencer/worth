@@ -107,7 +107,7 @@ impl Home {
             .as_ref()
             .map(|views| observing(views, (head, source_rows)))
             .transpose()?;
-        let mut derived = Vec::new();
+        let (mut derived, mut unassignable) = (Vec::new(), false);
         if let Some(views) = views {
             resolutions.require_disclosed([&views.0, &views.1])?;
         }
@@ -178,14 +178,8 @@ impl Home {
                     }
                 };
                 if let Some(tx) = &merged {
-                    for &dispute in tx.derived_conflicts() {
-                        if let Some(views) = views
-                            && !dispute.visible(&[&views.0, &views.1])?
-                        {
-                            continue;
-                        }
-                        derived.push(dispute);
-                    }
+                    (derived, unassignable) =
+                        tx.preview_disputes(views.map(|(target, source)| [target, source]))?;
                 }
                 let shown = match (&merged, &views) {
                     (Some(tx), Some((view, source))) => {
@@ -198,7 +192,7 @@ impl Home {
                         }
                         let shown = landing(view, tx, &settled.rows, source)?;
                         snapshot = Some(settled);
-                        derived.is_empty().then_some(shown)
+                        (derived.is_empty() && !unassignable).then_some(shown)
                     }
                     _ => None,
                 };
@@ -252,6 +246,7 @@ impl Home {
                 preview: MergePreview {
                     proposal,
                     derived,
+                    unassignable,
                     conflicts,
                     fast_forward,
                     up_to_date,

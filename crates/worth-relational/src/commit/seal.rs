@@ -163,8 +163,11 @@ pub(crate) fn seal(
     // The final settlement decides whether either kind of merge can land.
     tx.disputes = match &settled {
         Some(settlement) => settlement.disputes(&tx, &work)?,
-        None => Vec::new(),
+        None => Default::default(),
     };
+    if !tx.unassignable_disputes().is_empty() {
+        return Err(Error::ReleaseUnavailable);
+    }
     let merge_from = match merge {
         Some(MergeSeal::Branch {
             source, readmit, ..
@@ -174,7 +177,7 @@ pub(crate) fn seal(
             Some(source)
         }
         Some(MergeSeal::Direct { disclose, .. }) => {
-            if !tx.disputes.is_empty()
+            if !tx.derived_conflicts().is_empty()
                 && let Some(from) = tx.advancing.merge_source
                 && tx.authority.disclosure_audience().is_some()
             {
@@ -182,14 +185,16 @@ pub(crate) fn seal(
             }
             None
         }
-        None if !tx.disputes.is_empty() && tx.authority.disclosure_audience().is_some() => {
+        None if !tx.derived_conflicts().is_empty()
+            && tx.authority.disclosure_audience().is_some() =>
+        {
             return Err(Error::ReleaseUnavailable);
         }
         None => None,
     };
-    if !tx.disputes.is_empty() {
+    if !tx.derived_conflicts().is_empty() {
         return Err(Error::MergeConflicts {
-            conflicts: tx.disputes.len(),
+            conflicts: tx.derived_conflicts().len(),
         });
     }
     let (writes, home) = checked.into_writes();

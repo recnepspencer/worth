@@ -72,7 +72,7 @@ impl Tx {
             required: Vec::new(),
             observations: Default::default(),
             previewer: None,
-            disputes: Vec::new(),
+            disputes: Default::default(),
             blobs: Default::default(),
             rehearsing,
             created: Default::default(),

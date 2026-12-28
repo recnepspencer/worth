@@ -248,3 +248,53 @@ fn reapplying_a_reverted_merge_refuses_a_new_policy_dispute() {
 fn reapplying_a_reverted_merge_withholds_a_private_policy_dispute() {
     reapply_disputed_merge(true);
 }
+
+#[test]
+fn a_hidden_unassignable_dispute_and_agreement_give_the_same_approval_preview() {
+    let observe = |disagree, hide: fn(&World)| {
+        let w = World::new(&RamDisk::new(), "initial");
+        let fork = contributions::activate_against_edit(&w, disagree);
+        let visible = insert(&w.actor, fork, w.billing, b"shared", Allow);
+        hide(&w);
+        let g = w.home.governance();
+        g.grant(&Grant::deny(
+            g.grant_id(b"approve-only"),
+            w.other.principal(),
+            Rights::of(&[Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+        .unwrap();
+        let review = w.other.branches().preview_merge(fork, None).unwrap();
+        assert!(review.derived_conflicts().is_empty());
+        assert!(review.conflicts().is_empty());
+        let withheld = review
+            .with_candidate(&review.resolutions(), |p| {
+                assert!(p.exists(visible)?);
+                Ok(p.produced::<EffectivePolicy, _>(w.reports)
+                    .unwrap_err()
+                    .kind())
+            })
+            .unwrap();
+        let before = w.actor.pin().unwrap().commit();
+        let result = w.actor.branches().merge_branch(fork, None, None, None);
+        if disagree {
+            assert!(
+                matches!(result, Err(Error::ReleaseUnavailable)),
+                "{result:?}"
+            );
+            assert_eq!(w.actor.pin().unwrap().commit(), before);
+        } else {
+            result.unwrap();
+        }
+        (
+            withheld,
+            review.readiness().clone(),
+            review.landed().unwrap().to_vec(),
+            review.landed_values().unwrap().to_vec(),
+            review.landed_edges().unwrap().to_vec(),
+        )
+    };
+    for hide in [hide_actions, hide_reports] {
+        assert_eq!(observe(false, hide), observe(true, hide));
+    }
+}

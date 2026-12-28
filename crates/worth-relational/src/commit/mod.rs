@@ -10,6 +10,7 @@ mod catalog_reads;
 mod detach;
 mod disputes;
 pub use detach::Destination;
+pub(crate) use disputes::DisputePair;
 mod adjacency;
 mod emissions;
 pub use emissions::Remap;

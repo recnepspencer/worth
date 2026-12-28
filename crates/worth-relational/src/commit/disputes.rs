@@ -8,7 +8,21 @@ use crate::rows::{DerivedDispute, Edge};
 use crate::schema::Emissions;
 use crate::Error;
 use worth_exec::{ExecutionRequestPolicy, Work};
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+
+/// A producer pair without a direction cannot become a resolution key.
+pub(crate) struct DisputePair {
+    pub(crate) subject: EntityId,
+    pub(crate) output: SchemaAspectId,
+    pub(crate) relation: u32,
+    pub(crate) rows: [EntityId; 2],
+}
+
+#[derive(Default)]
+pub(super) struct Disputes {
+    pub(super) assignable: Vec<DerivedDispute>,
+    pub(super) unassignable: Vec<DisputePair>,
+}
 
 impl DerivedDispute {
     pub fn subject(&self) -> EntityId {
@@ -72,9 +86,9 @@ fn input_answers(
 }
 
 impl Settlement {
-    pub(super) fn disputes(&self, tx: &Tx, work: &Work) -> Result<Vec<DerivedDispute>, Error> {
+    pub(super) fn disputes(&self, tx: &Tx, work: &Work) -> Result<Disputes, Error> {
         let Some(from) = tx.advancing.merge_source else {
-            return Ok(Vec::new());
+            return Ok(Disputes::default());
         };
         let source = tx.base.commit(from)?;
         let mut ours = input_answers(tx, work, tx.branch, tx.reference.head);
@@ -88,7 +102,7 @@ impl Settlement {
                 _ => None,
             })
         };
-        let mut disputes = Vec::new();
+        let mut disputes = Disputes::default();
         for &target in &self.targets {
             let Some(pairs) = emissions(&self.state, target)?.and_then(|e| e.disputes.as_deref())
             else {
@@ -107,17 +121,27 @@ impl Settlement {
                 if reported(pair) {
                     continue;
                 }
-                // One exclusive row fixes both directions. With neither
-                // direction justified, refuse instead of guessing by id.
+                let subject = target.1;
+                let output = tx.schema.numbered(target.0)?.output();
+                // One exclusive row fixes both directions. Otherwise keep
+                // the unordered pair for disclosure and final sealing.
                 use Side::{Source, Target};
                 let (left, right) = match (origin(a)?, origin(b)?) {
                     (Some(Target), Some(Source) | None) | (None, Some(Source)) => (a, b),
                     (Some(Source), Some(Target) | None) | (None, Some(Target)) => (b, a),
-                    _ => return Err(Error::ReleaseUnavailable),
+                    _ => {
+                        disputes.unassignable.push(DisputePair {
+                            subject,
+                            output,
+                            relation,
+                            rows: [a, b],
+                        });
+                        continue;
+                    }
                 };
-                disputes.push(DerivedDispute {
-                    subject: target.1,
-                    output: tx.schema.numbered(target.0)?.output(),
+                disputes.assignable.push(DerivedDispute {
+                    subject,
+                    output,
                     relation,
                     target: left,
                     source: right,
@@ -130,7 +154,11 @@ impl Settlement {
 
 impl Tx {
     pub fn derived_conflicts(&self) -> &[DerivedDispute] {
-        &self.disputes
+        &self.disputes.assignable
+    }
+
+    pub(crate) fn unassignable_disputes(&self) -> &[DisputePair] {
+        &self.disputes.unassignable
     }
 
     /// Choices carry identity, never write authority. Reproduce the

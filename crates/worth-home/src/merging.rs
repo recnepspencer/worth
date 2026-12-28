@@ -23,6 +23,8 @@ pub struct MergePreview {
     pub proposal: crate::ApprovalProposal,
     pub conflicts: Vec<MergeConflict>,
     pub derived: Vec<worth_relational::DerivedDispute>,
+    /// A disclosed producer pair has no justified target/source assignment.
+    pub unassignable: bool,
     pub fast_forward: bool,
     pub up_to_date: bool,
 }
