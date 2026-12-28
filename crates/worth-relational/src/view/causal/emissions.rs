@@ -1,6 +1,6 @@
 //! Emitted fields share their writer's distance. Their own readers
 //! continue from the field key, including readers of another row set.
-use super::{signal, CausalBudget, DerivedState, Disclosure, Error, ReadView, Reads, RowKey};
+use super::{signal, CausalBudget, DerivedState, Disclosure, Error, ReadView, RowKey};
 use crate::derived::Target;
 use crate::rows::{ownership, source_record, EmissionSource, OwnershipRow, Scope, SystemCluster};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,14 +29,13 @@ impl ReadView {
         &self,
         state: &DerivedState,
         seed: RowKey,
-        reads: &Reads,
+        impact: &dyn Fn(
+            RowKey,
+            CausalBudget,
+        ) -> Result<worth_signal::Impact<RowKey>, worth_signal::Error>,
         access: &Disclosure<'_>,
         fuel: CausalBudget,
     ) -> Result<BTreeMap<RowKey, usize>, Error> {
-        let impact = state
-            .graph
-            .impact_rows(state.source, reads, |node| state.output_of(node))
-            .map_err(signal)?;
         let mut pending = BTreeSet::from([(0, seed)]);
         let mut outputs = BTreeMap::new();
         let mut visited = BTreeSet::new();

@@ -53,6 +53,7 @@ type Cell = (EntityId, SchemaAspectId);
 pub(in crate::read) fn read(
     pinned: &Pinned,
     view: &ReadView,
+    query: worth_relational::MemoQuery,
 ) -> Result<BTreeMap<Cell, BTreeSet<(Cell, bool)>>, Error> {
     let disclosure = MemoDisclosure::capture(pinned)?;
     let core = &pinned.core;
@@ -62,34 +63,35 @@ pub(in crate::read) fn read(
     let bound = disclosure.posture.bytes();
     let standing = stored::standing_under(program);
     let mut edges = BTreeMap::<Cell, BTreeSet<(Cell, bool)>>::new();
-    core.rel.visit_memos(
+    let visited = core.rel.visit_memos(
+        (pinned.branch(), bound),
+        query,
         |row| {
             let MemoStanding::Computed { at, .. } = standing(row) else {
                 return None;
             };
-            let out = stored::subject(row, pinned.branch(), &bound)?;
-            Some((out, at))
+            Some(at)
         },
-        |((id, index), from), tail| -> Result<(), Error> {
+        |(id, index), from, tail| -> Result<_, Error> {
             let Some(metadata) = stored::metadata(program, tail, None)? else {
-                return Ok(());
+                return Ok(None);
             };
             if !dependencies::unmoved(pinned, &disclosure, from, &metadata.reads)? {
-                return Ok(());
+                return Ok(None);
             }
             let read = metadata
                 .witnesses
                 .iter()
                 .map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..])));
             let Some(witnesses) = super::evidence::witnesses(read) else {
-                return Ok(());
+                return Ok(None);
             };
             if !view.rely_on_witnesses(witnesses)? {
-                return Ok(());
+                return Ok(None);
             }
             let out = (id, value_aspect(core, id.table(), index)?);
             let reads = edges.entry(out).or_default();
-            for input in metadata.inputs {
+            for &input in &metadata.inputs {
                 match input {
                     Input::Aspect(id, a) => {
                         reads.insert(((id, a), false));
@@ -104,8 +106,9 @@ pub(in crate::read) fn read(
                     }
                 }
             }
-            Ok(())
+            Ok(Some(metadata.inputs))
         },
     )?;
+    core.readings.lock()?.causal_memos += worth_id::usize_to_u64(visited);
     Ok(edges)
 }

@@ -68,7 +68,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         self.pinned()?;
-        self.produce_memo::<W, _>(
+        self.produce_owned::<W, _>(
             reading,
             |r| produce(r).map_err(Failure::Callback),
             &mut Call {

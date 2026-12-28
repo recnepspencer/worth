@@ -219,6 +219,9 @@ system_clusters! {
     /// `(entity, PRESENCE)` -> empty cell.
     Noncanonical = 39 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
+    /// Branch and audience bound input/output coordinates to durable memo slots.
+    MemoPostings = 40 =>
+        EvictableMemo, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden, Idle;
 }
 
 impl SystemCluster {

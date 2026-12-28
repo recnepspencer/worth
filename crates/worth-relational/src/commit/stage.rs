@@ -8,10 +8,10 @@ use worth_id::{BranchId, HomeIncarnation};
 
 use super::apply::changes_of;
 use super::feed::feed_indexes;
-use super::logged::PreparedCommitBytes;
+use super::logged::CommitPayload;
 use super::movement::Move;
 use super::opened::Opened;
-use super::record::{Advance, CommitRecord, RootDelta};
+use super::record::{Advance, RootDelta};
 use super::relation::relation_epoch;
 use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
@@ -29,17 +29,6 @@ pub fn stage(
     delta: &RootDelta,
     sealed: Option<Snapshot>,
 ) -> Result<Staged, Error> {
-    stage_prepared(base, schema, delta, sealed).map(|(staged, _)| staged)
-}
-
-/// Stages `delta` against `base` and returns the canonical encoded bytes of
-/// any leading `CommitRecord` so publication can splice them without a second encode.
-pub fn stage_prepared(
-    base: &DbRoot,
-    schema: &Schema,
-    delta: &RootDelta,
-    sealed: Option<Snapshot>,
-) -> Result<(Staged, Option<PreparedCommitBytes>), Error> {
     let mut staged = Staged {
         steps: Vec::new(),
         commit: None,
@@ -48,7 +37,7 @@ pub fn stage_prepared(
         changes: Vec::new(),
         footprint: Vec::new(),
     };
-    let mut encoded_commit = None;
+
     let delta = delta.warmed(base.home_rows.pages())?;
     match &*delta {
         RootDelta::Transaction {
@@ -64,13 +53,7 @@ pub fn stage_prepared(
                 }
                 match op {
                     RefOp::PublishCommit(commit) => {
-                        encoded_commit = Some(stage_commit(
-                            base,
-                            schema,
-                            commit,
-                            sealed.take(),
-                            &mut staged,
-                        )?);
+                        stage_commit(base, schema, commit, sealed.take(), &mut staged)?;
                     }
                     RefOp::MoveRef { branch, movement } => {
                         stage_move(base, schema, branch, movement, &mut staged)?
@@ -165,7 +148,7 @@ pub fn stage_prepared(
                 .push(Step::Incarnation(HomeIncarnation::new(*number)));
         }
     }
-    Ok((staged, encoded_commit))
+    Ok(staged)
 }
 
 fn retire_branch(staged: &mut Staged, branch: BranchId) {
@@ -259,10 +242,10 @@ fn stage_move(
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    commit: &CommitRecord,
+    commit: &CommitPayload,
     mut sealed: Option<Snapshot>,
     staged: &mut Staged,
-) -> Result<PreparedCommitBytes, Error> {
+) -> Result<(), Error> {
     let reference = *base.reference(commit.branch)?;
     if !reference.is_live()
         && commit
@@ -274,7 +257,7 @@ fn stage_commit(
             branch: commit.branch,
         });
     }
-    let (id, parents, clock, encoded) = commit.identity(base)?;
+    let (id, parents, clock) = commit.identity(base)?;
     let head = base.graph.get(reference.head)?;
     let on_original_head = sealed.is_some();
     let changes = match sealed.as_mut().and_then(|s| s.sealed_changes.take()) {
@@ -388,5 +371,5 @@ fn stage_commit(
     staged.changes = changes;
     staged.commit = Some(id);
     staged.branch = Some(commit.branch);
-    Ok(encoded)
+    Ok(())
 }
