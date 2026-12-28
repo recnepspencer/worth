@@ -86,7 +86,7 @@ impl DerivedReads<'_, '_> {
     ) -> Result<Option<Value>, Unproduced> {
         self.witnessed_access()?;
         if !self.schema.declares_input(self.output, input)
-            || input.back.is_some()
+            || input.target != crate::schema::LinkedTarget::Direct
             || !self
                 .schema
                 .relation(input.relation)

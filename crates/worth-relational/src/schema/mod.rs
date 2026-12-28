@@ -33,7 +33,7 @@ pub(crate) use index::IndexDispatch;
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
-pub use linked::LinkedInput;
+pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
     row_layout, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local, Occurrence,

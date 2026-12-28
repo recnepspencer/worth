@@ -1,6 +1,7 @@
 //! Each root owns dynamic keyed child nodes for its witnessed path steps.
 mod walk;
 use super::fetch::{self, exact, DirectRead, ReadOp};
+use super::settled::output;
 use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
     schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate},
@@ -11,13 +12,12 @@ use std::{
     marker::PhantomData,
     sync::Arc,
 };
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, OpenOf, PathDecl, ProducerDecl,
-    ProgramDecl, SettledKey, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation,
-    WorthSettledRow,
+    EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, OpenOf, PathDecl, ProgramDecl,
+    SettledKey, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation, WorthSettledRow,
 };
-use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, LinkedInput, Unproduced};
+use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, Unproduced};
 use worth_value::Value;
 
 /// The current step, its decided parent, and the ordered route including this step.
@@ -51,7 +51,7 @@ struct Inputs {
     path: PathDecl,
     layouts: Layouts,
     indexes: BTreeMap<&'static str, (IndexDecl, LoweredIndex)>,
-    links: Vec<(worth_query_decl::LinkedInput, LinkedInput)>,
+    links: Vec<fetch::Link>,
     members: SchemaAspectId,
     start: SchemaAspectId,
     partition: u16,
@@ -85,13 +85,7 @@ impl ProducerRegistry {
                     .path
                     .reads
                     .iter()
-                    .map(|id| {
-                        inputs
-                            .layouts
-                            .get(&TableId::derive(id.row()))
-                            .ok_or(Error::Undeclared { name: id.row() })?
-                            .aspect_of(id.index())
-                    })
+                    .map(|&id| fetch::aspect_of(layouts, id))
                     .collect::<Result<_, Error>>()?,
             };
             let (root_in, child_in) = (inputs.clone(), inputs);
@@ -110,14 +104,7 @@ impl ProducerRegistry {
             .emits(W::Row::SETTLED.layout().table())
             .with_version(W::PATHS.version)
             .paths(binding);
-            Ok(super::settled::output(
-                W::NAME,
-                table,
-                aspect,
-                meter,
-                links,
-                derived,
-            ))
+            Ok(output(W::NAME, table, meter, links, derived))
         });
         self.install_settled(W::NAME, install);
     }
@@ -154,34 +141,15 @@ impl Inputs {
                 return Err(bad());
             }
         }
-        let field = |id: worth_query_decl::FieldId| {
-            layouts
-                .get(&TableId::derive(id.row()))
-                .ok_or_else(bad)?
-                .aspect_of(id.index())
-        };
-        let start = field(path.root)?;
+        let start = fetch::aspect_of(layouts, path.root)?;
         let IndexPlan::Ordered {
             aspect: members, ..
         } = indexes.get(path.steps.name()).ok_or_else(bad)?.plan
         else {
             return Err(bad());
         };
-        let mut links = Vec::new();
-        for input in path.linked {
-            links.push((
-                *input,
-                LinkedInput {
-                    relation: input.relation().kind().get(),
-                    back: None,
-                    field: field(input.field())?,
-                },
-            ));
-        }
-        let output = layouts
-            .get(&path.row.layout().table())
-            .ok_or_else(bad)?
-            .clone();
+        let links = fetch::links(layouts, path.linked)?;
+        let output = fetch::layout(layouts, path.row.name())?.clone();
         let indexes = program
             .indexes()
             .iter()
@@ -240,14 +208,10 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, Unproduced> {
-        let input = ProducerDecl::linked_field::<R, T, I>(field);
-        let Some((_, link)) = self.inputs.links.iter().find(|(d, _)| *d == input) else {
-            return self.denied();
-        };
         if !self.visible.contains(&from.id()) {
             return self.denied();
         }
-        fetch::linked(self.read, from.id(), *link)
+        fetch::linked::<R, T, I>(self.read, &self.inputs.links, from, field)
     }
     pub fn class_rows<I: WorthIndex<On: WorthEntity>, C: WorthEntity>(
         &mut self,

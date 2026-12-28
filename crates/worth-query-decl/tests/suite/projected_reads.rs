@@ -26,6 +26,15 @@ pub struct Quote {
     pub cost: u64,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "stock.rate", disclosed_with = Part)]
+pub struct Rate {
+    pub part: worth_query_decl::EntityRef<Part>,
+    #[worth(public_projection)]
+    pub price: u64,
+    pub cost: u64,
+}
+
 /// Releases nothing.
 #[derive(WorthSchema)]
 #[worth(entity = "stock.ledger")]
@@ -79,8 +88,24 @@ reader!(ByPrice, Uses, QuoteOf, Quote::PRICE);
 reader!(ByCost, Uses, QuoteOf, Quote::COST);
 reader!(ByBid, Uses, BidFor, Quote::PRICE);
 
+#[derive(WorthProducer)]
+#[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
+    linked_keyed(Uses, Rate::PRICE))]
+pub struct ByRate;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
+    linked_keyed(Uses, Rate::COST))]
+pub struct ByPrivateRate;
+
 const PARTS: ProgramParts = ProgramParts::new()
-    .entities(&[Part::ENTITY, Quote::ENTITY, Ledger::ENTITY, Line::ENTITY])
+    .entities(&[
+        Part::ENTITY,
+        Quote::ENTITY,
+        Ledger::ENTITY,
+        Line::ENTITY,
+        Rate::ENTITY,
+    ])
     .relations(&[
         Uses::RELATION,
         QuoteOf::RELATION,
@@ -102,9 +127,11 @@ fn reading(total: ProducerDecl) -> Result<ProgramDecl, String> {
 fn a_producer_reads_no_linked_field_its_owner_kept_whether_stored_or_emitted() {
     reading(ByWeight::PRODUCER).unwrap();
     reading(ByPrice::PRODUCER).unwrap();
+    reading(ByRate::PRODUCER).unwrap();
     for (total, field) in [
         (ByMargin::PRODUCER, "`stock.part.margin`"),
         (ByCost::PRODUCER, "`stock.quote.cost`"),
+        (ByPrivateRate::PRODUCER, "`stock.rate.cost`"),
     ] {
         let refused = reading(total).unwrap_err();
         assert!(refused.contains("stock.total"), "{refused}");

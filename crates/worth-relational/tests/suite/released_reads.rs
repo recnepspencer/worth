@@ -8,7 +8,8 @@ use worth_authz::{BranchPolicyId, FieldPolicy, GateId};
 use worth_id::{SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, BranchPolicyDecl, DerivedDecl, DerivedOutput, EdgeDirection, Error, FollowHop,
-    GateDecl, InvariantFollow, InvariantScope, LinkedInput, RelationDecl, Schema, SchemaBuilder,
+    GateDecl, InvariantFollow, InvariantScope, LinkedInput, LinkedTarget, RelationDecl, Schema,
+    SchemaBuilder,
 };
 use worth_value::GraphLaw;
 
@@ -36,7 +37,7 @@ const LISTS: u32 = 5;
 
 const TO_SIZE: LinkedInput = LinkedInput {
     relation: USES,
-    back: Some(STATE_OF),
+    target: LinkedTarget::Back(STATE_OF),
     field: SIZE,
 };
 
@@ -92,9 +93,9 @@ fn refused(built: Result<Schema, Error>, why: &str) {
 fn a_linked_input_is_a_public_projection_along_sole_links() {
     reading(TO_SIZE).build().unwrap();
     let field = |field| LinkedInput { field, ..TO_SIZE };
-    let input = |relation, back, field| LinkedInput {
+    let input = |relation, target, field| LinkedInput {
         relation,
-        back,
+        target,
         field,
     };
     let projection = "must be a public projection";
@@ -102,12 +103,14 @@ fn a_linked_input_is_a_public_projection_along_sole_links() {
     for (input, why) in [
         (field(COST), projection),
         // A producer's own output is read only by its audience.
-        (input(USES, None, SOLVED), projection),
+        (input(USES, LinkedTarget::Direct, SOLVED), projection),
         (field(VIEW), links),
-        (input(LISTS, Some(STATE_OF), SIZE), links),
+        // A sole reverse edge cannot substitute for class ownership.
+        (input(USES, LinkedTarget::KeyedChild, SIZE), links),
+        (input(LISTS, LinkedTarget::Back(STATE_OF), SIZE), links),
         // Many uses name one part.
-        (input(USES, Some(USES), COUNT), links),
-        (input(SAMPLE, None, COUNT), links),
+        (input(USES, LinkedTarget::Back(USES), COUNT), links),
+        (input(SAMPLE, LinkedTarget::Direct, COUNT), links),
     ] {
         refused(reading(input).build(), why);
     }
@@ -117,7 +120,7 @@ fn a_linked_input_is_a_public_projection_along_sole_links() {
 fn readers_of_emitted_rows_form_no_cycle_and_keep_no_stage() {
     let back = LinkedInput {
         relation: SAMPLE,
-        back: Some(SHOWN_OF),
+        target: LinkedTarget::Back(SHOWN_OF),
         field: VIEW,
     };
     let cycle = tables()
@@ -197,7 +200,7 @@ fn only_a_released_field_can_feed_a_witnessed_path() {
     let admission = [SIZE, COST].map(|field| {
         let input = LinkedInput {
             relation: 6,
-            back: None,
+            target: LinkedTarget::Direct,
             field,
         };
         let producer = DerivedDecl::tracked(DRAWN, |_, _| Ok(DerivedOutput::Absent))

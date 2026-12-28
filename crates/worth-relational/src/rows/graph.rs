@@ -8,7 +8,7 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 
 use worth_value::Value;
 
@@ -20,6 +20,16 @@ use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.
 pub(crate) const RECORD_REFERENCE: u32 = u32::MAX;
+
+/// The shared address for insertion and disclosed lookup.
+pub fn class_child_id(table: TableId, owner: EntityId, key: &[u8]) -> EntityId {
+    let slot = Derivation::new(Domain::KeyedClassChild)
+        .fixed(&table.get().to_le_bytes())
+        .fixed(&owner.to_le_bytes())
+        .framed(key)
+        .slot();
+    EntityId::new(table, slot, 0)
+}
 
 pub fn directory_key(entity: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Directory, entity, PRESENCE)

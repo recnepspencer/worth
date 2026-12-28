@@ -96,6 +96,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
         for input in path.linked {
             if !parts.relations.contains(input.relation())
                 || input.back().is_some()
+                || input.keyed_child().is_some()
                 || input.field().row() != input.end()
                 || !field(input.field())?.is_public_projection()
             {

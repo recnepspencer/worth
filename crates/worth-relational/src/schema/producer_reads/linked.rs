@@ -6,8 +6,8 @@
 use std::ops::RangeInclusive;
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::{aspect_key, in_range, out_range, RowKey};
-use crate::schema::LinkedInput;
+use crate::rows::{aspect_key, class_child_id, in_range, out_range, RowKey};
+use crate::schema::{LinkedInput, LinkedTarget};
 use worth_id::EntityId;
 use worth_value::Value;
 
@@ -20,16 +20,42 @@ impl DerivedReads<'_, '_> {
     /// The projected value at the end of a declared `input`, or `None`
     /// where an edge, the row or its field is absent. Each edge range, the
     /// row's placement and that one field are the whole dependency.
-    pub fn linked_field(&mut self, input: LinkedInput) -> Result<Option<Value>, Unproduced> {
-        if !self.schema.declares_input(self.output, input) {
+    pub fn linked_field(
+        &mut self,
+        input: LinkedInput,
+        key: Option<&[u8]>,
+    ) -> Result<Option<Value>, Unproduced> {
+        if !self.schema.declares_input(self.output, input)
+            || key.is_some() != (input.target == LinkedTarget::KeyedChild)
+        {
             return Err(self.undisclosed_link());
         }
         let Some(target) = self.sole(&out_range(self.subject, input.relation))? else {
             return Ok(None);
         };
-        let end = match input.back {
-            Some(kind) => self.sole(&in_range(target, kind))?,
-            None => Some(target),
+        let end = match input.target {
+            LinkedTarget::Direct => Some(target),
+            LinkedTarget::Back(kind) => self.sole(&in_range(target, kind))?,
+            LinkedTarget::KeyedChild => {
+                let table = self
+                    .schema
+                    .aspect(input.field)
+                    .map_err(|_| self.undisclosed_link())?
+                    .table();
+                let Some(class) = self.schema.classes().child(table) else {
+                    return Err(self.undisclosed_link());
+                };
+                // Even a cross-context link releases no child outside the subject's scope.
+                let scope = self.placement(self.subject)?.map(|place| place.scope);
+                if scope.is_none() || self.placement(target)?.map(|place| place.scope) != scope {
+                    return Ok(None);
+                }
+                // The address alone is not authority. Check only this owner's edge,
+                // including its absence, before touching placement or payload.
+                let child =
+                    class_child_id(table, target, key.ok_or_else(|| self.undisclosed_link())?);
+                self.has_edge(child, class.via, target)?.then_some(child)
+            }
         };
         let Some(end) = end else { return Ok(None) };
         let Some(place) = self.placement(end)? else {

@@ -93,6 +93,12 @@ fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
                 single &= back.single_source() && back.to() == out.to();
             }
             let end = catalog.entity(producer.name(), input.end())?;
+            if let Some(child) = input.keyed_child() {
+                single &= child == end
+                    && child
+                        .disclosure_owner()
+                        .is_some_and(|owner| owner.owner() == out.to());
+            }
             let read = (field.row() == end.name())
                 .then(|| end.field_decls().get(field.index()))
                 .flatten();

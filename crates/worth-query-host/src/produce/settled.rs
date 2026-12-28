@@ -1,7 +1,7 @@
 //! Installation and witnessed row emission shared by paths and pairs.
 use super::{
-    refusal, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install, LinkedInput,
-    ProducedOutput, ProducerRegistry, SchemaAspectId, TableId, Unproduced, Value,
+    refusal, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install, ProducedOutput,
+    ProducerRegistry, TableId, Unproduced, Value,
 };
 use crate::schema::{UndecidedReason, WorkMeter};
 use std::{collections::BTreeSet, sync::Arc};
@@ -18,9 +18,8 @@ impl ProducerRegistry {
 pub(super) fn output(
     producer: &'static str,
     table: TableId,
-    aspect: SchemaAspectId,
     meter: Arc<WorkMeter>,
-    links: Vec<(worth_query_decl::LinkedInput, LinkedInput)>,
+    links: Vec<super::fetch::Link>,
     mut derived: DerivedDecl,
 ) -> ProducedOutput {
     for (_, link) in links {
@@ -30,7 +29,7 @@ pub(super) fn output(
         meter: Some(meter),
         producer,
         table,
-        aspect: AspectDecl::field(aspect, table, worth_authz::FieldPolicy::Open),
+        aspect: AspectDecl::field(derived.output(), table, worth_authz::FieldPolicy::Open),
         derived,
     }
 }
