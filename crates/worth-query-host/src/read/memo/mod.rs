@@ -15,6 +15,8 @@ mod nested;
 mod ordered;
 mod persisted;
 mod predicates;
+mod prepared;
+pub use prepared::PreparedOrdered;
 mod previewed;
 mod publication;
 mod record;
@@ -66,10 +68,6 @@ struct Call {
 }
 
 impl Call {
-    fn observe(&self, pinned: &Pinned, read: worth_relational::RecordedRead) {
-        self.evidence.borrow_mut().observe(pinned, read);
-    }
-
     /// What this call's own demands inherit.
     fn descend(&self) -> Inherited {
         Inherited {
@@ -130,7 +128,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         self.pinned()?;
-        self.produce_memo::<W, _>(reading, produce, &mut Call::default())
+        self.produce_owned::<W, _>(reading, produce, &mut Call::default())
     }
 
     /// Runs one nested demand, with the evidence it leaves its parent even
@@ -150,7 +148,7 @@ impl<P> PinnedSnapshot<P> {
             typed,
             ..Call::default()
         };
-        let answer = self.produce_memo::<W, _>(reading, produce, &mut call);
+        let answer = self.produce_owned::<W, _>(reading, produce, &mut call);
         let mut evidence = call.evidence.into_inner();
         let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
@@ -160,12 +158,35 @@ impl<P> PinnedSnapshot<P> {
         (answer, evidence.demanded(W::PRODUCER, output))
     }
 
-    fn produce_memo<W: WorthProducer, F: From<Error>>(
+    fn produce_owned<W: WorthProducer, F: From<Error>>(
         &self,
         reading: Reading<'_>,
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
         call: &mut Call,
     ) -> Result<W::Output, F>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.produce_memo::<W, _, _>(
+            reading,
+            Some(produce),
+            call,
+            |c| Ok(decode_atomic(&c.value)?),
+            std::convert::identity,
+        )?
+        .ok_or_else(|| {
+            Error::from(worth_relational::Error::Corrupt("missing memo computation")).into()
+        })
+    }
+
+    fn produce_memo<W: WorthProducer, F: From<Error>, T>(
+        &self,
+        reading: Reading<'_>,
+        produce: Option<impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>>,
+        call: &mut Call,
+        decode: impl Fn(&Cached) -> Result<T, Error>,
+        fresh: fn(W::Output) -> T,
+    ) -> Result<Option<T>, F>
     where
         P: Declares<Producer, W>,
     {
@@ -178,7 +199,8 @@ impl<P> PinnedSnapshot<P> {
         let named = (decl, identity);
         if pinned.is_attempt() {
             // Nested demands come back through this same root.
-            return self.produce_unpublished::<W, _>(named, reading, produce, call);
+            return self
+                .produce_unpublished::<W, _, _>(named, reading, produce, call, decode, fresh);
         }
         let due = call.inherited.dues.collect(identity);
         let slot = (call.inherited.persist)
@@ -258,7 +280,7 @@ impl<P> PinnedSnapshot<P> {
                 let Some(view) = view else {
                     break (MemoDisclosure::capture(pinned)?, None);
                 };
-                let answer = decode_atomic(&cached.value);
+                let answer = decode(&cached);
                 if disclosure.current(pinned)? {
                     let slot = match slot.as_ref() {
                         Some(slot) if slot.backed(pinned, &cached)? => None,
@@ -300,13 +322,19 @@ impl<P> PinnedSnapshot<P> {
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
-                    return answer.map_err(Error::from).map_err(F::from);
+                    return answer.map(Some).map_err(F::from);
                 }
             }
             if refreshed {
                 break (MemoDisclosure::capture(pinned)?, None);
             }
             refreshed = true;
+        };
+        let Some(produce) = produce else {
+            if let Some((_, Some(leader))) = publication {
+                leader.uncount();
+            }
+            return Ok(None);
         };
         stats::record(pinned, decl, &disclosure, &reading, None)?;
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
@@ -319,7 +347,7 @@ impl<P> PinnedSnapshot<P> {
             let computed = (pinned.commit(), Some(publication));
             let own = Slot::open(pinned, named, &reading, disclosure.clone())?;
             let Some(cached) = evidence.complete(pinned, value, own.demand, computed)? else {
-                return Ok(output);
+                return Ok(Some(fresh(output)));
             };
             if call.inherited.deferred
                 && !evidence
@@ -327,7 +355,7 @@ impl<P> PinnedSnapshot<P> {
                     .reserve(pinned, key, &cached, &mut evidence.recording)?
             {
                 evidence.incomplete = slot.is_some();
-                return Ok(output);
+                return Ok(Some(fresh(output)));
             }
             evidence
                 .pending
@@ -341,7 +369,7 @@ impl<P> PinnedSnapshot<P> {
             }
             if call.inherited.deferred {
                 evidence.pending.resident.insert(key, cached);
-                return Ok(output);
+                return Ok(Some(fresh(output)));
             }
             let mut pending = std::mem::take(&mut evidence.pending);
             if call.inherited.persist {
@@ -364,6 +392,6 @@ impl<P> PinnedSnapshot<P> {
                 }
             }
         }
-        Ok(output)
+        Ok(Some(fresh(output)))
     }
 }

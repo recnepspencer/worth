@@ -114,3 +114,46 @@ impl PageRoutes {
 pub(super) fn posting(aspect: SchemaAspectId, key: EntityId) -> RowKey {
     RowKey::new(Scope::Branch, 5, key, aspect)
 }
+
+use crate::{Error, IndexQuery, ReadView};
+use worth_authz::DisclosedField;
+use worth_value::Value;
+type Bounds = ([f64; 3], [f64; 3]);
+impl ReadView {
+    /// Join a disclosed spatial selection against canonical left postings.
+    /// Each settled pair has exactly one left end. A gap is covered by its
+    /// own postings and never carries a decided payload.
+    pub fn settled_pairs_in(
+        &self,
+        sides: &[SchemaAspectId],
+        gap: SchemaAspectId,
+        selected: &BTreeMap<EntityId, (Bounds, Bounds)>,
+        routes: &mut PageRoutes,
+    ) -> Result<Vec<EntityId>, Error> {
+        let [left, right] = sides else {
+            return Err(Error::Corrupt("pair sides"));
+        };
+        let mut ids = BTreeSet::new();
+        for (&id, (_, grown)) in selected {
+            let end = Value::Entity(id);
+            routes.posting(*left, id);
+            for pair in self.ordered(*left, 0, end.clone()..=end.clone())? {
+                let Some(row) = self.get(pair, *right)? else {
+                    continue;
+                };
+                let Some(Value::Entity(other)) = row.field(0).and_then(DisclosedField::value)
+                else {
+                    continue;
+                };
+                if let Some((area, _)) = selected.get(other)
+                    && IndexQuery::overlaps((&[], grown), (&[], area))
+                    && self.get(pair, gap)?.is_none()
+                {
+                    routes.row(pair);
+                    ids.insert(pair);
+                }
+            }
+        }
+        Ok(ids.into_iter().collect())
+    }
+}

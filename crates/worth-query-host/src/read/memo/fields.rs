@@ -45,7 +45,7 @@ impl<P> Confined<'_, P> {
             let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {
                 self.record_aspect(subject.id(), aspect);
-                self.call.observe(
+                self.call.evidence.borrow_mut().observe(
                     pinned,
                     worth_relational::RecordedRead::Output {
                         producer: Pr::NAME,

@@ -3,7 +3,7 @@
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{Declares, Entity, EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
 use worth_relational::{
-    CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport, ReadView,
+    CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport, MemoQuery,
 };
 
 use super::PinnedSnapshot;
@@ -66,8 +66,14 @@ impl<P> PinnedSnapshot<P> {
             let field = field_of(core, table, aspect)?;
             (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
         };
-        self.caused::<E, _>(field.index(), &project, |view, field| {
-            view.why_derived(entity.id(), field, budget)
+        let pinned = self.pinned()?;
+        let index = field.index();
+        let aspect = value_aspect(core, entity.id().table(), index)?;
+        pinned.read(|view| {
+            let query = MemoQuery::Explain(entity.id(), index);
+            let memos = super::memo::trace::read(pinned, view, query)?;
+            let field = CausalField::new(aspect, &project).with_memos(memos);
+            Ok(view.why_derived(entity.id(), field, budget)?)
         })
     }
 
@@ -82,27 +88,38 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let core = &self.pinned()?.core;
-        let project = |table, aspect| field_of(core, table, aspect);
-        self.caused::<E, _>(field.index(), &project, |view, field| {
-            view.impact(entity.id(), field, budget)
-        })
+        self.impact_many(&[(entity.id(), field.id())], budget)?
+            .pop()
+            .ok_or_else(|| worth_relational::Error::Corrupt("missing impact").into())
     }
 
-    /// `ask` about field `index` of an `E` and the durable readings valid
-    /// for this reader now.
-    fn caused<E: WorthEntity, T>(
+    /// One report per seed, including duplicates, in caller order. Each
+    /// seed has its own budget, as in a single call to [Self::impact].
+    pub fn impact_many(
         &self,
-        index: usize,
-        project: &dyn Fn(TableId, SchemaAspectId) -> Option<FieldId>,
-        ask: impl Fn(&ReadView, CausalField<'_, FieldId>) -> Result<T, worth_relational::Error>,
-    ) -> Result<T, Error> {
+        seeds: &[(worth_id::EntityId, FieldId)],
+        budget: CausalBudget,
+    ) -> Result<Vec<ImpactReport<FieldId>>, Error> {
         let pinned = self.pinned()?;
-        let aspect = value_aspect(&pinned.core, E::ENTITY.table(), index)?;
+        let core = &pinned.core;
+        let project = |table, aspect| field_of(core, table, aspect);
+        let seeds = seeds
+            .iter()
+            .map(|&(id, field)| {
+                let aspect = value_aspect(core, id.table(), field.index())?;
+                if project(id.table(), aspect) != Some(field) {
+                    return Err(Error::unsupported(
+                        field.row(),
+                        "field does not belong to seed table",
+                    ));
+                }
+                Ok((id, aspect))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
         pinned.read(|view| {
-            let memos = super::memo::trace::read(pinned, view)?;
-            let field = CausalField::new(aspect, project).with_memos(memos);
-            Ok(ask(view, field)?)
+            view.impact_many(&seeds, budget, &project, |sources| {
+                super::memo::trace::read(pinned, view, MemoQuery::Impact(sources))
+            })
         })
     }
 }

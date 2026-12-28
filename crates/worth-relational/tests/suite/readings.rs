@@ -81,14 +81,15 @@ fn only_an_overflowed_index_covers_its_later_areas() {
     for i in 0..65536 {
         session.observe(area(i, "bounds"));
     }
-    assert!(!session.covers_areas("bounds", TABLE));
+    assert!(!session.covers_areas("bounds", TABLE, &[HEIGHT].into()));
     session.observe(area(65536, "bounds"));
-    assert!(session.covers_areas("bounds", TABLE));
-    assert!(!session.covers_areas("bounds", TableId::new(8)));
+    assert!(session.covers_areas("bounds", TABLE, &[HEIGHT].into()));
+    assert!(!session.covers_areas("bounds", TableId::new(8), &[HEIGHT].into()));
+    assert!(!session.covers_areas("bounds", TABLE, &[HEIGHT, SchemaAspectId::new(10)].into()));
     for other in ["area", "zone"] {
-        assert!(!session.covers_areas(other, TABLE));
+        assert!(!session.covers_areas(other, TABLE, &[HEIGHT].into()));
         session.observe(area(0, other));
-        assert!(session.covers_areas(other, TABLE));
+        assert!(session.covers_areas(other, TABLE, &[HEIGHT].into()));
     }
     assert_eq!(session.finish().reads().len(), 3);
 }

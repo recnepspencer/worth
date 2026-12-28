@@ -44,12 +44,13 @@ pub(super) struct Backing {
 
 impl BranchDerived {
     /// Opens a working settlement graph containing only the forward cone of
-    /// `changes`, walked via `worth-signal::extend_cone_with_store`.
+    /// `changes` and the writers a landing reschedules, walked via `worth-signal::extend_cone_with_store`.
     pub(super) fn open_for_changes(
         &self,
         schema: &Schema,
         rows: (&RowSpace, &RowSpace),
         changes: &[RowChange],
+        writers: &[Target],
     ) -> Result<DerivedState, Error> {
         let mut backing = Backing {
             head: self.clone(),
@@ -65,7 +66,7 @@ impl BranchDerived {
             examined: 0,
         };
         let refs: Vec<_> = changes.iter().collect();
-        backing.seed(schema, rows, &refs)?;
+        backing.seed(schema, rows, &refs, writers)?;
         Box::new(backing).hydrate(schema)
     }
 }
@@ -76,9 +77,16 @@ impl Backing {
         schema: &Schema,
         rows: (&RowSpace, &RowSpace),
         changes: &[&RowChange],
+        writers: &[Target],
     ) -> Result<(), Error> {
         let next = rows.1;
         let mut seeds: Vec<EdgeSeed<RowKey, Target, RowRegions>> = Vec::new();
+        // Subjects absent from the head are declared by their creation.
+        for &writer in writers {
+            if self.head.tree.get(&writer)?.is_some() {
+                seeds.push(EdgeSeed::Reader(writer));
+            }
+        }
         let inherited = super::crossings::inherited_moves(schema, changes, |key, into| {
             (self.head.edges).readers_of_row(&key, &mut |target| into.push(target))
         })?;

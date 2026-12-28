@@ -21,7 +21,10 @@ impl<P> Confined<'_, P> {
             } else {
                 self.admit(row, Some(entity))?;
             }
-            self.call.observe(pinned, RecordedRead::HeldName(entity));
+            self.call
+                .evidence
+                .borrow_mut()
+                .observe(pinned, RecordedRead::HeldName(entity));
             let name = self.snapshot.name_of(entity)?;
             if name.is_some() {
                 self.record_row(entity);
@@ -70,6 +73,8 @@ impl<P> Confined<'_, P> {
                 self.admit_source(pinned.core.lowered.layout(id.table())?.name, true)
             };
             self.call
+                .evidence
+                .borrow_mut()
                 .observe(pinned, RecordedRead::Resolution(name, selection.into()));
             let found = pinned.read(|view| view.resolve_admitting(name, selection, &admit))?;
             for &id in targets(&found) {

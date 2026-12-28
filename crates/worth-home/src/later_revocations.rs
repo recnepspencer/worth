@@ -158,7 +158,7 @@ fn home_writes(delta: RootDelta) -> Vec<LoggedWrite> {
     // Match the order applied by stage. The last write to a key is the
     // one the later-revocation scan must retain.
     if let Some(worth_relational::RefOp::PublishCommit(commit)) = ops.into_iter().next() {
-        let mut rows = commit.home;
+        let mut rows = commit.home.clone();
         rows.append(&mut writes);
         return rows;
     }

@@ -1,4 +1,4 @@
-//! Single-pass `CommitRecord` encoding (`stage_prepared` + `LoggedDelta::prepare_with_commit`)
+//! Single-pass `CommitRecord` encoding across preview and land
 //! produces bit-identical WAL bytes and `CommitId` digests as standard staging, and preserving
 //! `stages.indexes` across settlement matches full replay across both probeable and non-probeable
 //! indexes.
@@ -10,9 +10,9 @@ use worth_id::{
     CommitSeq, EntityId, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId,
 };
 use worth_relational::{
-    admit, apply, stage, stage_prepared, ActOp, Admission, AspectDecl, DbRoot, DerivedDecl,
-    DerivedOutput, Fence, Holder, IndexDecl, IndexQuery, LogPosition, LoggedDelta, Pages, Prepared,
-    ReadView, RelationDecl, Role, Schema, SnapshotPins, Tx, MAIN,
+    admit, apply, stage, ActOp, Admission, AspectDecl, DbRoot, DerivedDecl, DerivedOutput, Fence,
+    Holder, IndexDecl, IndexQuery, LogPosition, LoggedDelta, Pages, Prepared, ReadView,
+    RelationDecl, Role, Schema, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{decode_admitted, DecodeBudget, GraphLaw, Timestamp, Value};
@@ -165,13 +165,32 @@ fn prepared_commit_bytes_match_standard_logged_delta_and_digest() {
     let (delta_b, snap_b) = p_b.admit_on_root(&world.genesis, None).unwrap().unwrap();
 
     let staged_a = stage(&world.genesis, &world.schema, &delta_a, snap_a).unwrap();
-    let (staged_b, prepared_commit) =
-        stage_prepared(&world.genesis, &world.schema, &delta_b, snap_b).unwrap();
-    assert!(prepared_commit.is_some());
+    let staged_b = stage(&world.genesis, &world.schema, &delta_b, snap_b).unwrap();
     assert_eq!(staged_a.commit, staged_b.commit);
-
+    let (again, snap) = p_b.admit_on_root(&world.genesis, None).unwrap().unwrap();
+    let landed = stage(&world.genesis, &world.schema, &again, snap).unwrap();
+    assert_eq!(landed.commit, staged_b.commit);
+    let [worth_relational::RefOp::PublishCommit(a)] = delta_b.ops() else {
+        panic!()
+    };
+    let [worth_relational::RefOp::PublishCommit(b)] = again.ops() else {
+        panic!()
+    };
+    assert!(std::ptr::eq(a.column().unwrap(), b.column().unwrap()));
+    let fresh = worth_value::encode_column(delta_a.commit().unwrap()).unwrap();
+    assert_eq!(b.column().unwrap().as_bytes(), fresh.as_bytes());
+    let mut changed = again.clone();
+    let worth_relational::RootDelta::Transaction { ops, .. } = &mut changed else {
+        panic!()
+    };
+    let [worth_relational::RefOp::PublishCommit(mutated)] = ops.as_mut_slice() else {
+        panic!()
+    };
+    mutated.writes.clear();
+    assert_ne!(mutated.column().unwrap().as_bytes(), fresh.as_bytes());
+    assert_eq!(b.column().unwrap().as_bytes(), fresh.as_bytes());
     let log_a = LoggedDelta::prepare(delta_a.clone()).unwrap();
-    let log_b = LoggedDelta::prepare_with_commit(delta_b, prepared_commit.as_ref()).unwrap();
+    let log_b = LoggedDelta::prepare(again).unwrap();
     let bytes_a = log_a.finish(12345).unwrap();
     let bytes_b = log_b.finish(12345).unwrap();
     assert_eq!(

@@ -46,7 +46,7 @@ impl DerivedState {
         for offer in &mut backing.offers {
             offer.follow(outputs, after)?;
         }
-        backing.seed(schema, (before, after), outputs)?;
+        backing.seed(schema, (before, after), outputs, &[])?;
         let mut replaced = false;
         if !backing.fresh.is_empty() {
             if self.has_unsettled() && !schema.staged_indexes() {

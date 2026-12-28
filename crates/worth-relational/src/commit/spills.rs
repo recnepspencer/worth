@@ -109,6 +109,7 @@ impl RootDelta {
         if let Self::Transaction { ops, writes, .. } = &mut warm {
             for op in ops {
                 if let RefOp::PublishCommit(c) = op {
+                    let c = &mut **c;
                     for write in c.writes.iter_mut().chain(&mut c.home) {
                         write.warm(pages)?;
                     }

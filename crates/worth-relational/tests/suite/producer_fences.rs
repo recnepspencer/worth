@@ -1,4 +1,5 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
+mod causal_history;
 mod combined_fence;
 mod field_work;
 mod keyed_children;

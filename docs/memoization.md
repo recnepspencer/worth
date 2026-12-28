@@ -232,7 +232,13 @@ The value travels with the canonical recorded reads, disclosure witnesses
 and transitive recipe stamps, including children that read no rows. A
 changed recipe version, changed output schema or removed declaration causes
 a miss. Published readings also save their output coordinate, audience
-and direct causal inputs. Inspection checks the same recorded reads and
+and direct causal inputs. The home row tree indexes each published memo
+under its branch, disclosure, output and direct inputs. Publication,
+replacement, replay and retirement update the postings in the same row
+batch. Explanations follow output postings, then named child results.
+Batched impact follows input postings once for the union of the seeds
+and their reachable fields. A stored field read and a child result at
+that coordinate have distinct postings. Inspection checks the same recorded reads and
 witnesses without loading the cached result. A stored list over
 65,536 read units is corrupt, even if merging duplicates would shrink it.
 

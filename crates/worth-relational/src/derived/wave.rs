@@ -1,7 +1,7 @@
 //! Each accepted wave releases its materialized keys before later readers
 //! run. A blocked projection or writer may need a later scalar. Index
 //! reductions wait for all writers, including newly emitted subjects.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use worth_exec::Work;
 use worth_signal::NodeId;
@@ -11,7 +11,7 @@ use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
 use crate::rows::RowSpace;
-use crate::schema::{DerivedDecl, Parents, Produced, ProducerFailure, Schema};
+use crate::schema::{Parents, Produced, ProducerFailure, Schema};
 use crate::Error;
 
 mod dag;
@@ -27,85 +27,7 @@ pub(crate) enum Dispatch<'a> {
 }
 
 pub(crate) type OrderKey = (u8, u64, u16);
-type Buckets<'a> = BTreeMap<OrderKey, Vec<(NodeId, worth_id::EntityId, &'a DerivedDecl)>>;
-
 impl DerivedState {
-    fn view_buckets<'a>(&self, schema: &'a Schema, rows: &RowSpace) -> Result<Buckets<'a>, Error> {
-        let mut buckets = BTreeMap::<_, Vec<_>>::new();
-        let settling: Vec<_> = self
-            .settling(schema, rows, None)
-            .collect::<Result<_, _>>()?;
-        let unsettled: BTreeSet<_> = settling.iter().map(|(_, _, d)| d.output()).collect();
-        for (node, id, decl) in settling {
-            if !decl.awaits().is_disjoint(&unsettled) {
-                continue;
-            }
-            let target = self
-                .target_of(node)
-                .ok_or(Error::Corrupt("missing producer target"))?;
-            let order = hold::order_in_target(schema, rows, decl, target)?;
-            if !self.holds_blocked(order) {
-                buckets.entry(order).or_default().push((node, id, decl));
-            }
-        }
-        if schema.has_rank_parents() {
-            for ((tier, _, _), bucket) in &mut buckets {
-                if *tier == 1 {
-                    bucket.sort_unstable_by_key(|(_, id, d)| (*id, d.output()));
-                }
-            }
-        }
-        Ok(buckets)
-    }
-
-    /// Settle one stage of a private read-view causal graph (serial, never
-    /// publishing changes).
-    pub(crate) fn settle_view_stage(
-        &mut self,
-        schema: &Schema,
-        roots: (&RowSpace, &IndexSet),
-        work: &Work,
-    ) -> Result<Vec<NodeId>, Error> {
-        let buckets = self.view_buckets(schema, roots.0)?;
-        let mut cycle = None;
-        let mut ordered = false;
-        let mut report = DerivedReport::default();
-        for (key @ (tier, _, _), bucket) in buckets {
-            let scalar = hold::is_scalar(tier);
-            if ordered && !scalar {
-                continue;
-            }
-            ordered |= matches!(tier, 1 | 2);
-            let blocked = cycle.is_some();
-            let mut nodes = Vec::new();
-            for (node, entity, decl) in bucket {
-                if scalar && (decl.indexed > 1 && blocked || !blocked && self.holds(key)) {
-                    continue;
-                }
-                nodes.push(node);
-                cycle.get_or_insert(Error::DerivedCycle {
-                    entity,
-                    output: decl.output(),
-                });
-            }
-            if nodes.is_empty() {
-                continue;
-            }
-            let (accepted, _) = self.settle_bucket(
-                &nodes,
-                roots,
-                work,
-                &mut report,
-                false,
-                Some(&Parents::new(roots.0, None)),
-            )?;
-            if !accepted.is_empty() {
-                return Ok(accepted);
-            }
-        }
-        cycle.map_or_else(|| Ok(Vec::new()), Err)
-    }
-
     pub(crate) fn settle_bucket(
         &mut self,
         nodes: &[NodeId],

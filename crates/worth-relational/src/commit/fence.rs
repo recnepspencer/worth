@@ -307,6 +307,7 @@ fn derived_holds(
             current.head,
             (rows, &after),
             &changes,
+            &[],
         )
         .map(Some)
     })? {
