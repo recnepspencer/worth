@@ -119,8 +119,8 @@ impl RefTransaction<'_> {
             self.check_review(shown, intent, (into, from))?;
             let inputs = merge_inputs(&root, (into, from), &bases)?;
             let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
-            tx.set_advance(crate::merging::merge_advancing(from));
-            (home.shared.lanes.rehearsal).offer(&mut tx, Some(reader));
+            tx.set_advance(crate::merging::merge_advancing(from))?;
+            (home.shared.lanes.rehearsal).offer(&mut tx, Some(reader))?;
             let super::blind::MergePreviewOutcome::Ready(mut tx) = home.merged(
                 tx,
                 (&inputs, root.reference(source)?.reconciled),

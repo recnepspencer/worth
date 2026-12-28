@@ -5,50 +5,88 @@
 //! producer whose reads all hold.
 use std::sync::Arc;
 
-use worth_id::CommitId;
-
 use super::settle::Settlement;
-use super::{SnapshotPins, Tx};
+use super::{Advancing, SnapshotPins, Tx};
 use crate::derived::Rehearsed;
 use crate::git::BranchRef;
 use crate::lifecycle::Transition;
-use crate::rows::{ReadSet, RowSpace};
+use crate::rows::RowSpace;
 use crate::schema::Schema;
-use crate::Error;
+use crate::{Error, Reader};
 
 #[derive(Clone)]
 pub struct Rehearsal {
-    issued: Issued,
+    identity: RehearsalIdentity,
     /// Rows it gave birth to take their identities from this, and a reader
     /// of such a row is found by them.
-    pub(super) nonce: u64,
+    nonce: u64,
     examined: u64,
     opening_reads: usize,
     settled: Arc<Rehearsed>,
 }
 
-/// What a draft settles for. An answer rests on rows, on the producers that
-/// were installed, and on what the operation wrote: only a draft of the same
-/// open home, program, head and operation may take one up.
+/// What a draft settles for, and for whom. An answer rests on rows, on the
+/// producers that were installed, and on what the operation wrote: only a
+/// draft of the same open home, program, reader, head and operation may take
+/// one up. Fixed when the settlement is made; whatever a draft changes about
+/// itself later, it is compared whole.
 #[derive(Clone)]
-struct Issued {
+struct RehearsalIdentity {
     /// The open home and its program, compared as instances. Another home
     /// may repeat every identifier of this one.
     home: Arc<SnapshotPins>,
-    schema: Schema,
+    program: Schema,
+    reader: Option<Reader>,
     /// Another head, or the same one after a rewind, shares nothing with it.
-    reference: BranchRef,
+    opening_head: BranchRef,
     transition: Transition,
-    source: Option<CommitId>,
+    advancing: Advancing,
 }
 
-impl Issued {
+impl RehearsalIdentity {
+    fn of(tx: &Tx) -> Self {
+        Self {
+            home: tx.held.1.registry().clone(),
+            program: tx.schema.clone(),
+            reader: tx.rehearsing.reader,
+            opening_head: tx.reference,
+            transition: tx.transition,
+            advancing: tx.advancing,
+        }
+    }
+
     fn covers(&self, tx: &Tx) -> bool {
         tx.held.1.belongs_to(&self.home)
-            && self.schema.is(&tx.schema)
-            && self.reference == tx.reference
+            && self.program.is(&tx.schema)
+            && self.reader == tx.rehearsing.reader
+            && self.opening_head == tx.reference
             && self.transition == tx.transition
-            && self.source == tx.advancing.merge_source
+            && self.advancing == tx.advancing
+    }
+}
+
+/// What one draft shares with the other drafts of its operation: whom it is
+/// settled for, the nonce its births are named by, and an earlier settlement
+/// to reuse. The last two are taken up together and given up together.
+#[derive(Clone)]
+pub(super) struct Rehearsing {
+    /// The nonce this draft was opened with, whichever it settles under.
+    own: u64,
+    pub(super) nonce: u64,
+    /// Whom it settles for: `None` for the trusted system.
+    pub(super) reader: Option<Reader>,
+    /// Offered, then what this draft itself settled.
+    pub(super) earlier: Option<Rehearsal>,
+}
+
+impl Rehearsing {
+    pub(super) fn opened(nonce: u64) -> Self {
+        Self {
+            own: nonce,
+            nonce,
+            reader: None,
+            earlier: None,
+        }
     }
 }
 
@@ -61,28 +99,27 @@ impl Rehearsal {
             ..
         } = settlement;
         Self {
-            issued: Issued {
-                home: tx.held.1.registry().clone(),
-                schema: tx.schema.clone(),
-                reference: tx.reference,
-                transition: tx.transition,
-                source: tx.advancing.merge_source,
-            },
+            identity: RehearsalIdentity::of(tx),
             nonce: tx.nonce(),
             examined: state.examined(),
-            opening_reads: opening.values().map(ReadSet::named).sum(),
+            opening_reads: opening.named(),
             settled: Arc::new(Rehearsed::new(state, rows, opening)),
         }
     }
 
     /// Whether `tx` is a later draft of what this one settled.
     pub(super) fn continues(&self, tx: &Tx) -> bool {
-        self.issued.covers(tx)
+        self.identity.covers(tx)
     }
 
     /// The head it was settled on.
     pub fn reference(&self) -> &BranchRef {
-        &self.issued.reference
+        &self.identity.opening_head
+    }
+
+    /// Whom it was settled for: `None` for the trusted system.
+    pub fn reader(&self) -> Option<Reader> {
+        self.identity.reader
     }
 
     /// Times settling it went through the reads of an earlier answer.
@@ -103,5 +140,78 @@ impl Rehearsal {
         now: &RowSpace,
     ) -> Result<(), Error> {
         state.offer(self.settled.clone(), now)
+    }
+}
+
+impl Tx {
+    /// Offers this transaction what an earlier draft of it settled. Refused,
+    /// with no effect, unless both were begun in one open home, on one head,
+    /// for one reader and one operation, or if this transaction has already
+    /// named rows under a nonce the settlement does not share.
+    pub fn offer(&mut self, rehearsal: Rehearsal) -> bool {
+        let unnamed = !self.has_births() || self.nonce() == rehearsal.nonce;
+        let offered = unnamed && rehearsal.continues(self);
+        if offered {
+            self.rehearsing.nonce = rehearsal.nonce;
+            self.rehearsing.earlier = Some(rehearsal);
+        }
+        offered
+    }
+
+    /// Settles for `reader` from here on.
+    pub fn settle_for(&mut self, reader: Option<Reader>) -> Result<(), Error> {
+        if self.rehearsing.reader != reader {
+            self.give_up_rehearsal()?;
+            self.rehearsing.reader = reader;
+        }
+        Ok(())
+    }
+
+    /// Makes this the draft of another operation, unless it already is one.
+    /// Refused once it holds rows named as an earlier draft named them: they
+    /// belong to the operation it leaves.
+    pub fn set_advance(&mut self, advancing: Advancing) -> Result<(), Error> {
+        if self.advancing != advancing {
+            self.give_up_rehearsal()?;
+            self.advancing = advancing;
+        }
+        Ok(())
+    }
+
+    /// Whether it has named a row by its nonce.
+    fn has_births(&self) -> bool {
+        !self.created.is_empty() || !self.ranked_births.is_empty()
+    }
+
+    fn give_up_rehearsal(&mut self) -> Result<(), Error> {
+        if self.has_births() && self.rehearsing.nonce != self.rehearsing.own {
+            return Err(Error::MergePlanChanged);
+        }
+        self.rehearsing.earlier = None;
+        self.rehearsing.nonce = self.rehearsing.own;
+        Ok(())
+    }
+
+    /// The one way to an earlier settlement: it answers for this draft as it
+    /// now is, or it goes, and its nonce with it.
+    pub(super) fn standing_rehearsal(&mut self) -> Result<Option<Rehearsal>, Error> {
+        let earlier = self.rehearsing.earlier.as_ref();
+        if earlier.is_some_and(|earlier| !earlier.continues(self)) {
+            self.give_up_rehearsal()?;
+        }
+        Ok(self.rehearsing.earlier.clone())
+    }
+
+    /// What settling this transaction unsealed worked out.
+    pub fn rehearsal(&self) -> Option<&Rehearsal> {
+        self.rehearsing.earlier.as_ref()
+    }
+
+    pub(super) fn rehearsed(&mut self, settlement: Settlement) {
+        self.rehearsing.earlier = Some(Rehearsal::of(self, settlement));
+    }
+
+    pub(super) fn nonce(&self) -> u64 {
+        self.rehearsing.nonce
     }
 }

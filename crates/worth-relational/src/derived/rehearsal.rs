@@ -6,6 +6,11 @@
 //!
 //! The head a merge lands on is offered too. A merge stamps every row either
 //! side wrote, and rows that only took a new stamp ask no producer anything.
+//!
+//! An answer nobody can prove runs its producer again. That is so of one
+//! kept without its reads, and of a terminal producer, which reads its
+//! subject's opening head outside the graph, unless all it read there was
+//! kept beside the answer.
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -17,7 +22,7 @@ use super::fault::signal;
 use super::state::{DerivedState, GraphReads};
 use super::Target;
 use crate::regions::RowRegions;
-use crate::rows::{Atom, ReadSet, RowChange, RowKey, RowSpace, StoredCell};
+use crate::rows::{ownership, Atom, Draft, ReadSet, RowChange, RowKey, RowSpace, StoredCell};
 use crate::schema::{Opened, Parents, Produced};
 use crate::Error;
 
@@ -26,20 +31,45 @@ mod moved;
 
 use moved::Moved;
 
+/// All that each terminal producer's answer rests on outside the graph: what
+/// its last run read of the opening head, even if nothing. A target absent
+/// here has an answer that nothing proves.
+#[derive(Default)]
+pub(crate) struct Opening(BTreeMap<Target, ReadSet>);
+
+impl Opening {
+    /// Fences what the producers of one wave read, and keeps it for each
+    /// answer it is the whole of.
+    pub(crate) fn record(&mut self, state: &DerivedState, wave: Parents<'_>, rows: &mut Draft) {
+        for (node, opened) in wave.into_seen() {
+            rows.adopt(opened.reads.clone());
+            let Some(target) = state.target_of(node) else {
+                continue;
+            };
+            if opened.whole && state.terminal(target).is_some() {
+                self.0.insert(target, opened.reads);
+            } else {
+                self.0.remove(&target);
+            }
+        }
+    }
+
+    /// Rows and ranges named, over every answer.
+    pub(crate) fn named(&self) -> usize {
+        self.0.values().map(ReadSet::named).sum()
+    }
+}
+
 /// A finished settlement: its graph, the rows it left, and what producers
 /// read of the head it opened, which no graph records.
 pub(crate) struct Rehearsed {
     state: DerivedState,
     rows: RowSpace,
-    opening: BTreeMap<Target, ReadSet>,
+    opening: Opening,
 }
 
 impl Rehearsed {
-    pub(crate) fn new(
-        mut state: DerivedState,
-        rows: RowSpace,
-        opening: BTreeMap<Target, ReadSet>,
-    ) -> Self {
+    pub(crate) fn new(mut state: DerivedState, rows: RowSpace, opening: Opening) -> Self {
         // The answers are in the graph. The paged head behind it, and what
         // that head was itself offered, are not needed to prove a read.
         state.backing = None;
@@ -64,7 +94,8 @@ pub(super) struct Offer {
 pub(crate) struct Part {
     value: Produced,
     reads: Vec<Read>,
-    opening: Option<ReadSet>,
+    /// A terminal producer's rows, and what it read of its opening head.
+    opening: Option<(RowKey, ReadSet)>,
 }
 
 pub(crate) type Parts = BTreeMap<NodeId, Part>;
@@ -171,7 +202,9 @@ impl DerivedState {
     ) -> Result<(), Error> {
         let mut changes = changes.iter();
         if changes.any(|change| held(&change.before) == change.after.as_ref()) {
-            let prior = Rehearsed::new(self.clone(), opening.clone(), BTreeMap::new());
+            // The run that settled a terminal producer here opened an earlier
+            // head, and what it read of that one is gone.
+            let prior = Rehearsed::new(self.clone(), opening.clone(), Opening::default());
             self.offer(Arc::new(prior), now)?;
         }
         Ok(())
@@ -193,6 +226,12 @@ impl DerivedState {
         }
         self.count_examined(examined);
         Ok(parts)
+    }
+
+    /// The rows `target` writes, if its producer is a terminal one.
+    fn terminal(&self, target: Target) -> Option<RowKey> {
+        let decl = self.schema.numbered(target.0).ok()?;
+        (decl.terminal_stage()).map(|_| ownership(target.1, decl.output()))
     }
 
     fn count_examined(&mut self, examined: u64) {
@@ -230,6 +269,13 @@ impl DerivedState {
         let Some(value @ Ok(_)) = prior.graph.peek(from).map_err(signal)? else {
             return Ok(None);
         };
+        let opening = match self.terminal(target) {
+            Some(writer) => match offer.prior.opening.0.get(&target) {
+                Some(reads) => Some((writer, reads.clone())),
+                None => return Ok(None),
+            },
+            None => None,
+        };
         let mut reads = Vec::new();
         for read in prior.graph.recorded_reads(from).map_err(signal)? {
             let read = match read {
@@ -251,10 +297,14 @@ impl DerivedState {
             };
             reads.push(read);
         }
+        // An output held for its readers alone comes without what it read.
+        if reads.is_empty() {
+            return Ok(None);
+        }
         Ok(Some(Part {
             value: value.clone(),
             reads,
-            opening: offer.prior.opening.get(&target).cloned(),
+            opening,
         }))
     }
 
@@ -292,12 +342,19 @@ impl DerivedState {
         }
         move |node, reads, parents| {
             let (part, proof) = clear.get(&node)?;
-            // What it read outside the graph is fenced again, or it runs.
-            if part.opening.is_some() && parents.is_none() || !reads.replay_exact(clock, proof) {
+            // What it read outside the graph stands and is fenced, or it runs.
+            let opened = match &part.opening {
+                Some((writer, seen)) => {
+                    let parents = parents.filter(|parents| parents.proves(writer, seen))?;
+                    Some((parents, seen))
+                }
+                None => None,
+            };
+            if !reads.replay_exact(clock, proof) {
                 return None;
             }
-            if let Some(parents) = parents {
-                let (reads, whole) = (part.opening.clone().unwrap_or_default(), true);
+            if let Some((parents, seen)) = opened {
+                let (reads, whole) = (seen.clone(), true);
                 parents.saw(node, Opened { reads, whole });
             }
             Some(part.value.clone())

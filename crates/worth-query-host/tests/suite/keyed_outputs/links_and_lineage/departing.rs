@@ -4,6 +4,7 @@ mod derived_reunions;
 mod kept_merges;
 mod overlaps;
 mod renewals;
+mod restamped_inputs;
 mod reunions;
 mod suppressed;
 use super::*;

@@ -26,6 +26,16 @@ pub(crate) enum Dispatch<'a> {
     Preview(Option<&'a Visible<'a>>),
 }
 
+impl<'a> Dispatch<'a> {
+    pub(crate) fn of(canonical: bool, preview: Option<&'a Visible<'a>>) -> Self {
+        if canonical {
+            Self::Commit
+        } else {
+            Self::Preview(preview)
+        }
+    }
+}
+
 pub(crate) type OrderKey = (u8, u64, u16);
 impl DerivedState {
     pub(crate) fn settle_bucket(

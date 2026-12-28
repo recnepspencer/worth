@@ -1,5 +1,5 @@
 //! Opening a transaction and forking its unpublished settlement inputs.
-use super::super::{record::Advance, settle::Settlement, Rehearsal};
+use super::super::{record::Advance, rehearsal::Rehearsing};
 use super::*;
 use worth_authz::Audience;
 use worth_exec::unbounded_budget;
@@ -73,10 +73,9 @@ impl Tx {
             observations: Default::default(),
             previewer: None,
             blobs: Default::default(),
-            nonce,
+            rehearsing: Rehearsing::opened(nonce),
             created: Default::default(),
             ranked_births: Default::default(),
-            rehearsal: None,
             base,
         })
     }
@@ -88,7 +87,7 @@ impl Tx {
             self.base.clone(),
             (self.branch, self.reference),
             None,
-            (self.transition, self.nonce),
+            (self.transition, self.nonce()),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
         tx.authority = self.authority;
@@ -138,7 +137,8 @@ impl Tx {
     /// and what it spends.
     pub(in crate::commit) fn carry(&mut self, old: &Self) {
         self.inherit_observations(old);
-        self.nonce = old.nonce;
+        self.rehearsing.nonce = old.nonce();
+        self.rehearsing.reader = old.rehearsing.reader;
         self.imported = old.imported.clone();
         self.catalog = old.catalog.clone();
         self.grant_reads = old.grant_reads.clone();
@@ -159,29 +159,7 @@ impl Tx {
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
         self.ranked_births = old.ranked_births.clone();
-        self.rehearsal = (old.rehearsal.clone()).filter(|earlier| earlier.continues(self));
-    }
-    /// Offers this transaction what an earlier draft of it settled. Refused,
-    /// with no effect, unless both were begun in one open home, on one head
-    /// and for one operation, or if this transaction has already minted rows
-    /// under a nonce the settlement does not share.
-    pub fn offer(&mut self, rehearsal: Rehearsal) -> bool {
-        let fresh = self.created.is_empty() && self.ranked_births.is_empty();
-        let offered = (fresh || self.nonce == rehearsal.nonce) && rehearsal.continues(self);
-        if offered {
-            self.nonce = rehearsal.nonce;
-            self.rehearsal = Some(rehearsal);
-        }
-        offered
-    }
-    /// What settling this transaction unsealed worked out.
-    pub fn rehearsal(&self) -> Option<&Rehearsal> {
-        self.rehearsal.as_ref()
-    }
-    pub(in crate::commit) fn rehearsed(&mut self, settlement: Settlement) {
-        self.rehearsal = Some(Rehearsal::of(self, settlement));
-    }
-    pub(in crate::commit) fn nonce(&self) -> u64 {
-        self.nonce
+        self.rehearsing.earlier =
+            (old.rehearsing.earlier.clone()).filter(|earlier| earlier.continues(self));
     }
 }

@@ -270,14 +270,14 @@ impl Home {
     ) -> Result<MergePreviewOutcome, Error> {
         let (target, from) = merge.target;
         let mut tx = self.begin_on(merge.pass, merge.root.clone(), target, None)?;
-        tx.set_advance(merge_advancing(from));
+        tx.set_advance(merge_advancing(from))?;
         tx.set_previewer(merge.observes.clone());
         let rehearsals = &self.shared.lanes.rehearsal;
-        rehearsals.offer(&mut tx, merge.reader);
+        rehearsals.offer(&mut tx, merge.reader)?;
         let inputs = (merge.inputs, merge.carried);
         let merged = self.merged(tx, inputs, (resolutions, merge.blind), planning)?;
         if let MergePreviewOutcome::Ready(tx) = &merged {
-            rehearsals.keep(tx, merge.reader);
+            rehearsals.keep(tx);
         }
         Ok(merged)
     }

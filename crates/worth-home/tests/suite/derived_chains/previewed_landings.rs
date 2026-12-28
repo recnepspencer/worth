@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{ForkNote, MergeOptions, RefTransaction};
 use worth_id::BranchId;
-use worth_relational::{DerivedReport, DurabilityPolicy, Resolutions};
+use worth_relational::{DerivedReport, DurabilityPolicy, Reader, Resolutions};
 
 const LANDER: EntityId = super::super::fixture::principal(1);
 const OTHER: EntityId = super::super::fixture::principal(2);
@@ -17,11 +17,45 @@ type Previewers<'a> = &'a [EntityId];
 /// the links worked out while landing.
 type Told = (DerivedReport, Vec<i64>, Vec<EntityId>);
 
-fn review(asked: RefTransaction<'_>, work: BranchId, by: EntityId) {
+pub(super) fn review(asked: RefTransaction<'_>, work: BranchId, by: Reader) {
     let (landing, _) = asked
-        .review_merge(work, &Resolutions::new(), by, &Default::default())
+        .review_merge(
+            work,
+            &Resolutions::new(),
+            by.principal(),
+            &Default::default(),
+        )
         .unwrap();
     assert!(landing.preview.conflicts.is_empty());
+}
+
+/// A chain of `links` on main, and a branch that has changed its first link
+/// while main moved on elsewhere.
+pub(super) fn changed_chain(home: &Home, links: usize) -> (Vec<EntityId>, BranchId) {
+    let edited = chain(home, links);
+    let work = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    home.act(work, |tx| tx.put(edited[0], VALUE, int(5)))
+        .unwrap();
+    chain(home, 1);
+    (edited, work)
+}
+
+/// Lets `who` read the chains and merge between `branches`.
+pub(super) fn may_merge(home: &Home, who: EntityId, branches: &[BranchId]) {
+    let rights = [Ability::Read, Ability::Write];
+    super::super::fixture::admit(home, who, SCOPE, &rights);
+    home.act(MAIN, |tx| {
+        for &branch in branches {
+            let slot = 1000 + 8 * who.slot() + branch.get();
+            let id = EntityId::new(TableId::new(94), slot, 0);
+            let target = GrantTarget::Branch(branch);
+            tx.grant(&Grant::allow(id, who, Rights::BRANCH_LIFECYCLE, target))?;
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
 /// Lands a merge that changes a chain of `links`, composed with other edits
@@ -30,30 +64,12 @@ fn landed(links: usize, previewers: Previewers<'_>, composed: bool) -> Told {
     let ran = Arc::new(Mutex::new(Vec::new()));
     let note = ran.clone();
     let home = chain_home_on(&RamDisk::new(), move |link| note.lock().unwrap().push(link));
+    let (edited, work) = changed_chain(&home, links);
     for who in [LANDER, OTHER] {
-        let rights = [Ability::Read, Ability::Write];
-        super::super::fixture::admit(&home, who, SCOPE, &rights);
+        may_merge(&home, who, &[MAIN, work]);
     }
-    let edited = chain(&home, links);
-    let work = home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
-        .unwrap();
-    home.act(work, |tx| tx.put(edited[0], VALUE, int(5)))
-        .unwrap();
-    chain(&home, 1);
-    home.act(MAIN, |tx| {
-        for (at, who) in [(1, LANDER), (2, OTHER)] {
-            for branch in [MAIN, work] {
-                let id = EntityId::new(TableId::new(94), 1000 + 8 * at + branch.get(), 0);
-                let target = GrantTarget::Branch(branch);
-                tx.grant(&Grant::allow(id, who, Rights::BRANCH_LIFECYCLE, target))?;
-            }
-        }
-        Ok(())
-    })
-    .unwrap();
     for &who in previewers {
-        review(home.ref_transaction(MAIN, who.into()), work, who);
+        review(home.ref_transaction(MAIN, who.into()), work, who.into());
     }
     ran.lock().unwrap().clear();
     let options = MergeOptions {

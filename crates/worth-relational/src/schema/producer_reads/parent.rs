@@ -2,7 +2,7 @@
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
 use super::{rank::Position, DerivedReads, Local, PlannedName, Unproduced};
-use crate::rows::{ownership, Draft, ReadSet, RowKey, RowSpace};
+use crate::rows::{ownership, Draft, ReadCheck, ReadSet, RowKey, RowSpace};
 use crate::schema::{DerivedDecl, DerivedOutput};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -112,6 +112,19 @@ impl<'a> Parents<'a> {
         };
         self.saw(node, opened);
         result
+    }
+
+    /// Whether an answer of `writer` that rests on `reads` of its opening
+    /// head, and on nothing else outside the graph, stands on this one.
+    /// Whatever cannot be read here is not known to stand.
+    pub(crate) fn proves(&self, writer: &RowKey, reads: &ReadSet) -> bool {
+        let landing = |incoming: &Incoming| incoming.sets.contains_key(writer);
+        !self.incoming.is_some_and(landing)
+            && reads.checks(self.base).all(|check| match check {
+                Ok(ReadCheck::Point { seen, now }) => seen == now,
+                Ok(ReadCheck::Range { seen, now }) => seen == now,
+                Err(_) => false,
+            })
     }
 
     pub(crate) fn saw(&self, node: NodeId, opened: Opened) {

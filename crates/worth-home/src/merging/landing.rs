@@ -204,9 +204,9 @@ impl Home {
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
         }
-        tx.set_advance(merge_advancing(from));
+        tx.set_advance(merge_advancing(from))?;
         let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
-        rehearsals.offer(&mut tx, previewed_by);
+        rehearsals.offer(&mut tx, previewed_by)?;
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
                 Planning::Reuse(plan)

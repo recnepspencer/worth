@@ -16,6 +16,7 @@ use worth_value::Value;
 use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
 
+mod kept_previews;
 mod merged_chains;
 mod previewed_landings;
 mod unloadable_readers;

@@ -48,11 +48,6 @@ impl ReadSet {
         self.points.len() + self.ranges.len()
     }
 
-    /// Whether nothing at all rests on it: no row, and no disclosure.
-    pub(crate) fn unread(&self) -> bool {
-        self.is_empty() && !self.disclosure && self.release.get().is_none()
-    }
-
     /// One logarithmic lookup per dependency, regardless of prefix length.
     pub(crate) fn intersects(&self, writes: &BTreeSet<RowKey>, checks: &mut usize) -> bool {
         self.points.keys().any(|Reverse(key)| {

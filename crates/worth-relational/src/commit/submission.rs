@@ -5,7 +5,7 @@ use worth_authz::{AbilityId, Audience, GateId, PublicationEdits};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_value::Timestamp;
 
-use super::{Advancing, CommitStage, DbRoot, Prepared, RootDelta, SnapshotPin, Tx};
+use super::{CommitStage, DbRoot, Prepared, RootDelta, SnapshotPin, Tx};
 use crate::constraints::Observes;
 use crate::git::{BranchRef, CommitKind, Transfer};
 use crate::lifecycle::{CommitOp, GatePass, Holder};
@@ -117,9 +117,6 @@ impl Tx {
     }
     pub fn is_merging(&self) -> bool {
         self.advancing.merge_source.is_some()
-    }
-    pub fn set_advance(&mut self, advance: Advancing) {
-        self.advancing = advance;
     }
     pub fn record_movement(&mut self, kind: CommitKind) {
         self.kind = kind;

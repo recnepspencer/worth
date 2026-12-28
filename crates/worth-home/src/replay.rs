@@ -234,7 +234,7 @@ impl Home {
             advance: Advance::GestureAdopt,
             merge_source: None,
             adopts: Some((gesture, from)),
-        });
+        })?;
         let unjudged = BTreeSet::new();
         let decided = (&Resolutions::new(), &unjudged);
         let merged = self.merge_on(

@@ -15,9 +15,9 @@ use worth_value::PersistentNameId;
 impl Incoming {
     /// These terminal writers have a different departing image even when
     /// every row they track is unchanged.
-    pub(in crate::commit) fn writers(&self, schema: &Schema) -> Vec<Target> {
-        self.sets
-            .keys()
+    pub(in crate::commit) fn writers(landed: Option<&Self>, schema: &Schema) -> Vec<Target> {
+        (landed.into_iter())
+            .flat_map(|incoming| incoming.sets.keys())
             .filter_map(|key| {
                 let (number, _) = schema.producer(key.aspect())?;
                 Some(Target::root(number, key.entity()))

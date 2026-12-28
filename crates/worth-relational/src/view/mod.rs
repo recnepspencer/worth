@@ -29,7 +29,6 @@ mod ordered_scan;
 mod posture;
 mod probe;
 mod query;
-mod reader;
 mod release;
 mod reveal;
 mod settled;
@@ -70,7 +69,6 @@ pub use posture::AuthorityPosture;
 pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upcoming};
 
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
-pub use reader::Reader;
 pub use reveal::{RevealAuthorization, RevealRequest};
 use selected::Selected;
 pub use walks::{EdgeChangeKind, EdgeDiff};

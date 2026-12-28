@@ -12,6 +12,7 @@ mod ranked_probes;
 mod ranked_scaling;
 mod ranked_waves;
 mod region_covers;
+mod replayed_provenance;
 mod reused_answers;
 mod reused_probes;
 mod reused_scaling;

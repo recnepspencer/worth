@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_relational::{settle_unsealed, Rehearsal};
 use worth_value::InlineBytes;
 
-type Runs = Arc<AtomicUsize>;
-const LABEL: TableId = TableId::new(61);
-const LABEL_OWNER: SchemaAspectId = SchemaAspectId::new(61);
-const LABEL_AT: SchemaAspectId = SchemaAspectId::new(62);
-const LABEL_VIA: u32 = 61;
+pub(super) type Runs = Arc<AtomicUsize>;
+pub(super) const LABEL: TableId = TableId::new(61);
+pub(super) const LABEL_OWNER: SchemaAspectId = SchemaAspectId::new(61);
+pub(super) const LABEL_AT: SchemaAspectId = SchemaAspectId::new(62);
+pub(super) const LABEL_VIA: u32 = 61;
 
 /// `WINNER` is the member's own score plus that of the member its `TAG`
 /// names, so the members make one chain. A ranked chain settles rank by rank.
@@ -45,15 +45,15 @@ fn chained(ranked: bool, runs: &Runs) -> Schema {
         .unwrap()
 }
 
-struct World {
-    db: Race,
-    base: Arc<DbRoot>,
-    members: Vec<EntityId>,
+pub(super) struct World {
+    pub(super) db: Race,
+    pub(super) base: Arc<DbRoot>,
+    pub(super) members: Vec<EntityId>,
     runs: Runs,
 }
 
 impl World {
-    fn new(schema: Schema, runs: Runs, members: u64) -> Self {
+    pub(super) fn new(schema: Schema, runs: Runs, members: u64) -> Self {
         let db = Race::new(schema);
         let mut seed = db.begin(&db.genesis, 1);
         let team = seed
@@ -121,24 +121,8 @@ fn a_chain_is_taken_up_in_a_fixed_number_of_looks_at_each_link() {
     }
 }
 
-/// Each member emits one label at its score, and reads the label it had.
-fn labelled(runs: &Runs) -> Schema {
-    let runs = runs.clone();
-    let label = DerivedDecl::tracked(WINNER, move |reads, id| {
-        runs.fetch_add(1, Ordering::Relaxed);
-        let departing = reads.departing(LABEL, &[LABEL_AT])?;
-        let at = reads.get(id, SCORE)?.unwrap().to_vec();
-        let team = reads.follow(id, OWNER, 0)?.unwrap();
-        let fields = vec![
-            (LABEL_OWNER, vec![Value::Entity(team)]),
-            (LABEL_AT, at.clone()),
-        ];
-        reads.emit(LABEL, InlineBytes::default(), fields)?;
-        let before = departing.first().map(|row| row.fields[0][0].clone());
-        Ok(DerivedOutput::Inline(vec![
-            before.unwrap_or_else(|| at.into_iter().next().unwrap())
-        ]))
-    });
+/// Members, and the labels a producer on them may emit.
+pub(super) fn labels() -> SchemaBuilder {
     let one = GraphLaw::Cardinality {
         max_out: Some(1),
         max_in: None,
@@ -158,6 +142,27 @@ fn labelled(runs: &Runs) -> Schema {
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(LABEL_OWNER, LABEL, FieldPolicy::Open))
         .aspect(AspectDecl::field(LABEL_AT, LABEL, FieldPolicy::Open))
+}
+
+/// Each member emits one label at its score, and reads the label it had.
+pub(super) fn labelled(runs: &Runs) -> Schema {
+    let runs = runs.clone();
+    let label = DerivedDecl::tracked(WINNER, move |reads, id| {
+        runs.fetch_add(1, Ordering::Relaxed);
+        let departing = reads.departing(LABEL, &[LABEL_AT])?;
+        let at = reads.get(id, SCORE)?.unwrap().to_vec();
+        let team = reads.follow(id, OWNER, 0)?.unwrap();
+        let fields = vec![
+            (LABEL_OWNER, vec![Value::Entity(team)]),
+            (LABEL_AT, at.clone()),
+        ];
+        reads.emit(LABEL, InlineBytes::default(), fields)?;
+        let before = departing.first().map(|row| row.fields[0][0].clone());
+        Ok(DerivedOutput::Inline(vec![
+            before.unwrap_or_else(|| at.into_iter().next().unwrap())
+        ]))
+    });
+    labels()
         .derived(
             label
                 .emits(LABEL)

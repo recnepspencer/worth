@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod reader;
 mod readings;
 mod regions;
 mod rows;
@@ -91,7 +92,7 @@ pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
     DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, ExpectedSharingToken, FieldMerge,
-    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView, Reader,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView,
     RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
@@ -122,6 +123,7 @@ pub use git::{
     WALK_BUDGET,
 };
 pub use indexes::text_policy;
+pub use reader::Reader;
 pub use readings::{
     Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,
     ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,

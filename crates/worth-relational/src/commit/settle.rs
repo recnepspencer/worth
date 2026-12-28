@@ -12,7 +12,7 @@ mod ready;
 mod speculate;
 mod wakes;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
@@ -25,10 +25,10 @@ use self::ready::{NextStage, OrderedReady};
 use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::constraints::Observation;
-use crate::derived::{commit_phase, DerivedReport, DerivedState, Target};
+use crate::derived::{commit_phase, DerivedReport, DerivedState, Opening, Target};
 use crate::indexes::IndexSet;
-use crate::rows::{phase_stamp, ReadSet, RowChange, RowSpace, AUTHORED, OUTPUTS};
-use crate::schema::Schema;
+use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
+use crate::schema::{Incoming, Schema};
 use crate::Error;
 use materialize::materialize;
 
@@ -38,8 +38,7 @@ pub(super) struct Settlement {
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>),
-    /// What each terminal producer read of the opening head.
-    pub(super) opening: BTreeMap<Target, ReadSet>,
+    pub(super) opening: Opening,
 }
 
 /// Serial work sharing `parent`'s remaining budget for a speculative worker.
@@ -59,6 +58,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
 }
 
 fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
+    let earlier = tx.standing_rehearsal()?;
     tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
@@ -85,10 +85,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
-    let writers = incoming
-        .as_ref()
-        .map(|i| i.writers(&schema))
-        .unwrap_or_default();
+    let writers = Incoming::writers(incoming.as_ref(), &schema);
     let mut state = tx.base.derived.scratch(tx.branch).for_changes(
         &schema,
         tx.branch,
@@ -97,10 +94,10 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         &changes,
         &writers,
     )?;
-    if let Some(earlier) = &tx.rehearsal {
+    if let Some(earlier) = &earlier {
         earlier.offer(&mut state, &authored)?;
     }
-    let mut opening = BTreeMap::new();
+    let mut opening = Opening::default();
     state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();
     let canonical = canonical && previewer.is_none();
@@ -165,11 +162,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             use crate::derived::wave::Dispatch;
             let unnamed = publication.names.unnamed();
             let held = ready.hold_after(&mut stages.state, &schema, unnamed)?;
-            let dispatch = if canonical {
-                Dispatch::Commit
-            } else {
-                Dispatch::Preview(preview)
-            };
+            let dispatch = Dispatch::of(canonical, preview);
             let parents = crate::schema::Parents::new(&base, incoming.as_ref());
             let stage = ready.next_stage(
                 &mut stages.state,
@@ -179,16 +172,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 publication.report,
                 (std::mem::take(&mut first_blocked), dispatch),
             )?;
-            for (node, opened) in parents.into_seen() {
-                publication.tx.rows.adopt(opened.reads.clone());
-                match stages.state.target_of(node) {
-                    Some(target) if opened.reads.unread() || !opened.whole => {
-                        opening.remove(&target);
-                    }
-                    Some(target) => drop(opening.insert(target, opened.reads)),
-                    None => {}
-                }
-            }
+            opening.record(&stages.state, parents, &mut publication.tx.rows);
             match stage {
                 NextStage::Idle if held => {
                     stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;

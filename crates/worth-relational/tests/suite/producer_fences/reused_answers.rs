@@ -124,16 +124,80 @@ fn an_answer_settled_in_another_open_home_or_program_is_refused() {
     }
 }
 
+/// Merging `source`, or adopting a gesture that stands at it.
+fn merging(source: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::Merge,
+        merge_source: Some(source),
+        adopts: None,
+    }
+}
+
+fn adopting(source: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::GestureAdopt,
+        merge_source: None,
+        adopts: Some((MAIN, source)),
+    }
+}
+
 #[test]
 fn an_answer_settled_for_another_operation_is_refused() {
     let here = World::new(scaled(1, &Runs::default()));
     let settled = here.settled(2);
     let mut merge = here.edit(3);
-    merge.set_advance(Advancing {
-        advance: Advance::Merge,
-        merge_source: Some(CommitId::from_bytes([3; 32])),
-        adopts: None,
-    });
+    merge.set_advance(merging(here.reference().head)).unwrap();
     assert!(!merge.offer(settled.rehearsal().unwrap().clone()));
     assert_eq!(here.born(merge), here.born(here.edit(3)));
+}
+
+#[test]
+fn a_draft_that_turns_to_another_operation_gives_up_what_it_was_offered() {
+    let runs = Runs::default();
+    let here = World::new(scaled(1, &runs));
+    let source = here.reference().head;
+    let earlier = here.db.genesis.reference(MAIN).unwrap().head;
+    let mut first = here.edit(2);
+    first.set_advance(merging(source)).unwrap();
+    settle_unsealed(&mut first, ExecutionRequestPolicy::Serial).unwrap();
+    let offered = || {
+        let mut tx = here.edit(3);
+        tx.set_advance(merging(source)).unwrap();
+        assert!(tx.offer(first.rehearsal().unwrap().clone()));
+        runs.store(0, Ordering::Relaxed);
+        tx
+    };
+    let settle = |tx: &mut Tx| {
+        settle_unsealed(tx, ExecutionRequestPolicy::Serial).unwrap();
+        runs.load(Ordering::Relaxed)
+    };
+
+    // Told again what it already is, a draft keeps both.
+    let mut same = offered();
+    same.set_advance(merging(source)).unwrap();
+    assert_eq!(settle(&mut same), 0);
+    assert_eq!(here.born(same), here.born(here.edit(2)));
+
+    for other in [merging(earlier), adopting(source), adopting(earlier)] {
+        let mut tx = offered();
+        tx.set_advance(other).unwrap();
+        assert_eq!(settle(&mut tx), 1, "{other:?}");
+        assert_eq!(here.born(tx), here.born(here.edit(3)), "{other:?}");
+    }
+}
+
+#[test]
+fn rows_named_for_one_operation_cannot_be_taken_to_another() {
+    let here = World::new(scaled(1, &Runs::default()));
+    let settled = here.settled(2);
+    let mut tx = here.edit(3);
+    assert!(tx.offer(settled.rehearsal().unwrap().clone()));
+    tx.create_child(MEMBER, here.team).unwrap();
+    let other = merging(here.reference().head);
+    assert_eq!(tx.set_advance(other), Err(Error::MergePlanChanged));
+
+    // Under its own nonce no other draft names a row the same.
+    let mut own = here.edit(3);
+    own.create_child(MEMBER, here.team).unwrap();
+    own.set_advance(other).unwrap();
 }
