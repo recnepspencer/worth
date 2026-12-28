@@ -41,7 +41,7 @@ pub type DeclarationBinding = ([u8; 32], [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefOp {
-    PublishCommit(Box<CommitRecord>),
+    PublishCommit(super::logged::CommitPayload),
     MoveRef {
         branch: BranchId,
         movement: Move,
@@ -165,11 +165,18 @@ impl RootDelta {
             _ => None,
         }
     }
-    pub(super) fn encode_with_commit(
-        &self,
-        out: &mut ColumnWriter,
-        encoded_commit: Option<&worth_value::ColumnBytes<CommitRecord>>,
-    ) -> Result<(), Error> {
+}
+
+impl WorthBinaryValue for RootDelta {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.root_delta", 18)
+            .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
+            .__derived_field("relations", Vec::<RelationEnds>::FINGERPRINT)
+            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
+            .__derived_field("commit", CommitRecord::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::Transaction {
                 ops,
@@ -178,8 +185,8 @@ impl RootDelta {
             } => {
                 out.write_tag_u8(0);
                 out.write(&u32::try_from(ops.len()).map_err(|_| bad("ref count"))?)?;
-                for (index, op) in ops.iter().enumerate() {
-                    op.write_with(out, (index == 0).then_some(encoded_commit).flatten())?;
+                for op in ops {
+                    op.write(out)?;
                 }
                 out.write(writes)?;
                 put_effects(out, effects)
@@ -198,21 +205,6 @@ impl RootDelta {
             }
         }
     }
-}
-
-impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.root_delta", 18)
-            .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
-            .__derived_field("relations", Vec::<RelationEnds>::FINGERPRINT)
-            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
-            .__derived_field("commit", CommitRecord::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 1;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        self.encode_with_commit(out, None)
-    }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(match input.read_tag_u8()? {
             0 => {
@@ -239,18 +231,11 @@ impl WorthBinaryValue for RootDelta {
 }
 
 impl RefOp {
-    fn write_with(
-        &self,
-        out: &mut ColumnWriter,
-        encoded_commit: Option<&worth_value::ColumnBytes<CommitRecord>>,
-    ) -> Result<(), Error> {
+    fn write(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::PublishCommit(commit) => {
                 out.write_tag_u8(0);
-                match encoded_commit {
-                    Some(pre) => out.write_column_bytes(pre)?,
-                    None => out.write(commit.as_ref())?,
-                }
+                out.write_column_bytes(commit.column()?)?;
                 out.write(&commit.derived.explicit())?;
                 if commit.derived.explicit() {
                     commit.derived.write(out)?;
@@ -311,7 +296,7 @@ impl RefOp {
                 if input.read()? {
                     commit.derived = crate::derived::DerivedDelta::read(input)?;
                 }
-                Self::PublishCommit(Box::new(commit))
+                Self::PublishCommit(commit.into())
             }
             1 => Self::MoveRef {
                 branch: get_branch(input)?,

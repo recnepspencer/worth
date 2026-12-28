@@ -2,24 +2,17 @@
 //! commit to a typed output and its observations. Maintenance can check
 //! the declaration without reading a spilled output.
 
-mod inputs;
-
-pub(crate) use inputs::{subject, Input};
+pub(crate) use worth_relational::MemoInput as Input;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{
-    usize_to_u64, BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
-};
+use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId};
 use worth_query_decl::{ProducerDecl, ProgramDecl};
-use worth_relational::{
-    reads_installed, DecodedRead, MemoStanding, ReadSession, ReadSource, RecipeStamp,
-    RecordedReads, StoredCell, StoredReads as Fields,
-};
-use worth_value::{InlineBytes, Value};
+use worth_relational::{MemoStanding, ReadSource, RecipeStamp, StoredCell};
+use worth_value::Value;
 
-use super::{Cached, Demands, Witness};
+use super::{Cached, Demands};
 use crate::Error;
 
 /// A slot binds recipe, program, posture and footprint. Nonempty direct
@@ -45,7 +38,7 @@ pub(crate) struct Demand {
     pub(crate) identity: [u8; 32],
     pub(crate) binding: MemoBinding,
     pub(crate) producer: &'static str,
-    pub(crate) output: Option<inputs::Coordinate>,
+    pub(crate) output: Option<(EntityId, usize)>,
 }
 
 impl Demand {
@@ -55,8 +48,8 @@ impl Demand {
     }
 }
 
-// Page observations now carry reverse routes. Older generations are cache misses.
-const LAYOUT: u64 = 3;
+// The input posting chunks precede the optional published coordinate.
+const LAYOUT: u64 = 4;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();
@@ -73,62 +66,16 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
-    subject: Option<([u8; 32], inputs::Coordinate)>,
+    subject: Option<([u8; 32], (EntityId, usize))>,
 ) -> Result<Vec<Value>, Error> {
-    use Value::{Bytes, Text, UInt};
-    // The header already binds the root stamp. Only descendants need
-    // independent stamps, including those which recorded no observations.
-    // One of the root's own producer has none but the root's, repeated here:
-    // a row without stamps is a leaf's.
-    let children = cached
-        .reads
-        .recipes()
-        .iter()
-        .filter(|r| cached.demands.any() || r.name != decl.name());
-    let mut row = vec![
-        Bytes(InlineBytes::from_array(&binding.0)),
-        UInt(branch.get()),
-        Bytes(InlineBytes::from_array(&at.to_bytes())),
-        Bytes(InlineBytes::from_array(&generation(program, decl))),
-        (*cached.value).clone(),
-        inputs::pack(&cached.inputs)?,
-    ];
-    if let Some((audience, (id, index))) = subject {
-        row.extend([
-            Bytes(InlineBytes::from_array(&audience)),
-            Value::Entity(id),
-            UInt(usize_to_u64(index)),
-        ]);
-    }
-    for r in children {
-        row.extend([
-            UInt(r.version.into()),
-            Text(r.name.into()),
-            Text(r.output.0.into()),
-            UInt(r.output.1.into()),
-            UInt(r.schema),
-        ]);
-    }
-    // The leading value type delimits each section. The common case of
-    // one whole row needs only its entity after the output.
-    let mask = cached.reads.coarsening();
-    if mask != 0 {
-        row.push(Value::Int(mask.into()));
-    }
-    for w in cached.witnesses.iter() {
-        row.extend([
-            Text("witness".into()),
-            Value::Entity(w.entity),
-            UInt(w.scope.get()),
-            UInt(w.needed.0),
-            UInt(usize_to_u64(w.needed.1.len())),
-        ]);
-        row.extend(w.needed.1.iter().copied().map(UInt));
-    }
-    for read in cached.reads.reads() {
-        read.encode(&mut row)?;
-    }
-    Ok(row)
+    Ok(worth_relational::memo_row(
+        (binding.as_bytes(), branch, at),
+        (generation(program, decl), decl.name()),
+        &cached.value,
+        (&cached.inputs, &cached.witnesses),
+        (&cached.reads, cached.demands.any()),
+        subject,
+    )?)
 }
 
 fn corrupt() -> Error {
@@ -143,7 +90,12 @@ pub(crate) fn decode(
     demand: Demand,
     (expected, root): ([u8; 32], RecipeStamp),
 ) -> Result<Option<Cached>, Error> {
-    let Some(row) = home.memo(slot.0, slot.1, |cell| digest(cell, 3) == Some(expected))? else {
+    let Some(row) = home.memo(
+        slot.0,
+        slot.1,
+        |cell| matches!(cell.field(3),Some(Value::Bytes(bytes)) if bytes.as_bytes()==expected),
+    )?
+    else {
         return Ok(None);
     };
     let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), _, value, ..] = row.as_slice()
@@ -171,141 +123,17 @@ pub(crate) fn decode(
     }))
 }
 
-pub(crate) struct Metadata {
-    pub(crate) reads: RecordedReads,
-    pub(crate) witnesses: BTreeSet<Witness>,
-    pub(crate) inputs: BTreeSet<Input>,
-    /// Whether it demanded others, which were saved with it.
-    pub(crate) demanded: bool,
-}
-
-/// Inspection needs the same observations as reuse, without loading the result.
 pub(crate) fn metadata(
     program: &ProgramDecl,
     tail: &[Value],
     root: Option<RecipeStamp>,
-) -> Result<Option<Metadata>, Error> {
-    let Some(Value::Bytes(bytes)) = tail.first() else {
-        return Err(corrupt());
-    };
-    let (inputs, mut units) = inputs::unpack(bytes.as_bytes()).ok_or_else(corrupt)?;
-    let mut session = ReadSession::default();
-    if let Some(root) = root {
-        session.recipe(root);
-    }
-    let mut demanded = false;
-    let keep = |r| {
-        demanded = true;
-        session.recipe(r);
-    };
-    let Some(start) = recipes(program, |i| tail.get(i), keep)? else {
-        return Ok(None);
-    };
-    let fields = tail.get(start..).ok_or_else(corrupt)?;
-    let (mask, fields) = match fields {
-        [Value::Int(mask), rest @ ..] => (u8::try_from(*mask).map_err(|_| corrupt())?, rest),
-        _ => (0, fields),
-    };
-    let mut fields = Fields::new(fields);
-    let mut witnesses = BTreeSet::new();
-    while fields.tagged("witness") {
-        let witness = witness(&mut fields).ok_or_else(corrupt)?;
-        units += witness.units();
-        if units > 65_536 {
-            return Err(corrupt());
-        }
-        witnesses.insert(witness);
-    }
-
-    let names = |source, name: &str| declared(program, source, name);
-    // Charge encoded observations before streaming union can deduplicate or coarsen them.
-    while !fields.is_empty() {
-        let DecodedRead::Installed(read) = fields.read(&names).ok_or_else(corrupt)? else {
-            return Ok(None);
-        };
-        units += read.units();
-        if units > 65_536 {
-            return Err(corrupt());
-        }
-        session.observe(read);
-    }
-    Ok(Some(Metadata {
-        inputs,
-        demanded,
-        witnesses,
-        reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
-    }))
-}
-
-fn witness(fields: &mut Fields<'_>) -> Option<Witness> {
-    let entity = fields.entity()?;
-    let scope = ScopeKey::__from_raw_storage(fields.uint()?);
-    let builtin = fields.uint()?;
-    let domain = (0..fields.len()?)
-        .map(|_| fields.uint())
-        .collect::<Option<_>>()?;
-    Some(Witness {
-        entity,
-        scope,
-        needed: (builtin, domain),
-    })
-}
-
-/// Stamps precede variable-length operands so retirement never opens a blob.
-fn recipes<'a>(
-    program: &ProgramDecl,
-    field: impl Fn(usize) -> Option<&'a Value>,
-    mut keep: impl FnMut(RecipeStamp),
-) -> Result<Option<usize>, Error> {
-    // The first tail slot holds packed inputs. Only a published coordinate
-    // starts with an audience digest. Its three fields are always inline.
-    let mut at = match field(1) {
-        Some(Value::Bytes(audience)) => {
-            if audience.as_bytes().len() != 32
-                || !matches!(
-                    (field(2), field(3)),
-                    (Some(Value::Entity(_)), Some(Value::UInt(_)))
-                )
-            {
-                return Err(corrupt());
-            }
-            4
-        }
-        _ => 1,
-    };
-    while let Some(Value::UInt(version)) = field(at) {
-        let (
-            Some(Value::Text(name)),
-            Some(Value::Text(output)),
-            Some(Value::UInt(revision)),
-            Some(Value::UInt(schema)),
-        ) = (field(at + 1), field(at + 2), field(at + 3), field(at + 4))
-        else {
-            return Err(corrupt());
-        };
-        let Some(r) = producer(program, name).map(stamp) else {
-            return Ok(None);
-        };
-        if (
-            u64::from(r.version),
-            r.output.0,
-            u64::from(r.output.1),
-            r.schema,
-        ) != (*version, output.as_ref(), *revision, *schema)
-        {
-            return Ok(None);
-        }
-        keep(r);
-        at += 5;
-    }
-    Ok(Some(at))
-}
-
-fn digest(row: &StoredCell, at: usize) -> Option<[u8; 32]> {
-    let Value::Bytes(bytes) = row.field(at)? else {
-        return None;
-    };
-    bytes.as_bytes().try_into().ok()
+) -> Result<Option<worth_relational::MemoMetadata>, Error> {
+    Ok(worth_relational::memo_metadata(
+        &|n| producer(program, n).map(stamp),
+        &|s, n| declared(program, s, n),
+        tail,
+        root,
+    )?)
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
@@ -330,25 +158,12 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         .map(|decl| generation(program, *decl))
         .collect();
     move |row| {
-        if !digest(row, 3).is_some_and(|g| generations.contains(&g)) {
-            return MemoStanding::Superseded;
-        }
-        let (Some(Value::UInt(branch)), Some(at), Ok(Some(start))) = (
-            row.field(1),
-            digest(row, 2),
-            recipes(program, |i| row.field(5 + i), |_| {}),
-        ) else {
-            return MemoStanding::Superseded;
-        };
-        if !reads_installed(row, 5 + start, &|source, name| {
-            declared(program, source, name)
-        }) {
-            return MemoStanding::Superseded;
-        }
-        MemoStanding::Computed {
-            branch: BranchId::new(*branch),
-            at: CommitId::from_bytes(at),
-        }
+        worth_relational::memo_standing(
+            row,
+            &generations,
+            &|n| producer(program, n).map(stamp),
+            &|s, n| declared(program, s, n),
+        )
     }
 }
 

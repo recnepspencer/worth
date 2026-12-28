@@ -1,6 +1,6 @@
 //! Branch movements: forks, gestures, undo and redo (with their effects), sharing, deletion,
-//! compare-and-set program transitions and memo writes. Each is one root delta decided under the
-//! lanes of the branches it moves; memo writes move none.
+//! compare-and-set program transitions. Each is one root delta decided under the
+//! lanes of the branches it moves.
 
 use super::{
     publish::{CommitOutcome, Receipt},
@@ -8,19 +8,13 @@ use super::{
 };
 use crate::Error;
 use worth_authz::{Ability, BranchProtection};
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
-    admit, cancel, cell, decode_effect, effect_key, fork_plane, protection_key, reinstate,
+    admit, cancel, decode_effect, effect_key, fork_plane, protection_key, reinstate,
     BeginGestureOp, BranchSharingRow, CancelGestureOp, CommitKind, CommitNode, DbRoot,
     DurabilityPolicy, EffectState, ExpectedHeadToken, ForkGrantCeiling, GatePass, GatedOp,
-    LoggedWrite, MemoPutOp, Move, RedoOp, RefOp, RootDelta, RowKey, SetSharingOp, Sharing,
-    SystemCluster, Tx, UndoOp, Validity,
+    LoggedWrite, Move, RedoOp, RefOp, RootDelta, SetSharingOp, Sharing, Tx, UndoOp, Validity,
 };
-use worth_value::Value;
-
-fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
-    RowKey::system(SystemCluster::Memo, key, aspect)
-}
 
 /// The commits an undo of `branch` rewinds: its head's undo group, newest
 /// first, and the commit it rewinds to.
@@ -75,17 +69,6 @@ fn cancel_effects(
     Ok(writes)
 }
 impl Home {
-    /// Inspect memo headers and dependency metadata without reading results.
-    pub fn visit_memos<T, E: From<Error>>(
-        &self,
-        select: impl Fn(&worth_relational::StoredCell) -> Option<T>,
-        visit: impl FnMut(T, &[Value]) -> Result<(), E>,
-    ) -> Result<(), E> {
-        self.root()?
-            .home_rows
-            .visit_memos(self.store().is_snapshot(), select, visit)
-    }
-
     /// Publishes the delta `delta` decides under the lanes of `branches`, for the operation
     /// `pass` admitted; a delta that moves no branch is decided under the home lane.
     pub(super) fn moved<Op: GatedOp>(
@@ -329,57 +312,6 @@ impl Home {
         }
         tx.record_movement(kind);
         self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary)
-    }
-    /// Writes a tier-two memo row. It reads nothing, so it never conflicts
-    /// with — and never overwrites — a concurrent grant change.
-    pub fn memo_put(
-        &self,
-        key: EntityId,
-        aspect: SchemaAspectId,
-        fields: Option<Vec<Value>>,
-    ) -> Result<Receipt, Error> {
-        self.memo_put_batch(aspect, &[(key, fields)])
-    }
-    /// One root delta for a released reading and its demanded readings.
-    pub fn memo_put_batch(
-        &self,
-        aspect: SchemaAspectId,
-        rows: &[(EntityId, Option<Vec<Value>>)],
-    ) -> Result<Receipt, Error> {
-        let pass = admit::<MemoPutOp>(&self.shared.admission)?;
-        self.moved(&pass, &[], |_, _| {
-            let writes = rows
-                .iter()
-                .map(|(key, fields)| {
-                    LoggedWrite::authored(memo_key(*key, aspect), fields.clone().map(cell))
-                })
-                .collect();
-            Ok(RootDelta::transaction(Vec::new(), writes))
-        })
-    }
-    /// The tier-two memo row at `key`. One retired since this root was
-    /// shown may have lost its spilled output, and the writer of a
-    /// snapshot's directory may move or unlink any: that is a miss.
-    /// Check inline metadata on this same root before fetching any spilled field.
-    pub fn memo(
-        &self,
-        key: EntityId,
-        aspect: SchemaAspectId,
-        accepts: impl FnOnce(&worth_relational::StoredCell) -> bool,
-    ) -> Result<Option<Vec<Value>>, Error> {
-        let root = self.root()?;
-        let Some(row) = root.home_rows.get(&memo_key(key, aspect))? else {
-            return Ok(None);
-        };
-        if !accepts(row.cell()) {
-            return Ok(None);
-        }
-        match row.cell().materialize(root.home_rows.pages()) {
-            Ok(fields) => Ok(Some(fields.to_vec())),
-            Err(Error::Store(worth_store::Error::BlobMissing { .. })) => Ok(None),
-            Err(Error::Store(_)) if self.store().is_snapshot() => Ok(None),
-            Err(error) => Err(error),
-        }
     }
 }
 

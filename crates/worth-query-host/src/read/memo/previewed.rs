@@ -4,7 +4,7 @@
 //! trusted, so whatever moved in between is a miss.
 use std::sync::Arc;
 
-use worth_query_decl::{decode_atomic, Declares, Producer, ProducerDecl, WorthProducer};
+use worth_query_decl::{Declares, Producer, ProducerDecl, WorthProducer};
 use worth_relational::{ReadingKey, ReadsToCompare};
 
 use super::persisted::Slot;
@@ -67,13 +67,15 @@ impl<P> PinnedSnapshot<P> {
     /// Answers `reading` on an unpublished head: from a committed memo or an
     /// earlier preview that its changes leave valid, else by running it. It
     /// writes nothing, advances no branch graph and joins no flight.
-    pub(super) fn produce_unpublished<W: WorthProducer, F: From<Error>>(
+    pub(super) fn produce_unpublished<W: WorthProducer, F: From<Error>, T>(
         &self,
         (decl, identity): (ProducerDecl, [u8; 32]),
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
+        produce: Option<impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>>,
         call: &mut Call,
-    ) -> Result<W::Output, F>
+        decode: impl Fn(&Cached) -> Result<T, Error>,
+        fresh: fn(W::Output) -> T,
+    ) -> Result<Option<T>, F>
     where
         P: Declares<Producer, W>,
     {
@@ -86,7 +88,7 @@ impl<P> PinnedSnapshot<P> {
                 && let Some(view) = disclosure.relying(pinned, &local)?
             {
                 call.evidence.get_mut().hit(&local, view);
-                return Ok(decode_atomic(&local.value).map_err(Error::from)?);
+                return Ok(Some(decode(&local)?));
             }
             let committed = match dependencies::preview(pinned, &disclosure, identity)? {
                 Some(answer) => Some(answer),
@@ -105,16 +107,19 @@ impl<P> PinnedSnapshot<P> {
                 if let Some(answers) = earlier {
                     call.preview(pinned, answers);
                 }
-                return Ok(decode_atomic(&cached.value).map_err(Error::from)?);
+                return Ok(Some(decode(&cached)?));
             }
         }
+        let Some(produce) = produce else {
+            return Ok(None);
+        };
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
         if reusable && pinned.records() && !evidence.incomplete {
             let from = (disclosure.commit(), None);
             let slot = Slot::open(pinned, (decl, identity), &reading, disclosure)?;
             let Some(cached) = evidence.complete(pinned, value, slot.demand, from)? else {
-                return Ok(output);
+                return Ok(Some(fresh(output)));
             };
             let memo = &pinned.core.memo;
             let charge =
@@ -124,6 +129,6 @@ impl<P> PinnedSnapshot<P> {
                 call.preview(pinned, Answers::from([(key, answer)]));
             }
         }
-        Ok(output)
+        Ok(Some(fresh(output)))
     }
 }

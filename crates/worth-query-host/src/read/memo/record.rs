@@ -4,9 +4,9 @@ use super::{keys, Confined, Error, Pinned};
 use crate::memo::stored::{producer, stamp};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{ProducerDecl, WorthProjection, WorthRow};
+use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
 use worth_relational::{ReadSession, RecordedRead as Read, RecordedReads};
-use worth_value::{decode_admitted, DecodeBudget, Value};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
     reads
@@ -56,15 +56,24 @@ pub(super) fn direct(
     }
     Ok(())
 }
+// Keep the unpartitioned operand in its original single-value format.
+pub(super) fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
+    let (key, area) = crate::read::pairs::spatial_selection(name, probe)?;
+    Ok(match key {
+        Some(key) => encode_column(&(key.clone(), area.clone()))?.into_vec(),
+        None => encode_column(area)?.into_vec(),
+    })
+}
+
 pub(super) fn predicate(
     pinned: &Pinned,
     session: &mut ReadSession,
-    probe: Probe,
+    probe: Probe<'_>,
     operands: Vec<u8>,
 ) -> Result<(), Error> {
     let core = &pinned.core;
     match probe {
-        Probe::Spatial(index) => {
+        Probe::Spatial(index, projection) => {
             let lower = core.lowered.index(index)?;
             let table = lower.table;
             let crate::schema::IndexPlan::Spatial {
@@ -76,9 +85,13 @@ pub(super) fn predicate(
             else {
                 return Err(Error::Undeclared { name: index });
             };
-            // Every area of an index projects the same columns, so once the
-            // index itself is recorded its operands need no decoding.
-            if session.covers_areas(index, table) {
+            // Pair selection depends only on membership. A probe returning
+            // the rows of this same index needs their entire projection.
+            let layout = core.lowered.layout(table)?;
+            let projected = projection
+                .cloned()
+                .unwrap_or_else(|| layout.slots.iter().map(|s| s.aspect).collect());
+            if session.covers_areas(index, table, &projected) {
                 return Ok(());
             }
             let (partition, area) = if partition.is_some() {
@@ -95,13 +108,6 @@ pub(super) fn predicate(
             };
             let (lo, hi) =
                 crate::schema::bounds(&area, axes).ok_or(Error::Undeclared { name: index })?;
-            let projected = core
-                .lowered
-                .layout(table)?
-                .slots
-                .iter()
-                .map(|s| s.aspect)
-                .collect();
             session.observe(Read::Area {
                 aspect,
                 partition,

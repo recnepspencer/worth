@@ -1,5 +1,6 @@
 //! Settled pairs by one of their ends.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use worth_query_decl::IndexProbe;
 
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
@@ -22,15 +23,42 @@ pub(crate) enum Side {
     Right,
 }
 
-/// The pairs of one end, by the sides it may stand on.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "worth.settled.selection")]
+#[repr(u8)]
+enum Selection {
+    End(EntityId) = 0,
+    Window(Option<Value>, Value) = 1,
+}
+
+/// A single end or a spatial self-join.
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.settled.pairs_of")]
 pub(crate) struct PairsOf {
     either: bool,
     right: bool,
-    end: EntityId,
+    selection: Selection,
     /// The clearance asked for, as bits.
     within: Option<u64>,
+}
+
+pub(crate) fn spatial_selection<'a>(
+    name: &'static str,
+    probe: &'a IndexProbe,
+) -> Result<(Option<&'a Value>, &'a Value), Error> {
+    Ok(match probe {
+        IndexProbe::Overlaps(area) => (None, area),
+        IndexProbe::OverlapsIn(key, area) => (Some(key), area),
+        IndexProbe::Exact(_)
+        | IndexProbe::All(_)
+        | IndexProbe::Any(_)
+        | IndexProbe::Range(..)
+        | IndexProbe::Predecessor { .. }
+        | IndexProbe::Successor { .. }
+        | IndexProbe::Stab(_) => {
+            return Err(Error::unsupported(name, "expected spatial selection"))
+        }
+    })
 }
 
 impl PairsOf {
@@ -42,6 +70,26 @@ impl PairsOf {
         let Value::Entity(end) = end else {
             return Err(corrupt());
         };
+        Self::request::<W>(side, Selection::End(end), clearance)
+    }
+
+    pub(crate) fn window<W: WorthPairProducer>(
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<Self, Error> {
+        let (key, area) = spatial_selection(W::NAME, probe)?;
+        let selection = Selection::Window(key.cloned(), area.clone());
+        if W::PAIRS.left.name() != W::PAIRS.right.name() {
+            return Err(Error::unsupported(W::NAME, "expected a spatial self-join"));
+        }
+        Self::request::<W>(Side::Left, selection, Some(clearance))
+    }
+
+    fn request<W: WorthPairProducer>(
+        side: Side,
+        selection: Selection,
+        clearance: Option<f64>,
+    ) -> Result<Self, Error> {
         if let Some(clearance) = clearance {
             let declared = matches!(
                 W::PAIRS.left.kind(),
@@ -58,7 +106,7 @@ impl PairsOf {
         Ok(Self {
             either: W::PAIRS.joins_itself(),
             right: side == Side::Right,
-            end,
+            selection,
             within: clearance.map(f64::to_bits),
         })
     }
@@ -79,12 +127,22 @@ impl PairsOf {
         by: &Settling,
         routes: &mut PageRoutes,
     ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
-        let end = Value::Entity(self.end);
+        let id = match &self.selection {
+            Selection::End(id) => *id,
+            Selection::Window(key, area) => {
+                let probe = match key {
+                    Some(key) => IndexProbe::OverlapsIn(key.clone(), area.clone()),
+                    None => IndexProbe::Overlaps(area.clone()),
+                };
+                return self.selected(view, lowered, by, routes, &probe);
+            }
+        };
+        let end = Value::Entity(id);
         let named = |aspect| view.ordered(aspect, 0, end.clone()..=end.clone());
         let mut ids = BTreeSet::new();
         for &side in self.sides() {
             let aspect = *by.sides.get(side).ok_or_else(corrupt)?;
-            routes.posting(aspect, self.end);
+            routes.posting(aspect, id);
             ids.extend(named(aspect)?);
         }
         for &side in self.sides() {
@@ -100,8 +158,54 @@ impl PairsOf {
                 rows.push((row.entity(), slots));
             }
         }
-        let gaps = coverage(view, lowered, (by.table, self.sides(), self.end), routes)?;
+        let gaps = coverage(view, lowered, (by.table, self.sides(), id), routes)?;
         Ok((rows, gaps))
+    }
+
+    fn selected(
+        &self,
+        view: &ReadView,
+        lowered: &Lowered,
+        by: &Settling,
+        routes: &mut PageRoutes,
+        probe: &IndexProbe,
+    ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
+        let end = by.ends.first().ok_or_else(corrupt)?;
+        let index = lowered.index(end.index)?;
+        let layout = lowered.layout(end.table)?;
+        let predicate = crate::schema::Predicate::new(end.index, index.plan, probe)?;
+        let window = predicate.window.as_ref().ok_or_else(corrupt)?;
+        let clearance = f64::from_bits(self.within.ok_or_else(corrupt)?);
+        let fields: Vec<_> = std::iter::once(window.field)
+            .chain(window.partition)
+            .collect();
+        let aspects = fields
+            .iter()
+            .map(|&i| layout.aspect_of(i))
+            .collect::<Result<Vec<_>, _>>()?;
+        let candidates = crate::disclose::candidates(view, &predicate, &aspects)?;
+        let mut selected = BTreeMap::new();
+        for (row, slots) in crate::disclose::decode((layout, &fields), candidates)? {
+            let value = |i: usize| slots.get(i)?.as_ref()?.value();
+            if window.admits(value) {
+                let area = value(window.field)
+                    .and_then(|v| bounds(v, window.axes))
+                    .ok_or_else(corrupt)?;
+                selected.insert(row.entity(), (area, grown(area, clearance)));
+            }
+        }
+        let ids = view.settled_pairs_in(&by.sides, by.gap(0), &selected, routes)?;
+        let rows = disclose_rows(view, lowered.layout(by.table)?, &ids)?;
+        let ends = selected
+            .keys()
+            .flat_map(|&id| [(by.table, 0, id), (by.table, 1, id)]);
+        let upstream = super::settled::partitioned(lowered, end.index, probe)?
+            .map(|(by, side, key)| (by.table, side, key));
+        let gaps = super::coverage::coverage_for(view, lowered, ends.chain(upstream), routes)?;
+        Ok((
+            rows.into_iter().map(|(r, s)| (r.entity(), s)).collect(),
+            gaps,
+        ))
     }
 
     /// Whether the boxes of `pair` meet within the clearance asked for. The
@@ -189,6 +293,22 @@ impl<P> PinnedSnapshot<P> {
         self.paired::<W>(&asked, &mut PageRoutes::default())
     }
 
+    /// Canonical pairs with both ends in the same disclosed spatial
+    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    pub fn settled_pairs_in<W: WorthPairProducer>(
+        &self,
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.paired::<W>(
+            &PairsOf::window::<W>(probe, clearance)?,
+            &mut PageRoutes::default(),
+        )
+    }
+
     pub(crate) fn paired<W: WorthPairProducer>(
         &self,
         asked: &PairsOf,
@@ -207,6 +327,19 @@ impl<P> PinnedSnapshot<P> {
 }
 
 impl<P> PreviewSnapshot<'_, P> {
+    /// Canonical pairs with both ends in the same disclosed spatial
+    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    pub fn settled_pairs_in<W: WorthPairProducer>(
+        &self,
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.settled.settled_pairs_in::<W>(probe, clearance)
+    }
+
     pub fn pairs_of<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,

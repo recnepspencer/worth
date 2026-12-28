@@ -2272,7 +2272,17 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   admitted subject. Both add dependencies to the parent [memo](memoization.md).
   In a compute job, `confined.produce_ordered::<Child, _>(ctx.work(), &items,
   reading, callback)` runs independent nested readings on the job's workers
-  and answers in item order.
+  and answers in item order. To schedule only absent children, use
+  `let batch = confined.prepare_ordered::<Child, _>(&items, reading)?;`.
+  `batch.hits()` has one optional answer per item. `batch.missing()` gives
+  the original positions and inputs for work still to do. Finish with
+  `batch.complete_ordered(ctx.work(), callback)?`. A concurrent reader may
+  have supplied an answer in the meantime. Use hit status only to schedule
+  work. The result must be the same for every mix of hits and misses.
+  For large immutable outputs, keep a `SharedOutputs::default()` per output
+  type. `pin.produce_shared::<W>(&outputs, reading, produce)?` returns an
+  `Arc<W::Output>`. Readers sharing the handle decode an encoded resident
+  answer once. Eviction or reopening the home starts a new admission.
   Concurrent equivalent readings share one successful computation unless
   the producer requires a fresh occurrence. If the producer fails, panics
   or reads through a changed disclosure, waiting callers retry with their
@@ -2291,7 +2301,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   names the result for inspection without mutating the entity. Use one
   distinct field per independent result, including nested demands.
   `pin.impact` and `pin.why_derived` include valid saved readings for
-  this branch and audience. The explanation's `commits` pairs authored
+  this branch and audience. Use
+  `pin.impact_many(&[(part.id(), Part::MESH.id())], budget)?` to inspect
+  multiple seeds on one graph. Each seed gets the full budget and a report
+  in request order, including repeated seeds. The explanation's `commits` pairs authored
   inputs with their latest disclosed changes when branch accounts are
   readable. Unnamed results have no field of their own. Reading a stored
   field does not demand the memo associated with that field. Only a
@@ -2901,7 +2914,13 @@ that agree on all of them count. An empty page with a gap does not mean clear. `
 rows only when there is no gap. `pairs_of_right` starts from the right end of
 a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
-settled. `settled::<I>` and `live_settled::<I>` read a spatial index of the row
+settled. For a spatial self-join, use
+`pin.settled_pairs_in::<FindNear>(&probe, clearance)?`. Make `probe` with
+`IndexProbe::overlapping(area)` or `IndexProbe::overlapping_in(root, area)`.
+Both ends must be in the selection. The page contains each decided pair once
+and reports gaps, including upstream gaps in the partition. A confined read
+tracks the selection even when no pairs match.
+`settled::<I>` and `live_settled::<I>` read a spatial index of the row
 partitioned by one of its key fields, with the same gaps. A live one wakes for
 settled rows that touch its box and for any change to the rows behind a gap.
 

@@ -135,7 +135,10 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             }
         }
         SystemCluster::RecordExpiries => worth_relational::decode_expiry_target(fields).map(|_| ()),
-        SystemCluster::Memo | SystemCluster::Tags | SystemCluster::BlobCustody => Ok(()),
+        SystemCluster::MemoPostings
+        | SystemCluster::Memo
+        | SystemCluster::Tags
+        | SystemCluster::BlobCustody => Ok(()),
     }
 }
 

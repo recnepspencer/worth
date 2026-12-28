@@ -139,6 +139,14 @@ fn persisted_causes_hide_supplier_inaccessible_subjects_inputs_and_cutoffs() {
             ..BUDGET
         };
         let forward = pin.impact(source, Part::X, one).unwrap();
+        assert_eq!(
+            pin.impact_many(
+                &[(source.id(), Part::X.id()), (secret.id(), Part::X.id())],
+                one
+            )
+            .unwrap(),
+            [forward.clone(), pin.impact(secret, Part::X, one).unwrap()]
+        );
         let back = pin.why_derived(shown, Part::Y, one).unwrap().unwrap();
         assert_eq!(forward.derived, [(shown.id(), Part::Y.id())]);
         assert!(!forward.truncated && !back.truncated);
@@ -231,4 +239,34 @@ fn a_saved_answer_explains_only_while_its_own_rows_stand() {
     assert_eq!(derived(&set(far, 70)), named);
     assert!(derived(&set(source, 71)).is_empty());
     assert_eq!(derived(&pin), named);
+}
+
+#[test]
+fn batched_impact_visits_only_matching_postings_once_in_request_order() {
+    let (home, s) = editor_home();
+    let ids = parts(&s, 66);
+    let pin = s.pin().unwrap();
+    for pair in ids.as_chunks::<2>().0 {
+        home.produce_persisted::<PartCount>(
+            &pin,
+            Reading::for_rows(b"edge", &[pair[0].id()]).publishes(pair[1], Part::Y),
+            |r| Ok(r.field(pair[0], Part::X)?.present().unwrap() as u64),
+        )
+        .unwrap();
+    }
+    let visits = || home.diagnostics().reading_stats().causal_memos;
+    let seeds = [64, 0, 1, 64];
+    let start = visits();
+    let reports = pin
+        .impact_many(&seeds.map(|i| (ids[i].id(), Part::X.id())), BUDGET)
+        .unwrap();
+    assert_eq!(visits() - start, 2);
+    assert_eq!(reports[0].derived, [(ids[65].id(), Part::Y.id())]);
+    assert!(reports[2].derived.is_empty());
+    for (i, report) in seeds.into_iter().zip(reports) {
+        assert_eq!(report, pin.impact(ids[i], Part::X, BUDGET).unwrap());
+    }
+    let start = visits();
+    assert!(pin.why_derived(ids[1], Part::Y, BUDGET).unwrap().is_some());
+    assert_eq!(visits() - start, 1);
 }
