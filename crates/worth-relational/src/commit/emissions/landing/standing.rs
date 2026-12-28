@@ -4,12 +4,27 @@
 //! wins, and a name both moved leaves the writer to the target's head.
 use super::{record, Error, Landing, Remap, RowKey, RowSpace, Tx};
 use crate::commit::emissions::{boundary::owner_of, import::source_name, previous};
+use crate::derived::Target;
 use crate::naming::{lineage_key, lineage_record, Record};
-use crate::schema::{Holder, Incoming, Local, Standing};
+use crate::schema::{Holder, Incoming, Local, Schema, Standing};
 use crate::Transition;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
+
+impl Incoming {
+    /// These terminal writers have a different departing image even when
+    /// every row they track is unchanged.
+    pub(in crate::commit) fn writers(&self, schema: &Schema) -> Vec<Target> {
+        self.sets
+            .keys()
+            .filter_map(|key| {
+                let (number, _) = schema.producer(key.aspect())?;
+                Some(Target::root(number, key.entity()))
+            })
+            .collect()
+    }
+}
 
 impl Tx {
     /// A pick or inverse replays one change against the target's rows, so

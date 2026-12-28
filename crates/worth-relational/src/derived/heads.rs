@@ -207,13 +207,18 @@ impl DerivedHeads {
         head: CommitId,
         rows: (&RowSpace, &RowSpace),
         changes: &[RowChange],
+        writers: &[Target],
     ) -> Result<DerivedState, Error> {
-        match self.entry(branch) {
+        let mut state = match self.entry(branch) {
             Some(entry) if entry.head == head && !entry.deferred => {
-                entry.open_for_changes(schema, rows, changes)
+                entry.open_for_changes(schema, rows, changes, writers)?
             }
-            _ => self.state_at(schema, branch, head, rows.0),
+            _ => self.state_at(schema, branch, head, rows.0)?,
+        };
+        if !writers.is_empty() {
+            state.reschedule(schema, rows.0, writers)?;
         }
+        Ok(state)
     }
 
     /// The state of `branch` at `head` when one was kept; never a rebuilt one.

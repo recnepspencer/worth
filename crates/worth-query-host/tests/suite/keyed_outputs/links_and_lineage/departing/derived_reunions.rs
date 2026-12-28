@@ -1,0 +1,298 @@
+//! A terminal writer's subject is an emitted row. Reuniting its pieces
+//! can change their lineage without changing a single byte of that row.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity = "demo.input")]
+pub struct Input {
+    pub split: bool,
+    pub left: u64,
+    pub right: u64,
+}
+#[derive(WorthSchema)]
+#[worth(entity = "demo.piece")]
+pub struct Piece {
+    pub number: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "demo.roles")]
+#[repr(u16)]
+pub enum Role {
+    Member = 1,
+}
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace="demo.side", role=Role)]
+pub struct Side {
+    index: u64,
+}
+#[derive(WorthNamingScheme)]
+#[worth(scheme="demo.names", entity=Piece, role=Role, split(Member=Side))]
+pub struct Names;
+
+#[derive(WorthSchema)]
+#[worth(relation="demo.held",from=Input,to=Piece,on_delete=detach)]
+pub struct Held;
+#[derive(WorthSchema)]
+#[worth(relation="demo.required",from=Input,to=Piece)]
+pub struct Required;
+#[derive(WorthQuery)]
+#[worth(query="demo.pieces",from=Piece,public,order_by(number))]
+pub struct Pieces;
+
+#[derive(WorthSchema)]
+#[worth(entity = "demo.posting")]
+pub struct Posting {
+    pub split: bool,
+    pub value: u64,
+}
+#[derive(WorthProducer)]
+#[worth(producer="demo.post", evaluation=fresh, output=bool, reads(Input), required, emits(Posting))]
+pub struct Post;
+#[derive(WorthProducer)]
+#[worth(producer="demo.partition", evaluation=fresh, output=bool, reads(Posting), required, emits(Piece))]
+pub struct Partition;
+#[derive(WorthAction)]
+#[worth(action = "demo.edit", writes(Input, Held, Required))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Demo;
+    name:"demo.core",
+    entities:[Input,Posting,Piece], relations:[Held,Required], queries:[Pieces], actions:[Edit], producers:[Post,Partition], naming:[Names],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
+    let posts = calls.clone();
+    Home::<Demo>::builder(RamMedia::new(disk), config())
+        .produce_terminal_rows::<Post, Input>(0, move |r, id, rows| {
+            posts.fetch_add(1, Ordering::Relaxed);
+            let split = r.field(id, Input::SPLIT)?;
+            let value = if priced {
+                r.field(id, Input::LEFT)? + r.field(id, Input::RIGHT)?
+            } else {
+                30
+            };
+            rows.put(b"post", Posting { split, value })?;
+            Ok(split)
+        })
+        .produce_terminal_rows::<Partition, Posting>(1, move |r, id, rows| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            let split = r.field(id, Posting::SPLIT)?;
+            let value = r.field(id, Posting::VALUE)?;
+            let old = r.departing::<Piece>()?;
+            match (split, old.as_slice()) {
+                (false, []) => {
+                    let whole = rows.put(b"whole", Piece { number: value })?;
+                    rows.name(whole, NamePlan::renewable_birth::<Names>(b"root"))?;
+                }
+                (false, [a, b]) => {
+                    let joined = rows.put(b"joined", Piece { number: value })?;
+                    rows.name(joined, NamePlan::merge(&[a.key(), b.key()]))?;
+                }
+                (true, [parent]) => {
+                    for index in 1u64..=2 {
+                        let mut key = index.to_be_bytes().to_vec();
+                        key.extend(parent.key());
+                        let piece = rows.put(
+                            &key,
+                            Piece {
+                                number: index + value,
+                            },
+                        )?;
+                        rows.name(
+                            piece,
+                            NamePlan::split::<Names, _>(parent.key(), Role::Member, Side { index }),
+                        )?;
+                    }
+                }
+                _ => {
+                    for p in old {
+                        rows.put(p.key(), Piece { number: value })?;
+                    }
+                }
+            }
+            Ok(split)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+type PieceHistory = EntityLineage<EntityRef<Piece>>;
+
+fn pieces(v: &impl SnapshotRead<Demo>) -> Result<Vec<PieceHistory>, Error> {
+    v.query(Pieces)?
+        .rows()
+        .iter()
+        .map(|row| Ok(v.lineage_of(row.id()?)?.unwrap()))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum Reunion {
+    Source,
+    Target,
+    SplitBeforeFork,
+    TargetStillSplit,
+}
+
+fn check(
+    v: &impl SnapshotRead<Demo>,
+    input: EntityRef<Input>,
+    root: &PieceHistory,
+    expected: &[PieceHistory],
+    links: (bool, bool),
+) -> Result<(), Error> {
+    assert_eq!(pieces(v)?, expected);
+    let edited = v.row(input)?;
+    assert_eq!((edited.left, edited.right), (10, 20));
+    if let [joined] = expected {
+        assert_eq!(v.row(joined.entity)?.number, 30);
+        assert_eq!(v.edge::<Held>(input, joined.entity)?, links.0);
+        assert_eq!(v.edge::<Required>(input, joined.entity)?, links.1);
+        for name in [root.name, joined.name] {
+            assert_eq!(
+                v.resolve_name(name, NameSelection::Exact)?,
+                ResolvedName::Exact(joined.entity.id())
+            );
+        }
+    }
+    Ok(())
+}
+
+fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
+    let disk = RamDisk::new();
+    let home = open(&disk, priced, Arc::default());
+    let owner = principal(&home, "owner", OWNER);
+    let session = home.session(owner).unwrap();
+    let (input, _) = session
+        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            d.insert(Input {
+                split: false,
+                left: 0,
+                right: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let set = |split| {
+        session
+            .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+                d.set(input, Input::SPLIT, split)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    let current = || pieces(&session.pin().unwrap()).unwrap();
+    let root = current().remove(0);
+    if matches!(history, Reunion::SplitBeforeFork) {
+        set(true);
+    }
+    let branches = session.branches();
+    let side = branches.create("cut").unwrap();
+    branches.switch(side).unwrap();
+    let reunite = || {
+        if !matches!(history, Reunion::SplitBeforeFork) {
+            set(true);
+        }
+        let parts = current();
+        assert_eq!(parts.len(), 2);
+        assert!(parts.iter().all(|p| p.parents == [root.name]));
+        set(false);
+        let joined = current().remove(0);
+        assert_ne!(joined.entity, root.entity);
+        assert_ne!(joined.name, root.name);
+        let mut parents: Vec<_> = parts.iter().map(|p| p.name).collect();
+        parents.sort();
+        assert_eq!(joined.parents, parents);
+        joined
+    };
+    let source = (!matches!(history, Reunion::Target)).then(reunite);
+    session
+        .act::<Edit, _>(Run::Fresh, owner, None, |d| {
+            d.set(input, Input::LEFT, 10)?;
+            if let Some(joined) = &source {
+                if links.0 {
+                    d.relate::<Held>(input, joined.entity)?;
+                }
+                if links.1 {
+                    d.relate::<Required>(input, joined.entity)?;
+                }
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    if let Some(joined) = &source {
+        assert_eq!(current(), std::slice::from_ref(joined));
+        let v = session.pin().unwrap();
+        assert_eq!(v.edge::<Held>(input, joined.entity).unwrap(), links.0);
+        assert_eq!(v.edge::<Required>(input, joined.entity).unwrap(), links.1);
+    }
+    branches.switch(MAIN).unwrap();
+    let expected = if matches!(history, Reunion::TargetStillSplit) {
+        set(true);
+        let parts = current();
+        assert_eq!(parts.len(), 2);
+        parts
+    } else {
+        vec![source.unwrap_or_else(reunite)]
+    };
+    session
+        .act::<Edit, _>(Run::Fresh, owner, None, |d| d.set(input, Input::RIGHT, 20))
+        .and_then(Acted::executed)
+        .unwrap();
+
+    let review = branches.preview_merge(side, None).unwrap();
+    assert!(!review.fast_forward());
+    let choices = review.resolutions();
+    review
+        .with_candidate(&choices, |v| check(v, input, &root, &expected, links))
+        .unwrap();
+    branches
+        .merge_branch(side, Some(&choices), Some(review.digest()), None)
+        .unwrap();
+    check(&session.pin().unwrap(), input, &root, &expected, links).unwrap();
+    home.checkpoint().unwrap();
+    drop(session);
+    drop(home);
+    disk.crash();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let reopened = open(&disk, priced, calls.clone());
+    check(
+        &reopened.session(owner).unwrap().pin().unwrap(),
+        input,
+        &root,
+        &expected,
+        links,
+    )
+    .unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn source_only_reunion_when_the_input_value_returns_to_the_fork() {
+    exercise(Reunion::Source, false, (false, false));
+}
+
+#[test]
+fn the_joined_piece_keeps_its_links_across_independent_edits() {
+    for links in [(true, false), (true, true)] {
+        exercise(Reunion::Source, false, links);
+        exercise(Reunion::Source, true, links);
+        exercise(Reunion::SplitBeforeFork, true, links);
+    }
+    exercise(Reunion::Source, true, (false, false));
+}
+
+#[test]
+fn a_target_reunion_survives_an_unchanged_posting() {
+    exercise(Reunion::Target, false, (false, false));
+}
+
+#[test]
+fn a_target_split_survives_a_source_reunion() {
+    exercise(Reunion::TargetStillSplit, false, (false, false));
+}
