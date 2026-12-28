@@ -19,6 +19,7 @@ use super::fixture::{clock, open, SCOPE};
 mod kept_previews;
 mod merged_chains;
 mod previewed_landings;
+mod purposed_drafts;
 mod unloadable_readers;
 
 const CHAIN: TableId = TableId::new(30);

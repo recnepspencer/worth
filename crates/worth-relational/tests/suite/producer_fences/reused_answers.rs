@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_id::CommitId;
 use worth_relational::{settle_unsealed, Advance, Advancing, BranchRef};
 
-type Runs = Arc<AtomicUsize>;
+pub(super) type Runs = Arc<AtomicUsize>;
 
 /// `WINNER` is `factor` times the member's own score.
-fn scaled(factor: i64, runs: &Runs) -> Schema {
+pub(super) fn scaled(factor: i64, runs: &Runs) -> Schema {
     let runs = runs.clone();
     let scale = DerivedDecl::tracked(WINNER, move |reads, id| {
         runs.fetch_add(1, Ordering::Relaxed);
@@ -25,22 +25,23 @@ fn scaled(factor: i64, runs: &Runs) -> Schema {
         .unwrap()
 }
 
-struct World {
-    db: Race,
-    base: Arc<DbRoot>,
-    team: EntityId,
-    member: EntityId,
+pub(super) struct World {
+    pub(super) db: Race,
+    pub(super) base: Arc<DbRoot>,
+    pub(super) team: EntityId,
+    pub(super) member: EntityId,
 }
 
 impl World {
-    fn new(schema: Schema) -> Self {
+    pub(super) fn new(schema: Schema) -> Self {
         let db = Race::new(schema);
-        let mut seed = db.begin(&db.genesis, 1);
-        let team = seed
-            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
-            .unwrap();
-        let member = joined(&mut seed, team);
-        let base = db.publish(&db.genesis, &db.seal(seed), 1);
+        let scope = ScopeKey::__from_raw_storage(1);
+        let mut rows = None;
+        let base = db.seeded(scope, |seed| {
+            let team = seed.create_owner(TEAM, scope).unwrap();
+            rows = Some((team, joined(seed, team)));
+        });
+        let (team, member) = rows.unwrap();
         Self {
             db,
             base,
@@ -49,25 +50,25 @@ impl World {
         }
     }
 
-    fn reference(&self) -> BranchRef {
+    pub(super) fn reference(&self) -> BranchRef {
         *self.base.reference(MAIN).unwrap()
     }
 
     /// A draft that sets the member's score to 5.
-    fn edit(&self, nonce: u64) -> Tx {
+    pub(super) fn edit(&self, nonce: u64) -> Tx {
         let mut tx = self.db.begin(&self.base, nonce);
         tx.put(self.member, SCORE, vec![Value::Int(5)]).unwrap();
         tx
     }
 
-    fn settled(&self, nonce: u64) -> Tx {
+    pub(super) fn settled(&self, nonce: u64) -> Tx {
         let mut tx = self.edit(nonce);
         settle_unsealed(&mut tx, ExecutionRequestPolicy::Serial).unwrap();
         tx
     }
 
     /// The next member `tx` would give birth to.
-    fn born(&self, mut tx: Tx) -> EntityId {
+    pub(super) fn born(&self, mut tx: Tx) -> EntityId {
         tx.create_child(MEMBER, self.team).unwrap()
     }
 
@@ -79,7 +80,7 @@ impl World {
     }
 }
 
-fn joined(tx: &mut Tx, team: EntityId) -> EntityId {
+pub(super) fn joined(tx: &mut Tx, team: EntityId) -> EntityId {
     let id = tx.create_child(MEMBER, team).unwrap();
     tx.put(id, OWNER, vec![Value::Entity(team)]).unwrap();
     tx.put(id, SCORE, vec![Value::Int(0)]).unwrap();
@@ -125,7 +126,7 @@ fn an_answer_settled_in_another_open_home_or_program_is_refused() {
 }
 
 /// Merging `source`, or adopting a gesture that stands at it.
-fn merging(source: CommitId) -> Advancing {
+pub(super) fn merging(source: CommitId) -> Advancing {
     Advancing {
         advance: Advance::Merge,
         merge_source: Some(source),

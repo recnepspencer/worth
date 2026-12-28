@@ -48,45 +48,56 @@ impl RehearsalIdentity {
         Self {
             home: tx.held.1.registry().clone(),
             program: tx.schema.clone(),
-            reader: tx.rehearsing.reader,
+            reader: tx.settles_for(),
             opening_head: tx.reference,
             transition: tx.transition,
             advancing: tx.advancing,
         }
     }
 
-    fn covers(&self, tx: &Tx) -> bool {
-        tx.held.1.belongs_to(&self.home)
-            && self.program.is(&tx.schema)
-            && self.reader == tx.rehearsing.reader
-            && self.opening_head == tx.reference
-            && self.transition == tx.transition
-            && self.advancing == tx.advancing
+    fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.home, &other.home)
+            && self.program.is(&other.program)
+            && self.reader == other.reader
+            && self.opening_head == other.opening_head
+            && self.transition == other.transition
+            && self.advancing == other.advancing
     }
 }
 
-/// What one draft shares with the other drafts of its operation: whom it is
-/// settled for, the nonce its births are named by, and an earlier settlement
-/// to reuse. The last two are taken up together and given up together.
+/// What one draft shares with the other drafts of its operation. Only this
+/// module can tell its parts apart. A nonce that is not the draft's own is
+/// read from the settlement it came with, so neither is ever held alone.
 #[derive(Clone)]
 pub(super) struct Rehearsing {
-    /// The nonce this draft was opened with, whichever it settles under.
+    /// The nonce this draft was opened with, or the draft it goes on with.
     own: u64,
-    pub(super) nonce: u64,
-    /// Whom it settles for: `None` for the trusted system.
-    pub(super) reader: Option<Reader>,
+    /// Whom trusted work settles for. A draft whose reads are disclosed to
+    /// somebody settles for them, and binds no one here.
+    bound: Option<Reader>,
     /// Offered, then what this draft itself settled.
-    pub(super) earlier: Option<Rehearsal>,
+    earlier: Option<Rehearsal>,
 }
 
 impl Rehearsing {
     pub(super) fn opened(nonce: u64) -> Self {
         Self {
             own: nonce,
-            nonce,
-            reader: None,
+            bound: None,
             earlier: None,
         }
+    }
+
+    /// The same draft, before anything was settled for it.
+    pub(super) fn reopened(&self) -> Self {
+        Self {
+            earlier: None,
+            ..self.clone()
+        }
+    }
+
+    fn nonce(&self) -> u64 {
+        (self.earlier.as_ref()).map_or(self.own, |earlier| earlier.nonce)
     }
 }
 
@@ -109,7 +120,7 @@ impl Rehearsal {
 
     /// Whether `tx` is a later draft of what this one settled.
     pub(super) fn continues(&self, tx: &Tx) -> bool {
-        self.identity.covers(tx)
+        self.identity.is(&RehearsalIdentity::of(tx))
     }
 
     /// The head it was settled on.
@@ -152,18 +163,29 @@ impl Tx {
         let unnamed = !self.has_births() || self.nonce() == rehearsal.nonce;
         let offered = unnamed && rehearsal.continues(self);
         if offered {
-            self.rehearsing.nonce = rehearsal.nonce;
             self.rehearsing.earlier = Some(rehearsal);
         }
         offered
     }
 
-    /// Settles for `reader` from here on.
+    /// Whom it settles for: those its reads are disclosed to, or whom the
+    /// trusted system bound. `None` is the trusted system itself.
+    fn settles_for(&self) -> Option<Reader> {
+        let disclosed = self.authority.disclosure_audience();
+        disclosed.map(Reader::from).or(self.rehearsing.bound)
+    }
+
+    /// Settles for `reader` from here on. Refused for a draft that was begun
+    /// for somebody else.
     pub fn settle_for(&mut self, reader: Option<Reader>) -> Result<(), Error> {
-        if self.rehearsing.reader != reader {
-            self.give_up_rehearsal()?;
-            self.rehearsing.reader = reader;
+        if self.settles_for() == reader {
+            return Ok(());
         }
+        if self.authority.disclosure_audience().is_some() {
+            return Err(Error::Schema("a reader's draft settles for no other"));
+        }
+        self.give_up_rehearsal()?;
+        self.rehearsing.bound = reader;
         Ok(())
     }
 
@@ -183,12 +205,37 @@ impl Tx {
         !self.created.is_empty() || !self.ranked_births.is_empty()
     }
 
+    /// Whether rows of it are named by a nonce that is not its own. They
+    /// stand only beside the settlement that nonce came with.
+    fn named_on_loan(&self) -> bool {
+        self.has_births() && self.nonce() != self.rehearsing.own
+    }
+
     fn give_up_rehearsal(&mut self) -> Result<(), Error> {
-        if self.has_births() && self.rehearsing.nonce != self.rehearsing.own {
+        if self.named_on_loan() {
             return Err(Error::MergePlanChanged);
         }
         self.rehearsing.earlier = None;
-        self.rehearsing.nonce = self.rehearsing.own;
+        Ok(())
+    }
+
+    /// Goes on with the operation of `old`: under its own nonce, and with its
+    /// settlement if that answers for this draft too, as this draft was begun
+    /// and for whom. Refused, with no effect, if it does not and rows of
+    /// `old` are named by the nonce that came with it.
+    pub(super) fn carry_operation(&mut self, old: &Self) -> Result<(), Error> {
+        let next = RehearsalIdentity {
+            advancing: old.advancing,
+            ..RehearsalIdentity::of(self)
+        };
+        let earlier = old.rehearsing.earlier.as_ref();
+        let earlier = earlier.filter(|earlier| earlier.identity.is(&next));
+        if earlier.is_none() && old.named_on_loan() {
+            return Err(Error::MergePlanChanged);
+        }
+        self.advancing = old.advancing;
+        self.rehearsing.own = old.rehearsing.own;
+        self.rehearsing.earlier = earlier.cloned();
         Ok(())
     }
 
@@ -212,6 +259,6 @@ impl Tx {
     }
 
     pub(super) fn nonce(&self) -> u64 {
-        self.rehearsing.nonce
+        self.rehearsing.nonce()
     }
 }

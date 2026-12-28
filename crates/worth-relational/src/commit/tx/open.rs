@@ -19,8 +19,8 @@ impl Tx {
             schema,
             base,
             (branch, reference),
-            actor,
-            (transition, nonce),
+            TxAuthority::opened(actor),
+            (transition, Rehearsing::opened(nonce)),
             (session, pin),
         )
     }
@@ -28,8 +28,8 @@ impl Tx {
         schema: Schema,
         base: Arc<DbRoot>,
         (branch, reference): (BranchId, BranchRef),
-        actor: Option<Audience>,
-        (transition, nonce): (Transition, u64),
+        authority: TxAuthority,
+        (transition, rehearsing): (Transition, Rehearsing),
         (session, pin): (Holder, Arc<super::super::SnapshotPin>),
     ) -> Result<Self, Error> {
         let head = base.graph.get(reference.head)?;
@@ -38,7 +38,7 @@ impl Tx {
             branch,
             reference,
             head_fence: HeadFence::Unset,
-            authority: TxAuthority::opened(actor),
+            authority,
             rows: Draft::new(head.snapshot.rows.clone()),
             imported: Default::default(),
             home: Draft::new(base.home_rows.clone()),
@@ -73,7 +73,7 @@ impl Tx {
             observations: Default::default(),
             previewer: None,
             blobs: Default::default(),
-            rehearsing: Rehearsing::opened(nonce),
+            rehearsing,
             created: Default::default(),
             ranked_births: Default::default(),
             base,
@@ -86,11 +86,10 @@ impl Tx {
             self.schema.clone(),
             self.base.clone(),
             (self.branch, self.reference),
-            None,
-            (self.transition, self.nonce()),
+            self.authority,
+            (self.transition, self.rehearsing.clone()),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
-        tx.authority = self.authority;
         tx.rows = self.rows.over_prefix(prefix);
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
@@ -127,24 +126,23 @@ impl Tx {
             || Ok(self.authority.write_actor().ok_or(Error::StalePlan)?.at()),
             old.lease_deadline,
         )?;
+        self.carry(old)?;
         self.home.adopt(old.home.reads().clone());
         self.rows = old.rows.clone();
         self.indexes = old.indexes.clone();
-        self.carry(old);
         Ok(())
     }
     /// What an action staged and relied on beside its drafts, its indexes
-    /// and what it spends.
-    pub(in crate::commit) fn carry(&mut self, old: &Self) {
+    /// and what it spends. Refused, with no effect, where the operation
+    /// itself cannot be [carried](Self::carry_operation).
+    pub(in crate::commit) fn carry(&mut self, old: &Self) -> Result<(), Error> {
+        self.carry_operation(old)?;
         self.inherit_observations(old);
-        self.rehearsing.nonce = old.nonce();
-        self.rehearsing.reader = old.rehearsing.reader;
         self.imported = old.imported.clone();
         self.catalog = old.catalog.clone();
         self.grant_reads = old.grant_reads.clone();
         self.lease_deadline = old.lease_deadline;
         self.kind = old.kind;
-        self.advancing = old.advancing;
         self.expectations = old.expectations.clone();
         self.head_fence = old.head_fence;
         self.probes = old.probes.clone();
@@ -159,7 +157,6 @@ impl Tx {
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
         self.ranked_births = old.ranked_births.clone();
-        self.rehearsing.earlier =
-            (old.rehearsing.earlier.clone()).filter(|earlier| earlier.continues(self));
+        Ok(())
     }
 }

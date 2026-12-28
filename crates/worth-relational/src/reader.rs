@@ -42,6 +42,12 @@ impl Reader {
     }
 }
 
+impl From<Audience> for Reader {
+    fn from(audience: Audience) -> Self {
+        Self::new(audience.principal()).for_purpose(audience.purpose())
+    }
+}
+
 impl From<EntityId> for Reader {
     fn from(principal: EntityId) -> Self {
         Self::new(principal)

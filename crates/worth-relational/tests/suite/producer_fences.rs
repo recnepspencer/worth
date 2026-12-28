@@ -1,4 +1,5 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
+mod carried_drafts;
 mod causal_history;
 mod combined_fence;
 mod field_work;
@@ -31,9 +32,9 @@ use worth_id::{
     CommitSeq, EntityId, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId,
 };
 use worth_relational::{
-    admit, apply, ActOp, Admission, AspectDecl, ConflictReason, DbRoot, DerivedDecl, DerivedOutput,
-    Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared, RelationDecl, Role,
-    Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
+    admit, apply, ActOp, Admission, AspectDecl, CommitOp, ConflictReason, DbRoot, DerivedDecl,
+    DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared,
+    RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{GraphLaw, Value};
@@ -146,7 +147,16 @@ impl Race {
     }
 
     fn begin_as(&self, actor: Option<Audience>, root: &Arc<DbRoot>, nonce: u64) -> Tx {
-        let pass = admit::<ActOp>(&self.admission).unwrap();
+        self.begin_for::<ActOp>(actor, root, nonce)
+    }
+
+    fn begin_for<Op: CommitOp>(
+        &self,
+        actor: Option<Audience>,
+        root: &Arc<DbRoot>,
+        nonce: u64,
+    ) -> Tx {
+        let pass = admit::<Op>(&self.admission).unwrap();
         let holder = Holder::admit(
             &self.admission,
             Role::Session,
