@@ -33,12 +33,12 @@ pub(crate) use index::IndexDispatch;
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
-pub use linked::LinkedInput;
+pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, Emissions, Holder, Incoming, Local, Occurrence, Opened, Parent, Parents,
-    PlannedName, ProbeRows, Produced, ProducerFailure, RowStore, Standing, StoredDerivedOutput,
-    Terminal,
+    row_layout, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local, Occurrence,
+    Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore, Standing,
+    StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};

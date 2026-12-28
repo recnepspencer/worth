@@ -11,13 +11,14 @@ use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
 use crate::{Error, StoreFault};
 
+// v2-guard: plain-data
 /// Keep the three range keys out of every point dependency. Consecutive
 /// evaluations over the same interval can share these immutable bounds.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct RangeKeys<K> {
-    pub(crate) low: K,
-    pub(crate) high: K,
-    pub(crate) part: Option<K>,
+pub struct RangeKeys<K> {
+    pub low: K,
+    pub high: K,
+    pub part: Option<K>,
 }
 
 /// One read a node's last evaluation made.

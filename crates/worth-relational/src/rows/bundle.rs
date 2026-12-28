@@ -73,6 +73,14 @@ impl EntityBundle {
         }
     }
 
+    pub(super) fn release_spills(&mut self) {
+        for cell in &mut self.cells {
+            if let Some(cold) = cell.released() {
+                *cell = cold;
+            }
+        }
+    }
+
     /// How many aspects the entity holds.
     pub(crate) fn len(&self) -> usize {
         self.aspects.len()

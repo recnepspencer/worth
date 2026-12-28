@@ -52,7 +52,7 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        let id = EntityRef::new(worth_relational::Tx::class_child_id(
+        let id = EntityRef::new(worth_relational::class_child_id(
             E::ENTITY.table(),
             owner.id(),
             key,

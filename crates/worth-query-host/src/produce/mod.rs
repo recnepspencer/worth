@@ -31,7 +31,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, Unproduced};
+use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
 use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
@@ -261,19 +261,11 @@ impl ProducerRegistry {
             .filter_map(|row| program.entity(row))
             .map(|entity| (entity.table(), *entity))
             .collect();
-        let mut linked = Vec::new();
-        for input in decl.linked_inputs() {
-            let layout = (program.entity(input.end()))
-                .and_then(|e| layouts.get(&e.table()))
-                .filter(|_| input.relation().from() == subject.name())
-                .ok_or(Error::ReleaseUnavailable)?;
-            let lowered = LinkedInput {
-                relation: input.relation().kind().get(),
-                back: input.back().map(|back| back.kind().get()),
-                field: layout.aspect_of(input.field().index())?,
-            };
-            linked.push((*input, lowered));
+        let inputs = decl.linked_inputs();
+        if inputs.iter().any(|i| i.relation().from() != subject.name()) {
+            return Err(Error::ReleaseUnavailable);
         }
+        let linked = fetch::links(layouts, inputs)?;
         let read = reads::Inputs {
             subject: *subject,
             linked: linked.clone(),

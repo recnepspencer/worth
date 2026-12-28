@@ -11,7 +11,7 @@ use worth_value::GraphLaw;
 
 const INPUT: LinkedInput = LinkedInput {
     relation: 20,
-    back: None,
+    target: worth_relational::LinkedTarget::Direct,
     field: LABEL,
 };
 
@@ -26,7 +26,7 @@ fn schema(identity: Option<u64>) -> Result<Schema, Error> {
         max_in: None,
     });
     let producer = DerivedDecl::tracked(LENGTH, |reads, _| {
-        let value = reads.linked_field(INPUT)?;
+        let value = reads.linked_field(INPUT, None)?;
         Ok(value.map_or(DerivedOutput::Absent, |v| DerivedOutput::Inline(vec![v])))
     })
     .linked_input(INPUT);

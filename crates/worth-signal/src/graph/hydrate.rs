@@ -285,14 +285,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             }
             SettledRead::Range {
                 source,
-                low,
-                high,
+                keys,
                 count,
                 newest,
                 ..
             } => {
                 self.known_source(*source)?;
-                let summary = self.range_summary(source.index(), low, high)?;
+                let summary = self.range_summary(source.index(), &keys.low, &keys.high)?;
                 match summary == CountAndMaxStamp::new(*count, *newest) {
                     true => Ok(()),
                     false => invalid,
@@ -366,14 +365,12 @@ pub(super) fn dep_of<K, G: RegionLaw>(read: SettledRead<K, G>) -> Dep<K, G> {
         },
         SettledRead::Range {
             source,
-            low,
-            high,
-            part,
+            keys,
             count,
             newest,
         } => Dep::Range {
             source: source.index(),
-            keys: std::sync::Arc::new(super::dependency::RangeKeys { low, high, part }),
+            keys,
             seen: CountAndMaxStamp::new(count, newest),
         },
         SettledRead::Region { source, region } => Dep::Region {

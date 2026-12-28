@@ -62,12 +62,12 @@ impl DerivedState {
         &self,
         nodes: impl Iterator<Item = NodeId>,
     ) -> BTreeMap<NodeId, Settled> {
-        self.by_node(self.graph.export_settled_nodes(nodes))
+        self.by_node(Some(nodes))
     }
 
     /// Every target, with the settled state of each the graph can export.
     pub(super) fn export(&self) -> DerivedParts {
-        let mut settled = self.by_node(self.graph.export_settled());
+        let mut settled = self.by_node(None::<[NodeId; 0]>);
         let mut child_specs = BTreeMap::new();
         let mut nodes: Vec<_> = self
             .all_targets()
@@ -209,29 +209,35 @@ impl DerivedState {
 
     fn by_node(
         &self,
-        parts: SettledParts<RowKey, Produced, RowRegions>,
+        nodes: Option<impl IntoIterator<Item = NodeId>>,
     ) -> BTreeMap<NodeId, Settled> {
-        parts
-            .nodes
-            .into_iter()
+        self.graph
+            .settled_outputs(nodes)
             .filter_map(|node| Some((node.node, self.of_settled(node)?)))
             .collect()
     }
 
     /// A node's settled state, if every read is one this crate records: an
     /// output it read is kept by that output's target.
-    fn of_settled(&self, node: SettledNode<RowKey, Produced, RowRegions>) -> Option<Settled> {
+    fn of_settled(
+        &self,
+        node: worth_signal::SettledOutput<
+            '_,
+            Produced,
+            impl Iterator<Item = worth_signal::SettledRead<RowKey, RowRegions>>,
+        >,
+    ) -> Option<Settled> {
         // History keeps this list as long as the commit: spare room in it
         // would be held as long.
-        let mut reads = Vec::with_capacity(node.reads.len());
-        for read in &node.reads {
-            reads.push(self.recorded(read)?);
+        let mut reads = Vec::with_capacity(node.reads.size_hint().0);
+        for read in node.reads {
+            reads.push(self.recorded(&read)?);
         }
         Some(Settled(Arc::new(Settlement {
-            value: node.value?,
+            value: node.value?.clone(),
             changed: node.changed,
             tolerant: node.changed_beyond_tolerance,
-            anchor: node.anchor,
+            anchor: node.anchor.cloned(),
             reads,
             child: self.child_spec(node.node),
         })))
@@ -361,7 +367,9 @@ pub(super) fn load_reads(rows: &RowSpace, settled: &Settled) -> Result<(), Error
     for read in &settled.reads {
         match read {
             Read::Row { key, .. } => rows.get(key).map(drop)?,
-            Read::Range(scan) => rows.range_stamp(&(scan.low..=scan.high)).map(drop)?,
+            Read::Range(scan) => rows
+                .range_stamp(&(scan.keys.low..=scan.keys.high))
+                .map(drop)?,
             // A region holds no page: the graph asks each commit about it.
             Read::Output { .. } | Read::Region { .. } => {}
         }

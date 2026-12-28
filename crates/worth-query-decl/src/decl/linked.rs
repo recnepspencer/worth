@@ -1,15 +1,24 @@
 //! A producer's cross-class inputs: a public projection of the one row its
 //! subject reaches along declared single links.
 
-use crate::{FieldId, FieldRef, FieldType, ProducerDecl, RelationDecl, WorthRelation};
+use crate::{
+    ClassChild, EntityDecl, FieldId, FieldRef, FieldType, ProducerDecl, RelationDecl, WorthRelation,
+};
 
 /// One declared cross-class input: a public projection of the row the
 /// subject reaches along single links.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinkedInput {
     relation: RelationDecl,
-    back: Option<RelationDecl>,
+    target: Target,
     field: FieldId,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Target {
+    Direct,
+    Back(RelationDecl),
+    KeyedChild(EntityDecl),
 }
 
 impl LinkedInput {
@@ -21,7 +30,18 @@ impl LinkedInput {
     /// The link arriving at that target from its sole source, on a path
     /// that turns back to read the source.
     pub const fn back(&self) -> Option<&RelationDecl> {
-        self.back.as_ref()
+        match &self.target {
+            Target::Back(back) => Some(back),
+            Target::Direct | Target::KeyedChild(_) => None,
+        }
+    }
+
+    /// The authored child selected by its owner-relative key, if any.
+    pub const fn keyed_child(&self) -> Option<&EntityDecl> {
+        match &self.target {
+            Target::KeyedChild(child) => Some(child),
+            Target::Direct | Target::Back(_) => None,
+        }
     }
 
     pub const fn field(&self) -> FieldId {
@@ -30,9 +50,10 @@ impl LinkedInput {
 
     /// The entity whose field the path reads.
     pub const fn end(&self) -> &'static str {
-        match &self.back {
-            Some(back) => back.from(),
-            None => self.relation.to(),
+        match &self.target {
+            Target::Back(back) => back.from(),
+            Target::Direct => self.relation.to(),
+            Target::KeyedChild(child) => child.name(),
         }
     }
 }
@@ -45,7 +66,7 @@ impl ProducerDecl {
     ) -> LinkedInput {
         LinkedInput {
             relation: R::RELATION,
-            back: None,
+            target: Target::Direct,
             field: field.id(),
         }
     }
@@ -62,7 +83,23 @@ impl ProducerDecl {
     {
         LinkedInput {
             relation: R::RELATION,
-            back: Some(S::RELATION),
+            target: Target::Back(S::RELATION),
+            field: field.id(),
+        }
+    }
+
+    /// A public projection of a keyed child of the subject's sole `R` target.
+    pub const fn linked_keyed<
+        R: WorthRelation,
+        E: ClassChild<Owner = R::To>,
+        T: FieldType,
+        const I: u16,
+    >(
+        field: FieldRef<E, T, I>,
+    ) -> LinkedInput {
+        LinkedInput {
+            relation: R::RELATION,
+            target: Target::KeyedChild(E::ENTITY),
             field: field.id(),
         }
     }

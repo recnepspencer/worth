@@ -17,7 +17,7 @@ pub(super) fn bind(
     rows: &Emissions,
 ) -> Result<BTreeMap<Local, PlannedName<NameSpec>>, Error> {
     let mut plans = BTreeMap::new();
-    for (local, plan) in &rows.names {
+    for (local, plan) in rows.names.iter() {
         let bound = match plan {
             PlannedName::Birth((scheme, Occurrence::Authored(key))) => {
                 PlannedName::Birth(NameSpec::new(*scheme, key.as_bytes()))

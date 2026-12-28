@@ -59,3 +59,49 @@ impl BranchDerived {
         })
     }
 }
+
+impl Settled {
+    fn resident_spills(&self) -> bool {
+        self.cells().any(|cell| cell.unflushed().next().is_some())
+    }
+
+    pub(super) fn release_spills(&mut self) {
+        if !self.resident_spills() {
+            return;
+        }
+        let settled = std::sync::Arc::make_mut(&mut self.0);
+        for (output, emitted) in std::iter::once(&mut settled.value)
+            .chain(&mut settled.anchor)
+            .flatten()
+        {
+            if let crate::schema::StoredDerivedOutput::Inline(cell) = output
+                && let Some(cold) = cell.released()
+            {
+                *cell = cold;
+            }
+            for fields in emitted.rows.values_mut() {
+                if fields.values().any(|c| c.unflushed().next().is_some()) {
+                    for cell in fields.values_mut() {
+                        if let Some(cold) = cell.released() {
+                            *cell = cold;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl DerivedDelta {
+    /// Retained undo parts and the new head share the released images.
+    pub(crate) fn release_spills(&mut self) {
+        if !self.settled_cells().any(|c| c.unflushed().next().is_some()) {
+            return;
+        }
+        for (_, (_, after)) in std::sync::Arc::make_mut(&mut self.changes) {
+            if let Some((_, settled)) = after {
+                settled.release_spills();
+            }
+        }
+    }
+}

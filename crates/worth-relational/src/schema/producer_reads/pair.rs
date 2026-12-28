@@ -68,7 +68,7 @@ impl DerivedReads<'_, '_> {
         self.pair_inputs()?;
         let of_row = (self.schema.relation(input.relation)).is_ok_and(|r| r.from() == from.table());
         if !self.schema.declares_input(self.output, input)
-            || input.back.is_some()
+            || input.target != crate::schema::LinkedTarget::Direct
             || !of_row
             || !self.witnesses(partner, from)?
         {

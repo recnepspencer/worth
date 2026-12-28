@@ -167,7 +167,8 @@ fn read_touches(read: &Read, key: &RowKey, matches_part: impl Fn(&RowKey) -> boo
     match read {
         Read::Row { key: read, .. } | Read::Output { row: read, .. } => read == key,
         Read::Range(scan) => {
-            (scan.low..=scan.high).contains(key) && scan.part.as_ref().is_none_or(matches_part)
+            (scan.keys.low..=scan.keys.high).contains(key)
+                && scan.keys.part.as_ref().is_none_or(&matches_part)
         }
         // No key names a region. Its crossings are asked beside the keys.
         Read::Region { .. } => false,

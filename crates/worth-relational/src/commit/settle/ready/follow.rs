@@ -38,7 +38,7 @@ impl Stages<'_> {
                 if schema.derived_table(decl)? == id.table() {
                     let known = fresh.len();
                     self.state.nodes_of_entity(number, id, &mut fresh);
-                    fresh.iter().skip(known).for_each(|&node| ready.drop(node));
+                    ready.remove(fresh.iter().skip(known).copied());
                 }
             }
         }

@@ -80,21 +80,31 @@ pub(in crate::commit) fn materialize(
 
 impl Context {
     fn partition(self, rows: &Emissions) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
-        let mut ready = Cow::Borrowed(rows);
-        let mut later = Emissions::default();
-        for (local, plan) in &rows.names {
-            if matches!(plan, PlannedName::Birth((_, Occurrence::Renewable(_)))) {
-                let rest = ready.to_mut();
-                later.rows.extend(rest.rows.remove_entry(local));
-                later.names.extend(rest.names.remove_entry(local));
-            }
+        let renewable = |local: &_| {
+            matches!(
+                rows.names.get(local),
+                Some(PlannedName::Birth((_, Occurrence::Renewable(_))))
+            )
+        };
+        if !rows.names.keys().any(renewable) {
+            return (Cow::Borrowed(rows), None);
         }
-        if later.names.is_empty() {
-            return (ready, None);
-        }
-        later.links = std::mem::take(&mut ready.to_mut().links);
+        let (early, delayed) = rows.rows.partition(renewable);
+        let (names, plans) = rows.names.partition(renewable);
+        let ready = Emissions {
+            rows: early,
+            names,
+            children: rows.children.clone(),
+            links: None,
+        };
+        let later = Emissions {
+            rows: delayed,
+            names: plans,
+            links: rows.links.clone(),
+            ..Emissions::default()
+        };
         (
-            ready,
+            Cow::Owned(ready),
             Some(Box::new(Renewals {
                 context: self,
                 rows: later,
@@ -125,7 +135,7 @@ impl Context {
         };
         self.claim(tx, names, rows, &set, departures)?;
         let mut old = slots(tx, writer, &mut names.settled)?;
-        for (local, fields) in &rows.rows {
+        for (local, fields) in rows.rows.iter() {
             let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
             let child = match old.remove(local) {
                 Some(child) => {
@@ -174,8 +184,8 @@ impl Context {
                     move_descendants(tx, outputs, root)?;
                 }
             }
-            for (&aspect, fields) in fields {
-                let aspect = SchemaAspectId::new(aspect);
+            for (aspect, fields) in fields.iter() {
+                let aspect = SchemaAspectId::new(*aspect);
                 let key = aspect_key(place, child, aspect);
                 let before = tx.rows.get(&key)?;
                 if before.as_ref() != Some(fields) {
@@ -205,7 +215,7 @@ impl Context {
         } = self;
         let held = previous(tx, writer)?;
         let mut claimed = BTreeSet::new();
-        for (local, fields) in &rows.rows {
+        for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
             if let Some(&child) = held.get(local) {
                 if imported.is_none_or(|next| next == child) {

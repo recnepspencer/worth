@@ -152,20 +152,16 @@ impl Offer {
             },
             SettledRead::Range {
                 source,
-                low,
-                high,
-                part,
+                keys,
                 count,
                 ..
-            } => match self.differs(&low.physical(), &high) {
+            } => match self.differs(&keys.low.physical(), &keys.high) {
                 Some(_) => None,
                 None => Some(SettledRead::Range {
                     source,
-                    low,
-                    high,
-                    part,
                     count,
-                    newest: now.range_stamp(&(low..=high))?.newest,
+                    newest: now.range_stamp(&(keys.low..=keys.high))?.newest,
+                    keys,
                 }),
             },
             read @ (SettledRead::Region { .. } | SettledRead::Node { .. }) => Some(read),

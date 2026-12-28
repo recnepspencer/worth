@@ -70,7 +70,7 @@ impl Footprint {
                 // Even a part scan observes the count and newest stamp of
                 // the entire physical range, including empty results.
                 Read::Range(scan) => {
-                    let (low, high) = (&scan.low, &scan.high);
+                    let (low, high) = (&scan.keys.low, &scan.keys.high);
                     if low.scope() != high.scope() || low.cluster() != high.cluster() {
                         found.ranges = u128::MAX;
                     } else {

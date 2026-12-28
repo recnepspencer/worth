@@ -1,6 +1,6 @@
 //! Cross-class producer inputs, admitted once as the schema is built. A
-//! path leaves the subject by its sole target and may turn back along one
-//! relation to that target's sole source. The projected row owns the field
+//! path leaves the subject by its sole target and may select one keyed
+//! child or turn back to a sole source. The projected row owns the field
 //! and, on a path that turns back, the second edge, so its projection
 //! releases all the producer learns: that the row is there and one value.
 //!
@@ -10,19 +10,74 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::{Derivation, SchemaAspectId, TableId};
 
 use super::{Catalog, DerivedDecl, Order, Schema};
 use crate::Error;
 
-/// One declared cross-class input: out of the subject along `relation`,
-/// back along `back` when given, to the public `field` of the row there.
+/// How the subject's sole link selects the row releasing its field.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum LinkedTarget {
+    Direct,
+    Back(u32),
+    /// One authored child keyed under the link target as its disclosure owner.
+    KeyedChild,
+}
+
+/// One declared cross-class input.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct LinkedInput {
     pub relation: u32,
-    pub back: Option<u32>,
+    pub target: LinkedTarget,
     pub field: SchemaAspectId,
+}
+
+impl LinkedInput {
+    /// Bind retained reads to the exact selection, disclosure edge and released field.
+    pub fn bind(
+        &self,
+        schema: &Schema,
+        ordinal: u32,
+        mut hash: Derivation,
+    ) -> Result<Derivation, Error> {
+        let field = self.field;
+        let relation = schema.relation(self.relation)?;
+        hash = hash
+            .fixed(b"linked-input")
+            .fixed(&ordinal.to_le_bytes())
+            .fixed(&self.relation.to_le_bytes())
+            .fixed(&field.get().to_le_bytes())
+            .fixed(&relation.from().get().to_le_bytes())
+            .fixed(&relation.to().get().to_le_bytes());
+        match self.target {
+            LinkedTarget::Direct => {}
+            LinkedTarget::KeyedChild => {
+                let table = schema.aspect(field)?.table();
+                let class = schema
+                    .classes()
+                    .child(table)
+                    .ok_or(Error::Schema("missing projection owner"))?;
+                hash = hash
+                    .fixed(b"linked-keyed-child")
+                    .fixed(&table.get().to_le_bytes())
+                    .fixed(&class.via.to_le_bytes());
+            }
+            LinkedTarget::Back(back) => {
+                let relation = schema.relation(back)?;
+                hash = hash
+                    .fixed(b"linked-back")
+                    .fixed(&back.to_le_bytes())
+                    .fixed(&relation.from().get().to_le_bytes())
+                    .fixed(&relation.to().get().to_le_bytes());
+            }
+        }
+        hash = match schema.aspect(field)?.projection_identity() {
+            Some(identity) => hash.fixed(&[1]).u64(identity),
+            None => hash.fixed(&[0]),
+        };
+        Ok(hash)
+    }
 }
 
 impl DerivedDecl {
@@ -125,14 +180,24 @@ fn admit(
     let mut sole = out.from() == subject
         && out.max_out() == Some(1)
         && out.disclosed_with_source(&catalog.aspects);
-    let mut end = out.to();
-    if let Some(kind) = input.back {
-        let back = relation(kind)?;
-        sole &= back.to() == end
-            && back.max_in() == Some(1)
-            && back.disclosed_with_source(&catalog.aspects);
-        end = back.from();
-    }
+    let (end, back) = match input.target {
+        LinkedTarget::Direct => (out.to(), None),
+        LinkedTarget::Back(kind) => {
+            let back = relation(kind)?;
+            sole &= back.to() == out.to()
+                && back.max_in() == Some(1)
+                && back.disclosed_with_source(&catalog.aspects);
+            (back.from(), Some(kind))
+        }
+        LinkedTarget::KeyedChild => {
+            sole &= catalog
+                .classes
+                .child(field.table())
+                .is_some_and(|class| class.owner == out.to())
+                && !catalog.emitted.contains_key(&field.table());
+            (field.table(), None)
+        }
+    };
     if !sole || end != field.table() {
         return Err(Error::Schema(
             "a linked input follows single, directed links from its subject to the field's row",
@@ -145,7 +210,7 @@ fn admit(
             "a linked input must be a public projection of a stored field",
         ));
     }
-    let links = std::iter::once(input.relation).chain(input.back);
+    let links = std::iter::once(input.relation).chain(back);
     Ok((catalog.emitted.get(&end).copied().into_iter())
         .chain(links.filter_map(|kind| catalog.emitted_links.get(&kind).copied()))
         .collect())

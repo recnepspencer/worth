@@ -11,7 +11,7 @@ use crate::commit::Tx;
 use crate::constraints::check_shape;
 use crate::rows::{
     aspect_key, cluster_of, decode_witnesses, locate, source_record, witness_list, witness_records,
-    DirectoryRow, EmissionSource, OwnershipRow, RowKey, StoredCell, PRESENCE,
+    DirectoryRow, EmissionSource, OwnershipRow, RowKey, PRESENCE,
 };
 use crate::schema::{DerivedDecl, Emissions, Local};
 use crate::Error;
@@ -99,7 +99,7 @@ pub(in crate::commit) fn retire_emitted(
     decl: &DerivedDecl,
     subject: EntityId,
     local: &Local,
-    fields: &BTreeMap<u32, StoredCell>,
+    fields: &crate::schema::Fields,
     names: &mut Pending,
 ) -> Result<bool, Error> {
     let writer = ownership(subject, decl.output());
@@ -135,7 +135,7 @@ pub(in crate::commit) fn retire_unowned(
         owned.insert(key.item());
         Ok(true)
     })?;
-    for (local, fields) in &rows.rows {
+    for (local, fields) in rows.rows.iter() {
         let list = fields.get(&PRESENCE.get());
         let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
         if let Some(witnesses) = authored(tx, &named)? {
@@ -156,13 +156,13 @@ pub(in crate::commit) fn materialize_child(
     tx: &mut Tx,
     decl: &DerivedDecl,
     subject: EntityId,
-    prev_rows: &BTreeMap<Local, BTreeMap<u32, StoredCell>>,
+    prev_rows: &crate::schema::EmittedRows,
     rows: &Emissions,
     names: &mut Pending,
 ) -> Result<u64, Error> {
     let writer = ownership(subject, decl.output());
     let mut current = BTreeMap::new();
-    for (local, fields) in &rows.rows {
+    for (local, fields) in rows.rows.iter() {
         let list = fields.get(&PRESENCE.get());
         let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
         if let Some(witnesses) = authored(tx, &named)? {
@@ -171,7 +171,7 @@ pub(in crate::commit) fn materialize_child(
         }
     }
     let mut retracted = 0u64;
-    for (local, fields) in prev_rows {
+    for (local, fields) in prev_rows.iter() {
         let Some(list) = fields.get(&PRESENCE.get()) else {
             continue;
         };
@@ -218,7 +218,7 @@ pub(super) fn materialize(
     let writer = ownership(subject, decl.output());
     let old = previous(tx, writer)?;
     let mut current = BTreeMap::new();
-    for (local, fields) in &rows.rows {
+    for (local, fields) in rows.rows.iter() {
         let list = fields.get(&PRESENCE.get());
         let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
         // The writer hears nothing of a witness that is gone: its row goes.
@@ -252,7 +252,7 @@ pub(super) fn materialize(
 }
 
 /// Replaces every field the writer owns by its image.
-fn write(tx: &mut Tx, row: EntityId, fields: &BTreeMap<u32, StoredCell>) -> Result<(), Error> {
+fn write(tx: &mut Tx, row: EntityId, fields: &crate::schema::Fields) -> Result<(), Error> {
     for (key, before) in tx.rows.entity_rows(row, PLACE)? {
         let aspect = key.aspect();
         // The image always has the witnesses, under the presence aspect.
@@ -262,8 +262,8 @@ fn write(tx: &mut Tx, row: EntityId, fields: &BTreeMap<u32, StoredCell>) -> Resu
             tx.rows.delete(key)?;
         }
     }
-    for (&aspect, fields) in fields.iter().filter(|(a, _)| **a != PRESENCE.get()) {
-        let aspect = SchemaAspectId::new(aspect);
+    for (aspect, fields) in fields.iter().filter(|(a, _)| *a != PRESENCE.get()) {
+        let aspect = SchemaAspectId::new(*aspect);
         let key = aspect_key(PLACE, row, aspect);
         let before = tx.rows.get(&key)?;
         if before.as_ref() != Some(fields) {

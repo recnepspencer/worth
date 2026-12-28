@@ -254,21 +254,27 @@ impl Pages {
         replica_writer: Option<ReplicaPageWriter>,
         pass: impl FnOnce() -> Result<R, Error>,
     ) -> Result<R, Error> {
-        struct Cleared<'a>(&'a Pages);
+        struct Cleared<'a>(&'a Pages, bool);
         impl Drop for Cleared<'_> {
             fn drop(&mut self) {
                 *self.0.memo() = None;
+                if !self.1 {
+                    self.0.readers().clear();
+                }
             }
         }
         // A failed or copy-only pass never opened its manifest here.
         // Its page handles cannot be protected by the next manifest.
         self.readers().clear();
+        let publishing = replica_writer.is_none();
         *self.memo() = Some(Memo {
             replica_writer,
             ..Memo::default()
         });
-        let _cleared = Cleared(self);
-        pass()
+        let mut cleared = Cleared(self, false);
+        let result = pass();
+        cleared.1 = result.is_ok() && publishing;
+        result
     }
 
     fn memo(&self) -> MutexGuard<'_, Option<Memo>> {

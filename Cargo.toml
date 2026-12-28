@@ -92,3 +92,15 @@ print_stderr = "deny"
 # dominates debug-profile tests of chunked commits.
 [profile.dev.package.sha2]
 opt-level = 3
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.test]
+debug = "line-tables-only"
+
+[profile.test.package."*"]
+debug = 0

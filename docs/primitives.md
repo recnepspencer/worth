@@ -56,7 +56,7 @@ registered declarations once each. Check `Direction::Outgoing` separately.
 A self-relation participates in both lists.
 
 Use `draft.insert_class_child_keyed(owner, b"param/w", row)?` for a named
-occurrence. `worth-relational/src/commit/tx_class.rs` derives its ID from
+occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from
 the child table, full owner ID and framed key. The row must name that owner
 and inherits its scope and cluster. Equal first births converge. Divergent
 values on one field use ordinary field conflicts. Deleting and recreating
@@ -74,6 +74,15 @@ each path reaches one row. Assembly refuses an input whose field is not
 `public_projection`. A reader of emitted rows settles after every producer
 that can still write them (`worth-relational/src/schema/linked.rs`), so it is
 neither ranked nor terminal, and a cycle of such readers is refused.
+For an authored child of that sole target, declare
+`linked_keyed(Source, Parameter::EXPRESSION)`. The producer calls
+`reads.linked_keyed::<Source, _, _, _>(subject, key, Parameter::EXPRESSION)?`.
+The subject and target must share a disclosure scope, even for a
+`cross_context` relation. Their placements and the outgoing link are tracked.
+The key addresses one child of the target. The lookup tracks the exact
+ownership edge even on a miss and reads the child's placement and released
+field only when that edge stands. No owner-wide range or operand links are needed.
+
 Only mark an open, authored or emitted field `#[worth(public_projection)]` if
 every observer of the result may learn the association's presence and the
 projected value, independently of the target's grants. This confers no
@@ -449,7 +458,7 @@ previously published bytes on retry.
 | Producer confinement | `worth-query-host/src/schema/settlement.rs::Settlement`, `worth-exec/src/helping.rs::HelperThreads` | While a producer's callback runs, a read of any snapshot it was not handed refuses with `Error::UnconfinedRead` in every build, from its thread or a helper running a piece of its `Work`, and the producer refuses even where it handled the refusal. An installed producer's commit refuses with `ProducerRefused`. A thread the callback starts itself is not followed. |
 | Publisher independence | `worth-home/src/readiness.rs`, `worth-relational/src/authors.rs` | The merge review uses the full contribution walk, both disclosure views and quorum identity resolution. Only a known, disclosed linear contribution without replay can certify separation. |
 | Composed writes | `WorthAction`, `Draft::subaction` | `writes_from` flattens write declarations for validation and commit checks. The batch retains one transaction and one admission. |
-| Keyed children | `Tx::class_child_id`, `SnapshotRead::class_child_keyed` | Insertion and lookup share the owner-relative address. Lookup returns only a visible occurrence. |
+| Keyed children | `worth_relational::class_child_id`, `SnapshotRead::class_child_keyed` | Insertion and lookup share the owner-relative address. Lookup returns only a visible occurrence. |
 | Discovered reads | `worth-query-host/src/read/memo/dynamic.rs` | Opted-in readings persist row and directed range evidence under the memo disclosure posture. Blob decoders borrow an admitted reader within the same release fence. |
 | Relation-owner readings | `worth-query-host/src/read/memo/footprint.rs::Reading::for_relation_owners` | `Confined` admits both directions only for named owners of the declared relation. Resident and persisted readings track disclosed incident edges including empty ranges. A field footprint admits ID discovery and restricts projected neighbors and invalidation to declared fields. `keys.rs::projected_changes` names the owners of each changed neighbor. Past 65,536 of them in one page it moves every owner of that relation and nothing else. |
 | Predicate readings | `worth-query-host/src/read/memo/predicates.rs` | `Reading::with_queries` adds spatial probes and paged queries. The memo checks disclosed changes against both sides of each predicate using the pinned probe's equality key and exact box refinement or the query matcher. Authorization changes still fence reuse. |

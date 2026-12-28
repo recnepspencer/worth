@@ -75,7 +75,7 @@ pub use naming::{
     OfRelation, PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
-pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
+pub use rows::{class_child_id, cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
@@ -83,9 +83,10 @@ pub use schema::{
     ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, EmittedEndpoint,
     ExtractInput, Extractor, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl,
     InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    InvariantSetDigest, LinkedInput, ManualField, ManualSides, MergeLaw, NamingScheme, OwnerEdge,
-    PairEnd, PairInputs, PathInputs, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
-    SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw,
+    NamingScheme, OwnerEdge, PairEnd, PairInputs, PathInputs, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
+    Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};

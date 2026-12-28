@@ -10,7 +10,7 @@ use worth_exec::Work;
 
 use self::stage::{
     accept_stage, capture_stage, next_private_stage, stage_conflicts, translate_stage, wave_writes,
-    SpecChain, SpecReads, WaveWrites,
+    SpecChain, WaveWrites,
 };
 use super::publish::{staged, Publication};
 use super::ready::OrderedReady;
@@ -105,8 +105,8 @@ impl Publication<'_> {
             |_, _| true,
             |piece, wave, order| evaluate_chain(piece, wave, *order, &eval_ctx),
             stage_conflicts,
-            |wave, chain, _| {
-                if wave.stopped || (chain.blocked_first && apply_ctx.applied_any) {
+            |wave, (), chain| {
+                if wave.stopped || (chain.stages.is_empty() && apply_ctx.applied_any) {
                     wave.stopped = true;
                     return Ok(WaveWrites::default());
                 }
@@ -179,7 +179,7 @@ impl Publication<'_> {
                         .0
                         .get(chain_base_len..)
                         .unwrap_or_default();
-                    let private_orig = spec.private.clone();
+                    let private_orig = std::mem::take(&mut spec.private);
                     let translated = private_orig.len() == private_actual.len()
                         && translate_stage(&mut spec, &private_orig, private_actual, self.clock);
                     if translated {
@@ -272,7 +272,7 @@ fn evaluate_chain(
     base: &WaveState,
     first_order: OrderKey,
     ctx: &EvalContext<'_>,
-) -> Result<(SpecChain, SpecReads), Error> {
+) -> Result<((), SpecChain), Error> {
     let local = scratch_work(piece);
     let (mut overlay, mut names) = {
         let guard = ctx
@@ -314,10 +314,8 @@ fn evaluate_chain(
         rank: first_order.1,
         first_order,
         stages: Vec::new(),
-        blocked_first: false,
     };
-    let mut first_reads = Vec::new();
-    let mut blocked_first = true;
+
     let max_stage = ctx
         .schema
         .derived()
@@ -354,14 +352,6 @@ fn evaluate_chain(
             else {
                 break;
             };
-            if chain.stages.is_empty() {
-                blocked_first = false;
-                for (_, comp) in spec.members.values() {
-                    if let Some(c) = comp {
-                        first_reads.extend(c.reads.iter().cloned());
-                    }
-                }
-            }
             chain.stages.push(spec);
             if order.2 >= max_stage {
                 break;
@@ -379,12 +369,5 @@ fn evaluate_chain(
         next = next_private_stage(&mut ready, states, ctx.schema, chain.rank)?;
     }
     ctx.visits.fetch_add(ready.visits, Ordering::Relaxed);
-    chain.blocked_first = blocked_first;
-    Ok((
-        chain,
-        SpecReads {
-            blocked_first,
-            first_reads,
-        },
-    ))
+    Ok(((), chain))
 }

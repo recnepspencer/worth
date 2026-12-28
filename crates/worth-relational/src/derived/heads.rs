@@ -54,6 +54,7 @@ impl BranchDerived {
         head: CommitId,
         state: &DerivedState,
         pages: &Pages,
+        publish_spills: bool,
     ) -> Result<Self, Error> {
         let mut entries = Vec::new();
         for (target, settled) in state.export().nodes {
@@ -67,7 +68,10 @@ impl BranchDerived {
                     None => return Err(Error::Corrupt("missing output key")),
                 },
             };
-            let part = settled.ok_or(Error::Corrupt("unsettled derived head"))?;
+            let mut part = settled.ok_or(Error::Corrupt("unsettled derived head"))?;
+            if publish_spills {
+                part.release_spills();
+            }
             entries.push((target, (None, Some((key, part)))));
         }
         let mut derived = Self::empty(head, pages);
