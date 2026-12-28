@@ -72,6 +72,7 @@ impl Tx {
             required: Vec::new(),
             observations: Default::default(),
             previewer: None,
+            disputes: Vec::new(),
             blobs: Default::default(),
             rehearsing,
             created: Default::default(),
@@ -82,6 +83,10 @@ impl Tx {
     /// Only materialization runs here. Share the pin and immutable roots,
     /// never the parent's evidence, effects, blob pins or publication rights.
     pub(in crate::commit) fn settlement_overlay(&self, prefix: &RowSpace) -> Result<Self, Error> {
+        self.materializer(self.rows.over_prefix(prefix))
+    }
+
+    pub(in crate::commit) fn materializer(&self, draft: Draft) -> Result<Self, Error> {
         let mut tx = Self::start(
             self.schema.clone(),
             self.base.clone(),
@@ -90,7 +95,7 @@ impl Tx {
             (self.transition, self.rehearsing.clone()),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
-        tx.rows = self.rows.over_prefix(prefix);
+        tx.rows = draft;
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
         tx.created = self.created.clone();

@@ -56,7 +56,7 @@ pub use governance::DelegatedGovernance;
 pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use refs::RefTransaction;
-pub use resolutions::{LifecycleConflict, MergeConflict, MergeResolutions};
+pub use resolutions::{DerivedConflict, LifecycleConflict, MergeConflict, MergeResolutions};
 pub use revert::{InspectedRevert, RevertReview, RevertSide};
 pub use review::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};

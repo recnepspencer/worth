@@ -87,3 +87,70 @@ impl ReadView {
         Ok(true)
     }
 }
+
+impl crate::rows::DerivedDispute {
+    /// Every side on which the output or an alternative stands must
+    /// disclose it, including the output's folded input policy.
+    pub fn visible(&self, views: &[&ReadView]) -> Result<bool, Error> {
+        let output = RowKey::new(crate::rows::Scope::Branch, 0, self.subject, self.output);
+        Ok(ReadView::merge_choice_visible(views, &output)?
+            && ReadView::merge_choice_visible(
+                views,
+                &crate::rows::out_key(self.target, self.relation, self.source),
+            )?)
+    }
+}
+
+impl crate::git::Resolutions {
+    /// An earlier choice does not outlive the reader's authority.
+    pub fn require_disclosed(&self, views: [&ReadView; 2]) -> Result<(), Error> {
+        for dispute in self.derived.keys() {
+            if !dispute.visible(&views)? {
+                return Err(Error::MergePlanChanged);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReadView {
+    /// Recheck the exact dispute against the current views before accepting
+    /// an answer. Use the same lowered manual rule as merge escalation.
+    pub fn admit_merge_choices(
+        &self,
+        source: &Self,
+        rows: &[&crate::git::MergeConflict],
+        derived: Option<&crate::rows::DerivedDispute>,
+    ) -> Result<(), Error> {
+        use worth_authz::{Ability, GrantTarget};
+        let views = [self, source];
+        if let Some(dispute) = derived
+            && !dispute.visible(&views)?
+        {
+            return Err(Error::MergePlanChanged);
+        }
+        for row in rows {
+            if !Self::merge_choice_visible(&views, &row.row_key())? {
+                return Err(Error::MergePlanChanged);
+            }
+            if row.kind() == crate::git::ConflictKind::Manual
+                && let Some(id) = self
+                    .schema()
+                    .aspect(row.aspect())?
+                    .manual_rule()
+                    .and_then(|rule| rule.resolution_ability())
+            {
+                let ability = Ability::Custom(id);
+                if !self.permits_acting(ability, GrantTarget::Entity(row.entity()))? {
+                    return Err(worth_authz::Error::RowsOutOfReach {
+                        ability,
+                        branch: self.branch(),
+                        unreachable: 1,
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+}

@@ -68,9 +68,7 @@ impl<P: WorthProgram> Clone for MergeResolutions<P> {
 
 impl<P: WorthProgram> std::fmt::Debug for MergeResolutions<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MergeResolutions")
-            .field("proposal", &self.binding.proposal.digest())
-            .finish_non_exhaustive()
+        f.debug_struct("MergeResolutions").finish_non_exhaustive()
     }
 }
 
@@ -110,17 +108,50 @@ impl MergeConflict {
 use super::attributed::{self, FieldConflict};
 use crate::home::Core;
 
-/// One opaque generation, shared by all three conflict families.
+/// The two admitted directions of a declared authored relation.
+#[derive(Clone, Debug)]
+pub struct DerivedConflict {
+    pub(super) review: Arc<()>,
+    pub(super) raw: worth_relational::DerivedDispute,
+}
+
+impl DerivedConflict {
+    pub fn subject(&self) -> crate::EntityId {
+        self.raw.subject()
+    }
+
+    /// The directed authored edge that choosing this side would add.
+    pub fn alternative<R: worth_query_decl::WorthRelation>(
+        &self,
+        side: Side,
+    ) -> Option<(
+        worth_query_decl::EntityRef<R::From>,
+        worth_query_decl::EntityRef<R::To>,
+    )> {
+        let edge = self.raw.alternative(side);
+        (edge.kind == R::RELATION.kind().get()).then_some((
+            worth_query_decl::EntityRef::new(edge.from).ok()?,
+            worth_query_decl::EntityRef::new(edge.to).ok()?,
+        ))
+    }
+}
+
+/// One opaque generation, shared by all conflict families.
 #[derive(Clone)]
 pub(super) struct Disputes {
-    token: Arc<()>,
+    pub(super) token: Arc<()>,
+    pub derived: Vec<DerivedConflict>,
     pub lifecycle: Vec<LifecycleConflict>,
     pub conflicts: Vec<MergeConflict>,
     pub fields: Vec<FieldConflict>,
 }
 
 impl Disputes {
-    pub fn issue(core: &Core, raw: &[RawConflict]) -> Self {
+    pub fn issue(
+        core: &Core,
+        raw: &[RawConflict],
+        derived: Vec<worth_relational::DerivedDispute>,
+    ) -> Self {
         let token = Arc::new(());
         let mut entities = std::collections::BTreeSet::new();
         let lifecycle = raw
@@ -135,6 +166,13 @@ impl Disputes {
             .collect();
         Self {
             lifecycle,
+            derived: derived
+                .into_iter()
+                .map(|raw| DerivedConflict {
+                    raw,
+                    review: token.clone(),
+                })
+                .collect(),
             fields: attributed::field_conflicts(core, raw, &token),
             conflicts: raw
                 .iter()

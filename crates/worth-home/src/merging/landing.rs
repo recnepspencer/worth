@@ -190,11 +190,8 @@ impl Home {
         // Unreadable manual fields escalate without evaluating their conditions.
         let blind = match options.actor {
             Some(actor) => {
-                let views = self.views_of(
-                    &root,
-                    BranchMergePair { target, source },
-                    Reader::new(actor),
-                )?;
+                let pair = BranchMergePair { target, source };
+                let views = self.views_of(&root, pair, Reader::new(actor))?;
                 let head = &root.head(target)?.snapshot.rows;
                 self.blind_keys(&views, (head, source_rows), &inputs.keys)?
             }
@@ -203,6 +200,15 @@ impl Home {
         let mut tx = self.begin_tx(&pass, target, None)?;
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
+        }
+        if options.resolutions.has_derived_choices()
+            && let Some(reader) = previewed_by
+        {
+            let pair = BranchMergePair { target, source };
+            let views = self.views_of(tx.opening_root(), pair, reader)?;
+            options
+                .resolutions
+                .require_disclosed([&views.0, &views.1])?;
         }
         tx.set_advance(merge_advancing(from))?;
         let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
@@ -266,6 +272,20 @@ impl Home {
             source,
             restamped,
             readmit: &mut |tx, refreshed| {
+                if !tx.derived_conflicts().is_empty()
+                    && let Some(reader) = previewed_by
+                {
+                    let views = self.views_of(
+                        tx.opening_root(),
+                        BranchMergePair { target, source },
+                        reader,
+                    )?;
+                    for dispute in tx.derived_conflicts() {
+                        if !dispute.visible(&[&views.0, &views.1])? {
+                            return Err(Error::ReleaseUnavailable);
+                        }
+                    }
+                }
                 let previous = written.len();
                 let keys = tx.schema().admission_keys(tx.branch_draft())?;
                 written.extend(keys.into_iter().filter(|key| !refreshed.contains(key)));

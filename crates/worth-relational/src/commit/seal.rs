@@ -162,7 +162,15 @@ pub(crate) fn seal(
     }) = merge
     {
         let unchanged = unchanged_keys(&tx, &refreshed)?;
+        if let Some(settlement) = &settled {
+            tx.disputes = settlement.disputes(&tx)?;
+        }
         readmit(&mut tx, &unchanged)?;
+        if !tx.disputes.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: tx.disputes.len(),
+            });
+        }
         Some(source)
     } else {
         None

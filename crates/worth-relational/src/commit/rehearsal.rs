@@ -254,8 +254,10 @@ impl Tx {
         self.rehearsing.earlier.as_ref()
     }
 
-    pub(super) fn rehearsed(&mut self, settlement: Settlement) {
+    pub(super) fn rehearsed(&mut self, settlement: Settlement) -> Result<(), Error> {
+        self.disputes = settlement.disputes(self)?;
         self.rehearsing.earlier = Some(Rehearsal::of(self, settlement));
+        Ok(())
     }
 
     pub(super) fn nonce(&self) -> u64 {

@@ -2,6 +2,7 @@
 //! Read admission and order are enforced before returning any candidates.
 
 mod disclosure;
+mod disputes;
 mod emission;
 mod emitted;
 mod frozen;

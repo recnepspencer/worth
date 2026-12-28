@@ -1,0 +1,231 @@
+//! The review records only the decision. A governed merge writes the edge
+//! and settles the action in the same commit.
+use super::*;
+
+#[test]
+fn votes_do_not_transfer_to_another_direction() {
+    let w = World::new(&RamDisk::new(), "proposed");
+    w.disagree([b"local", b"remote"]);
+    w.home.governance().protect(MAIN, w.protection).unwrap();
+    let review = w.review();
+    let branches = w.actor.branches();
+    let ours = choose(&review, Side::Target);
+    let theirs = choose(&review, Side::Source);
+    let target = branches.preview_merge(w.source, Some(&ours)).unwrap();
+    let source = branches.preview_merge(w.source, Some(&theirs)).unwrap();
+    let vote = w.other.branches().approve(target.proposal()).unwrap();
+    let digest = Some(source.digest());
+    assert_eq!(
+        branches
+            .merge_branch(w.source, Some(&theirs), digest, Some(&vote))
+            .unwrap_err()
+            .kind(),
+        RefusalKind::Stale
+    );
+    assert!(
+        matches!(branches.merge_branch(w.source, Some(&theirs), digest, None),
+        Err(Error::Authz(e)) if matches!(*e, worth_authz::Error::QuorumUnmet { .. }))
+    );
+    let fresh = w.other.branches().approve(source.proposal()).unwrap();
+    branches
+        .merge_branch(w.source, Some(&theirs), digest, Some(&fresh))
+        .unwrap();
+    assert_eq!(
+        w.actor
+            .pin()
+            .unwrap()
+            .produced::<EffectivePolicy, _>(w.reports)
+            .unwrap(),
+        Some(Deny)
+    );
+}
+
+#[test]
+fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
+    for (side, action) in [(Side::Target, Allow), (Side::Source, Deny)] {
+        let disk = RamDisk::new();
+        let w = World::new(&disk, "proposal");
+        let [local, remote] = w.disagree([b"a", b"b"]);
+        let (who, key, source) = (w.actor.principal(), w.reports, w.source);
+        let target_before = w.actor.pin().unwrap().commit();
+        let source_before = w.actor.pin_branch(source).unwrap().commit();
+        let choices = choose(&w.review(), side);
+        let branches = w.actor.branches();
+        let digest = branches
+            .preview_merge(source, Some(&choices))
+            .unwrap()
+            .digest();
+        branches
+            .save_merge_review_choices(source, &choices, digest)
+            .unwrap();
+        assert!(w
+            .other
+            .branches()
+            .resume_merge_review(source)
+            .unwrap()
+            .is_none());
+        w.home.checkpoint().unwrap();
+        drop(w);
+
+        let home = open(&disk);
+        let actor = home.session(who).unwrap();
+        assert_eq!(actor.pin().unwrap().commit(), target_before);
+        assert_eq!(actor.pin_branch(source).unwrap().commit(), source_before);
+        let branches = actor.branches();
+        let (resumed, saved) = branches.resume_merge_review(source).unwrap().unwrap();
+        assert_eq!(saved, digest);
+        let ready = branches.preview_merge(source, Some(&resumed)).unwrap();
+        assert_eq!(ready.digest(), digest);
+        assert!(ready.derived_conflicts().is_empty());
+        branches
+            .merge_branch(source, Some(&resumed), Some(saved), None)
+            .unwrap();
+        let merged = actor.pin().unwrap().commit();
+        home.checkpoint().unwrap();
+        drop((actor, home));
+
+        let home = open(&disk);
+        let actor = home.session(who).unwrap();
+        let pin = actor.pin().unwrap();
+        assert_eq!(pin.commit(), merged);
+        assert_eq!(
+            actor.commit_info(merged).unwrap().unwrap().parents(),
+            [target_before, source_before]
+        );
+        assert!(actor
+            .branches()
+            .resume_merge_review(source)
+            .unwrap()
+            .is_none());
+        let target = actor.pin_at(target_before).unwrap();
+        let incoming = actor.pin_branch(source).unwrap();
+        assert_eq!(incoming.commit(), source_before);
+        assert_eq!(
+            target.produced::<EffectivePolicy, _>(key).unwrap(),
+            Some(Allow)
+        );
+        assert_eq!(
+            incoming.produced::<EffectivePolicy, _>(key).unwrap(),
+            Some(Deny)
+        );
+        assert!(!target.exists(remote).unwrap());
+        assert!(!incoming.exists(local).unwrap());
+        assert_eq!(pin.view(local).unwrap().action.present(), Some(Allow));
+        assert_eq!(pin.view(remote).unwrap().action.present(), Some(Deny));
+        let (winner, loser) = if side == Side::Target {
+            (local, remote)
+        } else {
+            (remote, local)
+        };
+        let edges = pin.neighbors::<Precedes>(winner, 2).unwrap();
+        assert_eq!(edges.steps().len(), 1);
+        assert_eq!(edges.steps()[0].1.id().unwrap(), loser);
+        assert!(pin
+            .neighbors::<Precedes>(loser, 2)
+            .unwrap()
+            .steps()
+            .is_empty());
+        assert_eq!(
+            pin.produced::<EffectivePolicy, _>(key).unwrap(),
+            Some(action)
+        );
+    }
+}
+
+#[test]
+fn changing_ids_and_reversing_the_branches_preserves_each_actions_meaning() {
+    let mut orders = Vec::new();
+    for (label, ids) in [
+        ("alpha", [b"a".as_slice(), b"b".as_slice()]),
+        ("omega", [b"b", b"a"]),
+    ] {
+        let w = World::new(&RamDisk::new(), label);
+        let [local, remote] = w.disagree(ids);
+        orders.push(local.id() < remote.id());
+        for (target, source, actions) in [
+            (MAIN, w.source, [Allow, Deny]),
+            (w.source, MAIN, [Deny, Allow]),
+        ] {
+            w.actor.branches().switch(target).unwrap();
+            let review = w.actor.branches().preview_merge(source, None).unwrap();
+            assert_eq!(
+                review
+                    .with_candidate(&review.resolutions(), |p| p
+                        .produced::<EffectivePolicy, _>(w.reports))
+                    .unwrap(),
+                Some(Ambiguous)
+            );
+            for (side, expected) in [Side::Target, Side::Source].into_iter().zip(actions) {
+                let choices = choose(&review, side);
+                assert_eq!(
+                    review
+                        .with_candidate(&choices, |p| p.produced::<EffectivePolicy, _>(w.reports))
+                        .unwrap(),
+                    Some(expected)
+                );
+            }
+        }
+    }
+    assert_ne!(orders[0], orders[1], "the test really reversed row order");
+}
+
+#[test]
+fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
+    let w = World::new(&RamDisk::new(), "both");
+    w.disagree([b"a", b"b"]);
+    insert(&w.actor, MAIN, w.billing, b"c", Allow);
+    insert(&w.actor, w.source, w.billing, b"d", Deny);
+    let before = w.actor.pin().unwrap().commit();
+    let branches = w.actor.branches();
+    let review = w.review();
+    assert_eq!(review.derived_conflicts().len(), 2);
+    let reports = review
+        .derived_conflicts()
+        .iter()
+        .find(|d| d.subject() == w.reports.id())
+        .unwrap();
+    let mut partial = review.resolutions();
+    review
+        .choose_derived(&mut partial, reports, Side::Target)
+        .unwrap();
+    let digest = branches
+        .preview_merge(w.source, Some(&partial))
+        .unwrap()
+        .digest();
+    branches
+        .save_merge_review_choices(w.source, &partial, digest)
+        .unwrap();
+    let (saved, expected) = branches.resume_merge_review(w.source).unwrap().unwrap();
+    assert_eq!(digest, expected);
+    let next = branches.preview_merge(w.source, Some(&saved)).unwrap();
+    assert_eq!(next.derived_conflicts().len(), 1);
+    assert_eq!(next.derived_conflicts()[0].subject(), w.billing.id());
+    assert!(
+        matches!(branches.merge_branch(w.source, Some(&saved), Some(expected), None),
+        Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::MergeConflicts { conflicts: 1 }))
+    );
+    let complete = choose(&next, Side::Source);
+    let ready = branches.preview_merge(w.source, Some(&complete)).unwrap();
+    assert!(ready.derived_conflicts().is_empty());
+    let governance = w.home.governance();
+    governance
+        .protect(MAIN, BranchProtection::open().forbid_merge_into())
+        .unwrap();
+    assert!(branches
+        .merge_branch(w.source, Some(&complete), None, None)
+        .is_err());
+    assert_eq!(w.actor.pin().unwrap().commit(), before);
+    governance.protect(MAIN, BranchProtection::open()).unwrap();
+    branches
+        .merge_branch(w.source, Some(&complete), Some(ready.digest()), None)
+        .unwrap();
+    let pin = w.actor.pin().unwrap();
+    assert_eq!(
+        pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+        Some(Allow)
+    );
+    assert_eq!(
+        pin.produced::<EffectivePolicy, _>(w.billing).unwrap(),
+        Some(Deny)
+    );
+}

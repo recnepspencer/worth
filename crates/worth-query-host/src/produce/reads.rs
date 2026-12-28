@@ -286,6 +286,20 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         super::fetch::projected(value.as_ref())
     }
 
+    /// Offer either direction of an authored relation between competing
+    /// rows. A merge assigns each row to its contributing head. Only a pair
+    /// with one row exclusive to each head creates a dispute. The relation
+    /// must be directed, authored and keyed by these endpoints alone.
+    pub fn dispute_precedence<R: WorthRelation>(
+        &mut self,
+        a: EntityRef<R::From>,
+        b: EntityRef<R::To>,
+    ) -> Result<(), Unproduced> {
+        self.layout(a)?;
+        let kind = self.dependency::<R>()?;
+        self.reads.dispute_precedence(kind, a.id(), b.id())
+    }
+
     /// Direct targets in entity order. Both endpoint types must be in
     /// `reads`. The dependency includes the empty adjacency range.
     pub fn neighbors<R: WorthRelation>(

@@ -3140,6 +3140,22 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Hidden disputes keep the target during inspection and may prevent landing.
   Preview the complete choices again, then pass `Some(&choices)` and
   `Some(review.digest())` from that final preview to `merge_branch`.
+- **Producer disputes.** A required producer can call
+  `reads.dispute_precedence::<Precedes>(a, b)?` and return its ordinary
+  ambiguous answer. Both rows must be authored, readable by the producer
+  and in its disclosure class. Declare `Precedes` as a directed relation
+  from that row type to itself, with no independent edge row. When one
+  row exists only on each head, `review.derived_conflicts()` gives the
+  reviewer a choice. Inspect `conflict.subject()` and
+  `conflict.alternative::<Precedes>(Side::Source)` to see the producer's
+  subject and the proposed edge from the source row to the target row.
+  `review.choose_derived(&mut choices, conflict, Side::Target)?` selects
+  the reverse edge. Argument order does not decide either direction.
+  The undecided candidate remains readable. Each choice is part of the
+  approval digest and saved draft. WORTH checks the producer's alternatives
+  again, admits the edge as an authored write and settles the result in
+  the merge commit. An outstanding dispute blocks publication even when
+  the reader cannot see it.
 - **Save partial choices.** Preview the choices you have so far with
   `let review = branches.preview_merge(source, Some(&choices))?;` and call
   `branches.save_merge_review_choices(source, &choices, review.digest())?`.

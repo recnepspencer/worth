@@ -4,7 +4,9 @@
 use super::{
     attributed::{self, FieldConflict, LandedEdge, LandedRow},
     changes::{RowChange, RowChanges},
-    resolutions::{Binding, Disputes, LifecycleConflict, MergeConflict, MergeResolutions},
+    resolutions::{
+        Binding, DerivedConflict, Disputes, LifecycleConflict, MergeConflict, MergeResolutions,
+    },
 };
 use crate::{
     home::Core,
@@ -12,12 +14,12 @@ use crate::{
     Error,
 };
 use std::sync::{Arc, Weak};
-use worth_authz::{Ability, GrantTarget};
+use worth_authz::Ability;
 use worth_home::{ApprovalReadiness, ReleaseFence};
 use worth_id::BranchMergePair;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{WorthEntity, WorthProgram};
-use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
+use worth_relational::{MergeConflict as RawConflict, Reader, Resolutions, Side};
 
 /// What merging a source into the session's branch would do now, as the
 /// principal may observe it.
@@ -43,7 +45,7 @@ struct Landed {
 impl<P: WorthProgram> std::fmt::Debug for MergeReview<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MergeReview")
-            .field("digest", &self.digest())
+            .field("derived", &self.disputes.derived)
             .field("conflicts", &self.disputes.conflicts)
             .field("readiness", &self.readiness)
             .finish_non_exhaustive()
@@ -90,7 +92,7 @@ impl<P: WorthProgram> MergeReview<P> {
         side: Side,
     ) -> Result<(), Error> {
         let raw = self.disputes.field(conflict)?;
-        self.admit(resolutions, &[&raw.raw])?;
+        self.admit(resolutions, &[&raw.raw], None)?;
         resolutions.choices.choose(&raw.raw, side);
         Ok(())
     }
@@ -107,7 +109,7 @@ impl<P: WorthProgram> MergeReview<P> {
         side: Side,
     ) -> Result<(), Error> {
         self.disputes.edge(conflict)?;
-        self.admit(resolutions, &[&conflict.raw])?;
+        self.admit(resolutions, &[&conflict.raw], None)?;
         resolutions.choices.choose(&conflict.raw, side);
         Ok(())
     }
@@ -123,13 +125,37 @@ impl<P: WorthProgram> MergeReview<P> {
         side: Side,
     ) -> Result<(), Error> {
         let rows = self.disputes.bundle(conflict)?;
-        self.admit(resolutions, &rows)?;
+        self.admit(resolutions, &rows, None)?;
         for row in rows {
             resolutions.choices.choose(row, side);
         }
         Ok(())
     }
-    fn admit(&self, resolutions: &MergeResolutions<P>, rows: &[&RawConflict]) -> Result<(), Error> {
+    /// Outstanding producer decisions visible on both contributing heads.
+    /// The undecided candidate remains inspectable with [`Self::with_candidate`].
+    pub fn derived_conflicts(&self) -> &[DerivedConflict] {
+        &self.disputes.derived
+    }
+    /// Select one declared authored edge from this review.
+    pub fn choose_derived(
+        &self,
+        resolutions: &mut MergeResolutions<P>,
+        conflict: &DerivedConflict,
+        side: Side,
+    ) -> Result<(), Error> {
+        if !Arc::ptr_eq(&self.disputes.token, &conflict.review) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        self.admit(resolutions, &[], Some(conflict))?;
+        resolutions.choices.choose_derived(conflict.raw, side);
+        Ok(())
+    }
+    fn admit(
+        &self,
+        resolutions: &MergeResolutions<P>,
+        rows: &[&RawConflict],
+        derived: Option<&DerivedConflict>,
+    ) -> Result<(), Error> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
         let (BranchMergePair { target, source }, source_head) = binding.branches()?;
@@ -140,45 +166,8 @@ impl<P: WorthProgram> MergeReview<P> {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
         core.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
-            for row in rows {
-                if !worth_relational::ReadView::merge_choice_visible(
-                    &[&into, &from],
-                    &row.row_key(),
-                )? {
-                    return Err(worth_relational::Error::MergePlanChanged.into());
-                }
-                if row.kind() == ConflictKind::Manual {
-                    self.require_resolver(&core, &into, row)?;
-                }
-            }
-            Ok(())
+            Ok(into.admit_merge_choices(&from, rows, derived.map(|d| &d.raw))?)
         })
-    }
-    fn require_resolver(
-        &self,
-        core: &Core,
-        into: &worth_relational::ReadView,
-        row: &RawConflict,
-    ) -> Result<(), Error> {
-        let entity = row.entity();
-        let layout = core.lowered.layout(entity.table())?;
-        let Some(id) = layout
-            .field_of(row.aspect())
-            .and_then(|i| layout.fields.get(i))
-            .and_then(|field| field.shape().resolution_ability())
-        else {
-            return Ok(());
-        };
-        let ability = Ability::Custom(id);
-        if !into.permits_acting(ability, GrantTarget::Entity(entity))? {
-            return Err(worth_authz::Error::RowsOutOfReach {
-                ability,
-                branch: into.branch(),
-                unreachable: 1,
-            }
-            .into());
-        }
-        Ok(())
     }
     /// Binds the heads, bases and every resolution.
     pub fn digest(&self) -> ApprovalDigest {
@@ -266,7 +255,7 @@ pub(super) fn review<P: WorthProgram>(
             }),
             choices.clone(),
         ),
-        disputes: Disputes::issue(core, &preview.conflicts),
+        disputes: Disputes::issue(core, &preview.conflicts, preview.derived),
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,

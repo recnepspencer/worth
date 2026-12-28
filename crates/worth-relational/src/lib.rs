@@ -154,12 +154,12 @@ pub use rows::{
     keyed_record_key, keyed_record_prefix_range, keyed_row, keyed_row_parts, locate, named,
     ordered_time, policy_key, posture_key, record_expiry_range, source_record, turn_key,
     validate_emission, validate_witness, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec,
-    CommitWrite, CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource,
-    GrantRow, GrantWire, HomePosture, LoggedWrite, MemoInput, MemoQuery, MergeReviewRow,
-    NameHolderRow, PrincipalRow, ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead,
-    RowSpace, RowVersion, Scope, SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster,
-    TagRow, UniqueClaimRow, WorkInput, ALL_DESTINATIONS, AUTHORED, KEYED_RECORD_TABLE,
-    MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
+    CommitWrite, CustodyRow, DerivedDispute, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow,
+    EmissionSource, GrantRow, GrantWire, HomePosture, LoggedWrite, MemoInput, MemoQuery,
+    MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow, RowChange, RowKey,
+    RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SpillKind, SpillRef, StoredCell,
+    StoredValue, SystemCluster, TagRow, UniqueClaimRow, WorkInput, ALL_DESTINATIONS, AUTHORED,
+    KEYED_RECORD_TABLE, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{

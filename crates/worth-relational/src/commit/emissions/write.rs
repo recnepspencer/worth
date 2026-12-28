@@ -96,6 +96,7 @@ impl Context {
             names,
             children: rows.children.clone(),
             links: None,
+            disputes: None,
         };
         let later = Emissions {
             rows: delayed,

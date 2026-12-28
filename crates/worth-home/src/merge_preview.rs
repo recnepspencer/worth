@@ -74,7 +74,7 @@ impl Home {
         let source_rows = &root.commit(from)?.snapshot.rows;
         let reader = seen.map(|(reader, _)| reader);
         let views = seen.map(|(_, views)| views);
-        let (visible, blind) = match &views {
+        let (mut visible, blind) = match &views {
             Some(views) => (
                 self.visible_keys(views, (head, source_rows), &inputs.source_keys)?,
                 self.blind_keys(views, (head, source_rows), &inputs.keys)?,
@@ -107,6 +107,11 @@ impl Home {
             .as_ref()
             .map(|views| observing(views, (head, source_rows)))
             .transpose()?;
+        let mut derived = Vec::new();
+        if let Some(views) = views {
+            resolutions.require_disclosed([&views.0, &views.1])?;
+        }
+        visible.extend(resolutions.derived_writes());
         let mut captured = None;
         let mut snapshot = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
@@ -172,6 +177,16 @@ impl Home {
                         self.unseen_kept(&merge, resolutions, conflicts, disclosed, views)?
                     }
                 };
+                if let Some(tx) = &merged {
+                    for &dispute in tx.derived_conflicts() {
+                        if let Some(views) = views
+                            && !dispute.visible(&[&views.0, &views.1])?
+                        {
+                            continue;
+                        }
+                        derived.push(dispute);
+                    }
+                }
                 let shown = match (&merged, &views) {
                     (Some(tx), Some((view, source))) => {
                         let settled = tx.candidate(None)?;
@@ -183,7 +198,7 @@ impl Home {
                         }
                         let shown = landing(view, tx, &settled.rows, source)?;
                         snapshot = Some(settled);
-                        Some(shown)
+                        derived.is_empty().then_some(shown)
                     }
                     _ => None,
                 };
@@ -236,6 +251,7 @@ impl Home {
                 target_head: into,
                 preview: MergePreview {
                     proposal,
+                    derived,
                     conflicts,
                     fast_forward,
                     up_to_date,
@@ -248,18 +264,6 @@ impl Home {
             views,
             visible,
         })
-    }
-    /// The heads of `target` and `source` on `root`, how merging moves the target with their
-    /// merge bases, and the digest of the plan `resolutions` make.
-    pub(super) fn plan(
-        &self,
-        root: &DbRoot,
-        target: BranchId,
-        source: BranchId,
-    ) -> Result<Planned, Error> {
-        let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
-        let (advance, bases) = root.graph.advance(into, from)?;
-        Ok((into, from, (advance, bases)))
     }
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
     pub(super) fn merged_on(
@@ -344,10 +348,6 @@ impl Home {
     }
 }
 
-/// A planned merge: the target and source heads, how the target moves
-/// with the merge bases, and the plan's digest.
-pub(super) type Planned = (CommitId, CommitId, (MergeAdvance, Vec<CommitId>));
-
 /// A preview worked out on one root, with what readiness reads of it.
 pub(super) struct Reviewed<'v> {
     pub(super) snapshot: Option<worth_relational::Snapshot>,
@@ -378,7 +378,6 @@ fn landing(
     let keys = authored.map(|change| change.key).collect();
     view.landing_onto(rows, source, keys)
 }
-
 /// A law or row-rule refusal of the merged rows as the one conflict it
 /// stands for; any other refusal is the preview's own.
 fn law_conflicts(checked: Result<(), Error>) -> Result<Vec<MergeConflict>, Error> {

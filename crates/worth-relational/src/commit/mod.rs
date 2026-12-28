@@ -8,6 +8,7 @@ mod authorized;
 mod blobs;
 mod catalog_reads;
 mod detach;
+mod disputes;
 pub use detach::Destination;
 mod adjacency;
 mod emissions;

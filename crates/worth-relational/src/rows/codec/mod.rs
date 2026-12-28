@@ -12,6 +12,8 @@ mod approval;
 mod claim;
 mod commit_write;
 mod directory;
+mod dispute;
+pub use dispute::DerivedDispute;
 mod effect;
 mod emission;
 pub(crate) use emission::{ownership, KeptMerge, OwnershipRow, RootRank};
