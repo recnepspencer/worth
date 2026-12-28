@@ -2,7 +2,7 @@
 use super::persist::Settled;
 use super::recorded::Read;
 use super::state::{deferred_fault, ChildSpec, DerivedState, Target};
-use crate::rows::{RowChange, RowKey, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
+use crate::rows::{RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 use worth_id::EntityId;
@@ -28,6 +28,29 @@ impl DerivedState {
             }
         }
         reached
+    }
+
+    /// A landing supplies a new parent image outside the recorded reads.
+    /// Wake deferred inputs as for a row change, then let the graph mark
+    /// each existing writer and its readers in the ordinary frontier.
+    pub(super) fn reschedule(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        writers: &[Target],
+    ) -> Result<(), Error> {
+        if self.has_deferred() {
+            for (target, child) in self.take_with_inputs(writers.to_vec()) {
+                self.declare(schema, rows, target, child)?;
+            }
+        }
+        let nodes: Vec<_> = writers.iter().filter_map(|&t| self.node_of(t)).collect();
+        for node in self.graph.reschedule(&nodes).map_err(super::signal)? {
+            if let Some(target) = self.target_of(node) {
+                self.touch(target);
+            }
+        }
+        Ok(())
     }
 
     /// Only a disclosed input can ask whether its producer was deferred.
