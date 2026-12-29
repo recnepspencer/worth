@@ -223,14 +223,14 @@ impl Pinned {
         }
     }
 
-    /// Release the originally offered head, including its movement generation,
+    /// Recheck the disclosure of the originally offered view
     /// at the same clock sample that judges the bundle's earliest deadline.
-    pub(crate) fn release_head(
+    pub(crate) fn release_offer(
         &self,
         deadline: Option<worth_value::Timestamp>,
     ) -> Result<(), Error> {
         self.core
-            .release_after(ReleaseFence::Head(&self.origin), deadline, || Ok(()))
+            .release_after(ReleaseFence::Views(&[&self.origin]), deadline, || Ok(()))
     }
 
     /// Whether what the snapshot disclosed through its held view may still

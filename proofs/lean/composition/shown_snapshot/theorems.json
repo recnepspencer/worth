@@ -6,7 +6,7 @@
   "theorems": [
     {
       "name": "ShownSnapshot.unwoken_commit_leaves_producer",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (a b : Inputs) (producer : Inputs → Nat) (silent : wakes a b = false), producer a = producer b"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (a b : Raw) (silent : wakes a b = false), inputs a = inputs b ∧ (∀ producer : Inputs → Nat, producer (inputs a) = producer (inputs b)) ∧ ∀ q, LiveFootprint.page q [] a.table = LiveFootprint.page q [] b.table"
     },
     {
       "name": "ShownSnapshot.reader_baseline",
@@ -18,7 +18,7 @@
     },
     {
       "name": "ShownSnapshot.acceptance_fence",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (pin current : State) (now : Nat) (deadline : Option Nat) (installed : accept pin current now deadline = true), pin.rights = current.rights ∧ pin.commit = current.commit ∧ pin.version = current.version ∧ ∀ t ∈ deadline, now < t"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (pin current : State) (now : Nat) (deadline : Option Nat) (installed : accept pin current now deadline = true), pin.rights = current.rights ∧ ∀ t ∈ deadline, now < t"
     },
     {
       "name": "ShownSnapshot.withdrawal_first",
@@ -26,23 +26,23 @@
     },
     {
       "name": "ShownSnapshot.current_is_complete",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (a : State) (es : List Event) (now : Nat) (deadline : Option Nat) (question launch v : Nat) (r : Run) (shown : current a es now deadline question launch r = some v), interruption r.request r.work = none ∧ (trace r.body r.budget).work.met = none ∧ (job r.body r.budget).1 = .ok (.yes v) ∧ r.reply = ⟨a, question, launch⟩ ∧ (job (r.program question (head a es).rights (head a es).inputs) r.budget).1 = .ok (.yes v) ∧ token a = token r.atInstall ∧ a.rights = r.atInstall.rights ∧ (prior a es).last = a ∧ a.rights = (head a es).rights ∧ a.inputs = (head a es).inputs ∧ answers a (head a es) ∧ ∀ t ∈ deadline, now < t"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in ∀ (a : State) (es : List Event) (now : Nat) (deadline : Option Nat) (question launch v : Nat) (r : Run) (shown : current a es now deadline question launch r = some v), (attempt r.request r.work).published = true ∧ r.publish (attempt r.request r.work).stored = a ∧ interruption r.request r.work = none ∧ firstRequest r.budget (trace r.body r.budget).charges = none ∧ (job r.body r.budget).1 = .ok (.yes v) ∧ r.reply = ⟨a, question, launch⟩ ∧ (job (r.program question (head a es).rights (head a es).inputs) r.budget).1 = .ok (.yes v) ∧ a.rights = r.atInstall.rights ∧ (prior a es).last = a ∧ a.rights = (head a es).rights ∧ a.inputs = (head a es).inputs ∧ answers a (head a es) ∧ ∀ t ∈ deadline, now < t"
     },
     {
       "name": "ShownSnapshot.rows_conform",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in replay {rows := [⟨1,[some 1],0⟩]} (fun i => ((i.rows.head?.bind (·.stored 0)).getD 0).toNat) = rowsVector"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in [field (inputs (parts 17)) 1, replay (parts 17) (parts 41) (field · 1)] = rowsVector"
     },
     {
       "name": "ShownSnapshot.edges_conform",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in replay {edges := [2]} (·.edges.length) = edgesVector"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in [neighbor (inputs solids), replay solids linked neighbor, replay linked solids neighbor] = edgesVector"
     },
     {
       "name": "ShownSnapshot.coverage_conform",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in replay {coverage := [1]} (·.coverage.length) = coverageVector"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in [covered (inputs {}), replay {} {hidden := [8], coverage := [some (row 8 99), some (row 4 37)]} covered] = coverageVector"
     },
     {
       "name": "ShownSnapshot.names_conform",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in replay {names := [3]} (·.names.length) = namesVector"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in [resolve (inputs lots), replay lots namedLot resolve] = namesVector"
     },
     {
       "name": "ShownSnapshot.job_conforms",
@@ -50,7 +50,7 @@
     },
     {
       "name": "ShownSnapshot.failed_then_skipped",
-      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in let old : State := {commit := 1}; let path : List Event := [⟨{commit := 2},true,true⟩,⟨{commit := 1, version := 2},true,false⟩]; (prior old path).last.commit = 1 ∧ poll old path 0 none = .offered ∧ poll old [] 5 (some 5) = .offered ∧ poll old [⟨{rights := 1},false,false⟩] 0 none = .withdrawn ∧ accept old {commit := 1, version := 2} 0 none = false ∧ accept old old 0 (some 1) = true"
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in let old : State := {commit := 1}; let path : List Event := [⟨{commit := 2},true,true⟩,⟨{commit := 1, version := 2},true,false⟩]; (prior old path).last.commit = 1 ∧ poll old path 0 none = .offered ∧ poll old [] 5 (some 5) = .offered ∧ poll old [⟨{rights := 1},false,false⟩] 0 none = .withdrawn ∧ accept old {commit := 2, version := 2} 0 none = true ∧ accept old {rights := 1} 0 none = false ∧ accept old old 1 (some 1) = false ∧ accept old old 0 (some 1) = true"
     },
     {
       "name": "ShownSnapshot.skipped_offer_restarts_from_accepted",
@@ -67,6 +67,18 @@
     {
       "name": "LatestJob.superseded_replies",
       "type": "open LatestJob in standing ⟨2,4,3⟩ ⟨2,4,1⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨2,5,3⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨1,4,3⟩ (some 8) = none"
+    },
+    {
+      "name": "ShownSnapshot.disclosure_witness",
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in wakes solids {solids with edges := [some ⟨1,2,some 8⟩]} = false ∧ wakes solids {solids with edges := [some ⟨1,8,none⟩]} = false ∧ wakes solids {solids with edges := [some ⟨8,2,none⟩]} = false ∧ wakes lots {lots with names := [some ⟨7,.retired ⟨[3],false,none⟩⟩]} = true ∧ wakes lots {lots with names := [some ⟨7,.group [(false,⟨[3],true,none⟩),(true,⟨[8],true,none⟩)]⟩]} = false ∧ wakes lots {lots with names := [some ⟨7,.group [(true,⟨[3],true,none⟩)]⟩]} = true"
+    },
+    {
+      "name": "ShownSnapshot.publication_witness",
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in completed {successful with atInstall := {successful.atInstall with commit := 9}} = some 7 ∧ completed {successful with request := ⟨[.says (.yes 6)],[]⟩} = none ∧ completed {successful with reply := {successful.reply with view := {successful.reply.view with version := 1}}} = none ∧ completed {successful with budget := {met := some .cancelled}} = none ∧ completed {successful with work := {limit := some 0}, request := ⟨[.charge 1 (fun _ => .says (.yes 7))],[]⟩} = none"
+    },
+    {
+      "name": "ShownSnapshot.hidden_offer_witness",
+      "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in poll {} [⟨{raw := privateEdit, commit := 1},false,false⟩] 0 none = .quiet ∧ accept {} {raw := privateEdit, commit := 1} 0 none = true ∧ inputs privateEdit = inputs {}"
     }
   ],
   "allowed_axioms": []

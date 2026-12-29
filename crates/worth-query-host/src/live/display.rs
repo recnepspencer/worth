@@ -228,7 +228,9 @@ impl<P> LiveDisplay<P> {
             return Ok(Accepted::Superseded);
         }
         let deadline = until.into_iter().chain(self.deadline).min();
-        match offer.shown.pin.pinned()?.release_head(deadline) {
+        // The cursor just invalidated any disclosed supersession. A later
+        // commit remains queued for the next poll, even after delivered().
+        match offer.shown.pin.pinned()?.release_offer(deadline) {
             Ok(()) => {}
             Err(Error::ReleaseUnavailable) => {
                 if self.withdrawn()? {

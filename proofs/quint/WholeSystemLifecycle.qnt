@@ -114,8 +114,9 @@
 //      reached from `RebacMergeGate::admit`. Mutant `MergeSkipsApproval` admits it
 //      without one.
 //   A8 A tier-two memo entry is keyed by the view's disclosure posture as
-//      well as its inputs and the versions of what it read: `memo_key` and
-//      `recipe` (crates/worth-query-host/src/read/memo/mod.rs), reached from
+//      well as its inputs and the versions of what it read.
+//      crates/worth-query-host/src/read/memo/mod.rs (`MemoDisclosure::key`, `recipe`)
+//      supplies the resident and durable keys, reached from
 //      `PinnedSnapshot::produce`
 //      (crates/worth-query-host/src/read/memo/mod.rs). Mutant
 //      `MemoIgnoresDisclosure` keys by inputs alone, so one audience is answered

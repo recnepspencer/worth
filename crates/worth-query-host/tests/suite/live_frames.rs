@@ -234,13 +234,13 @@ fn schedule(shown: &Shown<Cad>, row: EntityRef<Part>) -> u64 {
 #[test]
 fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     let (_home, s) = editor_home();
-    let row = insert(&s, "part", 0, 0);
+    let row = insert(&s, "part", 17, 0);
     let mut d = s.live_display().unwrap();
     install(&mut d);
     let old = d.shown().unwrap();
     let base = old.pin().commit();
     let before = schedule(old, row);
-    edit(&s, row, Part::X, 1);
+    edit(&s, row, Part::X, 41);
     let skipped = offered(&mut d);
     assert_eq!(
         [before, schedule(skipped.shown(), row)].as_slice(),
@@ -263,7 +263,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
         ))
         .is_err());
     assert!(!d.withdrawn().unwrap());
-    assert_eq!(schedule(d.shown().unwrap(), row), 0);
+    assert_eq!(schedule(d.shown().unwrap(), row), 17);
     let retry = offered(&mut d);
     assert_eq!(retry.shown().view(), next.view());
     assert_eq!(retry.shown().as_of(), next.as_of());
@@ -285,12 +285,17 @@ fn edge_only_commit_changes_the_neighbor_producer() {
         .unwrap();
     let mut hidden = supplier.live_display().unwrap();
     let (a, b) = edit(&s, |w| {
-        Ok((w.insert(solid(1., 1))?, w.insert(solid(2., 2))?))
+        Ok((w.insert(solid(1., 1))?, w.insert(solid(2., 23))?))
     });
     let count = |v: &Shown<Assembly>| {
         v.pin()
             .produce::<Measure>(Reading::whole_tables(b"neighbors"), |r| {
-                Ok(r.neighbors::<Contact>(a, 8)?.len() as u64)
+                let neighbors = r.neighbors::<Contact>(a, 8)?;
+                match neighbors.as_slice() {
+                    [] => Ok(0),
+                    [target] if *target == b => Ok(r.view(*target)?.height as u64),
+                    _ => panic!("unexpected edge target"),
+                }
             })
             .unwrap()
     };
@@ -306,11 +311,16 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     };
     assert!(step.rows().is_empty());
     assert_eq!(step.edges().len(), 1);
+    let linked = count(offer.shown());
+    assert_eq!(d.accept(offer, None).unwrap(), Accepted::Shown);
+    edit(&s, |w| w.unrelate::<Contact>(a, b));
+    assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
+    let removed = offered(&mut d);
     assert_eq!(
-        [before, count(offer.shown())].as_slice(),
+        [before, linked, count(removed.shown())].as_slice(),
         vector("edgesVector")
     );
-    assert_eq!(d.accept(offer, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(removed, None).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
 
@@ -366,4 +376,36 @@ fn current_job_replays_the_display_trace() {
         });
     }
     assert_eq!(observed, vector("jobVector"));
+}
+
+#[test]
+fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
+    let twin = |write| {
+        let (home, editor) = editor_home();
+        let supplier = home
+            .session(super::fixture::entrant(&home, "supplier"))
+            .unwrap();
+        let mut display = supplier.live_display().unwrap();
+        let offer = offered(&mut display);
+        assert!(matches!(offer.change(), DisplayChange::Reset));
+        let key = offer.shown().view().clone();
+        let head = *offer.shown().head();
+        assert!(offer
+            .shown()
+            .pin()
+            .query_all(PartsByName)
+            .unwrap()
+            .is_empty());
+        if write {
+            insert(&editor, "hidden", 7, 1);
+        }
+        assert_eq!(display.accept(offer, None).unwrap(), Accepted::Shown);
+        let shown = display.shown().unwrap();
+        assert_eq!(shown.view(), &key);
+        assert_eq!(shown.head(), &head);
+        assert!(shown.pin().query_all(PartsByName).unwrap().is_empty());
+        assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
+    };
+    twin(false);
+    twin(true);
 }

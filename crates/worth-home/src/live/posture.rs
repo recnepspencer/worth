@@ -53,6 +53,7 @@ pub(crate) enum Impact {
     Hidden,
     Placement,
     DisclosedEdge,
+    Widened,
     Reset,
 }
 
@@ -64,7 +65,7 @@ impl Watch {
         id: u64,
         (schema, routes): (&Schema, &mut BranchRoutes),
         posture: Option<AuthorityPosture>,
-        placement_only: bool,
+        impact: Impact,
     ) -> bool {
         let moved = posture != Some(self.posture);
         if let Some(posture) = posture {
@@ -72,16 +73,17 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.interrupt(placement_only);
+            self.interrupt(impact);
         }
         moved
     }
 
-    fn interrupt(&mut self, placement_only: bool) {
+    fn interrupt(&mut self, impact: Impact) {
         for (_, listener) in self.interests_mut() {
             listener.interrupted = true;
             listener.lagged += 1;
-            listener.placement_resets += u64::from(placement_only);
+            listener.placement_resets += u64::from(impact != Impact::Reset);
+            listener.widened |= impact == Impact::Widened;
         }
     }
 
@@ -107,7 +109,7 @@ impl Live {
         let mut woken = Vec::new();
         let watches = self.watches.values_mut();
         for watch in watches.filter(|watch| watch.branch == branch && !watch.entry_only()) {
-            watch.interrupt(false);
+            watch.interrupt(Impact::Reset);
             woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
         }
         woken
@@ -177,12 +179,7 @@ impl Home {
             };
             if let (Impact::Hidden, Some(now)) = (impact, now) {
                 watch.adopt(id, (&self.shared.schema, routes), now);
-            } else if watch.repost(
-                id,
-                (&self.shared.schema, routes),
-                now,
-                matches!(impact, Impact::Placement | Impact::DisclosedEdge),
-            ) {
+            } else if watch.repost(id, (&self.shared.schema, routes), now, impact) {
                 interrupted.insert(id, impact);
                 if change.authority && lost_assignment(watch, before, after).unwrap_or(false) {
                     for (_, interest) in watch.interests_mut() {
@@ -233,10 +230,7 @@ impl Home {
                 self.sees_any(audience, roots, &touched).ok()
             });
             if impact != Some(Impact::Hidden) {
-                watch.interrupt(matches!(
-                    impact,
-                    Some(Impact::Placement | Impact::DisclosedEdge)
-                ));
+                watch.interrupt(impact.unwrap_or(Impact::Reset));
                 wakes.extend(watch.interests().filter_map(|(_, i)| i.wake()));
             }
         }
@@ -302,6 +296,14 @@ impl Home {
                         && scope_of(&old.snapshot.rows, entity)?.is_some()
                         && scope_of(&new.snapshot.rows, entity)?.is_some()
                     {
+                        // Only a loss invalidates queued heads. Keep looking
+                        // after a gain because another holder may lose rights.
+                        if let Some((_, now)) = current
+                            && prior.is_none_or(|(_, was)| now.covers(was))
+                        {
+                            impact = Impact::Widened;
+                            continue;
+                        }
                         return Ok(Some(Impact::Reset));
                     }
                     if impact == Impact::Hidden {

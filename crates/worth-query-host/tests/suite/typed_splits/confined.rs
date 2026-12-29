@@ -323,8 +323,17 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let mut d = s.live_display().unwrap();
     let lookup = |pin: &PinnedSnapshot<Lots>| {
         pin.produce::<Locate>(
-            Reading::for_rows(&row.id().to_le_bytes(), &[]).with_dynamic_reads(),
-            |r| Ok(u64::from(r.name_of(row.id())?.is_some())),
+            Reading::for_rows(&row.id().to_le_bytes(), &[row.id()]).with_dynamic_reads(),
+            |r| {
+                let Some(name) = r.name_of(row.id())? else {
+                    return Ok(0);
+                };
+                assert_eq!(
+                    r.resolve_name(name, NameSelection::Exact)?,
+                    ResolvedName::Exact(row.id())
+                );
+                Ok(r.view(row)?.area as u64)
+            },
         )
         .unwrap()
     };

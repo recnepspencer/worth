@@ -3,7 +3,7 @@ System guarantee: current_key. Only a successful reply for the current
 question, view and launch can be served.
 Modeled Rust paths: crates/worth-signal/src/edge/pool/latest.rs
 LatestJob::want replaces the claim, finish addresses the original claim and
-standing reads the current one. Phase 4 models scheduling in Quint. Here an
+standing reads the current one. Phase 4 models scheduling in Quint under latest_answer_matches_current_key. Here an
 attempt number denotes the pool's unique ticket, including retries at one key.
 Assumptions: the pool matches ticket to claim, the caller includes the view
 in its key. Mutants drop the ticket or the question. The Rust replay of

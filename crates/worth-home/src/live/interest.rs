@@ -62,6 +62,7 @@ impl Interest {
             listener,
             lagged: 0,
             placement_resets: 0,
+            widened: false,
             readopted: false,
             interrupted: false,
             withdrawn: false,
@@ -94,7 +95,7 @@ impl Interest {
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
         let placements = std::mem::take(&mut self.placement_resets);
         let mut lagged = std::mem::take(&mut self.lagged);
-        let disclosure_changed = lagged > placements;
+        let disclosure_changed = std::mem::take(&mut self.widened) || lagged > placements;
         // A silent adoption always installs the watch posture. A lag
         // in either order requires resync and consumes that adoption.
         let readopted = std::mem::take(&mut self.readopted)
@@ -129,6 +130,7 @@ impl Interest {
                 return Ok(Polled {
                     placement_notices: Some(changes.iter().map(|c| **c).collect()),
                     lagged,
+                    disclosure_changed,
                     ..Polled::default()
                 })
             }
@@ -263,7 +265,12 @@ impl Subscription {
         let routes = ranges.entry(branch).or_default();
         let state = self.home.observe_watch(branch, reader, false);
         let posture = authority.update(self.id, watch, state.ok());
-        watch.repost(self.id, (&self.home.shared.schema, routes), posture, false);
+        watch.repost(
+            self.id,
+            (&self.home.shared.schema, routes),
+            posture,
+            super::Impact::Reset,
+        );
         let adopted = watch.posture;
         watch.interest(self.interest)?.drain(adopted)
     }

@@ -267,15 +267,27 @@ fn empty_query_and_coverage_producer_gain_the_first_match() {
         let n = v
             .pin()
             .produce::<PartCount>(Reading::whole_tables(b"coverage"), |r| {
-                Ok(r.query_all(PartsByName)?.len() as u64)
+                let rows = r.query_all(PartsByName)?;
+                Ok(rows
+                    .first()
+                    .map(|row| row.view())
+                    .transpose()?
+                    .map_or(0, |part| part.x as u64))
             })
             .unwrap();
-        assert_eq!(n, v.pin().query_all(PartsByName).unwrap().len() as u64);
+        assert_eq!(
+            n,
+            v.pin()
+                .query_all(PartsByName)
+                .unwrap()
+                .first()
+                .map_or(0, |row| row.view().unwrap().x as u64)
+        );
         n
     };
     install(&mut d);
     let before = count(d.shown().unwrap());
-    super::live_queries::insert(&s, "first", 1);
+    super::live_queries::insert(&s, "first", 37);
     assert_eq!(
         [before, count(offered(&mut d).shown())].as_slice(),
         vector("coverageVector")

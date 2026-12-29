@@ -19,7 +19,7 @@ import proof_ledger
 import proof_scope
 
 MEMO = "crates/worth-query-host/src/read/memo/mod.rs"
-MEMO_KEYS = "crates/worth-query-host/src/read/memo/keys.rs"
+MEMO_EVIDENCE = "crates/worth-query-host/src/read/memo/evidence.rs"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -94,16 +94,20 @@ def run() -> int:
     proofs, files = proof_scope.proof_texts(), proof_ledger.Tree.read(proof_scope.ROOT).files
     code, said = check(proofs, files)
     expect("PASS", "--check holds on the tree", code == 0, said)
+    for source in ("live_footprint", "composition/stopped_attempt"):
+        selected, _, _ = proof_scope.select([f"proofs/lean/{source}/lakefile.toml"])
+        expect("PASS", f"select shown_snapshot after changing {source}",
+               "composition/shown_snapshot" in selected, selected)
     # A mod.rs citation covers both the call and the submodule declaration.
     renamed = files.copy()
-    for path in (MEMO, MEMO_KEYS):
-        renamed[path] = re.sub(r"\bmemo_key\b", "renamed_key", files[path])
+    for path in (MEMO, MEMO_EVIDENCE):
+        renamed[path] = re.sub(r"\bkey(?=\()", "renamed_key", files[path])
     plants = {
         f"--check after deleting `{MEMO}`":
             (proofs, {path: text for path, text in files.items() if path != MEMO},
              [SYSTEM, f"missing Rust file `{MEMO}`"]),
-        f"--check after renaming `memo_key` in `{MEMO_KEYS}` and its caller":
-            (proofs, renamed, [SYSTEM, "`memo_key`", MEMO]),
+        f"--check after renaming `MemoDisclosure::key` in `{MEMO_EVIDENCE}` and its caller":
+            (proofs, renamed, [SYSTEM, "`MemoDisclosure::key`", MEMO]),
         f"--check after dropping the ledger title of `{SYSTEM}`":
             ({**proofs, SYSTEM: proofs[SYSTEM].replace(proof_ledger.TITLE, "Notes")}, files,
              [f"`{SYSTEM}` has no `{proof_ledger.TITLE}` ledger"]),
