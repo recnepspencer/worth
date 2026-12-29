@@ -24,7 +24,7 @@ cd "$ROOT_DIR" || exit 0
 PY=""
 for candidate in python3 python py; do
   if command -v "$candidate" >/dev/null 2>&1 &&
-     "$candidate" -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
+     "$candidate" -B -c "import sys; sys.exit(0)" >/dev/null 2>&1; then
     PY="$candidate"
     break
   fi
@@ -39,7 +39,7 @@ fi
 status=0
 
 echo "pre-commit: composition guards (dirty scope)"
-if ! "$PY" scripts/ci/check_composition_advisories.py dirty; then
+if ! "$PY" -B scripts/quality/scrutinize_rust_functions.py --dirty .; then
   status=1
 fi
 
