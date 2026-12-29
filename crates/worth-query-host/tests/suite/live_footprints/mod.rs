@@ -394,3 +394,62 @@ pub fn matches_fresh(page: &Held<Ledger, TopAccounts>, session: &Session<Ledger>
         "the frames rebuild the page a fresh query reads"
     );
 }
+
+#[test]
+fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
+    use super::fixture::{editor_home, Cad, Edit as PartEdit, Part, PartCount};
+    use super::live_frames::{install, offered};
+    use worth_query_host::{DisplayFrame, Reading, Shown};
+    for edits in [1, 100] {
+        let (home, s) = editor_home();
+        let a = super::live_queries::insert(&s, "a", 3);
+        let b = super::live_queries::insert(&s, "b", 0);
+        let mut d = s.live_display().unwrap();
+        install(&mut d);
+        let demand = |v: &Shown<Cad>| {
+            for i in 0..20u8 {
+                assert_eq!(
+                    v.pin()
+                        .produce::<PartCount>(Reading::for_rows(&[i], &[a.id()]), |r| Ok(r
+                            .view(a)?
+                            .x
+                            as u64
+                            + u64::from(i)))
+                        .unwrap(),
+                    3 + u64::from(i)
+                );
+            }
+        };
+        demand(d.shown().unwrap());
+        assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+        for i in 1..=edits {
+            s.act::<PartEdit, _>(worth_query_host::Run::Fresh, s.principal(), None, |w| {
+                w.set(b, Part::X, i)
+            })
+            .and_then(worth_query_host::Acted::executed)
+            .unwrap();
+        }
+        let next = offered(&mut d);
+        let stats = || {
+            home.reading_stats::<PartCount>(next.shown().pin(), None)
+                .unwrap()
+        };
+        let start = stats();
+        demand(next.shown());
+        let diff = stats().since(start);
+        assert_eq!((diff.executions, diff.memo_hits), (0, 20));
+    }
+}
+
+#[test]
+fn a_display_resets_after_window_overflow_under_continuous_rights() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::DisplayChange;
+    let World { editor, viewer, .. } = configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
+    let mut d = viewer.live_display().unwrap();
+    install(&mut d);
+    insert(&editor, "one", 1);
+    insert(&editor, "two", 2);
+    assert!(matches!(offered(&mut d).change(), DisplayChange::Reset));
+    assert!(d.shown().is_some());
+}

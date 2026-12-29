@@ -46,7 +46,7 @@ pub(crate) struct Moved {
     /// commits and the lag: nothing to evaluate, yet its posture's
     /// fingerprint moved.
     pub(crate) readopted: Option<DisclosureFingerprint>,
-    /// The branch the cursor followed its session away from, if any.
+    /// The branch of the selection left on a branch or display reader switch.
     pub(crate) left: Option<BranchId>,
 }
 
@@ -83,6 +83,8 @@ impl Moved {
 /// What a successful poll answers, to two separate questions.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Wake {
+    pub(super) disclosure_changed: bool,
+    pub(super) overflow: bool,
     /// What no poll reported before. Pacing hears each movement here once.
     pub(crate) fresh: Moved,
     /// Every disclosed movement not yet delivered, `fresh` included.
@@ -132,6 +134,7 @@ pub(crate) struct LiveCursor {
     branch: BranchId,
     reader: Reader,
     follows: Weak<Mutex<Standing>>,
+    pub(super) follow_purpose: bool,
     wake: Mutex<Option<Callback>>,
     /// What the handle reads; `None` for everything the reader observes.
     footprint: Option<Arc<Mutex<WatchFootprint>>>,
@@ -169,6 +172,7 @@ impl LiveCursor {
             reader,
             subscription: Some(subscription),
             follows,
+            follow_purpose: false,
             wake: Mutex::default(),
             footprint: None,
             wakes: Arc::default(),
@@ -193,6 +197,10 @@ impl LiveCursor {
         self.wakes.load(Ordering::Relaxed)
     }
 
+    pub(super) fn owed(&self) -> Moved {
+        self.owed
+    }
+
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.core
     }
@@ -207,26 +215,12 @@ impl LiveCursor {
 
     /// Calls `wake` whenever something the reader may observe lands, or
     /// its posture moves; `wake` should only schedule a poll.
-    pub(crate) fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+    pub(super) fn rouse(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let wakes = self.wakes.clone();
-        self.rouse(Arc::new(move || {
+        let wake: Callback = Arc::new(move || {
             wakes.fetch_add(1, Ordering::Relaxed);
             wake();
-        }))
-    }
-
-    /// Narrows the cursor to `footprint` and calls `wake` whenever something
-    /// of it, or the reader's posture, moves.
-    pub(super) fn listen_to(
-        &mut self,
-        footprint: WatchFootprint,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<(), Error> {
-        self.narrow(footprint)?;
-        self.rouse(Arc::new(wake))
-    }
-
-    fn rouse(&self, wake: Callback) -> Result<(), Error> {
+        });
         let mut registered = self.wake.lock()?;
         arm(self.subscription()?, &wake)?;
         let displaced = registered.replace(wake);
@@ -301,6 +295,8 @@ impl LiveCursor {
         self.core.open_view(self.branch, self.reader, None)?;
         let Polled {
             changes,
+            disclosure_changed,
+            placement_notices,
             lagged,
             readopted,
             ..
@@ -313,6 +309,8 @@ impl LiveCursor {
         });
         self.owed = self.owed.then(fresh.disclosed());
         Ok(Wake {
+            disclosure_changed,
+            overflow: lagged > 0 && placement_notices.is_none() && !disclosure_changed,
             fresh,
             owed: self.owed,
         })
@@ -334,13 +332,21 @@ impl LiveCursor {
         let Some(standing) = self.follows.upgrade() else {
             return Ok(());
         };
-        let branch = standing.lock()?.branch();
-        if branch == self.branch {
+        let (branch, reader) = {
+            let selected = standing.lock()?;
+            let reader = if self.follow_purpose {
+                self.reader.for_purpose(selected.purpose)
+            } else {
+                self.reader
+            };
+            (selected.branch(), reader)
+        };
+        if branch == self.branch && reader == self.reader {
             return Ok(());
         }
-        self.core.open_view(branch, self.reader, None)?;
+        self.core.open_view(branch, reader, None)?;
         let footprint = self.footprint.as_ref().map(|w| w.lock()).transpose()?;
-        let subscription = subscribe(&self.core, (branch, self.reader), footprint.as_deref())?;
+        let subscription = subscribe(&self.core, (branch, reader), footprint.as_deref())?;
         drop(footprint);
         if let Some(wake) = self.wake.lock()?.as_ref() {
             arm(&subscription, wake)?;
@@ -350,6 +356,7 @@ impl LiveCursor {
         let Polled {
             lagged, readopted, ..
         } = held.poll()?;
+        self.reader = reader;
         self.subscription = Some(Arc::new(subscription));
         self.unreported = self.unreported.then(Moved {
             commits: 0,
@@ -366,10 +373,17 @@ impl LiveCursor {
     /// idle wakes then. Refused, like a poll, once the reader may no
     /// longer enter the branch, so no grant window is told after that, nor
     /// whether the branch still exists.
-    pub(crate) fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
+    pub(super) fn earliest_wake(
+        &self,
+        deadline: Option<Timestamp>,
+    ) -> Result<Option<Timestamp>, Error> {
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
-        Ok(subscription.next_posture_boundary()?)
+        Ok(subscription
+            .next_posture_boundary()?
+            .into_iter()
+            .chain(deadline)
+            .min())
     }
 
     pub(super) fn delivery(

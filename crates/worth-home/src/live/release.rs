@@ -43,6 +43,34 @@ impl Home {
         (old, new): (&CommitNode, &CommitNode),
         changes: &[RowChange],
     ) -> Result<bool, Error> {
+        // Broad cursors also serve producers. These inputs live outside
+        // program clusters, including relations no policy happens to read.
+        if range.is_none() {
+            for change in changes {
+                if change.key.cluster() == worth_relational::SystemCluster::RelationOut.id()
+                    && super::posture::edge_visible(change, (old, new), (before, after))?
+                {
+                    return Ok(true);
+                }
+                if worth_relational::is_lineage_row(&change.key) {
+                    for (rows, disclosure, cell) in [
+                        (
+                            &old.snapshot.rows,
+                            before,
+                            change.before.as_ref().map(|r| r.cell()),
+                        ),
+                        (&new.snapshot.rows, after, change.after.as_ref()),
+                    ] {
+                        if let Some(cell) = cell
+                            && worth_relational::Record::decode(cell)?
+                                .disclosed_at(rows, disclosure)?
+                        {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+        }
         let mut moves = BTreeSet::new();
         for change in changes.iter().filter(|change| moved(change)) {
             let entity = change.key.entity();

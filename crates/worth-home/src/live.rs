@@ -64,6 +64,7 @@ struct Interest {
     lagged: u64,
     // Visible placements without rights loss reset row projections without invalidating heads.
     placement_resets: u64,
+    widened: bool,
     readopted: bool,
     /// A real authority change permanently invalidates queued output from
     /// this interest, even if a later grant restores the original digest.
@@ -297,12 +298,15 @@ impl Home {
             };
             let observed = at.clone().and_then(|at| {
                 let audience = reader.on(branch, at);
-                // Relation rows live outside the program clusters scanned by
-                // `observes`. A disclosed edge alone still publishes a head.
-                let edge = interest.range.is_none()
+                // A disclosed edge or newly readable holder can publish a
+                // head even when no program field was written.
+                let visible = interest.range.is_none()
                     && interest.footprint.is_none()
-                    && interrupted.get(&destination.watch) == Some(&Impact::DisclosedEdge);
-                let told = recorded || edge;
+                    && matches!(
+                        interrupted.get(&destination.watch),
+                        Some(Impact::DisclosedEdge | Impact::Widened)
+                    );
+                let told = recorded || visible;
                 let range = interest.range.as_deref().copied();
                 self.disclosed_change(audience, range, roots, relevant, told)
             });

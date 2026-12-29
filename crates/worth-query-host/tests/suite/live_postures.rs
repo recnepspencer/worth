@@ -25,8 +25,8 @@ use super::live_revocation::{tells_nothing_hidden, told_beside};
 use super::posture_isolation::{drive_on, refile};
 
 /// An editor with one part and a reader of the shared scope, on a manual
-/// clock; the reader's read lapses at `lapses`.
-fn lapsing(lapses: Timestamp) -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
+/// clock, with the reader’s grant opening or lapsing at the boundary.
+fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
     let clock = clock();
     let home = open_on(
         RamMedia::new(&RamDisk::new()),
@@ -43,7 +43,12 @@ fn lapsing(lapses: Timestamp) -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
     let governance = home.governance();
     let id = governance.grant_id(b"reader until lapse");
     let rights = rights_on(GrantTarget::Scope(SCOPE), VIEWER);
-    let grant = Grant::allow(id, reader, rights, GrantTarget::Scope(SCOPE)).expiring_at(lapses);
+    let grant = Grant::allow(id, reader, rights, GrantTarget::Scope(SCOPE));
+    let grant = if opening {
+        grant.starting_at(boundary)
+    } else {
+        grant.expiring_at(boundary)
+    };
     governance.grant(&grant).unwrap();
     let reader = home.session(reader).unwrap();
     (clock, home, reader)
@@ -81,7 +86,7 @@ fn a_denial_writing_no_row_wakes_a_stream_and_resynchronizes_it() {
 #[test]
 fn a_lapse_with_no_commit_reaches_every_live_handle_at_its_boundary() {
     let lapses = Timestamp::from_unix_micros(2_000_000);
-    let (clock, _home, reader) = lapsing(lapses);
+    let (clock, _home, reader) = window(lapses, false);
     let mut stream = reader.changes().unwrap();
     let mut page = Held::new(reader.live(PartsByName, Pace::immediate()).unwrap());
     let live = reader.live(PartsByName, Pace::immediate()).unwrap();
@@ -210,4 +215,96 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
 #[test]
 fn a_posture_readopted_unseen_beside_a_poll_refused_at_any_step_is_told_as_none() {
     tells_nothing_hidden(told_beside_a_hidden_doc);
+}
+
+#[test]
+fn display_expires_answers_then_withdraws_at_the_rights_boundary() {
+    use super::fixture::PartCount;
+    use super::live_frames::offered;
+    use worth_query_host::{Accepted, DisplayFrame, Reading};
+    let end = Timestamp::from_unix_micros(2_000_000);
+    let due = Timestamp::from_unix_micros(1_500_000);
+    let (clock, _home, s) = window(end, false);
+    let mut d = s.live_display().unwrap();
+    let first = offered(&mut d);
+    let key = first.shown().view().clone();
+    let token = *first.shown().head();
+    let expires = first
+        .shown()
+        .pin()
+        .produce::<PartCount>(Reading::self_contained_untracked(b"until"), |_| {
+            Ok(1_500_000)
+        })
+        .unwrap();
+    assert_eq!(due, Timestamp::from_unix_micros(expires as i64));
+    assert_eq!(d.accept(first, Some(due)).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(due));
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+    clock.advance(Duration::from_millis(500)).unwrap();
+    let refreshed = offered(&mut d);
+    assert_eq!(*refreshed.shown().head(), token);
+    assert_eq!(refreshed.shown().as_of(), due);
+    assert_ne!(refreshed.shown().view(), &key);
+    assert_eq!(
+        d.accept(refreshed, Some(due)).unwrap(),
+        Accepted::Superseded
+    );
+    let refreshed = offered(&mut d);
+    assert_eq!(d.accept(refreshed, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(end));
+    clock.advance(Duration::from_millis(500)).unwrap();
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+    assert!(d.shown().is_none());
+    assert!(offered(&mut d)
+        .shown()
+        .pin()
+        .query_all(PartsByName)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn losing_and_regaining_inherited_read_both_withdraw_the_display() {
+    use super::live_frames::install;
+    use worth_query_host::DisplayFrame;
+    let (_home, editor, reader, (first, second, doc)) = super::posture_isolation::drive();
+    let mut d = reader.live_display().unwrap();
+    install(&mut d);
+    for (from, to, visible) in [(first, second, false), (second, first, true)] {
+        refile(&editor, doc, (from, to));
+        assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+        assert!(d.shown().is_none());
+        install(&mut d);
+        assert_eq!(d.shown().unwrap().pin().exists(doc).unwrap(), visible);
+    }
+}
+
+#[test]
+fn display_withdraws_when_access_opens_without_a_commit() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::DisplayFrame;
+    let start = Timestamp::from_unix_micros(2_000_000);
+    let (clock, _home, reader) = window(start, true);
+    let mut d = reader.live_display().unwrap();
+    install(&mut d);
+    assert!(d
+        .shown()
+        .unwrap()
+        .pin()
+        .query_all(PartsByName)
+        .unwrap()
+        .is_empty());
+    assert_eq!(d.next_wake().unwrap(), Some(start));
+    clock.advance(Duration::from_secs(1)).unwrap();
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+    assert!(d.shown().is_none());
+    assert_eq!(
+        offered(&mut d)
+            .shown()
+            .pin()
+            .query_all(PartsByName)
+            .unwrap()
+            .len(),
+        1
+    );
 }

@@ -314,3 +314,43 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
         1
     );
 }
+
+#[test]
+fn live_frames_name_birth_wakes_a_cached_absence() {
+    use crate::suite::live_frames::{install, offered, vector};
+    let home = open(&RamDisk::new());
+    let (s, _, [_, row, _]) = setup(&home);
+    let mut d = s.live_display().unwrap();
+    let lookup = |pin: &PinnedSnapshot<Lots>| {
+        pin.produce::<Locate>(
+            Reading::for_rows(&row.id().to_le_bytes(), &[row.id()]).with_dynamic_reads(),
+            |r| {
+                let Some(name) = r.name_of(row.id())? else {
+                    return Ok(0);
+                };
+                assert_eq!(
+                    r.resolve_name(name, NameSelection::Exact)?,
+                    ResolvedName::Exact(row.id())
+                );
+                Ok(r.view(row)?.area as u64)
+            },
+        )
+        .unwrap()
+    };
+    install(&mut d);
+    let supplier = home
+        .session(crate::suite::fixture::entrant(&home, "supplier"))
+        .unwrap();
+    let mut hidden = supplier.live_display().unwrap();
+    install(&mut hidden);
+    let before = lookup(d.shown().unwrap().pin());
+    edit(&s, |w| w.name_entity(row, "lot.names", b"new")).unwrap();
+    assert!(matches!(
+        hidden.poll().unwrap(),
+        worth_query_host::DisplayFrame::Quiet
+    ));
+    assert_eq!(
+        [before, lookup(offered(&mut d).shown().pin())].as_slice(),
+        vector("namesVector")
+    );
+}

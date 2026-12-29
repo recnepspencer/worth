@@ -611,13 +611,44 @@ the one an absent branch gives, whatever the tokens say.
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. Each query, a page relayed without handles (`live/relayed.rs::RelayedPage`) included, narrows its own interest on it. |
 | Record watch | `worth-query-host/src/live/record.rs::Home::watch_record` | Wake one session when a durable home record is written, through the change stream's own live cursor, narrowed to that record. `worth-jobs` watches a job's record with it. |
 | Durable work wakes | `worth-home/src/work_lanes.rs::WorkLaneMask`, `Home::work_revisions` | Each publication names the lanes it may have moved: schedules, effects, leases, record expiries or the shippable log. Each cluster declares its lane in `ClusterSpec::work`; an expiring record answers for the expiry row projected from it. A reader of one lane sleeps through the others, and one that fell behind takes every lane. |
-| Live delivery debt | `worth-query-host/src/live/cursor.rs::LiveCursor::{poll, delivered}` | A failed poll keeps its change and a delivered one is never repeated. `poll` records what it drains before the next step that can fail, a switch of branch included. It answers `fresh`, which pacing hears once, and `owed`, every disclosed movement no frame has told. Only a returned frame, or an evaluation that found its answer unchanged, clears the debt. `Pending` and an error keep it. A posture readopted through nothing the reader observes is never owed. The choke audit confines `poll` to `Changes::poll`, `Live::drive` and `RecordWatch::changed`, and `proofs/lean/live_footprint` proves the rule. |
+| Live delivery debt | `worth-query-host/src/live/cursor.rs::LiveCursor::{poll, delivered}` | A failed poll keeps its change and a delivered one is never repeated. `poll` records what it drains before the next step that can fail, a switch of branch included. It answers `fresh`, which pacing hears once, and `owed`, every disclosed movement no frame has told. Only a returned frame, or an evaluation that found its answer unchanged, clears the debt. `Pending` and an error keep it. A posture readopted through nothing the reader observes is never owed. The choke audit confines `poll` to `Changes::poll`, `Live::drive`, `RecordWatch::changed` and `LiveDisplay::withdrawn`, and `proofs/lean/live_footprint` proves the rule. |
 | Shared deliveries | `worth-signal/src/delivery/shared.rs` | `SharedWindow` publishes into a bounded window. Each `DeliveryCursor` can read exact transitions and gaps or acknowledge changes before rebuilding. Evicted payloads and callbacks retire outside the lock. |
 | Commit notices | `worth-home/src/live.rs::Home::disclosed_change`, `worth-query-host/src/live/commits.rs::Session::on_commit` | `CommitNotice` pairs the branch with its head at each disclosed transition, including intermediate heads in a group. Before each callback the fixed-branch watch rechecks entry and polls the same bounded window. Visible child insertions, deletions (including cascades) and disclosed relation moves reset row streams but preserve ordered heads when surviving rows retain their rights. A disclosed edge alone can supply a notice. Hidden-only moves and deletions preserve pending notices and emit none. Loss of entry, authority resets, failed disclosure and overflow discard pending notices. |
 | Query delivery windows | `worth-home/src/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. A relayed page only re-reads the head, so `Subscription::reread_on` trades its window for a `DirtySignal`, woken by the same publications and interrupts. A notice retains no rows, so a reader takes what changed from one snapshot diff. |
 | Live fan-out | `worth-http/src/live.rs::Streams` | Share a typed projection per audience (branch, principal and purpose), posture, mount and canonical input. Each slot publishes its current revision into a one-item `SharedWindow` and holds one wake cursor for each reactor with peers on it. A peer's `DeliveryCursor` sends the sparse change for one new revision and the current reset after a gap. Any grant change ends the stream, and the refreshed authority boundary schedules the next wake. |
 | WorthBin and cursors | `worth-http/src/wire.rs::WorthBin`, `cursor` | Version and bound frames. Bind ETag, resume and deduplication to the same disclosed page bytes. |
 | Queued output | `worth-http/src/connection/outbound.rs::Outbound` | Bound pending frames, resynchronize lagging consumers and fence unsent bytes on revocation. |
+
+### Show one bundle from one pin
+
+Open one `LiveDisplay` with `session.live_display()?`. Register `on_dirty`
+to schedule a poll and arm `next_wake()?` after each turn. It returns the
+earlier of the next grant boundary and the earliest accepted answer deadline.
+Poll immediately after changing branch or purpose.
+
+1. Match `DisplayFrame`. On `Withdrawn`, clear the screen and its jobs
+   **before** checking for an open gesture. The display already cleared
+   `shown()`. Poll again for a reset under the new rights. Entry denial
+   continues to refuse reads until entry returns.
+2. Keep the bundle on `Quiet`. Schedule `Pending` for its indicated instant.
+   On `Offered(offer)`, a gesture can defer the update by dropping the offer.
+   The next step still starts from the last accepted pin.
+3. Read every query and producer through `offer.shown().pin()`. The same
+   `Shown` supplies the matching head token, the clock sample `as_of()`,
+   and an opaque `view()` for the question passed to `LatestJob`.
+   `DisplayChange::Reset` requires a full read. A `DisplayChange::Step`
+   carries a `DisplayStep` with the previous pin, rows and edges. Both
+   lists can be empty after an undo and redo or a name-only change.
+4. If a sibling fails, call `withdrawn()?` and clear on withdrawal.
+   Otherwise leave the old bundle intact and retry. The same outstanding
+   offer keeps its key and time. Once all reads succeed, consume the
+   `Offer` with `accept(offer, earliest_deadline)?`. Swap the whole bundle
+   only on `Accepted::Shown`. Clear on `Withdrawn` and retry on `Superseded`.
+
+The cursor owes every disclosed movement until acceptance. Hidden commits
+leave an idle display quiet but may invalidate its conditional command token.
+After `HeadMoved`, call `renew()` and poll for a fresh head. The composed
+proof and replay vectors live in `proofs/lean/composition/shown_snapshot`.
 
 ## Ownership and removal
 

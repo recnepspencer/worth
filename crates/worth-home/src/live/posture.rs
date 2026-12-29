@@ -53,6 +53,7 @@ pub(crate) enum Impact {
     Hidden,
     Placement,
     DisclosedEdge,
+    Widened,
     Reset,
 }
 
@@ -64,7 +65,7 @@ impl Watch {
         id: u64,
         (schema, routes): (&Schema, &mut BranchRoutes),
         posture: Option<AuthorityPosture>,
-        placement_only: bool,
+        impact: Impact,
     ) -> bool {
         let moved = posture != Some(self.posture);
         if let Some(posture) = posture {
@@ -72,16 +73,17 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.interrupt(placement_only);
+            self.interrupt(impact);
         }
         moved
     }
 
-    fn interrupt(&mut self, placement_only: bool) {
+    fn interrupt(&mut self, impact: Impact) {
         for (_, listener) in self.interests_mut() {
             listener.interrupted = true;
             listener.lagged += 1;
-            listener.placement_resets += u64::from(placement_only);
+            listener.placement_resets += u64::from(impact != Impact::Reset);
+            listener.widened |= impact == Impact::Widened;
         }
     }
 
@@ -107,7 +109,7 @@ impl Live {
         let mut woken = Vec::new();
         let watches = self.watches.values_mut();
         for watch in watches.filter(|watch| watch.branch == branch && !watch.entry_only()) {
-            watch.interrupt(false);
+            watch.interrupt(Impact::Reset);
             woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
         }
         woken
@@ -177,12 +179,7 @@ impl Home {
             };
             if let (Impact::Hidden, Some(now)) = (impact, now) {
                 watch.adopt(id, (&self.shared.schema, routes), now);
-            } else if watch.repost(
-                id,
-                (&self.shared.schema, routes),
-                now,
-                matches!(impact, Impact::Placement | Impact::DisclosedEdge),
-            ) {
+            } else if watch.repost(id, (&self.shared.schema, routes), now, impact) {
                 interrupted.insert(id, impact);
                 if change.authority && lost_assignment(watch, before, after).unwrap_or(false) {
                     for (_, interest) in watch.interests_mut() {
@@ -233,10 +230,7 @@ impl Home {
                 self.sees_any(audience, roots, &touched).ok()
             });
             if impact != Some(Impact::Hidden) {
-                watch.interrupt(matches!(
-                    impact,
-                    Some(Impact::Placement | Impact::DisclosedEdge)
-                ));
+                watch.interrupt(impact.unwrap_or(Impact::Reset));
                 wakes.extend(watch.interests().filter_map(|(_, i)| i.wake()));
             }
         }
@@ -268,26 +262,10 @@ impl Home {
                 // changing rights. Check both endpoints and the optional
                 // identity together under the authority of that snapshot.
                 let mut impact = Impact::Hidden;
-                'edges: for change in &touched.edges {
-                    for (rows, disclosure, cell) in [
-                        (
-                            &old.snapshot.rows,
-                            before,
-                            change.before.as_ref().map(|row| row.cell()),
-                        ),
-                        (&new.snapshot.rows, after, change.after.as_ref()),
-                    ] {
-                        let Some(cell) = cell else { continue };
-                        if visible(rows, disclosure, change.key.entity())?.is_some()
-                            && visible(rows, disclosure, change.key.item())?.is_some()
-                            && match named(cell) {
-                                Some(id) => visible(rows, disclosure, id)?.is_some(),
-                                None => true,
-                            }
-                        {
-                            impact = Impact::DisclosedEdge;
-                            break 'edges;
-                        }
+                for change in &touched.edges {
+                    if edge_visible(change, (old, new), (before, after))? {
+                        impact = Impact::DisclosedEdge;
+                        break;
                     }
                 }
                 // At a stable epoch only children entering or leaving the
@@ -311,12 +289,21 @@ impl Home {
                     if prior == current {
                         continue;
                     }
-                    // A deleted row has no remaining rights to revoke. A surviving
-                    // row must retain every previously disclosed capability.
-                    if let Some((_, rights)) = prior
+                    // Births and deletions are data. A surviving holder whose
+                    // visible rights changed invalidates the earlier disclosure
+                    // in either direction, even if its fields did not change.
+                    if prior.map(|(_, rights)| rights) != current.map(|(_, rights)| rights)
+                        && scope_of(&old.snapshot.rows, entity)?.is_some()
                         && scope_of(&new.snapshot.rows, entity)?.is_some()
-                        && !current.is_some_and(|(_, now)| now.covers(rights))
                     {
+                        // Only a loss invalidates queued heads. Keep looking
+                        // after a gain because another holder may lose rights.
+                        if let Some((_, now)) = current
+                            && prior.is_none_or(|(_, was)| now.covers(was))
+                        {
+                            impact = Impact::Widened;
+                            continue;
+                        }
                         return Ok(Some(Impact::Reset));
                     }
                     if impact == Impact::Hidden {
@@ -370,4 +357,37 @@ impl Subscription {
         let (branch, reader) = self.with(|watch| Ok((watch.branch, watch.reader)))?;
         self.home.next_posture_boundary(branch, reader)
     }
+}
+
+/// The endpoints and any edge identity must be visible together on one side.
+pub(super) fn edge_visible(
+    change: &RowChange,
+    (old, new): (&worth_relational::CommitNode, &worth_relational::CommitNode),
+    (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+) -> Result<bool, Error> {
+    for (rows, disclosure, cell) in [
+        (
+            &old.snapshot.rows,
+            before,
+            change.before.as_ref().map(|row| row.cell()),
+        ),
+        (&new.snapshot.rows, after, change.after.as_ref()),
+    ] {
+        let Some(cell) = cell else { continue };
+        let visible = |entity| -> Result<bool, Error> {
+            let Some(scope) = scope_of(rows, entity)? else {
+                return Ok(false);
+            };
+            Ok(disclosure
+                .rights(RowRef::new(entity, scope))?
+                .contains(Ability::Read))
+        };
+        if visible(change.key.entity())?
+            && visible(change.key.item())?
+            && named(cell).map(visible).transpose()?.unwrap_or(true)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

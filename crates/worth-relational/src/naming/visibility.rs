@@ -165,3 +165,36 @@ impl Naming<'_> {
         )
     }
 }
+
+/// Publication already holds both disclosures and their respective row trees.
+/// Apply the same live, retired and group rule as a snapshot on each side.
+struct Published<'a, 'b> {
+    rows: &'a crate::RowSpace,
+    disclosure: &'a worth_authz::Disclosure<'b>,
+}
+
+impl NameRows for Published<'_, '_> {
+    fn row(&mut self, key: &crate::RowKey) -> Result<Option<crate::StoredCell>, Error> {
+        self.rows.row(key)
+    }
+}
+
+impl NameAudience for Published<'_, '_> {
+    fn sees(&mut self, row: RowRef, _: bool) -> Result<bool, Error> {
+        Ok(self
+            .disclosure
+            .row(row, &worth_authz::RowShape::new([]))?
+            .is_visible())
+    }
+}
+
+impl Record {
+    /// Whether a live reader can observe this lineage image.
+    pub fn disclosed_at(
+        &self,
+        rows: &crate::RowSpace,
+        disclosure: &worth_authz::Disclosure<'_>,
+    ) -> Result<bool, Error> {
+        disclosed(&mut Published { rows, disclosure }, self)
+    }
+}

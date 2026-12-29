@@ -164,3 +164,43 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
         live.stats().fold_work
     );
 }
+
+#[test]
+fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::{DisplayChange, DisplayFrame};
+    let (_home, s) = editor_home();
+    insert(&s, "a", 1);
+    let mut d = s.live_display().unwrap();
+    install(&mut d);
+    s.history().undo(d.shown().unwrap().head()).unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    let offer = offered(&mut d);
+    let old = d.shown().unwrap();
+    assert_eq!(offer.shown().pin().commit(), old.pin().commit());
+    assert_ne!(offer.shown().head(), old.head());
+    assert_ne!(offer.shown().view(), old.view());
+    assert!(
+        matches!(offer.change(),DisplayChange::Step(step) if step.rows().is_empty() && step.edges().is_empty())
+    );
+    let other = s.branches().create("other").unwrap();
+    s.branches().switch(other).unwrap();
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+    assert!(d.shown().is_none());
+    assert_eq!(offered(&mut d).shown().pin().branch(), other);
+}
+
+#[test]
+fn a_display_follows_the_new_purpose_after_withdrawing_the_old_reader() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::{DisplayFrame, PurposeId};
+    let (_home, session) = editor_home();
+    let mut display = session.live_display().unwrap();
+    install(&mut display);
+    let key = display.shown().unwrap().view().clone();
+    let session = session.with_purpose(Some(PurposeId::new(17)));
+    assert!(matches!(display.poll().unwrap(), DisplayFrame::Withdrawn));
+    let next = offered(&mut display);
+    assert_ne!(next.shown().view(), &key);
+    assert_eq!(next.shown().pin().purpose(), session.purpose());
+}
