@@ -55,6 +55,21 @@ impl<G, W> Methods<G, W> {
 }
 
 impl<P> WorthHttpRouter<P> {
+    /// Largest body promised by any mounted protocol handler.
+    pub fn required_body_bytes(&self) -> usize {
+        self.routes
+            .values()
+            .filter_map(|entry| {
+                if let RouteEntry::Protocol(routes) = entry {
+                    routes.values().map(|route| route.max_body_bytes).max()
+                } else {
+                    None
+                }
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
     pub(super) fn insert(&mut self, path: &'static str, route: RouteEntry<P>) -> Result<(), Error> {
         // Only a protocol route may end in one wildcard segment, never at the root.
         let fixed = path

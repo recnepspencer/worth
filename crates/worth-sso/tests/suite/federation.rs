@@ -270,3 +270,17 @@ fn a_delegated_workload_token_ends_with_its_users_sign_out_but_its_own_does_not(
     );
     Ok(())
 }
+
+#[test]
+fn the_identity_worker_wakes_at_the_published_heartbeat_interval() -> Test {
+    let idp = Idp::new()?;
+    let mut worker = idp.idp.worker()?;
+    for _ in 0..2 {
+        assert!(worker.step()? > 0);
+        // Publication itself signals the worker to re-read its schedule.
+        worker.step()?;
+        assert_eq!(worker.wake_in(idp.home.clock()?), Some(PUBLISH_INTERVAL));
+        idp.clock.advance(PUBLISH_INTERVAL)?;
+    }
+    Ok(())
+}

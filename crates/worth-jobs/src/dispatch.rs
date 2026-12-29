@@ -126,12 +126,7 @@ pub fn enqueue_with_inputs<J: WorthJob>(
     fields: &[EffectField],
 ) -> Result<JobId, Error> {
     J::ADMISSION.staging()?;
-    if J::MAX_INPUT_BLOBS > EffectInput::LIMIT
-        || J::MAX_DOWNLOAD_CHUNK_BYTES > crate::MAX_UPLOAD_BYTES
-        || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
-    {
-        return Err(Error::InvalidConfig);
-    }
+    let limits = crate::JobLimits::of::<J>()?;
     if fields.len() > J::MAX_INPUT_BLOBS {
         return Err(Error::BodyTooLarge);
     }
@@ -146,11 +141,11 @@ pub fn enqueue_with_inputs<J: WorthJob>(
         }
         inputs.push(source);
     }
-    let lease = options.lease_micros()?;
+    let attempt = limits.attempt(options)?;
     let encoded = worth_value::encode_column(input)?;
     let origin = draft.origin();
     let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes()).bind(&inputs);
-    let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, lease)?;
+    let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, attempt)?;
     let dispatch = JobDispatch {
         job: job.to_bytes(),
         input: input.clone(),

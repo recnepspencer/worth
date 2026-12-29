@@ -11,7 +11,7 @@ pub trait HttpAuthenticator: Send + Sync + 'static {
     /// Whether a caller already verified may still act. This runs on the
     /// reactor before every dispatch and write, so answer from memory. An
     /// idle stream notices an ended session at its next keepalive, within
-    /// 30 seconds. Expiry is enforced whatever this returns.
+    /// the configured keepalive interval. Expiry is enforced whatever this returns.
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         caller.is_unexpired(now)
     }
@@ -40,6 +40,9 @@ pub enum BackpressurePolicy {
 pub struct HttpLimits {
     pub max_connections: u32,
     pub max_concurrent_requests: u32,
+    /// Per-reactor worker ceiling, also bounded by request admission.
+    pub protocol_handlers: usize,
+    pub keepalive_timeout: Duration,
     pub max_header_bytes: usize,
     pub max_headers: usize,
     pub max_body_bytes: usize,
@@ -57,6 +60,10 @@ impl Default for HttpLimits {
         Self {
             max_connections: 256,
             max_concurrent_requests: 64,
+            protocol_handlers: std::thread::available_parallelism()
+                .map_or(2, usize::from)
+                .clamp(2, 16),
+            keepalive_timeout: Duration::from_secs(30),
             max_headers: 64,
             max_header_bytes: 16384,
             max_body_bytes: 1024 * 1024,

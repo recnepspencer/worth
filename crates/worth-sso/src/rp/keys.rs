@@ -1,9 +1,9 @@
 //! What each external provider publishes, fetched once for every sign-in
 //! that needs it. A single flight per issuer owns the fetch: the caller
 //! whose look starts its attempt fetches, every other caller waits for
-//! that attempt or is served the keys it already has. Keys age out after
-//! an hour and refresh only when a caller moves the clock there, with no
-//! thread of their own.
+//! that attempt or is served the keys it already has. Keys age out on
+//! the configured schedule. A caller moving the clock there refreshes
+//! them without a dedicated thread.
 use super::{ProviderRequest, Transport};
 use crate::{
     policy::{InteropAlg, JwkKeyEncoding},
@@ -11,37 +11,9 @@ use crate::{
     Error,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 use worth_http::{SingleFlight, Unserved};
-use worth_query_host::{
-    Backoff, CancellationToken, FlightPolicy, RetryLimit, RetryPolicy, TickSpan, Timestamp,
-};
-
-/// Three tries a fetch, backing off from a second to half a minute. Keys
-/// serve for an hour, and stale for one more while a refresh runs. A token
-/// naming an unknown key, or a caller finding the fetches failed, may
-/// begin the next fetch a minute after the last began, so forged key ids
-/// cannot drive a fetch per request.
-const POLICY: FlightPolicy = FlightPolicy {
-    retry: RetryPolicy {
-        limit: RetryLimit::Attempts(NonZeroU32::MIN.saturating_add(2)),
-        backoff: Backoff::Exponential {
-            initial: secs(1),
-            cap: secs(30),
-        },
-    },
-    max_age: secs(3600),
-    stale: secs(3600),
-    cooldown: secs(60),
-};
-
-/// `n` seconds; every span above is positive.
-const fn secs(n: u64) -> TickSpan {
-    match TickSpan::from_secs(n) {
-        Some(span) => span,
-        None => TickSpan::ONE,
-    }
-}
+use worth_query_host::{CancellationToken, Timestamp};
 
 /// A provider's signing key, tagged by the algorithm whose descriptor parsed it.
 #[derive(Debug, PartialEq)]
@@ -65,10 +37,14 @@ pub(crate) struct ProviderKeys {
 }
 
 impl ProviderKeys {
-    pub(crate) fn new(transport: Transport) -> Self {
+    pub(crate) fn new(
+        transport: Transport,
+        policy: worth_query_host::FlightPolicy,
+        wait: std::time::Duration,
+    ) -> Self {
         Self {
             transport,
-            flights: SingleFlight::new(POLICY),
+            flights: SingleFlight::new(policy, wait),
         }
     }
 

@@ -1,5 +1,5 @@
 //! Metered binary uploads under the current lease.
-use crate::job::UploadLimits;
+use crate::JobLimits;
 use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
@@ -20,17 +20,24 @@ impl<P: JobProgram> JobHost<P> {
         if token.kind() != (J::DESTINATION, J::OPERATION) || token.purpose() != J::PURPOSE {
             return Err(Error::LeaseRefused);
         }
-        self.stage_bytes(token, bytes, UploadLimits::of::<J>()?, None)
+        self.stage_bytes(
+            token,
+            bytes,
+            JobLimits::of::<J>()?,
+            J::MAX_BLOB_CHUNK_BYTES,
+            None,
+        )
     }
 
     pub(crate) fn stage_bytes(
         &self,
         token: &JobLeaseToken,
         bytes: &[u8],
-        limits: UploadLimits,
+        limits: JobLimits,
+        chunk_limit: usize,
         stop: Option<&CancellationToken>,
     ) -> Result<(JobBlob, WorkLedger), Error> {
-        if bytes.is_empty() || bytes.len() > limits.chunk {
+        if bytes.is_empty() || bytes.len() > chunk_limit {
             return Err(Error::BodyTooLarge);
         }
         // Reserve through the same tracked record as admission. Two uploads
@@ -38,7 +45,7 @@ impl<P: JobProgram> JobHost<P> {
         // the reservation charged until the attempt is fenced.
         let size = u64::try_from(bytes.len()).map_err(|_| Error::BodyTooLarge)?;
         self.worker_change(token, |run, _| run.reserve_upload(limits, size))?;
-        let staged = self.write_blob(token, bytes, limits, stop);
+        let staged = self.write_blob(token, bytes, chunk_limit, stop);
         if staged.is_err() {
             // A concurrent heartbeat can replace the deadline. Refund only
             // the same generation, even when the old token is now stale.
@@ -53,7 +60,7 @@ impl<P: JobProgram> JobHost<P> {
         &self,
         token: &JobLeaseToken,
         bytes: &[u8],
-        limits: UploadLimits,
+        chunk_limit: usize,
         stop: Option<&CancellationToken>,
     ) -> Result<(JobBlob, WorkLedger), Error> {
         let session = self
@@ -61,7 +68,7 @@ impl<P: JobProgram> JobHost<P> {
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let bound = NonZeroU64::new(u64::try_from(limits.chunk).map_err(|_| Error::InvalidConfig)?)
+        let bound = NonZeroU64::new(u64::try_from(chunk_limit).map_err(|_| Error::InvalidConfig)?)
             .ok_or(Error::InvalidConfig)?;
         let job = session.compute_job(
             ExecutionBudget::bounded(bound, bound),

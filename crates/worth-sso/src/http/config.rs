@@ -24,6 +24,7 @@ type LogoutHook = Arc<dyn Fn(BackchannelLogout<'_>) + Send + Sync>;
 /// The settings of one identity provider. Only the issuer is required.
 #[derive(Clone)]
 pub struct SsoConfig {
+    pub(crate) lifetimes: crate::SsoLifetimePolicy,
     pub(crate) issuer: Box<str>,
     pub(crate) rp: RelyingParty,
     pub(crate) login_ui: Box<str>,
@@ -42,6 +43,7 @@ impl SsoConfig {
     /// passkeys are bound to the issuer's host and origin.
     pub fn new(issuer: &str) -> Result<Self, Error> {
         Ok(Self {
+            lifetimes: crate::SsoLifetimePolicy::default(),
             issuer: issuer.into(),
             rp: RelyingParty::new(issuer)?,
             login_ui: "/login".into(),
@@ -54,6 +56,13 @@ impl SsoConfig {
             on_logout: None,
             transport: None,
         })
+    }
+
+    /// Set grant, sign-in and provider key lifetimes for this service.
+    #[must_use]
+    pub fn lifetimes(mut self, policy: crate::SsoLifetimePolicy) -> Self {
+        self.lifetimes = policy;
+        self
     }
 
     /// The page that signs a user in to finish an authorization; it is

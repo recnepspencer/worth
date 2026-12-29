@@ -9,6 +9,7 @@ mod federation;
 mod isolated;
 mod keys;
 mod ledger;
+mod lifetimes;
 mod oidc;
 mod passkeys;
 mod program;
@@ -32,6 +33,7 @@ pub(crate) use browser::BrowserAccess;
 pub(crate) use federation::Provider;
 pub use isolated::IsolatedIdentityHome;
 pub use keys::KeyCustody;
+pub use lifetimes::SsoLifetimePolicy;
 pub(crate) use oidc::AuthRequest;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
 pub use program::Identity;
@@ -76,12 +78,23 @@ struct Inner {
     ring: HybridKeyRing,
     unsealed: Arc<Unsealed>,
     revocations: RevocationView,
+    lifetimes: SsoLifetimePolicy,
 }
 
 impl IdentityHome {
     /// Opens the identity kept in `face`, creating its first signing key
     /// under `custody` when it has none.
     pub fn open(face: Home<Identity>, custody: KeyCustody) -> Result<Self, Error> {
+        Self::open_with_lifetimes(face, custody, SsoLifetimePolicy::default())
+    }
+
+    /// Configure issuance before opening the home or creating signing keys.
+    pub fn open_with_lifetimes(
+        face: Home<Identity>,
+        custody: KeyCustody,
+        lifetimes: SsoLifetimePolicy,
+    ) -> Result<Self, Error> {
+        lifetimes.validate()?;
         let home = face.behind::<IdentityStore>()?;
         let g = home.governance();
         let service = g.register_principal(SERVICE)?;
@@ -115,6 +128,7 @@ impl IdentityHome {
             ring,
             unsealed,
             revocations,
+            lifetimes,
         })))
     }
 

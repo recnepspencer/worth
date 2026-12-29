@@ -168,7 +168,8 @@ impl ParkedConn {
         if self.out.push(bytes, None, limits).is_err() {
             self.finish(1013, limits);
         } else {
-            self.deadlines.restart_keepalive(now);
+            self.deadlines
+                .restart_keepalive(now, limits.keepalive_timeout);
         }
     }
 
@@ -229,7 +230,8 @@ impl ParkedConn {
                         break;
                     }
                     if matches!(self.mode, Mode::Live(..)) {
-                        self.deadlines.restart_keepalive(now);
+                        self.deadlines
+                            .restart_keepalive(now, server.limits.keepalive_timeout);
                         self.deadlines.end_read();
                         self.deliver(now, None, server.limits);
                     } else if self.out.transferring() || self.pending() {

@@ -86,6 +86,9 @@ impl<P: WorthProgram> WorthHttpServer<P> {
     ) -> Result<Self, Error> {
         if limits.max_connections == 0
             || limits.max_concurrent_requests == 0
+            || !(1..=256).contains(&limits.protocol_handlers)
+            || worth_query_host::TickSpan::from_whole_micros(limits.keepalive_timeout).is_none()
+            || router.required_body_bytes() > limits.max_body_bytes
             || limits.max_header_bytes == 0
             || !(1..=128).contains(&limits.max_headers)
             || limits.max_queued_frames == 0

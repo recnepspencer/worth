@@ -173,3 +173,25 @@ fn a_fetch_whose_transport_panics_fails_alone_and_the_next_sign_in_fetches() -> 
     assert_eq!(fetches(&w.okta), (2, 2));
     Ok(())
 }
+
+#[test]
+fn federation_cookie_tracks_the_transaction_window_in_whole_seconds() -> Test {
+    use worth_query_host::{CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia, TickSpan};
+    use worth_sso::{Identity, SsoConfig, SsoLifetimePolicy};
+    let clock = std::sync::Arc::new(ManualClock::new(NOW));
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
+    let (identity, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let policy = SsoLifetimePolicy {
+        transaction: TickSpan::from_millis(1500).ok_or("window")?,
+        ..Default::default()
+    };
+    let sso = SsoConfig::new(super::passkey_device::ORIGIN)?.lifetimes(policy);
+    let w = Enterprise::with_identity(identity, clock, sso)?;
+    let mut reactor = w.server.reactor()?;
+    let id = ask(&mut reactor, &start(OKTA))?;
+    let response = reply(&mut reactor, id)?;
+    assert!(response
+        .lines()
+        .any(|line| line.contains("worth_sso_rp=") && line.ends_with("Max-Age=2")));
+    Ok(())
+}

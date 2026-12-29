@@ -94,11 +94,7 @@ impl<P: WorthProgram> WorthHttpServer<P> {
         let live = Arc::new(Alarm::new(NonZeroUsize::MIN));
         let updates = live.cursor();
         server::listen(&updates, core.waker())?;
-        let waiting = Waiting::new(
-            core.waker(),
-            self.limits.max_concurrent_requests,
-            self.limits.read_timeout,
-        );
+        let waiting = Waiting::new(core.waker(), self.limits)?;
         Ok(Reactor {
             server: self,
             core,
