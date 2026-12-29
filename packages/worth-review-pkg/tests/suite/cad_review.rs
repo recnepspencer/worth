@@ -39,6 +39,7 @@ worth_program! {
 /// What a designer may do on the branch it designs on: enter it, commit to
 /// it and merge into it. Its rows' rights come from their scope.
 const DESIGNING: &[Ability] = &[
+    Ability::Read,
     Ability::Enter,
     Ability::Commit,
     Ability::Fork,
@@ -156,7 +157,27 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         Err(Error::Unresolved { remaining: 2 })
     ));
     candidate.resolve(b.id(), Side::Target).unwrap();
+    candidate.save(&main).unwrap();
+    let mut candidate = ReviewCandidate::open(&main, &drag).unwrap();
+    let saved = candidate.conflicts();
+    assert_eq!(
+        saved
+            .iter()
+            .find(|r| r.entity == b.id())
+            .unwrap()
+            .resolution,
+        Some(Side::Target)
+    );
+    assert_eq!(
+        saved
+            .iter()
+            .find(|r| r.entity == c.id())
+            .unwrap()
+            .resolution,
+        None
+    );
     candidate.resolve(c.id(), Side::Source).unwrap();
+    candidate.save(&main).unwrap();
     let digest = candidate.seal(&main).unwrap();
     assert_eq!(candidate.sealed(), Some(digest));
     assert!(matches!(candidate.approve(&main), Err(Error::SelfApproval)));

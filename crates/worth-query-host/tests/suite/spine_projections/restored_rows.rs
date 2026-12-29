@@ -116,7 +116,8 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         .unwrap();
         let session = home.session(who).unwrap();
         let branches = session.branches();
-        let (saved, seal) = branches.resume_merge_review(feature).unwrap().unwrap();
+        let draft = branches.resume_merge_review(feature).unwrap().unwrap();
+        let (saved, seal) = (draft.resolutions(), draft.digest());
         assert_eq!(seal, digest);
         assert_eq!(
             branches

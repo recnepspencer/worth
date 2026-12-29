@@ -3,6 +3,10 @@
     "MergeCandidate"
   ],
   "theorems": [
+    {"name": "MergeCandidate.carry_only_same_question", "type": "∀ (r : MergeCandidate.Repair) (side : Bool), MergeCandidate.transfer r = some side → r.visible = true ∧ r.earlier = some (r.current, side)"},
+    {"name": "MergeCandidate.carry_reveals_no_hidden_conflict", "type": "∀ (a b : List MergeCandidate.Repair), a.filter MergeCandidate.Repair.visible = b.filter MergeCandidate.Repair.visible → MergeCandidate.reopened a = MergeCandidate.reopened b"},
+    {"name": "MergeCandidate.carry_vectors", "type": "MergeCandidate.observedRepair = MergeCandidate.repairVector ∧ MergeCandidate.counts (MergeCandidate.reopened MergeCandidate.hiddenCases) = MergeCandidate.hiddenVector ∧ MergeCandidate.counts (MergeCandidate.reopened ([MergeCandidate.Family.field, .edge, .lifecycle, .derived].map fun f => MergeCandidate.changed (MergeCandidate.sample f 1))) = [1, 1, 1, 1]"},
+    {"name": "MergeCandidate.changed_question_reopens", "type": "let q := MergeCandidate.sample .field 1; let edit := fun now => MergeCandidate.transfer ⟨now, some (q, true), true⟩; edit {q with entity := 2} = none ∧ edit {q with bases := [5]} = none ∧ edit {q with branches := (2, 1)} = none ∧ edit {q with source := [(8, 10)]} = none ∧ MergeCandidate.transfer (MergeCandidate.changed (MergeCandidate.sample .lifecycle 1)) = none"},
     {"name": "MergeCandidate.signed_candidate_matches_installed_rows", "type": "∀ (p : MergeCandidate.Path) (fs : List MergeCandidate.Field) (action : List Nat → List Nat) (out : List Nat), MergeCandidate.signedInstall p fs action = some out → MergeCandidate.signedPreview p fs action = some out"},
     {"name": "MergeCandidate.signedExample", "type": "let rows := [MergeCandidate.Field.mk 0 1 (some 1) true, MergeCandidate.Field.mk 1 1 (some 1) true]; let sign := fun xs : List Nat => xs ++ [3]; MergeCandidate.signedInstall .fastForward rows sign = some MergeCandidate.signedRows ∧ MergeCandidate.signedPreview .divergent rows sign = some MergeCandidate.signedRows"},
     {

@@ -22,7 +22,21 @@ Directed replay: Home::review_revert checks disclosure before plan_replay
   are exercised by reviewed_revert and counter_replays. Protected publication
   and delivered effects are negative witnesses. Mutants swap base and parent,
   copy an unrelated field, change the transition or drop custody.
+Carry guarantees: carry_only_same_question and carry_reveals_no_hidden_conflict.
+  Each Repair is one receiving question paired with the prior answer for
+  its subject, if any. The reader and home are checked by MergeReview::carry.
+  Naturals abstract exact keys, ordered branch IDs, frontier IDs, cells
+  and stamps. Visibility is the result of the live ReadView checks.
+  Mutants weaken subject, base or bundle matching, disclose a withheld
+  question, or omit a family. carry_vectors and changed_question_reopens
+  witness transfer, new and withheld questions and changed inputs.
 Modeled Rust paths:
+  - crates/worth-query-host/src/session/review/carry.rs (MergeReview::carry)
+  - crates/worth-query-host/src/session/review.rs (visible, decision)
+  - crates/worth-relational/src/view/merge_question.rs (ReadView::same_merge_row,
+    ReadView::same_derived_inputs)
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs
+  - crates/worth-query-host/tests/suite/merge_review_rights.rs
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
   - crates/worth-home/src/merging.rs (Home::three_way_on)
   - crates/worth-home/src/session.rs (Submission::decide)
@@ -344,4 +358,107 @@ theorem signedExample :
 
 #print axioms signed_candidate_matches_installed_rows
 #print axioms signedExample
+
+-- A version contains the value and the incarnation stamp. The ordered
+-- lists contain one aspect for a field, the structural record for an edge,
+-- the entire authored bundle for lifecycle, and both inputs for derived.
+inductive Family where
+  | field | edge | lifecycle | derived
+  deriving DecidableEq
+
+structure Question where
+  family : Family
+  entity : Nat
+  coordinate : Nat
+  branches : Nat × Nat
+  bases : List Nat
+  target : List (Nat × Nat)
+  source : List (Nat × Nat)
+  deriving DecidableEq
+
+structure Repair where
+  current : Question
+  earlier : Option (Question × Bool)
+  visible : Bool
+
+def sameQuestion (old now : Question) : Prop :=
+  old.family = now.family ∧ old.entity = now.entity ∧ old.coordinate = now.coordinate ∧
+  old.branches = now.branches ∧ old.bases = now.bases ∧
+  old.target = now.target ∧ old.source = now.source
+
+instance (old now : Question) : Decidable (sameQuestion old now) := by
+  unfold sameQuestion
+  infer_instance
+
+def transfer (r : Repair) : Option Bool := do
+  let (old, side) ← r.earlier
+  if r.visible ∧ sameQuestion old r.current then some side else none
+
+theorem carry_only_same_question (r : Repair) (side : Bool)
+    (h : transfer r = some side) :
+    r.visible = true ∧ r.earlier = some (r.current, side) := by
+  rcases r with ⟨now, _ | ⟨old, answer⟩, seen⟩
+  · contradiction
+  · simp [transfer] at h
+    obtain ⟨⟨visible, same⟩, rfl⟩ := h
+    cases old
+    cases now
+    simp [sameQuestion] at same
+    simp [visible, same]
+
+structure Reopened where
+  fields : List Question
+  edges : List Question
+  lifecycle : List Question
+  derived : List Question
+  deriving DecidableEq
+
+def reopened (rs : List Repair) : Reopened :=
+  let shown := rs.filter Repair.visible
+  let pending := fun family => (shown.filter fun r =>
+    decide (r.current.family = family) && (transfer r).isNone).map Repair.current
+  ⟨pending .field, pending .edge, pending .lifecycle, pending .derived⟩
+
+theorem carry_reveals_no_hidden_conflict (a b : List Repair)
+    (twins : a.filter Repair.visible = b.filter Repair.visible) :
+    reopened a = reopened b := by
+  unfold reopened
+  rw [twins]
+
+def sample (f : Family) (key : Nat) : Question :=
+  ⟨f, 1, key, (1, 2), [4], [(1, 7), (2, 7)], [(8, 9)]⟩
+
+def changed (q : Question) : Repair :=
+  ⟨{q with target := [(1, 7), (3, 8)]}, some (q, true), true⟩
+
+def repairCases : List Repair :=
+  let cost := sample .field 1
+  let y := sample .field 2
+  [⟨cost, some (cost, true), true⟩, ⟨y, some (y, false), true⟩, changed (sample .field 3)]
+
+def hiddenCases : List Repair :=
+  [⟨sample .field 1, some (sample .field 1, true), false⟩, ⟨sample .field 3, none, true⟩]
+
+def counts (r : Reopened) := [r.fields.length, r.edges.length, r.lifecycle.length, r.derived.length]
+
+-- The host replays these through public reviews. 0 = open, 1 = target, 2 = source.
+def repairVector : List Nat := [2, 1, 0, 1]
+def hiddenVector : List Nat := [1, 0, 0, 0]
+def observedRepair := (repairCases.map fun r =>
+  match transfer r with
+  | none => 0
+  | some false => 1
+  | some true => 2) ++ [(reopened repairCases).fields.length]
+
+theorem carry_vectors : observedRepair = repairVector ∧ counts (reopened hiddenCases) = hiddenVector ∧
+    counts (reopened ([Family.field, .edge, .lifecycle, .derived].map fun f =>
+      changed (sample f 1))) = [1, 1, 1, 1] := by decide
+
+theorem changed_question_reopens :
+    let q := sample .field 1
+    let edit := fun now => transfer ⟨now, some (q, true), true⟩
+    edit {q with entity := 2} = none ∧ edit {q with bases := [5]} = none ∧
+    edit {q with branches := (2, 1)} = none ∧ edit {q with source := [(8, 10)]} = none ∧
+    transfer (changed (sample .lifecycle 1)) = none := by decide
+
 end MergeCandidate

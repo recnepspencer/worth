@@ -288,3 +288,63 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
         (RefusalKind::Authz, RefusalKind::Authz)
     );
 }
+
+#[test]
+fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
+    use super::fixture::{Part, SCOPE};
+    use super::merge_review_drafts::{carry_vector, diverged};
+    use worth_query_host::Side;
+
+    for cost in [42, 1] {
+        let (home, actor, source, bolt) = diverged(&RamDisk::new(), cost);
+        let branches = actor.branches();
+        let old = branches.preview_merge(source, None).unwrap();
+        let mut choices = old.resolutions();
+        let hidden = old
+            .field_conflicts()
+            .iter()
+            .find(|c| c.is(Part::COST) == Some(bolt));
+        assert_eq!(hidden.is_some(), cost != 1);
+        let saved = hidden.map(|field| {
+            old.choose(&mut choices, field, Side::Source).unwrap();
+            let digest = branches
+                .preview_merge(source, Some(&choices))
+                .unwrap()
+                .digest();
+            branches
+                .save_merge_review_choices(source, &choices, digest)
+                .unwrap()
+        });
+        let gov = home.governance();
+        gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
+            .unwrap();
+        grant(
+            &home,
+            ("row", actor.principal()),
+            &[Ability::Read],
+            GrantTarget::Scope(SCOPE),
+        );
+        let now = branches.preview_merge(source, None).unwrap();
+        for receiver in [&old, &now].into_iter().chain(saved.iter()) {
+            let carried = receiver.carry(&old, &choices).unwrap();
+            let open = carried.reopened;
+            assert_eq!(
+                vec![
+                    open.fields.len(),
+                    open.edges.len(),
+                    open.lifecycle.len(),
+                    open.derived.len()
+                ],
+                carry_vector("hiddenVector")
+            );
+            assert_eq!(open.fields[0].is(Part::X), Some(bolt));
+            assert_eq!(
+                branches
+                    .preview_merge(source, Some(&carried.choices))
+                    .unwrap()
+                    .digest(),
+                now.digest()
+            );
+        }
+    }
+}

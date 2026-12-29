@@ -104,7 +104,8 @@ fn merge_review_resumes_a_measured_child_modify_delete_choice() {
     branches
         .save_merge_review_choices(source, &choices, resolved.digest())
         .unwrap();
-    let (resumed, digest) = branches.resume_merge_review(source).unwrap().unwrap();
+    let draft = branches.resume_merge_review(source).unwrap().unwrap();
+    let (resumed, digest) = (draft.resolutions(), draft.digest());
     assert_eq!(
         branches
             .preview_merge(source, Some(&resumed))
@@ -161,7 +162,11 @@ fn merge_review_can_save_a_whole_measured_child_placement() {
         .save_merge_review_choices(source, &choices, digest)
         .unwrap();
     assert_eq!(
-        branches.resume_merge_review(source).unwrap().unwrap().1,
+        branches
+            .resume_merge_review(source)
+            .unwrap()
+            .unwrap()
+            .digest(),
         digest
     );
 }

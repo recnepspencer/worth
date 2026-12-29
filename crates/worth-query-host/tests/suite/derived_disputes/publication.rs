@@ -55,9 +55,15 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
             .preview_merge(source, Some(&choices))
             .unwrap()
             .digest();
-        branches
+        let saved = branches
             .save_merge_review_choices(source, &choices, digest)
             .unwrap();
+        assert_eq!(
+            saved
+                .chosen_derived(&saved.resolutions(), &saved.derived_conflicts()[0])
+                .unwrap(),
+            Some(side)
+        );
         assert!(w
             .other
             .branches()
@@ -72,8 +78,15 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
         assert_eq!(actor.pin().unwrap().commit(), target_before);
         assert_eq!(actor.pin_branch(source).unwrap().commit(), source_before);
         let branches = actor.branches();
-        let (resumed, saved) = branches.resume_merge_review(source).unwrap().unwrap();
+        let draft = branches.resume_merge_review(source).unwrap().unwrap();
+        let (resumed, saved) = (draft.resolutions(), draft.digest());
         assert_eq!(saved, digest);
+        assert_eq!(
+            draft
+                .chosen_derived(&resumed, &draft.derived_conflicts()[0])
+                .unwrap(),
+            Some(side)
+        );
         let ready = branches.preview_merge(source, Some(&resumed)).unwrap();
         assert_eq!(ready.digest(), digest);
         assert!(ready.derived_conflicts().is_empty());
@@ -195,7 +208,8 @@ fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
     branches
         .save_merge_review_choices(w.source, &partial, digest)
         .unwrap();
-    let (saved, expected) = branches.resume_merge_review(w.source).unwrap().unwrap();
+    let draft = branches.resume_merge_review(w.source).unwrap().unwrap();
+    let (saved, expected) = (draft.resolutions(), draft.digest());
     assert_eq!(digest, expected);
     let next = branches.preview_merge(w.source, Some(&saved)).unwrap();
     assert_eq!(next.derived_conflicts().len(), 1);
@@ -227,5 +241,159 @@ fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
     assert_eq!(
         pin.produced::<EffectivePolicy, _>(w.billing).unwrap(),
         Some(Deny)
+    );
+}
+
+#[test]
+fn editing_either_rule_reopens_the_same_derived_edge() {
+    let w = World::new(&RamDisk::new(), "incoming");
+    let [local, remote] = w.disagree([b"a", b"b"]);
+    let branches = w.actor.branches();
+    let before = w.review();
+    let choices = choose(&before, Side::Source);
+    let same = w.review();
+    let carried = same.carry(&before, &choices).unwrap();
+    assert!(carried.reopened.derived.is_empty());
+    assert_eq!(
+        same.chosen_derived(&carried.choices, &same.derived_conflicts()[0])
+            .unwrap(),
+        Some(Side::Source)
+    );
+    for (branch, rule) in [(MAIN, local), (w.source, remote)] {
+        branches.switch(branch).unwrap();
+        w.actor
+            .act::<Edit, _>(Run::Fresh, rule.id(), None, |d| {
+                d.set(rule, Rule::ACTION, Ambiguous)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        branches.switch(MAIN).unwrap();
+        let now = w.review();
+        let mut carried = now.carry(&before, &choices).unwrap();
+        assert_eq!(carried.reopened.derived.len(), 1);
+        let reopened = &carried.reopened.derived[0];
+        assert_eq!(
+            reopened.alternative::<Precedes>(Side::Source),
+            Some((remote, local))
+        );
+        assert_eq!(
+            now.chosen_derived(&carried.choices, reopened).unwrap(),
+            None
+        );
+        now.choose_derived(&mut carried.choices, reopened, Side::Target)
+            .unwrap();
+        w.actor.branches().switch(branch).unwrap();
+        w.actor.history().undo().unwrap();
+        w.actor.branches().switch(MAIN).unwrap();
+    }
+}
+
+#[test]
+fn one_draft_keeps_all_four_families_across_review_rounds() {
+    use super::super::fixture::{grant, EDITED_ELSEWHERE};
+    use worth_query_host::GrantTarget;
+
+    let w = World::new(&RamDisk::new(), "initial");
+    let b = w.actor.branches();
+    let [a, z] = EDITED_ELSEWHERE;
+    for (label, scope) in [("a", a), ("z", z)] {
+        grant(
+            &w.home,
+            (label, w.actor.principal()),
+            OWNER,
+            GrantTarget::Scope(scope),
+        );
+    }
+    let ((moved, deleted), _) = w
+        .actor
+        .act::<Edit, _>(Run::Fresh, w.actor.principal(), None, |d| {
+            Ok((
+                d.insert(Key {
+                    name: text("moving"),
+                })?,
+                d.insert(Key {
+                    name: text("retiring"),
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let source = b.create("combined").unwrap();
+    insert(&w.actor, MAIN, w.reports, b"local", Allow);
+    insert(&w.actor, source, w.reports, b"remote", Deny);
+    for (branch, name, scope) in [(source, "incoming", a), (MAIN, "local", z)] {
+        b.switch(branch).unwrap();
+        w.actor
+            .act::<Edit, _>(Run::Fresh, w.billing.id(), None, |d| {
+                d.set(w.billing, Key::NAME, text(name))?;
+                d.move_scope(moved, scope)?;
+                if branch == MAIN {
+                    d.set(deleted, Key::NAME, text("kept"))
+                } else {
+                    d.delete(deleted)
+                }
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    }
+    let first = b.preview_merge(source, None).unwrap();
+    let mut choices = first.resolutions();
+    first
+        .choose(&mut choices, &first.field_conflicts()[0], Side::Source)
+        .unwrap();
+    first
+        .choose_edge(
+            &mut choices,
+            first.edge_conflicts().next().unwrap(),
+            Side::Target,
+        )
+        .unwrap();
+    first
+        .choose_lifecycle(&mut choices, &first.lifecycle_conflicts()[0], Side::Target)
+        .unwrap();
+    assert!(first.derived_conflicts().is_empty());
+    let second = b.preview_merge(source, Some(&choices)).unwrap();
+    let chosen = choose(&second, Side::Source);
+    let digest = b.preview_merge(source, Some(&chosen)).unwrap().digest();
+    let saved = b
+        .save_merge_review_choices(source, &chosen, digest)
+        .unwrap();
+    let resumed = b.resume_merge_review(source).unwrap().unwrap();
+    for r in [&saved, &resumed] {
+        let choices = r.resolutions();
+        assert_eq!(r.digest(), digest);
+        assert_eq!(
+            r.chosen(&choices, &r.field_conflicts()[0]).unwrap(),
+            Some(Side::Source)
+        );
+        assert_eq!(
+            r.chosen_edge(&choices, r.edge_conflicts().next().unwrap())
+                .unwrap(),
+            Some(Side::Target)
+        );
+        assert_eq!(
+            r.chosen_lifecycle(&choices, &r.lifecycle_conflicts()[0])
+                .unwrap(),
+            Some(Side::Target)
+        );
+        assert_eq!(
+            r.chosen_derived(&choices, &r.derived_conflicts()[0])
+                .unwrap(),
+            Some(Side::Source)
+        );
+    }
+
+    // Replaying the answers in memory must retain the three choices
+    // that made the fourth question accessible.
+    let structural = first.carry(&resumed, &resumed.resolutions()).unwrap();
+    let next = b.preview_merge(source, Some(&structural.choices)).unwrap();
+    assert_eq!(next.derived_conflicts().len(), 1);
+    let complete = next.carry(&resumed, &resumed.resolutions()).unwrap();
+    assert!(complete.reopened.derived.is_empty());
+    assert_eq!(
+        b.preview_merge(source, Some(&complete.choices))
+            .unwrap()
+            .digest(),
+        digest
     );
 }

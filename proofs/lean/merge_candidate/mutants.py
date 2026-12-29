@@ -23,6 +23,17 @@ DIRECTED = [
 ]
 
 
+CARRY = [
+    ("match by field name alone", "sameQuestion old r.current then",
+     "old.coordinate = r.current.coordinate then"),
+    ("ignore changed base", "old.bases = now.bases ∧", ""),
+    ("list withheld conflict as reopened", "let shown := rs.filter Repair.visible", "let shown := rs"),
+    ("carry half a lifecycle bundle", "old.target = now.target ∧",
+     "(if old.family = .lifecycle then old.target.take 1 = now.target.take 1 else old.target = now.target) ∧"),
+    ("omit derived family from Reopened", "pending .lifecycle, pending .derived", "pending .lifecycle, []"),
+]
+
+
 def main():
     base = (ROOT / "MergeCandidate.lean").read_text(encoding="utf8")
     head, body = base.split("def preview", 1)
@@ -31,8 +42,11 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS + DIRECTED:
-            if (name, before, after) in DIRECTED:
+        for name, before, after in MUTANTS + DIRECTED + CARRY:
+            if (name, before, after) in CARRY:
+                section = base
+                changed = base.replace(before, after, 1)
+            elif (name, before, after) in DIRECTED:
                 # Mutate only the implementation, leaving the law intact.
                 section = base.split("theorem revert_applies_only_selected_change", 1)[0]
                 guards = base.split("def mayLand", 1)[1].split("def Preserved", 1)[0]

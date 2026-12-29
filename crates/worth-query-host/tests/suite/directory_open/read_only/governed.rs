@@ -166,7 +166,11 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                     .unwrap();
                 assert_eq!(saved.digest(), digest);
                 assert_eq!(
-                    branches.resume_merge_review(source).unwrap().unwrap().1,
+                    branches
+                        .resume_merge_review(source)
+                        .unwrap()
+                        .unwrap()
+                        .digest(),
                     digest
                 );
                 let mut fresh = intent.clone();
@@ -181,7 +185,7 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                         Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::MergePlanChanged)
                     ));
                 }
-                assert!(saved.conflicts().is_empty());
+                assert_eq!(saved.conflicts().len(), 1);
                 assert!(snapshot
                     .inspect_saved_review(who, source, target, &intent)
                     .unwrap()
