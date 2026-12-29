@@ -304,7 +304,7 @@ if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after th
     print('\n'.join(f'ANCHOR MISSING {m}' for m in missing) or f'{len(edits)} selftest anchors present')
     sys.exit(1 if missing else 0)
 
-FIXED_PLANTS = 4  # lint warn, codec owns raw cells, blast radius, blast radius cycle
+FIXED_PLANTS = 5  # size reporting, lint warn, codec owns raw cells, blast radius, blast radius cycle
 if not sys.argv[1:]:
     sys.exit(fan_out(__file__, len(cases) + len(controls) + FIXED_PLANTS))
 fails = shard = 0
@@ -362,6 +362,17 @@ for label, rel, old, new, absent in controls:
 if shard:  # The fixed plants below run once on shard zero.
     assert run() == base
     sys.exit(1 if fails else 0)
+
+# Each file crosses the old file limit. Together they exceed worth-id's
+# former 6,500 lines even if the rest of that package shrinks to nothing.
+large = {f'crates/worth-id/src/size_{i}.rs': 'const _: () = ();\n' * 401 for i in range(17)}
+added = sum(text.count('\n') for text in large.values())
+expected = re.sub(r'(\d+) prod LOC', lambda m: f'{int(m[1]) + added} prod LOC', base)
+sized = mutate(None, large, None)
+reported = sized == expected and sized != base
+fails += not reported
+print(('HELD ' if reported else 'FLAGGED ') + 'file and package sizes are informational'
+      + ('' if reported else '\n' + sized[-600:]))
 
 # A lint downgraded from "deny" to "warn" is reported. Judged against the same
 # table with every lint at "deny", so the levels the tree has today don't matter.
