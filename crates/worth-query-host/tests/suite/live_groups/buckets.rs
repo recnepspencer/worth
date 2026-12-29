@@ -174,3 +174,65 @@ fn leaving_the_filter_and_a_delete_and_insert_in_one_commit_move_their_buckets()
     assert_eq!(board.groups, regions(&viewer));
     assert_eq!(board.groups[&key("us")], fold(&[1]));
 }
+
+#[test]
+fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
+    use super::{Line, Lines};
+    use std::time::Duration;
+
+    let World {
+        editor,
+        viewer,
+        clock,
+        ..
+    } = world();
+    let row = commit(&editor, |w| {
+        w.insert(Line {
+            quantity: 1,
+            band: 0,
+        })
+    });
+    let mut live = viewer
+        .live(Lines, Pace::immediate())
+        .unwrap()
+        .group_by(Line::BAND)
+        .fold(Line::QUANTITY);
+    assert!(
+        matches!(live.poll().unwrap(), Frame::Reset(groups) if groups.get(&2) == Some(&fold(&[1])))
+    );
+
+    // The derived band 128 is stored as an integer but cannot decode as i8.
+    commit(&editor, |w| w.set(row, Line::QUANTITY, 127));
+    let error = live.poll().unwrap_err();
+    assert!(matches!(error, worth_query_host::Error::Declaration(inner)
+        if matches!(*inner, worth_query_decl::Error::Value(worth_query_decl::ValueError::OutOfRange { what: "i8" }))));
+    assert!(matches!(live.poll().unwrap(), Frame::Pending { .. }));
+    clock.advance(Duration::from_millis(1)).unwrap();
+    assert!(live.poll().is_err());
+
+    let mut fresh = viewer
+        .live(Lines, Pace::immediate())
+        .unwrap()
+        .group_by(Line::BAND)
+        .fold(Line::QUANTITY);
+    assert!(fresh.poll().is_err());
+    commit(&editor, |w| w.set(row, Line::QUANTITY, 2));
+    clock.advance(Duration::from_secs(1)).unwrap();
+    assert!(
+        matches!(fresh.poll().unwrap(), Frame::Reset(groups) if groups.len() == 1 && groups.get(&3) == Some(&fold(&[2])))
+    );
+    let Frame::Delta(changes) = live.poll().unwrap() else {
+        panic!("the move is still owed")
+    };
+    assert_eq!(
+        changes,
+        vec![
+            GroupDelta::Remove { key: 2 },
+            GroupDelta::Upsert {
+                key: 3,
+                aggregate: fold(&[2])
+            },
+        ]
+    );
+    assert!(matches!(live.poll().unwrap(), Frame::Quiet));
+}
