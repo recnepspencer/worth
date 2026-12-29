@@ -241,8 +241,15 @@ impl WorthSso {
         config: SsoConfig,
     ) -> Result<Self, Error> {
         config.check()?;
-        let idp = IdentityHome::open(home.clone(), custody.clone())?;
-        let keys = config.transport.clone().map(ProviderKeys::new);
+        let idp =
+            IdentityHome::open_with_lifetimes(home.clone(), custody.clone(), config.lifetimes)?;
+        let keys = config.transport.clone().map(|transport| {
+            ProviderKeys::new(
+                transport,
+                config.lifetimes.provider_keys,
+                config.lifetimes.provider_wait,
+            )
+        });
         Ok(Self(Arc::new(Sso { idp, config, keys })))
     }
 

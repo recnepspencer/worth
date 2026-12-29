@@ -46,19 +46,19 @@ impl JobBlobs {
 impl JobRun {
     pub(crate) fn reserve_upload(
         &mut self,
-        limits: crate::job::UploadLimits,
+        limits: crate::JobLimits,
         size: u64,
     ) -> Result<(), Error> {
         if self.cancelling() {
             return Err(Error::JobEnded);
         }
-        if self.staged_count >= limits.count {
+        if self.staged_count >= limits.max_staged_blobs {
             return Err(Error::BodyTooLarge);
         }
         self.staged_bytes = self
             .staged_bytes
             .checked_add(size)
-            .filter(|total| *total <= limits.bytes)
+            .filter(|total| *total <= limits.max_staged_bytes)
             .ok_or(Error::BodyTooLarge)?;
         self.staged_count += 1;
         Ok(())

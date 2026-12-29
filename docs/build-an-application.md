@@ -2140,7 +2140,11 @@ published key whose `use`, `alg` or `key_ops` names another purpose or
 algorithm verifies nothing. It then signs the user in with a native
 session and redirects to the login page, so App Homes still admit only
 hybrid-signed tokens. Every failure is the same 401. Both routes are
-`async_protocol_route`s: a slow provider holds up no other request.
+`async_protocol_route`s. Set `HttpLimits::protocol_handlers` to bound
+concurrent handlers per reactor and `keepalive_timeout` for idle streams.
+Use `SsoConfig::lifetimes` with `SsoLifetimePolicy` to shorten sign-in,
+code exchange or ceremony windows and tune provider key refresh and waits.
+Code retention controls how long the service can recognize an expired code.
 
 The user is the principal `idp:okta:sub:<sub>`. An email claim never names
 it, because a provider may give an address to someone else. Read a user's
@@ -3437,7 +3441,7 @@ snapshots and other live owners can still retain those objects.
 ### Renew a worker lease and publish a large result
 
 Choose `JobOptions::timeout` as the interval a worker can go silent
-(up to 15 minutes). Each attempt has a separate `WorthJob::MAX_RUNTIME`
+(up to 15 minutes). Each attempt has a separate `WorthJob::LIMITS.max_runtime`
 (default 12 hours, at most 24 hours). The worker calls
 `jobs.heartbeat(&token, Some(JobProgress { basis_points: 3500 }))?`
 before expiry. Use `None` to leave progress unchanged. On
@@ -3459,7 +3463,8 @@ For binary results, set `WorthJob::MAX_BLOB_CHUNK_BYTES` on the job kind
 (default zero, maximum 64 MiB). Call
 `let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
 for each object. An attempt defaults to 16 objects and 64 MiB in total.
-Override `MAX_STAGED_BLOBS` (up to 256) and `MAX_STAGED_BYTES` on the job.
+Set `WorthJob::LIMITS` with a `JobLimits` value based on `JobLimits::DEFAULT`.
+Override `max_staged_blobs` (up to 256) and `max_staged_bytes` there.
 Concurrent uploads reserve both limits before writing. Keep the returned `JobBlob` in
 the small `Solve::Output` descriptor. The admission callback receives
 the draft, output and the attempt's tickets. For example,
@@ -3473,14 +3478,18 @@ jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
 ```
 
 Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
-For remote workers, raise `HttpLimits::max_body_bytes` to at least the
-largest upload plus 8194 bytes. POST binary data to `/jobs/blob` with a
+Before starting the server, set `HttpLimits::max_body_bytes` to at least
+`router.required_body_bytes()`. Startup rejects smaller budgets. This
+includes 8194 bytes of framing for the largest upload and a separate
+allowance for the lease and column framing on completions.
+POST binary data to `/jobs/blob` with a
 two-byte big-endian lease length followed by the signed lease and raw
 payload. Decode the response as a `JobBlob` column. POST a `JobHeartbeat`
 column to `/jobs/heartbeat`. A successful reply carries the raw replacement
 lease or an empty body to request a stop. Set `acknowledge_cancel` on the
 final heartbeat after stopping. The acknowledgement also returns an empty
-success. `/jobs/complete` retains its 1 MiB limit including framing.
+success. Local admission and `/jobs/complete` both accept up to 1 MiB of
+encoded output. Set `JobLimits::max_completion_bytes` for a smaller limit.
 
 ### Quarantine AI and bulk intake on staging branches
 
@@ -3808,6 +3817,11 @@ Drive the client on input, pending writes and its lease deadline. After
 the initial page grant more frames with `credit(LIVE, n)`. Streams 2 and
 above have separate blob credits. Renew before expiry. Discard the local
 page on `Withdraw`, `Revoked` or lease expiry, including during a disconnect.
+Set `WorthNetServer::with_policy` before admitting peers. `NetPolicy`
+can reduce the six-chunk queue and sixteen credited streams, tune replica
+retry and drain timeouts, and size the executor. Allow at least three
+outstanding jobs so each Home work lane can issue one. Two or three
+threads let schedules progress during a blocked effect.
 `WorthNetDaemon::serve` owns the listener, fires due main-branch schedules,
 runs bounded blob reclamation each minute and drains on `shutdown().request()`
 before closing the home. Release any independently held sessions first.

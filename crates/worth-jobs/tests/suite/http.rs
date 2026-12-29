@@ -36,11 +36,15 @@ pub(super) fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
         Err(Error::InvalidConfig)
     ));
     completions.mount(&mut routes)?;
+    let limits = HttpLimits {
+        max_body_bytes: routes.required_body_bytes(),
+        ..Default::default()
+    };
     Ok(WorthHttpServer::new(
         w.home.clone(),
         routes,
         Nobody,
-        HttpLimits::default(),
+        limits,
     )?)
 }
 

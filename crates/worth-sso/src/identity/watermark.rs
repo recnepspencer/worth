@@ -40,9 +40,9 @@ const SCAN_BATCH: usize = 256;
 /// [`SIGNED_DELTA_BYTES`] (12 KiB) and `worth-net`'s 16 KiB frame cap.
 const PAGE_ENTRY_BUDGET: usize = 7 * 1024;
 
-/// Heartbeat interval as a `TickSpan` matching `PUBLISH_INTERVAL` (10 s).
+/// Heartbeat interval as a `TickSpan` derived from `PUBLISH_INTERVAL`.
 pub(crate) fn heartbeat_temporal() -> Temporal {
-    let period = TickSpan::from_secs(10).unwrap_or(TickSpan::ONE);
+    let period = TickSpan::from_duration_ceil(crate::PUBLISH_INTERVAL).unwrap_or(TickSpan::ONE);
     Temporal::Interval {
         period,
         missed: MissedTicks::CollapseToOne,

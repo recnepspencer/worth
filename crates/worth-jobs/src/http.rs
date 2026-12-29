@@ -56,7 +56,11 @@ pub enum JobHeartbeat {
 /// Where completions are posted.
 pub const COMPLETE_PATH: &str = "/jobs/complete";
 
-use crate::MAX_COMPLETION_BYTES;
+/// Column tag and the two length prefixes, plus the largest signed lease.
+const COMPLETION_OVERHEAD: usize =
+    size_of::<u64>() + JobCompletion::MIN_WIRE_BYTES + MAX_LEASE_BYTES;
+/// Largest framed request, including the signed lease and encoded output.
+pub const MAX_COMPLETION_BODY_BYTES: usize = crate::MAX_COMPLETION_BYTES + COMPLETION_OVERHEAD;
 
 /// A worker's result: the lease it was given and its encoded output.
 // v2-guard: plain-data
@@ -89,7 +93,8 @@ type Downloader<P> =
 struct Lane<P> {
     download: Downloader<P>,
     complete: Box<Completer<P>>,
-    limits: crate::job::UploadLimits,
+    limits: crate::JobLimits,
+    chunk: usize,
 }
 
 /// The admissions one completion route serves, one per job kind.
@@ -145,7 +150,8 @@ impl<P: JobProgram> JobCompletions<P> {
                         )?;
                         Ok(Bytes::from(bytes))
                     },
-                    limits: crate::job::UploadLimits::of::<J>()?,
+                    limits: crate::JobLimits::of::<J>()?,
+                    chunk: J::MAX_BLOB_CHUNK_BYTES,
                 },
             )
             .is_some()
@@ -157,13 +163,21 @@ impl<P: JobProgram> JobCompletions<P> {
 
     /// Admits one completion body.
     pub fn complete(&self, body: &[u8]) -> Result<JobAdmission, Error> {
-        if body.len() > MAX_COMPLETION_BYTES {
+        if body.len() > MAX_COMPLETION_BODY_BYTES {
             return Err(Error::BodyTooLarge);
         }
         let completion = decode_admitted::<JobCompletion>(body, DecodeBudget::STORED)?;
+        if completion.output.len() > crate::MAX_COMPLETION_BYTES
+            || completion.lease.len() > MAX_LEASE_BYTES
+        {
+            return Err(Error::BodyTooLarge);
+        }
         let lease = SignedJobLease::from_bytes(completion.lease.as_bytes());
         let token = self.host.verify(&lease)?;
         let completer = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
+        if completion.output.len() > completer.limits.max_completion_bytes {
+            return Err(Error::BodyTooLarge);
+        }
         (completer.complete)(&self.host, token, completion.output.as_bytes())
     }
 
@@ -187,9 +201,9 @@ impl<P: JobProgram> JobCompletions<P> {
         let (lease, bytes) = rest.split_at_checked(len).ok_or(Error::LeaseRefused)?;
         let token = self.host.verify(&SignedJobLease::from_bytes(lease))?;
         let lane = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
-        let (blob, _) = self
-            .host
-            .stage_bytes(&token, bytes, lane.limits, Some(stop))?;
+        let (blob, _) =
+            self.host
+                .stage_bytes(&token, bytes, lane.limits, lane.chunk, Some(stop))?;
         Ok(Bytes::from(worth_value::encode_column(&blob)?.into_vec()))
     }
 
@@ -216,12 +230,7 @@ impl<P: JobProgram> JobCompletions<P> {
     }
 
     fn mount_upload(self: &Arc<Self>, router: &mut WorthHttpRouter<P>) -> Result<(), Error> {
-        let max = self
-            .kinds
-            .values()
-            .map(|l| l.limits.chunk)
-            .max()
-            .unwrap_or(0);
+        let max = self.kinds.values().map(|l| l.chunk).max().unwrap_or(0);
         if max > 0 {
             let uploads = self.clone();
             router
@@ -237,8 +246,8 @@ impl<P: JobProgram> JobCompletions<P> {
     }
 
     /// Serve completion, binary upload and heartbeat off the reactor.
-    /// Set the HTTP server body limit to accommodate the largest upload
-    /// plus 8194 bytes for framing. Completion keeps its own 1 MiB cap.
+    /// Use `router.required_body_bytes()` for the HTTP admission budget
+    /// after mounting. The route includes framing in addition to the output.
     pub fn mount(self, router: &mut WorthHttpRouter<P>) -> Result<(), Error>
     where
         P: WorthProgram,
@@ -263,11 +272,18 @@ impl<P: JobProgram> JobCompletions<P> {
                 move |_, body, _, _| Ok(worker_reply(control.heartbeat(&body))),
             )
             .map_err(|_| Error::InvalidConfig)?;
+        let body_limit = completions
+            .kinds
+            .values()
+            .map(|lane| lane.limits.max_completion_bytes)
+            .max()
+            .unwrap_or(0)
+            + COMPLETION_OVERHEAD;
         let handler = move |_: &http::request::Parts, body: Bytes, _, _: &_| {
             Ok(reply(completions.complete(&body)))
         };
         router
-            .async_protocol_route(Method::POST, COMPLETE_PATH, MAX_COMPLETION_BYTES, handler)
+            .async_protocol_route(Method::POST, COMPLETE_PATH, body_limit, handler)
             .map_err(|_| Error::InvalidConfig)
     }
 }

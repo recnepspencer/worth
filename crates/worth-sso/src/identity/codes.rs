@@ -12,12 +12,6 @@ use crate::{grant::AuthCode, Error, RefreshTokenSecret};
 use worth_query_decl::InlineBytes;
 use worth_query_host::{Draft, Timestamp};
 
-/// How long a code may wait for its exchange, in microseconds.
-const AUTH_CODE_TTL: u64 = 60_000_000;
-/// How long an unexchanged code row is kept so expired presentations return
-/// `Error::Expired` before Maintenance reclaims the row.
-const AUTH_CODE_RETENTION: u64 = 300_000_000;
-
 /// Issues the code digested as `digest` for `terms` in this attempt,
 /// returning its record retention expiry timestamp.
 pub(super) fn put_code(
@@ -25,9 +19,10 @@ pub(super) fn put_code(
     terms: &Terms,
     digest: &InlineBytes<48>,
     now: Timestamp,
+    lifetimes: &super::SsoLifetimePolicy,
 ) -> Result<Timestamp, Error> {
-    let expires_at = after(now, AUTH_CODE_TTL)?;
-    let retain_until = after(now, AUTH_CODE_RETENTION)?;
+    let expires_at = after(now, lifetimes.code_exchange.get())?;
+    let retain_until = after(now, lifetimes.code_retention.get())?;
     w.write_expiring_record(
         CodeGrant {
             digest: digest.clone(),
@@ -52,14 +47,14 @@ enum Exchange {
 
 impl IdentityHome {
     /// A code that [`exchange_code`](Self::exchange_code) turns into a
-    /// session of `auth`'s terms, within a minute.
+    /// session of `auth`'s terms, within the configured exchange window.
     pub fn issue_code(&self, auth: SubjectAuth<'_>) -> Result<AuthCode, Error> {
         let terms = Terms::new(&auth)?;
         let code = AuthCode::draw()?;
         let digest = bytes(&code.digest())?;
         self.act(|w| {
             require_active(w, terms.subject.as_bytes())?;
-            put_code(w, &terms, &digest, self.now()?).map(drop)
+            put_code(w, &terms, &digest, self.now()?, &self.0.lifetimes).map(drop)
         })?;
         Ok(code)
     }

@@ -1,6 +1,6 @@
 //! Passkeys: registered to an active subject, they sign it in, and a
 //! ceremony's challenge is drawn by the home, answered once and refused
-//! after five minutes. Each assertion advances the passkey's counter in
+//! at its deadline. Each assertion advances the passkey's counter in
 //! the commit that accepts it, so a clone's replayed counter is refused.
 use super::{
     program::{IdentityStore, Record},
@@ -24,9 +24,6 @@ use worth_query_host::{Draft, Timestamp};
 pub(crate) const REGISTER: u8 = 0;
 pub(crate) const SIGN_IN: u8 = 1;
 pub(crate) const STEP_UP: u8 = 2;
-
-/// How long a challenge may wait for its answer, in microseconds.
-const CEREMONY_TTL: u64 = 300_000_000;
 
 pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0; N];
@@ -101,7 +98,7 @@ impl IdentityHome {
             if let Some(subject) = &subject {
                 require_active(w, subject.as_bytes())?;
             }
-            let expires_at = after(self.now()?, CEREMONY_TTL)?;
+            let expires_at = after(self.now()?, self.0.lifetimes.ceremony.get())?;
             Ok(w.write_expiring_record(
                 Ceremony {
                     challenge: bytes(&challenge)?,

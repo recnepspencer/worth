@@ -5,7 +5,6 @@ use mio::{
 };
 use std::{
     io::{self, Read},
-    num::NonZeroUsize,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -17,8 +16,6 @@ use worth_query_host::{
     EffectDriver, Error as HostError, HomeTask, HomeWork, IssuedWork, RefusalKind,
 };
 
-/// One slot for each possible simultaneous graph start.
-const STARTS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(2);
 type Reporter = Arc<dyn Fn(&HostError) + Send + Sync>;
 
 #[derive(Clone)]
@@ -69,7 +66,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
     pub fn server(&mut self) -> &mut WorthNetServer<P> {
         &mut self.server
     }
-    /// One worker admits one send or question only after its completion slot is free.
+    /// HomeWork issues one effect at a time, independently of schedules and maintenance.
     pub fn set_effect_driver(&mut self, driver: impl EffectDriver + 'static) {
         self.driver = Some(Arc::new(driver));
         self.graph.invalidate();
@@ -97,8 +94,8 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
                     Some(executor) => executor,
                     None => self.executor.insert(Worker::new(
                         "worth-net-home",
-                        NonZeroUsize::MIN,
-                        STARTS,
+                        self.server.policy().background_threads,
+                        self.server.policy().outstanding_jobs,
                         &shutdown.wake,
                         ends_home_work,
                     )?),
@@ -160,7 +157,7 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         let Some(executor) = &mut self.executor else {
             return Ok(());
         };
-        while let Some((_, result)) = executor.drain(Duration::from_secs(5))? {
+        while let Some((_, result)) = executor.drain(self.server.policy().drain_timeout)? {
             result.ok_or(Error::Transport)??;
         }
         Ok(())

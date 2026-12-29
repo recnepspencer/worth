@@ -85,7 +85,7 @@ impl<P: JobProgram> JobHost<P> {
         J::Admit: Writes<JobRun>,
     {
         let staging = J::ADMISSION.staging()?;
-        let digest = output_digest(output)?;
+        let digest = output_digest(output, crate::JobLimits::of::<J>()?.max_completion_bytes)?;
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
             Gate::Open(attempt, authority) => (attempt, authority),
@@ -171,9 +171,12 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
     Ok(Some(run))
 }
 
-fn output_digest(output: &impl worth_query_decl::WorthBinaryValue) -> Result<[u8; 32], Error> {
+fn output_digest(
+    output: &impl worth_query_decl::WorthBinaryValue,
+    limit: usize,
+) -> Result<[u8; 32], Error> {
     let encoded = worth_value::encode_column(output)?;
-    if encoded.as_bytes().len() > crate::MAX_COMPLETION_BYTES {
+    if encoded.as_bytes().len() > limit {
         return Err(Error::BodyTooLarge);
     }
     Ok(Derivation::new(Domain::Effect)

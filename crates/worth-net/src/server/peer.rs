@@ -70,11 +70,11 @@ impl Peer {
         let until = now.saturating_add_duration(lease::LIFETIME);
         Ok(boundary.into_iter().chain(expires_at).fold(until, Ord::min))
     }
-    pub(super) fn blob(&mut self, stream: u32, data: &[u8]) -> Result<(), Error> {
+    pub(super) fn blob(&mut self, stream: u32, data: &[u8], limit: usize) -> Result<(), Error> {
         if !matches!(self.role, ServerPeerRole::Stream(_)) || self.closing {
             return Err(Error::Unauthorized);
         }
-        self.queue.get_or_insert_default().blob(stream, data)
+        self.queue.get_or_insert_default().blob(stream, data, limit)
     }
     fn finish(&mut self, frame: WorthFrame, now: Timestamp) -> Result<(), Error> {
         self.role = ServerPeerRole::Idle;
@@ -149,7 +149,11 @@ impl Peer {
                 cursor,
             } => (path, params, Some(cursor)),
             ClientFrame::Credit { stream, frames } => {
-                return self.queue.get_or_insert_default().grant(stream, frames)
+                return self.queue.get_or_insert_default().grant(
+                    stream,
+                    frames,
+                    service.policy.credited_streams,
+                )
             }
             ClientFrame::KeepAlive => {
                 let ServerPeerRole::Stream(slot) = &self.role else {
