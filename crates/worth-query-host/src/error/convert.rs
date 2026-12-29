@@ -54,6 +54,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::Shape { .. }
             | Rel::ReservedCluster(_)
             | Rel::Schema(_)
+            | Rel::ClassMoveLimit { .. }
             | Rel::Law { .. }
             | Rel::OneOf { .. }
             | Rel::Invariant { .. }

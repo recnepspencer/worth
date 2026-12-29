@@ -87,13 +87,18 @@ impl Home {
 use std::num::NonZeroUsize;
 /// How many memoized outputs one home keeps, resident and durable. A
 /// recording past the resident budget evicts the entry used least recently
-/// first, so memory never holds more than `max_entries` outputs. Durable
-/// rows past theirs are retired by storage maintenance, the oldest saved
-/// first
-/// by the storage operator.
+/// first. Storage maintenance retires excess durable rows oldest first.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoBudget {
     max_entries: NonZeroUsize,
+    max_resident_units: usize,
+    max_reading_units: usize,
+    pub(crate) graph_branches: NonZeroUsize,
+    pub(crate) graph_positions: NonZeroUsize,
+    producer_depth: usize,
+    diff_page_size: NonZeroUsize,
+    max_previews: usize,
+    pub(crate) max_rehearsals: usize,
     max_resident_bytes: usize,
     max_durable_rows: u64,
 }
@@ -106,8 +111,102 @@ impl MemoBudget {
     pub const fn entries(max_entries: NonZeroUsize) -> Self {
         Self {
             max_entries,
+            max_resident_units: 1 << 19,
+            max_reading_units: worth_relational::MAX_READING_UNITS,
+            graph_branches: NonZeroUsize::MIN.saturating_add(255),
+            graph_positions: NonZeroUsize::MIN.saturating_add(4095),
+            producer_depth: Self::MAX_PRODUCER_DEPTH,
+            diff_page_size: NonZeroUsize::MIN.saturating_add(4095),
+            max_previews: 8,
+            max_rehearsals: 16,
             max_resident_bytes: 32 << 20,
             max_durable_rows: DEFAULT_DURABLE_ROWS,
+        }
+    }
+
+    /// Aggregate units shared by recordings, staged answers and residents.
+    pub const fn resident_units(self, max_resident_units: usize) -> Self {
+        Self {
+            max_resident_units,
+            ..self
+        }
+    }
+
+    pub const fn max_resident_units(self) -> usize {
+        self.max_resident_units
+    }
+
+    /// Refuse an admission threshold beyond the durable representation.
+    pub const fn reading_units(self, max_reading_units: usize) -> Option<Self> {
+        if max_reading_units > worth_relational::MAX_READING_UNITS {
+            return None;
+        }
+        Some(Self {
+            max_reading_units,
+            ..self
+        })
+    }
+
+    pub const fn max_reading_units(self) -> usize {
+        self.max_reading_units
+    }
+
+    /// Branch graphs per home and recent published positions per graph.
+    pub const fn graph_retention(self, branches: NonZeroUsize, positions: NonZeroUsize) -> Self {
+        Self {
+            graph_branches: branches,
+            graph_positions: positions,
+            ..self
+        }
+    }
+
+    /// Native producer callbacks recurse on the worker stack.
+    pub const MAX_PRODUCER_DEPTH: usize = 16;
+
+    /// Maximum simultaneous producer calls, including the root.
+    pub const fn producer_depth(self, depth: NonZeroUsize) -> Option<Self> {
+        if depth.get() > Self::MAX_PRODUCER_DEPTH {
+            return None;
+        }
+        Some(Self {
+            producer_depth: depth.get(),
+            ..self
+        })
+    }
+
+    pub const fn max_producer_depth(self) -> usize {
+        self.producer_depth
+    }
+
+    /// Rows buffered per comparison page. All pages are checked.
+    pub const fn diff_page(self, diff_page_size: NonZeroUsize) -> Self {
+        Self {
+            diff_page_size,
+            ..self
+        }
+    }
+
+    pub const fn diff_page_size(self) -> NonZeroUsize {
+        self.diff_page_size
+    }
+
+    /// Released preview roots kept for reuse. Zero disables retention.
+    pub const fn previews(self, max_previews: usize) -> Self {
+        Self {
+            max_previews,
+            ..self
+        }
+    }
+
+    pub const fn max_previews(self) -> usize {
+        self.max_previews
+    }
+
+    /// Principals whose latest merge settlement is kept. Zero disables reuse.
+    pub const fn merge_rehearsals(self, max_rehearsals: usize) -> Self {
+        Self {
+            max_rehearsals,
+            ..self
         }
     }
 

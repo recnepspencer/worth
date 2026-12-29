@@ -316,7 +316,11 @@ pub(super) fn compare(
                         coverage(view, lowered, asked, now).map(|g| g == was)
                     })?
                 } else {
-                    routes.unchanged(old, new)?
+                    routes.unchanged(
+                        old,
+                        new,
+                        pinned.core.config.engine.memo_policy().diff_page_size(),
+                    )?
                 };
                 if !same {
                     return Ok(false);

@@ -780,7 +780,23 @@ cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Aut
 or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
 Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
-`memo_budget`, `rollout`.
+`memo_budget`, `query_policy`, `relational_limits`, `rollout`.
+
+Use [`MemoBudget`](memoization.md) for resident and durable readings,
+preview retention and producer nesting. `HomeConfig::query_policy` takes
+a `QueryPolicy`. Live routing keeps up to 64 point ranges by default, then
+uses their inclusive envelope and still checks every predicate. Ordered
+listing starts with the requested page plus one row and doubles batches
+up to `batch_growth_limit` (1,024 by default). `default_page_size` (100)
+applies only when the query omits a limit. Changing it invalidates durable
+memo generations because a producer or its children can return a query page.
+
+`HomeConfig::relational_limits` takes `RelationalLimits`. The defaults allow
+4,194,304 ancestry visits, 1,024 commits of entity author evidence including
+replay, and 512 children per class move. A depleted history walk refuses
+the operation. Exceeding the author budget gives `HistoryBoundExceeded`
+and cannot satisfy a quorum. A class move over budget returns
+`REL_CLASS_MOVE_LIMIT` before moving any member.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
 `Protect` and `Delete` are granted on a branch. Deleting a branch needs
@@ -2244,6 +2260,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   candidate before it sorts them and applies that limit. A comparison of a
   field with a constant in `filter`, as in `filter = "status == 1"`, narrows
   the same way a parameter does.
+- **Filter budgets.** Query filters use `worth_query_decl::ExpressionProfile::interactive()`
+  by default. For a hand-built declaration, define
+  `const BATCH: ExpressionProfile = ExpressionProfile::engineering();` and
+  apply `.filter_profile(&BATCH)` to the `QueryDecl`. Parsing, admission and
+  each evaluation on disclosed fields use that same profile.
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed

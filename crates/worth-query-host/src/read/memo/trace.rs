@@ -61,7 +61,7 @@ pub(in crate::read) fn read(
     // Published rows include the direct footprint. Its validation enforces
     // epoch equality wherever a disclosed diff is needed.
     let bound = disclosure.posture.bytes();
-    let standing = stored::standing_under(program);
+    let standing = stored::standing_under(program, core.config.query.default_page_size);
     let mut edges = BTreeMap::<Cell, BTreeSet<(Cell, bool)>>::new();
     let visited = core.rel.visit_memos(
         (pinned.branch(), bound),

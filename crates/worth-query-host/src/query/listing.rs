@@ -14,9 +14,6 @@ use super::{Paging, QueryPlan};
 use crate::disclose::{decode, Slots};
 use crate::Error;
 
-/// A batch grows no further than this while a filter refuses its rows.
-const WIDEST_BATCH: usize = 1024;
-
 /// An admitted row by its position in the query's order.
 type Positioned = (SortKey, (EntityId, Slots));
 
@@ -81,6 +78,7 @@ impl Matcher<'_> {
             return Ok(None);
         };
         let aspects = self.aspects()?;
+        let growth_limit = self.core.config.query.batch_growth_limit.get();
         let wanted = paging.limit().saturating_add(1);
         let mut found: Vec<Positioned> = Vec::new();
         let mut scan = OrderedScan {
@@ -121,7 +119,7 @@ impl Matcher<'_> {
             scan.after = next;
             scan.limit = scan
                 .limit
-                .map(|rows| rows.max(rows.saturating_mul(2).min(WIDEST_BATCH)));
+                .map(|rows| rows.max(rows.saturating_mul(2).min(growth_limit)));
         }
     }
 }

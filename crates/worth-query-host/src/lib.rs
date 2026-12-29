@@ -62,7 +62,7 @@ mod write;
 
 pub use builder::HomeBuilder;
 pub use compute::{detached_compute, JobContext, ManagedComputeJob};
-pub use config::{CursorKey, HomeConfig};
+pub use config::{CursorKey, HomeConfig, QueryPolicy};
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
@@ -81,6 +81,7 @@ pub use home::{
     StandingBinding, StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use worth_home::{HomeRecord, RecordKey, RecordPage};
+pub use worth_relational::RelationalLimits;
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{

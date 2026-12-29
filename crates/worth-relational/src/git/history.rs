@@ -20,8 +20,27 @@ use crate::rows::{CommitWrite, RowSpace};
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
-/// The most commits one ancestry walk may visit.
-pub const WALK_BUDGET: usize = 1 << 22;
+/// Per-operation limits installed on the open home's commit graph.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RelationalLimits {
+    /// Visits in an ancestry walk, including shared counter replay walks.
+    pub history_visits: usize,
+    /// Commits inspected for an entity approval, including replay origins.
+    pub author_commits: usize,
+    /// Children across all incoming class relations in one scope move.
+    pub class_move_children: u64,
+}
+
+impl Default for RelationalLimits {
+    fn default() -> Self {
+        Self {
+            history_visits: 1 << 22,
+            author_commits: 1024,
+            class_move_children: 512,
+        }
+    }
+}
 
 /// Branch rows and indexes. A prepared snapshot also carries the
 /// settlement until publication transfers it into the branch catalog.
@@ -140,6 +159,8 @@ pub(crate) type CommitNodes =
 #[derive(Clone)]
 // v2-guard: plain-data
 pub struct CommitGraph {
+    /// Runtime policy, excluded from checkpoint and commit identities.
+    pub limits: RelationalLimits,
     pub by_id: CommitIds,
     pub by_ordinal: CommitNodes,
 }
@@ -147,6 +168,7 @@ pub struct CommitGraph {
 impl CommitGraph {
     pub(crate) fn new(pages: &Pages) -> Self {
         Self {
+            limits: RelationalLimits::default(),
             by_id: PTree::new(PagedTreeStore::over(pages)),
             by_ordinal: PTree::new(PagedTreeStore::over(pages)),
         }
@@ -239,7 +261,7 @@ impl CommitGraph {
     ) -> Result<(MergeAdvance, Vec<CommitId>), Error> {
         let (target, source) = (self.ordinal(target)?, self.ordinal(source)?);
         let history = self.history();
-        let walked = maximal_common_ancestors(&history, target, source, WALK_BUDGET);
+        let walked = maximal_common_ancestors(&history, target, source, self.limits.history_visits);
         history.settle()?;
         let walked = walked?;
         let advance = merge_advance(&history, &walked, target, source);
@@ -256,7 +278,7 @@ impl CommitGraph {
         head: CommitId,
         below: CommitId,
     ) -> Result<Vec<Arc<CommitNode>>, Error> {
-        let mut remaining = WALK_BUDGET;
+        let mut remaining = self.limits.history_visits;
         self.exclusive_with_budget(head, below, &mut remaining)
     }
 

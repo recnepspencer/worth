@@ -198,9 +198,10 @@ impl super::Call {
         if stack.contains(&identity) {
             return Err(Error::CyclicProducerDependency);
         }
-        if stack.len() >= super::MAX_DEPTH {
+        let limit = pinned.core.config.engine.memo_policy().max_producer_depth();
+        if stack.len() >= limit {
             return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
-                ceiling: super::MAX_DEPTH.try_into().unwrap_or(u64::MAX),
+                ceiling: worth_id::usize_to_u64(limit),
             }));
         }
         stack.push(identity);

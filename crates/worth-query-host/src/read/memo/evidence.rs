@@ -170,7 +170,7 @@ impl Evidence {
         };
         self.demand = Some(demand);
         self.completed = Some(cached.reads.clone());
-        if cached.units() > 65536 {
+        if cached.units() > pinned.core.config.engine.memo_policy().max_reading_units() {
             self.incomplete = true;
             pinned.core.readings.lock()?.not_admitted += 1;
             return Ok(None);

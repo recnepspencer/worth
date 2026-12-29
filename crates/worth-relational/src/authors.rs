@@ -17,8 +17,6 @@ pub enum ReadinessReason {
 use crate::rows::{phase_stamp, presence_key, AUTHORED};
 use worth_authz::ApprovalSubject;
 
-const MAX_ENTITY_WALK_COMMITS: usize = 1024;
-
 /// The final flag certifies an ordinary linear branch contribution.
 /// Quorums still count all authors behind replay and merge commits.
 pub fn authors_of(
@@ -60,7 +58,7 @@ fn branch_authors(
     let mut authors = CommitAuthors::default();
     // The retained graph bounds the contribution, independent of the
     // separate per-entity action history budget.
-    let mut remaining = usize::MAX;
+    let mut remaining = root.graph.limits.history_visits;
     if bases.is_empty() || !authors.record_range(root, from, bases, &mut remaining)? {
         return Ok((AuthorSet::Unknown, false));
     }
@@ -75,6 +73,7 @@ fn entity_authors(
 ) -> Result<AuthorSet, Error> {
     // Follow both parents only through the lifetime of this entity.
     // An unrelated commit never supplies an author.
+    let limit = root.graph.limits.author_commits;
     let mut pending = vec![root.reference(branch)?.head];
     let mut seen = BTreeSet::new();
     let mut authors = CommitAuthors::default();
@@ -82,7 +81,7 @@ fn entity_authors(
         if !seen.insert(id) {
             continue;
         }
-        if seen.len() > MAX_ENTITY_WALK_COMMITS {
+        if seen.len() > limit {
             return Err(worth_merge::Error::WalkBudgetExhausted.into());
         }
         let node = root.commit(id)?;
@@ -100,7 +99,7 @@ fn entity_authors(
         }
         pending.extend(&node.parents);
     }
-    authors.finish(root, Some(entity), MAX_ENTITY_WALK_COMMITS - seen.len())
+    authors.finish(root, Some(entity), limit - seen.len())
 }
 
 /// Record the actor and follow each replay origin once. Merge reviews

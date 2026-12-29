@@ -233,3 +233,40 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
         .unwrap()
         .contains(&linked));
 }
+
+#[test]
+fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
+    use worth_query_host::{CursorKey, Home, HomeConfig, RamMedia, RelationalLimits};
+    let limits = RelationalLimits {
+        author_commits: 2,
+        ..Default::default()
+    };
+    let config = HomeConfig::new(super::HOME, super::clock(), CursorKey::new([7; 32]))
+        .relational_limits(limits);
+    let r = Review::on(
+        Home::open(RamMedia::new(&RamDisk::new()), config)
+            .unwrap()
+            .0,
+    );
+    r.approve_pair();
+    assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+    r.author
+        .act::<Edit, _>(Run::Fresh, r.eco.id(), None, |w| {
+            w.insert(Eco {
+                revision: 0,
+                released: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let readiness = r.readiness();
+    assert_eq!(readiness.verdict, GateReadiness::Fail);
+    assert_eq!(
+        readiness.reason,
+        Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
+    );
+    assert_eq!(
+        r.release(Run::Fresh).unwrap_err().kind(),
+        RefusalKind::Approval
+    );
+}

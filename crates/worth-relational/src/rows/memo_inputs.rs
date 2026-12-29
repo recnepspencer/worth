@@ -4,6 +4,9 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{InlineBytes, Value};
 
+/// The canonical representation bound for a reading and its durable metadata.
+pub const MAX_READING_UNITS: usize = 1 << 16;
+
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub enum MemoInput {
     Row(EntityId),
@@ -60,7 +63,7 @@ pub(crate) fn unpack<'a>(
         let mut bytes = part.as_bytes();
         while !bytes.is_empty() {
             count += 1;
-            if MemoInput::units(count) > 65_536 {
+            if MemoInput::units(count) > MAX_READING_UNITS {
                 return None;
             }
             let (&tag, rest) = bytes.split_first()?;

@@ -28,8 +28,6 @@ fn owner_cluster(entity: EntityId) -> u64 {
     half + word % half
 }
 
-const MAX_CLASS_MOVE_CHILDREN: u64 = 512;
-
 impl Tx {
     /// Bound all incoming class relations together before staging any writes.
     pub(super) fn move_members(
@@ -47,14 +45,12 @@ impl Tx {
         if !moving {
             return Ok(Vec::new());
         }
+        let limit = self.opening_root().graph.limits.class_move_children;
         let mut members = vec![entity];
         for via in classes.vias_into(entity.table()) {
             let count = self.rows.count(&in_range(entity, via))?;
-            if count > MAX_CLASS_MOVE_CHILDREN - usize_to_u64(members.len() - 1) {
-                return Err(Error::Law {
-                    law: GraphBreach::Cardinality,
-                    entity,
-                });
+            if count > limit - usize_to_u64(members.len() - 1) {
+                return Err(Error::ClassMoveLimit { entity, limit });
             }
             members.extend(sources(&mut self.rows, entity, via)?);
         }

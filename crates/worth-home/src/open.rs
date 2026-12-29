@@ -320,8 +320,10 @@ impl Home {
         clock: i64,
     ) -> Result<Self, Error> {
         root.workers = Some(config.workers);
+        root.graph.limits = config.limits;
         let pages = root.pages.clone();
         pages.activate(&store)?;
+        let memo = config.memo;
         let shared = Shared {
             declarations,
             schema,
@@ -356,7 +358,10 @@ impl Home {
             ),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
-            readings: Arc::default(),
+            readings: Arc::new(Mutex::new(worth_relational::Readings::new(
+                memo.graph_branches,
+                memo.graph_positions,
+            ))),
             live: Mutex::new(super::live::Live::default()),
             keyed: Default::default(),
             admission: Default::default(),

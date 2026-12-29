@@ -101,6 +101,11 @@ impl Branch {
             variants: BTreeMap::new(),
         })
     }
+    pub fn retains(&self, position: u64) -> bool {
+        self.history
+            .front()
+            .is_some_and(|&(first, _)| position >= first)
+    }
     pub fn position_of(&self, at: CommitId) -> Option<u64> {
         self.positions.get(&at).copied()
     }
@@ -251,12 +256,13 @@ impl Branch {
         changes: &[RowChange],
         rows: &RowSpace,
         areas: Vec<crate::regions::RowCrossing>,
+        max_positions: NonZeroUsize,
     ) -> Result<u64, Error> {
         self.position += 1;
         self.head = head;
         self.history.push_back((self.position, head));
         self.positions.insert(head, self.position);
-        if self.history.len() > 4096
+        if self.history.len() > max_positions.get()
             && let Some((pos, old)) = self.history.pop_front()
             && self.position_of(old) == Some(pos)
         {

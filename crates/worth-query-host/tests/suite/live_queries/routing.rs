@@ -271,3 +271,37 @@ fn set_equality_compares_the_whole_set_even_when_members_are_stored_separately()
     insert(&editor);
     assert_eq!(page.poll(), Seen::Rows(1));
 }
+
+#[test]
+fn a_smaller_routing_limit_wakes_the_envelope_but_keeps_the_membership_filter() {
+    use worth_query_host::QueryPolicy;
+    for (routed_points, judged) in [(1, 1), (2, 0)] {
+        let policy = QueryPolicy {
+            routed_points,
+            ..QueryPolicy::default()
+        };
+        let home = Home::<Town>::open(
+            RamMedia::new(&RamDisk::new()),
+            config().query_policy(policy),
+        )
+        .unwrap()
+        .0;
+        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+        let mut live = editor
+            .live(
+                Heights {
+                    heights: vec![500, 502],
+                },
+                Pace::immediate(),
+            )
+            .unwrap();
+        assert!(matches!(live.poll().unwrap(), Frame::Reset(_)));
+        let before = home.diagnostics().live_dispatch();
+        insert(&editor);
+        assert_eq!(
+            home.diagnostics().live_dispatch().judged - before.judged,
+            judged
+        );
+        assert!(matches!(live.poll().unwrap(), Frame::Quiet));
+    }
+}

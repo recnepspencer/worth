@@ -13,6 +13,8 @@ use worth_relational::RolloutPosture;
 
 #[derive(Clone)]
 pub struct HomeConfig {
+    pub(crate) limits: worth_relational::RelationalLimits,
+    pub(crate) memo: crate::MemoBudget,
     pub(crate) fresh_auth: Option<worth_authz::AuthChallengePolicy>,
     pub(crate) home: HomeId,
     archive_program: Option<(&'static str, u16)>,
@@ -36,6 +38,19 @@ impl HomeConfig {
     }
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
+    }
+    #[must_use]
+    pub fn relational_limits(mut self, limits: worth_relational::RelationalLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+    #[must_use]
+    pub fn memo_budget(mut self, budget: crate::MemoBudget) -> Self {
+        self.memo = budget;
+        self
+    }
+    pub fn memo_policy(&self) -> &crate::MemoBudget {
+        &self.memo
     }
     pub fn worker_policy(&self) -> ExecutionRequestPolicy {
         self.workers
@@ -64,6 +79,8 @@ impl HomeConfig {
         Self {
             home,
             fresh_auth: None,
+            memo: crate::MemoBudget::default(),
+            limits: Default::default(),
             archive_program: None,
             clock,
             workers: ExecutionRequestPolicy::host_default(),

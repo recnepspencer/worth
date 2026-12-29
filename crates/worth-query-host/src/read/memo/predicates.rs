@@ -9,7 +9,7 @@ use worth_query_decl::{
 use worth_relational::{ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-use super::{Confined, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use super::{Confined, Error, MemoDisclosure, Pinned};
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::read::{
@@ -303,6 +303,7 @@ pub(super) fn valid(
         return Ok(true);
     }
     let core = &pinned.core;
+    let page = core.config.engine.memo_policy().diff_page_size();
     let views = [old, disclosure.view.as_ref()];
     for (selector, operands) in predicates {
         let unchanged = match selector {
@@ -331,7 +332,7 @@ pub(super) fn valid(
                         Predicate::new(name, index.plan, &probe)
                     })
                     .collect::<Result<Vec<_>, Error>>()?;
-                unaffected(views, &watch, (layout, &fields), |row| {
+                unaffected(views, page, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?
             }
@@ -354,7 +355,7 @@ pub(super) fn valid(
                 };
                 // All bindings of this query read the same fields. If a filter
                 // now fails, let the producer handle that refusal on a miss.
-                unaffected(views, first.footprint(), first.selection(), |row| {
+                unaffected(views, page, first.footprint(), first.selection(), |row| {
                     matchers
                         .iter()
                         .any(|m| !matches!(m.admits(row.slots()), Ok(false)))
@@ -370,12 +371,13 @@ pub(super) fn valid(
 
 fn unaffected(
     [old, new]: [&ReadView; 2],
+    page: std::num::NonZeroUsize,
     watch: &WatchFootprint,
     selection: (&EntityLayout, &[usize]),
     matches: impl Fn(&DisclosedEntity<()>) -> bool,
 ) -> Result<bool, Error> {
     let mut unaffected = true;
-    new.changed_row_pages(old, watch, DIFF_PAGE, |ids| {
+    new.changed_row_pages(old, watch, page.get(), |ids| {
         for view in [old, new] {
             for (row, slots) in disclose_fields(view, selection, &ids)? {
                 if matches(&DisclosedEntity::new(row.entity(), slots)) {

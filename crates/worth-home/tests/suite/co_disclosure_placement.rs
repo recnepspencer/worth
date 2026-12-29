@@ -110,7 +110,7 @@ fn the_class_move_bound_includes_the_last_child_and_refuses_one_more_atomically(
     world.act(|tx| {
         assert!(matches!(
             tx.move_scope(owner, SCOPE),
-            Err(Error::Law { law: worth_value::GraphBreach::Cardinality, entity }) if entity == owner
+            Err(Error::ClassMoveLimit { entity, limit: 512 }) if entity == owner
         ));
         for member in children.into_iter().chain([owner]) {
             assert_eq!(tx.scope_of(member)?, Some(HIDDEN));
@@ -140,4 +140,53 @@ fn a_key_inserted_again_without_an_audience_refuses_as_taken() {
         .home
         .act(MAIN, |tx| tx.insert_keyed(CELL, SCOPE, b"plan"));
     assert!(matches!(child, Err(Error::Schema(_))), "{child:?}");
+}
+
+#[test]
+fn configured_class_and_ancestry_limits_refuse_before_returning_partial_results() {
+    use super::co_disclosure_world::{tables, CELLS, HIDDEN};
+    use super::fixture::{clock, config};
+    use worth_relational::RelationalLimits;
+    use worth_store::{RamDisk, RamMedia};
+
+    let limits = RelationalLimits {
+        history_visits: 0,
+        class_move_children: 1,
+        ..Default::default()
+    };
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(worth_authz::RebacPolicy::new()))
+        .build()
+        .unwrap();
+    let home = worth_home::Home::open(
+        RamMedia::new(&RamDisk::new()),
+        schema,
+        config(&clock()).relational_limits(limits),
+    )
+    .unwrap()
+    .0;
+    let start = home.branch(MAIN).unwrap().head();
+    let (owner, _) = home
+        .act(MAIN, |tx| {
+            let owner = tx.create_owner(SHEET, SCOPE)?;
+            tx.create_child(CELL, owner)?;
+            tx.create_child(CELL, owner)?;
+            Ok(owner)
+        })
+        .unwrap();
+    home.checkpoint().unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    assert!(
+        matches!(tx.move_scope(owner, HIDDEN), Err(Error::ClassMoveLimit { limit: 1, entity }) if entity == owner)
+    );
+    assert_eq!(tx.scope_of(owner).unwrap(), Some(SCOPE));
+    let head = home.branch(MAIN).unwrap().head();
+    let graph = &tx.opening_root().graph;
+    for error in [
+        graph.advance(start, head).err(),
+        graph.exclusive(head, start).err(),
+    ] {
+        assert_eq!(error.unwrap().spec().code, "MERGE_WALK_BUDGET_EXHAUSTED");
+    }
 }

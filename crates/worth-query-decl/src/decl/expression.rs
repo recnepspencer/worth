@@ -8,7 +8,7 @@
 //! the expression language does not read, or any failure to evaluate
 //! escalates.
 
-use worth_expr::{ExpressionDraft, ExpressionSchema, ExpressionType};
+use worth_expr::{ExpressionDraft, ExpressionProfile, ExpressionSchema, ExpressionType};
 use worth_value::{Value, ValueKind};
 
 use crate::filter::{BoundExpression, ExpressionFilter};
@@ -39,7 +39,9 @@ impl ManualCondition {
         }
         let schema = schema.build();
         let admitted = ExpressionDraft::parse(expression)
-            .and_then(|draft| BoundExpression::admit(&draft, &schema, None))
+            .and_then(|draft| {
+                BoundExpression::admit(&draft, &schema, None, ExpressionProfile::interactive())
+            })
             .map_err(|e| refuse(e.to_string()))?;
         if *admitted.result_type() != ExpressionType::Bool {
             return Err(refuse("a manual condition is a boolean".to_owned()));
@@ -72,7 +74,11 @@ impl ManualCondition {
 
 /// Admits `source` as a boolean over `fields`, each operand a field the
 /// language reads that holds no evolving type; refused with the reason.
-pub(crate) fn admit_over(fields: &[FieldDecl], source: &str) -> Result<ExpressionFilter, String> {
+pub(crate) fn admit_over(
+    fields: &[FieldDecl],
+    source: &str,
+    profile: ExpressionProfile,
+) -> Result<ExpressionFilter, String> {
     let mut schema = ExpressionSchema::builder();
     let mut bindings = Vec::new();
     for (index, field) in fields.iter().enumerate() {
@@ -87,8 +93,8 @@ pub(crate) fn admit_over(fields: &[FieldDecl], source: &str) -> Result<Expressio
         }
     }
     let schema = schema.build();
-    let admitted = ExpressionDraft::parse(source)
-        .and_then(|draft| BoundExpression::admit(&draft, &schema, None))
+    let admitted = ExpressionDraft::parse_within(source, &profile)
+        .and_then(|draft| BoundExpression::admit(&draft, &schema, None, profile))
         .map_err(|e| e.to_string())?;
     ExpressionFilter::new(&admitted, &schema, &bindings).map_err(|e| e.to_string())
 }

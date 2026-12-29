@@ -8,6 +8,7 @@ use crate::{commit::Step, DbRoot, Error, ReadView, RowChange, Staged};
 use branch::{Branch, Node};
 pub use recorded::{PageRoutes, ReadSession, RecipeStamp, RecordedRead, RecordedReads};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::num::NonZeroUsize;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -88,8 +89,9 @@ pub struct Candidate {
     pub at: CommitId,
     pub posture: [u8; 32],
 }
-#[derive(Default)]
 pub struct Readings {
+    max_branches: NonZeroUsize,
+    max_positions: NonZeroUsize,
     branches: BTreeMap<BranchId, Branch>,
     parents: BTreeMap<BranchId, (BranchId, CommitId)>,
     retired: Retired,
@@ -98,6 +100,19 @@ pub struct Readings {
     invalidated: bool,
 }
 impl Readings {
+    pub fn new(max_branches: NonZeroUsize, max_positions: NonZeroUsize) -> Self {
+        Self {
+            max_branches,
+            max_positions,
+            branches: BTreeMap::new(),
+            parents: BTreeMap::new(),
+            retired: Retired::default(),
+            tick: 0,
+            marked: 0,
+            invalidated: false,
+        }
+    }
+
     /// Has publication or a graph limit invalidated any resident leases?
     pub fn take_invalidations(&mut self) -> bool {
         std::mem::take(&mut self.invalidated)
@@ -139,7 +154,7 @@ impl Readings {
             return Ok(());
         }
         let mut state = Branch::new(root, branch)?;
-        if self.branches.len() >= 256
+        if self.branches.len() >= self.max_branches.get()
             && let Some((&old, _)) = self.branches.iter().min_by_key(|(_, b)| b.used)
         {
             self.discard(&old);
@@ -192,8 +207,14 @@ impl Readings {
                                         )
                                         .ok()?
                                     };
-                                    b.advance(reference.head(), rows, &head.snapshot.rows, areas)
-                                        .ok()
+                                    b.advance(
+                                        reference.head(),
+                                        rows,
+                                        &head.snapshot.rows,
+                                        areas,
+                                        self.max_positions,
+                                    )
+                                    .ok()
                                 });
                         if let Some(n) = advanced {
                             self.marked += n;
@@ -296,9 +317,7 @@ impl Readings {
             }
             if matches!(compare, Standing::Unknown) {
                 let reads = match (position, n.tracked) {
-                    (Some(p), Some(first)) if p >= first && b.position - first < 4096 => {
-                        n.frontier.clone()
-                    }
+                    (Some(p), Some(first)) if p >= first && b.retains(first) => n.frontier.clone(),
                     _ => ReadsToCompare::All,
                 };
                 compare = Standing::Compare {

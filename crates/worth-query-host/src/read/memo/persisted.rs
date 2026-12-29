@@ -264,7 +264,10 @@ impl Slot {
             (self.id(), OUTPUT),
             program,
             self.demand,
-            (stored::generation(program, decl), stored::stamp(decl)),
+            (
+                stored::generation(program, decl, pinned.core.config.query.default_page_size),
+                stored::stamp(decl),
+            ),
         )
     }
 
@@ -369,7 +372,10 @@ impl Slot {
                 claim.saved(at, Arc::default());
             } else if slot.disclosure.current(pinned)? {
                 let row = stored::encode(
-                    &pinned.core.program,
+                    (
+                        &pinned.core.program,
+                        pinned.core.config.query.default_page_size,
+                    ),
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
