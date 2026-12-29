@@ -368,10 +368,12 @@ def check_chokepoints(guard: Guard) -> None:
     its findings without checking again."""
     manifest_text = guard.tree.read(CHOKE_MANIFEST)
     ws = choke_workspace.load(ROOT, read=guard.tree.read, walk=guard.tree.rust)
+    manifest = json.loads(manifest_text)
+    choke_check.include_consumers(ws, manifest, read=guard.tree.read, walk=guard.tree.rust)
     key = manifest_text, tuple(ws.units), tuple(sorted(ws.deps.items()))
     if key not in CHOKE_RUNS:
         scan = CHOKE_SCANS.setdefault(manifest_text, choke_check.memoized())
-        CHOKE_RUNS[key] = choke_check.run(ws, json.loads(manifest_text), scan)
+        CHOKE_RUNS[key] = choke_check.run(ws, manifest, scan)
     guard.errors.extend(f"choke_audit: {line}" for line in CHOKE_RUNS[key])
 
 

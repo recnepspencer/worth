@@ -346,6 +346,7 @@ def planted(ws: Workspace, rel: str, text: str) -> Workspace:
 def live_cases(report: Report) -> None:
     ws = load(ROOT)
     manifest = check.load_manifest(HERE / "chokepoints.json")
+    check.include_consumers(ws, manifest)
     base, scan = check.run(ws, manifest), check.memoized()
     report.expect("live: the real manifest holds on the real tree", not base, base)
     ids = {r["id"] for r in manifest["confine"]}

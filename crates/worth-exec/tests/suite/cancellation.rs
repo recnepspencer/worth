@@ -44,3 +44,25 @@ fn a_token_without_a_source_is_never_cancelled() {
     let token = worth_exec::uncancellable_token();
     assert!(!token.is_cancelled());
 }
+
+#[test]
+fn cancellation_during_a_loan_keeps_its_prefix_and_latches_the_stop() {
+    use worth_exec::{Reading, Usage};
+    for policy in policies() {
+        let source = CancellationSource::new();
+        let work = issue_root_work(policy, unbounded_budget(), source.token());
+        let result = work.lend(|loan| {
+            let paid = Usage {
+                units: 2,
+                bytes: ChargedBytes::new(8),
+            };
+            source.cancel();
+            assert!(loan.is_stopped());
+            (Reading::of_meter(paid, paid).unwrap(), 17)
+        });
+        assert_eq!(result, Err(Error::Cancelled));
+        assert_eq!(work.check_stop(), Err(Error::Cancelled));
+        assert_eq!(work.ledger().work_units(), 2);
+        assert_eq!(work.ledger().charged_bytes().get(), 8);
+    }
+}

@@ -47,6 +47,7 @@ pub struct Work {
     refusals: Refusals,
     pub(crate) in_ordered_batch: bool,
     ledger: Cell<WorkLedger>,
+    demand: Cell<WorkLedger>,
     refused: Cell<bool>,
     /// The first request ceiling this work, or a piece it settled, refused.
     exceeded: Cell<Option<Error>>,
@@ -188,6 +189,30 @@ impl Work {
         Ok(())
     }
 
+    fn record_demand(&self, held: WorkLedger, asked: WorkLedger) {
+        self.demand.set(self.demand.get().peak(held.then(asked)));
+    }
+
+    /// Lend the current balance to a foreign meter. Its domain result travels
+    /// inside R. Settlement charges the granted prefix even on a stop and
+    /// checks denied demand against the balance before that debit.
+    pub fn lend<R>(&self, piece: impl FnOnce(&Loan<'_>) -> (Reading, R)) -> Result<R, Error> {
+        self.checkpoint()?;
+        let (Reading { spent, asked }, answer) = piece(&Loan {
+            work: self,
+            balance: self.remaining().balance(),
+        });
+        // A callback can also charge its parent directly. Never overdraw it.
+        let held = self.ledger();
+        self.record_demand(held, asked);
+        if self.allowance.admits_more(held, spent) {
+            self.ledger.set(held.then(spent));
+        }
+        let admitted = self.admit(held, asked.work_units(), asked.charged_bytes());
+        self.checkpoint()?;
+        admitted.map(|()| answer)
+    }
+
     fn admit(&self, held: WorkLedger, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         let refusal = match self.nested_refusal(held, units, bytes) {
             Some(stop) => Error::NestedBudgetExceeded(stop),
@@ -258,6 +283,7 @@ impl Work {
         // child opened. Admit its entire debit against the current balance.
         let held = self.ledger.get();
         let spent = attempt.spent;
+        self.record_demand(held, attempt.demand);
         self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {
@@ -300,6 +326,7 @@ impl Work {
 pub(crate) struct Attempt<R, E> {
     pub(crate) result: std::thread::Result<Result<R, E>>,
     pub(crate) spent: WorkLedger,
+    demand: WorkLedger,
     pub(crate) refused: bool,
     pub(crate) exceeded: Option<Error>,
     pub(crate) stopped: Option<Error>,
@@ -309,7 +336,7 @@ impl<R, E> Attempt<R, E> {
     /// Whether a serial run with `allowance` would have answered every charge
     /// of this attempt the same way.
     pub(crate) fn holds_under(&self, allowance: Allowance) -> bool {
-        self.result.is_ok() && !self.refused && allowance.admits(self.spent)
+        self.result.is_ok() && !self.refused && allowance.admits(self.demand)
     }
 }
 
@@ -358,6 +385,7 @@ impl Spawner {
         Attempt {
             result,
             spent: child.ledger.get(),
+            demand: child.demand.get().peak(child.ledger.get()),
             refused: child.refused.get(),
             exceeded: child.exceeded.get(),
             stopped: child.stopped.get(),
@@ -375,9 +403,58 @@ impl Spawner {
             refusals: self.refusals,
             in_ordered_batch: self.in_ordered_batch,
             ledger: Cell::new(WorkLedger::default()),
+            demand: Cell::default(),
             refused: Cell::new(false),
             exceeded: Cell::new(None),
             stopped: Cell::new(None),
         }
+    }
+}
+
+/// A balance borrowed for one invocation of a foreign meter.
+pub struct Loan<'w> {
+    work: &'w Work,
+    balance: ExecutionBudget,
+}
+
+impl Loan<'_> {
+    /// For the meter adapter only. Pieces observe reservation answers.
+    pub fn unit_ceiling(&self) -> Option<u64> {
+        self.balance.work_units()
+    }
+    /// For the meter adapter only.
+    pub fn byte_ceiling(&self) -> Option<ChargedBytes> {
+        self.balance.charged_bytes()
+    }
+    pub fn is_stopped(&self) -> bool {
+        self.work.checkpoint().is_err()
+    }
+}
+
+/// Cumulative work and memory reported by a meter.
+#[derive(Clone, Copy, Debug, Default)]
+// v2-guard: plain-data
+pub struct Usage {
+    pub units: u64,
+    pub bytes: ChargedBytes,
+}
+
+/// The granted prefix and peak cumulative demand, including denied requests.
+pub struct Reading {
+    spent: WorkLedger,
+    asked: WorkLedger,
+}
+
+impl Reading {
+    /// Only the trusted meter adapter can attest to the actual reservations.
+    pub fn of_meter(spent: Usage, asked: Usage) -> Result<Self, Error> {
+        if spent.units > asked.units || spent.bytes > asked.bytes {
+            return Err(Error::InvalidReading);
+        }
+        let ledger = |u: Usage| WorkLedger::default().plus(u.units, u.bytes);
+        Ok(Self {
+            spent: ledger(spent),
+            asked: ledger(asked),
+        })
     }
 }

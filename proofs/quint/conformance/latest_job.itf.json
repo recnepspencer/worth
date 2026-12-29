@@ -1,0 +1,13 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "trace": { "event": "start", "arg": { "#bigint": "0" }, "key": { "#bigint": "0" }, "answer": { "#bigint": "-1" } } },
+    { "#meta": { "index": 1 }, "trace": { "event": "want", "arg": { "#bigint": "1" }, "key": { "#bigint": "1" }, "answer": { "#bigint": "-1" } } },
+    { "#meta": { "index": 2 }, "trace": { "event": "want", "arg": { "#bigint": "2" }, "key": { "#bigint": "2" }, "answer": { "#bigint": "-1" } } },
+    { "#meta": { "index": 3 }, "trace": { "event": "want", "arg": { "#bigint": "1" }, "key": { "#bigint": "1" }, "answer": { "#bigint": "-1" } } },
+    { "#meta": { "index": 4 }, "trace": { "event": "finish", "arg": { "#bigint": "1" }, "key": { "#bigint": "1" }, "answer": { "#bigint": "-1" } } },
+    { "#meta": { "index": 5 }, "trace": { "event": "finish", "arg": { "#bigint": "2" }, "key": { "#bigint": "1" }, "answer": { "#bigint": "2" } } },
+    { "#meta": { "index": 6 }, "trace": { "event": "finish", "arg": { "#bigint": "0" }, "key": { "#bigint": "1" }, "answer": { "#bigint": "2" } } }
+  ]
+}

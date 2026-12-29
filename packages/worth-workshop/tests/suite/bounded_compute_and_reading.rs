@@ -95,7 +95,10 @@ fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
 fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() -> Test {
     let session = packer(budget(10, 4_096)?)?;
     let crates = pack(&session, &[4, 4, 4])?;
-    let job = session.compute_job(budget(1_000_000, 1 << 20)?)?;
+    let job = session.compute_job(
+        budget(1_000_000, 1 << 20)?,
+        worth_query_host::CancellationSource::new().token(),
+    )?;
     let tally = |swallow: bool| {
         job.run(|ctx| {
             let pin = ctx.snapshot();
@@ -111,14 +114,22 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
             Ok(weights.iter().sum::<u64>())
         })
     };
-    let ceilings = |work: &Work| (work.work_unit_ceiling(), work.byte_ceiling());
+    let ceilings = |work: &Work| {
+        (
+            work.work_unit_ceiling(),
+            worth_query_host::Work::byte_ceiling(work),
+        )
+    };
     assert_eq!(
         job.run(|ctx| Ok(ceilings(ctx.work())))?.0,
         (Some(10), Some(ChargedBytes::new(4_096)))
     );
     assert_eq!(stop(tally(false)), Some(ExecutionStop::BudgetExceeded));
     assert_eq!(stop(tally(true)), Some(ExecutionStop::BudgetExceeded));
-    let light = session.compute_job(budget(8, 4_096)?)?;
+    let light = session.compute_job(
+        budget(8, 4_096)?,
+        worth_query_host::CancellationSource::new().token(),
+    )?;
     let (sum, ledger) = light.run(|ctx| {
         let pin = ctx.snapshot();
         let weights =

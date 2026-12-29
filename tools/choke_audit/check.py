@@ -33,7 +33,7 @@ from collections.abc import Callable
 from lexer import angle_end, matching
 from patterns import in_pattern, pattern_context
 from rust_ast import split_args
-from workspace import Unit, Workspace
+from workspace import Unit, Workspace, read_utf8, rust_files, unit as source_unit
 
 VIS_RANK = {"private": 0, "restricted": 1, "pub(crate)": 2, "pub": 3}
 
@@ -159,6 +159,9 @@ def hits(unit: Unit, m: dict) -> list[int]:
         # Match method calls, qualified paths and function values alike.
         # The declaration itself is not a reference.
         elif kind == "reference" and (i == 0 or t[i - 1][1] != "fn"):
+            if any(i >= 2 * (len(path) - 1) and path_at(t, i - 2 * (len(path) - 1), path) == i
+                   for path in m.get("except_paths", ())):
+                continue
             if not m.get("call") or call_paren(t, i + 1) or (i and t[i - 1][1] == "::"):
                 out.append(i)
         elif kind == "ident":
@@ -186,6 +189,8 @@ def confine_unit(unit: Unit, rule: dict) -> tuple[list[str], set[int]]:
     crates, files = rule.get("crates"), rule.get("files")
     errors: list[str] = []
     used: set[int] = set()
+    if not rule.get("workspace") and not unit.rel.startswith(f"crates/{unit.crate}/src/"):
+        return errors, used
     if crates and unit.crate not in crates or files and unit.rel not in files:
         return errors, used
     words = needs(rule["match"])
@@ -254,6 +259,20 @@ def check_seal(ws: Workspace, seal: dict, errors: list[str]) -> None:
     if vis_rank(vis) > vis_rank(seal["max"]):
         errors.append(f"{seal['file']}:{line}: [{seal['id']}] `{seal['item']}` is `{vis}`, wider than its "
                       f"seal `{seal['max']}`: {seal['why']}")
+
+
+def include_consumers(ws: Workspace, manifest: dict, read=read_utf8, walk=rust_files) -> None:
+    """Scan consumers once for workspace rules, parsing only candidate files."""
+    names = {name for rule in manifest["confine"] if rule.get("workspace")
+             for name in starts(rule["match"])}
+    for root in ("crates", "packages", "courts"):
+        for path in walk(ws.root / root):
+            rel = path.relative_to(ws.root)
+            if len(rel.parts) < 3 or (root == "crates" and rel.parts[2] == "src"):
+                continue
+            text = read(path)
+            if any(name in text for name in names):
+                ws.units.append(source_unit(rel.parts[1], rel.as_posix(), (), text))
 
 
 def run(ws: Workspace, manifest: dict, scan=confine) -> list[str]:

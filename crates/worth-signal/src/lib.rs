@@ -40,8 +40,9 @@ pub use delivery::{
     Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
 };
 pub use edge::{
-    EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Landing, Lineage,
-    Obligation, ObligationPool, ObligationTicket, OnceFlightTable, OnceFlightTicket,
+    EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, JobEnd, JobStanding, JobTicket,
+    Joined, Landing, LatestJob, Lineage, Obligation, ObligationPool, ObligationTicket,
+    OnceFlightTable, OnceFlightTicket,
 };
 pub use error::{Error, StoreFault};
 pub use graph::{

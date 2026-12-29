@@ -59,5 +59,5 @@ pub use helping::HelperThreads;
 pub use ledger::{ChargedBytes, WorkLedger};
 pub use pool::ExecPool;
 pub use refusals::Refusals;
-pub use work::{issue_root_work, scratch_work, Work};
+pub use work::{issue_root_work, scratch_work, Loan, Reading, Usage, Work};
 pub use worker::BackgroundWorker;
