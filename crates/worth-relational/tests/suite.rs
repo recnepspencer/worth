@@ -13,6 +13,7 @@
 mod suite {
     mod authority_lane_scaling;
     mod checkpoint_flush;
+    mod durable_heads;
     mod frozen_emissions;
     mod large_page_bodies;
     mod lease_counters;

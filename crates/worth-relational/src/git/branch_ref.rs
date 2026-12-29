@@ -52,6 +52,13 @@ pub struct ExpectedHeadToken {
 }
 
 impl ExpectedHeadToken {
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+
+    pub fn same_home(&self, other: &Self) -> bool {
+        self.home == other.home
+    }
     pub fn head(&self) -> CommitId {
         self.head
     }
@@ -186,5 +193,83 @@ impl BranchRef {
             movement_generation: self.movement_generation,
             speculative: self.is_speculative(),
         }
+    }
+}
+
+/// Format version, home, branch, commit and movement generation, in that order.
+pub const HEAD_WIRE_BYTES: usize = 1 + 16 + 8 + 32 + 8;
+const VERSION: u8 = 1;
+
+/// A durable head precondition. Decoding grants no authority to read or move it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadWire([u8; HEAD_WIRE_BYTES]);
+
+impl ExpectedHeadToken {
+    /// Speculative heads cannot be carried across processes.
+    pub fn to_wire(&self) -> Result<HeadWire, crate::Error> {
+        if self.speculative {
+            return Err(worth_value::Error::OutOfRange {
+                what: "speculative head on a durable wire",
+            }
+            .into());
+        }
+        let mut bytes = [0; HEAD_WIRE_BYTES];
+        let (version, rest) = bytes.split_at_mut(1);
+        let (home, rest) = rest.split_at_mut(16);
+        let (branch, rest) = rest.split_at_mut(8);
+        let (head, generation) = rest.split_at_mut(32);
+        version.copy_from_slice(&[VERSION]);
+        home.copy_from_slice(&self.home.to_bytes());
+        branch.copy_from_slice(&self.branch.get().to_be_bytes());
+        head.copy_from_slice(&self.head.to_bytes());
+        generation.copy_from_slice(&self.movement_generation.to_be_bytes());
+        Ok(HeadWire(bytes))
+    }
+
+    pub fn from_wire(HeadWire(bytes): HeadWire) -> Self {
+        fn fixed<const N: usize>(bytes: &[u8]) -> [u8; N] {
+            let mut field = [0; N];
+            field.copy_from_slice(bytes);
+            field
+        }
+        let (_, rest) = bytes.split_at(1);
+        let (home, rest) = rest.split_at(16);
+        let (branch, rest) = rest.split_at(8);
+        let (head, generation) = rest.split_at(32);
+        Self {
+            home: HomeId::from_bytes(fixed(home)),
+            branch: BranchId::new(u64::from_be_bytes(fixed(branch))),
+            head: CommitId::from_bytes(fixed(head)),
+            movement_generation: u64::from_be_bytes(fixed(generation)),
+            speculative: false,
+        }
+    }
+}
+
+impl std::fmt::Display for HeadWire {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+impl std::str::FromStr for HeadWire {
+    type Err = crate::Error;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let invalid = || worth_value::Error::OutOfRange {
+            what: "durable head wire",
+        };
+        if text.len() != HEAD_WIRE_BYTES * 2 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid().into());
+        }
+        let mut bytes = [0; HEAD_WIRE_BYTES];
+        for (byte, pair) in bytes.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
+            let hex = std::str::from_utf8(pair).map_err(|_| invalid())?;
+            *byte = u8::from_str_radix(hex, 16).map_err(|_| invalid())?;
+        }
+        if bytes.first() != Some(&VERSION) {
+            return Err(invalid().into());
+        }
+        Ok(Self(bytes))
     }
 }

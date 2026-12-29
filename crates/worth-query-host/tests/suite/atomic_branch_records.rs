@@ -139,13 +139,19 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
         .protect(MAIN, BranchProtection::open().forbid_branch_from())
         .unwrap();
     assert!(editor.branches().create("copy").is_err());
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         editor.history().lines().unwrap().len(),
         1,
         "the undone future keeps a line"
     );
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
 }
 
 #[test]
@@ -182,7 +188,11 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         let undo = {
             let home = open_on(RamMedia::new(&twin), config());
             let before = home.media_counters();
-            home.session(editor).unwrap().history().undo().unwrap();
+            let session = home.session(editor).unwrap();
+            session
+                .history()
+                .undo(&session.expected_head().unwrap())
+                .unwrap();
             count(home.media_counters().since(&before))
         };
         let (disk, editor, head) = world();
@@ -197,7 +207,11 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         let plan = FaultPlan::crash_at(op, nth, effect);
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
-            let error = home.session(editor).unwrap().history().undo().unwrap_err();
+            let session = home.session(editor).unwrap();
+            let error = session
+                .history()
+                .undo(&session.expected_head().unwrap())
+                .unwrap_err();
             assert!(
                 matches!(&error, worth_query_host::Error::Relational(e)
                 if matches!(**e, worth_relational::Error::OutcomeUnknown(_))),

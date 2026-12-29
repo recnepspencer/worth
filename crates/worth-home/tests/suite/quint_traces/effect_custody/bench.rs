@@ -289,11 +289,16 @@ impl Bench {
         self.observe("crash", 0, 0, 0);
     }
     pub(super) fn undo(&self, row: usize, also: usize) {
-        self.home().undo(MAIN, None).unwrap();
+        self.home()
+            .undo(&self.home().expected_head(MAIN).unwrap(), None)
+            .unwrap();
         self.observe("undo", row, also, 0);
     }
     pub(super) fn redo(&self, row: usize) {
-        self.home().redo(MAIN, None).unwrap();
+        self.home()
+            .expected_head(MAIN)
+            .and_then(|head| self.home().redo(&head, &head, None))
+            .unwrap();
         self.observe("redo", row, 0, 0);
     }
     /// The provider confirms the first send after the key has passed on.

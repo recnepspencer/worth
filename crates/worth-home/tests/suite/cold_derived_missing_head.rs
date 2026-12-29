@@ -113,8 +113,10 @@ fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
 #[test]
 fn redoing_an_uncaptured_birth_from_genesis_still_settles_future_edits() {
     let (home, item) = main_without_derived_head();
-    home.undo(MAIN, None).unwrap();
-    home.redo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(30)]))
         .unwrap();
     assert_eq!(
@@ -130,7 +132,7 @@ fn moving_scope_and_undoing_after_a_missing_derived_head_keeps_derived_state_sou
         tx.move_scope(item, ScopeKey::__from_raw_storage(9))
     })
     .unwrap();
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(25)]))
         .unwrap();
     assert_eq!(

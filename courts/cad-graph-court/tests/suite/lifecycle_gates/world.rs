@@ -294,7 +294,9 @@ impl World {
             .home
             .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None);
         let line = line.expect("forks the merged line");
-        self.home.undo(MAIN, None).expect("undoes the merge");
+        self.home
+            .undo(&self.home.expected_head(MAIN).unwrap(), None)
+            .expect("undoes the merge");
         (merge, line)
     }
 

@@ -1,6 +1,6 @@
 #[test]
 fn heads_past_the_inline_size_carry_three_posting_trees() {
-    use worth_relational::HeadWire;
+    use worth_relational::DerivedHeadWire;
     use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 
     // The header precedes the posting trees (no row reads, nine output
@@ -11,8 +11,8 @@ fn heads_past_the_inline_size_carry_three_posting_trees() {
         let header = (1_u64, ([7_u8; 32], (worth_id::Stamp::ZERO, flags)));
         let trees = ((None::<u64>, (owners, None::<u64>)), targets);
         let mut bytes = encode_column(&(header, trees)).unwrap().into_vec();
-        bytes[..8].copy_from_slice(&HeadWire::FINGERPRINT.wire_tag().to_le_bytes());
-        let head = decode_admitted::<HeadWire>(&bytes, DecodeBudget::STORED);
+        bytes[..8].copy_from_slice(&DerivedHeadWire::FINGERPRINT.wire_tag().to_le_bytes());
+        let head = decode_admitted::<DerivedHeadWire>(&bytes, DecodeBudget::STORED);
         if flags & 4 == 0 {
             assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
         } else {
@@ -24,7 +24,7 @@ fn heads_past_the_inline_size_carry_three_posting_trees() {
 
 #[test]
 fn footprint_headers_require_both_nonempty_tree_roots() {
-    use worth_relational::HeadWire;
+    use worth_relational::DerivedHeadWire;
     use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 
     let lane = (1_u64, (0_u8, (0_u64, None::<worth_id::EntityId>)));
@@ -45,8 +45,8 @@ fn footprint_headers_require_both_nonempty_tree_roots() {
             let mut bytes = encode_column(&(header, (None::<u64>, ([4_u8; 32], roots))))
                 .unwrap()
                 .into_vec();
-            bytes[..8].copy_from_slice(&HeadWire::FINGERPRINT.wire_tag().to_le_bytes());
-            let head = decode_admitted::<HeadWire>(&bytes, DecodeBudget::STORED);
+            bytes[..8].copy_from_slice(&DerivedHeadWire::FINGERPRINT.wire_tag().to_le_bytes());
+            let head = decode_admitted::<DerivedHeadWire>(&bytes, DecodeBudget::STORED);
             if valid {
                 assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
             } else {
@@ -58,7 +58,7 @@ fn footprint_headers_require_both_nonempty_tree_roots() {
 
 #[test]
 fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
-    use worth_relational::HeadWire;
+    use worth_relational::DerivedHeadWire;
     use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 
     let lane = (1_u64, (0_u8, (0_u64, None::<worth_id::EntityId>)));
@@ -94,8 +94,8 @@ fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
         let mut bytes = encode_column(&(header, (None::<u64>, (binding, (layers, seal)))))
             .unwrap()
             .into_vec();
-        bytes[..8].copy_from_slice(&HeadWire::FINGERPRINT.wire_tag().to_le_bytes());
-        let head = decode_admitted::<HeadWire>(&bytes, DecodeBudget::STORED);
+        bytes[..8].copy_from_slice(&DerivedHeadWire::FINGERPRINT.wire_tag().to_le_bytes());
+        let head = decode_admitted::<DerivedHeadWire>(&bytes, DecodeBudget::STORED);
         if flags == 16 && (stages == [0, 1] || stages.is_empty()) && !tamper {
             assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
         } else {

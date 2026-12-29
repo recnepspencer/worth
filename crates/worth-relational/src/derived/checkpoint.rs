@@ -12,7 +12,7 @@ use worth_value::{
 };
 
 type TargetWire = TreeWire<<Footprint as PageCodec>::Wire>;
-pub struct HeadWire(
+pub struct DerivedHeadWire(
     u64,
     [u8; 32],
     Stamp,
@@ -22,7 +22,7 @@ pub struct HeadWire(
     Option<FootprintWire>,
 );
 
-impl WorthBinaryValue for HeadWire {
+impl WorthBinaryValue for DerivedHeadWire {
     // Bit 0 says the three reverse-edge trees follow, bit 1 that some target is
     // deferred. Bits 3 and 4 select the compact or staged footprint directory.
     const FINGERPRINT: TypeFingerprint =
@@ -78,7 +78,7 @@ pub fn put_heads(
     heads: &DerivedHeads,
     binding: Option<[u8; 32]>,
     out: &mut Outgoing<'_>,
-) -> Result<Vec<HeadWire>, Error> {
+) -> Result<Vec<DerivedHeadWire>, Error> {
     let mut wires = Vec::new();
     for (branch, entry) in heads.entries() {
         let edges = if entry.tree.is_empty() {
@@ -87,7 +87,7 @@ pub fn put_heads(
             Some(entry.edges.wire(out)?)
         };
         let tree = put_tree(&entry.tree, out)?;
-        wires.push(HeadWire(
+        wires.push(DerivedHeadWire(
             branch.get(),
             entry.head.to_bytes(),
             entry.revision,
@@ -102,13 +102,13 @@ pub fn put_heads(
 
 /// Restores every branch head recorded in a checkpoint manifest.
 pub fn take_heads(
-    wires: Vec<HeadWire>,
+    wires: Vec<DerivedHeadWire>,
     binding: Option<[u8; 32]>,
     incoming: &mut Incoming<'_>,
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
     let mut previous = None;
-    for HeadWire(branch, head, revision, deferred, edges, tree, images) in wires {
+    for DerivedHeadWire(branch, head, revision, deferred, edges, tree, images) in wires {
         if previous.replace(branch).is_some_and(|last| last >= branch) {
             return Err(Error::Corrupt("derived head order"));
         }

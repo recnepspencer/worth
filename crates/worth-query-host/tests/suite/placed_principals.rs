@@ -197,7 +197,11 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
     .unwrap();
     let carol_ref = EntityRef::<Employee>::new(carol).unwrap();
     assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
-    chart.hr.history().undo().unwrap();
+    chart
+        .hr
+        .history()
+        .undo(&chart.hr.expected_head().unwrap())
+        .unwrap();
     let pin = chart.hr.pin().unwrap();
     assert!(matches!(pin.view(carol_ref), Err(Error::NotFound(_))));
     assert!(pin
@@ -211,7 +215,11 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
         (carol, PrincipalStatus::Suspended),
         "the suspension stands"
     );
-    chart.hr.history().redo().unwrap();
+    chart
+        .hr
+        .history()
+        .redo(&chart.hr.expected_head().unwrap())
+        .unwrap();
     assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
     assert_eq!(
         governance.find_principal(b"carol").unwrap().1,

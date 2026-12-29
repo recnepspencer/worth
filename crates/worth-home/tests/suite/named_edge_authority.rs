@@ -75,8 +75,11 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
                 .unwrap(),
             named.then_some(name)
         );
-        home.undo(MAIN, Some(curator)).unwrap();
-        home.redo(MAIN, Some(curator.into())).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), Some(curator))
+            .unwrap();
+        home.expected_head(MAIN)
+            .and_then(|head| home.redo(&head, &head, Some(curator.into())))
+            .unwrap();
     }
 }
 
@@ -93,7 +96,8 @@ fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
     });
     home.act(MAIN, |tx| tx.move_scope(to, dest)).unwrap();
     let change = home.branch(MAIN).unwrap().head();
-    home.undo(MAIN, Some(curator)).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), Some(curator))
+        .unwrap();
     let picked = home.cherry_pick(MAIN, change, by, None).unwrap();
     let check = |scope| {
         assert_eq!(
@@ -148,12 +152,15 @@ fn grouped_moves_of_a_named_target_require_write_at_the_intermediate_scope() {
         .unwrap();
     }
     assert!(matches!(
-        home.undo(MAIN, Some(curator)),
+        home.undo(&home.expected_head(MAIN).unwrap(), Some(curator)),
         Err(worth_relational::Error::Authz(_))
     ));
     admit(&home, curator, middle, &[Ability::Write]);
-    home.undo(MAIN, Some(curator)).unwrap();
-    home.redo(MAIN, Some(curator.into())).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), Some(curator))
+        .unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, Some(curator.into())))
+        .unwrap();
 }
 
 #[test]
@@ -199,7 +206,7 @@ fn named_edges_preserve_link_and_detach_authority() {
     let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.unrelate(LINK, from, to).unwrap();
     home.commit(tx).into_result().unwrap();
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     let edge = RelationEdge::new(LINK, from, to);
     assert!(home
         .view(MAIN, writer, None)

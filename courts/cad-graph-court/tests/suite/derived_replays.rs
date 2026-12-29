@@ -57,9 +57,11 @@ fn a_rebased_retarget_undone_redone_then_edited_shows_the_new_target() {
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
     assert!(home.commit(retarget).is_committed());
     assert_eq!(shown(&home, formula, RESULT), 2);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1);
-    home.redo(MAIN, None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert_eq!(shown(&home, formula, RESULT), 2);
     home.act(MAIN, |tx| tx.put(b, VALUE, int(1))).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1, "the formula reads B");

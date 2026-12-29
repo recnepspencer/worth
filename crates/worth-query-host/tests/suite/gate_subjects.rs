@@ -280,7 +280,10 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
                 .executed()
                 .unwrap();
         });
-        let error = session.history().undo().unwrap_err();
+        let error = session
+            .history()
+            .undo(&session.expected_head().unwrap())
+            .unwrap_err();
         if state == 0 {
             assert_eq!(bytes(error), denied());
         } else {
@@ -301,8 +304,14 @@ fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
             .executed()
             .unwrap();
     });
-    session.history().undo().unwrap();
-    let error = session.history().redo_to(MAIN).unwrap_err();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
+    let error = session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap_err();
     assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
     assert_eq!(error.spec().gate_reason, Some("incomplete"));
 }

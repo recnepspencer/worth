@@ -162,7 +162,10 @@ fn transaction_feed_reports_batches_and_undo() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     let kinds: Vec<_> = feed
         .poll()
         .unwrap()

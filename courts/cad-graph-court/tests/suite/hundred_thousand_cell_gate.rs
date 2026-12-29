@@ -118,8 +118,16 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
     assert_eq!(diff.len(), 2_000);
 
     // Undo and redo of the batch.
-    let ((_, undo_time), undo) = allocations_during(|| timed(|| home.undo(MAIN, None).unwrap()));
-    let ((_, redo_time), redo) = allocations_during(|| timed(|| home.redo(MAIN, None).unwrap()));
+    let ((_, undo_time), undo) = allocations_during(|| {
+        timed(|| home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap())
+    });
+    let ((_, redo_time), redo) = allocations_during(|| {
+        timed(|| {
+            home.expected_head(MAIN)
+                .and_then(|head| home.redo(&head, &head, None))
+                .unwrap()
+        })
+    });
 
     // One reading updated.
     let target = bodies[0].vertices[1];

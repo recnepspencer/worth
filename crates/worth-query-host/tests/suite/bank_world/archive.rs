@@ -257,9 +257,15 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             super::pocket_totals::pair(&teller.pin().unwrap(), owner, 7),
             (2, 105)
         );
-        teller.history().undo().unwrap();
+        teller
+            .history()
+            .undo(&teller.expected_head().unwrap())
+            .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
-        teller.history().redo().unwrap();
+        teller
+            .history()
+            .redo(&teller.expected_head().unwrap())
+            .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), before);
         grant(
             &home,

@@ -228,7 +228,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     )
     .unwrap();
     assert!(saved);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
     assert!(home
         .resume_merge_review(pair, reader, &intent)

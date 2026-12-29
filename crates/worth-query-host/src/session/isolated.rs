@@ -105,7 +105,10 @@ impl<P> IsolatedHome<P> {
         let fenced = core
             .open_view(branch, Reader::new(principal), None)
             .map_err(concealed)?;
-        super::log::page(core, fenced, after, limit).map_err(concealed)
+        core.release_through(&fenced.view, || {
+            super::log::page(&fenced.view, after, limit)
+        })
+        .map_err(concealed)
     }
 
     /// Merge bases and ahead/behind counts, requiring entry on both branches.

@@ -170,7 +170,10 @@ fn after_landing(insert: bool, route: Return) {
     assert!(!w.pin().exists(row).unwrap());
     let result = match route {
         Return::Undo => {
-            w.author.history().undo().unwrap();
+            w.author
+                .history()
+                .undo(&w.author.expected_head().unwrap())
+                .unwrap();
             assert_eq!(w.pin().commit(), previous);
             assert_eq!(
                 w.pin().get(row).unwrap().map(|chunk| chunk.gap),
@@ -264,7 +267,10 @@ fn merge_retired(new_part: bool, undo: bool) {
     assert!(!landed.exists(row).unwrap());
     let merge = w.author.commit_info(landed.commit()).unwrap().unwrap();
     if undo {
-        w.author.history().undo().unwrap();
+        w.author
+            .history()
+            .undo(&w.author.expected_head().unwrap())
+            .unwrap();
         assert!(!w.pin().exists(row).unwrap());
         assert_eq!(w.pin().commit(), before.commit());
     } else {

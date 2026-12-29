@@ -37,17 +37,24 @@ impl Home {
     /// as [`ForkProtection::HistoryLine`](super::ForkProtection) describes.
     pub fn undo_keeping(
         &self,
-        branch: BranchId,
+        from: &worth_relational::ExpectedHeadToken,
         by: Option<worth_relational::Reader>,
     ) -> Result<(Receipt, Option<BranchId>), Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         // Only a line whose lane this holds may stand in for a new one.
+        let branch = from.branch();
         let root = self.root()?;
-        let held = kept(&root, branch, super::git::undo_span(&root, branch)?.1)?;
+        // This read only plans lanes. Even an empty history must reach
+        // the decision so a stale token wins over NothingToUndo.
+        let held = match super::git::undo_span(&root, branch) {
+            Ok((_, landing)) => kept(&root, branch, landing)?,
+            Err(Error::NothingToUndo) => None,
+            Err(error) => return Err(error),
+        };
         let lanes: Vec<_> = [branch].into_iter().chain(held).collect();
         let mut line = None;
         let receipt = self.moved(&pass, &lanes, |root, limits| {
-            let (to, mut home) = self.undone(root, (branch, by), limits)?;
+            let (to, mut home) = self.undone(root, (from, by), limits)?;
             let mut ops = vec![RefOp::MoveRef {
                 branch,
                 movement: Move::Undo { to },
