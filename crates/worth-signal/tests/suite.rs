@@ -45,12 +45,12 @@ mod suite {
     mod settled_subset_hydration;
     mod shared_entries;
     mod snapshot_mismatch;
-    mod staged_acceptance;
     mod storage_faults;
     mod temporal_gates;
     mod tick_spans;
     mod tolerance;
     mod wave_faults;
+    mod wave_replay;
 }
 
 use std::num::NonZeroUsize;

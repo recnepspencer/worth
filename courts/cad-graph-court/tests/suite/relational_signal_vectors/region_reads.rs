@@ -243,28 +243,26 @@ fn proposed(branches: usize) -> (Court, Vec<BranchId>, Tx) {
     (court, forks, tx)
 }
 
-/// Commits each write to `branch`. A row of zero stands for evidence a graph
-/// lost, which a home cannot show: publication asks the head again.
-fn outside(court: &Court, branch: BranchId, writes: &Field) {
-    for write in writes.tuples().iter().filter(|write| write[0] != 0) {
+fn commit_writes(court: &Court, branch: BranchId, writes: &Field) {
+    for write in writes.tuples() {
         court.home.act(branch, |tx| put(tx, write)).unwrap();
     }
 }
 
 #[test]
-fn proposal_vector_replays_as_transactions_other_commits_overtake() {
-    let offers = vector(MODEL, "proposalVector");
-    assert_eq!(offers.len(), 8, "the model's offers were not all parsed");
+fn publication_vector_replays_as_transactions_other_commits_overtake() {
+    let offers = vector(MODEL, "publicationVector");
+    assert_eq!(offers.len(), 6, "the model's offers were not all parsed");
     for offer in offers {
         let (court, _, tx) = proposed(0);
-        outside(&court, MAIN, &offer[0]);
+        commit_writes(&court, MAIN, &offer[0]);
         // Publication compares answers on both heads, so only what the
         // commits moved together is refused.
-        let net = offer[2].flag();
+        let net = offer[1].flag();
         assert_eq!(court.publishes(tx), !net, "{offer:?}");
         let again = probe(&mut court.begin(MAIN), &court.queries[0]).unwrap();
-        assert_eq!(again, offer[3].number(), "{offer:?}");
-        assert_eq!(court.answers()[0], offer[3].number(), "{offer:?}");
+        assert_eq!(again, offer[2].number(), "{offer:?}");
+        assert_eq!(court.answers()[0], offer[2].number(), "{offer:?}");
     }
 }
 
@@ -274,8 +272,8 @@ fn twin_vector_replays_on_two_branches_that_moved_alike() {
     assert_eq!(twins.len(), 3, "the model's twins were not all parsed");
     for twin in twins {
         let (court, forks, tx) = proposed(2);
-        outside(&court, forks[0], &twin[0]);
-        outside(&court, forks[1], &twin[1]);
+        commit_writes(&court, forks[0], &twin[0]);
+        commit_writes(&court, forks[1], &twin[1]);
         // The answer stands on the branch it was computed on, whatever its
         // twin did. On the other branch it is computed again.
         let returned = twin[2].flag();

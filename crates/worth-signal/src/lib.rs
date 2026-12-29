@@ -47,12 +47,12 @@ pub use edge::{
 pub use error::{Error, StoreFault};
 pub use graph::{
     extend_cone_with_store, AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command,
-    Completion, CompletionToken, EdgeDelta, EdgeSeed, EdgeStore, EvaluatedWave, EvaluationMode,
-    Explanation, External, Graph, GraphKey, GraphRow, GraphStore, GraphValue, History, Impact,
-    ImpactSeed, Invalidation, InvalidationCost, NoRegions, NodeSpec, ObligationParts, OutsidePhase,
-    Pending, Phase, Pure, RangeKeys, ReadRole, Reading, Reads, ReadsClear, RetryLimit, RetryPolicy,
-    RowChange, Serving, SettleReport, SettledNode, SettledOutput, SettledParts, SettledRead,
-    SettledShape, Settlement, Signal, SignalFamily, SourceLayout, Supersede,
+    Completion, CompletionToken, EdgeDelta, EdgeSeed, EdgeStore, EvaluationMode, Explanation,
+    External, Graph, GraphKey, GraphRow, GraphStore, GraphValue, History, Impact, ImpactSeed,
+    Invalidation, InvalidationCost, NoRegions, NodeSpec, ObligationParts, Pending, Phase, Pure,
+    RangeKeys, ReadRole, Reading, Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving,
+    SettleReport, SettledNode, SettledOutput, SettledParts, SettledRead, SettledShape, Settlement,
+    Signal, SignalFamily, SourceLayout, Supersede,
 };
 pub use ids::{NodeId, SourceId};
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};
