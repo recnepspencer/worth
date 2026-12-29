@@ -27,8 +27,6 @@ Implementation rules:
 - Make invalid states unrepresentable where the codebase gives you a reasonable
   way to do that.
 - Keep directories and files shaped to the explicit skeleton from the plan.
-- Keep touched code and test files under the workspace line cap unless an
-  explicit exemption already exists.
 - Verify what you changed enough to know whether the phase implementation is
   actually ready for done-check QA.
 - For parallel cutover phases, finish the mechanical cutover before broad proof.

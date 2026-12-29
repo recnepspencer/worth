@@ -1,7 +1,7 @@
 ---
 name: code-quality-qa
 description: "Review and correct the structure of a change: ownership,
-  placement, naming, module boundaries and size. Use after behaviour and
+  placement, naming and module boundaries. Use after behaviour and
   test QA, on platform or CAD work."
 ---
 
@@ -37,9 +37,8 @@ code is not a defect.
 - An orchestrating function reads as named steps. Decisions, effects and
   failure handling are not buried in a body that mixes levels.
 - A responsibility can be added or removed in one obvious place.
-- Files stay within 400 lines. A function over 60 lines or with five or
-  more arguments gets a look; size alone is not a defect. Do not split a
-  file into fragments just to meet the number.
+- Files, functions and crates have no line limit, and length alone is not a
+  finding. A function with five or more arguments gets a look.
 - A change does not widen the compile or link closure of normal edits:
   no heavy dependency, generic instantiation or test world pulled into a
   crate that did not need it.

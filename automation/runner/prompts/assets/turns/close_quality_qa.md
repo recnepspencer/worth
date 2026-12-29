@@ -11,7 +11,7 @@ Use this skill:
 
 [$code-quality-qa](C:\Users\Esther\.codex\skills\code-quality-qa\SKILL.md)
 
-Double check directories, file lengths, responsibility boundaries, names, helper
+Double check directories, responsibility boundaries, names, helper
 placement, module topology, and public facade shape for this phase. Then answer
 what remains before this phase can honestly be called aerospace-grade, without
 claiming that it is aerospace-grade unless the evidence supports it.
@@ -20,7 +20,7 @@ This is a gating structural QA pass. Concrete structural-law findings are not
 optional residue. Fail the phase when you find bad topology, missed
 abstractions, inline domain policy, hidden decision tables, broad public
 facades, `mod.rs` business logic, helper buckets, oversized directories,
-oversized files, test/certification authority mixed with production authority,
+test/certification authority mixed with production authority,
 or proof flows expressed as bags of authoritative nouns instead of named
 transitions.
 

@@ -191,8 +191,8 @@ Correctness is checked at four independent layers. See
 ## Workspace layout
 
 The workspace is a single strictly acyclic Cargo DAG of 19 core packages.
-`tools/v2_guard.py` enforces the dependency edges, the LOC ceilings and the
-banned tokens on every PR.
+`tools/v2_guard.py` enforces the dependency edges and the banned tokens on
+every PR.
 
 | Path | Package | Role | Prod LOC |
 |---|---|---|---:|
@@ -234,7 +234,7 @@ cargo test --workspace --doc
 cargo test --release -p signal-perf-court
 cargo test --release -p dst-court                       # replay: WORTH_DST_SEED=<u64>
 
-# Core shape guard: DAG, ceilings, banned tokens, blast radius
+# Core shape guard: DAG, banned tokens, blast radius
 python3 -B tools/v2_guard.py --blast-radius --table
 python3 -B tools/v2_guard_selftest.py --check-anchors   # full self-test: drop the flag
 python3 -B tools/proof_scope.py --check                 # proof tracks match the tree

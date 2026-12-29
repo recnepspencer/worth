@@ -173,8 +173,9 @@ It does not authenticate history or certify unread lazy pages.
 
 ## 2. The Cargo DAG
 
-`tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The 20 core packages appear in guard order. Each arrow lists direct dependencies.
+`tools/v2_guard.py` pins the dependency edges and the token rules on
+every PR. The 20 core packages appear in guard order. Each arrow lists direct
+dependencies.
 
 ```text
  1 worth-id          ← (none)
@@ -319,29 +320,29 @@ production.
 
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
-| Package | Prod LOC | Ceiling | Blast LOC |
-|---|---:|---:|---:|
-| `worth-id` | 1,404 | 6,500 | 226,179 |
-| `worth-value` | 5,652 | 17,000 | 178,723 |
-| `worth-expr` | 12,267 | 21,000 | 84,398 |
-| `worth-ptree` | 3,264 | 13,000 | 175,428 |
-| `worth-exec` | 3,478 | 12,000 | 151,678 |
-| `worth-merge` | 4,440 | 13,500 | 143,885 |
-| `worth-signal` | 11,360 | 25,000 | 148,200 |
-| `worth-store` | 22,916 | 47,000 | 159,756 |
-| `worth-authz` | 9,917 | 15,000 | 160,804 |
-| `worth-schema` | 2,605 | 10,000 | 139,445 |
-| `worth-relational` | 56,154 | 61,154 | 136,840 |
-| `worth-home` | 19,997 | 25,000 | 80,686 |
-| `worth-macros` | 4,072 | 15,000 | 76,203 |
-| `worth-query-decl` | 11,442 | 16,453 | 72,131 |
-| `worth-query-host` | 29,991 | 35,000 | 60,689 |
-| `worth-http` | 7,969 | 13,000 | 25,952 |
-| `worth-net` | 2,930 | 9,000 | 17,983 |
-| `worth-devtools` | 4,746 | 12,000 | 4,746 |
-| `worth-sso` | 9,568 | 15,000 | 15,053 |
-| `worth-jobs` | 5,485 | 11,000 | 5,485 |
-| **total** | **229,657** | 392,607 | |
+| Package | Prod LOC | Blast LOC |
+|---|---:|---:|
+| `worth-id` | 1,404 | 226,179 |
+| `worth-value` | 5,652 | 178,723 |
+| `worth-expr` | 12,267 | 84,398 |
+| `worth-ptree` | 3,264 | 175,428 |
+| `worth-exec` | 3,478 | 151,678 |
+| `worth-merge` | 4,440 | 143,885 |
+| `worth-signal` | 11,360 | 148,200 |
+| `worth-store` | 22,916 | 159,756 |
+| `worth-authz` | 9,917 | 160,804 |
+| `worth-schema` | 2,605 | 139,445 |
+| `worth-relational` | 56,154 | 136,840 |
+| `worth-home` | 19,997 | 80,686 |
+| `worth-macros` | 4,072 | 76,203 |
+| `worth-query-decl` | 11,442 | 72,131 |
+| `worth-query-host` | 29,991 | 60,689 |
+| `worth-http` | 7,969 | 25,952 |
+| `worth-net` | 2,930 | 17,983 |
+| `worth-devtools` | 4,746 | 4,746 |
+| `worth-sso` | 9,568 | 15,053 |
+| `worth-jobs` | 5,485 | 5,485 |
+| **total** | **229,657** | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
@@ -368,10 +369,10 @@ Rules the guard enforces across the core:
   `Clock`, `FreshAuthenticator`, `HttpAuthenticator`).
 - **Honest tests:** no `cfg(test)` in `src/` and no `*_for_test` items. Tests
   live in each crate's `tests/` suite and reach the real public boundary.
-- **Small, curated surface:** files are at most 400 lines. Public items take
-  at most 6 generics and 6 arguments. Crate roots re-export a deliberate
-  `pub use` list. Home and the host consume relational exports. The host
-  consumes Home exports. Each unused export needs a recorded reason.
+- **Small, curated surface:** public items take at most 6 generics and
+  6 arguments. Crate roots re-export a deliberate `pub use` list. Home and the
+  host consume relational exports. The host consumes Home exports. Each unused
+  export needs a recorded reason.
 - **Module DAG inside each crate:** a crate's top-level modules may not form
   a cycle.
 

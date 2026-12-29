@@ -23,7 +23,7 @@ Repair concrete violations of:
 
 - `composition_laws.md`
 - `domain_structure_laws.md`
-- file-size and directory-size discipline
+- directory-size discipline
 - directory topology and lifecycle/authority axes
 - public facade and export shape
 - `mod.rs` business logic

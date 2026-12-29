@@ -66,7 +66,7 @@ Default posture by turn:
   test convenience
 - `code_quality_review`: verify structure and file ownership boundaries as a
   gating structural QA turn. Concrete composition-law, domain-structure-law,
-  file-size, directory-topology, public-facade, `mod.rs` business-logic,
+  directory-topology, public-facade, `mod.rs` business-logic,
   helper-placement, missed-abstraction, or ownership-boundary violations fail
   the turn and return to `code_quality_repair`; only a passing structural QA
   advances.

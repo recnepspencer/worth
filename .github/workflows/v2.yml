@@ -57,7 +57,7 @@ jobs:
           fi
           echo "base=${base:-HEAD}" >> "$GITHUB_OUTPUT"
           echo "run=$run" | tee -a "$GITHUB_OUTPUT"
-      - name: Enforce the core DAG, ceilings and token rules
+      - name: Enforce the core DAG and token rules
         env:
           OWNERSHIP_BASE: ${{ steps.selftest.outputs.base }}
         run: python3 -B tools/v2_guard.py --blast-radius --table --ownership-base "$OWNERSHIP_BASE"

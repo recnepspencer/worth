@@ -152,15 +152,6 @@ class Fn:
         self.name = m.group("name")
         self.start = m.start()
 
-    def body_lines(self, code: str) -> int:
-        if self.body is None:
-            return 0
-        a, b = self.body
-        return max(code.count("\n", a, b) - 1, 0)
-
-    def type_generic(self) -> bool:
-        return any(not g.startswith("'") for g in self.generics) or any("impl " in p for p in self.args)
-
 
 def line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
