@@ -7,7 +7,7 @@ pub struct HasSpan;
 
 #[derive(WorthProducer)]
 #[worth(producer="timetable.split",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span,HasSpan),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ emits(Span,HasSpan),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Split;
 
 worth_program! {
@@ -23,6 +23,9 @@ worth_program! {
 #[test]
 fn unindexed_spans_follow_downward_reorders_and_value_edits() {
     let home = Home::<Linked>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Split, Booking>(|r, id, rows| {
             let start = r.field(id, Booking::START)?;
             let label = start as u64;
@@ -78,18 +81,18 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking,Span,Track),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),required,
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 
 #[derive(WorthProducer)]
 #[worth(producer="timetable.allocate",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+ emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, after(Count))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
 #[worth(producer="timetable.latest_span",evaluation=fresh,output=Option<EntityRef<Span>>,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=3)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct LatestSpan;
 
 worth_program! {
@@ -105,6 +108,9 @@ worth_program! {
 #[test]
 fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
     let home = Home::<Allocations>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Count, Booking>(|r, id| {
             if r.field(id, Booking::MARKER)? {
                 return Ok(r.neighbors::<HasSpan>(id)?.len() as u64);

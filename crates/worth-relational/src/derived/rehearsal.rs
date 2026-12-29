@@ -332,9 +332,7 @@ impl DerivedState {
         let clock = self.graph.clock();
         let mut clear = BTreeMap::new();
         for (&node, part) in parts {
-            if let Some(proof) = self.graph.clear_reads(&part.reads, []) {
-                clear.insert(node, (part, proof));
-            }
+            clear.insert(node, (part, self.graph.clear_reads(&part.reads)));
         }
         move |node, reads, parents| {
             let (part, proof) = clear.get(&node)?;

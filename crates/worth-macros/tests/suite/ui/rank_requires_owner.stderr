@@ -1,0 +1,5 @@
+error: declare rank = Row::ORDER, owner = Row::OWNER together
+ --> tests/suite/ui/rank_requires_owner.rs:4:12
+  |
+4 | pub struct Balance;
+  |            ^^^^^^^

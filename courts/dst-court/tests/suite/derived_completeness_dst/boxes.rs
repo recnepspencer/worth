@@ -125,7 +125,7 @@ pub(super) fn declare(builder: SchemaBuilder) -> SchemaBuilder {
         .derived(DerivedDecl::tracked(MET, count).reads_authored_indexes())
         .derived(
             DerivedDecl::tracked(MET_EARLIER, count)
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[])
                 .reads_indexes(),
         )
 }

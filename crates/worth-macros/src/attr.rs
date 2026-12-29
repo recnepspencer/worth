@@ -21,6 +21,7 @@ pub(crate) enum Value {
     Path(Path),
     Paths(Vec<Path>),
     Partitioned(Path, Path),
+    GlobalBarrier(LitStr),
     List(Vec<Entry>),
 }
 
@@ -71,6 +72,7 @@ impl Entry {
             | Value::Str(_)
             | Value::Path(_)
             | Value::Paths(_)
+            | Value::GlobalBarrier(_)
             | Value::Partitioned(..)
             | Value::List(_) => Err(Error::new(
                 self.span(),
@@ -313,7 +315,24 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
             Value::Paths(paths.into_iter().collect())
         } else {
-            Value::Path(input.parse()?)
+            let value: Path = input.parse()?;
+            if path.is_ident("footprint")
+                && value.is_ident("global")
+                && input.peek(syn::token::Paren)
+            {
+                let reason;
+                parenthesized!(reason in input);
+                let text: LitStr = reason.parse()?;
+                if !reason.is_empty() || text.value().trim().is_empty() {
+                    return Err(Error::new(
+                        text.span(),
+                        "global footprint requires one non-empty reason",
+                    ));
+                }
+                Value::GlobalBarrier(text)
+            } else {
+                Value::Path(value)
+            }
         }
     } else if meta.input.peek(syn::token::Paren) {
         let probe = meta.input.fork();

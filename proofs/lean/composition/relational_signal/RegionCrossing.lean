@@ -12,13 +12,14 @@ Assumptions & Code-Path Map
   first-key read stops at the winning key and row.
   commit models crates/worth-signal/src/graph/regions.rs::Graph::cross followed
   by settle_wave.
-* proposal_reuse_is_scratch: an answer computed on a base may stand for one
-  computed on a receiver when a proof made for that very state of that
-  receiver found no phase, from the base on, crossing its region.
-  prove and adopt model crates/worth-signal/src/graph/reads/replay.rs::Graph::clear_reads and
-  Reads::replay_exact. The hypothesis minted says what
-  crates/worth-signal/src/graph/stage.rs::SnapshotId provides: one identity
-  never names two states. Equal stamps promise nothing.
+* replay_is_scratch: given a host answer valid for the receiving snapshot,
+  replay accepts it only on that snapshot. The host checks changed regions
+  in crates/worth-relational/src/derived/rehearsal.rs::DerivedState::answered
+  before replaying. This model assumes that check and models only the
+  snapshot guard in crates/worth-signal/src/graph/reads/replay.rs::Graph::clear_reads
+  and Reads::replay_exact. The hypothesis minted expresses the guarantee of
+  crates/worth-signal/src/graph/stage.rs::SnapshotId that one identity never
+  names two states. The twin vector distinguishes identity from equal stamps.
 * reopen_preserves_crossings: writing a reader's dependencies and reading
   them back leaves the same region at the same place, so a change names the
   same regions. store and load model
@@ -35,11 +36,10 @@ Assumptions & Code-Path Map
 
 Rust witnesses:
   crates/worth-signal/tests/suite/composition_vectors/regions.rs::twin_vector_replays_between_forks_at_one_stamp
-  crates/worth-signal/tests/suite/composition_vectors/regions.rs::proposal_vector_replays_against_every_outside_phase
   crates/worth-signal/tests/suite/composition_vectors/regions.rs::settle_vector_replays_through_commits_and_reopened_graphs
   courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::twin_vector_replays_on_two_branches_that_moved_alike
   courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::settle_vector_replays_through_producers_transactions_and_reopened_homes
-  courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::proposal_vector_replays_as_transactions_other_commits_overtake
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::publication_vector_replays_as_transactions_other_commits_overtake
 -/
 namespace RegionCrossing
 
@@ -288,16 +288,6 @@ theorem region_settle_is_scratch (q : Query) (start : Rows) (commits : List Rows
 
 /-! ### Taking an answer computed elsewhere -/
 
-structure Phase where
-  before : Rows
-  after : Rows
-
-/-- The phases lead from `base` to `now`. Missing evidence claims nothing. -/
-def joins : Rows → List (Option Phase) → Rows → Prop
-  | base, [], now => base = now
-  | _, none :: _, _ => True
-  | base, some p :: rest, now => p.before = base ∧ joins p.after rest now
-
 structure Fork where
   token : Nat
   stamp : Nat
@@ -310,47 +300,20 @@ structure Clear where
   token : Nat
   stamp : Nat
 
-def quiet (memo : Memo) : Option Phase → Bool
-  | none => false
-  | some p => !crossed (evidence p.before p.after) memo
+def bindReads (receiver : Fork) : Clear := ⟨receiver.token, receiver.stamp⟩
 
-def prove (receiver : Fork) (memo : Memo) (outside : List (Option Phase)) : Option Clear :=
-  if outside.all (quiet memo) then some ⟨receiver.token, receiver.stamp⟩ else none
+def stands (receiver : Fork) (c : Clear) : Bool :=
+  decide (c.token = receiver.token)
 
-def stands (receiver : Fork) (clear : Option Clear) : Bool :=
-  clear.any fun c => decide (c.token = receiver.token)
-
-def adopt (q : Query) (receiver : Fork) (memo : Memo) (clear : Option Clear) : Memo × Bool :=
+def adopt (q : Query) (receiver : Fork) (memo : Memo) (clear : Clear) : Memo × Bool :=
   if stands receiver clear then (memo, true) else (read q receiver.rows, false)
 
-theorem quiet_phases {q : Query} {outside : List (Option Phase)} {base now : Rows}
-    (told : joins base outside now) (clear : outside.all (quiet (read q base)) = true) :
-    read q base = read q now := by
-  induction outside generalizing base with
-  | nil => rw [show base = now from told]
-  | cons phase rest ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at clear
-    cases phase with
-    | none => simp [quiet] at clear
-    | some p =>
-      obtain ⟨rfl, told⟩ := told
-      have same := quiet_read (q := q) (by simpa [quiet] using clear.1)
-      rw [same] at clear ⊢
-      exact ih told clear.2
-
-theorem proposal_reuse_is_scratch (q : Query) (base : Rows) (outside : List (Option Phase))
-    (made given : Fork) (told : joins base outside made.rows)
+theorem replay_is_scratch (q : Query) (made given : Fork)
     (minted : made.token = given.token → made.rows = given.rows) :
-    (adopt q given (read q base) (prove made (read q base) outside)).1 = read q given.rows := by
+    (adopt q given (read q made.rows) (bindReads made)).1 = read q given.rows := by
   unfold adopt
   split
-  · next stood =>
-    unfold prove at stood
-    split at stood
-    · next clear =>
-      rw [← minted (by simpa [stands] using stood)]
-      exact quiet_phases told clear
-    · simp [stands] at stood
+  · next stood => rw [minted (of_decide_eq_true stood)]
   · rfl
 
 /-! ### Closing and reopening -/
@@ -500,47 +463,31 @@ def based : Rows := put (fun _ => none) (1, 2, 10)
 
 def proposer : Query := ⟨.owner 1, 10, 20, false⟩
 
-structure Offer where
+structure Publication where
   writes : List (Nat × Nat × Nat)
-  taken : Bool
-  crossedInAll : Bool
+  crossed : Bool
   answer : Nat
 
--- Commits made outside, one row each. Row zero marks one whose evidence is
--- gone. Then whether the proposal is taken, whether the commits together
--- moved a row across the region, and the reader's answer.
-def proposalVector : List Offer := [
-  ⟨[], true, false, 0⟩,
-  ⟨[(2, 1, 9)], true, false, 0⟩,
-  ⟨[(2, 1, 10)], false, true, 4⟩,
-  ⟨[(2, 1, 10), (3, 1, 30)], false, true, 4⟩,
-  ⟨[(2, 1, 10), (2, 0, 0)], false, false, 0⟩,
-  ⟨[(2, 1, 21), (0, 0, 0)], false, false, 0⟩,
-  ⟨[(0, 0, 0), (2, 2, 10)], false, false, 0⟩,
-  ⟨[(1, 1, 10)], false, true, 2⟩
+-- A transaction compares its opening head with the final head. A row
+-- entering and leaving between the two does not change the answer.
+def publicationVector : List Publication := [
+  ⟨[], false, 0⟩,
+  ⟨[(2, 1, 9)], false, 0⟩,
+  ⟨[(2, 1, 10)], true, 4⟩,
+  ⟨[(2, 1, 10), (3, 1, 30)], true, 4⟩,
+  ⟨[(2, 1, 10), (2, 0, 0)], false, 0⟩,
+  ⟨[(1, 1, 10)], true, 2⟩
 ]
 
-def written (rows : Rows) (writes : List (Nat × Nat × Nat)) : Rows :=
-  writes.foldl (fun rows w => if w.1 = 0 then rows else put rows w) rows
-
-def phases (rows : Rows) : List (Nat × Nat × Nat) → List (Option Phase)
-  | [] => []
-  | w :: rest =>
-    if w.1 = 0 then none :: phases rows rest
-    else some ⟨rows, put rows w⟩ :: phases (put rows w) rest
-
-/-- The receiver after `writes`, named by the state it is in. -/
 def receiver (token : Nat) (writes : List (Nat × Nat × Nat)) : Fork :=
-  ⟨token, writes.length, written based writes, false⟩
+  ⟨token, writes.length, writes.foldl put based, false⟩
 
-def offered (o : Offer) : Bool × Bool × Nat :=
-  let made := read proposer based
-  let given := receiver 1 o.writes
-  let (memo, taken) := adopt proposer given made (prove given made (phases based o.writes))
-  (taken, crossed (evidence based given.rows) made, mask memo.answer)
+def published (p : Publication) : Bool × Nat :=
+  let head := (receiver 1 p.writes).rows
+  (crossed (evidence based head) (read proposer based), mask (answer proposer head))
 
-theorem proposal_vector_conforms :
-    proposalVector.map offered = proposalVector.map fun o => (o.taken, o.crossedInAll, o.answer) := by
+theorem publication_vector_conforms :
+    publicationVector.map published = publicationVector.map fun p => (p.crossed, p.answer) := by
   decide +kernel
 
 structure Twin where
@@ -562,8 +509,8 @@ def twinVector : List Twin := [
 def twinned (t : Twin) : Bool × Nat :=
   let made := receiver 1 t.made
   let given := if t.returned then made else receiver 2 t.given
-  let memo := read proposer based
-  let (memo, taken) := adopt proposer given memo (prove made memo (phases based t.made))
+  let memo := read proposer made.rows
+  let (memo, taken) := adopt proposer given memo (bindReads made)
   (taken, mask memo.answer)
 
 theorem twin_vector_conforms :

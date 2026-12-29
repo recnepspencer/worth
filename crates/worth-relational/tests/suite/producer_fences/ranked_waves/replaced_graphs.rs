@@ -1,6 +1,6 @@
-//! One window of ranks, whose first chain reads a settled output that the
+//! One ready frontier, whose first chain reads a settled output that the
 //! commit has not loaded. Loading it replaces the settling graph, and every
-//! node of it, under the chains still waiting in that window.
+//! node of it, under the chains still waiting in that frontier.
 use super::*;
 
 /// The rank of each run of the producer.
@@ -38,7 +38,7 @@ fn schema(runs: Runs) -> Schema {
             count
                 .emits(ITEM)
                 .disclosed_emission(ITEM, PARENT)
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[])
                 .reads_indexes(),
         )
         .build()
@@ -70,11 +70,10 @@ fn a_chain_retried_after_the_graph_is_replaced_settles_its_own_rank() {
     assert_eq!(twins.answer(second), Value::UInt(0));
     assert_eq!(twins.answer(last), Value::UInt(1));
     let report = twins.reports[1];
-    assert_eq!(report.max_in_flight, 3, "one window holds all three");
+    assert_eq!(report.max_in_flight, 3, "one frontier holds all three");
     let mut runs = runs.lock().unwrap();
     runs.sort_unstable();
-    assert_eq!(*runs, [3, 3, 4, 5, 5]);
-    // Only the first attempt of the last chain is wasted: its retry stands.
-    let speculated = (report.speculated_attempted, report.speculated_accepted);
-    assert_eq!(speculated, (4, 3));
+    assert_eq!(*runs, [3, 3, 3, 4, 5, 5]);
+    // The replacement graph redispatches the affected roots.
+    assert_eq!(report.dag_nodes_executed, 5);
 }

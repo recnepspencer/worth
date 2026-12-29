@@ -103,7 +103,7 @@ fn interval_projection_waits_for_its_ranked_endpoint() {
         };
         Ok(DerivedOutput::Inline(vec![Value::Int(start + 5)]))
     })
-    .ranked(NAMED, POINTS, 0);
+    .ranked_auto(NAMED, POINTS, &[], &[]);
     let projection = DerivedDecl::new(WINDOW, &[VALUE, WALKED], |_, inputs| {
         let [Some([start]), Some([end])] = inputs else {
             return Ok(DerivedOutput::Absent);
@@ -120,7 +120,10 @@ fn interval_projection_waits_for_its_ranked_endpoint() {
         .declare(tables())
         .policy(CELLS.inherited(RebacPolicy::new()))
         .aspect(rank)
-        .derived(order)
+        .derived(order.footprint(NAMED, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .derived(endpoint)
         .aspect(
             AspectDecl::fields(WINDOW, CELL, &[FieldPolicy::Open; 2])
@@ -188,7 +191,7 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
                     reads.get(id, VALUE)?.unwrap().to_vec(),
                 ))
             })
-            .ranked(NAMED, POINTS, 0),
+            .ranked_auto(NAMED, POINTS, &[], &[]),
         )
         .build()
         .unwrap();
@@ -228,13 +231,14 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
             .fixed(label)
             .fixed(&manifest[16..80]) // program and layout after the frame and wire tag
             .fixed(&0u32.to_le_bytes())
+            .fixed(&[1])
             .fixed(&CELL.get().to_le_bytes())
             .fixed(&NAMED.get().to_le_bytes())
             .u64(1)
             .finish()
     };
     drop(store);
-    corrupt_record(&disk, &digest(b"footprints-v4"), &digest(b"footprints-v3"));
+    corrupt_record(&disk, &digest(b"footprints-v5"), &digest(b"footprints-v4"));
 
     clean.store(false, SeqCst);
     let home = open(&disk, schema, &clock);

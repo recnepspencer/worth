@@ -104,7 +104,6 @@ mod authority;
 mod open;
 
 pub(crate) use authority::TxAuthority;
-pub(super) use open::Materializer;
 
 impl Tx {
     pub fn branch(&self) -> BranchId {

@@ -33,7 +33,10 @@ fn schema(ran: &Ran) -> Schema {
     let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
     let mut builder = members()
         .aspect(field)
-        .derived(posting)
+        .derived(posting.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::fields(READS, MEMBER, &[FieldPolicy::Open; 2]));
     for (at, output) in [FIRST, SECOND].into_iter().enumerate() {
@@ -49,7 +52,7 @@ fn schema(ran: &Ran) -> Schema {
         });
         builder = builder
             .aspect(AspectDecl::field(output, MEMBER, FieldPolicy::Open))
-            .derived(count.ranked(RANK, OWNER, 1));
+            .derived(count.ranked_auto(RANK, OWNER, &[], &[]));
     }
     builder.build().unwrap()
 }

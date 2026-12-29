@@ -11,7 +11,10 @@ use worth_value::Value;
 
 type Extract = Arc<dyn Fn(&[Value]) -> Result<RankedFootprint, Error> + Send + Sync>;
 #[derive(Clone)]
-pub(crate) struct Binding(pub(crate) SchemaAspectId, pub(crate) Extract, u64);
+pub(crate) enum Binding {
+    Projection(SchemaAspectId, Extract, u64),
+    GlobalBarrier(&'static str),
+}
 
 impl DerivedDecl {
     /// Bind an authored input on the rank index or a prerequisite output on a ranked producer.
@@ -32,13 +35,27 @@ impl DerivedDecl {
         version: u64,
         extract: impl Fn(&[Value]) -> Result<RankedFootprint, Error> + Send + Sync + 'static,
     ) -> Self {
-        self.footprint = Some(Binding(field, Arc::new(extract), version));
+        self.footprint = Some(Binding::Projection(field, Arc::new(extract), version));
         self
     }
 
     /// Projection source and deployment version of the rebuildable index.
     pub fn footprint_binding(&self) -> Option<(SchemaAspectId, u64)> {
-        self.footprint.as_ref().map(|b| (b.0, b.2))
+        match &self.footprint {
+            Some(Binding::Projection(field, _, version)) => Some((*field, *version)),
+            _ => None,
+        }
+    }
+
+    /// Serialize every rank in this partition. Schema admission checks the reason.
+    #[must_use]
+    pub fn global_barrier(mut self, reason: &'static str) -> Self {
+        self.footprint = Some(Binding::GlobalBarrier(reason));
+        self
+    }
+
+    pub fn is_global_barrier(&self) -> bool {
+        matches!(self.footprint, Some(Binding::GlobalBarrier(_)))
     }
 
     /// Infer the earliest layer that sees the declared tables and output
@@ -51,8 +68,11 @@ impl DerivedDecl {
         reads: &[TableId],
         inputs: &[SchemaAspectId],
     ) -> Self {
-        self = self.ranked(field, owner, 0);
-        self.automatic = true;
+        self.order = Order::Ranked {
+            field,
+            owner,
+            stage: 0,
+        };
         self.reads = reads.to_vec();
         self.inputs = inputs.to_vec();
         self
@@ -77,10 +97,9 @@ impl Schema {
 
     // The first stage cannot itself have a derived binding: the source
     // would have to be a still earlier stage on this very root. An explicit
-    // authored extent therefore also describes cross-rank prerequisites.
+    // authored extent or barrier also describes cross-rank prerequisites.
     pub(crate) fn prerequisite_stage(&self, table: TableId) -> Option<u16> {
-        let (stage, binding) = self.footprint_stages(table).next()?;
-        binding.map(|_| stage)
+        self.footprint_stages(table).next().map(|(stage, _)| stage)
     }
 
     // A declaration elsewhere in the program cannot add stages to an
@@ -106,20 +125,17 @@ impl Schema {
             .filter_map(|&table| self.prerequisite_stage(table))
     }
 
-    pub(crate) fn footprint_stages(
-        &self,
-        table: TableId,
-    ) -> impl Iterator<Item = (u16, Option<&Binding>)> {
+    pub(crate) fn footprint_stages(&self, table: TableId) -> impl Iterator<Item = (u16, &Binding)> {
         self.0
             .footprints
             .get(&table)
             .into_iter()
             .flatten()
-            .map(|(&stage, b)| (stage, b.as_ref()))
+            .map(|(&stage, b)| (stage, b))
     }
 
     pub(crate) fn footprint(&self, table: TableId, stage: u16) -> Option<&Binding> {
-        self.0.footprints.get(&table)?.get(&stage)?.as_ref()
+        self.0.footprints.get(&table)?.get(&stage)
     }
 
     /// Whether `key` moves ranked scheduling: an entity's placement, a
@@ -127,11 +143,8 @@ impl Schema {
     pub(crate) fn footprint_relevant(&self, key: &RowKey) -> bool {
         *key == directory_key(key.entity())
             || key.bundled()
-                && self.derived_for_table(key.entity().table()).any(|(_, d)| {
-                    d.rank_input() == Some(key.aspect())
-                        || d.footprint_binding()
-                            .is_some_and(|(field, _)| field == key.aspect())
-                })
+                && (self.rank_field(key.entity().table()) == Some(key.aspect()) ||
+                self.footprint_stages(key.entity().table()).any(|(_, b)| matches!(b, Binding::Projection(field, _, _) if *field == key.aspect())))
     }
 
     /// The stages of `key`'s root whose image `key` moves. A placement or
@@ -143,7 +156,9 @@ impl Schema {
         let every = !key.bundled() || self.rank_field(table) == Some(aspect);
         stages
             .filter(move |(_, binding)| {
-                relevant && (every || binding.is_some_and(|b| b.0 == aspect))
+                relevant
+                    && (every
+                        || matches!(binding, Binding::Projection(field, _, _) if *field == aspect))
             })
             .map(|(stage, _)| stage)
     }
@@ -194,70 +209,58 @@ pub(super) fn bind_lookup(catalog: &mut Catalog) -> Result<(), Error> {
     Ok(())
 }
 
-// A stage has one conservative image per authored root, covering every
-// sibling output at that level. Unbound tables remain universal barriers.
+// Every producer must qualify independently, before sibling projections
+// are combined into the single scheduling image for a root and level.
 fn projections(c: &mut Catalog) -> Result<(), Error> {
-    if !c.derived.iter().any(|d| d.footprint.is_some()) {
-        return Ok(());
-    }
-    c.refined = c
-        .derived
-        .iter()
-        .any(|d| d.footprint.is_some() && matches!(d.order, Order::Ranked { .. }));
     let mut defaults = BTreeMap::new();
     for d in &c.derived {
-        let mut table = subject(c, d)?;
-        let stage = match d.order {
-            Order::Index(_) => {
-                if let Some(b) = &d.footprint {
-                    defaults.insert(table, b);
-                }
-                continue;
-            }
-            Order::Ranked { stage, .. } => {
-                if c.refined {
-                    stage
-                } else {
-                    0
-                }
-            }
-            Order::Unranked => continue,
-        };
-        while let Some(writer) = c.emitted.get(&table) {
-            table = c
-                .aspects
-                .get(writer)
-                .ok_or(Error::UnknownAspect(*writer))?
-                .table();
-        }
-        if c.rank_parents.contains_key(&table) {
-            let rank = c
-                .ranks
-                .get(&table)
-                .ok_or(Error::Schema("missing parent rank"))?;
-            table = c
-                .aspects
-                .get(rank)
-                .ok_or(Error::UnknownAspect(*rank))?
-                .table();
-        }
-        let slot = c
-            .footprints
-            .entry(table)
-            .or_default()
-            .entry(stage)
-            .or_default();
-        if let Some(b) = &d.footprint
-            && slot.replace(b.clone()).is_some()
+        if let Order::Index(_) = d.order
+            && let Some(b) = &d.footprint
         {
-            return Err(Error::Schema("one footprint per root table and stage"));
+            defaults.insert(subject(c, d)?, b);
         }
     }
-    for (&table, stages) in &mut c.footprints {
-        if let Some(&default) = defaults.get(&table) {
-            for slot in stages.values_mut() {
-                slot.get_or_insert_with(|| default.clone());
+    // A uniform root extent covers the entire chain in one DAG node.
+    // Preserve levels when an override can change the scheduling image.
+    c.refined = c.derived.iter().any(|d| {
+        let Order::Ranked { field, .. } = d.order else {
+            return false;
+        };
+        match &d.footprint {
+            Some(Binding::Projection(..)) => true,
+            Some(Binding::GlobalBarrier(_)) => c
+                .aspects
+                .get(&field)
+                .is_some_and(|a| defaults.contains_key(&a.table())),
+            None => false,
+        }
+    });
+    let mut overrides = BTreeSet::new();
+    for d in &c.derived {
+        let Order::Ranked { field, stage, .. } = d.order else {
+            continue;
+        };
+        let root = c
+            .aspects
+            .get(&field)
+            .ok_or(Error::UnknownAspect(field))?
+            .table();
+        let stage = if c.refined { stage } else { 0 };
+        let stages = c.footprints.entry(root).or_default();
+        if let Some(binding) = &d.footprint {
+            if !overrides.insert((root, stage))
+                && !(d.is_global_barrier()
+                    && matches!(stages.get(&stage), Some(Binding::GlobalBarrier(_))))
+            {
+                return Err(Error::Schema("one footprint per root table and stage"));
             }
+            stages.insert(stage, binding.clone());
+        } else {
+            let default = defaults.get(&root).ok_or(Error::MissingRankedFootprint {
+                output: d.output,
+                root,
+            })?;
+            stages.entry(stage).or_insert_with(|| (*default).clone());
         }
     }
     Ok(())
@@ -269,14 +272,15 @@ fn dependencies(
     table: TableId,
 ) -> Result<BTreeSet<SchemaAspectId>, Error> {
     let mut deps = BTreeSet::new();
-    if let Some(binding) = &d.footprint {
-        deps.insert(binding.0);
+    if let Some((source, _)) = d.footprint_binding() {
+        deps.insert(source);
     }
     if let Some(&writer) = c.emitted.get(&table) {
         deps.insert(writer);
     }
     for &t in &d.reads {
         if let Some(&writer) = c.emitted.get(&t)
+            && !matches!(c.phases.get(&writer), Some(Phase::Terminal(_)))
             && writer != d.output
         {
             deps.insert(writer);
@@ -321,23 +325,37 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
         .get(&d.output)
         .ok_or(Error::UnknownAspect(d.output))?
         .table();
-    if let Some(Binding(field, _, _)) = &d.footprint
-        && (match d.order {
-            Order::Index(_) => c.derived.iter().any(|p| p.output == *field),
-            Order::Ranked { .. } => !matches!(c.phases.get(field), Some(Phase::Ranked(_))),
-            Order::Unranked => true,
-        } || c.emitted.contains_key(&table)
-            || c.rank_parents.contains_key(&table)
-            || c.aspects.get(field).is_none_or(|a| {
-                a.table() != table
-                    || a.policies()
-                        .iter()
-                        .any(|p| *p != worth_authz::FieldPolicy::Open)
-            }))
+    if let Some(Binding::GlobalBarrier(reason)) = &d.footprint
+        && (!matches!(d.order, Order::Ranked { .. }) || reason.trim().is_empty())
     {
         return Err(Error::Schema(
-            "footprint requires an open authored input or an earlier ranked output on this root",
+            "global footprint requires rank and a non-empty reason",
         ));
+    }
+    if let Some((source, _)) = d.footprint_binding() {
+        let root = match d.order {
+            Order::Index(_)
+                if !c.derived.iter().any(|p| p.output == source)
+                    && !c.emitted.contains_key(&table)
+                    && !c.rank_parents.contains_key(&table) =>
+            {
+                Some(table)
+            }
+            Order::Ranked { field, .. }
+                if matches!(c.phases.get(&source), Some(Phase::Ranked(_))) =>
+            {
+                c.aspects.get(&field).map(|a| a.table())
+            }
+            Order::Index(_) | Order::Ranked { .. } | Order::Unranked => None,
+        };
+        if c.aspects.get(&source).is_none_or(|a| {
+            Some(a.table()) != root
+                || a.policies()
+                    .iter()
+                    .any(|p| *p != worth_authz::FieldPolicy::Open)
+        }) {
+            return Err(Error::Schema("footprint requires an open authored input or an earlier ranked output on this root"));
+        }
     }
     Ok(table)
 }
@@ -349,7 +367,7 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
     let mut levels = BTreeMap::<_, u16>::new();
     for (i, d) in c.derived.iter().enumerate() {
         let table = subject(c, d)?;
-        let Order::Ranked { stage, .. } = d.order else {
+        let Order::Ranked { .. } = d.order else {
             continue;
         };
         let deps = dependencies(c, d, table)?;
@@ -362,7 +380,7 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
         if deps.is_empty() {
             ready.insert(d.output);
         }
-        levels.insert(d.output, if d.automatic { 0 } else { stage });
+        levels.insert(d.output, 0);
         pending.insert(d.output, (i, deps.len()));
     }
     while let Some(id) = ready.pop_first() {
@@ -371,9 +389,6 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
         let level = levels.get(&id).copied().ok_or_else(missing)?;
         let d = c.derived.get_mut(i).ok_or_else(missing)?;
         if let Order::Ranked { stage, .. } = &mut d.order {
-            if !d.automatic && *stage < level {
-                return Err(Error::Schema("fixed stage precedes its writer"));
-            }
             *stage = level;
             c.phases.insert(id, Phase::Ranked(level));
         }

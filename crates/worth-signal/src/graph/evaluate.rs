@@ -134,7 +134,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             (self, self.id(node)),
             &slot.deps,
             derived.asynchronous.is_some(),
-            (lend, wave.and_then(|wave| wave.speculation)),
+            lend,
             work,
         );
         let predicate = match derived.predicate {

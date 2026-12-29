@@ -87,7 +87,6 @@ fn sequence(workers: usize, seed: usize) -> Vec<Vec<u8>> {
             })
             .and_then(Acted::executed)
             .unwrap();
-        assert_eq!(receipt.derived().speculated_attempted, 0);
         if op == 4 {
             // A retiring image must not survive into a later label-only edit.
             assert_eq!(receipt.derived().dag_waves, 1);

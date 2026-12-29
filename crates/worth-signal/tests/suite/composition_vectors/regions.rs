@@ -5,9 +5,7 @@
 use std::collections::BTreeMap;
 
 use worth_ptree::{CountAndMaxStamp, Crossing, Edit, HeapNodeStore, PTree, RegionLaw};
-use worth_signal::{
-    Batch, Graph, NodeId, OutsidePhase, Pending, Reads, RowChange, Signal, SourceId,
-};
+use worth_signal::{Batch, Graph, NodeId, Pending, Reads, RowChange, Signal, SourceId};
 
 use super::{vector, Field};
 use crate::{serial, stamp, Cell};
@@ -113,16 +111,6 @@ fn answer(query: &Query, placed: &Placed) -> (u64, Span) {
     (found.iter().map(|(_, row)| 1 << row).sum(), region)
 }
 
-/// One outside commit's evidence, or none once it is lost.
-type Evidence = (Vec<(SourceId, Crossing<Spans>)>, Vec<(SourceId, u64)>);
-
-fn phases(told: &[Option<Evidence>]) -> Vec<Option<OutsidePhase<'_, u64, Spans>>> {
-    fn phase((crossings, keys): &Evidence) -> OutsidePhase<'_, u64, Spans> {
-        OutsidePhase { crossings, keys }
-    }
-    told.iter().map(|told| told.as_ref().map(phase)).collect()
-}
-
 #[derive(Clone)]
 struct Host {
     graph: Tracked,
@@ -158,7 +146,7 @@ impl Host {
     }
 
     /// Commits one row's new owner and key; owner zero removes it.
-    fn put(&mut self, write: &[u64]) -> Evidence {
+    fn put(&mut self, write: &[u64]) {
         let &[row, owner, key] = write else {
             panic!("a write names a row, an owner and a key");
         };
@@ -196,12 +184,8 @@ impl Host {
             .collect();
         let mut batch = Batch::new();
         batch.rows(self.source, self.rows.clone(), vec![change]);
-        batch.crossings(self.source, crossings.clone());
+        batch.crossings(self.source, crossings);
         self.graph.commit(at, batch).unwrap();
-        let crossings: Vec<_> = (crossings.into_iter())
-            .map(|crossing| (self.source, crossing))
-            .collect();
-        (crossings, vec![(self.source, row)])
     }
 
     /// Reads one row before its region, so the region's place among the
@@ -247,27 +231,17 @@ impl Host {
         next
     }
 
-    /// Offers the reader `value` under a proof made on `made`, or on this
-    /// graph itself: whether it was taken.
     fn adopt(
         &mut self,
-        made: Option<&Self>,
         value: u64,
-        told: &[Option<Evidence>],
-        from: &Self,
+        clear: &worth_signal::ReadsClear<'_, u64, u64, Cell, HeapNodeStore, Spans>,
     ) -> bool {
         let node = *self.readers.keys().next().unwrap();
-        let reads: Vec<_> = from.graph.recorded_reads(node).unwrap().collect();
-        let prover = made.map_or(&self.graph, |made| &made.graph);
-        let clear = prover.clear_reads(&reads, phases(told));
         let clock = self.graph.clock();
         let mut graph = std::mem::take(&mut self.graph);
         let (_, taken) = graph
             .settle_wave(&[node], &serial(), |node, reads| {
-                if clear
-                    .as_ref()
-                    .is_some_and(|clear| reads.replay_exact(clock, clear))
-                {
+                if reads.replay_exact(clock, clear) {
                     return Ok((value, true));
                 }
                 self.compute(node, reads).map(|found| (found, false))
@@ -305,52 +279,34 @@ fn settle_vector_replays_through_commits_and_reopened_graphs() {
     }
 }
 
-/// The model's `based`, settled nowhere, and a fork that has computed.
-fn proposed() -> (Host, Host) {
-    let mut base = Host::new(&queries()[..1]);
-    base.put(&[1, 2, 10]);
-    let mut worker = base.clone();
-    worker.settle();
-    assert_eq!(worker.answers(), [0]);
-    (base, worker)
-}
-
-/// Commits each write; a row of zero stands for lost evidence.
-fn told(host: &mut Host, writes: &Field) -> Vec<Option<Evidence>> {
-    let writes = writes.tuples().iter();
-    writes.map(|w| (w[0] != 0).then(|| host.put(w))).collect()
-}
-
-#[test]
-fn proposal_vector_replays_against_every_outside_phase() {
-    let offers = vector(MODEL, "proposalVector");
-    assert_eq!(offers.len(), 8, "the model's offers were not all parsed");
-    for offer in offers {
-        let (mut home, worker) = proposed();
-        let outside = told(&mut home, &offer[0]);
-        let taken = home.adopt(None, 0, &outside, &worker);
-        assert_eq!(taken, offer[1].flag(), "{offer:?}");
-        assert_eq!(home.answers(), [offer[3].number()], "{offer:?}");
-    }
-}
-
 #[test]
 fn twin_vector_replays_between_forks_at_one_stamp() {
     let twins = vector(MODEL, "twinVector");
     assert_eq!(twins.len(), 3, "the model's twins were not all parsed");
     for twin in twins {
-        let (base, worker) = proposed();
-        let (mut made, mut given) = (base.clone(), base);
-        let outside = told(&mut made, &twin[0]);
-        told(&mut given, &twin[1]);
+        let mut made = Host::new(&queries()[..1]);
+        made.put(&[1, 2, 10]);
+        let mut given = made.clone();
+        for write in twin[0].tuples() {
+            made.put(write);
+        }
+        for write in twin[1].tuples() {
+            given.put(write);
+        }
         assert_eq!(made.graph.revision(), given.graph.revision());
-        let (taken, answers) = if twin[2].flag() {
-            (made.adopt(None, 0, &outside, &worker), made.answers())
+
+        let mut worker = made.clone();
+        worker.settle();
+        let node = *worker.readers.keys().next().unwrap();
+        let reads: Vec<_> = worker.graph.recorded_reads(node).unwrap().collect();
+        let clear = made.graph.clear_reads(&reads);
+        let receiver = if twin[2].flag() {
+            &mut made
         } else {
-            let taken = given.adopt(Some(&made), 0, &outside, &worker);
-            (taken, given.answers())
+            &mut given
         };
+        let taken = receiver.adopt(worker.answers()[0], &clear);
         assert_eq!(taken, twin[3].flag(), "{twin:?}");
-        assert_eq!(answers, [twin[4].number()], "{twin:?}");
+        assert_eq!(receiver.answers(), [twin[4].number()], "{twin:?}");
     }
 }

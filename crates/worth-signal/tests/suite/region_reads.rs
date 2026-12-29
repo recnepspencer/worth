@@ -7,8 +7,7 @@ pub(crate) mod plane;
 
 use plane::{moved, span, Plane};
 use worth_signal::{
-    Batch, CausalBudget, Cause, Error, ImpactSeed, NodeId, OutsidePhase, Reading, SettledRead,
-    Signal,
+    Batch, CausalBudget, Cause, Error, ImpactSeed, NodeId, Reading, SettledRead, Signal,
 };
 
 use crate::{serial, stamp};
@@ -46,13 +45,13 @@ fn a_region_that_held_nothing_runs_once_when_a_row_enters_it() {
     let mut plane = Plane::new();
     let reader = plane.watch(span(1, 0, 10));
     plane.settle();
-    let (entered, _) = plane.write(&[(7, Some((1, 10)))]);
+    let entered = plane.write(&[(7, Some((1, 10)))]);
     let crossed: Vec<_> = entered.crossed().collect();
     assert_eq!(crossed, [(reader, &span(1, 0, 10))]);
     assert_eq!(plane.settle().1, [reader]);
     plane.assert_scratch();
     for outside in [(1, 11), (2, 5)] {
-        let (beside, _) = plane.write(&[(8, Some(outside))]);
+        let beside = plane.write(&[(8, Some(outside))]);
         assert_eq!(beside.entered(), []);
         assert_eq!(plane.settle().1, []);
     }
@@ -84,36 +83,10 @@ fn a_reader_follows_the_region_it_last_read() {
     plane.readers.insert(reader, span(1, 100, 110));
     plane.write(&[(1, Some((1, 5)))]);
     plane.settle();
-    assert_eq!(plane.write(&[(1, Some((1, 90)))]).0.entered(), []);
-    assert_eq!(plane.write(&[(1, Some((1, 100)))]).0.entered(), [reader]);
+    assert_eq!(plane.write(&[(1, Some((1, 90)))]).entered(), []);
+    assert_eq!(plane.write(&[(1, Some((1, 100)))]).entered(), [reader]);
     plane.settle();
     plane.assert_scratch();
-}
-
-#[test]
-fn an_abandoned_evaluation_leaves_the_same_region_edges() {
-    let mut plane = Plane::new();
-    let reader = plane.watch(span(1, 0, 10));
-    plane.settle();
-    let mut untouched = plane.clone();
-    // The speculative reads name another region, and are dropped.
-    let source = plane.source;
-    for world in [&mut plane, &mut untouched] {
-        world.write(&[(1, Some((1, 5)))]);
-    }
-    let elsewhere = plane.graph.evaluate_wave(&[reader], &serial(), |_, reads| {
-        reads.region(source, span(1, 50, 60))?;
-        Ok((99, ()))
-    });
-    drop(elsewhere.unwrap());
-    assert_eq!(plane.settle().1, untouched.settle().1);
-    for at in [55, 9, 200] {
-        let place = [(2, Some((1, at)))];
-        let woken = plane.write(&place).0;
-        assert_eq!(woken.entered(), untouched.write(&place).0.entered());
-        assert_eq!(plane.settle().1, untouched.settle().1);
-        plane.assert_scratch();
-    }
 }
 
 #[test]
@@ -160,15 +133,11 @@ fn a_proof_stands_only_for_the_fork_and_the_state_it_was_made_for() {
     let mut written = proposer.clone();
     proposer.settle();
     let reads = proposer.reads(reader);
-    let (_, aside) = quiet.write(&[(4, Some((1, 80)))]);
+    quiet.write(&[(4, Some((1, 80)))]);
     written.write(&[(4, Some((1, 4)))]);
     assert_eq!(quiet.revision(), written.revision());
 
-    // Honest evidence for the quiet fork says nothing about its twin.
-    let clear = quiet
-        .graph
-        .clear_reads(&reads, [Some(aside.phase())])
-        .unwrap();
+    let clear = quiet.graph.clear_reads(&reads);
     assert!(!written.adopt(reader, 0, &clear));
     assert_eq!(written.graph.peek(reader), Ok(Some(&4)));
     let mut later = quiet.clone();
@@ -179,53 +148,11 @@ fn a_proof_stands_only_for_the_fork_and_the_state_it_was_made_for() {
     // Adopting it was itself a settlement, which retired the proof.
     quiet.graph.reschedule(&[reader]).unwrap();
     assert!(!quiet.adopt(reader, 0, &clear));
-    let clear = quiet.graph.clear_reads(&reads, []).unwrap();
+    let clear = quiet.graph.clear_reads(&reads);
     let idle = quiet.graph.add(Signal::derive(|_| Ok(0))).unwrap();
     quiet.graph.reschedule(&[reader]).unwrap();
     quiet.graph.get(idle, &serial()).unwrap();
     assert!(!quiet.adopt(reader, 0, &clear), "a savepoint retires it");
-}
-
-#[test]
-fn no_proof_survives_a_phase_that_crossed_a_region_or_went_missing() {
-    let mut proposer = Plane::new();
-    let reader = proposer.watch(span(1, 0, 10));
-    let mut home = proposer.clone();
-    proposer.settle();
-    let reads = proposer.reads(reader);
-    let (_, entering) = home.write(&[(4, Some((1, 4)))]);
-    let (_, leaving) = home.write(&[(4, None)]);
-    let (_, beside) = home.write(&[(5, Some((1, 11)))]);
-    let proved = |phases: Vec<Option<OutsidePhase<'_, u64, plane::Spans>>>| {
-        home.graph.clear_reads(&reads, phases).is_some()
-    };
-    assert!(proved(vec![]) && proved(vec![Some(beside.phase())]));
-    assert!(!proved(vec![Some(entering.phase()), Some(beside.phase())]));
-    // The net change over both is none.
-    assert!(!proved(vec![Some(entering.phase()), Some(leaving.phase())]));
-    assert!(!proved(vec![Some(beside.phase()), None]));
-    assert!(!proved(vec![None, Some(beside.phase())]));
-}
-
-#[test]
-fn no_proof_survives_a_write_inside_a_scanned_range() {
-    let mut home = Plane::new();
-    let source = home.source;
-    let reads = [SettledRead::Range {
-        source,
-        keys: std::sync::Arc::new(worth_signal::RangeKeys {
-            low: 3,
-            high: 6,
-            part: None,
-        }),
-        count: 0,
-        newest: None,
-    }];
-    for (key, clear) in [(2, true), (3, false), (6, false), (7, true)] {
-        let (_, phase) = home.write(&[(key, Some((1, 0)))]);
-        let proof = home.graph.clear_reads(&reads, [Some(phase.phase())]);
-        assert_eq!(proof.is_some(), clear, "{key}");
-    }
 }
 
 #[test]
@@ -261,7 +188,7 @@ fn a_reopened_graph_is_crossed_by_what_crossed_its_exporter() {
         [&[(1, Some((1, 15)))], &[(9, Some((2, 1)))], &[(1, None)]];
     let expected: [&[NodeId]; 3] = [&nodes[..2], &nodes[2..], &nodes[1..2]];
     for (moves, expected) in moves.into_iter().zip(expected) {
-        let crossed = |plane: &mut Plane| plane.write(moves).0.entered().to_vec();
+        let crossed = |plane: &mut Plane| plane.write(moves).entered().to_vec();
         assert_eq!(crossed(&mut plane), expected);
         assert_eq!(crossed(&mut reopened), expected);
         assert_eq!(plane.settle().1, reopened.settle().1);

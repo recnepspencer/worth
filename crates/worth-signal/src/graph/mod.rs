@@ -101,12 +101,11 @@ pub use obligation::{
     AsyncPolicy, AttemptId, Backoff, Command, Completion, CompletionToken, ObligationParts, Phase,
     RetryLimit, RetryPolicy, Serving, Supersede,
 };
-pub use reads::{OutsidePhase, Pending, Reads, ReadsClear};
+pub use reads::{Pending, Reads, ReadsClear};
 pub use regions::NoRegions;
 pub use report::{Invalidation, InvalidationCost, SettleReport};
 pub use settled::{SettledNode, SettledOutput, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
-pub use stage::EvaluatedWave;
 pub use storage::{extend_cone_with_store, EdgeDelta, EdgeSeed, EdgeStore};
 
 use crate::graph::branch::Branch;

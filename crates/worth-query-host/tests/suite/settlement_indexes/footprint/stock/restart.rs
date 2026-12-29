@@ -15,7 +15,7 @@ pub struct Chips;
 
 #[derive(WorthProducer)]
 #[worth(producer="shop.plan",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Plan;
 #[derive(WorthProducer)]
 #[worth(producer="shop.shape",evaluation=fresh,output=i64,reads(Booking,Span),required,
@@ -139,14 +139,13 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
         .and_then(Acted::executed)
         .unwrap();
     log.lock().unwrap().clear();
-    let (_, receipt) = s
+    let (_, _receipt) = s
         .act::<Edit, _>(Run::Fresh, who, None, |d| {
             d.set(ids[0], Booking::END, 1)?;
             d.set(ids[4], Booking::END, 1)
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(receipt.derived().speculated_attempted, 0);
     assert_eq!(
         s.pin().unwrap().produced::<Finish, _>(ids[4]).unwrap(),
         Some(50)

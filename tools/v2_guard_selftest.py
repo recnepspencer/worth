@@ -246,6 +246,26 @@ from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
 from v2_guard_codec_cases import CODEC_CASES, CODEC_CONTROLS  # noqa: E402
 from v2_guard_worker_cases import WORKER_CASES, WORKER_CONTROLS  # noqa: E402
+def ranked_case(name, code, diagnostic):
+    return (name, "crates/worth-exec/src/budget.rs", "\nuse ", f"\n{code}\nuse ", diagnostic)
+
+
+MANUAL_STAGE = "manual ranked stage is banned"
+GLOBAL_FOOTPRINT = "unconditional Footprint::All"
+cases += [
+    ranked_case("manual stage", "#[worth(reads(A), stage = 7)] struct P;", MANUAL_STAGE),
+    ranked_case("global root", "b.footprint(R, |_| Footprint::All);", GLOBAL_FOOTPRINT),
+    ranked_case("named global", "fn project(r: u64) -> Footprint { let _ = r; Footprint::All }\nb.footprint(R, project);", GLOBAL_FOOTPRINT),
+    ranked_case("global stage", "b.stage_footprint::<P>(1, move |_| { Footprint::All.into() });", GLOBAL_FOOTPRINT),
+    ranked_case("empty exemption", "// v2-guard: global-footprint  \nb.footprint_versioned(R, 2, |_| Ok(Footprint::All.into()));", GLOBAL_FOOTPRINT),
+]
+controls += [
+    ranked_case("nested stage field", "#[worth(one_of(stage = [Open, Closed]))] struct R;", MANUAL_STAGE),
+    ranked_case("inferred stage", '#[worth(after(P), footprint = Q)] struct R; let stage = 1;', MANUAL_STAGE),
+    ranked_case("conditional global", "b.footprint(R, |r| if r { Footprint::All } else { keys(r) });", GLOBAL_FOOTPRINT),
+    ranked_case("justified global", "// v2-guard: global-footprint checks full coverage\nb.footprint(R, |_| Footprint::All);", GLOBAL_FOOTPRINT),
+]
+
 cases += HOST_CASES + OWNERSHIP_CASES + CODEC_CASES + WORKER_CASES
 controls += HOST_CONTROLS + OWNERSHIP_CONTROLS + CODEC_CONTROLS + WORKER_CONTROLS
 

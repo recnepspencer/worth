@@ -8,9 +8,7 @@ fn adopt(
     work: &Work,
 ) -> Result<(), Error> {
     let clock = graph.clock();
-    let Some(clear) = graph.clear_reads(saved, []) else {
-        return Ok(());
-    };
+    let clear = graph.clear_reads(saved);
     graph.settle_wave(&[node], work, |_, reads| {
         Ok((i64::from(reads.replay_exact(clock, &clear)), ()))
     })?;

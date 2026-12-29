@@ -25,7 +25,7 @@ fn an_authored_index_waits_for_the_ranked_scalar_without_bypassing_the_frontier(
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(compute.ranked(RANK, OWNER, 0))
+        .derived(compute.ranked_auto(RANK, OWNER, &[], &[]))
         .derived(fixed)
         .index(IndexDecl::Ordered {
             aspect: TAG,
@@ -42,14 +42,7 @@ fn an_authored_index_waits_for_the_ranked_scalar_without_bypassing_the_frontier(
         (insert(tx, team, 1, 5), insert(tx, team, 2, 7))
     });
     for report in twins.reports {
-        assert_eq!(
-            (
-                report.dag_waves,
-                report.dag_nodes_executed,
-                report.speculated_attempted
-            ),
-            (1, 2, 0)
-        );
+        assert_eq!((report.dag_waves, report.dag_nodes_executed), (1, 2));
     }
     let mut tx = twins.db.begin(&twins.roots[1], 2);
     for (id, expected) in [(a, 6), (b, 8)] {
@@ -95,12 +88,13 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
             .aspect(field)
             .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
             .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-            .derived(posting.footprint(RANK, |_| Ok(Footprint::All.into()))),
+            .derived(posting),
     )
     .derived(
-        root.emits(ITEM)
+        root.global_barrier("all child spans contribute to the spatial projection")
+            .emits(ITEM)
             .disclosed_emission(ITEM, PARENT)
-            .ranked(RANK, OWNER, 0),
+            .ranked_auto(RANK, OWNER, &[], &[]),
     )
     .derived(child)
     .build()
@@ -124,24 +118,18 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
 }
 
 #[test]
-fn fixed_footprints_require_a_strictly_earlier_source_and_auto_dependencies_cannot_cycle() {
+fn a_stage_projection_orders_its_source_and_refuses_cycles() {
     let scalar = |output| DerivedDecl::tracked(output, |_, _| Ok(DerivedOutput::Absent));
-    let source = |d: DerivedDecl, input| d.footprint(input, |_| Ok(Footprint::All.into()));
+    let source = |d: DerivedDecl, input| d.footprint(input, |_| Ok(Footprint::Keys(vec![]).into()));
     let base = || ranked().aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open));
-    for at in [0, 1, 2] {
-        let schema = base()
-            .derived(scalar(WINNER).ranked(RANK, OWNER, at))
-            .derived(source(scalar(TAG).ranked(RANK, OWNER, 1), WINNER))
-            .build();
-        if at == 0 {
-            assert!(schema.is_ok());
-        } else {
-            assert!(matches!(
-                schema,
-                Err(Error::Schema("fixed stage precedes its writer"))
-            ));
-        }
-    }
+    let schema = base()
+        .derived(scalar(WINNER).ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(source(
+            scalar(TAG).ranked_auto(RANK, OWNER, &[], &[]),
+            WINNER,
+        ))
+        .build();
+    assert!(schema.is_ok());
     let auto = |out, input| source(scalar(out).ranked_auto(RANK, OWNER, &[], &[]), input);
     for input in [WINNER, TAG] {
         let schema = base()
@@ -150,4 +138,94 @@ fn fixed_footprints_require_a_strictly_earlier_source_and_auto_dependencies_cann
             .build();
         assert!(matches!(schema, Err(Error::ProducerStageCycle)));
     }
+}
+
+#[test]
+fn admission_matches_the_verified_contracts() {
+    let vector = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/lean/relational/FootprintDag.lean"
+    ))
+    .split_once("def admissionVector : List Nat := [")
+    .unwrap()
+    .1
+    .split_once(']')
+    .unwrap()
+    .0;
+    let expected: Vec<u64> = vector
+        .split(',')
+        .map(|n| n.trim().parse().unwrap())
+        .collect();
+    let mut actual = Vec::new();
+    for (root, projection, barrier) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (false, false, true),
+        (true, false, true),
+    ] {
+        let (field, mut posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
+        if root {
+            posting = posting.footprint(RANK, |cell| {
+                let [Value::UInt(rank)] = cell else { panic!() };
+                Ok(Footprint::Keys(vec![*rank]).into())
+            });
+        }
+        let mut builder = members()
+            .aspect(field)
+            .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
+            .derived(posting);
+        let scalar = |out| {
+            DerivedDecl::tracked(out, |r, id| {
+                Ok(DerivedOutput::Inline(r.get(id, SCORE)?.unwrap().to_vec()))
+            })
+            .ranked_auto(RANK, OWNER, &[], &[])
+        };
+        let mut target = scalar(TAG);
+        if projection {
+            builder = builder
+                .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
+                .derived(scalar(WINNER));
+            target = target.footprint(WINNER, |cell| {
+                let [Value::Int(score)] = cell else {
+                    return Ok(Footprint::Keys(vec![]).into());
+                };
+                Ok(Footprint::Keys(vec![*score as u64]).into())
+            });
+        } else if barrier {
+            target = target.global_barrier("must inspect whole partition");
+        }
+        let schema = match builder.derived(target).build() {
+            Err(Error::MissingRankedFootprint {
+                output: TAG,
+                root: MEMBER,
+            }) => {
+                actual.push(0);
+                continue;
+            }
+            result => result.unwrap(),
+        };
+        let bound = schema.derived().iter().find(|d| d.output() == TAG).unwrap();
+        let kind = if bound.is_global_barrier() {
+            3
+        } else if bound.footprint_binding().is_some() {
+            2
+        } else {
+            1
+        };
+        let mut twins = Twins::new(schema);
+        twins.commit(|tx| {
+            let team = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
+            insert(tx, team, 1, 5);
+            insert(tx, team, 2, 7);
+        });
+        for report in twins.reports {
+            assert_eq!(report.dag_waves, if kind == 1 { 1 } else { 2 });
+        }
+        actual.push(kind);
+    }
+    assert_eq!(actual, expected);
 }

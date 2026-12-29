@@ -72,6 +72,7 @@ every_variant! {
     Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
+    Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
     Error::ProducerStageCycle => Error::ProducerStageCycle,
     Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },

@@ -19,7 +19,7 @@ pub struct Values;
 pub struct Change {}
 #[derive(WorthProducer)]
 #[worth(producer="schedule.price",evaluation=fresh,output=Vec<u64>,reads(Task,Booking),required,emits(Marker),
- rank=Booking::POSITION,owner=Task::BOOKING,stage=0)]
+ rank=Booking::POSITION,owner=Task::BOOKING,footprint=global("pricing can scan every earlier task on the track"))]
 pub struct Price;
 
 worth_program! {
@@ -332,5 +332,64 @@ fn a_parent_move_alone_crosses_the_indexed_prefix() -> Result<(), Error> {
     })?
     .executed()?;
     assert_eq!(price(&s, reader), [4, u64::MAX]);
+    Ok(())
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.bounds",evaluation=fresh,output=u64,reads(Booking),required,
+ rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Bounds;
+#[derive(WorthProducer)]
+#[worth(producer="schedule.charge",evaluation=fresh,output=u64,reads(Task,Booking),required,
+ rank=Booking::POSITION,owner=Task::BOOKING,footprint=Bounds)]
+pub struct Charge;
+worth_program! {
+    pub struct Charges;
+    name:"schedule.charges",
+    entities:[Track,Booking,Task],
+    actions:[Change],
+    producers:[Charge,Bounds],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error> {
+    use worth_query_decl::Footprint;
+    let images = Arc::new(Mutex::new(Vec::new()));
+    let observed = images.clone();
+    let runs = Runs::default();
+    let charged = runs.clone();
+    let home = Home::<Charges>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |p| Footprint::Keys(vec![p]))
+        .stage_footprint::<Charge>(1, move |at| {
+            observed.lock().unwrap().push(at);
+            Footprint::Keys(vec![at]).into()
+        })
+        .produce::<Bounds, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<Charge, Task>(move |r, id| {
+            charged.lock().unwrap().push(id);
+            r.field(id, Task::VALUE)
+        })
+        .open()?
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who)?;
+    let ((parent, child), _) = s
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let parent = d.insert(marker(track, 2, 0.1))?;
+            Ok((parent, d.insert(task(track, parent, 9))?))
+        })?
+        .executed()?;
+    assert_eq!(drain(&runs), [child]);
+    assert!(images.lock().unwrap().contains(&10));
+    s.act::<Change, _>(Run::Fresh, who, None, |d| d.set(parent, Booking::END, 42))?
+        .executed()?;
+    assert!(images.lock().unwrap().contains(&42));
+    assert_eq!(drain(&runs), [child]);
+    assert_eq!(s.pin()?.produced::<Charge, _>(child)?, Some(9));
     Ok(())
 }

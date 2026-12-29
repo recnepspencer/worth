@@ -70,10 +70,19 @@ impl ProducerRegistry {
         let name = decl.name();
         match (decl.footprint_source(), self.stages.get(name)) {
             (None, None) => Ok(()),
+            (Some(_), None) => Err(Error::Schema {
+                producer: name,
+                root: decl
+                    .rank()
+                    .map_or(registration.subject.name(), |(rank, _)| rank.row()),
+            }),
             (Some(source), Some(p))
                 if p.consumer == registration.producer
                     && self.registered.get(source).is_some_and(|r| {
-                        r.producer == p.source && r.subject == registration.subject
+                        r.producer == p.source
+                            && decl
+                                .rank()
+                                .is_some_and(|(rank, _)| r.subject.name() == rank.row())
                     }) =>
             {
                 output.derived = (p.bind)(output.derived.clone());
@@ -146,7 +155,7 @@ impl ProducerRegistry {
         }
         let mut orders = BTreeMap::new();
         for registration in self.registered.values() {
-            let Some((rank, owner, _)) = registration.decl.rank() else {
+            let Some((rank, owner)) = registration.decl.rank() else {
                 continue;
             };
             let subject = rank.row();

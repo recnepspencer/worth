@@ -65,7 +65,10 @@ fn ranked_members() -> SchemaBuilder {
     members()
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(projection)
-        .derived(index)
+        .derived(index.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
 }
 
 /// `PLACED` copies `SCORE`, and `WINNER` probes it from the same stage.
@@ -89,8 +92,8 @@ fn same_stage() -> Schema {
             field: 0,
         })
         .partition_index(PLACED, OWNER)
-        .derived(elect.ranked(RANK, OWNER, 1).reads_indexes())
-        .derived(place.ranked(RANK, OWNER, 1))
+        .derived(elect.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+        .derived(place.ranked_auto(RANK, OWNER, &[], &[]))
         .build()
         .unwrap()
 }

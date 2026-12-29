@@ -248,15 +248,18 @@ pub(super) fn schema() -> Schema {
         .partition_index(PLACED, OWNER)
         .index(ordered(ITEM_AT))
         .partition_index(ITEM_AT, ITEM_OWNER)
-        .derived(ranks)
+        .derived(ranks.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .derived(DerivedDecl::tracked(PEEK, peek))
         .derived(DerivedDecl::tracked(CHAIN, chain))
         .derived(DerivedDecl::tracked(WALKED, walked))
         .derived(DerivedDecl::tracked(TOTAL, total))
-        .derived(DerivedDecl::tracked(PLACED, placed).ranked(RANK, OWNER, 1))
+        .derived(DerivedDecl::tracked(PLACED, placed).ranked_auto(RANK, OWNER, &[], &[]))
         .derived(
             DerivedDecl::tracked(NEAREST, nearest_cell)
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[])
                 .reads_indexes(),
         )
         .derived(

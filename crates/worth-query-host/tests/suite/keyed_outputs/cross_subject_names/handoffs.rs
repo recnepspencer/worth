@@ -56,7 +56,7 @@ pub struct Shelve;
 /// [`Shelve`], one height after another.
 #[derive(WorthProducer)]
 #[worth(producer = "storage.climb", evaluation = fresh, output = u64, reads(Bay), required,
-        emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, stage = 0)]
+        emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE)]
 pub struct Climb;
 
 #[derive(WorthAction)]
@@ -132,6 +132,9 @@ impl Depot for Waves {
 impl Depot for Heights {
     fn open() -> Home<Self> {
         Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
+            .footprint(Bay::HEIGHT, |rank| {
+                worth_query_decl::Footprint::Keys(vec![rank])
+            })
             .produce_rows::<Climb, Bay>(|r, id, rows| {
                 let plan = r.field(id, Bay::PARCELS)?;
                 stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)

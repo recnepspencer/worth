@@ -21,7 +21,7 @@ pub struct Annotate {}
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.lift", evaluation = fresh, output = u64,
         reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 1, footprint = Layout)]
+        owner = Member::FRAME, footprint = Layout)]
 pub struct Lift;
 
 worth_program! {
@@ -56,26 +56,26 @@ pub struct Sizes;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.scout", evaluation = fresh, output = u64,
-        reads(Member, Peg, Tag), required, emits(Tag), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 0)]
+        reads(Member, Tag), reads_earlier(Peg), required, emits(Tag), rank = Member::POSITION,
+        owner = Member::FRAME)]
 pub struct Scout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.scouted_layout", evaluation = fresh, output = u64,
         reads(Member, Stud, Tag), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 1)]
+        owner = Member::FRAME)]
 pub struct ScoutedLayout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.late_raise", evaluation = fresh, output = u64,
         reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 2)]
+        owner = Member::FRAME)]
 pub struct LateRaise;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.late_lift", evaluation = fresh, output = u64,
         reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 2, footprint = ScoutedLayout)]
+        owner = Member::FRAME, footprint = ScoutedLayout)]
 pub struct LateLift;
 
 worth_program! {

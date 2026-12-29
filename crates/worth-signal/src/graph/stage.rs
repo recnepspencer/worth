@@ -27,19 +27,6 @@ where
     clock: crate::time::Tick,
 }
 
-/// Private proposals for one host snapshot. Dropping the wave discards
-/// all observations, including misses on a partially hydrated graph.
-pub struct EvaluatedWave<K, V, R, N, G: RegionLaw, T>
-where
-    N: GraphStore<K, R>,
-{
-    at: SnapshotId<K, V, R, N, G>,
-    skipped: Vec<NodeId>,
-    missing: std::collections::BTreeSet<(K, NodeId)>,
-    blocked: bool,
-    outcomes: Vec<Attempt<K, V, T, G>>,
-}
-
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
 {
@@ -101,57 +88,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
     ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), StoreFault<N::Error>> {
         let wave = super::wave::Wave::new();
-        let outcomes = self.run_wave(nodes, work, compute, &wave, |_| {})?;
-        self.apply_wave(outcomes.into_iter())
-    }
-
-    /// As in [Self::settle_wave], but leave the graph untouched. Only the
-    /// original snapshot can install the wave. A host transferring a pure
-    /// result must separately check its own observations and use
-    /// [Reads::replay_exact] during ordinary settlement on the destination.
-    pub fn evaluate_wave<T: Send>(
-        &self,
-        nodes: &[NodeId],
-        work: &Work,
-        compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
-    ) -> Result<EvaluatedWave<K, V, R, N, G, T>, StoreFault<N::Error>> {
-        let observed = super::wave::Speculation::new();
-        let mut wave = super::wave::Wave::new();
-        wave.speculation = Some(&observed);
-        let mut skipped = Vec::new();
-        let outcomes = self.run_wave(nodes, work, compute, &wave, |id| skipped.push(id))?;
-        Ok(EvaluatedWave {
-            at: self.snapshot_id(),
-            skipped,
-            blocked: observed.blocked.get().is_some(),
-            missing: observed
-                .missing
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-            outcomes,
-        })
-    }
-
-    fn run_wave<'g, T: Send>(
-        &'g self,
-        nodes: &[NodeId],
-        work: &Work,
-        compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N, G>) -> Result<(V, T), Pending> + Sync,
-        wave: &'g super::wave::Wave<'g, K, R>,
-        mut skip: impl FnMut(NodeId),
-    ) -> Result<Vec<Attempt<K, V, T, G>>, StoreFault<N::Error>> {
         let mut ready = self.fresh_nodes(nodes)?;
-        ready.retain(|&node| {
-            let marked = self.branch.marks[node];
-            if !marked {
-                skip(self.id(node));
-            }
-            marked
-        });
-        work.map_ordered(&ready, |piece, &node| {
+        ready.retain(|&node| self.branch.marks[node]);
+        let outcomes = work.map_ordered(&ready, |piece, &node| {
             piece.charge(1, ChargedBytes::ZERO)?;
             let mut observations = None;
-            let result = self.evaluate_with(node, (Some(wave), piece), |_, reads| {
+            let result = self.evaluate_with(node, (Some(&wave), piece), |_, reads| {
                 let (value, record) = compute(self.id(node), reads)?;
                 observations = Some(record);
                 Ok(value)
@@ -161,37 +103,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 Err(Interrupt::Blocked(writer)) => Ok(Err((self.id(node), self.id(writer)))),
                 Err(Interrupt::Failed(e)) => Err(e),
             }
-        })
-    }
-
-    pub(super) fn note_unbound(
-        &self,
-        speculation: Option<&super::wave::Speculation<K>>,
-        (key, reader): (&K, NodeId),
-    ) {
-        let local = speculation.map(|observed| &observed.missing);
-        if let Some(missing) = local.or(self.branch.scratch.unbound.as_ref()) {
-            missing
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert((key.clone(), reader));
-        }
-    }
-
-    /// All members completed or were already clean on this snapshot.
-    /// A blocked attempt cannot justify evaluating a later bucket.
-    pub fn wave_holds<T>(&self, wave: &EvaluatedWave<K, V, R, N, G, T>) -> bool {
-        !wave.blocked && wave.outcomes.iter().all(Result::is_ok) && self.admissible(wave)
-    }
-
-    fn admissible<T>(&self, wave: &EvaluatedWave<K, V, R, N, G, T>) -> bool {
-        // Partial progress is safe only on the same immutable snapshot.
-        // An unread async response can expire without a wake or a new stamp.
-        self.stands(&wave.at)
-            && wave
-                .skipped
-                .iter()
-                .all(|&id| self.check(id).is_ok() && !self.branch.marks[id.index()])
+        })?;
+        self.apply_wave(outcomes.into_iter())
     }
 
     /// This graph as it stands, until it next changes.
@@ -219,29 +132,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             && Arc::ptr_eq(&self.schema, &at.schema)
             && self.revision() == at.revision
             && self.branch.clock == at.clock
-    }
-
-    /// Install a validated wave through the ordinary journal. The host
-    /// may accept a partially blocked wave only on its original snapshot.
-    pub fn accept_wave<T>(
-        &mut self,
-        wave: EvaluatedWave<K, V, R, N, G, T>,
-    ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), StoreFault<N::Error>> {
-        if !self.admissible(&wave) {
-            return Err(Error::StaleStamp {
-                current: self.revision(),
-                presented: wave.at.revision,
-            }
-            .into());
-        }
-        let result = self.apply_wave(wave.outcomes.into_iter())?;
-        if let Some(missing) = &mut self.branch.scratch.unbound {
-            missing
-                .get_mut()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .extend(wave.missing);
-        }
-        Ok(result)
     }
 
     fn apply_wave<T>(

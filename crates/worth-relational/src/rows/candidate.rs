@@ -32,11 +32,8 @@ pub(super) struct SavedWrite {
 
 #[derive(Clone)]
 pub(super) struct RowCandidate {
-    /// Persistent image under these local writes. On a speculative worker
-    /// this already contains every accepted phase of the transaction.
-    root: RowSpace,
     /// Original pre-action image for committed reads and writer fences.
-    opening: Option<Arc<RowSpace>>,
+    root: RowSpace,
     writes: BTreeMap<RowKey, Written>,
     // Shared with readers of this revision only. A rebase changes the before images.
     effective: OnceLock<Arc<Vec<RowChange>>>,
@@ -52,7 +49,6 @@ impl RowCandidate {
         Self {
             effective: OnceLock::new(),
             root: base,
-            opening: None,
             writes: BTreeMap::new(),
             restamped: BTreeSet::new(),
             phase: AUTHORED,
@@ -97,36 +93,20 @@ impl RowCandidate {
         Self {
             effective: OnceLock::new(),
             root: base,
-            opening: None,
             ..self.clone()
         }
     }
 
-    pub(super) fn over_prefix(opening: &RowSpace, prefix: &RowSpace) -> Self {
-        Self {
-            opening: Some(Arc::new(opening.clone())),
-            ..Self::new(prefix.clone())
-        }
-    }
-
     pub(crate) fn base(&self) -> &RowSpace {
-        self.opening.as_deref().unwrap_or(&self.root)
+        &self.root
     }
 
-    /// The first tracked read already loaded the committed cell. Reuse it
-    /// only when that was also the root underlying this draft.
-    pub(super) fn after_read(
-        &self,
-        key: &RowKey,
-        base: Option<super::Atom>,
-    ) -> Result<Option<StoredCell>, Error> {
-        if self.opening.is_some() {
-            return self.get(key);
-        }
-        Ok(match self.writes.get(key) {
+    /// Reuse the committed cell loaded by the first tracked read.
+    pub(super) fn after_read(&self, key: &RowKey, base: Option<super::Atom>) -> Option<StoredCell> {
+        match self.writes.get(key) {
             Some(write) => write.after.clone(),
             None => base.map(super::Atom::into_cell),
-        })
+        }
     }
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
@@ -227,13 +207,7 @@ impl RowCandidate {
         range: &RangeInclusive<RowKey>,
         opening_count: u64,
     ) -> Result<u64, Error> {
-        // Only a speculative worker sees a settled prefix different from
-        // the opening root whose stamp the draft has already recorded.
-        let mut count = if self.opening.is_some() {
-            self.root.range_stamp(range)?.count
-        } else {
-            opening_count
-        };
+        let mut count = opening_count;
         for (key, cell) in self.overlay(range) {
             match (self.root.get(key)?.is_some(), cell.is_some()) {
                 (false, true) => count += 1,
@@ -287,17 +261,14 @@ impl RowCandidate {
     }
 
     pub(super) fn overlaps(&self, range: &RangeInclusive<RowKey>) -> bool {
-        // A committed-leaf shortcut cannot see the settled prefix.
-        self.opening.is_some()
-            || self
+        self.writes
+            .last_key_value()
+            .is_some_and(|(last, _)| last >= range.start())
+            && self
                 .writes
-                .last_key_value()
-                .is_some_and(|(last, _)| last >= range.start())
-                && self
-                    .writes
-                    .first_key_value()
-                    .is_some_and(|(first, _)| first <= range.end())
-                && self.overlay(range).next().is_some()
+                .first_key_value()
+                .is_some_and(|(first, _)| first <= range.end())
+            && self.overlay(range).next().is_some()
     }
 
     fn overlay<'a>(

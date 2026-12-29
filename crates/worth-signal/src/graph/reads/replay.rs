@@ -3,37 +3,11 @@ use super::super::dependency::Holds;
 use super::super::hydrate::dep_of;
 use super::super::settled::SettledRead;
 use super::super::stage::SnapshotId;
-use super::{GraphKey, GraphRow, GraphStore, GraphValue, NoRegions, Reads, SourceId};
+use super::{GraphKey, GraphRow, GraphStore, GraphValue, Reads};
 use crate::graph::Graph;
-use worth_ptree::{Crossing, RegionLaw};
+use worth_ptree::RegionLaw;
 
-/// One commit outside a speculative computation, as its rows and keys
-/// changed between its own before and after states.
-// v2-guard: plain-data
-pub struct OutsidePhase<'a, K, G: RegionLaw = NoRegions> {
-    pub crossings: &'a [(SourceId, Crossing<G>)],
-    /// Every key changed, as the source's rows are keyed.
-    pub keys: &'a [(SourceId, K)],
-}
-
-impl<K: Ord, G: RegionLaw> OutsidePhase<'_, K, G> {
-    fn reaches(&self, read: &SettledRead<K, G>) -> bool {
-        match read {
-            SettledRead::Region { source, region } => (self.crossings.iter())
-                .any(|(changed, crossing)| changed == source && crossing.crosses(region)),
-            // A private write can hide an outside edit behind an equal
-            // count and stamp.
-            SettledRead::Range { source, keys, .. } => (self.keys.iter())
-                .any(|(changed, key)| changed == source && &keys.low <= key && key <= &keys.high),
-            SettledRead::Node { .. } | SettledRead::Row { .. } => false,
-        }
-    }
-}
-
-/// Proof, for one receiving graph as it stands, that no outside phase since
-/// a computation's base crossed a region it read or touched a key in a range
-/// it read. It holds the reads it was made for, and only
-/// [`Graph::clear_reads`] makes one.
+/// Saved reads bound to one state of the receiving graph by [Graph::clear_reads].
 pub struct ReadsClear<'r, K, V, R, N, G: RegionLaw>
 where
     N: GraphStore<K, R>,
@@ -45,29 +19,13 @@ where
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
 {
-    /// Tests `reads`, computed elsewhere, against every phase from their
-    /// base to this graph, each on its own: a row that enters a region and
-    /// leaves it again still counts. A phase whose evidence is gone is
-    /// `None`, and leaves nothing proved. The computation's own writes are
-    /// not an outside phase; the host checks those itself.
-    pub fn clear_reads<'r, 'a>(
-        &self,
-        reads: &'r [SettledRead<K, G>],
-        outside: impl IntoIterator<Item = Option<OutsidePhase<'a, K, G>>>,
-    ) -> Option<ReadsClear<'r, K, V, R, N, G>>
-    where
-        K: 'a,
-    {
-        for phase in outside {
-            let phase = phase?;
-            if reads.iter().any(|read| phase.reaches(read)) {
-                return None;
-            }
-        }
-        Some(ReadsClear {
+    /// Bind saved reads to this snapshot for [Reads::replay_exact]. The host
+    /// must first validate changes to regions it maintains outside the graph.
+    pub fn clear_reads<'r>(&self, reads: &'r [SettledRead<K, G>]) -> ReadsClear<'r, K, V, R, N, G> {
+        ReadsClear {
             reads,
             receiver: self.snapshot_id(),
-        })
+        }
     }
 }
 

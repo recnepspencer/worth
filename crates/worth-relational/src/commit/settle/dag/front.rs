@@ -99,9 +99,7 @@ impl Front {
                 if chain {
                     moved.replan |= self.roots.insert(item, partition) != Some(partition);
                 }
-            } else if self.roots.remove(&item).is_some()
-                && schema.prerequisite_stage(table).is_some()
-            {
+            } else if self.roots.remove(&item).is_some() {
                 departed.push(item);
             }
         }

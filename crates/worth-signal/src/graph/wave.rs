@@ -1,32 +1,14 @@
-use std::collections::BTreeSet;
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use worth_id::Stamp;
 use worth_ptree::RegionLaw;
 
 use super::bounds::{GraphKey, GraphRow, GraphStore};
 use super::source::{SourceId, SourceState};
 
-/// Observations that do not appear in recorded dependencies. Only
-/// speculative waves need to isolate these from the host.
-pub(super) struct Speculation<K> {
-    pub(super) missing: Mutex<BTreeSet<(K, super::NodeId)>>,
-    pub(super) blocked: OnceLock<()>,
-}
-
-impl<K> Speculation<K> {
-    pub(super) fn new() -> Self {
-        Self {
-            missing: Mutex::new(BTreeSet::new()),
-            blocked: OnceLock::new(),
-        }
-    }
-}
-
 /// A bounded sample shared by one immutable evaluation wave. Readers
 /// often reach the same parent at the same operand position. Only a
 /// resident row can populate a cell, never a pending or produced result.
 pub(super) struct Wave<'g, K, R> {
-    pub(super) speculation: Option<&'g Speculation<K>>,
     points: [OnceLock<(usize, K, Stamp, &'g R)>; 8],
 }
 
@@ -41,7 +23,6 @@ pub(super) type Lend<'e, K, R> =
 impl<'g, K: Eq, R> Wave<'g, K, R> {
     pub(super) fn new() -> Self {
         Self {
-            speculation: None,
             points: [const { OnceLock::new() }; 8],
         }
     }

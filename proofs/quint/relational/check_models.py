@@ -144,7 +144,6 @@ REFINED = HERE / "Refined.qnt"
 SCOPED = HERE / "Predecessor.qnt"
 DAG = HERE / "FootprintDag.qnt"
 DISCOVERY = HERE / "Discovery.qnt"
-WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
 BOUNDS = {SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
@@ -153,7 +152,6 @@ TRACES.extend([
     (DISCOVERY, "RefusalTrace", HERE / "refusal.itf.json"),
     (SCOPED, "PredecessorTrace", HERE / "predecessor.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
-    (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
     (GROUP_FLOOR, "GroupFloorTrace", CONFORMANCE / "group_floor.itf.json"),
     (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
@@ -176,9 +174,6 @@ for model, clean, defects, scenarios in (
      ("Overlap", "Retraction", "Return", "Refusal")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Discovery")),
-    (WAVES, "RankedWaves",
-     ("TrustPlan", "LeakedOverlay", "DiscardOnRescan", "RunsDeferred", "EarlyBoundary"),
-     ("Overlap", "Conflict", "Deferred")),
     (TIME, "Publication",
      ("SampleBeforeWait", "EncodeEarly", "WithholdAuthorized", "RetryWithheld", "ReusePermit"),
      ("LateLock", "ReadCrash", "CoveredCrash", "Executed", "Revoked", "LateDriver")),
@@ -209,7 +204,7 @@ PART_MODELS = {
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, WAVES, DAG, REFINED, DISCOVERY, SCOPED),
+    "publication-time": (TIME, DAG, REFINED, DISCOVERY, SCOPED),
 }
 
 

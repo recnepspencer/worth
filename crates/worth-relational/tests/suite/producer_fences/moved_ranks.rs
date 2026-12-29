@@ -74,14 +74,14 @@ fn labels() -> Schema {
         .derived(
             make.emits(LABEL)
                 .disclosed_emission(LABEL, LABEL_OWNER)
-                .ranked(RANK, OWNER, 0),
+                .ranked_auto(RANK, OWNER, &[], &[]),
         )
         .derived(
             raise
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[])
                 .footprint(MADE, move |rank| Ok(own(rank).into())),
         )
-        .derived(gauge.ranked(RANK, OWNER, 2))
+        .derived(gauge.ranked_auto(RANK, OWNER, &[], &[RAISED]))
         .build()
         .unwrap()
 }

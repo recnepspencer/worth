@@ -33,6 +33,7 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
         .footprint(Booking::POSITION, move |rank| {
             Footprint::Keys(vec![if covered { 0 } else { rank }])
         })
+        // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Link>(1, |_| Footprint::All.into())
         .produce::<Place, Booking>(move |r, _| {
             if r.rank()? == Some(1) {
@@ -101,6 +102,7 @@ fn clean_emissions_and_empty_adjacencies_are_discovered_in_both_directions() {
 fn a_new_uncovered_hit_restarts_placement() {
     let home = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
         .produce::<Place, Booking>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
@@ -158,6 +160,7 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     let (input, linked) = (span.clone(), span.clone());
     let home = Home::<LinkedStock>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Link>(1, |_| Footprint::All.into())
         .produce::<Place, Booking>(move |r, id| {
             let seen = r.field(id, Booking::MARKER)? && r.exists(*input.get().unwrap())?;

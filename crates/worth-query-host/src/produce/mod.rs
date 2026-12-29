@@ -168,31 +168,32 @@ impl ProducerRegistry {
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, indexes, registration)?;
-            if let Some((rank, via, stage)) = registration.decl.rank() {
+            if let Some((rank, via)) = registration.decl.rank() {
                 let order = program
                     .entity(rank.row())
                     .and_then(|row| orders.get(&row.table()))
                     .ok_or(Error::Undeclared { name: rank.row() })?;
                 let owner = order.owner_for(registration, layouts, rank, via)?;
-                output.derived = if registration.decl.automatic_stage() {
-                    let inputs = registration
-                        .decl
-                        .upstream()
-                        .iter()
-                        .map(|name| aspect_id(name, "produced", 0))
-                        .collect::<Vec<_>>();
-                    let tables = registration
-                        .decl
-                        .read_set()
-                        .iter()
-                        .filter_map(|name| program.entity(name).map(|e| e.table()))
-                        .collect::<Vec<_>>();
-                    output
-                        .derived
-                        .ranked_auto(order.field, owner, &tables, &inputs)
-                } else {
-                    output.derived.ranked(order.field, owner, stage)
-                };
+
+                let inputs = registration
+                    .decl
+                    .upstream()
+                    .iter()
+                    .map(|name| aspect_id(name, "produced", 0))
+                    .collect::<Vec<_>>();
+                let tables = registration
+                    .decl
+                    .read_set()
+                    .iter()
+                    .filter(|name| !registration.decl.earlier_tables().contains(name))
+                    .filter_map(|name| program.entity(name).map(|e| e.table()))
+                    .collect::<Vec<_>>();
+                output.derived = output
+                    .derived
+                    .ranked_auto(order.field, owner, &tables, &inputs);
+                if let Some(reason) = registration.decl.global_reason() {
+                    output.derived = output.derived.global_barrier(reason);
+                }
             }
             self.bind_projection(registration, &mut output)?;
             outputs.push(output);

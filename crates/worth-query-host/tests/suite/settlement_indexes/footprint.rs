@@ -141,7 +141,6 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
         })?
         .executed()?;
     let report = receipt.derived();
-    assert_eq!(report.speculated_attempted, 0);
     let discovered = matches!(mode, Mode::Omitted);
     assert_eq!(report.dag_nodes_executed, 7 + usize::from(discovered));
     assert_eq!(counts.layers.load(SeqCst), 7);
@@ -163,7 +162,7 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
             report.dag_waves,
             report.max_in_flight,
             calls.len(),
-            report.speculated_rejected,
+            calls.len() - 7,
             answer as usize,
         ],
         disk.contents("pages/slots.dat").unwrap(),
@@ -182,7 +181,7 @@ fn six_independent_pockets_run_once_before_the_intersecting_fillet() {
 
 #[test]
 fn empty_spatial_probe_cannot_hide_a_same_wave_posting() {
-    assert_eq!(features(8, Mode::Omitted).unwrap().0, [2, 7, 8, 0, 8]);
+    assert_eq!(features(8, Mode::Omitted).unwrap().0, [2, 7, 8, 1, 8]);
 }
 
 #[test]

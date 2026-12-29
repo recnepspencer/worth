@@ -125,6 +125,11 @@ pub enum Error {
     },
     /// The declared inputs of ranked producers contain a cycle.
     ProducerStageCycle,
+    /// The ranked producer lacks its required scheduling projection.
+    Schema {
+        producer: &'static str,
+        root: &'static str,
+    },
     /// A memoized producer demanded an ancestor of its own computation.
     CyclicProducerDependency,
     /// A required producer refused the inputs a commit gave it, so the
@@ -223,6 +228,7 @@ impl fmt::Display for Error {
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
+            Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),

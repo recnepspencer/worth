@@ -7,7 +7,7 @@ pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.area",evaluation=fresh,output=SpatialBox<2>,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct ResolveArea;
 
 #[derive(WorthProducer)]
@@ -92,7 +92,8 @@ pub(super) fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
     let builder = if dag {
         builder.footprint(Booking::AREA, spatial)
     } else {
-        builder
+        // v2-guard: global-footprint compare spatial edits against a fully ordered reference
+        builder.footprint(Booking::POSITION, |_| Footprint::All)
     };
     builder
         .produce_rows::<Pocket, Booking>(move |r, id, rows| {
@@ -217,7 +218,6 @@ where
     let report = receipt.derived();
     let visits = calls.lock().unwrap().clone();
     if !matches!(plan, Plan::Serial) {
-        assert_eq!(report.speculated_attempted, 0);
         if matches!(plan, Plan::Authored) {
             assert_eq!(report.footprint_updates, items.len());
         }

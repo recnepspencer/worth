@@ -130,7 +130,8 @@ fn chain(disk: &RamDisk, version: Option<u64>) -> Home<Ledger> {
     };
     let builder = Home::<Ledger>::builder(RamMedia::new(disk), config().workers(policy));
     let builder = match version {
-        None => builder,
+        // v2-guard: global-footprint compare the ledger against a fully ordered reference
+        None => builder.footprint(Entry::POSITION, |_| Footprint::All),
         Some(1) => builder.footprint(Entry::POSITION, |r| Footprint::Keys(vec![r])),
         Some(v) => builder.footprint_versioned(Entry::POSITION, v, |r| Footprint::Interval {
             low: r as i64,
@@ -188,7 +189,6 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
         .unwrap();
     if after.is_some() {
         assert_eq!(receipt.derived().dag_waves, 3);
-        assert_eq!(receipt.derived().speculated_attempted, 0);
     }
     let pin = s.pin().unwrap();
     items
@@ -198,7 +198,7 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
 }
 
 #[test]
-fn enabling_footprints_restores_the_clean_carry_between_edited_endpoints() {
+fn replacing_a_shared_footprint_restores_the_clean_carry_between_edited_endpoints() {
     let serial = upgraded_chain(None, None);
     assert_eq!(serial, [10, 12, 42]);
     assert_eq!(upgraded_chain(None, Some(2)), serial);
@@ -219,7 +219,8 @@ fn route(hinted: bool) -> Vec<u8> {
     let builder = if hinted {
         builder.footprint(Entry::POSITION, |pos| Footprint::Keys(vec![pos]))
     } else {
-        builder
+        // v2-guard: global-footprint compare the ledger against a fully ordered reference
+        builder.footprint(Entry::POSITION, |_| Footprint::All)
     };
     let home = builder
         .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))

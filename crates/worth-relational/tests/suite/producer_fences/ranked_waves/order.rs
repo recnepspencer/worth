@@ -10,7 +10,7 @@ fn an_inherited_child_stage_preempts_the_next_rank() {
     });
     let schema = items(Probe::Child, calls.clone())
         .aspect(AspectDecl::field(CHILD, ITEM, FieldPolicy::Open))
-        .derived(child.ranked(RANK, OWNER, 2))
+        .derived(child.ranked_auto(RANK, OWNER, &[], &[]))
         .build()
         .unwrap();
     let mut twins = Twins::new(schema);
@@ -23,8 +23,8 @@ fn an_inherited_child_stage_preempts_the_next_rank() {
     });
     assert_eq!(twins.answer(reader), Value::UInt(1));
     // The stale empty probe retries only once, after the child settled.
-    assert_eq!(calls.0.lock().unwrap().calls, [2, 3, 0, 0]);
-    assert!(twins.reports[1].speculated_rejected > 0);
+    assert_eq!(calls.0.lock().unwrap().calls, [2, 4, 0, 0]);
+    assert!(twins.reports[1].dag_waves > 1);
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn blocked_predecessor_reads_resume_on_the_accepted_prefix() {
     });
     let mut twins = Twins::new(
         ranked()
-            .derived(sum.ranked(RANK, OWNER, 1).reads_indexes())
+            .derived(sum.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
             .build()
             .unwrap(),
     );
@@ -74,7 +74,7 @@ fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
     });
     let twins = Twins::new(
         ranked()
-            .derived(refuse.ranked(RANK, OWNER, 1).reads_indexes())
+            .derived(refuse.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
             .build()
             .unwrap(),
     );
@@ -134,7 +134,7 @@ fn a_late_probe_checks_every_write_in_the_prefix() {
         ids.map(|id| twins.answer(id)),
         [0, 0, 0, 1].map(Value::UInt)
     );
-    assert_eq!(calls.0.lock().unwrap().calls, [2, 2, 2, 3]);
+    assert_eq!(calls.0.lock().unwrap().calls, [2, 2, 2, 4]);
     twins.commit(|tx| {
         for (id, x) in ids.into_iter().zip([30, 11, 21, 1]) {
             tx.put(id, SCORE, vec![Value::Int(x)]).unwrap();
@@ -142,5 +142,5 @@ fn a_late_probe_checks_every_write_in_the_prefix() {
     });
     // The old image at zero leaves rank four's closed interval.
     assert_eq!(twins.answer(ids[3]), Value::UInt(0));
-    assert_eq!(calls.0.lock().unwrap().calls, [4, 4, 4, 6]);
+    assert_eq!(calls.0.lock().unwrap().calls, [4, 4, 4, 8]);
 }

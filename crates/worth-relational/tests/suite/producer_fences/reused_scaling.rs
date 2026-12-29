@@ -33,8 +33,13 @@ fn chained(ranked: bool, runs: &Runs) -> Schema {
     let mut schema = members();
     if ranked {
         let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
-        schema = schema.aspect(field).derived(posting);
-        sum = sum.ranked(RANK, OWNER, 1);
+        schema = schema
+            .aspect(field)
+            .derived(posting.footprint(RANK, |cell| {
+                let [Value::UInt(rank)] = cell else { panic!() };
+                Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+            }));
+        sum = sum.ranked_auto(RANK, OWNER, &[], &[]);
     }
     schema
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))

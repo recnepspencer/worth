@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Crossing, Edit, HeapNodeStore, PTree, RegionLaw};
 use worth_signal::{
-    Batch, Graph, Invalidation, NodeId, OutsidePhase, Pending, Reads, RowChange, SettleReport,
-    SettledRead, Signal, SourceId,
+    Batch, Graph, Invalidation, NodeId, Pending, Reads, RowChange, SettleReport, SettledRead,
+    Signal, SourceId,
 };
 
 use crate::{serial, stamp, Cell};
@@ -83,21 +83,6 @@ pub(crate) fn moved(before: At, after: At) -> Crossing<Spans> {
     Crossing { before, after }
 }
 
-/// One commit's evidence, as a host retains it for a proposal's proof.
-pub(crate) struct Written {
-    pub crossings: Vec<(SourceId, Crossing<Spans>)>,
-    pub keys: Vec<(SourceId, u64)>,
-}
-
-impl Written {
-    pub fn phase(&self) -> OutsidePhase<'_, u64, Spans> {
-        OutsidePhase {
-            crossings: &self.crossings,
-            keys: &self.keys,
-        }
-    }
-}
-
 /// A graph whose readers each answer the sum of the row ids in one span,
 /// looked up in the host's index outside the graph.
 #[derive(Clone)]
@@ -146,7 +131,7 @@ impl Plane {
     }
 
     /// Moves each row to its new place in one commit.
-    pub fn write(&mut self, moves: &[(u64, At)]) -> (Invalidation<Spans>, Written) {
+    pub fn write(&mut self, moves: &[(u64, At)]) -> Invalidation<Spans> {
         self.seq += 1;
         let at = stamp(self.seq);
         let (mut edits, mut changes) = (Vec::new(), Vec::new());
@@ -175,13 +160,8 @@ impl Plane {
         self.rows = self.rows.edit_batch(edits).unwrap();
         let mut batch = Batch::new();
         batch.rows(self.source, self.rows.clone(), changes);
-        batch.crossings(self.source, crossings.clone());
-        let invalidation = self.graph.commit(at, batch).unwrap();
-        let written = Written {
-            crossings: crossings.into_iter().map(|c| (self.source, c)).collect(),
-            keys: moves.iter().map(|(key, _)| (self.source, *key)).collect(),
-        };
-        (invalidation, written)
+        batch.crossings(self.source, crossings);
+        self.graph.commit(at, batch).unwrap()
     }
 
     /// Runs every dirty reader of a span once; the readers run, in order.

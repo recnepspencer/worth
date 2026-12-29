@@ -1,5 +1,6 @@
 /- Assumptions & Code-Path Map
-System guarantee. disjoint_commute proves independence of two footprint
+System guarantee. admission_exact excludes every producer without an
+authored projection, stage projection or justified barrier. disjoint_commute proves independence of two footprint
 updates. kahn_serial proves full state equality for arbitrary finite dirty
 lists in precedence order. same_wave_refused covers any earlier write
 present in a reader's actual dependency set, including an empty posting.
@@ -31,6 +32,11 @@ Modeled Rust paths and assumptions.
   The graph reports blocked reads or marks affected readers. Complete
   read capture and disjoint keyed ownership are refinement obligations.
   The omitted-check mutant accepts the stale attempt instead of retrying.
+* crates/worth-relational/src/schema/stages.rs projections resolves
+  each producer independently. Inputs represent validated projections
+  and a checked barrier reason. The fallback, stage override and ignored
+  barrier mutants exercise admission before sibling grouping. Root
+  resolution and projection code are outside this model.
 * crates/worth-relational/src/schema/stages.rs bind rejects leftover
   vertices (cycle mutant). The vector runs through the public host in
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
@@ -44,10 +50,27 @@ Unmodeled Rust paths. Index encoding, storage hydration, stage
 internals, recovery, policy, naming conflicts and execution budgets.
 
 Rust witnesses:
+  crates/worth-relational/tests/suite/producer_fences/ranked_waves/footprint.rs::admission_matches_the_verified_contracts
   crates/worth-value/tests/suite/footprint.rs::lean_box_vectors_match_point_and_batch_coverage
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
 -/
 namespace FootprintDag
+
+-- Refusal, root, derived and global, in that order. Each case starts
+-- with a single ranked producer, or an earlier source for a projection.
+def contract (root projection barrier : Bool) : Nat :=
+  if barrier then 3 else if projection then 2 else if root then 1 else 0
+
+theorem admission_exact (root projection barrier : Bool) :
+    contract root projection barrier ≠ 0 ↔ root ∨ projection ∨ barrier := by
+  cases root <;> cases projection <;> cases barrier <;> decide
+
+def admissionCases := [contract false false false, contract true false false,
+  contract true true false, contract false false true, contract true false true]
+
+def admissionVector : List Nat := [0, 1, 2, 3, 3]
+
+theorem admission_conforms : admissionCases = admissionVector := by decide
 
 structure Region where
   low : Fin 3 → Int

@@ -53,17 +53,6 @@ impl DerivedDecl {
         (aspect, index)
     }
 
-    /// Bind an output to its authored rank, disclosure owner and fixed stage.
-    #[must_use]
-    pub fn ranked(mut self, field: SchemaAspectId, owner: SchemaAspectId, stage: u16) -> Self {
-        self.order = Order::Ranked {
-            field,
-            owner,
-            stage,
-        };
-        self
-    }
-
     pub(crate) fn rank_input(&self) -> Option<SchemaAspectId> {
         match self.order {
             Order::Index(field) => Some(field),
@@ -137,7 +126,8 @@ impl DerivedReads<'_, '_> {
             self.position = Some(Position::Ranked { rank, stage });
             // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
-                self.produced(self.subject, source)?;
+                let root = self.reader_root()?;
+                self.produced(root, source)?;
             }
         } else {
             self.position = decl.terminal.map(Position::Terminal);
