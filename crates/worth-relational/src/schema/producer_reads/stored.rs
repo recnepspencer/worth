@@ -73,7 +73,7 @@ impl DerivedReads<'_, '_> {
 
     pub(super) fn unread(&mut self, error: crate::Error) -> Unproduced {
         if let crate::Error::Store(fault) = error {
-            self.unavailable(Arc::new(fault))
+            self.unavailable(fault)
         } else {
             Unproduced::refused("a spilled producer input differs from its reference")
         }

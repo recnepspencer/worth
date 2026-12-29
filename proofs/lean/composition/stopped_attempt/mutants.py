@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,12 @@ MODEL = "StoppedAttempt.lean"
 MUTANTS: list[tuple[str, str, str]] = [
     ("consult the callback before the remembered fault",
      "  | some stop, _ => .error stop\n",
-     "  | some _, .no reason => .ok (.no reason)\n  | some stop, .yes _ => .error stop\n"),
+     "  | some _, .no reason => .ok (.no reason)\n  | some stop, _ => .error stop\n"),
+    ("replace an earlier budget stop with cancellation",
+     "w.met.or (some .cancelled)", "some .cancelled"),
+    ("save a refused demand",
+     "if clean then result.toOption.toList else []",
+     "if clean then result.toOption.toList else [.yes 0]"),
     ("keep the meter only in scopes with lookups",
      "(units : Nat) : Option Stop × Work :=\n  w.charge units",
      "(units : Nat) : Option Stop × Work :=\n  if _lookups then w.charge units else (none, w)"),
@@ -35,7 +41,7 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("store a stop with the refusal tag",
      "  | .stopped _ => none\n", "  | .stopped _ => some (2, 0)\n"),
     ("record a memo stop only in typed parents",
-     "heard && (typed || ends stop)", "heard && typed"),
+     "(heard && typed) || ends stop", "heard && typed"),
     ("give preview settlement its own root",
      "def settlementWork (w : Work) : Work := w",
      "def settlementWork (_ : Work) : Work := {}"),
@@ -62,11 +68,28 @@ def kill(label: str, production: str, mutant: str) -> bool:
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / HERE.name
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
-        (project / MODEL).write_text(source.replace(production, mutant))
+        changed = source.replace(production, mutant)
+        (project / MODEL).write_text(changed)
         result = build(project)
-    errors = (result.stdout + result.stderr).count("error:")
-    killed = result.returncode != 0 and errors > 0
-    print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {errors} |")
+    # Reject malformed models. Every diagnostic must be inside a proof,
+    # and report a failed proof obligation rather than a parser error.
+    log = result.stdout + result.stderr
+    diagnostics = re.findall(r"error: StoppedAttempt\.lean:(\d+):\d+: (.*)", log)
+    lines = changed.splitlines()
+    def proof(line: str, message: str) -> str:
+        declaration = next((s for s in reversed(lines[:int(line)])
+                            if s and not s[0].isspace()), "")
+        if not declaration.startswith("theorem "):
+            return ""
+        if not message.startswith(("unsolved goals", "Tactic", "Type mismatch",
+                                   "Application type mismatch", "failed to synthesize")):
+            return ""
+        return declaration.split()[1]
+    proofs = [proof(*diagnostic) for diagnostic in diagnostics]
+    killed = result.returncode != 0 and bool(proofs) and all(proofs)
+    if not killed:
+        print(diagnostics, file=sys.stderr)
+    print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {', '.join(sorted(set(proofs)))} |")
     return killed
 
 
@@ -74,7 +97,7 @@ def main() -> int:
     if build(HERE).returncode != 0:
         print("the unmutated project does not build", file=sys.stderr)
         return 1
-    print("| Mutant | Result | Lean errors |\n|---|---|---|")
+    print("| Mutant | Result | Failed proofs |\n|---|---|---|")
     # Each build has its own copy, so they run side by side.
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         killed = list(pool.map(lambda mutant: kill(*mutant), MUTANTS))

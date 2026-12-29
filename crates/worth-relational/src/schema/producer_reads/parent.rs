@@ -173,7 +173,6 @@ impl<'r> DerivedReads<'r, '_> {
         let uncaught = self.stopped.is_some()
             || self.undisclosed
             || self.pending.is_some()
-            || self.fault.is_some()
             || self.standing.is_some();
         if self.image != Image::Standing || uncaught {
             return result;

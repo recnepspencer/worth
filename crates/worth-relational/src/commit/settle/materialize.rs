@@ -67,7 +67,6 @@ pub(super) fn materialize(
                 ProducerFailure::Stopped(stop) => Error::Exec(*stop),
                 ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
                 ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
-                ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
                 ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
             })?;
             let Some(placement) = locate(&mut tx.rows, entity)? else {

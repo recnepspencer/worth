@@ -126,3 +126,69 @@ fn only_a_pinned_checkpoint_releases_shared_write_logs() {
     assert_eq!(first, second);
     assert_eq!(worth_value::encode_column(&*first).unwrap(), bytes);
 }
+
+#[test]
+fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
+    use worth_exec::{ExecutionBudget, ExecutionStop};
+    for charge_first in [false, true] {
+        let schema = Schema::builder()
+            .table(MEMBER)
+            .aspect(AspectDecl::field(OWNER, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
+            .derived(DerivedDecl::tracked(WINNER, move |reads, id| {
+                let changed = reads.get(id, OWNER)?.is_some();
+                if changed && charge_first {
+                    drop(reads.charge(1 << 30));
+                }
+                let input = reads.get(id, SCORE);
+                if changed {
+                    assert!(input.is_err());
+                    if !charge_first {
+                        drop(reads.charge(1 << 30));
+                    }
+                }
+                Ok(DerivedOutput::Absent)
+            }))
+            .build()
+            .unwrap();
+        let db = Race::new(schema);
+        db.genesis.pages.activate(&db.store).unwrap();
+        let mut tx = db.begin(&db.genesis, 1);
+        let id = tx.create(MEMBER, 0, ScopeKey::DEFAULT).unwrap();
+        tx.put(id, SCORE, vec![Value::text("x".repeat(65536))])
+            .unwrap();
+        // Publish the reference without flushing its private overlay.
+        let overlay = db.store.blobs().overlay();
+        let prepared = Prepared::seal_tx(
+            tx,
+            None,
+            None,
+            ExecutionRequestPolicy::Serial,
+            &overlay,
+            &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
+        )
+        .unwrap();
+        let (delta, snapshot) = prepared.admit_on_root(&db.genesis, None).unwrap().unwrap();
+        let mut root = (*db.genesis).clone();
+        let mut stage = worth_relational::stage(&root, &db.schema, &delta, snapshot).unwrap();
+        let stamp = Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(1));
+        worth_relational::splice(&mut root, &mut stage, LogPosition { lsn: 1, stamp }).unwrap();
+        drop((overlay, prepared, stage, delta));
+        let mut tx = db.begin(&Arc::new(root), 2);
+        tx.put(id, OWNER, vec![Value::Int(1)]).unwrap();
+        let budget =
+            ExecutionBudget::bounded((1 << 20).try_into().unwrap(), std::num::NonZeroU64::MAX);
+        let work = issue_root_work(
+            ExecutionRequestPolicy::Serial,
+            budget,
+            uncancellable_token(),
+        );
+        let error = worth_relational::settle_unsealed(&mut tx, &work).unwrap_err();
+        if charge_first {
+            assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+        } else {
+            assert!(matches!(error, Error::Store(_)), "{error:?}");
+        }
+    }
+}

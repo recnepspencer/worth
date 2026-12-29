@@ -142,7 +142,7 @@ impl Work {
                 None => return Ok(()),
             },
         };
-        self.refusals.count();
+        self.refusals.record(Some(stop));
         Err(stop)
     }
 
@@ -170,10 +170,9 @@ impl Work {
         self.refused.get()
     }
 
-    /// What the whole request refused, this work and every other piece of
-    /// it, to be read by an owner that sees no piece's own work.
+    /// Observe the executing piece through a shared request snapshot.
     pub fn refusals(&self) -> Refusals {
-        self.refusals.clone()
+        self.refusals.observe()
     }
 
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
@@ -225,7 +224,8 @@ impl Work {
             },
         };
         self.refused.set(true);
-        self.refusals.count();
+        self.refusals
+            .record((!matches!(refusal, Error::NestedBudgetExceeded(_))).then_some(refusal));
         Err(refusal)
     }
 
@@ -270,6 +270,32 @@ impl Work {
         }
     }
 
+    /// A synchronous scope always settles here. Share the current observation
+    /// so the callback can charge either work without losing a refusal.
+    pub(crate) fn nested_child(&self, ceilings: StaticCeiling, allowance: Allowance) -> Work {
+        let mut child = self.spawner().child(self.policy(), allowance);
+        child.nested = Some(ceilings);
+        child.refusals = self.refusals();
+        child
+    }
+
+    pub(crate) fn run_piece<R, E>(
+        self,
+        piece: impl FnOnce(&Work) -> Result<R, E>,
+    ) -> Attempt<R, E> {
+        // Capture inside the child lifetime. An unwound speculative piece
+        // cannot be reused, and a reached one still has a ledger to settle.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&self)));
+        Attempt {
+            result,
+            spent: self.ledger.get(),
+            demand: self.demand.get().peak(self.ledger.get()),
+            refused: self.refused.get(),
+            exceeded: self.exceeded.get(),
+            stopped: self.stopped.get(),
+        }
+    }
+
     /// Commit the serial piece before exposing its result to any caller.
     /// A reached unwind carries its charges through ordered pieces and nested scopes
     /// until the enclosing ordered operation can name its input index.
@@ -284,6 +310,10 @@ impl Work {
         let held = self.ledger.get();
         let spent = attempt.spent;
         self.record_demand(held, attempt.demand);
+        // Only ordered pieces had a separate observation to report.
+        if index.is_some() && (attempt.refused || attempt.stopped.is_some()) {
+            self.refusals.record(attempt.exceeded.or(attempt.stopped));
+        }
         self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {
@@ -365,12 +395,6 @@ impl Spawner {
         self.cancellation.is_cancelled()
     }
 
-    /// The same spawner, for pieces of a nested scope bounded by `ceilings`.
-    pub(crate) fn within(mut self, ceilings: StaticCeiling) -> Self {
-        self.nested = Some(ceilings);
-        self
-    }
-
     /// Runs `piece` under a child of `policy` that may spend `allowance`.
     pub(crate) fn attempt<R, E>(
         &self,
@@ -379,17 +403,7 @@ impl Spawner {
         piece: impl FnOnce(&Work) -> Result<R, E>,
     ) -> Attempt<R, E> {
         let child = self.clone().child(policy, allowance);
-        // Capture inside the child lifetime. An unwound speculative piece
-        // cannot be reused, and a reached one still has a ledger to settle.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&child)));
-        Attempt {
-            result,
-            spent: child.ledger.get(),
-            demand: child.demand.get().peak(child.ledger.get()),
-            refused: child.refused.get(),
-            exceeded: child.exceeded.get(),
-            stopped: child.stopped.get(),
-        }
+        self.refusals.attempt(|| child.run_piece(piece))
     }
 
     fn child(self, policy: ExecutionRequestPolicy, allowance: Allowance) -> Work {

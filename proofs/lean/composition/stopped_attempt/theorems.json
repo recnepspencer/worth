@@ -4,6 +4,14 @@
   ],
   "theorems": [
     {
+      "name": "StoppedAttempt.decide_follows_work",
+      "type": "open StoppedAttempt in ∀ (rules : List (Bool × Call)) (w : Work) (stop : Stop), decideAll rules w = some (.stopped stop) ↔ ruling rules w = some stop"
+    },
+    {
+      "name": "StoppedAttempt.competing_vector",
+      "type": "open StoppedAttempt in competingObservations = competingVector"
+    },
+    {
       "name": "StoppedAttempt.stop_is_absorbing",
       "type": "open StoppedAttempt in ∀ (request : Request) (w : Work) (stop : Stop), interruption request w = some stop → (attempt request w).failure = some (.stopped stop) ∧ (attempt request w).passed = false ∧ (attempt request w).stored = [] ∧ (attempt request w).published = false"
     },
@@ -17,7 +25,7 @@
     },
     {
       "name": "StoppedAttempt.stopped_job_answers_its_stop",
-      "type": "open StoppedAttempt in ∀ (body : Call) (w : Work) (stop : Stop), (trace body w).work.met = some stop → job body w = (.error stop, (trace body w).finished)"
+      "type": "open StoppedAttempt in ∀ (body : Call) (w : Work) (stop : Stop), firstRequest w (trace body w).charges = some stop → job body w = (.error stop, (trace body w).finished)"
     },
     {
       "name": "StoppedAttempt.heard_stop_ends_a_demand",

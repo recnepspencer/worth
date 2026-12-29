@@ -72,6 +72,7 @@ impl Home {
         (resolutions, publication): (&Resolutions, &Publication),
         seen: Option<(Reader, &'v (ReadView, ReadView))>,
     ) -> Result<Reviewed<'v>, Error> {
+        work.checkpoint()?;
         let (into, from, (advance, bases)) = self.plan(root, target, source)?;
         let up_to_date = advance == MergeAdvance::UpToDate;
         let inputs = merge_inputs(root, (into, from), &bases)?;

@@ -200,3 +200,33 @@ fn a_loan_debits_the_prefix_once_even_when_the_piece_fails_or_hides_a_denial() {
         .unwrap();
     }
 }
+
+#[test]
+fn a_discarded_attempt_reports_no_refusal_to_its_parent() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    for observe_before in [false, true] {
+        let work = issue_root_work(
+            policies()[1],
+            crate::budget(Some(5), None),
+            uncancellable_token(),
+        );
+        let observed = observe_before.then(|| work.refusals());
+        let stale = AtomicBool::new(true);
+        work.map_ordered_checked(
+            &[0, 1],
+            |piece, &item| {
+                if item == 0 && stale.load(Ordering::SeqCst) {
+                    assert!(piece.charge(6, ChargedBytes::ZERO).is_err());
+                }
+                Ok::<_, Error>(())
+            },
+            |&item| item != 0 || !stale.swap(false, Ordering::SeqCst),
+        )
+        .unwrap();
+        assert!(!stale.into_inner());
+        let observed = observed.unwrap_or_else(|| work.refusals());
+        assert_eq!((observed.seen(), observed.stop()), (0, None));
+        assert_eq!(work.exceeded(), None);
+    }
+}

@@ -61,10 +61,7 @@ fn settles(produced: &Produced) -> bool {
     match produced {
         Ok(_) | Err(ProducerFailure::Refused(_)) => true,
         Err(
-            ProducerFailure::Stopped(_)
-            | ProducerFailure::Store(_)
-            | ProducerFailure::Undisclosed
-            | ProducerFailure::Order(_),
+            ProducerFailure::Stopped(_) | ProducerFailure::Undisclosed | ProducerFailure::Order(_),
         ) => false,
     }
 }
@@ -93,10 +90,7 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write(fields)
         }
         Err(
-            ProducerFailure::Stopped(_)
-            | ProducerFailure::Store(_)
-            | ProducerFailure::Undisclosed
-            | ProducerFailure::Order(_),
+            ProducerFailure::Stopped(_) | ProducerFailure::Undisclosed | ProducerFailure::Order(_),
         ) => Err(ValueError::NonCanonical {
             reason: "a stop or a failed, denied or out-of-order read is never a settled output",
         }),

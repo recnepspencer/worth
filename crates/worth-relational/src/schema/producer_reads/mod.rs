@@ -50,7 +50,6 @@ pub(crate) enum ProducerFailure {
     Undisclosed,
     Order(&'static str),
     Refused(String),
-    Store(Arc<worth_store::Error>),
 }
 
 pub(crate) enum ProbeRows<'a> {
@@ -144,7 +143,6 @@ pub struct DerivedReads<'r, 'g> {
     standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
-    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -178,7 +176,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             standing: None,
             pending: None,
             deferred,
-            fault: None,
         }
     }
 
@@ -204,9 +201,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
         if let Some(wait) = self.pending {
             return Err(wait);
-        }
-        if let Some(fault) = self.fault {
-            return Ok(Err(ProducerFailure::Store(fault)));
         }
         if let Some(reason) = self.standing {
             return Ok(Err(ProducerFailure::Order(reason)));
@@ -288,19 +282,19 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
-            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
             // A live producer always takes precedence over the reopen
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
-                Some(fault) => Err(self.unavailable(Arc::new(fault))),
+                Some(fault) => Err(self.unavailable(fault)),
                 None => Err(unproduced()),
             },
         }
     }
 
-    fn unavailable(&mut self, fault: Arc<worth_store::Error>) -> Unproduced {
-        self.fault.get_or_insert(fault);
-        Unproduced::refused("a producer input could not be loaded")
+    fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
+        let wait = self.reads.fail(crate::Error::Store(fault));
+        self.pending.get_or_insert(wait);
+        wait.into()
     }
 
     /// The entity `aspect` of `entity` points to through its field

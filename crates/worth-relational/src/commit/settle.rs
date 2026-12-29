@@ -383,6 +383,7 @@ impl Stages<'_> {
 /// [rehearsal](Tx::rehearsal). It spends `work`, the request's own, and
 /// refuses with the stop that ends it.
 pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
+    work.checkpoint()?;
     tx.retire_unwitnessed()?;
     if let Some(settlement) = settle(tx, work, false)? {
         tx.rehearsed(settlement, work)?;

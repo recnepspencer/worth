@@ -47,8 +47,7 @@ use crate::{Error, Timestamp};
 /// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
 pub struct PinnedSnapshot<P> {
     pinned: Arc<Pinned>,
-    /// What the job reading it refused, if one does. A demand worked out
-    /// beside a refusal is answered but not kept.
+    /// Refusals in the job piece executing this demand.
     refusals: Option<Refusals>,
     program: PhantomData<fn() -> P>,
 }
