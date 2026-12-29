@@ -343,9 +343,11 @@ fn seeded_posture_changes_preserve_due_work_across_rewinds_and_crashes() {
             home.set_schedule_posture(timer).unwrap();
             let outbound = EffectPosture::Scoped([turn].into());
             home.set_effect_posture(outbound.clone()).unwrap();
-            home.undo(MAIN, None).unwrap();
+            home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
             assert_eq!(home.schedule_posture().unwrap(), timer, "seed {seed}");
-            home.redo(MAIN, None).unwrap();
+            home.expected_head(MAIN)
+                .and_then(|head| home.redo(&head, &head, None))
+                .unwrap();
             if bits & 2 != 0 {
                 disk.crash();
                 drop(home);

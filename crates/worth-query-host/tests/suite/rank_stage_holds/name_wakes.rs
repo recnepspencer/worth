@@ -32,7 +32,10 @@ fn a_completed_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
     // avoids waking Raise on the removal of the original stud.
     rig.edit(&[(1, Edit::Plan(split))]).unwrap();
     let side = rig.name_of(rig.stud("a"));
-    rig.s.history().undo().unwrap();
+    rig.s
+        .history()
+        .undo(&rig.s.expected_head().unwrap())
+        .unwrap();
     watch_split(&rig, side);
     rig.edit(&[(1, Edit::Plan(split)), (2, Edit::Delete)])
         .unwrap();

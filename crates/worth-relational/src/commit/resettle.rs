@@ -75,6 +75,7 @@ impl Tx {
         tx.rows = self.rows.onto(tx.rows.base().clone());
         tx.home = self.home.onto(tx.home.base().clone());
         tx.effects.clone_from(&self.effects);
+        tx.blobs.inputs.clone_from(&self.blobs.inputs);
         tx.delegated.clone_from(&self.delegated);
         tx.undo_group = self.undo_group;
         tx.audits = self.audits;

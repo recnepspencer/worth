@@ -13,7 +13,38 @@ use crate::home::PrincipalId;
 use crate::schema::{EntityLayout, Written};
 use crate::Error;
 
+/// A typed source slot, without a caller-supplied digest or storage key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectField {
+    entity: EntityId,
+    index: usize,
+}
+
+impl EffectField {
+    pub fn new<E: WorthEntity, F: crate::BlobSlot, const I: u16>(
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Self {
+        Self {
+            entity: id.id(),
+            index: field.index(),
+        }
+    }
+}
+
 impl<P, A> Draft<'_, P, A> {
+    /// Resolve a governed attachment in this attempt for a typed effect.
+    pub fn effect_input(
+        &mut self,
+        field: EffectField,
+        agent: PrincipalId,
+        purpose: crate::PurposeId,
+    ) -> Result<crate::EffectInput, Error> {
+        let layout = self.core.lowered.layout(field.entity.table())?;
+        let aspect = layout.aspect_of(field.index)?;
+        Ok(self.tx.effect_input(field.entity, aspect, agent, purpose)?)
+    }
+
     /// Inserts `row` as a new entity.
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where

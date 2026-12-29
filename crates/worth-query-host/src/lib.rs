@@ -71,7 +71,7 @@ pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
-pub use history::{Bookmark, HistoryLine, HistoryStep};
+pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
     ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
@@ -113,8 +113,8 @@ pub use session::{
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, PreparedPreview, Run, RunKey,
-    SecretSlot, StagedPreview, Transition,
+    action_intent, Acted, Committed, Draft, EditStage, EditView, EffectField, PreparedPreview, Run,
+    RunKey, SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{
@@ -159,14 +159,15 @@ pub use worth_relational::{
 };
 pub use worth_relational::{
     Birth, ConflictKind, DurabilityPolicy, EdgeDirection, EntityName, ExpectedHeadToken,
-    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision,
-    MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName, Sharing,
-    Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION, MAIN,
+    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
+    MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
+    ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION,
+    HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
-    EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
-    SchedulePosture,
+    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
+    EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound,
+    ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{

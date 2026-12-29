@@ -339,7 +339,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     }
 
     /// Keeps the first store error and refuses the read.
-    pub fn fail(&mut self, error: N::Error) -> Pending {
+    fn fail(&mut self, error: N::Error) -> Pending {
         self.failure.get_or_insert(StoreFault::Storage(error));
         Pending(Wait::SourceRead)
     }

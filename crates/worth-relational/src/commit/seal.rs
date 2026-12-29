@@ -183,7 +183,7 @@ pub(crate) fn seal(
             Some(source)
         }
         Some(MergeSeal::Direct { disclose, .. }) => {
-            if !tx.derived_conflicts().is_empty()
+            if tx.has_disputes()
                 && let Some(from) = tx.advancing.merge_source
                 && tx.authority.disclosure_audience().is_some()
             {
@@ -191,13 +191,14 @@ pub(crate) fn seal(
             }
             None
         }
-        None if !tx.derived_conflicts().is_empty()
-            && tx.authority.disclosure_audience().is_some() =>
-        {
+        None if tx.has_disputes() && tx.authority.disclosure_audience().is_some() => {
             return Err(Error::ReleaseUnavailable);
         }
         None => None,
     };
+    if let Some((_, fault)) = tx.unreadable_disputes().first() {
+        return Err(Error::Store((**fault).clone()));
+    }
     if !tx.derived_conflicts().is_empty() {
         return Err(Error::MergeConflicts {
             conflicts: tx.derived_conflicts().len(),
@@ -212,6 +213,7 @@ pub(crate) fn seal(
         return Err(Error::EffectPosture { branch: tx.branch });
     }
     tx.retain_references(blobs, &writes, &home)?;
+    let gesture = tx.gesture_evidence(settled.as_ref())?;
     let (state, report, settled, materialized) = match settled {
         Some(result) => (
             Some(result.state),
@@ -242,6 +244,7 @@ pub(crate) fn seal(
     let mut snapshot = if governed || tx.audits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
+        snapshot.gesture = gesture;
         if governed {
             tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
         }

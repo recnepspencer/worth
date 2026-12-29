@@ -265,7 +265,7 @@ fn history_views_and_undo_redo_preserve_inline_payloads_across_checkpoints() {
 
     // Undo back 3 commits -> checkpoint -> reopen -> redo back up -> payloads 100% intact.
     for _ in 0..3 {
-        home.undo(MAIN, None).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     }
     home.checkpoint().unwrap();
     let undone = home.view(MAIN, reader, None).unwrap();
@@ -273,7 +273,9 @@ fn history_views_and_undo_redo_preserve_inline_payloads_across_checkpoints() {
     assert!(undone.get(entities[4], LABEL).unwrap().is_none());
 
     for _ in 0..3 {
-        home.redo(MAIN, None).unwrap();
+        home.expected_head(MAIN)
+            .and_then(|head| home.redo(&head, &head, None))
+            .unwrap();
     }
     home.checkpoint().unwrap();
     let redone = home.view(MAIN, reader, None).unwrap();

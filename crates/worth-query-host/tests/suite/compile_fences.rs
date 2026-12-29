@@ -25,10 +25,14 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 71] = [
+const CHECK_ONLY_UI_FILES: [&str; 75] = [
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
+    "undo_without_head.rs",
+    "undo_with_commit.rs",
+    "redo_with_branch.rs",
+    "forge_redo_offer.rs",
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
@@ -124,4 +128,9 @@ fn compile_fences_enforce_facade_and_declaration_seals() {
     for file in CHECK_ONLY_UI_FILES {
         cases.compile_fail(format!("tests/suite/ui/{file}"));
     }
+}
+
+#[test]
+fn history_journey_compiles() {
+    trybuild::TestCases::new().pass("tests/suite/compile_fences/history_journey.rs");
 }

@@ -34,7 +34,7 @@ pub use claim::UniqueClaimRow;
 pub use commit_write::CommitWrite;
 pub use directory::DirectoryRow;
 pub use effect::EffectDisposition;
-pub use effect::EffectRow;
+pub use effect::{EffectInput, EffectRow};
 pub(crate) use effect::{EffectProgress, PayloadCell};
 pub use grant::GrantRow;
 pub use home::{CustodyRow, MergeReviewRow, ReferenceMarkerRow, TagRow};

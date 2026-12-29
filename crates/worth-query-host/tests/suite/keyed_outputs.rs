@@ -307,9 +307,9 @@ fn undo_redo_fork_and_reopen_keep_each_branchs_ownership() {
     let ids = lines(&s);
     let fees = charges(&s);
     change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(lines(&s), ids);
-    s.history().redo().unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(lines(&s), &ids[..1]);
     let fork = s.branches().create("alternative").unwrap();
     s.branches().switch(fork).unwrap();

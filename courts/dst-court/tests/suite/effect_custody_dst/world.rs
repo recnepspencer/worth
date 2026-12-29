@@ -271,7 +271,12 @@ impl World {
     fn undo(&mut self, step: usize, trace: &mut Trace) {
         trace.op(step, "undo");
         let before = self.rows();
-        match self.run(|home| home.undo(MAIN, None)) {
+        match self.run(|home| {
+            home.undo(
+                &home.expected_head(MAIN).expect("observe history head"),
+                None,
+            )
+        }) {
             None | Some(Err(Error::NothingToUndo)) => {}
             Some(Ok(_)) => {
                 let withdrawn = self.rows().into_iter().zip(before).any(|(after, before)| {
@@ -300,7 +305,10 @@ impl World {
 
     fn redo(&mut self, step: usize, trace: &mut Trace) {
         trace.op(step, "redo");
-        match self.run(|home| home.redo(MAIN, None)) {
+        match self.run(|home| {
+            home.expected_head(MAIN)
+                .and_then(|head| home.redo(&head, &head, None))
+        }) {
             None | Some(Err(Error::NothingToRedo)) => {}
             Some(Ok(_)) => self.tally.note("redo"),
             Some(Err(error)) => panic!("redo: {error:?}"),

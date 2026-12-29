@@ -70,7 +70,8 @@ pub fn detached_compute<R>(
 }
 
 fn check_stop(work: &Work) -> Result<(), Error> {
-    // Every charge checkpoints first, so an observed ceiling came first.
+    // Every charge checkpoints first. A ceiling already reached
+    // therefore precedes any cancellation observed here.
     if let Some(stop) = work.exceeded() {
         return Err(stop.into());
     }

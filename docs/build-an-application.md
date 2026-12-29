@@ -2820,7 +2820,7 @@ match live.poll()? {
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
+  session. After `history().undo(&seen)`, `history().redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -3115,8 +3115,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
-- **Undo and history.** `session.history()` provides `undo`, `redo`,
-  `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
+- **Undo and history.** Take `let (seen, pin) = session.durable_head_pin()?`
+  and show `pin.commit_log(None, limit)?`. Pass that token to
+  `session.history().undo(&seen)?` or `session.history().redo(&seen)?`.
+  For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
+  `Selected` step publishes nothing. A `Moved` step has landed even if
+  `selected` is false. Keep its head or the write's `Committed::head()`
+  for the next decision. Refresh stale observations on `HeadMoved`.
+  See [history movements](primitives.md#history-movements). A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
   `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
@@ -3371,6 +3377,37 @@ a new lease. A replacement branch with the same name has a new identity.
 When `MAIN` already forbids direct writes, fork a feature first. Enqueue
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
+
+### Give a worker a version of a blob field
+
+Set `WorthJob::MAX_INPUT_BLOBS` to enable input attachments (default zero,
+maximum 64). Bound each object with `MAX_INPUT_BLOB_BYTES` and their sum
+with `MAX_INPUT_BYTES` (both default to 64 MiB). Set
+`MAX_DOWNLOAD_CHUNK_BYTES` for one read (default 1 MiB, maximum 64 MiB).
+
+```rust,ignore
+let source = worth_query_host::EffectField::new(document, Document::DATA);
+let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
+```
+
+Keep the returned job ID. It commits to the ordered fields and their content
+digests. Replacing an attachment changes the ID for a new request. Retries
+of the original job keep the original bytes. Enqueue requires the requester
+and the agent acting for the job's purpose to see the source. Clearing the
+field leaves the original bytes available to the job. Deleting the source
+row or withdrawing access stops subsequent reads.
+
+The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
+to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
+a work ledger. For HTTP, mount the same completion routes described below
+and POST an encoded `JobDownload` column to `/jobs/input` with the signed
+lease, input handle, byte offset and positive length. A 200 response carries
+raw bytes. Resume at the first byte still needed. A short response, including
+an empty response at the end, means EOF. Use the latest lease after renewal.
+A handle alone grants no access.
+
+The ledger releases the input references when the job ends. Branch history,
+snapshots and other live owners can still retain those objects.
 
 ### Renew a worker lease and publish a large result
 

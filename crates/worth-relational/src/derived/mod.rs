@@ -41,14 +41,14 @@ pub(crate) mod wave;
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
-pub use checkpoint::{put_heads, take_heads, HeadWire};
+pub use checkpoint::{put_heads, take_heads, DerivedHeadWire};
 pub(crate) use crossings::crossings;
 pub(crate) use delta::DerivedDelta;
 pub(crate) use extend::Demand;
 pub(crate) use fault::signal;
 pub use heads::BranchDerived;
 pub use heads::DerivedHeads;
-pub(crate) use rehearsal::{Opening, Rehearsed};
+pub(crate) use rehearsal::{Gesture, Opening, Rehearsed};
 pub(crate) use rewind::rebase_holds;
 pub(crate) use state::DerivedState;
 pub(crate) use target::Target;

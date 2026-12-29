@@ -111,7 +111,7 @@ fn open_with_events(
     calls: Calls,
     events: Calls,
 ) -> Home<Timetable> {
-    timetable(disk, workers, calls, events, false)
+    timetable(disk, workers, calls, events, false, Calls::default())
 }
 
 fn timetable(
@@ -120,6 +120,7 @@ fn timetable(
     calls: Calls,
     events: Calls,
     first: bool,
+    runs: Calls,
 ) -> Home<Timetable> {
     let later_probe = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>, track| {
         let start = 0;
@@ -133,8 +134,14 @@ fn timetable(
         }
     };
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let runs_early = runs.clone();
+    let runs_assign = runs.clone();
+    let runs_check = runs.clone();
+    let runs_total = runs.clone();
+    let runs_resolve = runs;
     Home::<Timetable>::builder(RamMedia::new(disk), config().workers(policy))
         .produce::<Early, Booking>(move |reads, id| {
+            runs_early.lock().unwrap().push(0);
             if matches!(reads.rank()?, Some(0 | u64::MAX)) {
                 let track = reads.field(id, Booking::TRACK)?;
                 later_probe(reads, track);
@@ -142,6 +149,7 @@ fn timetable(
             Ok(0)
         })
         .produce_rows::<Assign, Booking>(move |reads, id, rows| {
+            runs_assign.lock().unwrap().push(1);
             let track = reads.field(id, Booking::TRACK)?;
             let position = reads.field(id, Booking::POSITION)?;
             let start = reads.field(id, Booking::START)?;
@@ -162,6 +170,7 @@ fn timetable(
             Ok(position)
         })
         .produce::<Check, Booking>(move |reads, id| {
+            runs_check.lock().unwrap().push(2);
             if !reads.field(id, Booking::MARKER)? {
                 return Ok(0);
             }
@@ -172,11 +181,13 @@ fn timetable(
             let hits = reads.probe_owned::<Areas>(track, &query)?;
             Ok(hits.len() as u64)
         })
-        .produce::<Total, Marker>(|reads, id| {
+        .produce::<Total, Marker>(move |reads, id| {
+            runs_total.lock().unwrap().push(3);
             let hits = reads.produced::<Resolve, _>(id)?.unwrap_or_default();
             Ok(hits.into_iter().skip(2).sum())
         })
         .produce::<Resolve, Marker>(move |reads, id| {
+            runs_resolve.lock().unwrap().push(4);
             let track = reads.field(id, Marker::TRACK)?;
             let time = reads.field(id, Marker::TIME)?;
             events.lock().unwrap().push(time as u64);
@@ -277,9 +288,9 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         .unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[0]);
-    s.history().redo().unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
@@ -314,6 +325,7 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
             Calls::default(),
             Calls::default(),
             first,
+            Calls::default(),
         );
         let who = principal(&home, "editor", EDITOR);
         let s = home.session(who).unwrap();
@@ -334,3 +346,78 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
 }
 
 mod emitted_totals;
+
+#[test]
+fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
+    let disk = RamDisk::new();
+    let runs = Calls::default();
+    let open = || {
+        timetable(
+            &disk,
+            1,
+            Calls::default(),
+            Calls::default(),
+            false,
+            runs.clone(),
+        )
+    };
+    let take = || std::mem::take(&mut *runs.lock().unwrap());
+    let home = open();
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let (left, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            d.insert(marker(track, 20, 0.1))?;
+            d.insert(booking(track, 7, 8, 15, 0.1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(answer(&s), [7, 0, 7]);
+    // Count every user producer, including speculative calls.
+    let mut phases = vec![take()];
+    let mut stream = s.changes().unwrap();
+    let before = s.expected_head().unwrap();
+    let gesture = s.begin_gesture().unwrap();
+    for start in [9, 11] {
+        gesture
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                d.set(left, Booking::START, start)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        phases.push(take());
+    }
+    let receipt = gesture.adopt_with_summary("Move booking").unwrap();
+    phases.push(take());
+    assert_eq!(answer(&s), [0, 7]);
+    assert!(matches!(
+        stream.poll().unwrap(),
+        worth_query_host::Frame::Delta(_)
+    ));
+    assert_eq!(stream.poll().unwrap(), worth_query_host::Frame::Quiet);
+    let log = s.commit_log(None, 1).unwrap();
+    assert_eq!(Some(log.records()[0].commit()), receipt.commit());
+    assert_eq!(log.records()[0].summary(), "Move booking");
+    assert!(s.history().undo(&before).is_err());
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    assert_eq!(answer(&s), [7, 0, 7]);
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    assert_eq!(answer(&s), [0, 7]);
+    phases.push(take());
+    drop(stream);
+    drop(s);
+    drop(home);
+    let home = open();
+    assert_eq!(answer(&home.session(who).unwrap()), [0, 7]);
+    phases.push(take());
+    assert_eq!(
+        phases.iter().map(Vec::len).collect::<Vec<_>>(),
+        // Base, two drags, adoption, undo/redo and cold reopen.
+        [9, 2, 3, 0, 0, 0],
+        "{phases:?}"
+    );
+}

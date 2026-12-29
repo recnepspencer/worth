@@ -342,6 +342,37 @@ Undo cannot restore the deleted records.
 | Decode budgets | `worth-value/src/codec/budget.rs::DecodeBudget` | Bytes, depth and items any stored value may cost to decode. |
 | Downstream app guard | `tools/worth_app_guard/check.py`, `tools/clippy-worth-app.toml` | The one check of an app built on the facades: facade-only dependencies, declared scopes, bounded budgets and cancellation, no shadow home authority, no macro internals, no hand-written value codecs or fingerprints, plus the Clippy `disallowed-methods` policy an app composes. Rules are `rules/*.py`; per-app ratchets live in its `worth_app_guard.json`. |
 
+### History movements
+
+Use the same observation to display history and request a move. Each token
+binds the home, line, commit and movement generation. A commit reached again
+by undo and redo has a new generation.
+
+```rust
+let (seen, pin) = session.durable_head_pin()?;
+let page = pin.commit_log(None, 20)?;
+let history = session.history();
+if let HistoryStep::Moved { head, selected: true, .. } = history.undo(&seen)? {
+    match history.redo(&head)? {
+        HistoryStep::ChoiceRequired(offers) => {
+            // Retain the exact offer the user picked, including both tokens.
+            let picked = choose(&offers);
+            let step = history.redo_to(picked)?;
+            show(step);
+        }
+        step => show(step),
+    }
+}
+```
+
+`NextGroup` publishes one group. `AlreadyAhead` returns `Selected` without
+publishing. `Moved { selected: false, .. }` means publication succeeded
+but the session did not follow it. Do not repeat that write. `Receipt::head()`
+and `Committed::head()` name the reference at their own cut, even if a later
+writer has already moved it. On `HeadMoved`, refresh the review before
+requesting another move. Only durable observations can travel as `HeadWire`
+and `RedoWire`. Parsing them confers no rights.
+
 ## 9. Wire codecs, ordered keys and page formats
 
 WorthBin framing belongs to `worth-http`. The net decoder admits client

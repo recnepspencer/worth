@@ -3,7 +3,7 @@ use crate::job::UploadLimits;
 use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
-use worth_query_host::{CancellationToken, ExecutionBudget, WorkLedger};
+use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {
@@ -97,5 +97,113 @@ impl<P: JobProgram> JobHost<P> {
             drop(session.blobs().abort_staged(ticket));
         }
         staged
+    }
+}
+
+/// A slot in one job's ordered input manifest. Possession confers no rights.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.input_blob")]
+pub struct JobInput {
+    pub job: [u8; 32],
+    pub index: u64,
+}
+
+impl<P: JobProgram> JobHost<P> {
+    /// Read up to `length` verified bytes, returning a short chunk at EOF.
+    pub fn download<J: WorthJob>(
+        &self,
+        token: &JobLeaseToken,
+        input: JobInput,
+        offset: u64,
+        length: u64,
+    ) -> Result<(Vec<u8>, WorkLedger), Error>
+    where
+        P: Declares<Effect, JobDispatch<J>>,
+    {
+        self.download_range::<J>(token, input, offset, length, None)
+    }
+
+    pub(crate) fn download_range<J: WorthJob>(
+        &self,
+        token: &JobLeaseToken,
+        input: JobInput,
+        offset: u64,
+        length: u64,
+        stop: Option<&CancellationToken>,
+    ) -> Result<(Vec<u8>, WorkLedger), Error> {
+        use std::io::{Seek, SeekFrom};
+        if token.kind() != (J::DESTINATION, J::OPERATION)
+            || token.purpose() != J::PURPOSE
+            || input.job != token.job().to_bytes()
+        {
+            return Err(Error::LeaseRefused);
+        }
+        let index = usize::try_from(input.index).map_err(|_| Error::LeaseRefused)?;
+        let check = || {
+            self.worker_change(token, |run, _| {
+                if run.cancelling() {
+                    return Err(Error::JobEnded);
+                }
+                Ok(())
+            })
+        };
+        check()?;
+        let open = || {
+            self.home()
+                .open_effect_input(token.effect(), index, token.agent(), token.purpose())
+                .map_err(|error| {
+                    if matches!(error, worth_query_host::Error::LeaseChanged)
+                        || error.kind() == RefusalKind::Authz
+                    {
+                        Error::LeaseRefused
+                    } else {
+                        Error::Home(error)
+                    }
+                })
+        };
+        let mut reader = open()?;
+        let limit = u64::try_from(J::MAX_DOWNLOAD_CHUNK_BYTES.min(crate::MAX_UPLOAD_BYTES))
+            .map_err(|_| Error::InvalidConfig)?;
+        if length == 0 || length > limit || offset > reader.len() {
+            return Err(Error::BodyTooLarge);
+        }
+        let count = length.min(reader.len() - offset);
+        let bound = NonZeroU64::new(limit).ok_or(Error::InvalidConfig)?;
+        let session = self
+            .home()
+            .session(token.agent())?
+            .with_purpose(Some(token.purpose()));
+        session.branches().switch(token.origin())?;
+        let job = session.compute_job(ExecutionBudget::bounded(bound, bound))?;
+        reader
+            .seek(SeekFrom::Start(offset))
+            .map_err(|_| Error::Corrupt)?;
+        let size = usize::try_from(count).map_err(|_| Error::BodyTooLarge)?;
+        let result = job.run(|ctx| {
+            ctx.charge(count.div_ceil(65536).max(1), count)?;
+            let mut bytes = vec![0; size];
+            for chunk in bytes.chunks_mut(65536) {
+                if stop.is_some_and(CancellationToken::is_cancelled) {
+                    return Err(worth_query_host::Error::LeaseChanged);
+                }
+                ctx.check_stop()?;
+                let mut rest = chunk;
+                while !rest.is_empty() {
+                    let n = reader.read_some(rest)?;
+                    if n == 0 {
+                        return Err(worth_query_host::Error::LeaseChanged);
+                    }
+                    rest = rest
+                        .get_mut(n..)
+                        .ok_or(worth_query_host::Error::LeaseChanged)?;
+                }
+            }
+            Ok(bytes)
+        })?;
+        // Keep the answer private through a fresh disclosure and lease fence.
+        drop(open()?);
+        check()?;
+        Ok(result)
     }
 }

@@ -225,7 +225,10 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .author
         .act_approved(KEYED, &changed_plan, None, |_, _| Ok(()));
     assert!(matches!(changed.unwrap(), Acted::Conflict));
-    r.author.history().undo().unwrap();
+    r.author
+        .history()
+        .undo(&r.author.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         r.author.preview_action(id, INPUT).unwrap().digest(),
         r.plan.digest()

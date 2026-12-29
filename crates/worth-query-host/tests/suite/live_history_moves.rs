@@ -85,9 +85,15 @@ fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
 
     set_x(&editor, a, 5);
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 
@@ -132,10 +138,16 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
 
     let a = insert(&editor, "a", 7);
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', a.id()), ('+', d.id())]);
     assert_eq!(live.folded().unwrap().sum, 2, "the undo moved the fold");
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
     assert_eq!(live.folded().unwrap().sum, 9);
 

@@ -102,9 +102,15 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     // Undo and redo move the wrap cut between its two solids.
     revise(&session, cut, 1);
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 0));
-    session.history().redo().unwrap();
+    session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
     drop(session);
     home.checkpoint().unwrap();

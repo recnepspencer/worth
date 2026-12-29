@@ -225,8 +225,21 @@ fn history(seed: u64, reached: &mut Reached) {
                 let row = rng.pick(&rows);
                 drop(world.edit(|w| w.delete(row)));
             }
-            15 | 16 => reached.undos += u64::from(world.editor.history().undo().is_ok()),
-            17 => drop(world.editor.history().redo()),
+            15 | 16 => {
+                reached.undos += u64::from(
+                    world
+                        .editor
+                        .history()
+                        .undo(&world.editor.expected_head().unwrap())
+                        .is_ok(),
+                )
+            }
+            17 => drop(
+                world
+                    .editor
+                    .history()
+                    .redo(&world.editor.expected_head().unwrap()),
+            ),
             18 => {
                 let row = rng.pick(&rows);
                 regrant(&world, &mut rng, row);

@@ -9,7 +9,8 @@ use crate::{Error, WorthJob};
 pub struct JobId([u8; 32]);
 
 impl JobId {
-    /// The id of the job of kind `J` with `input`.
+    /// The id for `input` without attachments. With attachments, use the
+    /// id returned by [`crate::enqueue_with_inputs`].
     pub fn of<J: WorthJob>(branch: BranchId, input: &J::Input) -> Result<Self, Error> {
         let encoded = worth_value::encode_column(input)?;
         Ok(Self::of_encoded::<J>(branch, encoded.as_bytes()))
@@ -23,6 +24,19 @@ impl JobId {
                 .u64(J::DESTINATION)
                 .u64(J::OPERATION)
                 .fixed(input)
+                .finish(),
+        )
+    }
+
+    pub(crate) fn bind(self, inputs: &[worth_query_host::EffectInput]) -> Self {
+        if inputs.is_empty() {
+            return self;
+        }
+        Self(
+            Derivation::new(Domain::Effect)
+                .fixed(b"worth.jobs.inputs\0")
+                .fixed(&self.0)
+                .fixed(&worth_query_host::EffectInput::digest(inputs))
                 .finish(),
         )
     }

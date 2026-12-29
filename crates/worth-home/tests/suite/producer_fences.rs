@@ -310,7 +310,13 @@ fn equal_output_switches_the_cold_probe_across_crash_and_history() {
     write(7, 0, 0);
     write(8, 1, 1);
     for _ in 0..3 {
-        assert_eq!(home.undo(MAIN, None).unwrap().derived().evaluated, 0);
+        assert_eq!(
+            home.undo(&home.expected_head(MAIN).unwrap(), None)
+                .unwrap()
+                .derived()
+                .evaluated,
+            0
+        );
     }
     write(8, 0, 0);
     write(7, 1, 1);

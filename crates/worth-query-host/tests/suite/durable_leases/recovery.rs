@@ -72,13 +72,19 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
         Ok(grant)
     })
     .unwrap();
-    o.admin.history().undo().unwrap();
+    o.admin
+        .history()
+        .undo(&o.admin.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
         text("unassigned")
     );
     assert_eq!(o.state(), Some(first));
-    o.admin.history().redo().unwrap();
+    o.admin
+        .history()
+        .redo(&o.admin.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
         text("assigned")

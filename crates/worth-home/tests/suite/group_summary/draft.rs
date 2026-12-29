@@ -199,8 +199,10 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     let mut rewind = read(&home);
     assert_eq!(rewind.group_total(SUM, owner, 7), Ok((0, 0)));
     rewind.enqueue_effect(intent(2));
-    home.undo(MAIN, None).unwrap();
-    home.redo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert!(matches!(
         home.commit(rewind),
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::Rewound))

@@ -108,8 +108,15 @@ impl Marked {
                 home.revert_commit(pin, self.mark.commit(), by, None)
                     .map(drop),
             ),
-            ("undo", home.undo(pin, None).map(drop)),
-            ("undo keeping", home.undo_keeping(pin, None).map(drop)),
+            (
+                "undo",
+                home.undo(&home.expected_head(pin).unwrap(), None).map(drop),
+            ),
+            (
+                "undo keeping",
+                home.undo_keeping(&home.expected_head(pin).unwrap(), None)
+                    .map(drop),
+            ),
             ("gesture", home.begin_gesture(pin, None).map(drop)),
             (
                 "delete",
@@ -208,15 +215,19 @@ fn a_pin_can_be_read_forked_merged_elsewhere_and_governed() {
         .unwrap();
     assert_eq!(head(home, line), marked.mark.commit());
     set_rank(home, line, node, 8).unwrap();
-    home.undo(line, None).unwrap();
-    home.redo(line, None).unwrap();
+    home.undo(&home.expected_head(line).unwrap(), None).unwrap();
+    home.expected_head(line)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert_eq!(rank(home, line, node), Some(Value::Int(8)));
     // A branch opened before the mark takes the marked history by a merge.
     let behind = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    home.undo(behind, None).unwrap();
-    home.undo(behind, None).unwrap();
+    home.undo(&home.expected_head(behind).unwrap(), None)
+        .unwrap();
+    home.undo(&home.expected_head(behind).unwrap(), None)
+        .unwrap();
     home.merge_branch(behind, pin, &MergeOptions::default(), None)
         .unwrap();
     assert_eq!(head(home, behind), marked.mark.commit());

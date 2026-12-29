@@ -309,11 +309,11 @@ impl Work {
         // child opened. Admit its entire debit against the current balance.
         let held = self.ledger.get();
         let spent = attempt.spent;
-        self.record_demand(held, attempt.demand);
         // Only ordered pieces had a separate observation to report.
         if index.is_some() && (attempt.refused || attempt.stopped.is_some()) {
             self.refusals.record(attempt.exceeded.or(attempt.stopped));
         }
+        self.record_demand(held, attempt.demand);
         self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {

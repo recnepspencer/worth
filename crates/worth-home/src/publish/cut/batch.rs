@@ -170,7 +170,16 @@ impl Batch {
         }
         self.write_through |= prepared.write_through;
         let bytes = prepared.log.finish(clock)?;
-        let (staged, need) = self.push(
+        // Capture this candidate before the next splice in a strict group.
+        let head = prepared
+            .staged
+            .branch
+            .map(|branch| {
+                next.reference(branch)
+                    .map(|reference| reference.token(next.home))
+            })
+            .transpose()?;
+        let need = self.push(
             home,
             prepared.staged,
             (prepared.sync, prepared.event),
@@ -178,8 +187,7 @@ impl Batch {
             (bytes, prepared.named),
         )?;
         Ok(Some(Change {
-            commit: staged.commit,
-            branch: staged.branch,
+            head,
             at,
             effects,
             need,
@@ -192,7 +200,7 @@ impl Batch {
         (sync, event): (bool, Option<crate::TransactionEvent>),
         (next, at): (DbRoot, LogPosition),
         (bytes, named): (Vec<u8>, Option<Reachability>),
-    ) -> Result<(Arc<Staged>, Need), Error> {
+    ) -> Result<Need, Error> {
         if let Some(charges) = &mut self.charges {
             let named = named.map_or_else(
                 || Reachability::direct(&Reachability::logged(&bytes)?.delta),
@@ -218,11 +226,11 @@ impl Batch {
         self.bytes += bytes.len();
         self.steps.push(Step {
             bytes,
-            staged: staged.clone(),
+            staged,
             at,
             showing,
         });
-        Ok((staged, need))
+        Ok(need)
     }
     pub(super) fn has_pending_blobs(&self) -> bool {
         !self.pending_overlays.is_empty() || !self.pending_spills.is_empty()

@@ -5,6 +5,26 @@ use worth_value::{BlobRef, InlineBytes, Value};
 use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
+/// An immutable source field and the exact object it disclosed at enqueue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectInput {
+    pub(crate) entity: worth_id::EntityId,
+    pub(crate) aspect: worth_id::SchemaAspectId,
+    pub(crate) blob: BlobRef,
+}
+
+impl EffectInput {
+    pub const LIMIT: usize = 64;
+
+    pub fn source(&self) -> (worth_id::EntityId, worth_id::SchemaAspectId) {
+        (self.entity, self.aspect)
+    }
+
+    pub fn blob(&self) -> BlobRef {
+        self.blob
+    }
+}
+
 /// The payload column of a ledger row: inline bytes or a committed blob.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PayloadCell {
@@ -22,8 +42,10 @@ impl PayloadCell {
 
     /// The column as its ledger row stores it: bytes long enough to spill
     /// are kept in the blob store, as any field's are.
-    pub(crate) fn stored(self) -> StoredCell {
-        cell(vec![self.value()])
+    pub(crate) fn stored(self, inputs: &[EffectInput]) -> StoredCell {
+        let mut fields = vec![self.value()];
+        fields.extend(inputs.iter().map(|input| Value::blob(input.blob)));
+        cell(fields)
     }
 }
 
@@ -91,6 +113,8 @@ pub struct EffectRow {
     pub(crate) destination: u64,
     pub(crate) operation: u64,
     pub(crate) payload: PayloadCell,
+    pub(crate) inputs: Vec<EffectInput>,
+    pub(crate) released: bool,
     pub(crate) max_sends: Option<u32>,
     pub(crate) origin: u64,
     pub(crate) origin_clock: u64,
@@ -108,6 +132,8 @@ impl EffectRow {
             destination,
             operation,
             payload,
+            inputs,
+            released,
             max_sends,
             origin,
             origin_clock,
@@ -145,6 +171,18 @@ impl EffectRow {
         }
         if let Some(limit) = max_sends {
             fields.push(Value::Int(i64::from(limit)));
+        }
+        // The identity survives settlement. Only live references are GC roots.
+        for input in inputs {
+            fields.push(Value::Bytes(InlineBytes::from_array(
+                &input.entity.to_le_bytes(),
+            )));
+            fields.push(Value::UInt(u64::from(input.aspect.get())));
+            fields.push(if released {
+                Value::Bytes(InlineBytes::from_array(&input.blob.to_bytes()))
+            } else {
+                Value::blob(input.blob)
+            });
         }
         cell(fields)
     }
@@ -184,6 +222,50 @@ impl EffectRow {
             return Err(corrupt);
         }
         let disposition = EffectDisposition::decode(*disposition)?;
+        let split = tail
+            .iter()
+            .position(|v| matches!(v, Value::Bytes(_)))
+            .unwrap_or(tail.len());
+        let (tail, sources) = tail.split_at(split);
+        if sources.len() > 3 * EffectInput::LIMIT
+            || (!sources.is_empty() && !matches!(payload, PayloadCell::Inline(_)))
+        {
+            return Err(corrupt);
+        }
+        let mut inputs = Vec::new();
+        let released = matches!(sources.last(), Some(Value::Bytes(_)));
+        for source in sources.chunks(3) {
+            let [Value::Bytes(id), Value::UInt(aspect), value] = source else {
+                return Err(corrupt);
+            };
+            let blob = if released {
+                let Value::Bytes(bytes) = value else {
+                    return Err(corrupt);
+                };
+                BlobRef::from_bytes(
+                    bytes
+                        .as_bytes()
+                        .try_into()
+                        .map_err(|_| Error::Corrupt("input reference"))?,
+                )?
+            } else {
+                let Value::Blob(blob) = value else {
+                    return Err(corrupt);
+                };
+                **blob
+            };
+            inputs.push(EffectInput {
+                entity: worth_id::EntityId::from_le_bytes(
+                    id.as_bytes()
+                        .try_into()
+                        .map_err(|_| Error::Corrupt("input entity"))?,
+                ),
+                aspect: worth_id::SchemaAspectId::new(
+                    u32::try_from(*aspect).map_err(|_| Error::Corrupt("input aspect"))?,
+                ),
+                blob,
+            });
+        }
         let (waiting_on, max_sends) = match tail {
             [] => (None, None),
             [Value::UInt(anchor)] if *state == 0 && disposition == EffectDisposition::Waiting => {
@@ -219,6 +301,8 @@ impl EffectRow {
             destination: *destination,
             operation: *operation,
             payload,
+            inputs,
+            released,
             max_sends,
             origin: *origin,
             origin_clock: *origin_clock,

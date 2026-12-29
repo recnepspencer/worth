@@ -26,6 +26,7 @@ use crate::Error;
 /// One branch head's paged derived state.
 #[derive(Clone)]
 pub struct BranchDerived {
+    pub(crate) gesture: Option<std::sync::Arc<super::Gesture>>,
     pub(crate) head: CommitId,
     pub(crate) revision: Stamp,
     pub(crate) deferred: bool,
@@ -57,6 +58,7 @@ impl BranchDerived {
 
     pub(crate) fn empty(head: CommitId, pages: &Pages) -> Self {
         Self {
+            gesture: None,
             head,
             revision: Stamp::ZERO,
             deferred: false,
