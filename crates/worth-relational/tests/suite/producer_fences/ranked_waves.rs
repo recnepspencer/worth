@@ -50,6 +50,7 @@ fn insert(tx: &mut Tx, team: EntityId, rank: u64, x: i64) -> EntityId {
 
 struct Twins {
     db: Race,
+    policy: ExecutionRequestPolicy,
     roots: [Arc<DbRoot>; 2],
     step: u64,
     reports: [worth_relational::DerivedReport; 2],
@@ -61,6 +62,7 @@ impl Twins {
         Self {
             roots: [db.genesis.clone(), db.genesis.clone()],
             step: 0,
+            policy: parallel(),
             reports: Default::default(),
             db,
         }
@@ -97,7 +99,7 @@ impl Twins {
             (answer, next, wire, prepared.take_details())
         };
         let (a, left, serial, charges) = run(0, ExecutionRequestPolicy::Serial);
-        let (b, right, concurrent, other) = run(1, parallel());
+        let (b, right, concurrent, other) = run(1, self.policy);
         assert_eq!(a, b);
         self.reports = [charges.0, other.0];
         // Every logical counter and commit stage is invariant. Dispatch and
@@ -133,7 +135,7 @@ impl Twins {
             .expect("commit succeeded")
         };
         let failure = run(&self.roots[0], ExecutionRequestPolicy::Serial);
-        assert_eq!(failure, run(&self.roots[1], parallel()));
+        assert_eq!(failure, run(&self.roots[1], self.policy));
         failure
     }
 

@@ -101,10 +101,7 @@ impl RootDelta {
     /// Every blob the delta's logged derived replacements name — only
     /// `after` cells of an explicit derived delta travel on the WAL wire.
     pub fn settled_blobs(&self) -> impl Iterator<Item = &BlobRef> + '_ {
-        let settled = self
-            .commit()
-            .filter(|commit| commit.derived.explicit())
-            .map(|commit| commit.derived.settled_cells());
+        let settled = self.commit().map(|commit| commit.derived.logged_cells());
         settled
             .into_iter()
             .flatten()

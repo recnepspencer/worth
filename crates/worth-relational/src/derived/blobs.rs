@@ -38,6 +38,14 @@ impl DerivedDelta {
             .flat_map(|(_, settled)| settled.cells())
     }
 
+    pub(crate) fn logged_cells(&self) -> impl Iterator<Item = &StoredCell> + '_ {
+        self.changes
+            .iter()
+            .filter(|(target, _)| self.logged(target))
+            .filter_map(|(_, (_, after))| after.as_ref())
+            .flat_map(|(_, settled)| settled.cells())
+    }
+
     /// Every blob the commit's replacements keep alive, the records it
     /// replaced included: an undo restores them.
     pub fn held_blobs(&self) -> impl Iterator<Item = &BlobRef> + '_ {

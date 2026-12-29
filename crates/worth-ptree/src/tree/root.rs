@@ -1,9 +1,10 @@
 //! An immutable root may outlive the checkpoint that persisted it. Readers
-//! take a short-lived copy of its link. Once the store protects the page,
+//! pin a dirty page or borrow a fixed link. Once the store protects the page,
 //! all clones can release the dirty tree together, including old snapshots.
 
-use std::borrow::Cow;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use super::pins::{Pin, Pins};
+use std::ops::Deref;
+use std::sync::{Arc, OnceLock, Weak};
 
 use crate::node::{Child, Link, Node};
 use crate::store::NodeStore;
@@ -48,12 +49,22 @@ impl<K, V, S, N: NodeStore<K, V, S>> Eviction<K, V, S, N> {
         if let Some(root) = root.upgrade()
             && root.cold.set((Link::Cold(self.handle), reader)).is_ok()
         {
-            let old = root
-                .dirty
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-            drop(old);
+            root.dirty.release();
+        }
+    }
+}
+
+pub(crate) enum ReadLink<'a, T> {
+    Borrowed(&'a T),
+    Pinned(Arc<Pin<T>>),
+}
+
+impl<T> Deref for ReadLink<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Self::Borrowed(link) => link,
+            Self::Pinned(pin) => pin,
         }
     }
 }
@@ -70,7 +81,7 @@ enum RootLink<K, V, S, N: NodeStore<K, V, S>> {
 }
 
 struct Retained<K, V, S, N: NodeStore<K, V, S>> {
-    dirty: Mutex<Option<Page<K, V, S, N>>>,
+    dirty: Pins<Page<K, V, S, N>>,
     cold: OnceLock<(Page<K, V, S, N>, N)>,
     schedule: Schedule<K, V, S, N>,
 }
@@ -110,9 +121,9 @@ impl<K, V, S, N: NodeStore<K, V, S>> Root<K, V, S, N> {
     }
 
     pub(super) fn retain(&mut self, schedule: Schedule<K, V, S, N>) {
-        if let RootLink::Direct(link @ Link::Resident(_)) = &self.link {
+        if let RootLink::Direct(Link::Resident(node)) = &self.link {
             self.link = RootLink::Shared(Arc::new(Retained {
-                dirty: Mutex::new(Some(link.clone())),
+                dirty: Pins::new(Link::Resident(node.clone())),
                 cold: OnceLock::new(),
                 schedule,
             }));
@@ -126,17 +137,18 @@ impl<K, V, S, N: NodeStore<K, V, S>> Root<K, V, S, N> {
         }
     }
 
-    pub(crate) fn link(&self) -> Cow<'_, Page<K, V, S, N>> {
+    pub(crate) fn link(&self) -> ReadLink<'_, Page<K, V, S, N>> {
         match &self.link {
-            RootLink::Direct(link) => Cow::Borrowed(link),
+            RootLink::Direct(link) => ReadLink::Borrowed(link),
             RootLink::Shared(shared) => {
                 if let Some((link, _)) = shared.cold.get() {
-                    return Cow::Borrowed(link);
+                    return ReadLink::Borrowed(link);
                 }
-                let dirty = shared.dirty.lock().unwrap_or_else(PoisonError::into_inner);
-                match &*dirty {
-                    Some(link) => Cow::Owned(link.clone()),
-                    None => Cow::Borrowed(&shared.cold.wait().0),
+                // Publication precedes releasing the pins. If eviction won
+                // between these two reads, the protected link is ready.
+                match shared.dirty.acquire() {
+                    Some(pin) => ReadLink::Pinned(pin),
+                    None => ReadLink::Borrowed(&shared.cold.wait().0),
                 }
             }
         }

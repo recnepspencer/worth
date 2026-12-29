@@ -1,7 +1,7 @@
 //! Borrow resident windows and hold a single path for cold point reads.
 use crate::node::{Body, Link, Node};
 use crate::store::NodeStore;
-use crate::tree::PTree;
+use crate::tree::{PTree, ReadLink};
 use std::borrow::Cow;
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 /// hold one fetched leaf and its ancestors for the duration of the walk.
 pub struct RangeCursor<'a, K, V, S, N: NodeStore<K, V, S>> {
     store: &'a N,
-    root: Option<Cow<'a, Link<K, V, S, N::Handle>>>,
+    root: Option<ReadLink<'a, Link<K, V, S, N::Handle>>>,
     leaf: Option<Cow<'a, Arc<Node<K, V, S, N::Handle>>>>,
     path: Vec<(Arc<Node<K, V, S, N::Handle>>, usize)>,
     next: usize,
@@ -121,8 +121,8 @@ impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
 
     fn seek(&mut self, low: &K) -> Option<()> {
         let leaf = match self.root.as_ref()? {
-            Cow::Borrowed(link) => Cow::Borrowed(resident_leaf(link, low)?),
-            Cow::Owned(link) => Cow::Owned(resident_leaf(link, low)?.clone()),
+            ReadLink::Borrowed(link) => Cow::Borrowed(resident_leaf(link, low)?),
+            ReadLink::Pinned(link) => Cow::Owned(resident_leaf(link, low)?.clone()),
         };
         self.leaf = Some(leaf);
         self.next = 0;
@@ -135,7 +135,7 @@ impl<'a, K: Ord, V, S, N: NodeStore<K, V, S>> RangeCursor<'a, K, V, S, N> {
         if range.is_empty() {
             return Some(&[]);
         }
-        let Cow::Borrowed(_) = self.root.as_ref()? else {
+        let ReadLink::Borrowed(_) = self.root.as_ref()? else {
             return None;
         };
         let found = self.interval(range)?;

@@ -4,7 +4,7 @@ mod stage;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::Arc;
 
 use worth_exec::{scratch_work, Work};
 
@@ -15,6 +15,7 @@ use self::stage::{
 use super::publish::{staged, Publication};
 use super::ready::OrderedReady;
 use super::Stages;
+use crate::commit::tx::Materializer;
 use crate::constraints::preview_sees;
 use crate::derived::wave::{OrderKey, Visible};
 use crate::derived::{DerivedReport, DerivedState};
@@ -25,6 +26,7 @@ use crate::Error;
 
 #[derive(Clone)]
 struct WaveState {
+    overlay: Arc<(Materializer, super::Pending)>,
     derived: DerivedState,
     rows: RowSpace,
     indexes: IndexSet,
@@ -37,7 +39,6 @@ struct WaveState {
 }
 
 struct EvalContext<'a> {
-    snap: &'a Mutex<(super::Tx, super::Pending)>,
     schema: &'a Schema,
     clock: u64,
     attempted: &'a AtomicUsize,
@@ -56,6 +57,13 @@ struct ApplyCtx<'a> {
 }
 
 impl Publication<'_> {
+    fn overlay(&self, rows: &RowSpace) -> Arc<(Materializer, super::Pending)> {
+        Arc::new((
+            self.tx.settlement_overlay(self.tx.rows.over_prefix(rows)),
+            self.names.clone(),
+        ))
+    }
+
     pub(super) fn speculate_undeclared(
         &mut self,
         stages: &mut Stages<'_>,
@@ -67,6 +75,7 @@ impl Publication<'_> {
         self.report.settlement_waves += 1;
         self.report.max_in_flight = self.report.max_in_flight.max(window.len());
         let base_wave = WaveState {
+            overlay: self.overlay(&stages.materialized.1),
             derived: stages.state.clone(),
             rows: stages.materialized.1.clone(),
             indexes: staged(&stages.indexes)?.clone(),
@@ -76,14 +85,9 @@ impl Publication<'_> {
             preempted: false,
             stopped: false,
         };
-        let snap = Mutex::new((
-            self.tx.settlement_overlay(&stages.materialized.1)?,
-            self.names.clone(),
-        ));
         let schema = self.tx.schema.clone();
         let (attempted, visits) = (AtomicUsize::new(0), AtomicU64::new(0));
         let eval_ctx = EvalContext {
-            snap: &snap,
             schema: &schema,
             clock: self.clock,
             attempted: &attempted,
@@ -127,12 +131,7 @@ impl Publication<'_> {
                 wave.ready = apply_ctx.ready.clone();
                 wave.preempted |= multi;
                 wave.phases.push(writes.clone());
-                let next_overlay = self.tx.settlement_overlay(&stages.materialized.1)?;
-                let mut guard = snap
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *guard = (next_overlay, self.names.clone());
-                drop(guard);
+                wave.overlay = self.overlay(&wave.rows);
                 Ok(writes)
             },
         )?;
@@ -287,13 +286,8 @@ fn evaluate_chain(
     ctx: &EvalContext<'_>,
 ) -> Result<((), SpecChain), Error> {
     let local = scratch_work(piece);
-    let (mut overlay, mut names) = {
-        let guard = ctx
-            .snap
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (guard.0.settlement_overlay(&base.rows)?, guard.1.clone())
-    };
+    let mut overlay = base.overlay.0.fork()?;
+    let mut names = base.overlay.1.clone();
     // The private frontier withholds what the canonical one does.
     let previewer = overlay.previewer.clone();
     let sees = |root| preview_sees(previewer.as_ref(), root);

@@ -263,7 +263,7 @@ impl OrderedReady {
                 return Ok(NextStage::Dag(ranked));
             }
         }
-        let width = work.policy().max_workers().get().min(16);
+        let width = work.policy().max_workers().get();
         if !schema.has_footprints() && width > 1 && !first_blocked {
             let window = self.speculation_window(state, schema, width)?;
             if window.len() >= 2 {

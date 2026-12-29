@@ -1,4 +1,6 @@
 //! The clock envelope shared by every log record.
+mod packing;
+
 use super::record::{CommitRecord, RootDelta};
 use worth_value::{
     encode_column, ColumnBytes, ColumnReader, ColumnWriter, Error, TypeFingerprint,

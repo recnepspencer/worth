@@ -301,7 +301,7 @@ impl RowSpace {
             .into_iter()
             .map(|row| RowChange {
                 key: row.key,
-                after: row.after.map(|row| row.cell().clone()),
+                after: row.after.map(Atom::into_cell),
                 before: row.before,
                 phase: AUTHORED,
             })

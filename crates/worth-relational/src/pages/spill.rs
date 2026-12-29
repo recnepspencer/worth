@@ -1,6 +1,6 @@
 //! Large values live on their own pages. All pre-checkpoint snapshots
 //! share one transition, once the published manifest protects the page.
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use worth_store::{PageRef, RootPin};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
@@ -11,7 +11,7 @@ use super::node::digest;
 use super::Pages;
 use crate::Error;
 
-pub struct Spilled<T>(Arc<Mutex<Location<T>>>);
+pub struct Spilled<T>(Arc<RwLock<Location<T>>>);
 
 enum Location<T> {
     Resident(Arc<T>),
@@ -32,11 +32,11 @@ impl<T> Clone for Spilled<T> {
 
 impl<T: PageCodec> Spilled<T> {
     pub(crate) fn new(value: T) -> Self {
-        Self(Arc::new(Mutex::new(Location::Resident(Arc::new(value)))))
+        Self(Arc::new(RwLock::new(Location::Resident(Arc::new(value)))))
     }
 
     pub fn load(&self) -> Result<Arc<T>, Error> {
-        let (pages, page) = match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        let (pages, page) = match &*self.0.read().unwrap_or_else(PoisonError::into_inner) {
             Location::Resident(value) => return Ok(value.clone()),
             Location::Cold { pages, page, .. } => (pages.clone(), *page),
         };
@@ -54,7 +54,7 @@ impl<T: PageCodec + Send + Sync + 'static> PageCodec for Spilled<T> {
     type Wire = u8;
 
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<u8, Error> {
-        let value = match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        let value = match &*self.0.read().unwrap_or_else(PoisonError::into_inner) {
             Location::Cold { page, .. } => {
                 out.link(*page);
                 return Ok(0);
@@ -83,7 +83,7 @@ impl<T: PageCodec + Send + Sync + 'static> PageCodec for Spilled<T> {
             let weak = Arc::downgrade(&self.0);
             pages.readers().push(Box::new(move |pages, pin| {
                 if let Some(shared) = weak.upgrade() {
-                    let mut location = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut location = shared.write().unwrap_or_else(PoisonError::into_inner);
                     if matches!(*location, Location::Resident(_)) {
                         *location = Location::Cold {
                             pages: pages.clone(),
@@ -102,7 +102,7 @@ impl<T: PageCodec + Send + Sync + 'static> PageCodec for Spilled<T> {
         if wire != 0 {
             return Err(Error::Corrupt("spilled value tag"));
         }
-        let value = Self(Arc::new(Mutex::new(Location::Cold {
+        let value = Self(Arc::new(RwLock::new(Location::Cold {
             pages: incoming.pages().clone(),
             page: incoming.link()?,
             _pin: None,

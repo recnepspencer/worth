@@ -327,6 +327,11 @@ impl Atom {
         &self.cell
     }
 
+    /// Transfer the fields when a point reader has finished with the stamp.
+    pub(super) fn into_cell(self) -> StoredCell {
+        self.cell
+    }
+
     /// Compare one version by stamp, then cell identity or value.
     pub(crate) fn same(&self, other: &Atom) -> bool {
         self.stamp == other.stamp && (self.cell.shares(&other.cell) || self.cell == other.cell)

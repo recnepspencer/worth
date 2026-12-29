@@ -17,6 +17,7 @@ pub struct DerivedHeadWire(
     [u8; 32],
     Stamp,
     bool,
+    bool,
     Option<EdgeStoreWire>,
     TargetWire,
     Option<FootprintWire>,
@@ -24,26 +25,30 @@ pub struct DerivedHeadWire(
 
 impl WorthBinaryValue for DerivedHeadWire {
     // Bit 0 says the three reverse-edge trees follow, bit 1 that some target is
-    // deferred. Bits 3 and 4 select the compact or staged footprint directory.
+    // deferred, bit 2 that WAL replacements must stay explicit. Bits 3 and 4
+    // select the compact or staged footprint directory.
     const FINGERPRINT: TypeFingerprint =
         <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT
+            .__derived_field("replayable", bool::FINGERPRINT)
             .__derived_field("reverse", PagedEdgeStore::REVERSE_FORMAT)
             .__derived_field("regions", PagedEdgeStore::REGION_FORMAT);
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        out.write(&self.0)?;
-        out.write(&self.1)?;
-        out.write(&self.2)?;
-        let tag = (u8::from(self.3) << 1) | u8::from(self.4.is_some());
-        out.write_tag_u8(tag | self.6.as_ref().map_or(0, FootprintWire::tag));
-        if let Some((reverse, owners, regions)) = &self.4 {
+        let Self(branch, head, revision, deferred, replayable, edges, targets, footprints) = self;
+        out.write(branch)?;
+        out.write(head)?;
+        out.write(revision)?;
+        let tag =
+            (u8::from(!*replayable) << 2) | (u8::from(*deferred) << 1) | u8::from(edges.is_some());
+        out.write_tag_u8(tag | footprints.as_ref().map_or(0, FootprintWire::tag));
+        if let Some((reverse, owners, regions)) = edges {
             out.write(reverse)?;
             out.write(owners)?;
             out.write(regions)?;
         }
-        out.write(&self.5)?;
-        if let Some(roots) = &self.6 {
+        out.write(targets)?;
+        if let Some(roots) = footprints {
             roots.encode(out)?;
         }
         Ok(())
@@ -54,12 +59,13 @@ impl WorthBinaryValue for DerivedHeadWire {
         let head = input.read()?;
         let revision = input.read()?;
         let tag = input.read_tag_u8()?;
-        if tag & 24 == 24 || !matches!(tag & !24, 0..=3) {
+        if tag & 24 == 24 || !matches!(tag & !24, 0..=7) {
             return Err(ValueError::OutOfRange {
                 what: "derived head flags",
             });
         }
         let deferred = (tag & 2) != 0;
+        let replayable = (tag & 4) == 0;
         let edges = if (tag & 1) != 0 {
             Some((input.read()?, input.read()?, input.read()?))
         } else {
@@ -68,7 +74,7 @@ impl WorthBinaryValue for DerivedHeadWire {
         let targets = input.read()?;
         let footprints = FootprintWire::decode(tag & 24, input)?;
         Ok(Self(
-            branch, head, revision, deferred, edges, targets, footprints,
+            branch, head, revision, deferred, replayable, edges, targets, footprints,
         ))
     }
 }
@@ -92,6 +98,7 @@ pub fn put_heads(
             entry.head.to_bytes(),
             entry.revision,
             entry.deferred,
+            entry.replayable,
             edges,
             tree,
             entry.footprints.wire(binding, out)?,
@@ -108,7 +115,8 @@ pub fn take_heads(
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::with_capacity(wires.len());
     let mut previous = None;
-    for DerivedHeadWire(branch, head, revision, deferred, edges, tree, images) in wires {
+    for DerivedHeadWire(branch, head, revision, deferred, replayable, edges, tree, images) in wires
+    {
         if previous.replace(branch).is_some_and(|last| last >= branch) {
             return Err(Error::Corrupt("derived head order"));
         }
@@ -121,6 +129,7 @@ pub fn take_heads(
             return Err(Error::Corrupt("derived producer count"));
         }
         let derived = BranchDerived {
+            replayable,
             gesture: None,
             head: CommitId::from_bytes(head),
             revision,

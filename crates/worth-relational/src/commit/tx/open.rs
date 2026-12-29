@@ -80,14 +80,55 @@ impl Tx {
             base,
         })
     }
-    /// Only materialization runs here. Share the pin and immutable roots,
-    /// never the parent's evidence, effects, blob pins or publication rights.
-    pub(in crate::commit) fn settlement_overlay(&self, prefix: &RowSpace) -> Result<Self, Error> {
-        self.materializer(self.rows.over_prefix(prefix))
-    }
 
-    pub(in crate::commit) fn materializer(&self, draft: Draft) -> Result<Self, Error> {
-        let mut tx = Self::start(
+    pub(in crate::commit) fn settlement_overlay(&self, rows: Draft) -> Materializer {
+        Materializer {
+            schema: self.schema.clone(),
+            base: self.base.clone(),
+            branch: self.branch,
+            reference: self.reference,
+            authority: self.authority,
+            transition: self.transition,
+            rehearsing: self.rehearsing.clone(),
+            held: (self.held.0.snapshot(), self.held.1.clone()),
+            rows,
+            home: self.home.fork(),
+            indexes: self.indexes.clone(),
+            created: self.created.clone(),
+            ranked_births: self.ranked_births.clone(),
+            advancing: self.advancing,
+            previewer: self.previewer.clone(),
+            imported: self.imported.clone(),
+        }
+    }
+}
+
+/// Immutable inputs shared by a settlement wave. A transaction itself
+/// has private read evidence and cannot be shared between workers.
+pub(in crate::commit) struct Materializer {
+    schema: Schema,
+    base: Arc<DbRoot>,
+    branch: BranchId,
+    reference: BranchRef,
+    authority: TxAuthority,
+    transition: Transition,
+    rehearsing: Rehearsing,
+    held: (Holder, Arc<super::super::SnapshotPin>),
+    rows: Draft,
+    home: Draft,
+    indexes: IndexSet,
+    created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
+    ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
+    advancing: Advancing,
+    previewer: Option<Observes>,
+    imported: super::super::emissions::Remap,
+}
+
+impl Materializer {
+    /// Share the pin and immutable roots, never the parent's evidence,
+    /// effects, blob pins or publication rights.
+    pub(in crate::commit) fn fork(&self) -> Result<Tx, Error> {
+        let mut tx = Tx::start(
             self.schema.clone(),
             self.base.clone(),
             (self.branch, self.reference),
@@ -95,7 +136,7 @@ impl Tx {
             (self.transition, self.rehearsing.clone()),
             (self.held.0.snapshot(), self.held.1.clone()),
         )?;
-        tx.rows = draft;
+        tx.rows = self.rows.fork();
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
         tx.created = self.created.clone();

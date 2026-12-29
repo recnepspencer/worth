@@ -349,3 +349,67 @@ fn unit_cube(x: i64) -> (IndexQuery, Vec<Value>) {
     let cells = cells.map(Value::Int).collect();
     (IndexQuery::Overlap(cover, corners, Vec::new()), cells)
 }
+
+#[test]
+fn repeated_points_and_outgoing_ranges_keep_their_order_without_repeating_keys() {
+    use worth_relational::{EdgeDirection, LoggedDelta};
+    use worth_value::{decode_admitted, encode_column, DecodeBudget};
+
+    let record = |times, scan| {
+        let output = DerivedDecl::tracked(WINNER, move |reads, id| {
+            for _ in 0..times {
+                reads.get(id, SCORE)?;
+                reads.get(id, TAG)?;
+                if scan {
+                    reads.neighbors(VIA, EdgeDirection::Out, id)?;
+                }
+            }
+            Ok(DerivedOutput::Inline(vec![Value::Int(7)]))
+        });
+        let schema = Schema::builder()
+            .table(MEMBER)
+            .relation(RelationDecl::new(VIA, MEMBER, MEMBER))
+            .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
+            .derived(output)
+            .build()
+            .unwrap();
+        let db = Race::new(schema);
+        let mut tx = db.begin(&db.genesis, 1);
+        let id = tx
+            .create(MEMBER, 1, ScopeKey::__from_raw_storage(1))
+            .unwrap();
+        tx.put(id, SCORE, vec![Value::Int(3)]).unwrap();
+        let sealed = db.seal(tx);
+        let delta = sealed.delta().unwrap().clone();
+        let log = LoggedDelta::prepare(delta.clone()).unwrap();
+        let replay = decode_admitted::<LoggedDelta>(log.bytes(), DecodeBudget::STORED).unwrap();
+        assert_eq!(replay.delta, delta);
+        assert_eq!(encode_column(&replay).unwrap().as_bytes(), log.bytes());
+        log.bytes().to_vec()
+    };
+    let once = record(1, false).len();
+    let mut repeated = record(64, false);
+    let extra_scan = record(1, true).len() - once;
+    assert!(extra_scan > 5);
+    assert_eq!(record(64, true).len() - repeated.len(), extra_scan + 63 * 5);
+    let many = repeated.len();
+    assert!(many > once, "repeated observations must survive");
+    assert!(
+        many - once < 63 * 16,
+        "repeats should fit in less than one entity id per pair: {once} -> {many}"
+    );
+
+    // Repeats do not allocate literal slots. Neither a reference to the
+    // next unallocated slot nor an out-of-bounds ordinal may decode.
+    let start = repeated
+        .windows(20)
+        .position(|w| w[0] == 5 && w[5] == 5 && w[..10] == w[10..] && w[1..5] != w[6..10])
+        .unwrap();
+    let first = u32::from_le_bytes(repeated[start + 1..start + 5].try_into().unwrap());
+    for invalid in [first + 2, u32::MAX] {
+        repeated[start + 11..start + 15].copy_from_slice(&invalid.to_le_bytes());
+        assert!(decode_admitted::<LoggedDelta>(&repeated, DecodeBudget::STORED).is_err());
+    }
+}

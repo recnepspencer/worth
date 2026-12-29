@@ -20,7 +20,7 @@ where
     pub fn iter(&self) -> Iter<'_, K, V, S, N> {
         Iter {
             store: &self.store,
-            start: self.root.as_ref().map(|root| root.link().into_owned()),
+            start: self.root.as_ref().map(|root| (*root.link()).clone()),
             stack: Vec::new(),
         }
     }

@@ -218,7 +218,7 @@ impl Tx {
     ) -> Result<(), Error> {
         let mut pending = choices.derived.clone();
         while !pending.is_empty() {
-            let mut probe = self.materializer(self.rows.fork())?;
+            let mut probe = self.settlement_overlay(self.rows.fork()).fork()?;
             probe.budget = self.budget;
             probe.unfollowed = self.unfollowed;
             follow_identified_edges(&mut probe)?;

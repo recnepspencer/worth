@@ -249,3 +249,45 @@ fn preserved_settlement_indexes_match_replayed_indexes_across_all_index_kinds() 
     assert_eq!(live_text, replay_text);
     assert_eq!(live_text.len(), 2);
 }
+
+#[test]
+fn packed_wal_blocks_restore_the_exact_column_and_late_clock_or_refuse_the_record() {
+    use worth_relational::{directory_key, LoggedWrite, RootDelta};
+
+    let writes = (0..50_000)
+        .map(|slot| LoggedWrite::authored(directory_key(EntityId::new(MEMBER, slot, 0)), None))
+        .collect();
+    let delta = RootDelta::transaction(Vec::new(), writes);
+    let log = LoggedDelta::prepare(delta.clone()).unwrap();
+    let raw = log.bytes().to_vec();
+    assert!(raw.len() > 2 << 20);
+    let packed = log.pack().unwrap().finish(-37).unwrap();
+    assert!(packed.len() < raw.len() / 2);
+    let recovered = LoggedDelta::from_record(&packed).unwrap();
+    assert_eq!(recovered.clock, -37);
+    assert_eq!(recovered.delta, delta);
+    let canonical = LoggedDelta::prepare(delta).unwrap().finish(-37).unwrap();
+    assert_eq!(
+        worth_value::encode_column(&recovered).unwrap().as_bytes(),
+        canonical
+    );
+    assert_eq!(
+        LoggedDelta::from_record(&canonical).unwrap().delta,
+        recovered.delta
+    );
+
+    // The logical length and both lengths of a block are untrusted.
+    for offset in [17, 21, 25] {
+        for bad in [0u32, u32::MAX] {
+            let mut forged = packed.clone();
+            forged[offset..offset + 4].copy_from_slice(&bad.to_le_bytes());
+            assert!(LoggedDelta::from_record(&forged).is_err());
+        }
+    }
+    for end in [16, 17, 20, 24, 28, packed.len() - 1] {
+        assert!(LoggedDelta::from_record(&packed[..end]).is_err());
+    }
+    let mut trailing = packed;
+    trailing.push(0);
+    assert!(LoggedDelta::from_record(&trailing).is_err());
+}

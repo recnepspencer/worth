@@ -297,7 +297,7 @@ impl Draft {
             .points
             .entry(Reverse(*key))
             .or_insert_with(|| row.as_ref().map(super::Atom::stamp));
-        Ok(row.map(|row| row.cell().clone()))
+        Ok(row.map(super::Atom::into_cell))
     }
 
     /// [`Draft::scan`] of the rows as committed when the draft began.

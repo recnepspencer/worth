@@ -69,7 +69,7 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
 pub(crate) fn record(delta: RootDelta, max_commit_bytes: u64) -> Result<PreparedLog, Error> {
     let log = LoggedDelta::prepare(delta)?;
     Store::validate_record_within(log.bytes(), max_commit_bytes)?;
-    Ok(log)
+    Ok(log.pack()?)
 }
 
 /// A delta decided, staged and encoded, waiting for the home lane.

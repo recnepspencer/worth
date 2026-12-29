@@ -135,10 +135,7 @@ fn measure(width: u32) -> (usize, Vec<usize>) {
         directories.push(occurrences(record, directory_key(cell)));
         // The ninth pass deliberately observes the first aspect again.
         let first = aspect_key(place, cell, field(0));
-        assert_eq!(
-            occurrences(record, first),
-            if width > WIDTH { 2 } else { 1 }
-        );
+        assert_eq!(occurrences(record, first), 1);
     }
     (bytes, directories)
 }
@@ -147,10 +144,16 @@ fn measure(width: u32) -> (usize, Vec<usize>) {
 fn indexed_field_passes_share_one_placement_per_cell_and_keep_repeated_field_reads() {
     let (single, one) = measure(1);
     let (many, all) = measure(WIDTH);
-    let (_, repeated) = measure(WIDTH + 1);
+    let (again, repeated) = measure(WIDTH + 1);
     assert_eq!(one, [1; 32]);
     assert_eq!(all, one);
     assert_eq!(repeated, one);
+    // The ninth pass keeps its 32 observations as references to the first
+    // pass. Each cell may also repeat its ownership edge.
+    assert!(
+        (32 * 5..=32 * 10).contains(&(again - many)),
+        "{many} -> {again}"
+    );
     // Each extra access needs at most an ownership edge and a field
     // (two 59-byte stamped points), with room for framing.
     assert!(many - single <= 32 * 7 * 128, "{single} -> {many}");

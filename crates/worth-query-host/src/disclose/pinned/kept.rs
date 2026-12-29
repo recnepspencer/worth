@@ -20,13 +20,13 @@ impl Pinned {
 
     /// Only completed answers whose ancestors allowed retention on this pin.
     pub(crate) fn kept(&self, key: &ReadingKey) -> Option<Arc<Cached>> {
-        Some(self.kept.as_ref()?.lock().ok()?.get(key)?.cached.clone())
+        Some(self.kept.as_ref()?.read().ok()?.get(key)?.cached.clone())
     }
 
     /// Holds `answers` of this preview for its release.
     pub(crate) fn keep(&self, answers: Answers) {
         if let Some(kept) = &self.kept {
-            let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut kept = kept.write().unwrap_or_else(PoisonError::into_inner);
             kept.extend(answers);
         }
     }
@@ -36,7 +36,7 @@ impl Pinned {
         let Some(kept) = &self.kept else {
             return Ok(());
         };
-        let answers = std::mem::take(&mut *kept.lock()?);
+        let answers = std::mem::take(&mut *kept.write()?);
         if !answers.is_empty() {
             let basis = self.held().basis();
             self.core.memo.lock()?.keep_preview(basis, answers);

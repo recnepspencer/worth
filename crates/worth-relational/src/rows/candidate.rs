@@ -125,14 +125,14 @@ impl RowCandidate {
         }
         Ok(match self.writes.get(key) {
             Some(write) => write.after.clone(),
-            None => base.map(|row| row.cell().clone()),
+            None => base.map(super::Atom::into_cell),
         })
     }
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         match self.writes.get(key) {
             Some(write) => Ok(write.after.clone()),
-            None => Ok(self.root.get(key)?.map(|row| row.cell().clone())),
+            None => Ok(self.root.get(key)?.map(super::Atom::into_cell)),
         }
     }
 
