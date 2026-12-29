@@ -10,12 +10,12 @@
 //! dropped once every cache and page-table lock is released.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use worth_id::HomeId;
 
 use crate::cache::entry::NodeCharge;
-use crate::cache::pool::lock;
 use crate::{PageRef, SharedCachePool};
 
 /// Nodes a shard let go, each behind the closure that drops it.
@@ -40,10 +40,10 @@ pub(super) type NodeOwner = Arc<dyn Fn(PageRef, Asked) -> Released + Send + Sync
 
 struct Kept<T> {
     node: Arc<T>,
-    used: bool,
+    used: AtomicBool,
 }
 
-type Nodes<T> = Arc<Mutex<BTreeMap<PageRef, Kept<T>>>>;
+type Nodes<T> = Arc<RwLock<BTreeMap<PageRef, Kept<T>>>>;
 
 /// Immutable values decoded from one home's pages, by page. They share
 /// their [`SharedCachePool`]'s `cache_bytes` with every page frame and every
@@ -62,9 +62,9 @@ impl<T: Send + Sync + 'static> DecodedCache<T> {
         let nodes = Nodes::<T>::default();
         let held = nodes.clone();
         let owner: NodeOwner = Arc::new(move |page, asked| {
-            let mut nodes = lock(&held);
+            let mut nodes = held.write().unwrap_or_else(PoisonError::into_inner);
             if let (Some(kept), Asked::IfUnused) = (nodes.get_mut(&page), asked)
-                && std::mem::take(&mut kept.used)
+                && std::mem::take(kept.used.get_mut())
             {
                 return Released::Kept;
             }
@@ -92,9 +92,8 @@ impl<T> DecodedCache<T> {
         // Declared before the shard guard, so evicted nodes drop after it.
         let mut evicted = Evicted::new();
         let mut shard = self.pool.shard_for(self.home, page.slot());
-        if let Some(kept) = lock(&self.nodes).get_mut(&page) {
-            kept.used = true;
-            return kept.node.clone();
+        if let Some(kept) = self.get(page) {
+            return kept;
         }
         let charge = NodeCharge {
             home: self.home,
@@ -107,25 +106,33 @@ impl<T> DecodedCache<T> {
         if shard.charge(&envelope, charge, &mut evicted).is_ok() {
             let kept = Kept {
                 node: node.clone(),
-                used: false,
+                used: AtomicBool::new(false),
             };
-            lock(&self.nodes).insert(page, kept);
+            self.nodes
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(page, kept);
         }
         node
     }
 
     /// The node kept for `page`.
     pub fn get(&self, page: PageRef) -> Option<Arc<T>> {
-        let mut nodes = lock(&self.nodes);
-        let kept = nodes.get_mut(&page)?;
-        kept.used = true;
+        let nodes = self.nodes.read().unwrap_or_else(PoisonError::into_inner);
+        let kept = nodes.get(&page)?;
+        // Readers only set this bit. The CLOCK hand clears it under the
+        // exclusive guard, so a hot page needs no further writes here.
+        if !kept.used.load(Ordering::Relaxed) {
+            kept.used.store(true, Ordering::Relaxed);
+        }
         Some(kept.node.clone())
     }
 }
 
 impl<T> Drop for DecodedCache<T> {
     fn drop(&mut self) {
-        let nodes = std::mem::take(&mut *lock(&self.nodes));
+        let nodes =
+            std::mem::take(&mut *self.nodes.write().unwrap_or_else(PoisonError::into_inner));
         for page in nodes.keys() {
             self.pool
                 .shard_for(self.home, page.slot())

@@ -2,9 +2,9 @@
 //! publishing it: its delta applied in memory to the root it began on.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
-pub(crate) type PreviewDiffs = Mutex<BTreeMap<CommitId, Arc<BTreeSet<crate::RowKey>>>>;
+pub(crate) type PreviewDiffs = RwLock<BTreeMap<CommitId, Arc<BTreeSet<crate::RowKey>>>>;
 
 use worth_authz::Audience;
 

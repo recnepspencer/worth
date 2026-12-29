@@ -10,7 +10,7 @@
 //! name another commit.
 
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::derived::DerivedState;
 use crate::git::CommitNode;
@@ -20,7 +20,7 @@ use crate::Error;
 pub(crate) struct Selected {
     commit: Arc<CommitNode>,
     pub(super) rank_lookups: Arc<std::sync::atomic::AtomicU64>,
-    graph: Arc<Mutex<Option<Arc<DerivedState>>>>,
+    graph: Arc<RwLock<Option<Arc<DerivedState>>>>,
 }
 
 /// A graph as one read opened it, and whether it loaded every input.
@@ -51,7 +51,15 @@ impl Selected {
         open: impl FnOnce() -> Result<Opened, Error>,
     ) -> Result<Arc<DerivedState>, Error> {
         // The slot is only ever filled whole, so a poisoned one still reads.
-        let mut slot = self.graph.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(state) = self
+            .graph
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            return Ok(state.clone());
+        }
+        let mut slot = self.graph.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(state) = slot.as_ref() {
             return Ok(state.clone());
         }

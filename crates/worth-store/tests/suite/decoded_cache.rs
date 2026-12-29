@@ -165,3 +165,30 @@ fn a_page_write_or_read_can_evict_a_node_that_owns_a_root_pin() {
     }
     assert!(pages.cache_pool().stats().evictions > before);
 }
+
+#[test]
+fn parallel_hits_protect_the_same_nodes_from_a_passing_scan() {
+    let store = store();
+    let pool = store.pages().cache_pool();
+    let pages: Vec<_> = one_shard(pool).take(ROOM * 2).collect();
+    let cache = store.pages().decoded_cache();
+    let hot = &pages[..ROOM / 2];
+    let held: Vec<_> = hot.iter().map(|p| cache.keep(*p, p.slot(), NODE)).collect();
+    read(&cache, &pages[ROOM / 2..ROOM]);
+    let start = Barrier::new(16);
+    std::thread::scope(|scope| {
+        for _ in 0..16 {
+            scope.spawn(|| {
+                start.wait();
+                for (page, node) in hot.iter().zip(&held) {
+                    assert!(Arc::ptr_eq(node, &cache.get(*page).unwrap()));
+                }
+            });
+        }
+    });
+    read(&cache, &pages[ROOM..ROOM + ROOM / 2]);
+    for (page, node) in hot.iter().zip(&held) {
+        assert!(Arc::ptr_eq(node, &cache.get(*page).unwrap()));
+    }
+    assert_eq!(pool.stats().decoded_bytes, ROOM as u64 * NODE);
+}

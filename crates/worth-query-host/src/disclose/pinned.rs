@@ -8,7 +8,7 @@
 //! under authority that no longer stands.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
@@ -34,14 +34,14 @@ pub(crate) struct Pinned {
     blobs: BlobStore,
     // Immutable acquisition evidence, never replaced by a refenced view.
     origin: Arc<ReadView>,
-    current: Mutex<Disclosed>,
+    current: RwLock<Disclosed>,
     /// Rows disclosed by views this snapshot let go of.
     disclosed_before: AtomicU64,
     /// Whether an attempt's reading was answered by a durable memo, which
     /// carries no evidence of the rows behind it.
     recalled: AtomicBool,
     /// What a settled preview computed, until its release.
-    kept: Option<Mutex<Answers>>,
+    kept: Option<RwLock<Answers>>,
 }
 
 enum Fence {
@@ -88,7 +88,7 @@ impl Pinned {
         reader: Reader,
     ) -> Self {
         Self {
-            kept: view.epoch_certified().then(Mutex::default),
+            kept: view.epoch_certified().then(RwLock::default),
             ..Self::fenced_by(source, reader, Fence::Attempt, posture, Arc::new(view))
         }
     }
@@ -106,7 +106,7 @@ impl Pinned {
             fence,
             blobs,
             origin: view.clone(),
-            current: Mutex::new(Disclosed {
+            current: RwLock::new(Disclosed {
                 posture,
                 view,
                 earlier: Vec::new(),
@@ -133,7 +133,7 @@ impl Pinned {
         // A preview is released once, for all its producers read: even what
         // a handled refusal observed stays with `ReleaseFence::Settled`.
         if self.is_attempt() && !Arc::ptr_eq(&own, view) {
-            let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut current = self.current.write().unwrap_or_else(PoisonError::into_inner);
             current.earlier.push(own.clone());
         }
         Self::fenced_by(
@@ -165,7 +165,7 @@ impl Pinned {
     }
 
     pub(crate) fn answer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
-        let current = self.current.lock()?;
+        let current = self.current.read()?;
         let mut views = current.earlier.clone();
         views.push(current.view.clone());
         Ok(views)
@@ -175,7 +175,7 @@ impl Pinned {
     /// section replaces the view whole, and every view this snapshot holds
     /// shows the same commit of the same branch.
     fn held(&self) -> Arc<ReadView> {
-        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
         current.view.clone()
     }
 
@@ -198,7 +198,7 @@ impl Pinned {
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
         if matches!(self.fence, Fence::Attempt) {
-            let current = self.current.lock()?;
+            let current = self.current.read()?;
             return Ok(current.posture);
         }
         let posture = Unknown::Branch.absent(self.core.posture(self.reader, self.branch()))?;
@@ -263,7 +263,12 @@ impl Pinned {
             }
             Fence::Confined(source) => {
                 let (posture, view) = source.disclosed()?;
-                let mut current = self.current.lock()?;
+                let current = self.current.read()?;
+                if current.posture == posture {
+                    return Ok((posture, current.view.clone()));
+                }
+                drop(current);
+                let mut current = self.current.write()?;
                 if current.posture != posture {
                     let retired = std::mem::replace(&mut current.view, view.for_answer());
                     current.earlier.push(retired);
@@ -280,7 +285,16 @@ impl Pinned {
     /// witnesses are judged at, moved since the held one.
     pub(crate) fn disclosed(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
         let posture = self.posture()?;
-        let mut current = self.current.lock()?;
+        let current = self.current.read()?;
+        if current.posture == posture
+            && (self.is_attempt() || self.core.rel.fences(&current.view)?)
+        {
+            return Ok((posture, current.view.clone()));
+        }
+        drop(current);
+        // A peer may have refreshed the view between guards. Check the
+        // actual view again before replacing it or relying on its fence.
+        let mut current = self.current.write()?;
         let fenced = self.is_attempt() || self.core.rel.fences(&current.view)?;
         if current.posture != posture || !fenced {
             let Fenced { posture, view } = self.refenced(&current.view)?;
@@ -341,7 +355,7 @@ impl Pinned {
             if from.branch() == to.branch() {
                 return Ok(diff(&to, &to.revision(from.commit())?)?);
             }
-            self.current.lock()?.earlier.push(from.clone());
+            self.current.write()?.earlier.push(from.clone());
             return Ok(diff(&to, &from)?);
         }
         again(|| {

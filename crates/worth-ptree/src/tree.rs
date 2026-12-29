@@ -1,11 +1,11 @@
 //! The persistent tree: O(1) snapshots, O(1) length and summary, O(log N)
 //! lookups that load only the nodes on their path.
 
+mod pins;
 mod root;
 
 pub use root::Eviction;
-pub(crate) use root::Root;
-use std::borrow::Cow;
+pub(crate) use root::{ReadLink, Root};
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -139,8 +139,8 @@ where
             return Ok(None);
         };
         let held = match root.link() {
-            Cow::Borrowed(link) => self.lookup(link, key)?,
-            Cow::Owned(link) => self.lookup(&link, key)?.map(|held| match held {
+            ReadLink::Borrowed(link) => self.lookup(link, key)?,
+            ReadLink::Pinned(link) => self.lookup(&link, key)?.map(|held| match held {
                 Held::Resident(value) => Held::Loaded(value.clone()),
                 Held::Loaded(value) => Held::Loaded(value),
             }),

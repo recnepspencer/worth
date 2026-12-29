@@ -3,7 +3,7 @@
 //! Historical selections and speculative overlays still resolve independently.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, RwLock, Weak};
 
 use worth_authz::{Audience, Authorizer, FactReader, PrincipalStatus, RebacPolicy};
 use worth_value::Timestamp;
@@ -17,7 +17,7 @@ use crate::Error;
 
 #[derive(Default)]
 pub struct AccessCache {
-    slot: Mutex<Option<Seed>>,
+    slot: RwLock<Option<Seed>>,
     resolutions: AtomicU64,
 }
 
@@ -54,7 +54,7 @@ impl AccessCache {
         audience: Audience,
         head: &CommitNode,
     ) -> Result<(AuthorityPosture, Option<Timestamp>), Error> {
-        if let Ok(slot) = self.slot.lock()
+        if let Ok(slot) = self.slot.read()
             && let Some(seed) = slot.as_ref()
             && seed.covers(root, audience)
             && let Some(posture) = seed.posture
@@ -63,7 +63,7 @@ impl AccessCache {
         }
         let (posture, reached) = posture_lanes(root, policy, audience, head)?;
         let until = upcoming(root.authority.of(&root.home_rows)?, &reached, audience.at());
-        if let Ok(mut slot) = self.slot.lock()
+        if let Ok(mut slot) = self.slot.write()
             && let Some(seed) = slot.as_mut()
             && seed.covers(root, audience)
         {
@@ -92,7 +92,7 @@ impl ReadView {
         let Some(cache) = &self.access else {
             return Ok(facts);
         };
-        if let Ok(slot) = cache.slot.lock()
+        if let Ok(slot) = cache.slot.read()
             && let Some(seed) = slot.as_ref()
             && seed.covers(root, self.audience)
         {
@@ -125,7 +125,7 @@ impl ReadView {
             entity_grants: lanes.has_entity_grants(),
             edgeless: Default::default(),
         });
-        if let Ok(mut slot) = cache.slot.lock() {
+        if let Ok(mut slot) = cache.slot.write() {
             *slot = Some(Seed {
                 root: Arc::downgrade(root),
                 audience: self.audience,

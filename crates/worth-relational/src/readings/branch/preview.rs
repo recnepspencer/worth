@@ -45,19 +45,28 @@ impl Preview {
         if !self.held.1.is_empty() {
             return Ok((ReadsToCompare::All, false));
         }
-        let mut diffs = staged.preview_diffs.lock().map_err(|_| Error::Poisoned)?;
-        let (changed, built) = match diffs.entry(old.commit()) {
-            std::collections::btree_map::Entry::Occupied(entry) => (entry.get().clone(), false),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let sides = [old.rows(), staged.rows()];
-                let mut changes = crate::commit::diff_rows(old.rows(), staged.rows())?;
-                let moved = staged.schema().regrounded(&changes, sides)?;
-                changes.extend(moved);
-                let changed = Arc::new(recorded::changed(&changes, staged.rows())?);
-                (entry.insert(changed).clone(), true)
+        let cached = staged
+            .preview_diffs
+            .read()
+            .map_err(|_| Error::Poisoned)?
+            .get(&old.commit())
+            .cloned();
+        let (changed, built) = if let Some(changed) = cached {
+            (changed, false)
+        } else {
+            let mut diffs = staged.preview_diffs.write().map_err(|_| Error::Poisoned)?;
+            match diffs.entry(old.commit()) {
+                std::collections::btree_map::Entry::Occupied(entry) => (entry.get().clone(), false),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let sides = [old.rows(), staged.rows()];
+                    let mut changes = crate::commit::diff_rows(old.rows(), staged.rows())?;
+                    let moved = staged.schema().regrounded(&changes, sides)?;
+                    changes.extend(moved);
+                    let changed = Arc::new(recorded::changed(&changes, staged.rows())?);
+                    (entry.insert(changed).clone(), true)
+                }
             }
         };
-        drop(diffs);
         let mut crossed = BTreeSet::new();
         // Probe the smaller side. A large preview can have many tiny readings.
         let routes = &self.held.0;

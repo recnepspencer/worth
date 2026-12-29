@@ -162,3 +162,37 @@ fn only_the_edited_path_is_written_again_and_later_edits_detach_from_its_pages()
     assert_eq!(*modified.get(&2047).unwrap().unwrap(), stamp(3));
     assert_eq!(*checkpoint.get(&2047).unwrap().unwrap(), stamp(1));
 }
+
+#[test]
+fn parallel_lookups_keep_their_snapshot_across_eviction() {
+    use std::sync::Barrier;
+    use worth_ptree::PTree;
+
+    const READERS: usize = 16;
+    let mut tree: PTree<u64, u64, Count> = PTree::default()
+        .edit_batch((0..2048).map(|k| Edit::Put(2 * k, k + 1)))
+        .unwrap();
+    tree.evict_on_flush(|store, request| request.install(*store, ()));
+    let start = Barrier::new(READERS + 1);
+    std::thread::scope(|scope| {
+        for worker in 0..READERS {
+            let pin = tree.clone();
+            let start = &start;
+            scope.spawn(move || {
+                // Hold the dirty path so other readers are guaranteed to overlap.
+                let mut cursor = pin.range_cursor();
+                start.wait();
+                for i in 0..4096 {
+                    let key = ((i * 7919 + worker) % 4096) as u64;
+                    let expected = key.is_multiple_of(2).then_some(key / 2 + 1);
+                    assert_eq!(pin.get(&key).unwrap().as_deref(), expected.as_ref());
+                }
+                assert_eq!(cursor.get(&2).unwrap(), Some(&2));
+            });
+        }
+        start.wait();
+        tree.flush().unwrap();
+        assert!(tree.root_handle().is_some());
+        assert_eq!(*tree.get(&4094).unwrap().unwrap(), 2048);
+    });
+}
