@@ -163,7 +163,13 @@ fn a_saved_review_is_stale_when_either_head_moves() {
             reader,
             &choices,
             &intent,
-            (home.branch(MAIN).unwrap().head(), digest),
+            (
+                [
+                    home.branch(MAIN).unwrap().head(),
+                    home.branch(source).unwrap().head(),
+                ],
+                digest,
+            ),
             &unbounded_work(),
         )
         .unwrap();
@@ -218,7 +224,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
                 reader,
                 &choices,
                 &intent,
-                (before, digest),
+                ([before, home.branch(source)?.head()], digest),
                 &unbounded_work(),
             )?;
             saved = home

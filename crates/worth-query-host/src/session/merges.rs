@@ -42,47 +42,48 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             other,
         )
     }
-    fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
-        let target = self.session.branch()?;
-        self.require_review(target, source)?;
-        Ok(target)
-    }
     /// Replace your draft with all choices so far. Pass the digest from
     /// previewing these choices, including when some conflicts remain.
+    /// Continue with the returned review and its own resolutions.
     pub fn save_merge_review_choices(
         &self,
         source: BranchId,
         choices: &MergeResolutions<P>,
         expected: ApprovalDigest,
-    ) -> Result<(), Error> {
-        let target = self.review_target(source)?;
-        let review = self.preview_merge(source, Some(choices))?;
-        if review.digest() != expected {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
-        self.core().rel.save_merge_review_choices(
-            BranchMergePair { target, source },
-            self.session.reader(),
+    ) -> Result<MergeReview<P>, Error> {
+        let refs = self.ref_transaction()?;
+        self.require_review(refs.target, source)?;
+        let work = self.core().review_work();
+        let (into, from) = refs.validate(source, choices, &work)?;
+        let reader = self.session.reader();
+        let reviewed = self.core().rel.save_merge_review_choices(
+            BranchMergePair {
+                target: refs.target,
+                source,
+            },
+            reader,
             &choices.choices,
             &self.intent,
-            (choices.binding.target_head, expected),
-            &self.core().review_work(),
+            ([into, from], expected),
+            &work,
         )?;
-        Ok(())
+        super::review::review(
+            &self.session.core,
+            reader,
+            &choices.choices,
+            Default::default(),
+            reviewed,
+        )
     }
     /// Resume only at the saved heads and under today's disclosure.
-    pub fn resume_merge_review(
-        &self,
-        source: BranchId,
-    ) -> Result<Option<(MergeResolutions<P>, ApprovalDigest)>, Error> {
-        Ok(saved_review::<P>(
+    pub fn resume_merge_review(&self, source: BranchId) -> Result<Option<MergeReview<P>>, Error> {
+        saved_review(
             &self.session.core,
             self.session.reader(),
             self.session.branch()?,
             source,
             &self.intent,
-        )?
-        .map(|review| (review.resolutions(), review.digest())))
+        )
     }
     /// Forget your own choices even after access to the source has lapsed.
     pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
@@ -306,5 +307,12 @@ pub(super) fn saved_review<P: WorthProgram>(
     else {
         return Ok(None);
     };
-    super::review::review(core, reader, &choices, (landing, readiness)).map(Some)
+    super::review::review(
+        core,
+        reader,
+        &choices,
+        Default::default(),
+        (landing, readiness),
+    )
+    .map(Some)
 }
