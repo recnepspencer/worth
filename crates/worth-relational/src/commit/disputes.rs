@@ -3,7 +3,7 @@
 //! An authored decision is admitted like any other merge write.
 use super::{settle::Settlement, settle_unsealed, Tx};
 use crate::derived::{signal, DerivedState, Target};
-use crate::git::{Resolutions, Side};
+use crate::git::{DerivedChoice, Resolutions};
 use crate::rows::{DerivedDispute, Edge};
 use crate::schema::{Emissions, Produced, ProducerFailure};
 use crate::Error;
@@ -21,9 +21,9 @@ pub(crate) struct DisputePair {
 
 #[derive(Default)]
 pub(super) struct Disputes {
-    pub(super) assignable: Vec<DerivedDispute>,
+    pub(super) reviewable: Vec<DerivedDispute>,
     pub(super) unreadable: Vec<(DisputePair, Arc<worth_store::Error>)>,
-    pub(super) unassignable: Vec<DisputePair>,
+    pub(super) blocked: Vec<DisputePair>,
 }
 
 impl DerivedDispute {
@@ -31,11 +31,30 @@ impl DerivedDispute {
         self.subject
     }
 
-    /// The authored edge proposed by this side, winner first.
-    pub fn alternative(&self, side: Side) -> Edge {
-        let (from, to) = match side {
-            Side::Target => (self.target, self.source),
-            Side::Source => (self.source, self.target),
+    /// Forward and reverse, in the order bound into the review key.
+    pub fn directions(&self) -> [DerivedChoice; 2] {
+        use DerivedChoice::{
+            FirstBeforeSecond, SecondBeforeFirst, SourceBeforeTarget, TargetBeforeSource,
+        };
+        if self.by_endpoint {
+            [FirstBeforeSecond, SecondBeforeFirst]
+        } else {
+            [TargetBeforeSource, SourceBeforeTarget]
+        }
+    }
+
+    pub fn alternative(&self, choice: DerivedChoice) -> Option<Edge> {
+        self.directions()
+            .contains(&choice)
+            .then(|| self.edge(choice))
+    }
+
+    pub(crate) fn edge(&self, choice: DerivedChoice) -> Edge {
+        let [first, second] = self.rows;
+        let (from, to) = if choice.reversed() {
+            (second, first)
+        } else {
+            (first, second)
         };
         Edge {
             kind: self.relation,
@@ -90,6 +109,13 @@ fn input_answers(
     }
 }
 
+enum Origin {
+    TargetOnly,
+    SourceOnly,
+    Shared,
+    Neither,
+}
+
 impl Settlement {
     pub(super) fn disputes(&self, tx: &Tx, work: &Work) -> Result<Disputes, Error> {
         let Some(from) = tx.advancing.merge_source else {
@@ -100,11 +126,13 @@ impl Settlement {
         let mut theirs = input_answers(tx, work, source.branch, from);
         let head = tx.rows.base();
         let incoming = &source.snapshot.rows;
+        use Origin::{Neither, Shared, SourceOnly, TargetOnly};
         let origin = |row| -> Result<_, Error> {
             Ok(match (head.placement(row)?, incoming.placement(row)?) {
-                (Some(_), None) => Some(Side::Target),
-                (None, Some(_)) => Some(Side::Source),
-                _ => None,
+                (Some(_), None) => TargetOnly,
+                (None, Some(_)) => SourceOnly,
+                (Some(_), Some(_)) => Shared,
+                (None, None) => Neither,
             })
         };
         let mut disputes = Disputes::default();
@@ -150,14 +178,16 @@ impl Settlement {
                 if reported(pair) {
                     continue;
                 }
-                // One exclusive row fixes both directions. Otherwise keep
-                // the unordered pair for disclosure and final sealing.
-                use Side::{Source, Target};
-                let (left, right) = match (origin(a)?, origin(b)?) {
-                    (Some(Target), Some(Source) | None) | (None, Some(Source)) => (a, b),
-                    (Some(Source), Some(Target) | None) | (None, Some(Target)) => (b, a),
+                // An exclusive row fixes the branch order. When both are
+                // shared, keep the producer's canonical (min, max) pair.
+                let (rows, by_endpoint) = match (origin(a)?, origin(b)?) {
+                    (TargetOnly, SourceOnly | Shared | Neither)
+                    | (Shared | Neither, SourceOnly) => ([a, b], false),
+                    (SourceOnly, TargetOnly | Shared | Neither)
+                    | (Shared | Neither, TargetOnly) => ([b, a], false),
+                    (Shared, Shared) => ([a, b], true),
                     _ => {
-                        disputes.unassignable.push(DisputePair {
+                        disputes.blocked.push(DisputePair {
                             subject,
                             output,
                             relation,
@@ -166,12 +196,12 @@ impl Settlement {
                         continue;
                     }
                 };
-                disputes.assignable.push(DerivedDispute {
+                disputes.reviewable.push(DerivedDispute {
                     subject,
                     output,
                     relation,
-                    target: left,
-                    source: right,
+                    rows,
+                    by_endpoint,
                 });
             }
         }
@@ -181,7 +211,7 @@ impl Settlement {
 
 impl Tx {
     pub fn has_disputes(&self) -> bool {
-        !self.disputes.assignable.is_empty() || !self.disputes.unreadable.is_empty()
+        !self.disputes.reviewable.is_empty() || !self.disputes.unreadable.is_empty()
     }
 
     pub(crate) fn unreadable_disputes(&self) -> &[(DisputePair, Arc<worth_store::Error>)] {
@@ -189,11 +219,11 @@ impl Tx {
     }
 
     pub(crate) fn derived_conflicts(&self) -> &[DerivedDispute] {
-        &self.disputes.assignable
+        &self.disputes.reviewable
     }
 
-    pub(crate) fn unassignable_disputes(&self) -> &[DisputePair] {
-        &self.disputes.unassignable
+    pub(crate) fn blocked_disputes(&self) -> &[DisputePair] {
+        &self.disputes.blocked
     }
 
     /// Attaches the edges `choices` keep to the draft of a merge about to
@@ -224,8 +254,8 @@ impl Tx {
             settle_unsealed(&mut probe, work)?;
             let before = pending.len();
             for dispute in probe.derived_conflicts() {
-                if let Some(side) = pending.remove(dispute) {
-                    let edge = dispute.alternative(side);
+                if let Some(choice) = pending.remove(dispute) {
+                    let edge = dispute.edge(choice);
                     self.relate(edge.kind, edge.from, edge.to)?;
                 }
             }
@@ -234,13 +264,13 @@ impl Tx {
                 // also be unreadable for an unrelated, hidden pair.
                 for (pair, fault) in probe.unreadable_disputes() {
                     let [a, b] = pair.rows;
-                    for (target, source) in [(a, b), (b, a)] {
+                    for (rows, by_endpoint) in [([a, b], false), ([b, a], false), ([a, b], true)] {
                         if pending.contains_key(&DerivedDispute {
                             subject: pair.subject,
                             output: pair.output,
                             relation: pair.relation,
-                            target,
-                            source,
+                            rows,
+                            by_endpoint,
                         }) {
                             return Err(Error::Store((**fault).clone()));
                         }

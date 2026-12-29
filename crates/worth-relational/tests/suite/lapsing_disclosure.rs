@@ -128,11 +128,11 @@ fn an_absent_row_and_a_hidden_one_are_refused_alike_when_a_grant_lapses_before_s
     }
 }
 
-#[test]
-fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
-    use worth_relational::{EdgeChangeKind, EdgeDiff};
+const LINK: u32 = 1;
 
-    const LINK: u32 = 1;
+/// The first view sees only the first part, the second sees both, and
+/// the third sees only the second part.
+fn staggered_grants(related: bool) -> ([EntityId; 2], [ReadView; 3]) {
     let schema = Schema::builder()
         .table(PART)
         .relation(RelationDecl::new(LINK, PART, PART).law(worth_value::GraphLaw::CrossContext))
@@ -142,7 +142,9 @@ fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
     let (root, (from, to)) = world.seeded(|tx| {
         let from = tx.create(PART, 0, ScopeKey::__from_raw_storage(1)).unwrap();
         let to = tx.create(PART, 0, ScopeKey::__from_raw_storage(2)).unwrap();
-        tx.relate(LINK, from, to).unwrap();
+        if related {
+            tx.relate(LINK, from, to).unwrap();
+        }
         let grant = Grant::allow(
             EntityId::new(TableId::new(95), 2, 0),
             READER,
@@ -157,7 +159,14 @@ fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
         let audience = Audience::new(READER, MAIN, Timestamp::from_unix_micros(second * SECOND));
         ReadView::at(world.schema.clone(), root.clone(), audience, None).unwrap()
     };
-    let (early, both, late) = (at(1), at(2), at(5));
+    ([from, to], [at(1), at(2), at(5)])
+}
+
+#[test]
+fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
+    use worth_relational::{EdgeChangeKind, EdgeDiff};
+
+    let ([from, to], [early, both, late]) = staggered_grants(true);
     let edge = |change| EdgeDiff {
         kind: LINK,
         from,
@@ -173,4 +182,39 @@ fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
         [edge(EdgeChangeKind::Removed)]
     );
     assert!(late.edge_diff_from(&early).unwrap().is_empty());
+}
+
+#[test]
+fn a_stored_endpoint_choice_requires_both_rows_in_each_contributing_view() {
+    use worth_relational::{DerivedChoice, DerivedDispute, Resolutions, PRESENCE};
+    use worth_value::{decode_admitted, DecodeBudget, WorthBinaryValue};
+
+    let ([a, b], [early, both, late]) = staggered_grants(false);
+    // Read a stored question with a visible subject. Independent grants
+    // isolate the endpoint check from the producer's own disclosure class.
+    for (subject, restricted) in [(a, early), (b, late)] {
+        let mut bytes = DerivedDispute::FINGERPRINT
+            .wire_tag()
+            .to_le_bytes()
+            .to_vec();
+        bytes.extend(subject.to_le_bytes());
+        bytes.extend(PRESENCE.get().to_le_bytes());
+        bytes.extend(LINK.to_le_bytes());
+        bytes.extend(a.min(b).to_le_bytes());
+        bytes.extend(a.max(b).to_le_bytes());
+        bytes.push(1);
+        let dispute: DerivedDispute = decode_admitted(&bytes, DecodeBudget::STORED).unwrap();
+        let mut choices = Resolutions::new();
+        choices
+            .choose_derived(dispute, DerivedChoice::FirstBeforeSecond)
+            .unwrap();
+        choices.require_disclosed([&both, &both]).unwrap();
+        for views in [[&restricted, &both], [&both, &restricted]] {
+            assert!(!dispute.visible(&views).unwrap());
+            assert!(matches!(
+                choices.require_disclosed(views),
+                Err(Error::MergePlanChanged)
+            ));
+        }
+    }
 }

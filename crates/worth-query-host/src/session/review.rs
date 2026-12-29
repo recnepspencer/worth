@@ -176,11 +176,13 @@ impl<P: WorthProgram> MergeReview<P> {
         &self,
         resolutions: &mut MergeResolutions<P>,
         conflict: &DerivedConflict,
-        side: Side,
+        choice: impl Into<crate::DerivedChoice>,
     ) -> Result<(), Error> {
         self.disputes().derived(conflict)?;
         self.admit(resolutions, &[], Some(conflict))?;
-        resolutions.choices.choose_derived(conflict.raw, side);
+        resolutions
+            .choices
+            .choose_derived(conflict.raw, choice.into())?;
         Ok(())
     }
     /// The recorded direction of this producer dispute.
@@ -188,7 +190,7 @@ impl<P: WorthProgram> MergeReview<P> {
         &self,
         choices: &MergeResolutions<P>,
         conflict: &DerivedConflict,
-    ) -> Result<Option<Side>, Error> {
+    ) -> Result<Option<crate::DerivedChoice>, Error> {
         self.disputes().derived(conflict)?;
         self.with_views(choices, None, |views, _| {
             Ok(if conflict.raw.visible(&views)? {

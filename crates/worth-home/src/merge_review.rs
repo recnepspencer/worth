@@ -20,15 +20,16 @@ fn heads(
     Ok([root.reference(target)?.head, root.reference(source)?.head])
 }
 
-fn resolutions(draft: &MergeReviewRow) -> Resolutions {
+fn resolutions(draft: &MergeReviewRow) -> Result<Resolutions, Error> {
     let mut result = Resolutions::new();
     for (key, source) in &draft.choices {
         result.choose_key(key, if *source { Side::Source } else { Side::Target });
     }
-    for &(dispute, source) in &draft.derived {
-        result.choose_derived(dispute, if source { Side::Source } else { Side::Target });
+    for &(dispute, reversed) in &draft.derived {
+        let [forward, reverse] = dispute.directions();
+        result.choose_derived(dispute, if reversed { reverse } else { forward })?;
     }
-    result
+    Ok(result)
 }
 impl Home {
     /// Bind only actual conflict choices from the submitted preview. Do the three-way review off
@@ -120,10 +121,10 @@ impl Home {
             }
             for dispute in &review.landing.preview.derived {
                 if accepted.derived_choice(dispute).is_none()
-                    && let Some(side) = choices.derived_choice(dispute)
+                    && let Some(choice) = choices.derived_choice(dispute)
                 {
-                    accepted.choose_derived(*dispute, side);
-                    derived.push((*dispute, side == Side::Source));
+                    accepted.choose_derived(*dispute, choice)?;
+                    derived.push((*dispute, choice.reversed()));
                 }
             }
             if selected.len() + derived.len() == before {
@@ -186,7 +187,7 @@ impl Home {
             if !self.can_review(&root, &views, &draft)? {
                 return Ok(None);
             }
-            let choices = resolutions(&draft);
+            let choices = resolutions(&draft)?;
             let (_, landing, readiness) = self.review_draft(
                 (&pass, work),
                 &root,

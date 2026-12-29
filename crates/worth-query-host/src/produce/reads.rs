@@ -294,8 +294,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// Offer either direction of an authored relation between competing
-    /// rows. A merge assigns each row to its contributing head. Only a pair
-    /// with one row exclusive to each head creates a dispute. The relation
+    /// rows. New disputes use branch order when an exclusive row fixes it
+    /// and canonical entity order when both rows are shared. The relation
     /// must be directed, authored and keyed by these endpoints alone.
     pub fn dispute_precedence<R: WorthRelation>(
         &mut self,

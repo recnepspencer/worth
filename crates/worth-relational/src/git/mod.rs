@@ -32,6 +32,6 @@ pub(crate) use history::{kind_of, kind_tag};
 pub use holders::{reconcile_holders, restore_name, settle_dead_name};
 pub(crate) use manual::ManualMerge;
 pub use merge::{merge_rows, MergeOutcome, MergeSides};
-pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
+pub use merge::{ConflictKind, DerivedChoice, MergeConflict, Resolutions, Side};
 pub use placement::only_holder_scopes;
 pub use transition::{transition, Movement};

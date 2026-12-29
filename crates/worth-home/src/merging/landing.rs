@@ -201,14 +201,13 @@ impl Home {
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
         }
-        if options.resolutions.has_derived_choices()
+        let chosen = &options.resolutions;
+        if chosen.has_derived_choices()
             && let Some(reader) = previewed_by
         {
             let pair = BranchMergePair { target, source };
             let views = self.views_of(tx.opening_root(), pair, reader)?;
-            options
-                .resolutions
-                .require_disclosed([&views.0, &views.1])?;
+            chosen.require_disclosed([&views.0, &views.1])?;
         }
         tx.set_advance(merge_advancing(from))?;
         let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());
@@ -219,11 +218,10 @@ impl Home {
             }
             _ => Planning::Compute,
         };
-        let chosen = &options.resolutions;
         let result = self
             .merge_on(&mut tx, &inputs, (chosen, &blind), planning)
             .and_then(|conflicts| {
-                if conflicts.is_empty() {
+                if conflicts.is_empty() && chosen.has_derived_choices() {
                     tx.apply_derived_choices(chosen, self.shared.config.worker_pool().policy())?;
                 }
                 Ok(conflicts)

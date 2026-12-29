@@ -62,7 +62,7 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
             saved
                 .chosen_derived(&saved.resolutions(), &saved.derived_conflicts()[0])
                 .unwrap(),
-            Some(side)
+            Some(side.into())
         );
         assert!(w
             .other
@@ -85,7 +85,7 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
             draft
                 .chosen_derived(&resumed, &draft.derived_conflicts()[0])
                 .unwrap(),
-            Some(side)
+            Some(side.into())
         );
         let ready = branches.preview_merge(source, Some(&resumed)).unwrap();
         assert_eq!(ready.digest(), digest);
@@ -257,7 +257,7 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
     assert_eq!(
         same.chosen_derived(&carried.choices, &same.derived_conflicts()[0])
             .unwrap(),
-        Some(Side::Source)
+        Some(DerivedChoice::SourceBeforeTarget)
     );
     for (branch, rule) in [(MAIN, local), (w.source, remote)] {
         branches.switch(branch).unwrap();
@@ -380,7 +380,7 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
         assert_eq!(
             r.chosen_derived(&choices, &r.derived_conflicts()[0])
                 .unwrap(),
-            Some(Side::Source)
+            Some(DerivedChoice::SourceBeforeTarget)
         );
     }
 
