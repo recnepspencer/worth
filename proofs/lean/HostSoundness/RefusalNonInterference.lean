@@ -7,6 +7,10 @@ not on whether a durable artifact actually has the format its marker claims.
 
 Rust witnesses:
   crates/worth-store/tests/suite/refusal_specs.rs::every_storage_refusal_is_s8_safe_and_ruled_on
+  crates/worth-home/tests/suite/refusal_twins.rs::a_revert_answers_as_the_refusal_model_says
+  crates/worth-home/tests/suite/refusal_twins.rs::retiring_a_name_answers_as_the_refusal_model_says
+  crates/worth-home/tests/suite/refusal_twins/names.rs::minting_a_name_answers_as_the_refusal_model_says
+  crates/worth-relational/tests/suite/refusal_specs.rs::a_gate_refusal_is_safe_only_under_a_declared_public_reason
 -/
 
 namespace RefusalNonInterference

@@ -96,6 +96,7 @@ Rust witnesses:
   crates/worth-home/tests/suite/replay_vectors.rs::only_a_commit_its_source_holds_is_replayed_and_only_after_entry
   crates/worth-home/tests/suite/replay_vectors.rs::every_movement_asks_of_its_actor_what_the_lean_model_says
   crates/worth-home/tests/suite/replay_vectors.rs::a_replay_reads_by_what_its_source_relates_now
+  crates/worth-home/tests/suite/replay_vectors/passages.rs::a_rewind_is_held_to_every_commit_it_passes
 -/
 
 namespace ReplayAuthority

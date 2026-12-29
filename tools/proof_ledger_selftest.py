@@ -29,6 +29,7 @@ FRONTIER = "crates/worth-query-host/tests/suite/footprint_memo/frontier.rs"
 FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
 HOST_MANIFEST = "crates/worth-query-host/Cargo.toml"
 FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
+FORK = "proofs/quint/host/ForkSchedules.qnt"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -109,8 +110,9 @@ DRIFTS = {
 
 
 def synthetic(wording: str) -> list[str]:
-    """The drift of a one-line ledger whose only other citation holds."""
-    text = (f"// {proof_ledger.TITLE}\n// Modeled: {HOME}.\n//\n// {wording}\n"
+    """The drift of a one-line ledger whose other citations hold."""
+    text = (f"// {proof_ledger.TITLE}\n// Modeled: {HOME}.\n"
+            f"// Rust witnesses: {SUITE}/replays/nested.rs::vector_replays\n// {wording}\n"
             "module M {\n  val twin_worlds_agree = true\n}\n")
     return proof_ledger.ledger_drift({"proofs/quint/M.qnt": text}, proof_ledger.Tree(FILES, MANIFESTS))
 
@@ -153,6 +155,8 @@ def run() -> int:
     replacement = FRONTIER.replace("frontier.rs", "replacement.rs")
     unmounted = [DISCLOSURE, FRONTIER, "which no test target mounts"]
     alternatives = {
+        "--check with unix and test gates":
+            (mounting("#[cfg(unix)] #[cfg(test)] mod frontier;"), manifests),
         "--check with the witness file declared as a nested `[[test]]` target":
             (mounting(""), manifest("", nested)),
         "--check with a commented-out `#[path]` above the witness module":
@@ -191,6 +195,34 @@ def run() -> int:
             ({**proofs, DISCLOSURE: proofs[DISCLOSURE].replace(f"::{FORK_WITNESS}", "::unrelated")}, files,
              [DISCLOSURE, "`unrelated`", FRONTIER]),
     }
+    inactive = [DISCLOSURE, FRONTIER, f"`{FORK_WITNESS}`"]
+    source = files[FRONTIER]
+    opening = source.index("{", witness)
+    closing = proof_ledger.matching(proof_ledger.sanitize(source), opening)
+    for body in ("", " /* nothing */ // empty\n"):
+        plants[f"--check with empty witness body {body!r}"] = (
+            proofs, edited(FRONTIER, source[:opening + 1] + body + source[closing:]), inactive)
+    for attr in ("#[ignore]", '#[ignore = "slow"]', "#[cfg(any())]", "#[cfg(all(false, test))]",
+                 '#[cfg(feature = "optional")]'):
+        plants[f"--check with {attr} on a witness"] = (
+            proofs, edited(FRONTIER, source[:witness] + attr + "\n" + source[witness:]), inactive)
+    plants["--check with a disabled witness module"] = (proofs, mounting("#[cfg(any())] mod frontier;"), unmounted)
+    plants["--check with a disabled inline module"] = (
+        proofs, edited(FRONTIER, "#[cfg(any())] mod off {\n" + source + "\n}"), inactive)
+    for path in (FORK, DISCLOSURE):
+        stripped = re.sub(r"(?m)^(?:// )?Rust witnesses:\n(?:(?://)? +.*?/tests/.*\n)+", "", proofs[path])
+        assert stripped != proofs[path]
+        plants[f"--check after stripping witnesses from {path}"] = (
+            {**proofs, path: stripped}, files, [path, "requires a Rust witness"])
+    release = "crates/worth-authz/tests/suite/witness_release_vectors.rs"
+    plants["--check with the vector only in a comment"] = (
+        proofs, edited(release, files[release].replace('"disclosureVector"', '/* "disclosureVector" */ "other"')),
+        [DISCLOSURE, "disclosureVector", "reader"])
+    trace = "crates/worth-query-host/tests/suite/host_quint_trace/fork_schedules.rs"
+    plants["--check with a different trace"] = (
+        {**proofs, FORK: "// fork_schedules.itf.json\n" + proofs[FORK]},
+        edited(trace, files[trace].replace("fork_schedules.itf.json", "different.itf.json")),
+        [FORK, "fork_schedules.itf.json", "reader"])
     unbuilt = {
         "--check after `autotests = false` leaves the witness without a target": manifest("autotests = false"),
         "--check after the witness's target sets `harness = false`":

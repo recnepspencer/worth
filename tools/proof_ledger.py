@@ -2,7 +2,7 @@
 
 `tools/proof_scope.py` runs `ledger_drift` before any selection, so the
 `Proof scope` CI job fails on every pull request that deletes, moves or
-renames Rust a proof says it models. A proof must satisfy five rules:
+renames Rust a proof says it models. A proof must satisfy six rules:
 
 1. It opens with an `Assumptions & Code-Path Map` ledger, before its first
    declaration, and the ledger cites at least one Rust file. Only a `.qnt`
@@ -30,9 +30,12 @@ renames Rust a proof says it models. A proof must satisfy five rules:
    same proof must name at least one `#[test]` function that file itself
    declares, as in `P::a`. An item bound after the path is always a test, never
    a helper. What a macro is passed declares nothing, except in `proptest!`,
-   which expands to the tests it holds. The rule reads names and mounts only:
-   it does not judge what a test asserts, and a `cfg` gate on a module or an
-   `#[ignore]` on a test does not count against it.
+   which expands to the tests it holds. Witnesses must have a body, run
+   without ignore and be mounted without optional gates (test and unix
+   are supported). This source check does not judge assertions.
+6. Lean theorems and vectors and declaring Quint models require witnesses.
+   Each named ITF trace or Lean *Vector(s) constant needs a reader in the
+   cited files. A reader may use the theorem proving the vector's value.
 """
 from __future__ import annotations
 
@@ -57,7 +60,11 @@ ITEM = rf"{NAME}(?:(?:::\s*|\.(?!(?:py|md|qnt|lean|json|toml|rs)\b)){NAME})*\b(?
 SCOPED = re.compile(rf"(?<![\w:]){NAME}(?:::\s*{NAME})+\b")
 TICKED = re.compile(rf"`({ITEM})(?:\([^`]*\))?`")
 ATTRIBUTE = r"#\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*"
-TEST_FN = re.compile(rf"#\s*\[\s*test\s*\]\s*(?:{ATTRIBUTE})*(?:pub(?:\s*\([^)]*\))?\s+)?fn\s+({NAME})")
+TEST_FN = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})+)(?:pub(?:\s*\([^)]*\))?\s+)?fn\s+({NAME})\b[^;{{]*\{{")
+TEST = re.compile(r"#\s*\[\s*test\s*\]")
+INACTIVE = re.compile(r"#\s*!?\s*\[\s*(?:ignore\b|cfg\s*\((?!\s*(?:test|unix)\s*\))|cfg_attr\s*\([^]]*\b(?:cfg|ignore)\b)")
+VECTOR = re.compile(r"(?m)^\s*def\s+(\w*[Vv]ectors?)\s*(?=:)")
+TRACE = re.compile(r"[\w-]+\.itf\.json\b")
 MODULE = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})*)(?:pub(?:\s*\([^)]*\))?\s+)?\bmod\s+(?:r#)?(?P<name>{NAME})\s*(?P<opens>[;{{])")
 MODULE_PATH = re.compile(r"#\s*\[\s*path\s*=\s*")
 PATH_LITERAL = re.compile(r'''r(?P<hashes>#*)"(?P<raw>.*?)"(?P=hashes)|"(?P<plain>[^"\\]*)"''', re.S)
@@ -93,6 +100,44 @@ def declaring(text: str) -> str:
     return "".join([*kept, code[done:]])
 
 
+@functools.cache
+def active_code(text: str) -> str:
+    """Hide disabled modules from both mount discovery and inline test discovery."""
+    code = declaring(text)
+    if not INACTIVE.search(code):
+        return code
+    if re.search(r"#\s*!\s*\[\s*cfg\s*\((?!\s*(?:test|unix)\s*\))", code):
+        return ""
+    kept, done = [], 0
+    for module in MODULE.finditer(code):
+        if module.start() < done or not INACTIVE.search(module["attributes"]):
+            continue
+        end = matching(code, module.end() - 1) + 1 if module["opens"] == "{" else module.end()
+        kept.extend((code[done:module.start()], " " * (end - module.start())))
+        done = end
+    return "".join([*kept, code[done:]])
+
+
+def active_tests(text: str) -> set[str]:
+    code = active_code(text)
+    return {fn[2] for fn in TEST_FN.finditer(code)
+            if TEST.search(fn["attributes"]) and not INACTIVE.search(fn["attributes"])
+            and code[fn.end():matching(code, fn.end() - 1)].strip()}
+
+
+@functools.cache
+def reader_names(text: str) -> set[str]:
+    """String arguments such as "forkVector", "def vectors : ..." or an include_str! path."""
+    names = set()
+    for literal in re.finditer(r'"\s*"', sanitize(text)):
+        value = text[literal.start() + 1:literal.end() - 1]
+        if definition := re.match(rf"def ({NAME})\b", value):
+            names.add(definition[1])
+        elif re.fullmatch(NAME, value) or TRACE.fullmatch(posixpath.basename(value)):
+            names.add(posixpath.basename(value))
+    return names
+
+
 def moved_to(text: str, code: str, module: re.Match[str]) -> str | None:
     """The value of a module's `#[path]`: found in `code`, which shares its offsets with `text`, and read there."""
     attribute = MODULE_PATH.search(code, *module.span("attributes"))
@@ -123,7 +168,7 @@ def module_files(path: str, text: str, own_directory: bool) -> list[tuple[str, b
     here = posixpath.dirname(path)
     base = here if own_directory else path.removesuffix(".rs")
     found: list[tuple[str, bool]] = []
-    code = declaring(text)
+    code = active_code(text)
     inline: list[tuple[int, str]] = []  # the inline modules around the scan: end and directory
     for module in MODULE.finditer(code):
         while inline and inline[-1][0] < module.start():
@@ -149,7 +194,7 @@ class RustFile:
         self.lines = text.count("\n") + 1
         self.words = set(re.findall(NAME, code))
         self.items = set(re.findall(rf"\b(?:fn|struct|enum|union|trait|type|const(?!\s+fn\b)|static|mod|macro_rules!)\s+(?:r#)?({NAME})", code))
-        self.tests = set(TEST_FN.findall(declaring(text)))
+        self.tests = active_tests(text) if "test" in text else set()
         self.types = set(re.findall(rf"\b(?:struct|enum|union|trait)\s+({NAME})", code))
         self.members: set[tuple[str, str]] = set()
         for found in re.finditer(r"\b(impl|trait|enum|struct|union)\b([^;{}()]*(?:\([^;{}]*)?)\{", code):
@@ -337,6 +382,15 @@ def citation_errors(name: str, text: str, tree: Tree, modelled: set[str]) -> lis
     for path, (offset, bound) in witnesses.items():
         if not bound & tree.parsed(path).tests:
             report(offset, f"cites `{path}` without naming a `#[test]` it declares; write `{path}::<test>`")
+    vectors = set(VECTOR.findall(text)) if name.endswith(".lean") else set()
+    traces = set(TRACE.findall(text)) if name.endswith(".qnt") else set()
+    if vectors or traces:
+        readers = set().union(*(reader_names(tree.files[path]) for path in witnesses))
+        for artifact in sorted((vectors | traces) - readers):
+            # Some suites parse the proved RHS, e.g. theorem deny_vector : denyVector = ...
+            theorem = re.search(rf"\btheorem\s+({NAME})\s*:\s*{re.escape(artifact)}\s*=", text)
+            if not theorem or theorem[1] not in readers:
+                report(text.index(artifact), f"has no cited Rust reader for `{artifact}`")
     own = set(re.findall(rf"\b(?:module|as|namespace)\s+({NAME})", text))  # the proof's own modules and their aliases
     for cited in SCOPED.finditer(flow):
         *_, owner, item = segments(cited.group())
@@ -355,13 +409,17 @@ def citation_errors(name: str, text: str, tree: Tree, modelled: set[str]) -> lis
 def header_errors(name: str, text: str) -> list[str]:
     """Why `text` does not open with a ledger that cites Rust."""
     first = DECLARES[pathlib.PurePosixPath(name).suffix].search(text)
-    if first is None and name.endswith(".qnt"):
+    if first is None and name.endswith(".qnt") and not TRACE.search(text):
         return []
     opening = text[:first.start()] if first else text
     if TITLE not in opening:
         return [f"`{name}` has no `{TITLE}` ledger before its first declaration"]
     if not PATH.search(opening, opening.index(TITLE)):
         return [f"`{name}` has an `{TITLE}` ledger that cites no Rust file"]
+    if name.endswith(".qnt") or VECTOR.search(text) or re.search(r"\b(?:theorem|lemma)\s+\w", text):
+        ledger = flowing(opening.partition("Rust witnesses:")[2])
+        if not any(TEST_FILE.fullmatch(m["path"]) and items_after(ledger, m.end()) for m in PATH.finditer(ledger)):
+            return [f"`{name}` requires a Rust witness in its ledger"]
     return []
 
 
