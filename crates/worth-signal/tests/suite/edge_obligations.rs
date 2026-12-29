@@ -144,9 +144,14 @@ fn launch_failure_leaves_nothing_running() {
     use worth_signal::{Error, JobEnd, JobStanding, LatestJob};
     let mut jobs = LatestJob::<_, u64>::new();
     let now = Tick::new(1);
+    let mut failed_stop = None;
     assert!(jobs
-        .want(now, "A", |_, _| Err(Error::AttemptExhausted))
+        .want(now, "A", |_, stop| {
+            failed_stop = Some(stop);
+            Err(Error::AttemptExhausted)
+        })
         .is_err());
+    assert!(failed_stop.unwrap().is_cancelled());
     assert_eq!(jobs.standing().unwrap(), Some((&"A", JobStanding::Failed)));
     jobs.want(now, "A", |_, _| Err(Error::AttemptExhausted))
         .unwrap();

@@ -73,9 +73,6 @@ impl<P: JobProgram> JobHost<P> {
         let staged = (|| {
             let (_, ledger) = job.run(|ctx| {
                 for chunk in bytes.chunks(65536) {
-                    if stop.is_some_and(CancellationToken::is_cancelled) {
-                        return Err(worth_query_host::Error::LeaseChanged);
-                    }
                     ctx.charge(1, u64::try_from(chunk.len()).unwrap_or(u64::MAX))?;
                     writer.push(chunk)?;
                 }

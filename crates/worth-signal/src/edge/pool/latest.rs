@@ -58,7 +58,7 @@ impl<K: Eq, V: GraphValue> LatestJob<K, V> {
         }
         self.withdraw();
         let (claim, ticket, stop) = self.pool.ask(now)?;
-        self.current = Some((key, claim));
+        let (_, claim) = self.current.insert((key, claim));
         // Keep a completion only until launch succeeds. Even a ticket
         // retained by a failing launcher cannot overwrite this failure.
         let launch = JobTicket(ObligationTicket {
@@ -66,6 +66,7 @@ impl<K: Eq, V: GraphValue> LatestJob<K, V> {
             token: ticket.token.clone(),
         });
         if let Err(error) = start(launch, stop) {
+            claim.asker.cancel();
             self.pool.complete(now, ticket, Completion::Failed)?;
             return Err(error);
         }

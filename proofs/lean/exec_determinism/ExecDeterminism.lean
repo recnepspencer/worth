@@ -13,6 +13,7 @@ System guarantees
   Unmodeled here: the CAD foreign-meter adapter seam arrives in Phase 20.
   Lending covers bounded natural units and bytes, without overflow,
   nested scopes, unwinds, external cancellation or reentrant host charges.
+  The model excludes multiple loans in one item and mixing a loan with direct charges.
   The vectors replay both the ordered and serial policies at
   crates/worth-exec/tests/suite/exec_vectors.rs::ordered_loans_replay_every_meter_vector
 
