@@ -107,14 +107,14 @@ fn check(
     scope: InvariantScope,
     scoped: &[ScopedRow],
     lookups: &Lookups,
-    reads: Option<worth_relational::GateReads<'_>>,
+    reads: worth_relational::CheckReads<'_>,
 ) -> Result<(), InvariantRefusal> {
     let rows = (scoped.iter())
         .map(|row| reading.subject(row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|error| InvariantRefusal(error.to_string()))?;
     lookups
-        .decide(&reading.layout, reads, |readers| {
+        .decide((rule.rule().name(), &reading.layout), reads, |readers| {
             rule.check(scope, &rows, readers)
         })
         .ok_or_else(|| InvariantRefusal("unsupported rule lookup".into()))?
@@ -235,17 +235,19 @@ fn check_changes(
             (kind, from, to, change)
         })
         .collect();
+    // The spine keeps the failure itself and answers with it.
+    let item = rule.rule().name();
+    let interrupted = |_| worth_query_decl::Error::Interrupted { item };
     let lookup = |entity| {
-        let row = changes
-            .candidate(entity)
-            .map_err(|_| failed("candidate read failed"))?;
+        let row = changes.candidate(entity).map_err(interrupted)?;
         row.as_ref().map(decode).transpose()
     };
     let adjacent = |kind, direction, entity| {
         changes
             .neighbors(kind, direction, entity)
-            .map_err(|_| failed("adjacency read failed"))
+            .map_err(interrupted)
     };
-    rule.check_changes(&rows, &edges, &lookup, &adjacent)
+    let charge = |units| changes.charge(units).map_err(interrupted);
+    rule.check_changes(&rows, &edges, &lookup, &adjacent, &charge)
         .map_err(refusal)
 }

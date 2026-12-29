@@ -1,5 +1,6 @@
 //! A merge works out only the links whose inputs it changes. The rows main
 //! wrote since the fork take the merge's stamp, but hold what they held.
+use super::super::fixture::unbounded_work;
 use super::*;
 use std::sync::Mutex;
 use worth_home::ForkNote;
@@ -35,11 +36,13 @@ fn a_merge_runs_each_link_below_a_change_once_and_no_other() {
     take(&ran);
 
     let none = Resolutions::new();
-    let preview = home.preview_merge(MAIN, work, &none).unwrap();
+    let preview = home
+        .preview_merge(MAIN, work, &none, &unbounded_work())
+        .unwrap();
     assert!(preview.conflicts.is_empty());
     assert_eq!(take(&ran), edited[1..]);
     assert!(home
-        .preview_merge(MAIN, work, &none)
+        .preview_merge(MAIN, work, &none, &unbounded_work())
         .unwrap()
         .conflicts
         .is_empty());

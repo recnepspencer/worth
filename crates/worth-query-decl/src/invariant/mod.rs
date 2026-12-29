@@ -1,5 +1,6 @@
 //! Business invariants checked against each candidate.
 
+mod attempt;
 mod bound;
 mod changes;
 mod follow;
@@ -17,7 +18,7 @@ pub use follow::{EdgeDirection, Follow, FollowDecl, FollowHop, FollowPath, MAX_F
 pub use gate::{BranchGateDecl, Landing, LoweredGate, RefMove, WorthGate};
 pub use policy::{BranchPolicyDecl, WorthBranchPolicy};
 pub use projected::{Projected, ProjectedRow};
-pub use reads::{GateReads, IndexProbe};
+pub use reads::{CheckReads, GateReads, IndexProbe};
 pub use rows::{Prior, Row, ScopeRows, StoredRow};
 pub use rule::{RuleDecl, RuleInput, Violation, WorthInvariant};
 pub use scope::{ChangedKey, ChangedRow, InvariantScope, RowsAreReadInCheck, Scope};

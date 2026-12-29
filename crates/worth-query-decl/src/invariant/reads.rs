@@ -1,5 +1,5 @@
 //! Predicates shared between disclosed queries and trusted transition rules.
-use super::{EdgeDirection, ScopeRows, StoredRow};
+use super::{EdgeDirection, InvariantScope, ScopeRows, StoredRow, Violation};
 use crate::{EntityRef, Error, WorthEntity, WorthIndex, WorthOwned, WorthRelation};
 use worth_id::EntityId;
 use worth_value::Value;
@@ -76,6 +76,24 @@ impl IndexProbe {
     }
 }
 
+/// What the host hands a check beside its rows, in every scope.
+// v2-guard: plain-data
+pub struct CheckReads<'a> {
+    /// Charges work units to the request deciding the rule; refused once
+    /// that request was stopped or passed its budget.
+    pub charge: &'a dyn Fn(u64) -> Result<(), Error>,
+    /// Supplied only for a changed-row decision.
+    pub lookups: Option<GateReads<'a>>,
+}
+
+impl CheckReads<'_> {
+    /// Only the rows a movement changed may look beyond themselves.
+    pub(super) fn within(self, scope: InvariantScope) -> Self {
+        let lookups = (self.lookups).filter(|_| scope == InvariantScope::Changed);
+        Self { lookups, ..self }
+    }
+}
+
 /// Lookups supplied only during a changed-row decision.
 // v2-guard: plain-data
 pub struct GateReads<'a> {
@@ -86,15 +104,17 @@ pub struct GateReads<'a> {
 }
 
 impl<E: WorthEntity> ScopeRows<'_, E> {
-    fn reader(&self) -> Result<&GateReads<'_>, Error> {
-        self.reads
-            .as_ref()
-            .ok_or_else(|| Error::invalid("rule", "lookups require Scope::changed()"))
+    /// Charges `units` of work to the commit or preview deciding this scope,
+    /// whatever the scope. A refusal ends that request with its own stop,
+    /// even if the rule then passes or names a violation. Zero units only
+    /// ask whether the request was stopped.
+    pub fn charge(&self, units: u64) -> Result<(), Violation> {
+        Ok(self.attempt.charge(units)?)
     }
 
     /// Work charged for lookups in this decision, including empty reads.
     pub fn lookup_work(&self) -> Result<u64, Error> {
-        Ok((self.reader()?.work)())
+        self.attempt.look_up(|reads| Ok((reads.work)()))
     }
 
     /// Matching surviving rows in the candidate, including unchanged hits.
@@ -122,8 +142,9 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
         owner: Option<EntityId>,
         probe: &IndexProbe,
     ) -> Result<Vec<(EntityRef<E>, E)>, Error> {
-        let hits = (self.reader()?.probe)(I::INDEX.name(), owner, probe)?;
-        ScopeRows::<E>::admit(&hits, &[])?
+        let find = |reads: &GateReads<'_>| (reads.probe)(I::INDEX.name(), owner, probe);
+        let hits = self.attempt.look_up(find)?;
+        ScopeRows::<E>::admit(&hits, &[], self.attempt)?
             .iter()
             .map(|r| Ok((r.id(), r.decode()?)))
             .collect()
@@ -134,7 +155,7 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
         &self,
         id: EntityRef<E>,
     ) -> Result<Vec<EntityRef<R::From>>, Error> {
-        (self.reader()?.before)(R::RELATION.name(), id.id(), EdgeDirection::In)?
+        self.endpoints_before(R::RELATION.name(), id.id(), EdgeDirection::In)?
             .into_iter()
             .map(EntityRef::new)
             .collect()
@@ -145,9 +166,19 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
         &self,
         id: EntityRef<E>,
     ) -> Result<Vec<EntityRef<R::To>>, Error> {
-        (self.reader()?.before)(R::RELATION.name(), id.id(), EdgeDirection::Out)?
+        self.endpoints_before(R::RELATION.name(), id.id(), EdgeDirection::Out)?
             .into_iter()
             .map(EntityRef::new)
             .collect()
+    }
+
+    fn endpoints_before(
+        &self,
+        relation: &'static str,
+        id: EntityId,
+        direction: EdgeDirection,
+    ) -> Result<Vec<EntityId>, Error> {
+        self.attempt
+            .look_up(|reads| (reads.before)(relation, id, direction))
     }
 }

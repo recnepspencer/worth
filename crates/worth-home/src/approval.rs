@@ -14,6 +14,7 @@ impl Home {
         &self,
         proposal: &ApprovalProposal,
         reader: worth_relational::Reader,
+        work: &worth_exec::Work,
     ) -> Result<crate::ApprovalReadiness, Error> {
         let ApprovalSubject::BranchSource { target, source, .. } = proposal.subject() else {
             return Err(Error::StalePlan);
@@ -26,6 +27,7 @@ impl Home {
             choices,
             (reader, reader.principal()),
             publication,
+            work,
         )?;
         if landing.preview.proposal.digest() != proposal.digest()
             || !landing.preview.conflicts.is_empty()

@@ -9,6 +9,16 @@
 //
 // Assumptions & Code-Path Map
 //
+// latest_answer_matches_current_key composes crates/worth-signal/src/edge/pool/latest.rs
+// LatestJob::want, finish and standing with crates/worth-signal/src/edge/pool.rs
+// ObligationPool::ask and complete. Dispatch issues each attempt on a reused
+// lane. MatchByKey substitutes the current ticket on a repeated key. witnessABA
+// reaches the late first answer. Two keys, three launches, arbitrary reply
+// order, successful launches only. Job stop reasons and launch errors are
+// outside this model. Mounted Rust witnesses follow.
+// crates/worth-signal/tests/suite/quint_traces.rs::latest_job_rejects_the_first_a_after_reuse
+// crates/worth-signal/tests/suite/edge_obligations.rs::launch_failure_leaves_nothing_running
+//
 // Joint safety: combinedSafe checks the tracked branch, gate, deadline,
 // demand and retry together. crates/worth-signal/src/graph/evaluate.rs
 // Graph::evaluate replaces equal-output reads (KeepEdges) and checks the predicate
@@ -416,4 +426,70 @@ module NoRearm {
 
 module ExtraTry {
   import AsyncAndTemporalLifecycle(BUG = "extra", CHECK_ATTEMPT = true, RESET_ON_CHANGE = true).*
+}
+
+// Attempt numbers are issued by the obligation's dispatch. keys is a
+// ghost history of launches. A worker returns its launch index as payload.
+module Latest {
+  const KEY_ONLY: bool
+  import AsyncAndTemporalLifecycle(BUG = "none", CHECK_ATTEMPT = true, RESET_ON_CHANGE = true) as Pool
+  type Observation = { event: str, arg: int, key: int, answer: int }
+  type Job = { lane: Pool::Ob, keys: List[int], view: Observation }
+  var job: Job
+  pure val empty: Job = {lane: Pool::fresh(true), keys: [],
+    view: {event: "start", arg: 0, key: 0, answer: -1}}
+  pure def advance(j: Job, event: str, arg: int): Job = {
+    val v = {...j.view, event: event, arg: arg}
+    if (event == "want") {
+      if (arg == v.key) {...j, view: v}
+      else {
+        val idle = Pool::apply(j.lane, "release", 1, true)
+        val lane = Pool::apply(Pool::invalidate(idle, false), "await", 1, true)
+        {lane: lane, keys: j.keys.append(arg), view: {...v, key: arg, answer: -1}}
+      }
+    } else {
+      val ticket = if (KEY_ONLY and j.keys.nth(arg) == v.key) j.lane.running else arg
+      val after = Pool::complete(j.lane, ticket, true)
+      val landed = j.lane.phase == "Running" and after.phase == "Ready"
+      {...j, lane: after, view: {...v, answer: if (landed) arg else v.answer}}
+    }
+  }
+  action init = job' = empty
+  action step = any {
+    all { job.keys.length() < 3, nondet k = Set(1,2).oneOf()
+      job' = advance(job, "want", k) },
+    all { job.keys.length() > 0, nondet a = 0.to(job.keys.length()-1).oneOf()
+      job' = advance(job, "finish", a) }
+  }
+  val latest_answer_matches_current_key = and {
+    job.lane.next == job.keys.length(),
+    (job.lane.phase == "Ready") == (job.view.answer >= 0),
+    job.view.answer >= 0 implies and {
+      job.view.answer == job.keys.length()-1,
+      job.keys.nth(job.view.answer) == job.view.key
+    }
+  }
+  val witnessABA = job.keys == [1,2,1] and job.view.event == "finish" and
+    job.view.arg == 0 and job.view.answer == 2
+  action start = init
+  action replay(s: Observation): bool = all {
+    (s.event == "want" and Set(1,2).contains(s.arg)) or
+    (s.event == "finish" and s.arg >= 0 and s.arg < job.keys.length()),
+    job' = advance(job, s.event, s.arg)
+  }
+  def matches(s: Observation): bool = job.view == s and latest_answer_matches_current_key
+}
+
+module LatestTrace {
+  import Latest(KEY_ONLY = false).*
+}
+module MatchByKey {
+  import Latest(KEY_ONLY = true).*
+}
+
+module LatestReplay {
+  import Latest(KEY_ONLY = false) as Live
+  action start = Live::start
+  action replay(s: { trace: Live::Observation }): bool = Live::replay(s.trace)
+  def matches(s: { trace: Live::Observation }): bool = Live::matches(s.trace)
 }

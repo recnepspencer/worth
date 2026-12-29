@@ -55,6 +55,7 @@ pub(super) enum ReadOp {
     Field(EntityId, SchemaAspectId),
     Linked(EntityId, LinkedInput),
     Class(EntityId, SchemaAspectId, IndexQuery),
+    Charge(u64),
     Denied,
 }
 
@@ -113,6 +114,10 @@ pub(super) fn linked<R: WorthRelation, T: FieldType, const I: u16>(
 
 pub(super) fn projected<T: FieldType>(value: Option<&Value>) -> Result<Option<T>, Unproduced> {
     value.map(T::from_value).transpose().map_err(refusal)
+}
+
+pub(super) fn charge(read: &mut DirectRead<'_>, units: u64) -> Result<(), Unproduced> {
+    read(ReadOp::Charge(units)).map(drop)
 }
 
 pub(super) fn denied<T>(read: &mut DirectRead<'_>) -> Result<T, Unproduced> {

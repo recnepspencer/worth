@@ -29,6 +29,7 @@ use worth_value::{Clock, Timestamp, Value};
 
 use super::dock_interleavings::Interleave;
 use super::matrix_run::run_matrix;
+use super::unbounded_work;
 
 pub const MATRIX: Matrix = Matrix::new(
     "a_quorum_counts_only_approvals_standing_when_it_lands",
@@ -95,7 +96,7 @@ fn race(rng: &mut Rng, trace: &mut Trace) -> &'static str {
     let home = reviewed(&clock, &reviewers);
     let source = proposed(&home, diverged);
     let reviewing = home
-        .preview_merge(MAIN, source, &Resolutions::new())
+        .preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work())
         .expect("previews")
         .proposal;
     for &reviewer in &reviewers {

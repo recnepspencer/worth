@@ -8,6 +8,7 @@ use worth_relational::{DurabilityPolicy, Error, Resolutions, Side, MAIN};
 use worth_value::GraphBreach;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{home, label, labelled, text, LABEL, NODE, SCOPE};
 
 fn rename(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) {
@@ -33,7 +34,9 @@ fn renamed_apart(home: &Home) -> (BranchId, EntityId) {
 /// The merge of the fork into `MAIN` with its one conflict resolved to the
 /// target.
 fn keeping_target(home: &Home, fork: BranchId) -> MergeOptions<'static> {
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     let mut resolutions = Resolutions::new();
     resolutions.choose(&preview.conflicts[0], Side::Target);

@@ -107,7 +107,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 continue;
             }
             work.charge(1, ChargedBytes::ZERO)?;
-            match self.evaluate(top, None) {
+            match self.evaluate(top, (None, work)) {
                 Ok(outcome) => {
                     self.apply(top, outcome, report)?;
                     self.leave(top, stack, &mut on_stack);

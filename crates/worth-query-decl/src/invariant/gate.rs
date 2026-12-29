@@ -4,6 +4,7 @@
 //! including deletions, with their [prior values](crate::Row::before).
 
 use super::{
+    attempt::Attempt,
     follow::{Follow, FollowDecl},
     rows::{ScopeRows, StoredRow},
     rule::Violation,
@@ -109,12 +110,7 @@ enum Prepare {
 #[derive(Clone, Copy, Debug)]
 enum Decide {
     Typed(
-        fn(
-            &Landing,
-            InvariantScope,
-            &[StoredRow],
-            Option<super::GateReads<'_>>,
-        ) -> Result<(), Violation>,
+        fn(&Landing, InvariantScope, &[StoredRow], super::CheckReads<'_>) -> Result<(), Violation>,
     ),
     /// Every row of the scope standing after the movement satisfies the
     /// boolean expression over the entity's fields.
@@ -238,7 +234,7 @@ impl LoweredGate {
         landing: &Landing,
         scope: InvariantScope,
         rows: &[StoredRow],
-        reads: Option<super::GateReads<'_>>,
+        reads: super::CheckReads<'_>,
     ) -> Result<(), Violation> {
         match (self.decl.decide, &self.filter) {
             (Decide::Typed(check), _) => check(landing, scope, rows, reads),
@@ -272,15 +268,19 @@ fn check<G: WorthGate>(
     landing: &Landing,
     select: InvariantScope,
     rows: &[StoredRow],
-    reads: Option<super::GateReads<'_>>,
+    reads: super::CheckReads<'_>,
 ) -> Result<(), Violation> {
     let scope = Scope::admit(select)?;
-    let mut rows = ScopeRows::admit(rows, G::FOLLOWS)?.projecting();
-    if select == InvariantScope::Changed {
-        rows.reads = reads;
-    }
+    let attempt = Attempt::new(reads.within(select));
+    let rows = ScopeRows::admit(rows, G::FOLLOWS, &attempt)?.projecting();
+    let answer = G::check(landing, &scope, rows);
+    // Neither a pass nor a refusal survives a failed charge or lookup.
+    let answer = match attempt.into_fault().into_kept() {
+        Some(fault) => Err(fault.into()),
+        None => answer,
+    };
     // The public lowered check also keeps messages and witnesses private.
-    G::check(landing, &scope, rows).map_err(|violation| {
+    answer.map_err(|violation| {
         let mut refused = Violation::new("gate refused");
         refused.subject = violation.subject();
         refused.read_failed = violation.read_failed();

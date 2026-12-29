@@ -22,6 +22,8 @@ pub(super) enum MergePreviewOutcome {
 /// One three-way merge to work out on one root.
 pub(super) struct Merge<'m> {
     pub(super) pass: &'m GatePass<PreviewMergeOp>,
+    /// The request's own work, which every settlement of the preview spends.
+    pub(super) work: &'m worth_exec::Work,
     pub(super) root: &'m Arc<DbRoot>,
     /// The target branch and the source head merged into it.
     pub(super) target: (BranchId, CommitId),

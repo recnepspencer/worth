@@ -1,6 +1,6 @@
 //! A stopped batch refuses with its stop, and nothing it interrupted is
-//! kept as an answer: not a child that carried on, not a parent that
-//! handled the refusal.
+//! kept or served as an answer: not a child that carried on, not a parent
+//! that handled the refusal.
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use worth_query_host::{Confined, Error, ExecutionStop, JobContext, Reading, Session, Work};
@@ -10,7 +10,7 @@ use crate::suite::fixture::budget;
 
 const KEYS: [[u8; 1]; 4] = [[1], [2], [3], [4]];
 
-/// A parent that answers `None` as 0, however its batch refused.
+/// A parent that answers 0 however its batch refused.
 fn tolerant(
     ctx: &JobContext<'_, Assembly>,
     seen: &mut Option<Error>,
@@ -54,8 +54,10 @@ fn afterwards(s: &Session<Assembly>) -> (u64, Vec<u64>) {
 fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
     for count in [0, 4] {
         let (home, s) = assembly(workers(count));
-        let job = s.compute_job(budget(1_000, 1 << 20)).unwrap();
-        let cancel = job.cancellation();
+        let cancel = worth_query_host::CancellationSource::new();
+        let job = s
+            .compute_job(budget(1_000, 1 << 20), cancel.token())
+            .unwrap();
         let mut seen = None;
         let stopped = job.run(|ctx| {
             let answer = tolerant(ctx, &mut seen, |_, _, _| {
@@ -63,7 +65,8 @@ fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
                 cancel.cancel();
                 Ok(99)
             });
-            assert_eq!(answer.unwrap(), 0, "the parent handled the stop");
+            // The parent answered 0, which the stop overrides.
+            assert_eq!(answer.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
             Ok(())
         });
         assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
@@ -78,23 +81,33 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
     let observe = |count| {
         let (_home, s) = assembly(workers(count));
         // The first two children fit, the third passes the ceiling.
-        let job = s.compute_job(budget(5, 1 << 20)).unwrap();
+        let job = s
+            .compute_job(
+                budget(5, 1 << 20),
+                worth_query_host::CancellationSource::new().token(),
+            )
+            .unwrap();
         let mut seen = None;
+        let stop = Some(ExecutionStop::BudgetExceeded);
         let stopped = job.run(|ctx| {
             let answer = tolerant(ctx, &mut seen, |_, work, key| {
                 let _ignored = work.charge(2, worth_query_host::ChargedBytes::ZERO);
                 Ok(key)
             });
-            assert_eq!(answer.unwrap(), 0);
+            assert_eq!(answer.unwrap_err().stop(), stop);
             Ok(())
         });
-        let stop = Some(ExecutionStop::BudgetExceeded);
         assert_eq!(stopped.unwrap_err().stop(), stop);
         assert_eq!(seen.unwrap().stop(), stop);
         assert_eq!(afterwards(&s).0, 10, "the handled refusal was not kept");
         // Ample for each child alone, so a worker may finish the third one
         // early. It still counts in demand order.
-        let job = s.compute_job(budget(5, 1 << 20)).unwrap();
+        let job = s
+            .compute_job(
+                budget(5, 1 << 20),
+                worth_query_host::CancellationSource::new().token(),
+            )
+            .unwrap();
         let spent = job.run(|ctx| tolerant(ctx, &mut None, |_, _, _| panic!("kept")));
         assert_eq!(spent.unwrap().1.work_units(), 0, "warm answers are free");
     };
@@ -107,7 +120,12 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
 fn a_batch_charges_the_request_the_same_on_any_number_of_workers() {
     let spent = |count| {
         let (_home, s) = assembly(workers(count));
-        let job = s.compute_job(budget(1_000, 1 << 20)).unwrap();
+        let job = s
+            .compute_job(
+                budget(1_000, 1 << 20),
+                worth_query_host::CancellationSource::new().token(),
+            )
+            .unwrap();
         let (sum, ledger) = job
             .run(|ctx| {
                 tolerant(ctx, &mut None, |_, work, key| {

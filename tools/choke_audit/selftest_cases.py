@@ -317,12 +317,16 @@ STANDING_CONTROLS = [
 # -- live plants for the execution doors the host must not hand to callers ---
 
 EXEC_PLANTS = {
+    "foreign-meter": (f"{HOST}/lib.rs", "fn bypass() { let _ = Reading::of_meter; }"),
     "exec-root-issuers": (f"{HOST}/lib.rs", "pub use worth_exec::issue_root_work;"),
     "exec-pool-owner": (f"{HOST}/lib.rs", "pub use worth_exec::ExecPool;"),
 }
 EXEC_SPELLINGS = [
+    ("foreign-meter", f"{HOST}/lib.rs", "fn bypass(loan: &Loan) { if loan.unit_ceiling() == Some(3) {} }"),
+    ("foreign-meter", f"{HOST}/lib.rs", "fn bypass(loan: &Loan) { let _ = loan.byte_ceiling(); }"),
+    ("foreign-meter", f"{HOST}/lib.rs", "fn bypass() { let _ = Loan::byte_ceiling; }"),
     ("exec-root-issuers", f"{HOST}/read/mod.rs", "fn bypass() { let _ = worth_exec::uncancellable_token(); }"),
     ("exec-root-issuers", f"{HOST}/session/mod.rs", "use worth_exec::{unbounded_budget as forever};"),
-    ("exec-root-issuers", f"{HOST}/write/draft.rs", "fn bypass(w: &W) { let _ = worth_exec::budget_of(w); }"),
+    ("exec-root-issuers", f"{HOST}/write/draft.rs", "fn bypass(w: &W) { let _ = worth_exec::scratch_work(w); }"),
     ("exec-pool-owner", "crates/worth-relational/src/lib.rs", "fn bypass(n: N) { let _ = worth_exec::ExecPool::new(n); }"),
 ]

@@ -16,7 +16,7 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::followed::{self, Touched};
-use super::{changes, FloorCheck, RuleAccess, RuleIndexes};
+use super::{changes, gate_reads::decide_rows, FloorCheck, RuleAccess, RuleIndexes};
 use crate::indexes::IndexSet;
 use crate::rows::{
     aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
@@ -59,7 +59,7 @@ pub(super) fn check_scoped(
                     .chain(touched.removed.iter().map(|e| (*e, false)));
                 changes::decide(
                     (invariant.name, inputs, check),
-                    draft,
+                    (draft, work),
                     touched.rows.iter().copied(),
                     edges,
                     false,
@@ -83,20 +83,25 @@ pub(super) fn check_scoped(
     Ok(())
 }
 
+/// The work of a whole-branch check no request bounds: a reconcile, a
+/// transition or a landing, none of which may be abandoned partway.
+pub(crate) fn standing_work() -> Work {
+    issue_root_work(
+        ExecutionRequestPolicy::Serial,
+        unbounded_budget(),
+        uncancellable_token(),
+    )
+}
+
 /// Decides every scoped invariant over every row of its table, as a
 /// branch reconciling to a program's rules must.
 pub(super) fn check_every_scope(
     schema: &Schema,
     draft: &mut Draft,
     floors: FloorCheck<'_>,
-    entities: &[EntityId],
-    edges: &[Edge],
+    (entities, edges): (&[EntityId], &[Edge]),
+    work: &Work,
 ) -> Result<(), Error> {
-    let work = issue_root_work(
-        ExecutionRequestPolicy::Serial,
-        unbounded_budget(),
-        uncancellable_token(),
-    );
     let access = RuleAccess {
         audience: None,
         disclose: &mut |_, _, _| Ok(true),
@@ -105,7 +110,7 @@ pub(super) fn check_every_scope(
         schema,
         floors,
         access,
-        work: &work,
+        work,
         current: None,
         reconciled: false,
     };
@@ -115,7 +120,7 @@ pub(super) fn check_every_scope(
             InvariantInput::Changes { inputs, check } => {
                 changes::decide(
                     (invariant.name, inputs, check),
-                    draft,
+                    (draft, work),
                     entities.iter().copied(),
                     edges.iter().map(|e| (*e, true)),
                     true,
@@ -190,7 +195,7 @@ impl Rules<'_, '_, '_> {
                 };
                 let mut rows = load_scope(&reading, draft, scope)?;
                 followed::neighbors(invariant.paths(), draft, &mut rows, None)?;
-                check(scope, &rows, None)
+                decide_rows(self.work, |reads| check(scope, &rows, reads))?
             };
             decision.map_err(|refusal| Error::RuleViolated {
                 rule: invariant.name,
@@ -251,7 +256,7 @@ impl Rules<'_, '_, '_> {
             draft,
             (&prior, &rows),
             &mut self.access,
-            |reads| check(InvariantScope::Changed, &rows, Some(reads)),
+            |reads| check(InvariantScope::Changed, &rows, reads),
         )
     }
 }

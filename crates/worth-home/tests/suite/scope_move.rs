@@ -10,6 +10,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{GraphBreach, GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{
     admit, clock, home, open, principal, text, LABEL, LENGTH, NAMES, NODE, NOTE, OWNS, READINGS,
     SCOPE,
@@ -256,7 +257,9 @@ fn divergent_moves_and_edits_require_one_placement_choice_for_the_whole_bundle()
                 None => tx.put(row, READINGS, vec![Value::Int(4), Value::Int(5)]),
             })
             .unwrap();
-            let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+            let preview = home
+                .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+                .unwrap();
             assert_eq!(preview.conflicts.len(), 1);
             let conflict = &preview.conflicts[0];
             assert_eq!(

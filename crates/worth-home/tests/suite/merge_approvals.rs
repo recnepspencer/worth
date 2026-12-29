@@ -14,6 +14,7 @@ use worth_relational::{BranchPolicyDecl, Error, Resolutions, Sharing, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, principal, SCOPE};
 use super::governed::{
     act_as, as_principal, distinct, fork, govern_merges, grant, item, newest, plan, review, schema,
@@ -131,6 +132,7 @@ fn readiness_reports_each_rules_progress_disclosing_approvers_as_actors() {
                 &Resolutions::new(),
                 principal(who),
                 &Default::default(),
+                &unbounded_work(),
             );
         review.unwrap().1.approvals
     };

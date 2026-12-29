@@ -11,6 +11,7 @@ use worth_id::{EntityId, ScopeKey};
 use worth_relational::{ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::GraphBreach;
 
+use super::fixture::unbounded_work;
 use super::fixture::{
     as_actor, home, labelled, on, racing_home, shared_main_with_fork, NODE, ROWS_GRANT, SCOPE,
 };
@@ -135,7 +136,9 @@ fn disputed_rank() -> (
     }
     grant(&home, BOB, &[Ability::Read], GrantTarget::Scope(SCOPE));
     let mut choices = Resolutions::new();
-    let preview = home.preview_merge(MAIN, source, &choices).unwrap();
+    let preview = home
+        .preview_merge(MAIN, source, &choices, &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     choices.choose(&preview.conflicts[0], Side::Source);
     (home, source, reader, choices)
@@ -151,7 +154,7 @@ fn a_saved_review_is_stale_when_either_head_moves() {
         };
         let intent = BranchIntent::default();
         let digest = home
-            .preview_merge(MAIN, source, &choices)
+            .preview_merge(MAIN, source, &choices, &unbounded_work())
             .unwrap()
             .proposal
             .digest();
@@ -167,10 +170,11 @@ fn a_saved_review_is_stale_when_either_head_moves() {
                 ],
                 digest,
             ),
+            &unbounded_work(),
         )
         .unwrap();
         assert!(home
-            .resume_merge_review(pair, reader, &intent)
+            .resume_merge_review(pair, reader, &intent, &unbounded_work())
             .unwrap()
             .is_some());
         let reversed = worth_id::BranchMergePair {
@@ -178,12 +182,12 @@ fn a_saved_review_is_stale_when_either_head_moves() {
             source: MAIN,
         };
         assert!(home
-            .resume_merge_review(reversed, reader, &intent)
+            .resume_merge_review(reversed, reader, &intent, &unbounded_work())
             .unwrap()
             .is_none());
         on(&home, if advance_source { source } else { MAIN }, "new");
         assert!(matches!(
-            home.resume_merge_review(pair, reader, &intent),
+            home.resume_merge_review(pair, reader, &intent, &unbounded_work()),
             Err(Error::MergePlanChanged)
         ));
     }
@@ -199,7 +203,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     let before = home.branch(MAIN).unwrap().head();
     let intent = BranchIntent::default();
     let digest = home
-        .preview_merge(MAIN, source, &choices)
+        .preview_merge(MAIN, source, &choices, &unbounded_work())
         .unwrap()
         .proposal
         .digest();
@@ -221,8 +225,11 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
                 &choices,
                 &intent,
                 ([before, home.branch(source)?.head()], digest),
+                &unbounded_work(),
             )?;
-            saved = home.resume_merge_review(pair, reader, &intent)?.is_some();
+            saved = home
+                .resume_merge_review(pair, reader, &intent, &unbounded_work())?
+                .is_some();
             Ok(())
         }),
     )
@@ -231,7 +238,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     home.undo(MAIN, None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
     assert!(home
-        .resume_merge_review(pair, reader, &intent)
+        .resume_merge_review(pair, reader, &intent, &unbounded_work())
         .unwrap()
         .is_none());
 }

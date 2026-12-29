@@ -161,13 +161,25 @@ impl Tx {
         &self.disputes.unassignable
     }
 
-    /// Choices carry identity, never write authority. Reproduce the
-    /// outstanding alternatives on a private fork before attaching any
-    /// authored edge to the real draft. A choice can expose a further pair.
+    /// Attaches the edges `choices` keep to the draft of a merge about to
+    /// land, under the commit's own work.
     pub fn apply_derived_choices(
         &mut self,
         choices: &Resolutions,
         workers: ExecutionRequestPolicy,
+    ) -> Result<(), Error> {
+        let work = super::seal::durable_work(self, workers);
+        self.preview_derived_choices(choices, &work)
+    }
+
+    /// Choices carry identity, never write authority. Reproduce the
+    /// outstanding alternatives on a private fork before attaching any
+    /// authored edge to the real draft. A choice can expose a further pair.
+    /// Every settlement of the fork spends `work`.
+    pub fn preview_derived_choices(
+        &mut self,
+        choices: &Resolutions,
+        work: &Work,
     ) -> Result<(), Error> {
         let mut pending = choices.derived.clone();
         while !pending.is_empty() {
@@ -175,7 +187,7 @@ impl Tx {
             probe.budget = self.budget;
             probe.unfollowed = self.unfollowed;
             follow_identified_edges(&mut probe)?;
-            settle_unsealed(&mut probe, workers)?;
+            settle_unsealed(&mut probe, work)?;
             let before = pending.len();
             for dispute in probe.derived_conflicts() {
                 if let Some(side) = pending.remove(dispute) {

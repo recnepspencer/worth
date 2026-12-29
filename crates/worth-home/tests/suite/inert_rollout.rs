@@ -3,6 +3,7 @@ mod admission;
 mod retirement;
 mod review;
 use super::effect_ledger::{intent, provider};
+use super::fixture::unbounded_work;
 use super::fixture::{clock, label, listed, open, principal, schema};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{ForkNote, ForkPlan, ForkProtection, ReplayActor};
@@ -246,7 +247,7 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
         .unwrap();
     for target in [fast, diverged] {
         let plan = home
-            .preview_merge(target, MAIN, &Default::default())
+            .preview_merge(target, MAIN, &Default::default(), &unbounded_work())
             .unwrap();
         assert_eq!(plan.fast_forward, target == fast);
         assert!(plan.conflicts.is_empty());

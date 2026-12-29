@@ -11,6 +11,15 @@ MODEL = "ExecDeterminism.lean"
 LAKE = shutil.which("lake") or str(pathlib.Path.home() / ".elan" / "bin" / "lake")
 
 MUTANTS = [
+    ("branch on raw unit_ceiling without reserving", "⟨paid, high, value⟩",
+     "⟨paid, high, if cap.1 == 3 then none else value⟩"),
+    ("settle only spent", "let demand := bill.asked", "let demand := bill.spent"),
+    ("test speculation against spent", "fits attempt.asked balance", "fits attempt.spent balance"),
+    ("static ceiling as balance", "else settle balance (meter balance", "else settle balance (meter wide"),
+    ("charge twice", "let debit := bill.spent", "let debit := add bill.spent bill.spent"),
+    ("skip prefix on error", "let debit := bill.spent",
+     "let debit := if bill.answer.isSome then bill.spent else (0,0)"),
+    ("drop byte demand", "max a.2 b.2", "a.2"),
     ("forget the deciding field", "(base.1, s.2 ++ [key])", "(base.1, s.2)"),
     ("retain partial field writes", "(base.1, s.2 ++ [key])", "(s.1, s.2 ++ [key])"),
     ("report a proposed field", "s.2 ++ [r]), target)", "s.2 ++ [r]), n)"),
@@ -29,6 +38,11 @@ MUTANTS = [
     ("report the proposal instead of the staged write", ".ok (s ++ [w], w)", ".ok (s ++ [w], d)"),
     ("report the original key after retry", ".ok (s ++ [w], w)",
      ".ok (s ++ [w], if r == 6 then r else w)"),
+    ("let the answer outrank the kept refusal",
+     "    match kept with\n    | some refusal => .error refusal\n    | none => .ok answer",
+     "    match kept with\n    | _ => .ok answer"),
+    ("keep only the last refusal", "(kept.or asked.1)", "(asked.1.or kept)"),
+    ("forget what was kept at a step that fits", "(kept.or asked.1)", "asked.1"),
 ]
 
 

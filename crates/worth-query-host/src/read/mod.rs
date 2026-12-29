@@ -22,6 +22,7 @@ mod surface;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use worth_exec::{Refusals, Work};
 use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
@@ -46,6 +47,9 @@ use crate::{Error, Timestamp};
 /// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
 pub struct PinnedSnapshot<P> {
     pinned: Arc<Pinned>,
+    /// What the job reading it refused, if one does. A demand worked out
+    /// beside a refusal is answered but not kept.
+    refusals: Option<Refusals>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -53,6 +57,7 @@ impl<P> Clone for PinnedSnapshot<P> {
     fn clone(&self) -> Self {
         Self {
             pinned: self.pinned.clone(),
+            refusals: self.refusals.clone(),
             program: PhantomData,
         }
     }
@@ -87,7 +92,16 @@ impl<P> PinnedSnapshot<P> {
     pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
+            refusals: None,
             program: PhantomData,
+        }
+    }
+
+    /// The same snapshot, read by the job running under `work`.
+    pub(crate) fn read_under(&self, work: &Work) -> Self {
+        Self {
+            refusals: Some(work.refusals()),
+            ..self.clone()
         }
     }
 
@@ -101,6 +115,7 @@ impl<P> PinnedSnapshot<P> {
     ) -> Self {
         Self {
             pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
+            refusals: None,
             program: PhantomData,
         }
     }
@@ -122,6 +137,7 @@ impl<P> PinnedSnapshot<P> {
     pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
+            refusals: None,
             program: PhantomData,
         }
     }

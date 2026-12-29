@@ -1,3 +1,4 @@
+use super::super::fixture::unbounded_work;
 use super::{
     admit, builder, clock, insert, measure, open, principal, schema, setup, total, view, Ability,
     EntityId, Error, Home, RamDisk, Schema, Tx, Value, BUCKET, CELL, HIDDEN, MAIN, MEMO, OWNER,
@@ -141,15 +142,15 @@ fn floor_authority_covers_equal_edits_deletions_cascade_and_destination() {
 fn stage_boundary_rejects_the_first_overdraft_but_allows_repair_inside_it() {
     let (home, owner, [_, hold, _]) = seeded(&RamDisk::new());
     let result = home.act(MAIN, |tx| {
-        tx.stage(|tx| price(tx, hold, -101))?;
-        tx.stage(|tx| price(tx, hold, -100))
+        tx.stage(&unbounded_work(), |tx| price(tx, hold, -101))?;
+        tx.stage(&unbounded_work(), |tx| price(tx, hold, -100))
     });
     assert!(
         matches!(result,Err(Error::Stage {stage:0,cause}) if matches!(*cause,Error::RuleViolated{..}))
     );
     assert_eq!(total(&home, owner, 7), (3, 100));
     home.act(MAIN, |tx| {
-        tx.stage(|tx| {
+        tx.stage(&unbounded_work(), |tx| {
             price(tx, hold, -101)?;
             price(tx, hold, -100)
         })
@@ -290,13 +291,13 @@ fn fast_forward_requires_coverage_of_the_selected_source() {
         ),
         "{result:?}"
     );
-    refused(home.preview_merge(MAIN, fork, &Resolutions::new()));
+    refused(home.preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work()));
     refused(home.merge_branch(MAIN, fork, &MergeOptions::default(), None));
     assert_eq!(total(&home, owner, 7), (0, 0));
     home.act(fork, |tx| price(tx, hold, 1)).unwrap();
     home.reconcile_branch(fork).unwrap();
     assert!(
-        home.preview_merge(MAIN, fork, &Resolutions::new())
+        home.preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
             .unwrap()
             .fast_forward
     );
@@ -331,11 +332,13 @@ fn equal_total_does_not_preserve_a_reviewed_source_head() {
         .unwrap();
     home.act(fork, |tx| price(tx, right, -41)).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
-    refused(home.preview_merge(MAIN, fork, &Resolutions::new()));
+    refused(home.preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work()));
     refused(home.merge_branch(MAIN, fork, &MergeOptions::default(), None));
     assert_eq!(total(&home, owner, 7), (3, 40));
     home.act(fork, |tx| price(tx, right, -40)).unwrap();
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     home.act(fork, |tx| {
         price(tx, credit, 110)?;
         price(tx, right, -50)

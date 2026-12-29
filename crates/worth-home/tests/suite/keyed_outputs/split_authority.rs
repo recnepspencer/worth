@@ -1,5 +1,6 @@
 //! Choosing the target split still requires authority over its children.
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use crate::suite::fixture::lifecycle;
 use crate::suite::governed::{as_principal, distinct, fork, govern_merges, grant, POLICY, REVIEW};
@@ -22,7 +23,7 @@ fn choose_target(home: &Home, source: BranchId) -> MergeOptions<'static> {
     grant(home, 1, &[Ability::Merge], GrantTarget::Branch(MAIN));
     home.act(MAIN, |tx| lifecycle(tx, actor, source)).unwrap();
     let preview = home
-        .preview_merge(MAIN, source, &Resolutions::new())
+        .preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(preview.conflicts[0].kind(), ConflictKind::Naming);
@@ -155,7 +156,13 @@ fn keeping_a_reviewed_relation_split_requires_both_endpoints_of_its_target_only_
     let actor = principal(1);
     let (review, _) = home
         .ref_transaction(MAIN, Reader::new(actor))
-        .review_merge(source, &options.resolutions, actor, &Default::default())
+        .review_merge(
+            source,
+            &options.resolutions,
+            actor,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert!(review.preview.conflicts.is_empty());
     options.expected = Some(review.preview.proposal.digest());
@@ -259,7 +266,7 @@ fn keeping_a_criss_cross_relation_split_requires_its_hidden_child_in_either_base
         .unwrap();
 
         let preview = home
-            .preview_merge(MAIN, b1_branch, &Resolutions::new())
+            .preview_merge(MAIN, b1_branch, &Resolutions::new(), &unbounded_work())
             .unwrap();
         assert_eq!(preview.conflicts.len(), 1);
         assert_eq!(preview.conflicts[0].kind(), ConflictKind::BasesDisagree);

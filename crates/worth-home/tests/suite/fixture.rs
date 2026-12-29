@@ -8,6 +8,9 @@ use std::sync::{Arc, OnceLock};
 use worth_authz::{
     Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
 };
+use worth_exec::{
+    issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
+};
 use worth_home::{CommitNotice, ForkNote, Home, HomeConfig, MergeOptions, Subscription};
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
@@ -18,6 +21,15 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Timestamp, Value};
+
+/// The work of a caller that neither bounds nor cancels its request.
+pub(crate) fn unbounded_work() -> Work {
+    issue_root_work(
+        ExecutionRequestPolicy::Serial,
+        unbounded_budget(),
+        uncancellable_token(),
+    )
+}
 
 pub(crate) const NODE: TableId = TableId::new(1);
 pub(crate) const OTHER: TableId = TableId::new(2);

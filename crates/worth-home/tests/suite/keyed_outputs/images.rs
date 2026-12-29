@@ -1,5 +1,6 @@
 //! Each field image replaces the previous one, including absent fields.
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use worth_home::{ForkNote, MergeOptions};
 use worth_relational::{ConflictKind, DurabilityPolicy, Resolutions, UniqueDecl};
@@ -99,7 +100,13 @@ fn a_law_on_a_new_line_is_disclosed_only_to_a_reader_of_its_scope() {
     let blind = principal(2);
     let review = |home: &Home, source, who: worth_id::EntityId| {
         home.ref_transaction(MAIN, who.into())
-            .review_merge(source, &Resolutions::new(), who, &Default::default())
+            .review_merge(
+                source,
+                &Resolutions::new(),
+                who,
+                &Default::default(),
+                &unbounded_work(),
+            )
             .unwrap()
     };
     let (clean, other) = exclusive_lines(false);
@@ -182,11 +189,19 @@ fn an_earlier_hidden_breach_cannot_mask_a_visible_breach() {
         .unwrap();
     }
     let choices = Resolutions::new();
-    let trusted = home.preview_merge(MAIN, source, &choices).unwrap();
+    let trusted = home
+        .preview_merge(MAIN, source, &choices, &unbounded_work())
+        .unwrap();
     assert_eq!(trusted.conflicts[0].entity().table(), LINE);
     let (shown, _) = home
         .ref_transaction(MAIN, who.into())
-        .review_merge(source, &choices, who, &Default::default())
+        .review_merge(
+            source,
+            &choices,
+            who,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert_eq!(shown.preview.conflicts.len(), 1);
     let conflict = shown.preview.conflicts[0];

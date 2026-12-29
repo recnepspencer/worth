@@ -1,0 +1,5 @@
+error[E0451]: fields `spent` and `asked` of struct `MeterReading` are private
+ --> tests/suite/ui/meter_fields.rs:4:27
+  |
+4 |     let _ = MeterReading {spent: WorkLedger::default(), asked: WorkLedger::default()};
+  |                           ^^^^^ private field           ^^^^^ private field

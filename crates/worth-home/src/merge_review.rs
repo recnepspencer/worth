@@ -5,6 +5,7 @@ use super::{proposal::Publication, ApprovalReadiness, BranchIntent, Home, MergeL
 use crate::{Error, ReleaseFence};
 use std::sync::Arc;
 use worth_authz::Ability;
+use worth_exec::Work;
 use worth_id::{BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
@@ -40,6 +41,7 @@ impl Home {
         choices: &Resolutions,
         intent: &BranchIntent,
         expected: ([CommitId; 2], ApprovalDigest),
+        work: &Work,
     ) -> Result<(MergeLanding, ApprovalReadiness), Error> {
         let preview = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
@@ -50,7 +52,7 @@ impl Home {
                     return Err(Error::MergePlanChanged);
                 }
                 self.review_draft(
-                    &preview,
+                    (&preview, work),
                     &root,
                     pair,
                     (reader, &views),
@@ -81,7 +83,7 @@ impl Home {
     /// discover, using one pinned root throughout.
     fn review_draft(
         &self,
-        preview: &GatePass<PreviewMergeOp>,
+        preview: (&GatePass<PreviewMergeOp>, &Work),
         root: &Arc<DbRoot>,
         pair: BranchMergePair,
         (reader, views): (Reader, &(ReadView, ReadView)),
@@ -135,7 +137,13 @@ impl Home {
         if review.landing.preview.proposal.digest() != expected {
             return Err(Error::MergePlanChanged);
         }
-        let readiness = self.readiness_of(root, pair, &mut review, (reader, reader.principal()))?;
+        let readiness = self.readiness_of(
+            root,
+            pair,
+            &mut review,
+            (reader, reader.principal()),
+            preview.1,
+        )?;
         // The candidate and readiness reflect the final plan. Restore the
         // actual questions from each round only for the reviewer's handles.
         review.landing.preview.conflicts.extend(answered);
@@ -160,6 +168,7 @@ impl Home {
         pair: BranchMergePair,
         reader: Reader,
         intent: &BranchIntent,
+        work: &Work,
     ) -> Result<Option<(Resolutions, MergeLanding, ApprovalReadiness)>, Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
@@ -179,7 +188,7 @@ impl Home {
             }
             let choices = resolutions(&draft);
             let (_, landing, readiness) = self.review_draft(
-                &pass,
+                (&pass, work),
                 &root,
                 pair,
                 (reader, &views),

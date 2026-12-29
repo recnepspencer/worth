@@ -1044,11 +1044,15 @@ draft.edit_ordered(
 )?;
 ```
 
-For compute outside a request, run a managed job:
-`session.compute_job(ExecutionBudget::bounded(units, bytes))?` and
-`job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
+For work on a displayed commit, use `shown.compute_job(budget, stop)?` on
+its held pin. Use `session.compute_job(budget, stop)?` for the current head.
+Pass the token from `LatestJob::want` so replacing the question stops its work.
+Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
+The same ceiling bounds each merge preview, review and readiness.
+For work with no snapshot use `detached_compute(policy, budget, stop, run)`.
+Only the foreign meter adapter uses `Work::lend` to settle arithmetic.
 Applications never build a root `Work`, a never-cancelled token or a
 worker pool of their own.
 

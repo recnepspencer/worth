@@ -5,14 +5,14 @@ mod journeys;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicU64, AtomicUsize, Ordering},
     Arc,
 };
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, Below, Draft, EntityId, Error, Grant, GrantTarget, Home, PinnedSnapshot,
-    RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session, Unproduced, MAIN,
+    Ability, Acted, Below, Draft, EntityId, Error, Grant, GrantTarget, Home, HomeConfig,
+    PinnedSnapshot, RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session, Unproduced, MAIN,
 };
 
 use crate::suite::fixture::config;
@@ -165,14 +165,33 @@ fn cuboid(at: [i64; 3], size: [f64; 3]) -> Result<SpatialBox<3>, Unproduced> {
 
 /// Opens the plant, counting every callback in `runs`.
 fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Plant> {
+    open_charging(disk, config(), runs, &Charges::default())
+}
+
+/// What each kind of callback charges before it answers. None of them looks
+/// at the refusal.
+#[derive(Clone, Default)]
+struct Charges {
+    path: Arc<AtomicU64>,
+    pair: Arc<AtomicU64>,
+}
+
+fn open_charging(
+    disk: &RamDisk,
+    config: HomeConfig,
+    runs: &Arc<AtomicUsize>,
+    charges: &Charges,
+) -> Home<Plant> {
     let counted = || {
         let runs = runs.clone();
         move || runs.fetch_add(1, Ordering::Relaxed)
     };
     let (placed, met, drawn) = (counted(), counted(), counted());
-    Home::<Plant>::builder(RamMedia::new(disk), config())
+    let Charges { path, pair } = charges.clone();
+    Home::<Plant>::builder(RamMedia::new(disk), config)
         .produce_paths::<Place>(move |reads, at| {
             placed();
+            drop(reads.charge(path.load(Ordering::Relaxed)));
             let (x, y, z) = at
                 .parent
                 .map_or((0, 0, 0), |above| (above.x, above.y, above.z));
@@ -198,6 +217,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Plant> {
         })
         .produce_pairs::<FindNear>(move |reads, left, right| {
             met();
+            drop(reads.charge(pair.load(Ordering::Relaxed)));
             // An assembly's own box always meets its parts.
             if !reads.field(left, PlacedPath::SOLID)? || !reads.field(right, PlacedPath::SOLID)? {
                 return Ok(None);

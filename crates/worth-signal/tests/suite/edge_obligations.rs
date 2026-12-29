@@ -138,3 +138,67 @@ fn concurrent_asks_expire_independently() {
         .unwrap();
     assert_eq!(pool.serving(&late).unwrap(), Serving::Ready(&"late"));
 }
+
+#[test]
+fn launch_failure_leaves_nothing_running() {
+    use worth_signal::{Error, JobEnd, JobStanding, LatestJob};
+    let mut jobs = LatestJob::<_, u64>::new();
+    let now = Tick::new(1);
+    assert!(jobs
+        .want(now, "A", |_, _| Err(Error::AttemptExhausted))
+        .is_err());
+    assert_eq!(jobs.standing().unwrap(), Some((&"A", JobStanding::Failed)));
+    jobs.want(now, "A", |_, _| Err(Error::AttemptExhausted))
+        .unwrap();
+    let mut started = None;
+    jobs.again(now, |ticket, stop| {
+        started = Some((ticket, stop));
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+    let (ticket, stop) = started.unwrap();
+    assert_eq!(jobs.standing().unwrap(), Some((&"A", JobStanding::Running)));
+    jobs.finish(
+        now,
+        ticket,
+        JobEnd::Stopped(worth_exec::ExecutionStop::TimedOut),
+    )
+    .unwrap();
+    assert_eq!(
+        jobs.standing().unwrap(),
+        Some((
+            &"A",
+            JobStanding::Stopped(worth_exec::ExecutionStop::TimedOut)
+        ))
+    );
+    jobs.withdraw();
+    assert!(stop.is_cancelled());
+    assert!(jobs.standing().unwrap().is_none());
+}
+
+#[test]
+fn a_superseded_ticket_cannot_end_the_next_attempt_at_the_same_key() {
+    use worth_signal::{Error, JobEnd, JobStanding, LatestJob};
+    let now = Tick::new(0);
+    let mut jobs = LatestJob::new();
+    let mut launches = Vec::new();
+    for key in ["A", "B", "A"] {
+        jobs.want(now, key, |ticket, stop| {
+            launches.push((ticket, stop));
+            Ok::<_, Error>(())
+        })
+        .unwrap();
+    }
+    let [(first, old), (second, other), (last, current)]: [_; 3] = launches
+        .try_into()
+        .unwrap_or_else(|_| panic!("three launches"));
+    assert!(old.is_cancelled() && other.is_cancelled() && !current.is_cancelled());
+    jobs.finish(now, first, JobEnd::Answered(1)).unwrap();
+    jobs.finish(now, second, JobEnd::Failed).unwrap();
+    assert_eq!(jobs.standing().unwrap(), Some((&"A", JobStanding::Running)));
+    jobs.finish(now, last, JobEnd::Answered(3)).unwrap();
+    assert_eq!(
+        jobs.standing().unwrap(),
+        Some((&"A", JobStanding::Answered(&3)))
+    );
+}

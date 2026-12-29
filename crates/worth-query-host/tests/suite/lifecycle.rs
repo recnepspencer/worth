@@ -182,16 +182,16 @@ fn transaction_feed_reports_batches_and_undo() {
 
 #[test]
 fn ordered_children_share_cancellation_and_the_run_budget() {
-    use worth_query_host::{CancelHandle, ChargedBytes, ExecutionStop};
+    use worth_query_host::{CancellationSource, ChargedBytes, ExecutionStop};
 
     let (_home, session) = editor_home();
-    let launch = || {
+    let launch = |stop| {
         session
-            .compute_job(super::fixture::budget(5, u64::MAX))
+            .compute_job(super::fixture::budget(5, u64::MAX), stop)
             .unwrap()
     };
-    let job = launch();
-    let cancel: CancelHandle = job.cancellation();
+    let cancel = CancellationSource::new();
+    let job = launch(cancel.token());
     let stopped = job.run(|ctx| {
         let settled = ctx.work().map_ordered(&[1u8, 2], |child, &item| {
             child.charge(2, ChargedBytes::ZERO)?;
@@ -210,7 +210,7 @@ fn ordered_children_share_cancellation_and_the_run_budget() {
         Ok(())
     });
     assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-    let fresh = launch();
+    let fresh = launch(CancellationSource::new().token());
     let (_, ledger) = fresh
         .run(|ctx| {
             ctx.charge(1, 0)?;

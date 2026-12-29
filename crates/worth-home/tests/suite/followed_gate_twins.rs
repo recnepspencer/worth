@@ -8,12 +8,13 @@ use worth_authz::{Ability, FieldPolicy, GrantTarget};
 use worth_home::Home;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, BranchPolicyDecl, EdgeDirection, Error, FollowHop, GateDecl, GateLanding,
-    GateReadiness, GateReads, GateRefusal, InvariantFollow, InvariantScope, RelationDecl,
+    AspectDecl, BranchPolicyDecl, CheckReads, EdgeDirection, Error, FollowHop, GateDecl,
+    GateLanding, GateReadiness, GateRefusal, InvariantFollow, InvariantScope, RelationDecl,
     Resolutions, Schema, ScopedRow, MAIN, MAX_FOLLOW_NODES,
 };
 use worth_value::{GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, NODE, SCOPE};
 use super::governed::{
     act_as, as_principal, builder, fork, govern, grant, home, item_in, rebac, ALICE, HIDDEN, NAME,
@@ -33,19 +34,17 @@ const BEYOND: usize = MAX_FOLLOW_NODES;
 
 /// Refuses an assembly using a part that is not ready, naming it.
 fn uses_ready_parts() -> GateDecl {
-    let check =
-        |_: &GateLanding, _: InvariantScope, rows: &[ScopedRow], _: Option<GateReads<'_>>| {
-            let ready =
-                |part: &ScopedRow| matches!(part.aspects[0].as_deref(), Some([Value::Int(1)]));
-            match rows.iter().find(|row| !row.neighbors[0].iter().all(ready)) {
-                Some(row) => Err(GateRefusal {
-                    reason: Some("unready"),
-                    subject: Some(row.entity),
-                    ..Default::default()
-                }),
-                None => Ok(()),
-            }
-        };
+    let check = |_: &GateLanding, _: InvariantScope, rows: &[ScopedRow], _: CheckReads<'_>| {
+        let ready = |part: &ScopedRow| matches!(part.aspects[0].as_deref(), Some([Value::Int(1)]));
+        match rows.iter().find(|row| !row.neighbors[0].iter().all(ready)) {
+            Some(row) => Err(GateRefusal {
+                reason: Some("unready"),
+                subject: Some(row.entity),
+                ..Default::default()
+            }),
+            None => Ok(()),
+        }
+    };
     let changed = |_: &_| Ok(InvariantScope::Changed);
     GateDecl::new((NO_BAD, NODE), &[NAME], changed, check)
         .reasons(&["unready"])
@@ -196,6 +195,7 @@ fn a_merge_preview_is_unknown_whether_or_not_a_hidden_row_passes_the_follow_budg
                 &Resolutions::new(),
                 principal(ALICE),
                 &Default::default(),
+                &unbounded_work(),
             );
         let (_, readiness) = reviewed.unwrap();
         assert_eq!(readiness.gates, [(NO_BAD, GateReadiness::Unknown)]);

@@ -7,11 +7,12 @@ use super::{
     merge_inputs::{merge_inputs, written, MergeInputs, Planning},
     merging::{merge_advancing, MergePreview},
     proposal::Publication,
-    reconcile::fast_forward_reconciled,
+    reconcile::fast_forward_reviewed,
     Home,
 };
 use crate::Error;
 use std::{collections::BTreeSet, sync::Arc};
+use worth_exec::Work;
 use worth_id::{BranchId, BranchMergePair, CommitId};
 use worth_merge::MergeAdvance;
 use worth_relational::{
@@ -39,19 +40,21 @@ pub struct MergeLanding {
 impl Home {
     /// What merging `source` into `target` would do now. A three-way merge
     /// whose rows merge cleanly is checked against the laws its merge
-    /// commit would meet, each refusal reported as a law conflict.
+    /// commit would meet, each refusal reported as a law conflict. All of
+    /// it spends `work`, and a stop is the answer, never a conflict.
     pub fn preview_merge(
         &self,
         target: BranchId,
         source: BranchId,
         resolutions: &Resolutions,
+        work: &Work,
     ) -> Result<MergePreview, Error> {
         // One fence per operation: a preview, up to date or fast-forward
         // too, is refused once the home began closing.
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let reviewed = self.reviewed(
-            &pass,
+            (&pass, work),
             &root,
             BranchMergePair { target, source },
             (resolutions, &Publication::default()),
@@ -63,7 +66,7 @@ impl Home {
     /// manual conditions escalate without evaluating their predicates.
     pub(super) fn reviewed<'v>(
         &self,
-        pass: &GatePass<PreviewMergeOp>,
+        (pass, work): (&GatePass<PreviewMergeOp>, &Work),
         root: &Arc<DbRoot>,
         BranchMergePair { target, source }: BranchMergePair,
         (resolutions, publication): (&Resolutions, &Publication),
@@ -130,7 +133,7 @@ impl Home {
                 // Trusted, judged as the fast-forward is; a reader is told
                 // only of floors over groups it observes.
                 match &observer {
-                    None => drop(fast_forward_reconciled(schema, root, from, carried)?),
+                    None => fast_forward_reviewed(schema, root, from, carried, work)?,
                     Some(observes)
                         if schema.has_floors()
                             && Transition::FastForward.laws().reconcile.required(covered) =>
@@ -154,6 +157,7 @@ impl Home {
             (false, false) => {
                 let merge = Merge {
                     pass,
+                    work,
                     root,
                     target: (target, from),
                     inputs: &inputs,
@@ -277,7 +281,8 @@ impl Home {
         let rehearsals = &self.shared.lanes.rehearsal;
         rehearsals.offer(&mut tx, merge.reader)?;
         let inputs = (merge.inputs, merge.carried);
-        let merged = self.merged(tx, inputs, (resolutions, merge.blind), planning)?;
+        let decided = (resolutions, merge.blind);
+        let merged = self.merged(tx, inputs, decided, planning, merge.work)?;
         if let MergePreviewOutcome::Ready(tx) = &merged {
             rehearsals.keep(tx);
         }
@@ -291,8 +296,17 @@ impl Home {
         (inputs, carried): (&MergeInputs, InvariantSetDigest),
         decided: (&Resolutions, &BTreeSet<RowKey>),
         planning: Planning<'_>,
+        work: &Work,
     ) -> Result<MergePreviewOutcome, Error> {
-        let conflicts = match self.merge_on(&mut tx, inputs, decided, planning) {
+        let merged = self
+            .merge_on(&mut tx, inputs, decided, planning)
+            .and_then(|conflicts| {
+                if conflicts.is_empty() {
+                    tx.preview_derived_choices(decided.0, work)?;
+                }
+                Ok(conflicts)
+            });
+        let conflicts = match merged {
             Ok(merged) => merged,
             Err(refused) => {
                 return Ok(MergePreviewOutcome::Blocked {
@@ -308,7 +322,7 @@ impl Home {
             });
         }
         if tx.previewer().is_none()
-            && let Err(refused) = tx.reconcile(carried)
+            && let Err(refused) = tx.review(carried, work)
         {
             return Ok(MergePreviewOutcome::Blocked {
                 conflicts: law_conflicts(Err(refused))?,
@@ -322,10 +336,9 @@ impl Home {
         // The identified edges follow the merged rows, and the derived outputs (unique keys and
         // index projections among them) settle from them with the claims they move, before the
         // laws judge them, exactly as sealing the merge commit will.
-        let workers = self.shared.config.workers;
         let checked = follow_identified_edges(&mut tx)
-            .and_then(|()| settle_unsealed(&mut tx, workers))
-            .and_then(|()| tx.check(None));
+            .and_then(|()| settle_unsealed(&mut tx, work))
+            .and_then(|()| tx.check(work));
         let broken = law_conflicts(checked)?;
         let Some(conflict) = broken.first() else {
             return Ok(MergePreviewOutcome::Ready(tx));

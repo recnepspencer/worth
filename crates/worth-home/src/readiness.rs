@@ -14,11 +14,12 @@ use worth_authz::{
     Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
     GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
 };
+use worth_exec::Work;
 use worth_id::{BranchMergePair, EntityId};
 use worth_relational::{
-    admit, approval_key, authors_of, gate_scope, ApprovalProgress, DbRoot, Draft, Facts, GateDecl,
-    GateLanding, GateReadiness, InvariantScope, Moved, PreviewMergeOp, ReadView, Reader, RefMove,
-    Resolutions, RowSpace,
+    admit, approval_key, authors_of, gate_scope, gate_verdict, ApprovalProgress, DbRoot, Draft,
+    Facts, GateDecl, GateLanding, GateReadiness, InvariantScope, Moved, PreviewMergeOp, ReadView,
+    Reader, RefMove, Resolutions, RowSpace,
 };
 
 /// Disclosed gates, approval clauses and proof requirements for a proposal.
@@ -44,6 +45,7 @@ impl Home {
         resolutions: &Resolutions,
         (reader, lander): (Reader, EntityId),
         publication: &super::proposal::Publication,
+        work: &Work,
     ) -> Result<(MergeLanding, ApprovalReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
@@ -51,7 +53,7 @@ impl Home {
         self.release_after(ReleaseFence::Views(&[&views.0, &views.1]), None, || {
             let seen = Some((reader, &views));
             let mut reviewed = self.reviewed(
-                &pass,
+                (&pass, work),
                 &root,
                 BranchMergePair { target, source },
                 (resolutions, publication),
@@ -68,7 +70,8 @@ impl Home {
                     crate::proposal::Route::Refs | crate::proposal::Route::Direct(_) => {}
                 }
             }
-            let readiness = self.readiness_of(&root, pair, &mut reviewed, (reader, lander))?;
+            let readiness =
+                self.readiness_of(&root, pair, &mut reviewed, (reader, lander), work)?;
             Ok((reviewed.landing, readiness))
         })
     }
@@ -78,6 +81,7 @@ impl Home {
         BranchMergePair { target, source }: BranchMergePair,
         reviewed: &mut Reviewed<'_>,
         (reader, lander): (Reader, EntityId),
+        work: &Work,
     ) -> Result<ApprovalReadiness, Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
@@ -135,7 +139,7 @@ impl Home {
                 match (&mut reviewed.draft, &moved) {
                     (Some((_, draft)), Some(moved)) => {
                         let sides = (view, from_view, &reviewed.inputs.source);
-                        self.gate_readiness(gate, &landing, (draft, moved), sides)?
+                        self.gate_readiness(gate, &landing, (draft, moved), sides, work)?
                     }
                     (None, _) | (_, None) => GateReadiness::Unknown,
                 }
@@ -212,6 +216,7 @@ impl Home {
         landing: &GateLanding,
         (draft, moved): (&mut Draft, &Moved),
         sides: (&ReadView, &ReadView, &RowSpace),
+        work: &Work,
     ) -> Result<GateReadiness, Error> {
         // A gate refusing to choose a scope decides on the movement alone,
         // which the requester knows.
@@ -224,7 +229,7 @@ impl Home {
             return Ok(GateReadiness::Unknown);
         }
         let rows = gate_scope(gate, scope, (draft, moved))?;
-        Ok(match gate.check(landing, scope, &rows, None) {
+        Ok(match gate_verdict(gate, landing, (scope, &rows), work)? {
             Ok(()) => GateReadiness::Pass,
             Err(_) => GateReadiness::Fail,
         })
@@ -292,6 +297,7 @@ impl Home {
         target_head: worth_id::CommitId,
         reader: Reader,
         choices: &worth_relational::Resolutions,
+        work: &Work,
         inspect: impl FnOnce(&crate::CommitPreview) -> Result<R, E>,
     ) -> Result<R, E> {
         let (BranchMergePair { target, source }, source_head) = proposal.merge_source()?;
@@ -307,7 +313,7 @@ impl Home {
             None,
             || {
                 let reviewed = self.reviewed(
-                    &pass,
+                    (&pass, work),
                     &root,
                     pair,
                     (choices, proposal.publication()?),

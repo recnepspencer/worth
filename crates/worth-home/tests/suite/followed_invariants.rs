@@ -19,6 +19,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, config, SCOPE};
 
 pub(crate) const TASK: TableId = TableId::new(31);
@@ -296,7 +297,7 @@ fn a_commit_relying_on_a_neighbourhood_moved_meanwhile_is_refused_to_run_again()
     });
     let mut reopen = world.0.begin(MAIN, None).unwrap();
     set(&mut reopen, b, STATE, false).unwrap();
-    reopen.stage(|_| Ok(())).unwrap();
+    reopen.stage(&unbounded_work(), |_| Ok(())).unwrap();
     deciding(&world, |tx| set(tx, a, STATE, true)).0.unwrap();
     match world.0.commit(reopen) {
         worth_home::CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => {

@@ -1,0 +1,15 @@
+error[E0061]: this method takes 2 arguments but 1 argument was supplied
+ --> tests/suite/ui/job_without_stop.rs:4:21
+  |
+4 |     let _ = session.compute_job(budget);
+  |                     ^^^^^^^^^^^-------- argument #2 of type `CancellationToken` is missing
+  |
+note: method defined here
+ --> src/compute/mod.rs
+  |
+  |     pub fn compute_job(
+  |            ^^^^^^^^^^^
+help: provide the argument
+  |
+4 |     let _ = session.compute_job(budget, /* CancellationToken */);
+  |                                       +++++++++++++++++++++++++

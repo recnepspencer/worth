@@ -31,7 +31,7 @@ pub(super) fn live_vector(name: &str) -> Vec<u64> {
 }
 
 /// The numbers of the array the Lean file defines as `name`.
-fn lean_vector<N: std::str::FromStr>(lean: &str, name: &str) -> Vec<N>
+pub(super) fn lean_vector<N: std::str::FromStr>(lean: &str, name: &str) -> Vec<N>
 where
     N::Err: std::fmt::Debug,
 {

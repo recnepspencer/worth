@@ -169,9 +169,10 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
                     .revoke(GrantTarget::Branch(MAIN), never),
             )
         }
-        FrontDoorOp::Compute => {
-            outcome(session.compute_job(super::fixture::budget(1_000, u64::MAX)))
-        }
+        FrontDoorOp::Compute => outcome(session.compute_job(
+            super::fixture::budget(1_000, u64::MAX),
+            worth_query_host::CancellationSource::new().token(),
+        )),
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),
         FrontDoorOp::History => outcome(session.history().undo()),

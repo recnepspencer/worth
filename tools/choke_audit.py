@@ -6,7 +6,8 @@ Usage:
   python3 tools/choke_audit.py --discover [--top N] [--json]   # advisory; always exit 0
 
 `--check` enforces `tools/choke_audit/chokepoints.json` over the production
-Rust of `crates/*/src` (comments, strings and `#[cfg(test)]` items never
+Rust of `crates/*/src` and, for workspace rules, packages, courts and tests
+(comments, strings and `#[cfg(test)]` items never
 count): each `confine` rule keeps a protected primitive inside the code
 allowed to write it, and each `seal` keeps a choke point's visibility at most
 its declared scope, so `rustc` itself proves nothing outside reaches it.
@@ -62,6 +63,7 @@ def main(argv: list[str]) -> int:
         print(discover.render(discover.run(ws), top, as_json))
         return 0
     manifest = check.load_manifest(MANIFEST)
+    check.include_consumers(ws, manifest)
     errors = check.run(ws, manifest)
     for line in errors:
         print(f"error: {line}")

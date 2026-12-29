@@ -4,7 +4,7 @@ use worth_id::Stamp;
 use worth_ptree::RegionLaw;
 
 use super::bounds::{GraphKey, GraphRow, GraphStore};
-use super::source::SourceState;
+use super::source::{SourceId, SourceState};
 
 /// Observations that do not appear in recorded dependencies. Only
 /// speculative waves need to isolate these from the host.
@@ -30,7 +30,15 @@ pub(super) struct Wave<'g, K, R> {
     points: [OnceLock<(usize, K, Stamp, &'g R)>; 8],
 }
 
-impl<K: Eq, R> Wave<'_, K, R> {
+/// How one evaluation reaches its wave's sample: what the wave holds at an
+/// operand position for a key, or, given the key of the entry holding it,
+/// what the source lends to be kept there. A wave shares borrows of the
+/// graph, so its type is tied to the graph's own lifetime. The closure keeps
+/// that out of the reads, which end with the piece of work they charge.
+pub(super) type Lend<'e, K, R> =
+    dyn Fn(usize, SourceId, &K, Option<&K>) -> Option<(Stamp, &'e R)> + 'e;
+
+impl<'g, K: Eq, R> Wave<'g, K, R> {
     pub(super) fn new() -> Self {
         Self {
             speculation: None,
@@ -38,7 +46,7 @@ impl<K: Eq, R> Wave<'_, K, R> {
         }
     }
 
-    pub(super) fn get(&self, at: usize, source: usize, key: &K) -> Option<(Stamp, &R)> {
+    pub(super) fn get(&self, at: usize, source: usize, key: &K) -> Option<(Stamp, &'g R)> {
         let (id, stored, stamp, row) = self.points.get(at)?.get()?;
         (*id == source && stored == key).then_some((*stamp, *row))
     }

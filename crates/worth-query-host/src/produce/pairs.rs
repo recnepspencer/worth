@@ -266,6 +266,12 @@ type EndsOf<W> = (
 );
 
 impl<W: WorthPairProducer, Ends> PairReads<'_, W, Ends> {
+    /// Charges `units` of work, as
+    /// [`ProducerReads::charge`](crate::ProducerReads::charge) does.
+    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
+        fetch::charge(self.access.read, units)
+    }
+
     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         row: E::Ref,

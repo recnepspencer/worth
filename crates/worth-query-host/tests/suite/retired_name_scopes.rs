@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use worth_authz::{Ability, FieldPolicy, Grant, GrantTarget, RebacPolicy, Rights};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy};
 use worth_home::{ForkNote, Home, HomeConfig, MergeOptions};
 use worth_id::{EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
@@ -85,8 +86,13 @@ fn a_name_retired_by_a_holder_collision_follows_its_holders_merged_scope() {
         tx.move_scope(node, NEW)
     })
     .unwrap();
+    let work = issue_root_work(
+        ExecutionRequestPolicy::Serial,
+        unbounded_budget(),
+        uncancellable_token(),
+    );
     let preview = home
-        .preview_merge(MAIN, source, &Resolutions::new())
+        .preview_merge(MAIN, source, &Resolutions::new(), &work)
         .unwrap();
     let [collision] = preview.conflicts.as_slice() else {
         panic!("one conflict, of the holder: {:?}", preview.conflicts);

@@ -126,3 +126,46 @@ fn items_falling_back_from_exhausted_scopes_answer_as_serial() {
         assert_eq!(run(policy), serial, "{policy:?}");
     }
 }
+
+#[test]
+fn loans_distinguish_local_nested_and_request_limits() {
+    use worth_exec::{Reading, Usage};
+    for policy in policies() {
+        let work = issue_root_work(policy, units(5), CancellationSource::new().token());
+        let ask = |n| {
+            Reading::of_meter(
+                Usage {
+                    units: 1,
+                    ..Usage::default()
+                },
+                Usage {
+                    units: n,
+                    ..Usage::default()
+                },
+            )
+            .unwrap()
+        };
+        let local = work.lend(|_| (ask(4), Err::<(), _>("local")));
+        assert_eq!(local, Ok(Err("local")));
+        assert!(!work.refused());
+        let nested = work.nested(units(3), |scope| {
+            scope.lend(|loan| {
+                assert_eq!(loan.unit_ceiling(), Some(3));
+                (ask(6), ())
+            })
+        });
+        assert_eq!(
+            nested,
+            Err(Error::NestedBudgetExceeded(
+                NestedBudgetStop::WorkCeilingReached { ceiling: 3 }
+            ))
+        );
+        assert_eq!(work.exceeded(), None);
+        assert!(work.refused());
+        assert_eq!(
+            work.lend(|_| (ask(4), ())),
+            Err(Error::WorkCeilingReached { ceiling: 5 })
+        );
+        assert_eq!(work.ledger().work_units(), 3);
+    }
+}

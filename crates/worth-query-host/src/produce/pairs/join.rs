@@ -262,6 +262,10 @@ fn direct_pair(
             fetch::values(reads.pair_field(right, (row, aspect), restricted)?)
         }
         ReadOp::Linked(from, link) => reads.pair_linked(right, from, link)?.into_iter().collect(),
+        ReadOp::Charge(units) => {
+            reads.charge(units)?;
+            Vec::new()
+        }
         ReadOp::Class(..) | ReadOp::Denied => return Err(reads.undisclosed_link()),
     })
 }

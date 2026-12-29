@@ -9,6 +9,7 @@ use worth_relational::{
     NameSelection, NameSpec, NamingBatch, Resolutions, ResolvedName, MAIN,
 };
 
+use super::fixture::unbounded_work;
 use super::fixture::{admit, home, on, principal, NAMES, NODE, SCOPE};
 
 fn named(home: &Home, occurrence: &[u8]) -> (EntityId, EntityName) {
@@ -173,7 +174,9 @@ fn picked_name_merge_and_its_inverse_move_both_parent_claims_together() {
 }
 
 fn naming_conflict(home: &Home, fork: BranchId) {
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(preview.conflicts[0].kind(), ConflictKind::Naming);
     let before = home.branch(MAIN).unwrap().head();

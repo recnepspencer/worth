@@ -11,6 +11,7 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{BranchPolicyDecl, Error, ManualField, Resolutions, Side, Tx, MAIN};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, SCOPE};
 use super::governed::{
     fork, grant, home, item, schema, schema_with, ALICE, DISCOUNT, HIDDEN, NAME, OVERRIDE, POLICY,
@@ -35,7 +36,7 @@ fn merger(home: &Home) {
 /// Merges `FEATURE` as Alice, taking the source's side of every conflict.
 fn merge_taking_source(home: &Home) -> Result<(), Error> {
     let preview = home
-        .preview_merge(MAIN, FEATURE, &Resolutions::new())
+        .preview_merge(MAIN, FEATURE, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(!preview.conflicts.is_empty(), "the merge escalates");
     let mut resolutions = Resolutions::new();

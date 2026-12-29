@@ -19,6 +19,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{encode_column, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, NODE, SCOPE};
 
 const THREE_WAY: SchemaAspectId = SchemaAspectId::new(1);
@@ -244,7 +245,9 @@ fn merged(
         put(&home, fork, node, FILLER, ints(&[step]));
     }
     let source = write(fork, source);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     let landed = match preview.conflicts.iter().find(|c| c.aspect() == law) {
         Some(conflict) => Err(conflict.kind()),
         None => {

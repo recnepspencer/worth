@@ -277,9 +277,8 @@ impl DerivedState {
         let child_input = child.clone();
         let bound: Bound = Arc::new(move |reads, roots, parent| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
-            let reads = (reads, &pages);
             let reader = DerivedReads::new(
-                reads,
+                (&mut *reads, &pages),
                 source,
                 parent,
                 (entity, producer.output),
@@ -300,6 +299,7 @@ impl DerivedState {
             } else {
                 reader.evaluate(&producer, spec)?
             };
+            probes.charged = reads.charged();
             Ok((value, probes))
         });
         let compute = bound.clone();

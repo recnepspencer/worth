@@ -74,7 +74,9 @@ pub(super) fn merge_advancing(from: CommitId) -> Advancing {
     }
 }
 impl Home {
-    /// Preview, merge and gesture adoption reconcile the same histories.
+    /// Preview, merge and gesture adoption reconcile the same histories. The
+    /// caller then applies the derived choices of a merge without conflicts,
+    /// under the work of its own request or commit.
     pub(crate) fn merge_on(
         &self,
         tx: &mut Tx,
@@ -95,11 +97,7 @@ impl Home {
             )?
         };
         let rows = crate::merge_touches::Changes::merging(inputs, None);
-        let conflicts = self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)?;
-        if conflicts.is_empty() {
-            tx.apply_derived_choices(decided.0, self.shared.config.workers)?;
-        }
-        Ok(conflicts)
+        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
     }
     /// Track each inspected key for the commit fence. Only a replay has no shared ancestry with
     /// its supplied base. Derived outputs and unique claims are rebuilt from the merged rows.

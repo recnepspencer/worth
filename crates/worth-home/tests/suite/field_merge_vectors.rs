@@ -12,6 +12,7 @@ use worth_relational::{AspectDecl, DurabilityPolicy, Resolutions, Schema, Side, 
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, NODE, SCOPE};
 
 const MERGE: &str = include_str!("../../../../proofs/lean/relational/FieldMerge.lean");
@@ -96,7 +97,9 @@ fn every_field_merges_as_the_lean_model_records() {
         write(&home, fork, node, [(b1, s1), (b2, s2)]);
         let mut resolutions = Resolutions::new();
         resolutions.choose_aspect(node, FIRST, Side::Source);
-        let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+        let preview = home
+            .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+            .unwrap();
         let conflicted = |aspect| u64::from(preview.conflicts.iter().any(|c| c.aspect() == aspect));
         assert_eq!(
             (conflicted(FIRST), conflicted(SECOND)),

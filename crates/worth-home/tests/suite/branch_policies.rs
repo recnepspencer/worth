@@ -14,6 +14,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, SCOPE};
 use super::governed::{
     act_as, as_principal, fork, govern, grant, home, item, newest, no_bad, no_bad_in_scope, schema,
@@ -134,7 +135,7 @@ fn a_fast_forward_onto_a_head_a_gate_refuses_does_not_move_the_ref() {
     govern(&home, MAIN);
     let before = home.branch(MAIN).unwrap().head();
     let preview = home
-        .preview_merge(MAIN, feature, &Resolutions::new())
+        .preview_merge(MAIN, feature, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(preview.fast_forward, "the merge is a fast-forward");
     // A fast-forward makes no commit to record a bypass on: none is
@@ -242,6 +243,7 @@ fn readiness_reports_a_gate_verdict_only_to_a_reader_of_all_it_decides() {
                 &Resolutions::new(),
                 principal(who),
                 &Default::default(),
+                &unbounded_work(),
             );
         review.unwrap().1.gates
     };

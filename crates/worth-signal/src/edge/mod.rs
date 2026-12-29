@@ -16,7 +16,9 @@ pub use election::{Landing, Lineage};
 pub use flight::{
     FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, OnceFlightTable, OnceFlightTicket,
 };
-pub use pool::{Obligation, ObligationPool, ObligationTicket};
+pub use pool::{
+    JobEnd, JobStanding, JobTicket, LatestJob, Obligation, ObligationPool, ObligationTicket,
+};
 
 use worth_exec::{
     issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy, Work,

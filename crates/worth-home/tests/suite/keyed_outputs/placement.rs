@@ -1,3 +1,4 @@
+use super::super::fixture::unbounded_work;
 use super::*;
 use worth_home::{ForkNote, MergeOptions, ReplayActor};
 use worth_id::EntityId;
@@ -71,7 +72,7 @@ fn a_checked_stage_moves_the_whole_disclosure_class() {
     let (home, order, _) = shipments();
     let line = emit(&home, MAIN, order);
     home.act(MAIN, |tx| {
-        tx.stage(|tx| tx.move_scope(order, OTHER))?;
+        tx.stage(&unbounded_work(), |tx| tx.move_scope(order, OTHER))?;
         assert_eq!(tx.scope_of(line)?, Some(OTHER));
         Ok(())
     })
@@ -239,13 +240,17 @@ fn choosing_the_source_cannot_discard_a_remapped_edge_or_its_name() {
     home.act(MAIN, |tx| tx.delete(receipt)).unwrap();
     let head = home.branch(MAIN).unwrap().head();
     let mut opts = MergeOptions::default();
-    let before = home.preview_merge(MAIN, b, &opts.resolutions).unwrap();
+    let before = home
+        .preview_merge(MAIN, b, &opts.resolutions, &unbounded_work())
+        .unwrap();
     assert_eq!(before.conflicts.len(), 2, "{before:?}");
     for conflict in &before.conflicts {
         assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
         opts.resolutions.choose(conflict, Side::Source);
     }
-    let after = home.preview_merge(MAIN, b, &opts.resolutions).unwrap();
+    let after = home
+        .preview_merge(MAIN, b, &opts.resolutions, &unbounded_work())
+        .unwrap();
     assert_eq!(after.conflicts, before.conflicts);
     assert!(matches!(
         home.merge_branch(MAIN, b, &opts, None),
@@ -272,7 +277,9 @@ fn a_source_choice_keeps_the_name_on_the_remapped_relation() {
     assert_ne!(source, local);
     let existing = reserve(&home, MAIN, receipt, local, b"local");
     let mut opts = MergeOptions::default();
-    let preview = home.preview_merge(MAIN, b, &opts.resolutions).unwrap();
+    let preview = home
+        .preview_merge(MAIN, b, &opts.resolutions, &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1, "{preview:?}");
     let conflict = &preview.conflicts[0];
     assert_eq!(conflict.kind(), ConflictKind::HolderCollision);

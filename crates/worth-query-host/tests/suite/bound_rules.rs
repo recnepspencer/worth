@@ -3,7 +3,9 @@
 //! by side, and a refusal reads exactly as a declared rule's does.
 
 mod admission;
+mod read_faults;
 mod recovery;
+mod swallowed_stops;
 mod transitions;
 
 use std::sync::Arc;

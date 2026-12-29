@@ -238,6 +238,10 @@ pub(super) fn accept_stage(
             if let Some((part, proof)) = clear.get(&node)
                 && reads.replay_exact(clock, proof)
             {
+                // The answer was worked out on scratch work. This settlement
+                // keeps it, so pays what running the producer here would
+                // have cost. The graph answers a refusal as the stop.
+                let _refused = reads.charge(part.probes.charged);
                 return Ok((part.value.clone(), part.probes));
             }
             missed.store(true, Ordering::Relaxed);

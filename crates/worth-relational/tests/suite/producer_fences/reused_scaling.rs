@@ -90,7 +90,7 @@ impl World {
             assert!(tx.offer(earlier.clone()));
         }
         self.runs.store(0, Ordering::Relaxed);
-        settle_unsealed(&mut tx, ExecutionRequestPolicy::Serial).unwrap();
+        settle_unsealed(&mut tx, &unbounded(ExecutionRequestPolicy::Serial)).unwrap();
         let settled = tx.rehearsal().unwrap().clone();
         (settled, self.runs.load(Ordering::Relaxed))
     }
