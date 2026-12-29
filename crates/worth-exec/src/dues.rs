@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::{ChargedBytes, WorkLedger};
+use crate::{Work, WorkLedger};
 
 /// A reading's identity, and the number the memo gave one answer published
 /// for it. Later ones are greater.
@@ -56,15 +56,14 @@ struct Record {
     /// With the debts it took over by computing what was owed.
     published: Publications,
     found: Publications,
-    /// It charged nothing and found nothing owed, so neither does anyone owe
-    /// for what it published.
+    /// It needed no budget and found nothing owed.
     free: bool,
 }
 
 impl BatchRun {
-    /// Notes what the run had charged when it ended.
-    pub fn spent(&self, spent: WorkLedger) {
-        lock(&self.0).free = spent.work_units() == 0 && spent.charged_bytes() == ChargedBytes::ZERO;
+    /// A loan may need budget even when its meter spent nothing.
+    pub fn spent(&self, work: &Work) {
+        lock(&self.0).free = work.peak_demand() == WorkLedger::default();
     }
 }
 
