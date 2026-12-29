@@ -23,7 +23,7 @@ pub struct ManagedComputeJob<P> {
 /// A running job reads its snapshot under the work budget it owns.
 pub struct JobContext<'j, P> {
     snapshot: &'j PinnedSnapshot<P>,
-    work: Work,
+    work: &'j Work,
 }
 
 impl<P> Session<P> {
@@ -50,7 +50,7 @@ impl<P> PinnedSnapshot<P> {
         Ok(ManagedComputeJob {
             core: core.clone(),
             snapshot: self.clone(),
-            budget: budget.narrow(core.config.max_job_budget),
+            budget: budget.narrow(core.config.execution.managed_jobs),
             stop,
         })
     }
@@ -80,14 +80,16 @@ fn check_stop(work: &Work) -> Result<(), Error> {
 
 impl Core {
     /// The work of one merge review. No caller holds a job to charge it to,
-    /// so the home's operator ceiling bounds it as it bounds a job.
+    /// so the home's merge review ceiling bounds it.
     pub(crate) fn review_work(&self) -> Work {
-        issue_root_work(
-            self.config.engine.worker_policy(),
-            self.config.max_job_budget,
-            CancellationSource::new().token(),
-        )
-        .reporting(&self.lowered.settlement.helpers)
+        self.config
+            .engine
+            .worker_pool()
+            .issue_root_work(
+                self.config.execution.merge_reviews,
+                CancellationSource::new().token(),
+            )
+            .reporting(&self.lowered.settlement.helpers)
     }
 }
 
@@ -98,26 +100,30 @@ impl<P> ManagedComputeJob<P> {
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
         self.core.require_open()?;
-        let work = issue_root_work(
-            self.core.config.engine.worker_policy(),
-            self.budget,
-            self.stop.clone(),
-        )
-        .reporting(&self.core.lowered.settlement.helpers);
-        let mut context = JobContext {
-            snapshot: &self.snapshot.read_under(&work),
-            work,
-        };
-        let answer = job(&mut context);
-        context.check_stop()?;
-        Ok((answer?, context.work.ledger()))
+        let work = self
+            .core
+            .config
+            .engine
+            .worker_pool()
+            .issue_root_work(self.budget, self.stop.clone())
+            .reporting(&self.core.lowered.settlement.helpers);
+        work.run_admitted(|| {
+            self.core.require_open()?;
+            let mut context = JobContext {
+                snapshot: &self.snapshot.read_under(&work),
+                work: &work,
+            };
+            let answer = job(&mut context);
+            context.check_stop()?;
+            Ok((answer?, work.ledger()))
+        })
     }
 }
 
 impl<P> JobContext<'_, P> {
     /// Borrow this run's cancellation token, worker lease and budget together.
     pub fn work(&self) -> &Work {
-        &self.work
+        self.work
     }
 
     /// The snapshot the job reads; it never moves under the job.
@@ -128,7 +134,7 @@ impl<P> JobContext<'_, P> {
     /// Fails when the job was cancelled or passed its budget, even if the
     /// refused charge was ignored: either stop ends the job.
     pub fn check_stop(&self) -> Result<(), Error> {
-        check_stop(&self.work)
+        check_stop(self.work)
     }
 
     /// Charges `units` of work and `bytes` of memory to the job's budget.

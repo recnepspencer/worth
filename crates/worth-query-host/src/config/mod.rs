@@ -8,10 +8,12 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 
 use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
-use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
+use worth_exec::{ExecutionBudget, ExecutionRequestPolicy};
+use worth_home::{DeliveryPolicy, MaintenancePolicy, SchedulePolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
+use worth_signal::TickSpan;
 use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, TailFence};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
@@ -47,11 +49,9 @@ impl std::fmt::Debug for CursorKey {
 #[derive(Clone)]
 pub struct HomeConfig {
     pub(crate) engine: worth_home::HomeConfig,
-    pub(crate) execution_budget: ExecutionBudget,
-    pub(crate) max_job_budget: ExecutionBudget,
+    pub(crate) execution: ExecutionProfile,
+    pub(crate) routing: ReplicaRoutingPolicy,
     pub(crate) budget: StorageBudgetEnvelope,
-    pub(crate) change_bytes: u64,
-    pub(crate) recent_steps: usize,
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
     pub(crate) cursor_key: CursorKey,
     pub(crate) transitions: Option<Ability>,
@@ -59,14 +59,60 @@ pub struct HomeConfig {
 }
 
 const MIB: u64 = 1 << 20;
-/// The operator ceiling on every managed compute job: 50 million work units
-/// and 256 MiB of charged bytes.
-const MAX_JOB_BUDGET: ExecutionBudget = ExecutionBudget::bounded(
-    NonZeroU64::MIN.saturating_add(50_000_000 - 1),
-    NonZeroU64::MIN.saturating_add(256 * MIB - 1),
-);
-const LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(255);
-const SERVER_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
+/// Work units and charged bytes per request. Query and live evaluations
+/// have no additional operator ceiling unless one is set.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExecutionProfile {
+    pub managed_jobs: ExecutionBudget,
+    pub merge_reviews: ExecutionBudget,
+    pub queries: Option<ExecutionBudget>,
+    pub live_evaluations: Option<ExecutionBudget>,
+}
+impl ExecutionProfile {
+    pub(crate) fn query_budget(&self) -> ExecutionBudget {
+        self.queries.unwrap_or_else(worth_exec::unbounded_budget)
+    }
+
+    pub(crate) fn live_budget(&self) -> ExecutionBudget {
+        self.live_evaluations
+            .unwrap_or_else(worth_exec::unbounded_budget)
+    }
+}
+
+impl Default for ExecutionProfile {
+    fn default() -> Self {
+        let bounded = ExecutionBudget::bounded(
+            NonZeroU64::MIN.saturating_add(50_000_000 - 1),
+            NonZeroU64::MIN.saturating_add(256 * MIB - 1),
+        );
+        Self {
+            managed_jobs: bounded,
+            merge_reviews: bounded,
+            queries: None,
+            live_evaluations: None,
+        }
+    }
+}
+
+/// Delegated reads on one authenticated route. Grants expire on the
+/// authority clock independently of the local wait for a response.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReplicaRoutingPolicy {
+    pub capacity: NonZeroUsize,
+    pub grant: TickSpan,
+    pub wait: std::time::Duration,
+}
+impl Default for ReplicaRoutingPolicy {
+    fn default() -> Self {
+        Self {
+            capacity: NonZeroUsize::MIN.saturating_add(7),
+            grant: TickSpan::from_secs(2).unwrap_or(TickSpan::ONE),
+            wait: std::time::Duration::from_millis(500),
+        }
+    }
+}
 
 impl HomeConfig {
     /// A home reading time only from `clock`, authenticating every
@@ -74,12 +120,10 @@ impl HomeConfig {
     /// available parallelism unless overridden with [`Self::workers`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
-            engine: worth_home::HomeConfig::new(home, clock).live_capacity(LIVE_CAPACITY),
-            execution_budget: unbounded_budget(),
-            max_job_budget: MAX_JOB_BUDGET,
+            engine: worth_home::HomeConfig::new(home, clock).delivery(DeliveryPolicy::default()),
+            execution: ExecutionProfile::default(),
+            routing: ReplicaRoutingPolicy::default(),
             budget: StorageBudgetEnvelope::default(),
-            change_bytes: MIB,
-            recent_steps: 256,
             actions: Vec::new(),
             cursor_key: cursor,
             transitions: None,
@@ -103,7 +147,7 @@ impl HomeConfig {
             .unwrap_or_default();
         Self::new(home, Arc::new(SystemClock::new()), cursor)
             .storage_budget(budget)
-            .live_capacity(SERVER_LIVE_CAPACITY)
+            .delivery(DeliveryPolicy::server())
     }
 
     /// The secret every pagination cursor is authenticated with.
@@ -146,21 +190,48 @@ impl HomeConfig {
         self
     }
 
-    /// Work units and charged bytes per live evaluation, unlimited by
-    /// default. Projection, ranking and folding share this allowance.
     #[must_use]
-    pub fn execution_budget(mut self, budget: ExecutionBudget) -> Self {
-        self.execution_budget = budget;
+    pub fn execution(mut self, profile: ExecutionProfile) -> Self {
+        self.execution = profile;
         self
     }
 
-    /// The operator ceiling on every managed compute job, 50 million work
-    /// units and 256 MiB of charged bytes by default. A job's own budget is
-    /// narrowed to it, ceiling by ceiling, so no caller spends past it. Each
-    /// merge preview, review and readiness spends at most this too.
+    /// Set the same allowance for queries and live evaluations.
+    #[must_use]
+    pub fn execution_budget(mut self, budget: ExecutionBudget) -> Self {
+        self.execution.queries = Some(budget);
+        self.execution.live_evaluations = Some(budget);
+        self
+    }
+
+    /// Narrow managed jobs independently of merge reviews.
     #[must_use]
     pub fn max_job_budget(mut self, budget: ExecutionBudget) -> Self {
-        self.max_job_budget = budget;
+        self.execution.managed_jobs = budget;
+        self
+    }
+
+    #[must_use]
+    pub fn replica_routing(mut self, policy: ReplicaRoutingPolicy) -> Self {
+        self.routing = policy;
+        self
+    }
+
+    #[must_use]
+    pub fn delivery(mut self, policy: DeliveryPolicy) -> Self {
+        self.engine = self.engine.delivery(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn maintenance(mut self, policy: MaintenancePolicy) -> Self {
+        self.engine = self.engine.maintenance(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn schedule(mut self, policy: SchedulePolicy) -> Self {
+        self.engine = self.engine.schedule(policy);
         self
     }
 
@@ -181,25 +252,28 @@ impl HomeConfig {
 
     /// How many unread commits one live subscription retains.
     #[must_use]
-    pub fn live_capacity(mut self, capacity: NonZeroUsize) -> Self {
-        self.engine = self.engine.live_capacity(capacity);
-        self
+    pub fn live_capacity(self, capacity: NonZeroUsize) -> Self {
+        let mut policy = *self.engine.delivery_policy();
+        policy.live_capacity = capacity;
+        self.delivery(policy)
     }
 
     /// How many bytes of undelivered change deltas one change stream holds
     /// before it reports itself lagged.
     #[must_use]
-    pub fn change_window_bytes(mut self, bytes: u64) -> Self {
-        self.change_bytes = bytes;
-        self
+    pub fn change_window_bytes(self, bytes: u64) -> Self {
+        let mut policy = *self.engine.delivery_policy();
+        policy.change_window_bytes = bytes;
+        self.delivery(policy)
     }
 
     /// `RecentSteps(n)`: how many history steps behind the active head an
     /// abandoned redo future is kept before it is truncated.
     #[must_use]
-    pub fn recent_steps(mut self, steps: usize) -> Self {
-        self.recent_steps = steps;
-        self
+    pub fn recent_steps(self, steps: usize) -> Self {
+        let mut policy = *self.engine.delivery_policy();
+        policy.recent_steps = steps;
+        self.delivery(policy)
     }
 
     /// The step-up policy secret reveals and protected actions demand; it

@@ -778,9 +778,17 @@ production clocks and budgets. Both presets and `HomeConfig::new` use the
 parallelism available to the process, falling back to one worker if the host
 cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Automatic(n))`
 or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
-Builder methods tune the config further:
-`workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
-`memo_budget`, `rollout`.
+Use `HomeConfig::execution` with an `ExecutionProfile` to set independent
+allowances for managed jobs, merge reviews, queries and live evaluations.
+`HomeConfig::delivery` takes a `DeliveryPolicy` for live and internal queues,
+change bytes, redo retention and live retries. Use `DeliveryPolicy::server()`
+as the starting point to retain the server's larger live window.
+`HomeConfig::schedule` takes a `SchedulePolicy` for per-schedule catch-up
+and Home work retries. `HomeConfig::maintenance` takes a `MaintenancePolicy`
+for cadence, continuation delay, sweep limits and wall-clock upload custody.
+`HomeConfig::replica_routing` takes a `ReplicaRoutingPolicy` for concurrent
+row requests, grant lifetime and response wait. Configure replication
+checkpoint cadence separately with `HomeConfig::replica`.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
 `Protect` and `Delete` are granted on a branch. Deleting a branch needs
@@ -1054,7 +1062,8 @@ Pass the token from `LatestJob::want` so replacing the question stops its work.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
-The same ceiling bounds each merge preview, review and readiness.
+Set `ExecutionProfile::merge_reviews` to bound each merge preview, review
+and readiness check.
 For work with no snapshot use `detached_compute(policy, budget, stop, run)`.
 Only the foreign meter adapter uses `Work::lend` to settle arithmetic.
 Applications never build a root `Work`, a never-cancelled token or a
@@ -1064,9 +1073,10 @@ The home worker policy bounds the batch. Use `view.work()` for nested
 calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
 The host re-exports this type as `Work`. Pass the callback's child to
 `map_ordered` so nested maps stay on their current worker and share the
-request's budget, cancellation token and worker lease. The outer map
-reuses scoped helpers for the lifetime of the request. Ordinary actions have
-no caller budget or cancellation token.
+request's budget, cancellation token and worker lease. Simultaneous outer
+maps share the Home's worker limit, including their calling threads. Idle
+requests hold no slots. Ordinary actions have no caller budget or
+cancellation token.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
@@ -4061,8 +4071,10 @@ locally admitted deployment. The CLI executes no application code.
 
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that
-  session may see them. The `worth-devtools` binary inspects, verifies and
-  scrubs a closed home directory offline.
+  session may see them. Pass a `DockPolicy` to `DevToolsDock::attach` to
+  bound journal depth, retained changes and inspected rows independently
+  of the transaction tap and engine history. The `worth-devtools` binary
+  inspects, verifies and scrubs a closed home directory offline.
 - **Inspect one poll.** In a developer tool, sample the same handle around
   the poll you already perform. Keep using `frame` for normal delivery.
 

@@ -145,6 +145,7 @@ impl Replica {
         let received = store.point();
         let replica = Self {
             stream: Mutex::default(),
+            workers: config.worker_pool().policy(),
             clock: crate::clock::AuthorityClock::recovered(config.clock, i64::MIN),
             import: Mutex::new(Import {
                 store,
@@ -154,7 +155,6 @@ impl Replica {
             published: RwLock::default(),
             schema,
             home: config.home,
-            workers: config.workers,
             declarations,
             deployment,
             binding,

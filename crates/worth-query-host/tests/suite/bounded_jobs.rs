@@ -172,3 +172,32 @@ fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
     });
     assert_eq!(stop(result), Some(ExecutionStop::Cancelled));
 }
+
+#[test]
+fn independent_jobs_reuse_the_configured_home_workers() {
+    use std::sync::Barrier;
+    use worth_query_host::{CancellationSource, ExecutionRequestPolicy};
+    let policy = ExecutionRequestPolicy::Automatic(2.try_into().unwrap());
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(policy));
+    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let caller = std::thread::current().id();
+    let run = || {
+        let job = session
+            .compute_job(budget(100, 1024), CancellationSource::new().token())
+            .unwrap();
+        let gate = Barrier::new(2);
+        job.run(|ctx| {
+            assert_eq!(ctx.work().policy(), policy);
+            ctx.work().map_ordered(&[(); 2], |_, ()| {
+                gate.wait();
+                Ok(std::thread::current().id())
+            })
+        })
+        .unwrap()
+        .0
+        .into_iter()
+        .find(|id| *id != caller)
+        .unwrap()
+    };
+    assert_eq!(run(), run());
+}

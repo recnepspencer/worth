@@ -354,3 +354,45 @@ fn expiry_reports_remaining_work_until_the_last_batch_retires() {
     assert!(!last.more_remaining);
     assert_eq!(last.objects_removed, 1);
 }
+
+#[test]
+fn upload_custody_and_reclaim_limits_advance_on_separate_turns() {
+    use worth_query_host::{MaintenancePolicy, TickSpan};
+    let time = clock();
+    let policy = MaintenancePolicy {
+        upload_custody: TickSpan::from_secs(2).unwrap(),
+        expired_uploads: std::num::NonZeroUsize::MIN,
+        cadence: TickSpan::from_secs(2).unwrap(),
+        continuation: TickSpan::from_millis(5).unwrap(),
+        blobs: ReclaimLimits::new(1, u64::MAX),
+        ..Default::default()
+    };
+    let home = open_on(
+        RamMedia::new(&RamDisk::new()),
+        config_at(time.clone()).maintenance(policy),
+    );
+    let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
+    for byte in 0..3 {
+        upload(&owner, &[byte]);
+    }
+    let mut work = home.home_work(|| {}).unwrap();
+    let never = |error: &Error| panic!("{error}");
+    assert!(work.advance(None, &never).unwrap().is_empty());
+    time.advance(Duration::from_millis(1999)).unwrap();
+    assert_eq!(sweep(&home).objects_removed, 0);
+    time.advance(Duration::from_millis(1)).unwrap();
+    let (job, run) = work.advance(None, &never).unwrap().pop().unwrap();
+    work.complete(job, run(), &never).unwrap();
+    assert!(work.advance(None, &never).unwrap().is_empty());
+    assert_eq!(
+        work.wake_in(home.clock().unwrap()),
+        Some(Duration::from_millis(5))
+    );
+    let second = sweep(&home);
+    assert!(second.more_remaining);
+    assert_eq!(second.objects_removed, 1);
+    assert_eq!(second.chunks_removed, 2);
+    let last = sweep(&home);
+    assert!(!last.more_remaining);
+    assert_eq!(last.objects_removed, 1);
+}

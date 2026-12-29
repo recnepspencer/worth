@@ -104,7 +104,7 @@ pub(crate) fn fork_line(
 /// never leave fewer than `n`.
 fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
     let recorded = lines::lines(core)?;
-    let steps = core.config.recent_steps;
+    let steps = core.config.engine.delivery_policy().recent_steps;
     if recorded.len() <= steps {
         return Ok(());
     }

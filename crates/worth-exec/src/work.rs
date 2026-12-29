@@ -7,7 +7,7 @@ use crate::budget::{ExecutionBudget, ExecutionRequestPolicy, Passed};
 use crate::cancellation::CancellationToken;
 use crate::helping::HelperThreads;
 use crate::kernel;
-use crate::lease::WorkerLease;
+use crate::lease::{SharedWorkers, WorkerLease};
 use crate::ledger::{ChargedBytes, WorkLedger};
 use crate::refusals::Refusals;
 use crate::Error;
@@ -65,6 +65,26 @@ pub fn issue_root_work(
     cancellation: CancellationToken,
 ) -> Work {
     let lease = WorkerLease::new(policy.max_workers().get());
+    root(policy, lease, budget, cancellation)
+}
+
+impl SharedWorkers {
+    /// A fresh ledger and cancellation token on this shared team.
+    pub fn issue_root_work(
+        &self,
+        budget: ExecutionBudget,
+        cancellation: CancellationToken,
+    ) -> Work {
+        root(self.policy(), self.lease(), budget, cancellation)
+    }
+}
+
+fn root(
+    policy: ExecutionRequestPolicy,
+    lease: WorkerLease,
+    budget: ExecutionBudget,
+    cancellation: CancellationToken,
+) -> Work {
     let spawner = Spawner {
         budget,
         nested: None,
@@ -252,6 +272,21 @@ impl Work {
 
     pub(crate) fn nested_ceilings(&self) -> Option<StaticCeiling> {
         self.nested
+    }
+
+    /// Account for the calling thread across a whole compute callback,
+    /// including work outside ordered batches. Nested calls reuse its slot.
+    pub fn run_admitted<R, E: From<Error>>(
+        &self,
+        run: impl FnOnce() -> Result<R, E>,
+    ) -> Result<R, E> {
+        let _caller = self.enter_batch();
+        self.checkpoint()?;
+        run()
+    }
+
+    pub(crate) fn enter_batch(&self) -> Option<crate::lease::Caller<'_>> {
+        self.lease.enter(&self.cancellation)
     }
 
     pub(crate) fn lease(&self) -> &WorkerLease {

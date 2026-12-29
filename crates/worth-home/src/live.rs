@@ -125,7 +125,7 @@ impl Home {
             branch,
             reader.into(),
             None,
-            Listener::changes(self.shared.config.live_capacity),
+            Listener::changes(self.shared.config.delivery.live_capacity),
         )
     }
 
@@ -144,7 +144,7 @@ impl Home {
             branch,
             reader.into(),
             Some(((aspect, field), range)),
-            Listener::changes(self.shared.config.live_capacity),
+            Listener::changes(self.shared.config.delivery.live_capacity),
         )
     }
     fn observe_watch(

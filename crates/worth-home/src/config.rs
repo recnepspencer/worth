@@ -1,10 +1,11 @@
 //! How a home is opened: its identity, its injected clock, its worker
 //! policy and the cache pool it shares with other homes of the process.
 
-use std::num::NonZeroUsize;
+mod policies;
+pub use policies::{DeliveryPolicy, MaintenancePolicy, SchedulePolicy};
 use std::sync::Arc;
 
-use worth_exec::ExecutionRequestPolicy;
+use worth_exec::{ExecutionRequestPolicy, SharedWorkers};
 use worth_id::HomeId;
 use worth_store::{ReplicaConfig, SharedCachePool, StoreConfig, TailFence};
 use worth_value::Clock;
@@ -17,18 +18,17 @@ pub struct HomeConfig {
     pub(crate) home: HomeId,
     archive_program: Option<(&'static str, u16)>,
     pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) workers: ExecutionRequestPolicy,
+    workers: SharedWorkers,
     pub(crate) cache: Option<SharedCachePool>,
-    pub(crate) live_capacity: NonZeroUsize,
+    pub(crate) delivery: DeliveryPolicy,
+    pub(crate) maintenance: MaintenancePolicy,
+    pub(crate) schedule: SchedulePolicy,
     pub(crate) effect_retry: Option<worth_relational::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
     max_commit_bytes: u64,
     tail_fence: TailFence,
     replica: ReplicaConfig,
 }
-
-/// The default bound of each live subscription's queue: 64 entries.
-const DEFAULT_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 impl HomeConfig {
     pub fn id(&self) -> HomeId {
@@ -37,11 +37,32 @@ impl HomeConfig {
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
     }
-    pub fn worker_policy(&self) -> ExecutionRequestPolicy {
-        self.workers
+    pub fn worker_pool(&self) -> &SharedWorkers {
+        &self.workers
     }
-    pub fn live_limit(&self) -> NonZeroUsize {
-        self.live_capacity
+    pub fn delivery_policy(&self) -> &DeliveryPolicy {
+        &self.delivery
+    }
+    #[must_use]
+    pub fn delivery(mut self, policy: DeliveryPolicy) -> Self {
+        self.delivery = policy;
+        self
+    }
+    pub fn maintenance_policy(&self) -> &MaintenancePolicy {
+        &self.maintenance
+    }
+    #[must_use]
+    pub fn maintenance(mut self, policy: MaintenancePolicy) -> Self {
+        self.maintenance = policy;
+        self
+    }
+    pub fn schedule_policy(&self) -> &SchedulePolicy {
+        &self.schedule
+    }
+    #[must_use]
+    pub fn schedule(mut self, policy: SchedulePolicy) -> Self {
+        self.schedule = policy;
+        self
     }
     pub fn authentication(&self) -> Option<&worth_authz::AuthChallengePolicy> {
         self.fresh_auth.as_ref()
@@ -66,9 +87,11 @@ impl HomeConfig {
             fresh_auth: None,
             archive_program: None,
             clock,
-            workers: ExecutionRequestPolicy::host_default(),
+            workers: SharedWorkers::new(ExecutionRequestPolicy::host_default()),
             cache: None,
-            live_capacity: DEFAULT_LIVE_CAPACITY,
+            delivery: DeliveryPolicy::compact(),
+            maintenance: MaintenancePolicy::default(),
+            schedule: SchedulePolicy::default(),
             effect_retry: None,
             rollout: RolloutPosture::Ratchet,
             max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
@@ -80,7 +103,7 @@ impl HomeConfig {
     /// The worker policy derived outputs and parallel prepares run under.
     #[must_use]
     pub fn workers(mut self, policy: ExecutionRequestPolicy) -> Self {
-        self.workers = policy;
+        self.workers = SharedWorkers::new(policy);
         self
     }
 
@@ -88,13 +111,6 @@ impl HomeConfig {
     #[must_use]
     pub fn cache_pool(mut self, pool: SharedCachePool) -> Self {
         self.cache = Some(pool);
-        self
-    }
-
-    /// How many unread changes a live subscription retains.
-    #[must_use]
-    pub fn live_capacity(mut self, capacity: NonZeroUsize) -> Self {
-        self.live_capacity = capacity;
         self
     }
 

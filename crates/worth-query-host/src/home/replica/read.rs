@@ -1,15 +1,12 @@
-//! One outstanding request per authenticated connection. The session waits
+//! Ordered grants and independently correlated replies. The session waits
 //! without holding any writer, disclosure or reactor lock. Disconnect,
 //! saturation and timeout all take the same local re-open path.
 use super::{Core, Digest, ReadReplica, ReplicaPoint, ReplicaSite, ReplicaSource};
 use crate::home::ReplicaRow;
 use crate::{home::Fenced, EntityId, Error};
-use std::{
-    sync::{
-        mpsc::{sync_channel, SyncSender},
-        Arc, Mutex, Weak,
-    },
-    time::Duration,
+use std::sync::{
+    mpsc::{sync_channel, SyncSender},
+    Arc, Mutex, Weak,
 };
 use worth_home::{ReplicaGrant, WorkLaneMask};
 use worth_signal::DeliveryCursor;
@@ -23,7 +20,7 @@ struct Pending {
 struct Lane {
     applied: Option<ReplicaPoint>,
     sequence: u64,
-    pending: Option<Pending>,
+    pending: Vec<Pending>,
 }
 pub(crate) struct Route {
     lane: Mutex<Lane>,
@@ -102,16 +99,14 @@ impl ReplicaConnection {
         if self.route.channel != source.channel() || !routes.active(&self.route) {
             return Err(Error::from(worth_store::Error::ReplicaRole));
         }
-        let mut lane = self.route.lane.lock()?;
-        lane.applied = None;
-        lane.pending = None;
+        self.route.clear()?;
         if let Some(resume) = resume {
             let point = resume.point;
             let whole = resume.is_whole();
             routes.confirm(source.binding, resume, expected)?;
             // A held prefix or have/need response moves nothing a reader may be delegated.
             if whole {
-                lane.applied = Some(point);
+                self.route.lane.lock()?.applied = Some(point);
             }
         } else if expected.is_none() {
             routes.reset()?;
@@ -138,23 +133,23 @@ impl ReplicaConnection {
         let routes = core.replica.lock()?;
         let mut lane = self.route.lane.lock()?;
         if !routes.active(&self.route) || !lane.applied.is_some_and(|p| routes.delegates(p)) {
-            lane.pending = None;
+            lane.pending.clear();
             return Ok(None);
         }
-        Ok(lane.pending.as_mut().and_then(|p| p.request.take()))
+        Ok(lane.pending.iter_mut().find_map(|p| p.request.take()))
     }
     pub fn answer(&self, bytes: &[u8]) -> Result<(), Error> {
         let (digest, response) = bytes
             .split_first_chunk::<32>()
             .ok_or(worth_store::Error::ReplicaRole)?;
         let mut lane = self.route.lane.lock()?;
-        if lane
+        if let Some(index) = lane
             .pending
-            .as_ref()
-            .is_some_and(|p| p.digest == *digest && p.request.is_none())
-            && let Some(p) = lane.pending.take()
+            .iter()
+            .position(|p| p.digest == *digest && p.request.is_none())
         {
-            drop(p.send.try_send(response.to_vec()));
+            let pending = lane.pending.remove(index);
+            drop(pending.send.try_send(response.to_vec()));
         }
         Ok(())
     }
@@ -173,7 +168,7 @@ impl Drop for ReplicaConnection {
 impl Route {
     pub(super) fn clear(&self) -> Result<(), Error> {
         let mut lane = self.lane.lock()?;
-        lane.pending = None;
+        lane.pending.clear();
         lane.applied = None;
         Ok(())
     }
@@ -211,42 +206,50 @@ impl Route {
         }
         let audience = fenced.view.audience();
         let at = audience.at().unix_micros();
-        let expiry = at.saturating_add(2_000_000);
+        let policy = core.config.routing;
+        let expiry = at.checked_add(i64::try_from(policy.grant.get()).ok()?)?;
         let (send, receive) = sync_channel(1);
-        let sequence = {
-            let lane = self.lane.lock().ok()?;
-            if lane.pending.is_some() {
-                return None;
-            }
-            lane.sequence.checked_add(1)?
-        };
-        let data = ReplicaGrant::encode(&fenced.view, point, self.connection, sequence, id, expiry)
-            .ok()?;
-        let digest = self.site.tag(b"single read", &self.channel, &data);
-        {
+        // Encoding reads posture. Keep it outside the routing locks and
+        // retry if another reader took this sequence while we encoded.
+        let digest = loop {
+            let sequence = {
+                let lane = self.lane.lock().ok()?;
+                if lane.pending.len() >= policy.capacity.get() {
+                    return None;
+                }
+                lane.sequence.checked_add(1)?
+            };
+            let data =
+                ReplicaGrant::encode(&fenced.view, point, self.connection, sequence, id, expiry)
+                    .ok()?;
+            let digest = self.site.tag(b"single read", &self.channel, &data);
             let routes = core.replica.lock().ok()?;
             let mut lane = self.lane.lock().ok()?;
             if !routes.active(self)
                 || !routes.delegates(point)
                 || lane.applied != Some(point)
-                || lane.pending.is_some()
-                || lane.sequence >= sequence
+                || lane.pending.len() >= policy.capacity.get()
             {
                 return None;
             }
+            if lane.sequence >= sequence {
+                continue;
+            }
             lane.sequence = sequence;
-            lane.pending = Some(Pending {
+            lane.pending.push(Pending {
                 digest,
                 request: Some([digest.as_slice(), &data].concat()),
                 send,
             });
-        }
+            break digest;
+        };
         (self.wake)();
-        let Ok(bytes) = receive.recv_timeout(Duration::from_millis(500)) else {
-            let mut lane = self.lane.lock().ok()?;
-            if lane.pending.as_ref().is_some_and(|p| p.digest == digest) {
-                lane.pending = None;
-            }
+        let Ok(bytes) = receive.recv_timeout(policy.wait) else {
+            self.lane
+                .lock()
+                .ok()?
+                .pending
+                .retain(|p| p.digest != digest);
             return None;
         };
         let (tag, row) = bytes.split_first_chunk::<32>()?;

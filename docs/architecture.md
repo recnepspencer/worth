@@ -385,9 +385,13 @@ the one exception, `worth_http::Worker`. Scoped workers borrow inputs and
 callbacks. An explicit `ExecPool` keeps a fixed team across indexed batches
 and runs nested calls on that team inline; the host does not re-export it,
 so applications reach parallelism only through a `Work` a platform owner
-issued (`issue_root_work`). A request grows its own persistent
-helper pool lazily to cover outstanding permits and shares one `WorkerLease`
-across maps, reductions, forks and waves. Nested work runs inline when the lease is full.
+issued (`issue_root_work`). A Home configuration and its clones share a lazy
+`SharedWorkers` team across query, live evaluation, ordered write, managed
+job and merge review roots. Admission counts callers and helpers together
+for each managed job and outer ordered batch. A waiting caller can cancel.
+An idle root holds no slots and a nested callback can reuse its slot.
+Each root owns its ledger and cancellation token. Detached work owns
+its own team.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
 Rust supplies the atomic updates and returns each grant on guard drop.
 
@@ -436,7 +440,7 @@ retention rules for arbitrary callbacks. Rust tests verify that a discarded
 attempt or speculative sibling cannot invalidate that demand.
 
 A merge preview, review or readiness spends the bounded root its host issued
-(`HomeConfig::max_job_budget`), its trial settlement included. A durable
+(`ExecutionProfile::merge_reviews`), its trial settlement included. A durable
 seal, a reconcile and a gate at the writer keep their own root, which no
 caller cancels.
 
@@ -884,7 +888,7 @@ Inspection never publishes a revision or wakes subscribers.
 
 - `session.live(query, pace)` returns a `Live` handle. Each `poll()` yields a
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
-- `HomeConfig::execution_budget` bounds one evaluation. The work ledger
+- `ExecutionProfile::live_evaluations` bounds one evaluation. The work ledger
   charges each disclosed candidate and its fixed projection slots before
   projection, then each ranked insertion or removal and each changed fold contribution. The
   spine enumerates visible ids before this accounting. A budget refusal
@@ -1050,9 +1054,13 @@ blob pinned at its cut or since, so a blob named again meanwhile survives.
 The blob index holds each object's chunk list, so deciding what to delete
 reads no media.
 
-The worker takes one maintenance turn a minute. A pass that leaves nothing
-owed records the log position, the store's blob revision and the next
-upload expiry. Until one of them passes, the turn takes no checkpoint and
+`MaintenancePolicy` sets the periodic cadence (one minute by default),
+per-turn memo, record, upload and blob limits, and a shorter continuation
+delay (one millisecond by default). Each turn runs one bounded pass.
+`HomeWork` schedules another after the delay when the pass reports more
+work it can advance. An artifact exceeding the byte limit alone waits for
+the normal cadence. A pass that leaves nothing owed records the log
+position, the store's blob revision and the next upload expiry. Until one of them passes, the turn takes no checkpoint and
 reads nothing. A pass that met a limit, or that kept a blob only for a pin
 or a snapshot, leaves the next one owed.
 
@@ -1862,8 +1870,14 @@ channel, direction, monotone sequence, message type, handle, offset, final
 bit and payload length. Global positions and recovery bytes stay inside
 the ciphertext.
 
-One peer has one transfer, one fragment credit and at most one pending
-row request. Each turn emits at most one 16 KiB frame. The terminal control
+One peer has one transfer and one fragment credit. `ReplicaRoutingPolicy`
+bounds pending row requests per active connection (eight by default).
+The source sends grants in sequence order. Each authenticated reply names
+its request digest and can complete independently, in any order. Each read
+has its own grant expiry (two seconds by default), wait timeout (500 ms)
+and source release check. Saturation, timeout and lost placement reopen
+the read locally. Reset and disconnect discard outstanding requests.
+Each turn emits at most one 16 KiB frame. The terminal control
 slot displaces queued data on revocation or expiry. A receipt follows durable
 import and publication. Only a source-authenticated resume token can move
 the source's routing point. A peer with nothing owed sleeps until a

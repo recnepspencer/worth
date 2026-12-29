@@ -131,7 +131,7 @@ pub use break_glass::{
 };
 pub use close::SessionHold;
 pub use commit_preview::CommitPreview;
-pub use config::HomeConfig;
+pub use config::{DeliveryPolicy, HomeConfig, MaintenancePolicy, SchedulePolicy};
 pub use divergence::Divergence;
 pub use due::WorkDue;
 pub use home_records::{
