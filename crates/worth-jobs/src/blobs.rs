@@ -3,7 +3,7 @@ use crate::job::UploadLimits;
 use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
-use worth_query_host::{CancellationToken, ExecutionBudget, WorkLedger};
+use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {
@@ -151,7 +151,15 @@ impl<P: JobProgram> JobHost<P> {
         let open = || {
             self.home()
                 .open_effect_input(token.effect(), index, token.agent(), token.purpose())
-                .map_err(|_| Error::LeaseRefused)
+                .map_err(|error| {
+                    if matches!(error, worth_query_host::Error::LeaseChanged)
+                        || error.kind() == RefusalKind::Authz
+                    {
+                        Error::LeaseRefused
+                    } else {
+                        Error::Home(error)
+                    }
+                })
         };
         let mut reader = open()?;
         let limit = u64::try_from(J::MAX_DOWNLOAD_CHUNK_BYTES.min(crate::MAX_UPLOAD_BYTES))

@@ -13,8 +13,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{Declares, Effect, EntityRef};
 use worth_query_host::{
-    BranchId, DirectoryMode, EffectField, ExecutionBudget, GrantTarget, Home, InlineBytes,
-    RamMedia, ReclaimLimits, Run, MAIN,
+    BranchId, DirectoryMode, EffectField, EffectState, ExecutionBudget, GrantTarget, Home,
+    InlineBytes, RamMedia, ReclaimLimits, Run, MAIN,
 };
 use worth_store::Media;
 use worth_value::encode_column;
@@ -187,9 +187,11 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
             d.set(second, Artifact::DATA, None)
         })?
         .executed()?;
-    assert_eq!(read(*leased.blobs.get(1).ok_or("second slot")?)?, refused);
+    let cleared = *leased.blobs.get(1).ok_or("second slot")?;
+    assert_eq!(read(cleared)?, (200, b"other object".to_vec()));
     let g = w.home.governance();
     g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
+    assert_eq!(read(cleared)?, refused);
     assert_eq!(read(input)?, refused);
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 0, 32),
@@ -245,12 +247,20 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
             "foreign" => (),
             _ => return Err("unknown case".into()),
         }
-        assert!(
-            home.jobs.download::<Render>(&token, input, 0, 4).is_err(),
+        let result = home.jobs.download::<Render>(&token, input, 0, 4);
+        let status = match (case, result) {
+            ("renew", Err(Error::StaleAttempt))
+            | ("cancel", Err(Error::JobEnded))
+            | ("expire", Err(Error::LeaseExpired)) => 409,
+            ("revoke", Err(Error::RefusedAuthority)) => 403,
+            ("foreign", Err(Error::LeaseRefused)) => 401,
+            (_, result) => return Err(format!("{case} unexpected download {result:?}").into()),
+        };
+        assert_eq!(
+            remote(&server, &leased.lease, input, 0, 4)?,
+            (status, vec![]),
             "{case}"
         );
-        let (status, body) = remote(&server, &leased.lease, input, 0, 4)?;
-        assert!(status >= 400 && body.is_empty(), "{case}: {status}");
     }
     Ok(())
 }
@@ -367,6 +377,29 @@ fn directory_retry(path: &Path) -> Test {
 }
 
 #[test]
+fn a_missing_storage_segment_is_an_outage_when_opening_a_declared_input() -> Test {
+    let w = World::new()?;
+    let id = attach(&w, MAIN, None, b"input")?;
+    request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
+    let leased = issue(&w)?;
+    let input = first(&leased)?;
+    let token = w.jobs.verify(&leased.lease)?;
+    let media = RamMedia::new(&w.disk);
+    for file in media.list("blobs/segments")? {
+        media.remove(&format!("blobs/segments/{file}"))?;
+    }
+    assert!(matches!(
+        w.jobs.download::<Render>(&token, input, 0, 5),
+        Err(Error::Home(worth_query_host::Error::Store(_)))
+    ));
+    assert_eq!(
+        remote(&server(&w)?, &leased.lease, input, 0, 5)?,
+        (503, vec![])
+    );
+    Ok(())
+}
+
+#[test]
 fn corrupt_storage_never_returns_a_partial_range() -> Test {
     let w = World::new()?;
     let data = b"uniquely identifiable input bytes";
@@ -390,7 +423,7 @@ fn corrupt_storage_never_returns_a_partial_range() -> Test {
         Err(Error::Home(_))
     ));
     let (status, body) = remote(&server(&w)?, &leased.lease, input, 1, 8)?;
-    assert!(status >= 400 && body.is_empty());
+    assert_eq!((status, body), (503, vec![]));
     Ok(())
 }
 
@@ -418,6 +451,51 @@ fn the_operator_budget_refuses_a_range_before_returning_bytes() -> Test {
     assert!(
         matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.stop()==Some(worth_query_host::ExecutionStop::BudgetExceeded))
     );
+    Ok(())
+}
+
+#[test]
+fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
+    let s = Staging::new()?;
+    let w = &s.w;
+    let branch = feature(&s)?;
+    let id = attach(w, branch, None, b"original")?;
+    request::<Render>(w, branch, &[id], w.workload(), 3)?;
+    let leased = issue(w)?;
+    let input = first(&leased)?;
+    let token = w.jobs.verify(&leased.lease)?;
+    attach(w, branch, Some(id), b"replacement")?;
+    let download = || w.jobs.download::<Render>(&token, input, 0, 8);
+    assert_eq!(download()?.0, b"original");
+
+    // Deletion withdraws authority immediately. Only the live dispatch
+    // still roots the original until cancellation.
+    s.session(w.people.ana)?.branches().delete("feature")?;
+    let sweep = || {
+        w.home
+            .storage()
+            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+    };
+    let replacement = sweep()?;
+    assert_eq!(replacement.chunks_removed, 1);
+    let scrub = w.home.storage().scrub_step(2)?;
+    assert_eq!(scrub.chunks_checked, 1);
+    assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
+    assert!(matches!(download(), Err(Error::RefusedAuthority)));
+
+    // Stop at cancellation, before periodic maintenance can sweep the input.
+    let (mut worker, _) = w.worker()?;
+    assert!(
+        w.pump_until(&mut worker, LEASE + Duration::from_secs(62), || {
+            w.home
+                .effects()
+                .effect(token.effect())
+                .is_ok_and(|record| record.state() == EffectState::Cancelled)
+        })?
+    );
+    let original = sweep()?;
+    assert_eq!(original.chunks_removed, 1);
+    assert!(replacement.bytes_removed > original.bytes_removed);
     Ok(())
 }
 

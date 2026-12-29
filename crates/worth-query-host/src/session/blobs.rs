@@ -1,5 +1,6 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
+use worth_authz::DisclosedOptional;
 use worth_home::BlobUpload;
 use worth_query_decl::{BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow};
 use worth_relational::StagedBlobId;
@@ -27,12 +28,11 @@ impl<P> crate::Home<P> {
         let (entity, aspect) = input.source();
         pinned.read(|view| {
             let (_, fields) = view.fields(entity, &[aspect])?.ok_or(Error::LeaseChanged)?;
-            let [worth_authz::DisclosedOptional::Present(values)] = fields.as_slice() else {
+            // Current disclosure grants access. The ledger supplies the bytes.
+            let [DisclosedOptional::Present(_) | DisclosedOptional::Absent] = fields.as_slice()
+            else {
                 return Err(Error::LeaseChanged);
             };
-            if !matches!(values.as_ref(), [Value::Blob(_)]) {
-                return Err(Error::LeaseChanged);
-            }
             let blob = input.blob();
             let reader = pinned
                 .blobs()

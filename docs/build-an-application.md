@@ -3386,8 +3386,9 @@ let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[sou
 Keep the returned job ID. It commits to the ordered fields and their content
 digests. Replacing an attachment changes the ID for a new request. Retries
 of the original job keep the original bytes. Enqueue requires the requester
-and the agent acting for the job's purpose to see the source. Removing the
-field or withdrawing access stops subsequent reads.
+and the agent acting for the job's purpose to see the source. Clearing the
+field leaves the original bytes available to the job. Deleting the source
+row or withdrawing access stops subsequent reads.
 
 The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
 to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
