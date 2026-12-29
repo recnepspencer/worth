@@ -174,7 +174,11 @@ impl DerivedDelta {
             }
         }
         changes.shrink_to_fit();
-        let journal = journal(&changes, schema, rows.1, writes, clock)?;
+        let journal = if base.is_some_and(|head| !head.replayable) {
+            Journal::Explicit
+        } else {
+            journal(&changes, schema, rows.1, writes, clock)?
+        };
         Ok(Self {
             changes: Arc::new(changes),
             journal,

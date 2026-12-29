@@ -26,6 +26,10 @@ use crate::Error;
 /// One branch head's paged derived state.
 #[derive(Clone)]
 pub struct BranchDerived {
+    /// Can replay reconstruct the records needed for implicit replacements?
+    /// A live rebuild over a missing non-genesis head has no counterpart
+    /// during replay. Clones keep that restriction until checkpoint load.
+    pub(super) replayable: bool,
     pub(crate) gesture: Option<std::sync::Arc<super::Gesture>>,
     pub(crate) head: CommitId,
     pub(crate) revision: Stamp,
@@ -58,6 +62,7 @@ impl BranchDerived {
 
     pub(crate) fn empty(head: CommitId, pages: &Pages) -> Self {
         Self {
+            replayable: true,
             gesture: None,
             head,
             revision: Stamp::ZERO,
@@ -93,6 +98,8 @@ impl BranchDerived {
             entries.push((target, (None, Some((key, part)))));
         }
         let mut derived = Self::empty(head, pages);
+        // Staging only retains a full state when the prior head is missing.
+        derived.replayable = false;
         derived.footprints = state.footprints.clone();
         derived.deferred = !state.deferred.is_empty();
         derived.apply_replacements(&entries, true, state.revision())?;

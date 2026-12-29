@@ -58,7 +58,7 @@ fn schema(gate: Option<Arc<Gate>>) -> Schema {
 /// `item` with `INPUT = 2, DOUBLED = 4`) while `MAIN` has no derived head entry
 /// because `feature` advanced to `c2` while `merge_branch` was paused inside
 /// `reconcile_by_law` prior to acquiring branch lanes.
-fn main_without_derived_head() -> (Arc<Home>, EntityId) {
+fn main_without_derived_head() -> (Arc<Home>, EntityId, RamDisk) {
     let disk = RamDisk::new();
     let clock = clock();
     let home = open(&disk, schema(None), &clock);
@@ -93,12 +93,47 @@ fn main_without_derived_head() -> (Arc<Home>, EntityId) {
         home.begin(MAIN, None).unwrap().get(item, DOUBLED).unwrap(),
         Some(vec![Value::Int(4)])
     );
-    (home, item)
+    (home, item, disk)
+}
+
+#[test]
+fn a_mixed_commit_after_a_live_rebuild_replays_without_the_missing_head() {
+    let (home, item, disk) = main_without_derived_head();
+    // Only the live writer rebuilds the graph at this non-genesis head.
+    home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(5)]))
+        .unwrap();
+    let (item2, _) = home
+        .act(MAIN, |tx| {
+            tx.put(item, INPUT, vec![Value::Int(7)])?;
+            let item2 = tx.create(ITEM, 0, SCOPE)?;
+            tx.put(item2, INPUT, vec![Value::Int(11)])?;
+            Ok(item2)
+        })
+        .unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    disk.crash();
+    drop(home);
+    let reopened = open(&disk, schema(Some(Arc::new(Gate::default()))), &clock());
+    assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
+    let doubled = |id| {
+        reopened
+            .begin(MAIN, None)
+            .unwrap()
+            .get(id, DOUBLED)
+            .unwrap()
+    };
+    assert_eq!(doubled(item), Some(vec![Value::Int(14)]));
+    assert_eq!(doubled(item2), Some(vec![Value::Int(22)]));
+    reopened
+        .act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(13)]))
+        .unwrap();
+    assert_eq!(doubled(item), Some(vec![Value::Int(26)]));
+    assert_eq!(doubled(item2), Some(vec![Value::Int(22)]));
 }
 
 #[test]
 fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
-    let (home, item) = main_without_derived_head();
+    let (home, item, _) = main_without_derived_head();
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.adopt_gesture(gesture, ReplayActor::System, None)
         .unwrap();
@@ -112,7 +147,7 @@ fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
 
 #[test]
 fn redoing_an_uncaptured_birth_from_genesis_still_settles_future_edits() {
-    let (home, item) = main_without_derived_head();
+    let (home, item, _) = main_without_derived_head();
     home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     home.expected_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
@@ -127,7 +162,7 @@ fn redoing_an_uncaptured_birth_from_genesis_still_settles_future_edits() {
 
 #[test]
 fn moving_scope_and_undoing_after_a_missing_derived_head_keeps_derived_state_sound() {
-    let (home, item) = main_without_derived_head();
+    let (home, item, _) = main_without_derived_head();
     home.act(MAIN, |tx| {
         tx.move_scope(item, ScopeKey::__from_raw_storage(9))
     })
