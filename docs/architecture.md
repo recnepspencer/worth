@@ -1029,8 +1029,9 @@ so recovery keeps the original lease log until the finished ticket has
 been published durably. The close census counts attached
 writers and reader or publication pins. A parked log can survive close
 and reopen subject to the store's recovery-epoch limit (two epochs by
-default). Custody expires after 24 hours on the home clock. Each collection
-pass retires up to 64 expired tickets in deadline order.
+default). `MaintenancePolicy` sets custody limits independently of recovery
+epochs. Its defaults expire custody after 24 hours on the home clock and
+retire up to 64 expired tickets per pass in deadline order.
 
 The spine checkpoints before collection so recovery never needs to replay
 a discarded branch's index extractor over reclaimed bytes. It marks home
@@ -1058,11 +1059,13 @@ reads no media.
 per-turn memo, record, upload and blob limits, and a shorter continuation
 delay (one millisecond by default). Each turn runs one bounded pass.
 `HomeWork` schedules another after the delay when the pass reports more
-work it can advance. An artifact exceeding the byte limit alone waits for
-the normal cadence. A pass that leaves nothing owed records the log
-position, the store's blob revision and the next upload expiry. Until one of them passes, the turn takes no checkpoint and
-reads nothing. A pass that met a limit, or that kept a blob only for a pin
-or a snapshot, leaves the next one owed.
+work it can advance. To request another turn, blob collection must remove
+at least one object, chunk or expired custody row. An oversized artifact
+alone waits for the normal cadence even during foreground writes.
+A pass that leaves nothing owed records the log position, the store's blob
+revision and the next upload expiry. Until one of them passes, the turn
+takes no checkpoint and reads nothing. A pass that met a limit, or that
+kept a blob only for a pin or a snapshot, leaves the next one owed.
 
 ### Page cache
 

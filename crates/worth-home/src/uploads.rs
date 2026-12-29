@@ -206,10 +206,11 @@ impl Home {
 
     /// Retire at most one batch per maintenance pass. A crashed finish
     /// can leave custody without a log, so log removal is idempotent.
-    pub(super) fn expire_uploads(&self) -> Result<bool, Error> {
+    pub(super) fn expire_uploads(&self) -> Result<(usize, bool), Error> {
         let batch = self.shared.config.maintenance.expired_uploads.get();
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let lanes = self.lanes(&[])?;
+        let mut retired = 0;
         let mut more = false;
         self.publish_home(&pass, lanes, |root, _| {
             let low = *RowKey::cluster_range(Scope::Home, SystemCluster::BlobCustody.id()).start();
@@ -227,6 +228,7 @@ impl Home {
                     }
                 },
             )?;
+            retired = writes.len();
             more = full.get();
             if writes.is_empty() {
                 return Ok::<_, Error>(None);
@@ -237,6 +239,6 @@ impl Home {
             Ok(Some((RootDelta::transaction(Vec::new(), writes), None)))
         })?
         .into_result()?;
-        Ok(more)
+        Ok((retired, more))
     }
 }

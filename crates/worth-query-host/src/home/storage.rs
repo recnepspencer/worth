@@ -174,14 +174,16 @@ impl<'h> HomeStorage<'h> {
             Ok(false)
         };
         let blobs = if self.core.rel.blob_reclaim_due()? {
-            // A byte limit smaller than the next artifact cannot make
-            // progress. Expiring uploads alone also advances the log.
-            let before = self.core.rel.last_lsn();
-            let report = self.reclaim_within_budget(policy.blobs)?;
+            // Count only this pass. Foreground commits can advance the
+            // log while the collector is blocked by an oversized artifact.
+            let worth_home::BlobReclamation {
+                report,
+                uploads_retired,
+            } = self.core.rel.reclaim_blobs(policy.blobs)?;
             report.more_remaining
                 && (report.objects_removed != 0
                     || report.chunks_removed != 0
-                    || self.core.rel.last_lsn() != before)
+                    || uploads_retired != 0)
         } else {
             false
         };
@@ -209,7 +211,7 @@ impl<'h> HomeStorage<'h> {
     /// Collects objects outside retained history, snapshots, home records,
     /// staging and active readers. Limits apply to object and chunk deletion.
     pub fn reclaim_within_budget(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
-        Ok(self.core.rel.reclaim_blobs(limits)?)
+        Ok(self.core.rel.reclaim_blobs(limits)?.report)
     }
 
     /// Verifies up to `max_chunks` blob chunks, resuming where the last

@@ -41,6 +41,7 @@ pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects
 mod backup;
 mod blind;
 mod blob_gc;
+pub use blob_gc::BlobReclamation;
 mod break_glass;
 mod checkpoint;
 mod clock;

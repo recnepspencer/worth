@@ -28,6 +28,7 @@ fn reference(id: BlobId) -> Value {
 fn collect(home: &Home) -> u64 {
     home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
         .unwrap()
+        .report
         .objects_removed
 }
 
@@ -117,7 +118,8 @@ fn a_finished_collection_is_owed_again_after_a_write_or_an_uploads_expiry() {
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(home.last_lsn(), end, "no write marks an expiry");
     assert!(home.blob_reclaim_due().unwrap());
-    collect(&home);
+    let pass = home.reclaim_blobs(ReclaimLimits::UNBOUNDED).unwrap();
+    assert_eq!(pass.uploads_retired, 1);
     assert!(home.last_lsn() > end, "the pass retired the upload");
     while home.blob_reclaim_due().unwrap() {
         collect(&home);
