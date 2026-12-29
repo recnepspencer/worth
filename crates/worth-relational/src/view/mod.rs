@@ -23,6 +23,7 @@ mod history;
 mod landing;
 mod lookup;
 mod merge;
+mod merge_question;
 mod merge_visibility;
 mod naming;
 mod ordered_scan;

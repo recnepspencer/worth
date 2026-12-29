@@ -1,5 +1,6 @@
 """Each bad preview must break a proof, independently of the example vector."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -23,6 +24,21 @@ DIRECTED = [
 ]
 
 
+CARRY = [
+    (f"ignore {field}", f"old.{field} = now.{field}", "True")
+    for field in ("branches", "bases", "identity", "target", "source")
+] + [
+    ("install target instead of source", "then q.source.map", "then q.target.map"),
+    ("drop receiver prerequisite", "some own => some own", "some _ => none"),
+    ("prefer prior over receiver", "some own => some own",
+     "some own => some (((prior.lookup e.key).map Prod.snd).getD own)"),
+    ("copy hidden prerequisite", "if a e.key then some",
+     "if a e.key || e.prerequisite.isSome then some"),
+    ("reopen hidden conflict", "resolve s.prior e) else none",
+     "resolve s.prior e) else some (e.key, e.question.identity.1, none)"),
+]
+
+
 def main():
     base = (ROOT / "MergeCandidate.lean").read_text(encoding="utf8")
     head, body = base.split("def preview", 1)
@@ -31,8 +47,13 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS + DIRECTED:
-            if (name, before, after) in DIRECTED:
+        for name, before, after in MUTANTS + DIRECTED + CARRY:
+            if (name, before, after) in CARRY:
+                section = base.split("def transfer", 1)[1].split("def approved", 1)[0]
+                # A vector failure alone must never kill a carry mutant.
+                changed = base.split("-- Host fixture:", 1)[0].replace(before, after, 1)
+                changed += "end MergeCandidate\n"
+            elif (name, before, after) in DIRECTED:
                 # Mutate only the implementation, leaving the law intact.
                 section = base.split("theorem revert_applies_only_selected_change", 1)[0]
                 guards = base.split("def mayLand", 1)[1].split("def Preserved", 1)[0]
@@ -48,9 +69,22 @@ def main():
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  encoding="utf8", check=False)
             print(name, run.stdout, flush=True)
+            if (name, before, after) in CARRY:
+                proof = {
+                    "reopen hidden conflict": "carry_projection",
+                    "drop receiver prerequisite": "receiver_keeps_prerequisite",
+                    "prefer prior over receiver": "receiver_keeps_prerequisite",
+                    "copy hidden prerequisite": "carry_projection",
+                }.get(name, "carry_installs_approved_outcome")
+                start = changed.index(f"theorem {proof} ")
+                end = changed.index("\n\n", start)
+                lines = range(changed.count("\n", 0, start) + 1, changed.count("\n", 0, end) + 2)
+                errors = re.findall(r"Mutant.lean:(\d+):\d+: error:", run.stdout)
+                if not any(int(line) in lines for line in errors):
+                    raise RuntimeError(f"{name} did not break {proof}")
             if run.returncode == 0 or not any(
                 failure in run.stdout for failure in
-                ("made no progress", "is false", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal")
+                ("`grind` failed", "made no progress", "is false", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal")
             ):
                 raise RuntimeError(f"{name} did not break the expected proof")
 

@@ -1,6 +1,9 @@
 //! A merge's review: what merging a source into a branch would land and how ready it is, worked
 //! out in memory on one root as one principal may observe it, for a lander the principal names.
 
+mod carry;
+pub use carry::{Carried, Reopened};
+
 use super::{
     attributed::{self, FieldConflict, LandedEdge, LandedRow},
     changes::{RowChange, RowChanges},
@@ -19,7 +22,7 @@ use worth_home::{ApprovalReadiness, ReleaseFence};
 use worth_id::BranchMergePair;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{WorthEntity, WorthProgram};
-use worth_relational::{MergeConflict as RawConflict, Reader, Resolutions, Side};
+use worth_relational::{MergeConflict as RawConflict, ReadView, Reader, Resolutions, Side};
 
 /// What merging a source into the session's branch would do now, as the
 /// principal may observe it.
@@ -27,7 +30,6 @@ use worth_relational::{MergeConflict as RawConflict, Reader, Resolutions, Side};
 pub struct MergeReview<P: WorthProgram> {
     core: Weak<Core>,
     base: MergeResolutions<P>,
-    disputes: Disputes,
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
@@ -45,14 +47,18 @@ struct Landed {
 impl<P: WorthProgram> std::fmt::Debug for MergeReview<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MergeReview")
-            .field("derived", &self.disputes.derived)
-            .field("conflicts", &self.disputes.conflicts)
+            .field("derived", &self.disputes().derived)
+            .field("conflicts", &self.disputes().conflicts)
             .field("readiness", &self.readiness)
             .finish_non_exhaustive()
     }
 }
 
 impl<P: WorthProgram> MergeReview<P> {
+    fn disputes(&self) -> &Disputes {
+        &self.base.binding.disputes
+    }
+
     /// Begin with the choices already made on this proposal.
     pub fn resolutions(&self) -> MergeResolutions<P> {
         self.base.clone()
@@ -91,14 +97,25 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &FieldConflict,
         side: Side,
     ) -> Result<(), Error> {
-        let raw = self.disputes.field(conflict)?;
+        let raw = self.disputes().field(conflict)?;
         self.admit(resolutions, &[&raw.raw], None)?;
         resolutions.choices.choose(&raw.raw, side);
         Ok(())
     }
+    /// The recorded side, even when both alternatives have the same value.
+    pub fn chosen(
+        &self,
+        choices: &MergeResolutions<P>,
+        conflict: &FieldConflict,
+    ) -> Result<Option<Side>, Error> {
+        let raw = self.disputes().field(conflict)?;
+        self.chosen_rows(choices, &[&raw.raw])
+    }
     /// Structural conflicts, including identified edges, placements and names.
     pub fn edge_conflicts(&self) -> impl Iterator<Item = &MergeConflict> {
-        self.conflicts().iter().filter(|c| self.disputes.is_edge(c))
+        self.conflicts()
+            .iter()
+            .filter(|c| self.disputes().is_edge(c))
     }
     /// Resolve a structural edge (including a placement or naming edge).
     /// Field, lifecycle and law conflicts cannot use this door.
@@ -108,13 +125,22 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &MergeConflict,
         side: Side,
     ) -> Result<(), Error> {
-        self.disputes.edge(conflict)?;
+        self.disputes().edge(conflict)?;
         self.admit(resolutions, &[&conflict.raw], None)?;
         resolutions.choices.choose(&conflict.raw, side);
         Ok(())
     }
+    /// The recorded side of a disclosed structural conflict.
+    pub fn chosen_edge(
+        &self,
+        choices: &MergeResolutions<P>,
+        conflict: &MergeConflict,
+    ) -> Result<Option<Side>, Error> {
+        self.disputes().edge(conflict)?;
+        self.chosen_rows(choices, &[&conflict.raw])
+    }
     pub fn lifecycle_conflicts(&self) -> &[LifecycleConflict] {
-        &self.disputes.lifecycle
+        &self.disputes().lifecycle
     }
     /// Resolve every disputed authored aspect together. Home's deletion
     /// settlement restores the keeper's bundle, links and names before seal.
@@ -124,17 +150,25 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &LifecycleConflict,
         side: Side,
     ) -> Result<(), Error> {
-        let rows = self.disputes.bundle(conflict)?;
+        let rows = self.disputes().bundle(conflict)?;
         self.admit(resolutions, &rows, None)?;
         for row in rows {
             resolutions.choices.choose(row, side);
         }
         Ok(())
     }
-    /// Outstanding producer decisions visible on both contributing heads.
+    /// A lifecycle decision exists only for the entire bundle.
+    pub fn chosen_lifecycle(
+        &self,
+        choices: &MergeResolutions<P>,
+        conflict: &LifecycleConflict,
+    ) -> Result<Option<Side>, Error> {
+        self.chosen_rows(choices, &self.disputes().bundle(conflict)?)
+    }
+    /// Producer decisions visible on both contributing heads.
     /// The undecided candidate remains inspectable with [`Self::with_candidate`].
     pub fn derived_conflicts(&self) -> &[DerivedConflict] {
-        &self.disputes.derived
+        &self.disputes().derived
     }
     /// Select one declared authored edge from this review.
     pub fn choose_derived(
@@ -143,30 +177,72 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &DerivedConflict,
         side: Side,
     ) -> Result<(), Error> {
-        if !Arc::ptr_eq(&self.disputes.token, &conflict.review) {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
+        self.disputes().derived(conflict)?;
         self.admit(resolutions, &[], Some(conflict))?;
         resolutions.choices.choose_derived(conflict.raw, side);
         Ok(())
     }
+    /// The recorded direction of this producer dispute.
+    pub fn chosen_derived(
+        &self,
+        choices: &MergeResolutions<P>,
+        conflict: &DerivedConflict,
+    ) -> Result<Option<Side>, Error> {
+        self.disputes().derived(conflict)?;
+        self.with_views(choices, |views| {
+            Ok(if conflict.raw.visible(&views)? {
+                choices.choices.derived_choice(&conflict.raw)
+            } else {
+                None
+            })
+        })
+    }
+
+    fn chosen_rows(
+        &self,
+        choices: &MergeResolutions<P>,
+        rows: &[&RawConflict],
+    ) -> Result<Option<Side>, Error> {
+        self.with_views(choices, |views| {
+            if !visible(&views, rows)? {
+                return Ok(None);
+            }
+            Ok(decision(&choices.choices, rows))
+        })
+    }
+
     fn admit(
         &self,
         resolutions: &MergeResolutions<P>,
         rows: &[&RawConflict],
         derived: Option<&DerivedConflict>,
     ) -> Result<(), Error> {
-        let core = self.bound(resolutions)?;
+        self.with_views(resolutions, |[into, from]| {
+            into.require_on_branch(Ability::Merge)?;
+            Ok(into.admit_merge_choices(from, rows, derived.map(|d| &d.raw))?)
+        })
+    }
+
+    fn with_views<T>(
+        &self,
+        choices: &MergeResolutions<P>,
+        read: impl FnOnce([&ReadView; 2]) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let core = self.bound(choices)?;
         let binding = &self.base.binding;
         let (BranchMergePair { target, source }, source_head) = binding.branches()?;
-        core.require(target, binding.reader, Ability::Merge)?;
         let into = core.open_view(target, binding.reader, None)?.view;
-        let from = core.open_view(source, binding.reader, None)?.view;
+        let from = into.answer_on(source)?;
         if from.commit() != source_head || into.commit() != binding.target_head {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
-        core.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
-            Ok(into.admit_merge_choices(&from, rows, derived.map(|d| &d.raw))?)
+        let views = [&into, &from];
+        core.release_after(ReleaseFence::Views(&views), None, || {
+            from.require_on_branch(Ability::Enter)?;
+            if !into.allows_on_branch(Ability::Merge)? {
+                into.require_on_branch(Ability::Approve)?;
+            }
+            read(views)
         })
     }
     /// Binds the heads, bases and every resolution.
@@ -178,12 +254,12 @@ impl<P: WorthProgram> MergeReview<P> {
     }
     /// The conflicts on rows the principal may see on either side.
     pub fn conflicts(&self) -> &[MergeConflict] {
-        &self.disputes.conflicts
+        &self.disputes().conflicts
     }
     /// The conflicts on declared fields, each named by its entity and field;
     /// resolve one with [`Self::choose`].
     pub fn field_conflicts(&self) -> &[FieldConflict] {
-        &self.disputes.fields
+        &self.disputes().fields
     }
     pub fn fast_forward(&self) -> bool {
         self.fast_forward
@@ -226,6 +302,7 @@ pub(super) fn review<P: WorthProgram>(
     core: &Arc<Core>,
     reader: Reader,
     choices: &Resolutions,
+    prerequisites: super::resolutions::Prerequisites,
     (landing, readiness): (worth_home::MergeLanding, ApprovalReadiness),
 ) -> Result<MergeReview<P>, Error> {
     let preview = landing.preview;
@@ -251,14 +328,41 @@ pub(super) fn review<P: WorthProgram>(
                 proposal: preview.proposal,
                 reader,
                 target_head: landing.target_head,
+                bases: landing.bases,
                 home: core.rel.home_id(),
+                disputes: Disputes::issue(core, &preview.conflicts, preview.derived),
+                prerequisites,
             }),
             choices.clone(),
         ),
-        disputes: Disputes::issue(core, &preview.conflicts, preview.derived),
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,
         readiness,
     })
+}
+
+fn visible(views: &[&ReadView; 2], rows: &[&RawConflict]) -> Result<bool, Error> {
+    if let Some(row) = rows.first()
+        && row.edited_side().is_some()
+    {
+        // Keeping the edited side restores all its authored aspects.
+        return Ok(ReadView::merge_choice_visible(
+            views,
+            &worth_relational::directory_key(row.entity()),
+        )?);
+    }
+    for row in rows {
+        if !ReadView::merge_choice_visible(views, &row.row_key())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn decision(choices: &Resolutions, rows: &[&RawConflict]) -> Option<Side> {
+    let side = choices.choice(&rows.first()?.row_key())?;
+    rows.iter()
+        .all(|row| choices.choice(&row.row_key()) == Some(side))
+        .then_some(side)
 }
