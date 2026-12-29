@@ -184,9 +184,11 @@ fn merged_and_rewound_field_reads_survive_wal_and_checkpoint_reopen() {
     let home = open(&disk, schema.clone(), &time);
     assert_eq!(shown(&home, sheet), int(35));
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(shown(&home, sheet), int(29));
-    home.redo(MAIN, None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert_eq!(shown(&home, sheet), int(35));
     home.checkpoint().unwrap();
     drop(home);

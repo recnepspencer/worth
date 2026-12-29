@@ -173,7 +173,9 @@ fn a_close_left_sealed_by_a_failed_checkpoint_refuses_until_the_home_reopens() {
     let world = World::new(HomeLifecycle::Sealed, GRANTED);
     let head = world.home.branch(MAIN).unwrap().head();
     assert!(matches!(
-        world.home.undo(MAIN, None),
+        world
+            .home
+            .undo(&world.home.expected_head(MAIN).unwrap(), None),
         Err(Error::HomeClosed)
     ));
     assert!(world.home.is_closing());

@@ -199,8 +199,8 @@ fn stale_and_revoked_answers_never_escape() {
             .0
     };
     let shown = stage();
-    s.history().undo().unwrap();
-    s.history().redo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
     assert!(b.land_revert(shown).is_err());
     let shown = stage();

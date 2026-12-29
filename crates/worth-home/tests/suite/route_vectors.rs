@@ -134,8 +134,15 @@ fn every_commit_route_leaves_the_outputs_the_lean_model_records() {
                     ));
                 }
             }
-            7 => drop(home.undo(branch, None).expect("undoes")),
-            8 => drop(home.redo(branch, None).expect("redoes")),
+            7 => drop(
+                home.undo(&home.expected_head(branch).unwrap(), None)
+                    .expect("undoes"),
+            ),
+            8 => drop(
+                home.expected_head(branch)
+                    .and_then(|head| home.redo(&head, &head, None))
+                    .expect("redoes"),
+            ),
             9 => {
                 drop(home);
                 home = open(&disk, schema(), &clock);

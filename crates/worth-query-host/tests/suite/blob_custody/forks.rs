@@ -14,7 +14,10 @@ fn a_fork_keeps_committed_drawings_after_the_parent_closes_and_the_fork_reopens(
         assert_eq!(read_all(&editor, vault), bytes);
         drawings.push((vault, bytes));
     }
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     home.checkpoint().unwrap();
     let disk = RamDisk::new();
     let config = || {
@@ -38,7 +41,10 @@ fn a_fork_keeps_committed_drawings_after_the_parent_closes_and_the_fork_reopens(
     };
     let reader = fork.session(who).unwrap();
     assert_eq!(read_all(&reader, drawings[0].0), drawings[0].1);
-    reader.history().redo().unwrap();
+    reader
+        .history()
+        .redo(&reader.expected_head().unwrap())
+        .unwrap();
     check(reader);
     fork.close().unwrap();
     drop(fork);
@@ -93,8 +99,14 @@ fn attachment_on_fork(preview: bool) {
     assert!(attach(&session, record, ticket, Run::Fresh).is_err());
     session.branches().switch(branch).unwrap();
     assert_eq!(read_all(&session, record), b"revision");
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(read_all(&session, record), b"original");
-    session.history().redo().unwrap();
+    session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(read_all(&session, record), b"revision");
 }

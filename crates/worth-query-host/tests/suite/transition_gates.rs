@@ -226,7 +226,7 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     alice.branches().revert_commit(approval).unwrap();
     assert_eq!(alice.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
     set_state(&bob, doc, APPROVED).unwrap();
-    bob.history().undo().unwrap();
+    bob.history().undo(&bob.expected_head().unwrap()).unwrap();
     assert_eq!(bob.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
 }
 
@@ -251,7 +251,10 @@ fn an_approved_document_is_deleted_only_by_an_undo() {
         budget: 0,
     };
     let filed = edit(&alice, |w| w.insert(filed.clone_doc())).unwrap();
-    alice.history().undo().unwrap();
+    alice
+        .history()
+        .undo(&alice.expected_head().unwrap())
+        .unwrap();
     assert!(!alice.pin().unwrap().exists(filed).unwrap());
 }
 

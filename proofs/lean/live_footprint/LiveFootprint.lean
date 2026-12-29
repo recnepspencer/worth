@@ -40,6 +40,15 @@ System guarantees:
      page, every limited page and every cursor stay as they were, so a
      `Quiet` poll is exact (`visible_move_is_quiet`,
      `visible_move_keeps_pages`).
+  G6 A change stays owed until it is delivered: polls that tell nothing keep
+     every commit, lag and switch they drained (`failed_poll_keeps_debt`), the
+     next one tells them as the failed one would have and none does after it
+     (`debt_repaid_once`), pacing hears each movement once
+     (`fresh_reported_once`), and hidden movement leaves no debt and shows
+     nothing (`hidden_debt_is_quiet`, `twin_edits_told_alike`).
+     A changed page survives a failed poll (`failed_page_change_is_owed`).
+     The last delivered answer survives every unsuccessful prefix and changes
+     only when the reader settles its debt (`delivery_is_atomic`).
 
 Assumptions (enforcing Rust symbol; production paths that could break it
 between two evaluations; the mutant negating it):
@@ -122,6 +131,28 @@ between two evaluations; the mutant negating it):
      disclosing other fields changes a disclosure, which the fence tells at
      each head's own scope (A3). Paths: `Tx::move_scope`, and an undo,
      merge or branch switch carrying one.
+  A12 A cursor records what it drained before the next step that can fail:
+     `LiveCursor::follow` records the switch and the lag of the branch left as
+     it drains them, `LiveCursor::poll` reports `fresh` and `owed`, and only
+     `LiveCursor::delivered` clears `owed`
+     (crates/worth-query-host/src/live/cursor.rs). Paths: the three callers of
+     `LiveCursor::poll`, which tools/choke_audit/chokepoints.json confines:
+     `Changes::poll` (crates/worth-query-host/src/live/changes.rs),
+     `RecordWatch::changed` (crates/worth-query-host/src/live/record.rs) and
+     `Live::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
+     `Changes::settle` to keep a held change and a refused evaluation owed.
+     Reachability: `stream_vector_conforms` and `held_vector_conforms` refuse a
+     poll at each of those steps and are replayed by the Rust suite. Mutants:
+     a failed read clears the debt; a held change clears it; merging drops an
+     earlier lag; a switch is recorded only once the branch is entered.
+     `evaluate_groups` (crates/worth-query-host/src/live/grouped.rs) converts
+     changed keys before updating Held::Groups. `band_vector_conforms` reaches
+     a post-drain conversion error twice, then delivers from the old bucket.
+     Mutant: a failed poll installs its candidate before conversion succeeds.
+  A13 Pacing hears `fresh` alone (`Live::drive` into `plan_poll`), and a
+     posture readopted through nothing the reader observes is neither movement
+     nor debt (`Moved::any`, `Moved::disclosed`). Mutants: pacing hears what is
+     owed; a readoption counts as movement.
   Reachability: `move_vector_conforms` moves tied rows on and off a limited
   page between edits. `wake_vector_conforms`, `page_vector_conforms` and
   `group_vector_conforms` evaluate the model on concrete edits that reach
@@ -136,12 +167,20 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
   `Fold::set`, `Fold::rebuild`, `delta::frame`,
-  `shared::changed_fields`, `RowDelta::apply`, `Live::poll`; worth-authz
+  `shared::changed_fields`, `RowDelta::apply`, `Live::poll`,
+  `LiveCursor::poll`, `LiveCursor::follow`, `LiveCursor::delivered`,
+  `Changes::poll`, `Changes::settle`, `Live::drive`, `evaluate_groups` (the
+  delivered baseline, with a single derived i8 key in the replay). The
+  disclosure-to-debt proofs classify one commit per poll at fixed posture.
+  The general reader takes evaluation outcomes and candidate answers as
+  inputs, including failures after drain. It abstracts from internal fold
+  caches, codec implementation and scheduling of retries. worth-authz
   `RowOrder::compare_keys`, `RowOrder::page_keyed`.
 
 Unmodeled Rust paths: a cursor's encoding and authentication
   (crates/worth-query-host/src/query/cursor.rs); the order among withheld and
   absent keys (the model ranks both below every value, then by id); pacing
+  beyond the one debounced window and first retry of `held_vector_conforms`
   (`Demand::poll`, `plan_poll`, and `admit_page`, whose kernel is verified by Verus);
   `DensityAdaptive`'s choice to rebuild a dense batch (either path equals a fresh
   evaluation here); the arithmetic of bucket totals (`Totals`): an `Aggregate`
@@ -153,6 +192,9 @@ Unmodeled Rust paths: a cursor's encoding and authentication
   concurrency of wake delivery.
 
 Rust witnesses:
+  crates/worth-query-host/tests/suite/live_groups/buckets.rs::a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery
+  crates/worth-query-host/tests/suite/live_changes.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
+  crates/worth-query-host/tests/suite/live_queries/owed.rs::a_debounced_page_waits_and_delivers_as_the_delivery_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_page_frames_exactly_as_the_patch_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_wakes_exactly_as_the_footprint_model_proves
@@ -2029,5 +2071,585 @@ theorem dispatch_steps (es : List Edit) (index : Lookup) (h : Lawful (registered
   omega
 
 end Dispatch
+
+/-! ## What a live handle is owed
+
+Draining a subscription forgets what it held, so a poll that fails after the
+drain would lose the change. `LiveCursor` (crates/worth-query-host/src/live/cursor.rs)
+answers two questions instead: what no poll reported before (`fresh`, which
+pacing hears once), and every disclosed movement not yet delivered (`owed`).
+A poll is what following the session onto another branch drained, what the
+subscription then held, and how the poll ended. -/
+
+namespace Delivery
+
+/-- `cursor::Moved`. `readopted` is a posture taken over through nothing the
+reader observes. -/
+structure Moved where
+  commits : Nat := 0
+  lagged : Nat := 0
+  left : Option Nat := none
+  readopted : Option Nat := none
+  deriving DecidableEq
+
+def Moved.posture (m : Moved) : Bool := m.lagged > 0 || m.left.isSome
+
+def Moved.any (m : Moved) : Bool := m.commits > 0 || m.posture
+
+/-- `Moved::then`. -/
+def Moved.andThen (m later : Moved) : Moved :=
+  { commits := m.commits + later.commits
+    lagged := m.lagged + later.lagged
+    left := m.left.or later.left
+    readopted := later.readopted.or m.readopted }
+
+/-- `Moved::disclosed`: a hidden readoption is never owed. -/
+def Moved.disclosed (m : Moved) : Moved := { m with readopted := none }
+
+structure Cursor where
+  unreported : Moved := {}
+  owed : Moved := {}
+  deriving DecidableEq
+
+structure Wake where
+  fresh : Moved
+  owed : Moved
+  deriving DecidableEq
+
+/-- How a poll ended: refused before the subscription was drained, failed in
+a read after it, held back by its pace, or told (a frame, or an evaluation
+that found the answer unchanged). -/
+inductive Ending where
+  | refused
+  | failed
+  | held
+  | told
+  deriving DecidableEq
+
+/-- The end of `LiveCursor::follow`: a switch is recorded as it is drained. -/
+def Cursor.follow (c : Cursor) (switched : Option Moved) : Cursor :=
+  match switched with
+  | none => c
+  | some m => { c with unreported := c.unreported.andThen m }
+
+/-- The end of `LiveCursor::poll`. -/
+def Cursor.report (c : Cursor) (drained : Moved) : Cursor × Wake :=
+  let fresh := c.unreported.andThen drained
+  let owed := c.owed.andThen fresh.disclosed
+  (⟨{}, owed⟩, ⟨fresh, owed⟩)
+
+/-- `LiveCursor::delivered`, as the three readers call it. -/
+def Cursor.settle (c : Cursor) : Ending → Cursor
+  | .told => { c with owed := {} }
+  | .held => c
+  | .failed => c
+  | .refused => c
+
+structure Poll where
+  switched : Option Moved := none
+  drained : Moved := {}
+  ending : Ending
+
+def Cursor.poll (c : Cursor) (p : Poll) : Cursor × Option Wake :=
+  let followed := c.follow p.switched
+  match p.ending with
+  | .refused => (followed, none)
+  | ending =>
+    let (reported, wake) := followed.report p.drained
+    (reported.settle ending, some wake)
+
+def Cursor.run (c : Cursor) (ps : List Poll) : Cursor := ps.foldl (fun c p => (c.poll p).1) c
+
+/-- `Live::drive`: the paced change's generation moves on fresh movement. -/
+def pace (generation : Nat) (w : Wake) : Nat :=
+  if w.fresh.any then generation + 1 else generation
+
+/-- What a reader delivers for what it owes (`Changes::tell`), where `alike`
+says a diff from the last delivered commit can tell it. -/
+inductive Told where
+  | quiet
+  | delta
+  | reset (missed : Nat)
+  deriving DecidableEq
+
+def tell (alike : Bool) (owed : Moved) : Told :=
+  if owed.lagged > 0 then .reset owed.lagged
+  else if !owed.any then .quiet
+  else if alike then .delta
+  else .reset owed.commits
+
+/-! What a poll took out of the subscriptions, counted without the cursor. -/
+
+def Poll.drains (p : Poll) (part : Moved → Nat) : Nat :=
+  (p.switched.map part).getD 0 + if p.ending = .refused then 0 else part p.drained
+
+def Poll.leaves (p : Poll) : Bool :=
+  (p.switched.map (·.left.isSome)).getD false ||
+    if p.ending = .refused then false else p.drained.left.isSome
+
+theorem poll_reports (c : Cursor) (p : Poll) (reached : p.ending ≠ .refused) :
+    (c.poll p).2 = some ((c.follow p.switched).report p.drained).2 ∧
+      (c.poll p).1 = ((c.follow p.switched).report p.drained).1.settle p.ending := by
+  unfold Cursor.poll
+  cases ending : p.ending <;> simp_all
+
+/-- What a cursor holds of a movement no frame told. -/
+def Cursor.holds (c : Cursor) (part : Moved → Nat) : Nat := part c.owed + part c.unreported
+
+theorem untold_poll_holds (c : Cursor) (p : Poll) (untold : p.ending ≠ .told) :
+    (c.poll p).1.holds (·.commits) = c.holds (·.commits) + p.drains (·.commits) ∧
+    (c.poll p).1.holds (·.lagged) = c.holds (·.lagged) + p.drains (·.lagged) ∧
+    ((c.poll p).1.owed.left.isSome || (c.poll p).1.unreported.left.isSome) =
+      (c.owed.left.isSome || c.unreported.left.isSome || p.leaves) := by
+  obtain ⟨switched, drained, ending⟩ := p
+  refine ⟨?_, ?_, ?_⟩
+  · cases switched <;> cases ending <;>
+      simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, Cursor.holds,
+        Moved.andThen, Moved.disclosed, Poll.drains] <;> omega
+  · cases switched <;> cases ending <;>
+      simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, Cursor.holds,
+        Moved.andThen, Moved.disclosed, Poll.drains] <;> omega
+  · cases switched <;> cases ending <;>
+      simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle,
+        Moved.andThen, Moved.disclosed, Poll.leaves, Bool.or_assoc]
+
+theorem untold_run_holds (ps : List Poll) : ∀ (c : Cursor), (∀ q ∈ ps, q.ending ≠ .told) →
+    (c.run ps).holds (·.commits) = c.holds (·.commits) + (ps.map (·.drains (·.commits))).sum ∧
+    (c.run ps).holds (·.lagged) = c.holds (·.lagged) + (ps.map (·.drains (·.lagged))).sum ∧
+    ((c.run ps).owed.left.isSome || (c.run ps).unreported.left.isSome) =
+      (c.owed.left.isSome || c.unreported.left.isSome || ps.any Poll.leaves) := by
+  induction ps with
+  | nil => intro c _; simp [Cursor.run]
+  | cons p ps ih =>
+    intro c untold
+    have head := untold_poll_holds c p (untold p (by simp))
+    have rest := ih (c.poll p).1 (fun q mem => untold q (by simp [mem]))
+    simp only [Cursor.run, List.foldl_cons, List.map_cons, List.sum_cons, List.any_cons] at rest ⊢
+    refine ⟨?_, ?_, ?_⟩
+    · rw [rest.1, head.1]; omega
+    · rw [rest.2.1, head.2.1]; omega
+    · rw [rest.2.2, head.2.2, Bool.or_assoc]
+
+/-- However many polls in a row told nothing, the next one to report owes
+every commit, every lag and the switch they drained, and tells them as one
+poll that drained them all would have. -/
+theorem failed_poll_keeps_debt (c : Cursor) (ps : List Poll) (p : Poll)
+    (untold : ∀ q ∈ ps, q.ending ≠ .told) (reached : p.ending ≠ .refused) :
+    ∃ w, ((c.run ps).poll p).2 = some w ∧
+      w.owed.commits = c.holds (·.commits) + ((ps ++ [p]).map (·.drains (·.commits))).sum ∧
+      w.owed.lagged = c.holds (·.lagged) + ((ps ++ [p]).map (·.drains (·.lagged))).sum ∧
+      w.owed.left.isSome =
+        (c.owed.left.isSome || c.unreported.left.isSome || (ps ++ [p]).any Poll.leaves) := by
+  have before := untold_run_holds ps c untold
+  refine ⟨_, (poll_reports (c.run ps) p reached).1, ?_⟩
+  obtain ⟨switched, drained, ending⟩ := p
+  simp only [Cursor.holds] at before ⊢
+  simp only [List.map_append, List.sum_append, List.any_append, List.map_cons, List.map_nil,
+    List.sum_cons, List.sum_nil, List.any_cons, List.any_nil, Bool.or_false]
+  obtain ⟨commits, lagged, left⟩ := before
+  refine ⟨?_, ?_, ?_⟩
+  · rw [← Nat.add_assoc, ← commits]
+    cases switched <;>
+      simp_all [Cursor.follow, Cursor.report, Moved.andThen, Moved.disclosed, Poll.drains] <;> omega
+  · rw [← Nat.add_assoc, ← lagged]
+    cases switched <;>
+      simp_all [Cursor.follow, Cursor.report, Moved.andThen, Moved.disclosed, Poll.drains] <;> omega
+  · rw [← Bool.or_assoc, ← left]
+    clear left commits lagged untold
+    cases switched <;>
+      simp_all [Cursor.follow, Cursor.report, Moved.andThen, Moved.disclosed, Poll.leaves,
+        Bool.or_assoc]
+
+/-- A reader owns its last delivered answer separately from the cursor. The
+candidate may be an internal representation that fails conversion to a frame. -/
+structure Reader (α : Type) where
+  last : α
+  cursor : Cursor := {}
+
+def Reader.step {α : Type} (r : Reader α) (p : Poll) (candidate : α) : Reader α × Option Wake :=
+  let (next, wake) := r.cursor.poll p
+  let last := match p.ending with
+    | .told => candidate
+    | .failed => r.last
+    | .held | .refused => r.last
+  (⟨last, next⟩, wake)
+
+def Reader.run {α : Type} (r : Reader α) (xs : List (Poll × α)) : Reader α :=
+  xs.foldl (fun s x => (s.step x.1 x.2).1) r
+
+/-- Every unsuccessful prefix preserves the baseline. The first successful
+poll reports the entire accumulated debt and installs the new baseline with
+neither reported nor unreported movement outstanding. -/
+theorem delivery_is_atomic (α : Type) (r : Reader α) (xs : List (Poll × α))
+    (p : Poll) (answer : α) (waiting : ∀ x ∈ xs, x.1.ending ≠ .told)
+    (success : p.ending = .told) :
+    let ps := xs.map Prod.fst
+    let prior := r.run xs
+    let result := prior.step p answer
+    prior.last = r.last ∧ prior.cursor = r.cursor.run ps ∧
+    result.1 = ⟨answer, {}⟩ ∧ ∃ w, result.2 = some w ∧
+      w.owed.commits = r.cursor.holds (·.commits) + ((ps ++ [p]).map (·.drains (·.commits))).sum ∧
+      w.owed.lagged = r.cursor.holds (·.lagged) + ((ps ++ [p]).map (·.drains (·.lagged))).sum ∧
+      w.owed.left.isSome =
+        (r.cursor.owed.left.isSome || r.cursor.unreported.left.isSome || (ps ++ [p]).any Poll.leaves) := by
+  have kept : r.run xs = ⟨r.last, r.cursor.run (xs.map Prod.fst)⟩ := by
+    induction xs generalizing r with
+    | nil => rfl
+    | cons x xs ih =>
+      have head := waiting x (by simp)
+      have rest := ih (r.step x.1 x.2).1 (fun y mem => waiting y (by simp [mem]))
+      simp only [Reader.run, Cursor.run, List.foldl_cons, List.map_cons] at rest ⊢
+      rw [rest]
+      cases e : x.1.ending <;> simp_all [Reader.step]
+  have untold : ∀ q ∈ xs.map Prod.fst, q.ending ≠ .told := by
+    intro q mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    exact waiting x hx
+  dsimp only
+  rw [kept]
+  refine ⟨rfl, rfl, ?_, failed_poll_keeps_debt _ _ _ untold (by simp [success])⟩
+  simp [Reader.step, Cursor.poll, success, Cursor.report, Cursor.settle]
+
+/-- A poll that finds nothing new to drain. -/
+def Poll.Silent (p : Poll) : Prop := p.switched = none ∧ p.drained.any = false
+
+theorem silent_fields {m : Moved} (silent : m.any = false) :
+    m.commits = 0 ∧ m.lagged = 0 ∧ m.left = none := by
+  obtain ⟨commits, lagged, left, readopted⟩ := m
+  cases left <;> simp_all [Moved.any, Moved.posture]
+
+/-- The next poll gives the frame the failed one would have, and the poll
+after it gives none: no failure turns a delta into a reset, and nothing
+delivered is told again. -/
+theorem debt_repaid_once (alike : Bool) (p q r : Poll) (failed : p.ending = .failed)
+    (told : q.ending = .told) (after : r.ending ≠ .refused) (silent : q.Silent ∧ r.Silent) :
+    let first := Cursor.poll {} p
+    let second := first.1.poll q
+    second.2.map (tell alike ·.owed) = first.2.map (tell alike ·.owed) ∧
+      (second.1.poll r).2.map (tell alike ·.owed) = some .quiet := by
+  obtain ⟨switched, drained, ending⟩ := p
+  obtain ⟨qs, qd, qe⟩ := q
+  obtain ⟨rs, rd, re⟩ := r
+  obtain ⟨⟨hq, hqd⟩, ⟨hr, hrd⟩⟩ := silent
+  have fq := silent_fields hqd
+  have fr := silent_fields hrd
+  simp only at failed told after hq hr fq fr
+  subst failed told hq hr
+  cases re <;> cases switched <;>
+    simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, Moved.andThen,
+      Moved.disclosed, tell, Moved.any, Moved.posture]
+
+/-- The wakes a run of polls reported. -/
+def reports : Cursor → List Poll → List Wake
+  | _, [] => []
+  | c, p :: ps => (c.poll p).2.toList ++ reports (c.poll p).1 ps
+
+def paced (c : Cursor) (generation : Nat) (ps : List Poll) : Nat :=
+  (reports c ps).foldl pace generation
+
+theorem poll_conserves (c : Cursor) (p : Poll) :
+    ((c.poll p).2.toList.map (·.fresh.commits)).sum + (c.poll p).1.unreported.commits =
+      c.unreported.commits + p.drains (·.commits) ∧
+    ((c.poll p).2.toList.map (·.fresh.lagged)).sum + (c.poll p).1.unreported.lagged =
+      c.unreported.lagged + p.drains (·.lagged) := by
+  obtain ⟨switched, drained, ending⟩ := p
+  cases switched <;> cases ending <;>
+    simp [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, Moved.andThen,
+      Poll.drains] <;> omega
+
+theorem silent_polls_hold_still (ps : List Poll) : ∀ (c : Cursor) (g : Nat),
+    c.unreported.any = false → (∀ q ∈ ps, q.Silent) → paced c g ps = g := by
+  induction ps with
+  | nil => intros; rfl
+  | cons p ps ih =>
+    intro c g clean silent
+    have ⟨still_there, quiet⟩ := silent p (by simp)
+    have held := silent_fields clean
+    have drained := silent_fields quiet
+    have still : (c.poll p).2.toList.foldl pace g = g ∧ (c.poll p).1.unreported.any = false := by
+      obtain ⟨switched, moved, ending⟩ := p
+      simp only at still_there drained
+      subst still_there
+      cases ending <;>
+        simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, pace, Moved.andThen,
+          Moved.any, Moved.posture]
+    simp only [paced, reports, List.foldl_append]
+    rw [still.1]
+    exact ih _ g still.2 (fun q mem => silent q (by simp [mem]))
+
+/-- Every commit and lag drained is reported as fresh exactly once, whatever
+each poll came to; and once a poll reported, no number of polls that drain
+nothing moves the generation again, however long the change is held. -/
+theorem fresh_reported_once :
+    (∀ (ps : List Poll) (c : Cursor),
+      ((reports c ps).map (·.fresh.commits)).sum + (c.run ps).unreported.commits =
+        c.unreported.commits + (ps.map (·.drains (·.commits))).sum ∧
+      ((reports c ps).map (·.fresh.lagged)).sum + (c.run ps).unreported.lagged =
+        c.unreported.lagged + (ps.map (·.drains (·.lagged))).sum) ∧
+    (∀ (c : Cursor) (g : Nat) (p : Poll) (ps : List Poll), p.ending ≠ .refused →
+      (∀ q ∈ ps, q.Silent) → paced c g (p :: ps) = paced c g [p]) := by
+  constructor
+  · intro ps
+    induction ps with
+    | nil => intro c; simp [reports, Cursor.run]
+    | cons p ps ih =>
+      intro c
+      have head := poll_conserves c p
+      have rest := ih (c.poll p).1
+      simp only [reports, Cursor.run, List.foldl_cons, List.map_append, List.sum_append,
+        List.map_cons, List.sum_cons] at head rest ⊢
+      omega
+  · intro c g p ps reached silent
+    simp only [paced, reports, List.append_nil, List.foldl_append]
+    apply silent_polls_hold_still ps _ _ _ silent
+    obtain ⟨switched, moved, ending⟩ := p
+    cases ending <;>
+      simp_all [Cursor.poll, Cursor.report, Cursor.settle, Moved.any, Moved.posture]
+
+/-- Two movements the reader cannot tell apart: they differ at most in a
+posture taken over through nothing it observes. -/
+def Moved.Alike (m m' : Moved) : Prop :=
+  m.commits = m'.commits ∧ m.lagged = m'.lagged ∧ m.left = m'.left
+
+def SwitchedAlike : Option Moved → Option Moved → Prop
+  | none, none => True
+  | some m, some m' => m.Alike m'
+  | _, _ => False
+
+/-- The same polls of two homes that differ only in what is hidden. -/
+def Twins : List Poll → List Poll → Prop
+  | [], [] => True
+  | p :: ps, p' :: ps' => p.ending = p'.ending ∧ SwitchedAlike p.switched p'.switched ∧
+      p.drained.Alike p'.drained ∧ Twins ps ps'
+  | _, _ => False
+
+/-- All a reader is told of one poll: its frame, whether the change's
+generation moved, and whether it was evaluated at once. -/
+def shown (alike : Bool) (w : Wake) : Told × Nat × Bool :=
+  (tell alike w.owed, pace 0 w, w.fresh.posture)
+
+def told (alike : Bool) : Cursor → List Poll → List (Option (Told × Nat × Bool))
+  | _, [] => []
+  | c, p :: ps => (c.poll p).2.map (shown alike) :: told alike (c.poll p).1 ps
+
+theorem twins_told (alike : Bool) : ∀ (ps ps' : List Poll) (c c' : Cursor),
+    c.owed = c'.owed → c.unreported.Alike c'.unreported → Twins ps ps' →
+    told alike c ps = told alike c' ps'
+  | [], [], _, _, _, _, _ => rfl
+  | [], _ :: _, _, _, _, _, twins => twins.elim
+  | _ :: _, [], _, _, _, _, twins => twins.elim
+  | p :: ps, p' :: ps', c, c', owed, unreported, twins => by
+    obtain ⟨switched, drained, ending⟩ := p
+    obtain ⟨switched', drained', ending'⟩ := p'
+    obtain ⟨same, switches, drains, rest⟩ := twins
+    simp only at same switches drains
+    subst same
+    have step : (c.poll ⟨switched, drained, ending⟩).2.map (shown alike) =
+          (c'.poll ⟨switched', drained', ending⟩).2.map (shown alike) ∧
+        (c.poll ⟨switched, drained, ending⟩).1.owed =
+          (c'.poll ⟨switched', drained', ending⟩).1.owed ∧
+        (c.poll ⟨switched, drained, ending⟩).1.unreported.Alike
+          (c'.poll ⟨switched', drained', ending⟩).1.unreported := by
+      cases switched <;> cases switched' <;> cases ending <;>
+        simp_all [SwitchedAlike, Moved.Alike, Cursor.poll, Cursor.follow, Cursor.report,
+          Cursor.settle, Moved.andThen, Moved.disclosed, shown, pace, Moved.any, Moved.posture]
+    simp only [told]
+    rw [step.1, twins_told alike ps ps' _ _ step.2.1 step.2.2 rest]
+
+/-- Homes that differ only in hidden movement are told alike, whatever polls
+fail; and where all movement is hidden no poll shows anything, no failure
+leaves a debt, and pacing never hears of it. -/
+theorem silent_debt_is_quiet (alike : Bool) :
+    (∀ (ps ps' : List Poll), Twins ps ps' → told alike {} ps = told alike {} ps') ∧
+    (∀ (ps : List Poll), (∀ q ∈ ps, q.Silent) →
+      (∀ s ∈ told alike {} ps, s = none ∨ s = some (.quiet, 0, false)) ∧
+        (Cursor.run {} ps).owed = {} ∧ paced {} 0 ps = 0) := by
+  refine ⟨fun ps ps' twins => twins_told alike ps ps' _ _ rfl ⟨rfl, rfl, rfl⟩ twins, ?_⟩
+  suffices all : ∀ (ps : List Poll) (c : Cursor), c.owed = {} → c.unreported.any = false →
+      (∀ q ∈ ps, q.Silent) →
+      (∀ s ∈ told alike c ps, s = none ∨ s = some (.quiet, 0, false)) ∧ (c.run ps).owed = {} by
+    intro ps silent
+    have found := all ps {} rfl rfl silent
+    exact ⟨found.1, found.2, silent_polls_hold_still ps _ 0 rfl silent⟩
+  intro ps
+  induction ps with
+  | nil => intro c owed _ _; simp [told, Cursor.run, owed]
+  | cons p ps ih =>
+    intro c owed clean silent
+    have ⟨still_there, quiet⟩ := silent p (by simp)
+    have held := silent_fields clean
+    have drained := silent_fields quiet
+    have still : ((c.poll p).2.map (shown alike) = none ∨
+          (c.poll p).2.map (shown alike) = some (.quiet, 0, false)) ∧
+        (c.poll p).1.owed = {} ∧ (c.poll p).1.unreported.any = false := by
+      obtain ⟨switched, moved, ending⟩ := p
+      simp only at still_there drained
+      subst still_there
+      cases ending <;>
+        simp_all [Cursor.poll, Cursor.follow, Cursor.report, Cursor.settle, shown, tell, pace,
+          Moved.andThen, Moved.disclosed, Moved.any, Moved.posture]
+    have rest := ih (c.poll p).1 still.2.1 still.2.2 (fun q mem => silent q (by simp [mem]))
+    refine ⟨?_, rest.2⟩
+    intro s mem
+    simp only [told, List.mem_cons] at mem
+    rcases mem with rfl | mem
+    · exact still.1
+    · exact rest.1 s mem
+
+/-- A commit at fixed posture, with its two stored worlds and the outcome of
+the poll. An internal posture readoption can accompany an invisible edit. -/
+structure Edit where
+  old : List Row
+  now : List Row
+  ending : Ending
+  readopted : Option Nat
+
+def Edit.classify (fp h : List Nat) (e : Edit) : Poll :=
+  { ending := e.ending
+    drained := { commits := (wakes fp h false e.old e.now).toNat, readopted := e.readopted } }
+
+/-- The complementary positive case: a page difference crosses the release
+fence and survives a failed evaluation as debt against the old page. -/
+theorem failed_page_change_is_owed (q : Query) (h : List Nat) (old now : List Row)
+    (changed : page q h old ≠ page q h now) :
+    let edit : Edit := ⟨old, now, .failed, none⟩
+    let r : Reader (List PageRow) := ⟨page q h old, {}⟩
+    let after := (r.step (edit.classify (pageReads q) h) (page q h now)).1
+    after.last = page q h old ∧ after.cursor.owed.commits = 1 := by
+  simp [Reader.step, Edit.classify, page_change_wakes q h old now changed, Cursor.poll,
+    Cursor.follow, Cursor.report, Cursor.settle, Moved.andThen, Moved.disclosed]
+
+/-- Even with visible commits interleaved, two histories differing only in
+withheld fields and internal readoptions produce the same reports. -/
+theorem twin_edits_told_alike (fp h : List Nat) (alike : Bool) (pairs : List (Edit × Edit))
+    (same : ∀ e ∈ pairs, e.1.ending = e.2.ending ∧
+      LiveFootprint.Twins h e.1.old e.2.old ∧ LiveFootprint.Twins h e.1.now e.2.now) :
+    told alike {} (pairs.map fun e => e.1.classify fp h) =
+      told alike {} (pairs.map fun e => e.2.classify fp h) := by
+  apply (silent_debt_is_quiet alike).1
+  induction pairs with
+  | nil => trivial
+  | cons e es ih =>
+    obtain ⟨ending, before, after⟩ := same e (by simp)
+    have rest := ih (fun x mem => same x (by simp [mem]))
+    simp only [List.map_cons, Twins]
+    refine ⟨ending, trivial, ?_, rest⟩
+    simp [Moved.Alike, Edit.classify, wakes, twins_ids h _ _ before, twins_ids h _ _ after,
+      seen_twins fp h _ _ _ _ before after]
+
+/-- Start at stored worlds, before release or drain. Withheld changes cannot
+affect a report, leave debt or start a pacing window, even across failures. -/
+theorem hidden_debt_is_quiet (fp h : List Nat) (alike : Bool) (edits : List Edit)
+    (hidden : ∀ e ∈ edits, LiveFootprint.Twins h e.old e.now) :
+    let ps := edits.map (Edit.classify fp h)
+    (∀ s ∈ told alike {} ps, s = none ∨ s = some (.quiet, 0, false)) ∧
+      (Cursor.run {} ps).owed = {} ∧ paced {} 0 ps = 0 := by
+  apply (silent_debt_is_quiet alike).2
+  intro q mem
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp mem
+  simp [Poll.Silent, Edit.classify, withheld_edit_never_wakes fp h _ _ (hidden e he),
+    Moved.any, Moved.posture]
+
+/-! ### Conformance vectors
+
+A Rust stream runs the first script
+(crates/worth-query-host/tests/suite/live_changes.rs) and a Rust page the
+second (crates/worth-query-host/tests/suite/live_queries/owed.rs). -/
+
+/-- Unread commits a subscription retains before it lags. -/
+def retained : Nat := 2
+
+def drain (unread : Nat) : Moved :=
+  if unread ≤ retained then { commits := unread } else { lagged := unread - retained }
+
+def toldCode : Told → List Nat
+  | .quiet => [0]
+  | .delta => [1]
+  | .reset missed => [2, missed]
+
+/-- One change stream, by steps of three numbers: commits landing on its
+branch, whether the session then switches between two branches disclosing
+alike, and where the poll is refused (0 nowhere, 1 on entering the branch,
+2 in the first read after the drain). A refused poll writes 3. -/
+def streamTrace : Cursor → Nat → List Nat → List Nat
+  | c, unread, commits :: switch :: refused :: rest =>
+    let unread := unread + commits
+    let switched := if switch = 1 then
+      some { drain unread with commits := 0, left := some 0 } else none
+    let unread := if switch = 1 then 0 else unread
+    let ending := if refused = 1 then .refused else if refused = 2 then .failed else .told
+    let (after, wake) := c.poll ⟨switched, drain unread, ending⟩
+    let code := match ending, wake with
+      | .told, some w => toldCode (tell true w.owed)
+      | _, _ => [3]
+    code ++ streamTrace after (if refused = 1 then unread else 0) rest
+  | _, _, _ => []
+
+def streamScript : List Nat :=
+  [2, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 3, 0, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0,
+   0, 1, 1, 0, 0, 0, 0, 0, 0, 3, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0,
+   0, 1, 2, 1, 0, 2, 0, 0, 0, 0, 0, 0]
+
+def streamVector : List Nat :=
+  [1, 3, 1, 0, 3, 3, 2, 1, 0, 3, 1, 0, 3, 2, 1, 0, 3, 1, 3, 3, 1, 0]
+
+theorem stream_vector_conforms : streamTrace {} 0 streamScript = streamVector := by decide
+
+/-- A debounced page's window and first retry, in microseconds. -/
+def window : Nat := 100
+def backoff : Nat := 1000
+
+/-- One debounced page, by steps of three numbers: microseconds passing,
+commits landing, and whether an evaluation would be refused. `left` is how
+long the page still waits. Each poll writes 0 for quiet, 1 for a frame and 3
+for a wait, then how long is left of it. -/
+def pageTrace : Cursor → Nat → Option Nat → List Nat → List Nat
+  | c, generation, left, passed :: commits :: refused :: rest =>
+    let (reported, wake) := c.report (drain commits)
+    let heard := pace generation wake
+    match if heard > generation then some window else left.map (· - passed) with
+    | none => [0, 0] ++ pageTrace (reported.settle .told) heard none rest
+    | some (more + 1) =>
+      [3, more + 1] ++ pageTrace (reported.settle .held) heard (some (more + 1)) rest
+    | some 0 =>
+      if refused = 1 then
+        [3, backoff] ++ pageTrace (reported.settle .failed) heard (some backoff) rest
+      else [1, 0] ++ pageTrace (reported.settle .told) heard none rest
+  | _, _, _, _ => []
+
+def pageScript : List Nat :=
+  [0, 1, 0, 30, 0, 0, 30, 0, 0, 40, 0, 0, 0, 0, 0,
+   0, 2, 0, 60, 1, 0, 60, 0, 0, 40, 0, 1, 1, 0, 0, 998, 0, 0, 1, 0, 0, 5, 0, 0]
+
+def heldVector : List Nat :=
+  [3, 100, 3, 70, 3, 40, 1, 0, 0, 0,
+   3, 100, 3, 100, 3, 40, 3, 1000, 3, 999, 3, 1, 1, 0, 0, 0]
+
+theorem held_vector_conforms : pageTrace {} 0 none pageScript = heldVector := by decide
+
+/-- One line, initially quantity 1 and band 2. Each pair gives a replacement
+quantity (0 means no write) and whether backoff holds this poll. Band is
+quantity + 1. A positive band above 127 fails i8 conversion after the drain.
+Codes: 3 conversion error, 2 pending, 1 remove old and upsert new, 0 quiet. -/
+def bandTrace : Reader Nat → Nat → List Nat → List Nat
+  | r, quantity, write :: held :: rest =>
+    let now := if write = 0 then quantity else write
+    let key := now + 1
+    let ending : Ending := if held = 1 then .held else if key > 127 then .failed else .told
+    let (next, wake) := r.step { drained := { commits := (write != 0).toNat }, ending } key
+    let code := match ending, wake with
+      | .failed, _ => [3]
+      | .held, _ => [2]
+      | .told, some w => if w.owed.any && r.last != next.last then [1, r.last, next.last] else [0]
+      | _, _ => []
+    code ++ bandTrace next now rest
+  | _, _, _ => []
+
+def bandScript : List Nat := [127, 0, 0, 1, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0]
+def bandVector : List Nat := [3, 2, 3, 1, 2, 3, 0, 1, 3, 5, 0]
+
+theorem band_vector_conforms : bandTrace ⟨2, {}⟩ 1 bandScript = bandVector := by decide
+
+end Delivery
 
 end LiveFootprint

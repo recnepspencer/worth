@@ -215,7 +215,10 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        keeper.history().undo().unwrap();
+        keeper
+            .history()
+            .undo(&keeper.expected_head().unwrap())
+            .unwrap();
         assert!(!keeper.pin().unwrap().exists(note).unwrap(), "undone");
         assert_eq!(seen(&keeper), Some(4711), "undo never rewinds it");
         let who = keeper.principal();

@@ -18,6 +18,15 @@ onto a line while one deletes it. Production does not enforce that proviso
   the branch head, and `late_undo_loses_raced_commit` shows why the undo must
   be atomic with the fork that keeps its future: without that, a commit
   racing in between is lost even when settlement uses the receipt.
+* `issued_receipt_matches_publication` and `published_move_stays_moved`:
+  each movement of an existing line issues its post-publication head. At
+  handoff after any suffix, SessionUndo still reports that cut even if
+  settle_from fails (crates/worth-query-host/src/session/undo.rs).
+  `movement_invalidates_observation` covers returning to the same commit.
+  Generations are relative to line creation. Only head changes are modeled,
+  not changes in sharing or overflow. The expected undo checks one branch.
+  Quint checks paired redo fences. Switches model successful competing
+  selections, with other selection failures supplied at handoff.
 * `truncation_spares_kept`: retention deletes no line it is told to spare,
   never main, and nothing while the home is within its retention. It speaks
   of one whole pass as one event, which production does not make it (A5).
@@ -128,12 +137,15 @@ Unmodeled Rust paths: visibility and deduplication of choices, truncation
 
 Conformance: `historyVector` lists events with the refusal, main's head and
   redo tip, the number of recorded lines and three recorded lines after each.
-  crates/worth-query-host/tests/suite/history_vectors.rs takes every step in
+  crates/worth-query-host/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
+  takes every step in
   sessions of a live home and compares the tree. Each undo there spans exactly
   one undo group. Production truncates within the step that opened a line, so
   a step the model follows with a truncation is compared after both; its one
   thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
+  The Rust witness for `moveVector` is
+  crates/worth-query-host/tests/suite/history_tree.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
 
 Rust witnesses:
   crates/worth-query-host/tests/suite/retention_races.rs::a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
@@ -1230,9 +1242,23 @@ structure Flight where
   receipt : Option Nat
   deriving DecidableEq, Repr
 
+structure Head where
+  commit : Nat
+  generation : Nat
+  deriving DecidableEq
+
+/-- A slot identifies a publication attempt, including refusals. The indexed
+receipts are ghost history of what callers retain across later publications. -/
 structure Split where
   state : State
   flights : List Flight
+  generation : Nat → Nat := fun _ => 0
+  slot : Nat := 0
+  issued : Nat → Nat → Option Head := fun _ _ => none
+  selected : Nat := MAIN
+
+def currentHead (r : Split) (line : Nat) : Option Head :=
+  (branchHead r.state line).map fun c => ⟨c, r.generation line⟩
 
 /-- The fork point settlement records, given the receipt's landing. -/
 abbrev Settlement := State → Flight → Nat → Nat
@@ -1249,6 +1275,8 @@ inductive SplitOp where
   | fork (line span : Nat)
   | publish (keeper span : Nat)
   | settle (keeper : Nat)
+  | expectedUndo (line span : Nat) (seen : Head)
+  | switch (line : Nat)
 
 def splitFork (r : Split) (line span : Nat) (l : HistoryLine) : Split where
   state := { r.state with
@@ -1269,7 +1297,12 @@ def splitSettle (r : Split) (keeper forkedAt : Nat) : Split where
 
 def flightOf (r : Split) (keeper : Nat) : Option Flight := r.flights.find? (·.keeper == keeper)
 
-def splitStep (rule : Settlement) (r : Split) : SplitOp → Split
+def treeStep (rule : Settlement) (r : Split) : SplitOp → Split
+  | .expectedUndo line span seen =>
+    if currentHead r line = some seen then
+      { r with state := step r.state ⟨writer, .undo line span⟩ }
+    else r
+  | .switch _ => r
   | .whole e => { r with state := step r.state e }
   | .fork line span =>
     match lineOf r.state line with
@@ -1289,8 +1322,26 @@ def splitStep (rule : Settlement) (r : Split) : SplitOp → Split
     | some ⟨line, k, some landing⟩ => splitSettle r k (rule r.state ⟨line, k, some landing⟩ landing)
     | _ => r
 
+/-- Opening and deleting a line are not movements. Compare the two roots
+at the publication boundary, including for split undos and whole events. -/
+def movement (before after : State) (line : Nat) : Option Nat :=
+  match branchHead before line, branchHead after line with
+  | some old, some new => if old = new then none else some new
+  | _, _ => none
+
+def splitStep (rule : Settlement) (r : Split) (op : SplitOp) : Split :=
+  let next := treeStep rule r op
+  let moved := movement r.state next.state
+  let gen := fun b => if (moved b).isSome then r.generation b + 1 else r.generation b
+  { next with
+    selected := match op with | .switch line => line | _ => r.selected
+    generation := gen
+    slot := r.slot + 1
+    issued := fun i b => if i = r.slot then (moved b).map fun c => ⟨c, gen b⟩
+                         else r.issued i b }
+
 def runSplit (rule : Settlement) (retention : Nat) (ops : List SplitOp) : Split :=
-  ops.foldl (splitStep rule) ⟨init retention, []⟩
+  ops.foldl (splitStep rule) { state := init retention, flights := [] }
 
 /-- What an event may do to identities and fork points: every line it leaves
 is an old one with its fork point, or carries a fresh id; every undo it logs
@@ -1552,18 +1603,24 @@ theorem sound_settle {r : Split} (h : Sound r) {f : Flight} (hf : f ∈ r.flight
         · exact absurd (e'.symm.trans hid) e
         · exact hl l' hl' e'
 
-theorem sound_step {r : Split} (h : Sound r) (op : SplitOp) : Sound (splitStep fromReceipt r op) := by
+theorem sound_tree {r : Split} (h : Sound r) (op : SplitOp) : Sound (treeStep fromReceipt r op) := by
   cases op with
+  | switch _ => exact h
+  | expectedUndo line span seen =>
+    simp only [treeStep]
+    split
+    · exact sound_whole h ⟨writer, .undo line span⟩
+    · exact h
   | whole e => exact sound_whole h e
   | fork line span =>
-    simp only [splitStep]
+    simp only [treeStep]
     split
     · split
       · exact h
       · exact sound_fork h line span _
     · exact h
   | publish keeper span =>
-    simp only [splitStep]
+    simp only [treeStep]
     split
     · rename_i hf
       split
@@ -1573,11 +1630,15 @@ theorem sound_step {r : Split} (h : Sound r) (op : SplitOp) : Sound (splitStep f
       · exact h
     · exact h
   | settle keeper =>
-    simp only [splitStep]
+    simp only [treeStep]
     split
     · rename_i line k landing hf
       exact sound_settle h (f := ⟨line, k, some landing⟩) (List.mem_of_find?_eq_some hf) rfl
     · exact h
+
+theorem sound_step {r : Split} (h : Sound r) (op : SplitOp) : Sound (splitStep fromReceipt r op) := by
+  have t := sound_tree h op
+  exact ⟨t.ids, t.keepers, t.single, t.unpublished, t.logged⟩
 
 theorem sound_run (retention : Nat) (ops : List SplitOp) : Sound (runSplit fromReceipt retention ops) := by
   have : ∀ (ops : List SplitOp) (r : Split), Sound r → Sound (ops.foldl (splitStep fromReceipt) r) := by
@@ -1918,5 +1979,130 @@ refusal. -/
 theorem history_interleaving_vector :
     replay (init 2) (rows 24 historyVector.toList) = true := by
   decide +kernel
+
+/-! Publication and delayed handoff. The prefix chooses any reachable
+decision root. The suffix can include other moves of the very same line,
+keeper settlement, deletion and competing session switches. -/
+
+theorem suffix_preserves (ops : List SplitOp) (r : Split) (i b : Nat) (past : i < r.slot) :
+    let last := ops.foldl (splitStep fromReceipt) r
+    last.issued i b = r.issued i b ∧ r.generation b ≤ last.generation b := by
+  induction ops generalizing r with
+  | nil => exact ⟨rfl, Nat.le_refl _⟩
+  | cons op ops ih =>
+    have later := ih (splitStep fromReceipt r op) (Nat.lt_succ_of_lt past)
+    refine ⟨later.1.trans ?_, Nat.le_trans ?_ later.2⟩
+    · simp only [splitStep, ite_eq_right (Nat.ne_of_lt past)]
+    · simp only [splitStep]
+      split <;> omega
+
+/-- The slot of any step, read at any later time, contains exactly the
+post-splice reference of each changed line and nothing for unchanged lines. -/
+theorem issued_receipt_matches_publication (n : Nat) (pre post : List SplitOp) (op : SplitOp)
+    (b : Nat) :
+    let before := runSplit fromReceipt n pre
+    let after := runSplit fromReceipt n (pre ++ [op])
+    let last := runSplit fromReceipt n (pre ++ op :: post)
+    last.issued before.slot b =
+      (movement before.state after.state b).map (fun c => ⟨c, before.generation b + 1⟩) := by
+  let r := runSplit fromReceipt n pre
+  have stable := (suffix_preserves post (splitStep fromReceipt r op) r.slot b
+    (Nat.lt_succ_self _)).1
+  simp only [runSplit, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  refine stable.trans ?_
+  change (splitStep fromReceipt r op).issued r.slot b =
+    (movement r.state (splitStep fromReceipt r op).state b).map (fun c => ⟨c, r.generation b + 1⟩)
+  simp only [splitStep, ite_true]
+  cases movement r.state (treeStep fromReceipt r op).state b <;> rfl
+
+inductive Report where
+  | moved (head : Head) (selected : Bool)
+  | selected (head : Head)
+  | refused
+  deriving DecidableEq
+
+/-- Read the caller's receipt after notifications. A competing switch away
+from the source prevents settle_from, as can an independent selection error. -/
+def handoff (r : Split) (slot source line : Nat) (canSelect : Bool) : Report :=
+  let switched := canSelect && r.selected == source
+  match r.issued slot line with
+  | some cut => .moved cut switched
+  | none => .refused
+
+/-- Premises concern only the actual tree transition, independent of whether
+the implementation saved a receipt or managed to follow the move. -/
+theorem published_move_stays_moved (n : Nat) (pre post : List SplitOp) (op : SplitOp)
+    (source b old new : Nat) (ok : Bool) :
+    let before := runSplit fromReceipt n pre
+    let after := runSplit fromReceipt n (pre ++ [op])
+    let last := runSplit fromReceipt n (pre ++ op :: post)
+    branchHead before.state b = some old → branchHead after.state b = some new → old ≠ new →
+    handoff last before.slot source b ok =
+      .moved ⟨new, before.generation b + 1⟩ (ok && last.selected == source) := by
+  intro before after last h₁ h₂ changed
+  have saved := issued_receipt_matches_publication n pre post op b
+  unfold handoff
+  rw [saved]
+  simp [movement, show branchHead (runSplit fromReceipt n pre).state b = some old from h₁,
+    show branchHead (runSplit fromReceipt n (pre ++ [op])).state b = some new from h₂,
+    changed, before, last]
+
+/-- After even one movement, no suffix can revive the observed token.
+In particular an undo/redo ABA cannot authorize a stale grouped undo. -/
+theorem movement_invalidates_observation (n : Nat) (pre post : List SplitOp) (op : SplitOp)
+    (b span old new : Nat) :
+    let before := runSplit fromReceipt n pre
+    let after := runSplit fromReceipt n (pre ++ [op])
+    let last := runSplit fromReceipt n (pre ++ op :: post)
+    branchHead before.state b = some old → branchHead after.state b = some new → old ≠ new →
+    (splitStep fromReceipt last (.expectedUndo b span ⟨old, before.generation b⟩)).state =
+      last.state := by
+  intro before after last h₁ h₂ changed
+  have moved : movement before.state after.state b = some new := by simp [movement, h₁, h₂, changed]
+  have first : before.generation b + 1 = after.generation b := by
+    have e : after = splitStep fromReceipt before op := by
+      simp [after, before, runSplit]
+    rw [e] at moved ⊢
+    simp only [splitStep] at moved ⊢
+    simp [moved]
+  have more : after.generation b ≤ last.generation b := by
+    simp only [last, after, runSplit, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    exact (suffix_preserves post (splitStep fromReceipt before op) before.slot b
+      (Nat.lt_succ_self _)).2
+  have stale : currentHead last b ≠ some ⟨old, before.generation b⟩ := by
+    unfold currentHead
+    cases branchHead last.state b <;> simp <;> omega
+  simp [splitStep, treeStep, stale]
+
+/-- AlreadyAhead follows an existing line without publishing a move. -/
+def selectAhead (r : Split) (line : Nat) : Report :=
+  match currentHead r line with
+  | some target => if redoFuture r.state.parentOf
+      ((branchHead r.state r.selected).getD 0) target.commit then .selected target else .refused
+  | none => .refused
+
+/-- Open a line at the base via a bookmark. Two grouped writes on main,
+undo, then a redo whose notification switches to that line and writes
+again on main before the redo caller receives its result. -/
+def moveObservations : Array Nat := Id.run do
+  let writes : List SplitOp := [.whole ⟨writer, .createBookmark MAIN 7⟩,
+    .whole ⟨writer, .gotoBookmark 7⟩, racedCommit, racedCommit]
+  let start := runSplit fromReceipt 9 writes
+  let some seen := currentHead start MAIN | return #[]
+  let undo := writes ++ [.expectedUndo MAIN 1 seen]
+  let rewound := runSplit fromReceipt 9 undo
+  let .moved rewind _ := handoff rewound start.slot MAIN MAIN true | return #[]
+  let race := undo ++ [.whole ⟨writer, .redo MAIN 0⟩, .switch 2, racedCommit]
+  let last := runSplit fromReceipt 9 race
+  let .moved cut selected := handoff last rewound.slot MAIN MAIN true | return #[]
+  let .selected advanced := selectAhead last MAIN | return #[]
+  let stale := runSplit fromReceipt 9 (race ++ [.switch MAIN, .expectedUndo MAIN 1 seen])
+  return #[rewind.commit, rewind.generation, cut.commit, cut.generation,
+    if currentHead stale MAIN = some advanced then 1 else 0,
+    if selected then 0 else 1, if advanced.commit = 3 then 1 else 0]
+
+def moveVector : Array Nat := #[0, 3, 2, 4, 1, 1, 1]
+
+theorem history_move_vector : moveObservations = moveVector := by decide +kernel
 
 end HistoryInterleaving

@@ -6,17 +6,23 @@
 //! every change to the end of its window. A posture move is patched like
 //! any other change: under a relation-bound policy the posture also names
 //! the head's relation epoch, so resetting on it would tell the reader a
-//! relation it cannot see moved.
+//! relation it cannot see moved. A commit it cannot see leaves nothing
+//! behind either when a poll beside it fails.
 
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_query_host::{
-    Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
-    Session,
+    Acted, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
+    Run, Session,
 };
 
-use super::fixture::{clock, open_on, principal, Cad, PartsByName, Seen, EDITOR, SCOPE, VIEWER};
+use super::fixture::{
+    clock, config_at, grant, open_on, part, principal, Cad, Edit, Held, Part, PartsByName,
+    RefusedReads, Seen, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
+};
 use super::live_queries::{clocked, insert, live, span};
 
 fn reading() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>, Session<Cad>) {
@@ -308,4 +314,135 @@ fn an_overflowing_retry_preserves_forced_refresh_after_delivery() {
         assert_eq!(page.poll(), Seen::Rows(2));
         assert_eq!(page.stats().evaluations, 3);
     }
+}
+
+/// Everything `reader` is told by a change stream and by a debounced page of
+/// `query`, byte for byte, while `show` lands commits it sees, `hide` moves
+/// what it does not, and the `nth` wall reading of some polls is refused;
+/// and whether any of those polls read the clock so often.
+pub(super) fn told_beside<P: Declares<Query, Q>, Q: WorthQuery>(
+    (clock, nth): (&RefusedReads, u64),
+    reader: &Session<P>,
+    query: Q,
+    mut show: impl FnMut(),
+    mut hide: impl FnMut(),
+) -> (Vec<String>, bool) {
+    let mut stream = reader.changes().unwrap();
+    let mut page = Held::new(reader.live(query, Pace::debounce(span(5_000))).unwrap());
+    let woken = Arc::new(AtomicUsize::new(0));
+    let counter = woken.clone();
+    let count = move || {
+        counter.fetch_add(1, SeqCst);
+    };
+    stream.on_dirty(count.clone()).unwrap();
+    page.on_dirty(count).unwrap();
+    let (mut told, mut ever) = (Vec::new(), false);
+    let mut poll = |refused: Option<u64>| {
+        let (frame, seen) = match refused {
+            None => (stream.poll(), page.try_poll()),
+            Some(nth) => {
+                let (frame, streamed) = clock.refusing(nth, || stream.poll());
+                let (seen, paged) = clock.refusing(nth, || page.try_poll());
+                ever |= streamed || paged;
+                (frame, seen)
+            }
+        };
+        told.push(format!(
+            "{frame:?} {seen:?} {:?} {} {:?} {:?} {:?} {}",
+            page.rows(),
+            page.stats().evaluations,
+            page.next_wake(),
+            page.next_posture_boundary(),
+            stream.next_posture_boundary(),
+            woken.load(SeqCst),
+        ));
+    };
+    poll(None);
+    clock.advance(Duration::from_millis(10));
+    poll(None);
+    // Beside no visible change: a refused poll has nothing to remember.
+    hide();
+    poll(Some(nth));
+    hide();
+    poll(None);
+    clock.advance(Duration::from_millis(10));
+    poll(None);
+    // Beside one: refused as it arrives, then again as its page evaluates.
+    show();
+    hide();
+    poll(Some(nth));
+    hide();
+    poll(None);
+    clock.advance(Duration::from_millis(5));
+    hide();
+    poll(Some(nth));
+    for _ in 0..3 {
+        hide();
+        clock.advance(Duration::from_millis(2));
+        poll(None);
+    }
+    (told, ever)
+}
+
+/// Holds two homes, one with hidden movement and one without, to telling
+/// their readers alike whichever wall reading of `told`'s polls is refused.
+pub(super) fn tells_nothing_hidden(told: impl Fn(bool, u64) -> (Vec<String>, bool)) {
+    for nth in 1.. {
+        let (beside, reached) = told(true, nth);
+        let (alone, _) = told(false, nth);
+        assert_eq!(beside.len(), alone.len());
+        for (at, (beside, alone)) in beside.iter().zip(&alone).enumerate() {
+            assert_eq!(beside, alone, "reading {nth} refused, poll {at}");
+        }
+        if !reached {
+            assert!(nth > 4, "polls read the clock at every step");
+            break;
+        }
+    }
+}
+
+/// [`told_beside`] a part the reader may not see, edited or left alone.
+fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
+    let clock = RefusedReads::new();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = principal(&home, "editor", EDITOR);
+    let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
+    grant(&home, ("editor elsewhere", editor), EDITOR, elsewhere);
+    let editor = home.session(editor).unwrap();
+    let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+    // Edited, never inserted: a row's id also counts the commits before it.
+    let shown = insert(&editor, "shown", 1);
+    let hidden = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 0, 0))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    let set_x = |row, x| {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.set(row, Part::X, x)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    let mut x = 0;
+    told_beside(
+        (&clock, nth),
+        &reader,
+        PartsByName,
+        || set_x(shown, 2),
+        || {
+            x += 1;
+            if edited {
+                set_x(hidden, x);
+            }
+        },
+    )
+}
+
+#[test]
+fn hidden_commits_beside_a_poll_refused_at_any_step_are_told_as_none() {
+    tells_nothing_hidden(told_beside_a_hidden_part);
 }

@@ -160,7 +160,13 @@ fn a_saved_review_is_stale_when_either_head_moves() {
             reader,
             &choices,
             &intent,
-            (home.branch(MAIN).unwrap().head(), digest),
+            (
+                [
+                    home.branch(MAIN).unwrap().head(),
+                    home.branch(source).unwrap().head(),
+                ],
+                digest,
+            ),
         )
         .unwrap();
         assert!(home
@@ -209,14 +215,20 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
         source,
         &options,
         Some(&mut |_| {
-            home.save_merge_review_choices(pair, reader, &choices, &intent, (before, digest))?;
+            home.save_merge_review_choices(
+                pair,
+                reader,
+                &choices,
+                &intent,
+                ([before, home.branch(source)?.head()], digest),
+            )?;
             saved = home.resume_merge_review(pair, reader, &intent)?.is_some();
             Ok(())
         }),
     )
     .unwrap();
     assert!(saved);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
     assert!(home
         .resume_merge_review(pair, reader, &intent)

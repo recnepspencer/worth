@@ -226,9 +226,9 @@ fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     edit(&s, |w| w.delete(a)).unwrap();
     record(parent, 17);
     record(children[1], 17);
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     record(parent, 17);
-    s.history().redo().unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     record(parent, 17);
     assert_eq!(observed, vector("historyVector"));
 }
@@ -275,7 +275,7 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     for name in [local[1], nested[0], nested[1]] {
         assert!(pin.verify_name(name.id().to_bytes()).is_err());
     }
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     let restored = s.pin().unwrap();
     assert_eq!(restored.name_of(e.id()).unwrap(), Some(nested[0]));
     assert_eq!(restored.name_of(d.id()).unwrap(), Some(nested[1]));
@@ -380,7 +380,8 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
     let home = open(&disk);
     let s = home.session(who).unwrap();
     let branches = s.branches();
-    let (saved, expected) = branches.resume_merge_review(source).unwrap().unwrap();
+    let draft = branches.resume_merge_review(source).unwrap().unwrap();
+    let (saved, expected) = (draft.resolutions(), draft.digest());
     assert_eq!(expected, digest);
     assert_eq!(
         branches
@@ -393,4 +394,43 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
         .merge_branch(source, Some(&saved), Some(expected), None)
         .unwrap();
     assert_eq!(s.pin().unwrap().name_of(w.id()).unwrap(), Some(incoming[0]));
+}
+
+#[test]
+fn changing_a_split_descendant_reopens_the_parent_choice() {
+    let home = open(&RamDisk::new());
+    let (s, parent, [_, a, b]) = setup(&home);
+    let branches = s.branches();
+    let fork = branches.create("alternate").unwrap();
+    split(&s, parent, a, b, false);
+    branches.switch(fork).unwrap();
+    let incoming = edit(&s, |w| {
+        let c = w.insert(Parcel { area: 7 })?;
+        let d = w.insert(Parcel { area: 13 })?;
+        w.split_entity::<Names, _>(parent, Role::End, &[(ordinal(8), c), (ordinal(9), d)])
+    })
+    .unwrap();
+    branches.switch(MAIN).unwrap();
+    let old = branches.preview_merge(fork, None).unwrap();
+    let mut choices = old.resolutions();
+    old.choose_edge(
+        &mut choices,
+        old.edge_conflicts().next().unwrap(),
+        Side::Target,
+    )
+    .unwrap();
+    branches.switch(fork).unwrap();
+    let (e, f) = edit(&s, |w| {
+        Ok((w.insert(Parcel { area: 2 })?, w.insert(Parcel { area: 5 })?))
+    })
+    .unwrap();
+    split(&s, incoming[0], e, f, false);
+    branches.switch(MAIN).unwrap();
+    let now = branches.preview_merge(fork, None).unwrap();
+    let mut carried = now.carry(&old, &choices).unwrap();
+    assert_eq!(carried.reopened.edges.len(), 1);
+    let question = &carried.reopened.edges[0];
+    assert_eq!(now.chosen_edge(&carried.choices, question).unwrap(), None);
+    now.choose_edge(&mut carried.choices, question, Side::Source)
+        .unwrap();
 }

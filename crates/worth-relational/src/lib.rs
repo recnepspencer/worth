@@ -61,8 +61,8 @@ pub use effects::{
 pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
 pub use git::{
     transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
-    ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
-    MAX_COMMIT_SUMMARY,
+    ExpectedHeadToken, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing,
+    Side, HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
 pub use lifecycle::{
@@ -115,7 +115,7 @@ pub use constraints::{
     protection_key, reconcile_by_law, require_gates, stands, AuthorityLanes, Facts, FloorCheck,
     GateDisclosure, Genesis, Lane, MembershipClosure, Moved, Observation, Observes, Reach,
 };
-pub use derived::{put_heads, take_heads, BranchDerived, DerivedHeads, HeadWire};
+pub use derived::{put_heads, take_heads, BranchDerived, DerivedHeadWire, DerivedHeads};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
 pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{

@@ -25,6 +25,7 @@ struct World {
     part: EntityRef<Part>,
     vault: EntityRef<Vault>,
     commit: CommitId,
+    head: worth_query_host::ExpectedHeadToken,
     feature: BranchId,
 }
 
@@ -65,6 +66,7 @@ fn world(deleted: bool) -> World {
             .unwrap();
     }
     World {
+        head: editor.expected_head().unwrap(),
         home,
         editor,
         part,
@@ -174,7 +176,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         }
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),
-        FrontDoorOp::History => outcome(session.history().undo()),
+        FrontDoorOp::History => outcome(session.history().undo(&world.head)),
         FrontDoorOp::Blobs => outcome(session.blobs().writer()),
         FrontDoorOp::Secrets => {
             let intent = reveal_intent(vault, Vault::PIN);

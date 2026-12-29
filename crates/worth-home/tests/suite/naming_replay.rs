@@ -164,7 +164,7 @@ fn picked_name_merge_and_its_inverse_move_both_parent_claims_together() {
     for name in [a, b] {
         retired(&home, MAIN, name, landing);
     }
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     pick_inverse(&home, fork, change);
     let view = home.view(MAIN, principal(1), None).unwrap();
     assert_eq!(view.name_of(left).unwrap(), Some(a));

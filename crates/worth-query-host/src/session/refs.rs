@@ -163,10 +163,10 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         self.enter()?;
         let heads = choices.map(|c| self.validate(source, c)).transpose()?;
         let empty = Default::default();
-        let choices = choices.map_or(&empty, |c| &c.choices);
+        let submitted = choices.map_or(&empty, |c| &c.choices);
         let reviewed = self
             .refs
-            .review_merge(source, choices, lander, &self.door.intent)?;
+            .review_merge(source, submitted, lander, &self.door.intent)?;
         if let Some((into, from)) = heads
             && (reviewed.0.target_head != into
                 || !matches!(reviewed.0.preview.proposal.subject(),
@@ -177,7 +177,10 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         super::review::review(
             &self.door.session.core,
             self.door.session.reader(),
-            choices,
+            submitted,
+            choices
+                .map(MergeResolutions::prerequisites)
+                .unwrap_or_default(),
             reviewed,
         )
     }

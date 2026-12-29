@@ -65,6 +65,7 @@
 // `conformance/semantic_git.itf.json`; `run_quint.py trace` replays that
 // file through `SemanticGitTrace`.
 //
+// ITF trace history_heads.itf.json
 // ITF trace reviewed_revert.itf.json
 // ITF trace scope_move.itf.json
 // Rust witnesses:
@@ -470,4 +471,73 @@ module ReviewedRevertTrace {
     op:last, head:model.head, gen:model.gen, x:model.x, sibling:model.sibling,
     shown:if (model.phase < 5) 0 else model.shown, sent:model.sent,
     origin:model.origin, parent:model.parent, reply:model.reply }
+}
+
+// History movements on two live lines in one home. The target starts
+// rewound one group, the source at that group's parent. Observe models
+// reading both references before joining the lane. Peer operations may
+// land before the decision in Home::undone / Home::redo (crates/worth-home/src/git.rs).
+// The two commit numbers abstract a single undoable group. Grants, line
+// retirement, retention and session selection are outside this protocol.
+// The ghost 'wrong' records a publication from stale input. Real observations
+// in crates/worth-home/tests/suite/quint_traces/history_heads.rs::stale_history_fences_match_the_quint_trace
+// normalize generations to the opening references. Each apply is one atomic decision or peer step.
+module HistoryFences {
+  const GENERATION: bool
+  const IN_LANE: bool
+  const TARGET: bool
+  type Head = { id:int, gen:int }
+  type St = { src:Head, dst:Head, seenSrc:Head, seenDst:Head, reply:str, wrong:bool }
+  pure val base:Head = { id:0, gen:0 }
+  pure val initial:St = { src:base, dst:base, seenSrc:base, seenDst:base, reply:"open", wrong:false }
+  pure def moved(h:Head):Head = { id:1-h.id, gen:h.gen+1 }
+  pure def accepts(now:Head, seen:Head):bool =
+    not(IN_LANE) or (now.id == seen.id and (not(GENERATION) or now.gen == seen.gen))
+  pure def legal(st:St, op:str):bool =
+    if (op == "redo") st.seenSrc.id == 0 and st.seenDst.id == 0
+    else if (op == "undo") st.seenDst.id == 1
+    else Set("observe","peer","source").contains(op)
+  pure def apply(st:St, op:str):St =
+    if (op == "observe") { ...st, seenSrc:st.src, seenDst:st.dst, reply:"seen" }
+    else if (op == "peer") { ...st, dst:moved(st.dst), reply:"peer" }
+    else if (op == "source") { ...st, src:moved(st.src), reply:"source" }
+    else {
+      val redo = op == "redo"
+      val srcOk = not(redo) or accepts(st.src,st.seenSrc)
+      val dstOk = (redo and not(TARGET)) or accepts(st.dst,st.seenDst)
+      if (not(srcOk and dstOk)) { ...st, reply:"stale" }
+      else if ((redo and st.dst.id != 0) or (not(redo) and st.dst.id != 1)) { ...st, reply:"empty" }
+      else { ...st, dst:moved(st.dst), reply:"moved",
+        wrong:st.wrong or st.dst != st.seenDst or (redo and st.src != st.seenSrc) }
+    }
+  pure def safe(st:St):bool = not(st.wrong) and st.reply != "empty"
+  var s:St
+  action init = s' = initial
+  action step = {
+    nondet op = Set("observe","peer","source","undo","redo").oneOf()
+    all { legal(s,op), s' = apply(s,op) }
+  }
+  val Safe = safe(s)
+  val witnessReturnedTarget = s.reply == "stale" and s.dst.id == s.seenDst.id and s.dst.gen != s.seenDst.gen
+  val witnessSourceChanged = s.reply == "stale" and s.src != s.seenSrc and s.dst == s.seenDst
+  val witnessUndo = s.reply == "moved" and s.dst.id == 0
+  val witnessRedo = s.reply == "moved" and s.dst.id == 1
+}
+module ExpectedMoves { import HistoryFences(GENERATION=true,IN_LANE=true,TARGET=true).* }
+module CommitOnlyMove { import HistoryFences(GENERATION=false,IN_LANE=true,TARGET=true).* }
+module CompareBeforeLane { import HistoryFences(GENERATION=true,IN_LANE=false,TARGET=true).* }
+module CompareOnlyFrom { import HistoryFences(GENERATION=true,IN_LANE=true,TARGET=false).* }
+module HistoryHeadsTrace {
+  import HistoryFences(GENERATION=true,IN_LANE=true,TARGET=true) as H
+  type State = { op:str, src:int, srcGen:int, dst:int, dstGen:int, reply:str }
+  var model:H::St
+  var last:str
+  action start = all { model' = H::initial, last' = "open" }
+  action init = start
+  action step = all { model' = model, last' = last }
+  action replay(o:State):bool = all {
+    H::legal(model,o.op), model' = H::apply(model,o.op), last' = o.op,
+  }
+  def matches(o:State):bool = H::safe(model) and o == {
+    op:last, src:model.src.id, srcGen:model.src.gen, dst:model.dst.id, dstGen:model.dst.gen, reply:model.reply }
 }

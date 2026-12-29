@@ -44,10 +44,10 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
     if undo {
-        s.history().undo().unwrap();
+        s.history().undo(&s.expected_head().unwrap()).unwrap();
     }
     if redo {
-        s.history().redo().unwrap();
+        s.history().redo(&s.expected_head().unwrap()).unwrap();
     }
     // All history records must be authored in the same incarnation.
     // Only then reopen to replay the complete suffix.

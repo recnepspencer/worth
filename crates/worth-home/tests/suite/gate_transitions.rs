@@ -217,7 +217,8 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
     let commit = home.commit(tx).into_result().unwrap().commit().unwrap();
     home.revert_commit(MAIN, commit, ReplayActor::System, None)
         .unwrap();
-    home.undo(MAIN, Some(principal(ALICE))).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), Some(principal(ALICE)))
+        .unwrap();
     let moves: Vec<_> = (seen.lock().unwrap().iter())
         .inspect(|(landing, _)| assert!(landing.edits.is_empty(), "{landing:?}"))
         .map(|(landing, _)| (landing.movement, landing.actor))

@@ -11,8 +11,8 @@ use super::Home;
 use crate::Error;
 use worth_relational::{
     admit, cell_expiry, decode_expiry_target, expiry_of_key, program_nonce_key,
-    record_expiry_range, record_key, DbRoot, Holder, LoggedWrite, PinSnapshotOp, Role, RootDelta,
-    RowKey, Scope, SnapshotPin, SystemCluster, WriteRecordsOp,
+    record_expiry_range, record_key, DbRoot, ExpectedHeadToken, Holder, LoggedWrite, PinSnapshotOp,
+    Role, RootDelta, RowKey, Scope, SnapshotPin, SystemCluster, WriteRecordsOp,
 };
 
 /// A typed keyed home record scannable via [`HomeRecords::scan_prefix`].
@@ -65,14 +65,20 @@ pub struct HomeRecords {
     _pin: Arc<SnapshotPin>,
 }
 
+/// One root's source reference and candidate lines with the futures they represent.
+/// The source is present even when no redo is available.
+// v2-guard: plain-data
+pub struct RedoFutures {
+    pub from: ExpectedHeadToken,
+    pub candidates: Vec<(ExpectedHeadToken, worth_id::CommitId)>,
+}
+
 impl HomeRecords {
-    /// Candidate lines and the distinct futures they can represent, current first.
-    /// Fork points describe creation, never the direction of a later move.
-    pub fn redo_futures(
-        &self,
-        current: BranchId,
-    ) -> Result<Vec<(BranchId, worth_id::CommitId)>, Error> {
-        let head = self.root.reference(current)?.head();
+    /// Current line first. Fork points describe creation, never the
+    /// direction of a later move.
+    pub fn redo_futures(&self, current: BranchId) -> Result<RedoFutures, Error> {
+        let from = self.root.reference(current)?.token(self.root.home);
+        let head = from.head();
         let candidates: std::collections::BTreeSet<_> = self
             .history_lines()?
             .iter()
@@ -93,10 +99,13 @@ impl HomeRecords {
             if let Some(to) = future
                 && self.root.graph.advance(head, to)?.0 == worth_merge::MergeAdvance::FastForward
             {
-                futures.push((branch, to));
+                futures.push((line.token(self.root.home), to));
             }
         }
-        Ok(futures)
+        Ok(RedoFutures {
+            from,
+            candidates: futures,
+        })
     }
 
     /// Branches on this same snapshot, for joining host names to live references.

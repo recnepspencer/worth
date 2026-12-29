@@ -297,6 +297,23 @@
       "why": "projected probes belong to the pinned read path in disclose"
     },
     {
+      "id": "host-history-movements",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "names": ["undo_keeping", "redo"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/history/mod.rs", "fn": "undo"},
+        {"file": "crates/worth-query-host/src/history/redo.rs", "fn": "RedoOffer::publish"}
+      ],
+      "why": "only the history module may publish a fenced Home undo or redo"
+    },
+    {
+      "id": "host-qualified-history-movements",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "path", "paths": [["Home", "undo_keeping"], ["Home", "redo"]]},
+      "allow": [],
+      "why": "qualified Home calls bypass history offers and movement receipts"
+    },
+    {
       "id": "host-spine-read-door",
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},
@@ -324,6 +341,24 @@
       "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"], ["ReadView", "edge_diff_from"]]},
       "allow": [],
       "why": "bypasses the pinned history methods through a qualified ReadView call"
+    },
+    {
+      "id": "live-cursor-drain",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "receivers": ["cursor"], "names": ["poll"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/live/changes.rs", "fn": "Changes::poll"},
+        {"file": "crates/worth-query-host/src/live/page.rs", "fn": "Live::drive"},
+        {"file": "crates/worth-query-host/src/live/record.rs", "fn": "RecordWatch::changed"}
+      ],
+      "why": "drains a live cursor outside the three readers that settle its debt; a new reader must call `LiveCursor::delivered` once it told what the cursor owed, and never before"
+    },
+    {
+      "id": "live-cursor-drain-qualified",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "path", "paths": [["LiveCursor", "poll"]]},
+      "allow": [],
+      "why": "drains a live cursor through a qualified call, past the rule that confines its three readers"
     },
     {
       "id": "host-spine-write-doors",

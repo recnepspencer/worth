@@ -17,15 +17,14 @@ pub use provider::{Dispatch, Probe, ProviderAttempt};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_relational::{
-    CommitStage, DbRoot, DerivedReport, GatePass, GatedOp, LogPosition, PendingSpends, Staged,
-    SystemCluster, PRESENCE,
+    CommitStage, DbRoot, DerivedReport, ExpectedHeadToken, GatePass, GatedOp, LogPosition,
+    PendingSpends, Staged, SystemCluster, PRESENCE,
 };
 
 /// What a committed delta did.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt {
-    commit: Option<CommitId>,
-    branch: Option<BranchId>,
+    head: Option<ExpectedHeadToken>,
     stamp: Stamp,
     need: Option<Need>,
     effects: Vec<u64>,
@@ -33,12 +32,17 @@ pub struct Receipt {
     stages: Vec<CommitStage>,
 }
 impl Receipt {
+    /// The exact reference after this decision, before later writes in the same batch.
+    pub fn head(&self) -> Option<ExpectedHeadToken> {
+        self.head
+    }
+
     /// The commit published, or the branch head moved to.
     pub fn commit(&self) -> Option<CommitId> {
-        self.commit
+        self.head.map(|head| head.head())
     }
     pub fn branch(&self) -> Option<BranchId> {
-        self.branch
+        self.head.map(|head| head.branch())
     }
     /// The WAL position of the record; `0` when nothing was written.
     pub fn lsn(&self) -> u64 {
@@ -67,7 +71,7 @@ impl Receipt {
 }
 #[derive(Default)]
 pub(crate) struct Details {
-    pub(crate) unchanged_head: Option<(BranchId, CommitId)>,
+    pub(crate) unchanged_head: Option<ExpectedHeadToken>,
     pub(crate) derived: DerivedReport,
     pub(crate) stages: Vec<CommitStage>,
     /// Landed with the change, once its cut has flushed.
@@ -75,8 +79,7 @@ pub(crate) struct Details {
 }
 
 struct Change {
-    commit: Option<CommitId>,
-    branch: Option<BranchId>,
+    head: Option<ExpectedHeadToken>,
     at: LogPosition,
     effects: Vec<u64>,
     need: Need,
@@ -208,14 +211,10 @@ impl<'a, E, T> Cut<'a, E, T> {
                     details,
                 } = candidate;
                 let receipt = |change: Option<Change>| Receipt {
-                    commit: change
+                    head: change
                         .as_ref()
-                        .and_then(|c| c.commit)
-                        .or(details.unchanged_head.map(|(_, id)| id)),
-                    branch: change
-                        .as_ref()
-                        .and_then(|c| c.branch)
-                        .or(details.unchanged_head.map(|(id, _)| id)),
+                        .and_then(|c| c.head)
+                        .or(details.unchanged_head),
                     stamp: change.as_ref().map_or(Stamp::ZERO, |c| c.at.stamp),
                     need: change.as_ref().map(|c| c.need),
                     effects: change.map_or_else(Vec::new, |c| c.effects),

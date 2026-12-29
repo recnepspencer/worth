@@ -75,7 +75,8 @@ fn an_undo_on_main_then_a_sender_retry_never_lands_the_delivery_again() -> Test 
     let key = mount.receive(&sent, &body)?.key;
     worker.drain_due()?;
     assert_eq!(w.payments()?, [(1, 1)]);
-    w.home.session(w.people.billing)?.history().undo()?;
+    let billing = w.home.session(w.people.billing)?;
+    billing.history().undo(&billing.expected_head()?)?;
     assert_eq!(w.payments()?, [], "the undo took the payment back");
     assert_eq!(
         mount.receive(&sent, &body)?.status,

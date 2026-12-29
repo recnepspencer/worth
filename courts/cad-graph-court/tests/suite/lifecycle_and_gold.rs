@@ -270,8 +270,17 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
         .unwrap();
     parts.home.close().unwrap();
     let head = parts.home.branch(MAIN).unwrap().head();
-    refused(parts.home.undo(MAIN, None));
-    refused(parts.home.redo(MAIN, None));
+    refused(
+        parts
+            .home
+            .undo(&parts.home.expected_head(MAIN).unwrap(), None),
+    );
+    refused(
+        parts
+            .home
+            .expected_head(MAIN)
+            .and_then(|head| parts.home.redo(&head, &head, None)),
+    );
     refused(
         parts
             .home
