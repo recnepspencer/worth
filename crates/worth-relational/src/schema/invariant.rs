@@ -7,7 +7,9 @@
 //! the transaction's tracked draft, so the writer fence re-proves every
 //! row a rule relied on before it rebases the commit onto a moved head.
 
+mod attempt;
 mod changes;
+pub(crate) use attempt::Attempt;
 pub(crate) use changes::ChangeCheck;
 pub use changes::InvariantChanges;
 
@@ -27,11 +29,7 @@ pub(crate) type ScopePrepare =
 
 /// Decides one scope over the rows it holds, in id order.
 pub(crate) type ScopeCheck = Arc<
-    dyn Fn(
-            InvariantScope,
-            &[ScopedRow],
-            Option<super::GateReads<'_>>,
-        ) -> Result<(), InvariantRefusal>
+    dyn Fn(InvariantScope, &[ScopedRow], super::CheckReads<'_>) -> Result<(), InvariantRefusal>
         + Send
         + Sync,
 >;
@@ -68,11 +66,7 @@ impl InvariantDecl {
         (name, table): (&'static str, TableId),
         reads: &[SchemaAspectId],
         prepare: impl Fn(ChangedRow) -> Result<InvariantScope, InvariantRefusal> + Send + Sync + 'static,
-        check: impl Fn(
-                InvariantScope,
-                &[ScopedRow],
-                Option<super::GateReads<'_>>,
-            ) -> Result<(), InvariantRefusal>
+        check: impl Fn(InvariantScope, &[ScopedRow], super::CheckReads<'_>) -> Result<(), InvariantRefusal>
             + Send
             + Sync
             + 'static,

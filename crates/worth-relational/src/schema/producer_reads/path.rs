@@ -8,11 +8,12 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
 impl Unproduced {
-    /// A pending input has no publishable result. Keep its graph wait intact.
+    /// A pending input or a stopped request has no publishable result. Keep
+    /// its graph wait, or the stop, intact.
     pub fn into_refusal(self) -> Result<String, Self> {
         match self.0 {
             Fault::Refused(reason) => Ok(reason),
-            Fault::Pending(_) => Err(self),
+            Fault::Pending(_) | Fault::Stopped(_) => Err(self),
         }
     }
 }

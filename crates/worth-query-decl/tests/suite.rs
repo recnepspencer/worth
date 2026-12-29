@@ -50,4 +50,15 @@ mod suite {
     mod storage_laws;
     mod table_collisions;
     mod target_and_action_abilities;
+
+    use worth_query_decl::CheckReads;
+
+    /// What a host that neither bounds the check nor lets it look beyond its
+    /// rows hands it.
+    fn no_lookups() -> CheckReads<'static> {
+        CheckReads {
+            charge: &|_| Ok(()),
+            lookups: None,
+        }
+    }
 }

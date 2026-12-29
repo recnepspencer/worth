@@ -11,6 +11,7 @@ use worth_query_decl::{
     Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow, WorthSchema,
 };
 
+use super::no_lookups;
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 
 #[derive(WorthSchema)]
@@ -211,7 +212,7 @@ fn project(slot: u64, archived: bool) -> StoredRow {
 
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
     let scope = rule.prepare(&ChangedRow::new(row.entity(), SCOPE))?;
-    rule.check(scope, &[row], None)
+    rule.check(scope, &[row], no_lookups())
 }
 
 fn refused(outcome: Result<(), Error>, says: &str) {

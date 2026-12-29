@@ -10,6 +10,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{Error, ReadView, Resolutions, Side, MAIN};
 use worth_store::{BlobId, RamDisk};
 
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{clock, open, principal, LABEL, NODE};
 use super::{cell, fork, home, row, schema, send, sweep, READER};
 
@@ -139,7 +140,9 @@ impl World {
             return;
         }
         let side = [Side::Source, Side::Target][self.pick(2)];
-        let found = self.home.preview_merge(into, from, &Resolutions::new());
+        let found = self
+            .home
+            .preview_merge(into, from, &Resolutions::new(), &unbounded_work());
         let mut options = MergeOptions::default();
         for conflict in &found.unwrap().conflicts {
             options.resolutions.choose(conflict, side);

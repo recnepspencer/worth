@@ -4,6 +4,7 @@
 use worth_id::ScopeKey;
 use worth_relational::{ConflictKind, Resolutions};
 
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{text, NODE};
 use super::{
     counter, home, increment, int, itf, string, BranchId, DurabilityPolicy, EntityId, Error,
@@ -68,7 +69,9 @@ fn the_scope_move_trace_matches_both_cluster_placements_and_merge_outcomes() {
         record("MoveScope", dest, "moved");
         home.act(MAIN, |tx| increment(tx, row)).unwrap();
         record("edit", 0, "edited");
-        let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+        let preview = home
+            .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+            .unwrap();
         let result = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
         let outcome = match (&preview.conflicts[..], result) {
             ([], Ok(_)) => "merged",

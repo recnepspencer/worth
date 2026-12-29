@@ -16,6 +16,8 @@ use worth_value::Value;
 pub(crate) struct Probes {
     pub(crate) candidates: u64,
     pub(crate) hits: u64,
+    /// The units the producer charged for the answer.
+    pub(crate) charged: u64,
 }
 
 type Entry = (u64, EntityId, Vec<u8>);

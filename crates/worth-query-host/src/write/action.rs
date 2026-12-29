@@ -171,8 +171,9 @@ impl<'a> ActionRun<'a> {
     /// Seal approvals against the committed subject before any caller writes.
     pub(super) fn seal(&self, core: &Core, tx: &mut Tx) -> Result<(), Error> {
         if let Some(proposal) = self.approved {
+            let work = core.review_work();
             core.rel
-                .spend_approval(tx, proposal, self.proof, self.admission)
+                .spend_approval(tx, proposal, self.proof, self.admission, &work)
                 .map_err(|e| {
                     if matches!(
                         e,

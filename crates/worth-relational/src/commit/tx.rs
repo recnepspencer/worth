@@ -371,15 +371,16 @@ impl Tx {
         Ok(rows)
     }
     /// Runs one stage of an ordered batch: `stage` writes, then every law
-    /// its writes can affect is checked. A refusal names the stage; the
+    /// its writes can affect is checked under `work`. A refusal names the stage; the
     /// caller drops the transaction to roll back all stages at once.
     pub fn stage(
         &mut self,
+        work: &worth_exec::Work,
         stage: impl FnOnce(&mut Self) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let index = self.stages;
         self.stages += 1;
-        let checked = stage(self).and_then(|()| self.check(None));
+        let checked = stage(self).and_then(|()| self.check(work));
         checked.map_err(|cause| Error::Stage {
             stage: index,
             cause: Box::new(cause),

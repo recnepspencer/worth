@@ -13,6 +13,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{
     admit, as_actor, clock, open, principal, text, ACTOR, LABEL, LINK, NAMES, NODE, OTHER, SCOPE,
 };
@@ -375,7 +376,13 @@ fn a_review_lists_a_kept_link_only_to_a_reader_of_its_row() {
         let (review, _) = world
             .home
             .ref_transaction(MAIN, reader.into())
-            .review_merge(world.fork, &plan, reader, &Default::default())
+            .review_merge(
+                world.fork,
+                &plan,
+                reader,
+                &Default::default(),
+                &unbounded_work(),
+            )
             .unwrap();
         assert!(review.preview.conflicts.is_empty());
         let landed = review.landed.unwrap();

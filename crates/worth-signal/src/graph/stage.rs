@@ -151,7 +151,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         work.map_ordered(&ready, |piece, &node| {
             piece.charge(1, ChargedBytes::ZERO)?;
             let mut observations = None;
-            let result = self.evaluate_with(node, Some(wave), |_, reads| {
+            let result = self.evaluate_with(node, (Some(wave), piece), |_, reads| {
                 let (value, record) = compute(self.id(node), reads)?;
                 observations = Some(record);
                 Ok(value)
@@ -166,12 +166,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     pub(super) fn note_unbound(
         &self,
-        wave: Option<&super::wave::Wave<'_, K, R>>,
+        speculation: Option<&super::wave::Speculation<K>>,
         (key, reader): (&K, NodeId),
     ) {
-        let local = wave
-            .and_then(|wave| wave.speculation)
-            .map(|obs| &obs.missing);
+        let local = speculation.map(|observed| &observed.missing);
         if let Some(missing) = local.or(self.branch.scratch.unbound.as_ref()) {
             missing
                 .lock()

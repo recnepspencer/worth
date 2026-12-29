@@ -1,5 +1,6 @@
 //! Whoever lands a merge is told what settling it took. Another reader's
 //! preview of the same merge must not show in that, and saves nothing.
+use super::super::fixture::unbounded_work;
 use super::*;
 use std::sync::Mutex;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
@@ -24,6 +25,7 @@ pub(super) fn review(asked: RefTransaction<'_>, work: BranchId, by: Reader) {
             &Resolutions::new(),
             by.principal(),
             &Default::default(),
+            &unbounded_work(),
         )
         .unwrap();
     assert!(landing.preview.conflicts.is_empty());

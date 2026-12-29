@@ -10,6 +10,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, SCOPE};
 use super::governed::{
     distinct, fork, govern_merges, grant, home, item, item_in, no_bad_in_scope, schema, ALICE,
@@ -33,7 +34,13 @@ fn readiness(home: &Home) -> ApprovalReadiness {
     let resolutions = Resolutions::new();
     let reviewed = home
         .ref_transaction(MAIN, principal(ALICE).into())
-        .review_merge(FEATURE, &resolutions, principal(ALICE), &Default::default());
+        .review_merge(
+            FEATURE,
+            &resolutions,
+            principal(ALICE),
+            &Default::default(),
+            &unbounded_work(),
+        );
     reviewed.unwrap().1
 }
 

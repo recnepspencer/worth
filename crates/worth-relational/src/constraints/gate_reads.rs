@@ -4,7 +4,7 @@ use super::followed::read_row;
 use crate::indexes::{IndexProbe, IndexQuery, IndexSet};
 use crate::regions::Lane;
 use crate::rows::{in_range, named, out_range, Draft, RowSpace};
-use crate::schema::{EdgeDirection, GateReads, Schema, ScopedRow};
+use crate::schema::{Attempt, CheckReads, EdgeDirection, GateReads, Schema, ScopedRow};
 use crate::Error;
 use std::cell::RefCell;
 use worth_authz::Audience;
@@ -43,15 +43,18 @@ pub(crate) struct RuleIndexes<'a> {
     pub(crate) fence: Option<(&'a IndexSet, &'a mut Vec<IndexProbe>)>,
 }
 
-// A law cannot catch a storage or budget failure and vote to commit.
-fn record<T>(failure: &RefCell<Option<Error>>, result: Result<T, Error>) -> Option<T> {
-    match result {
-        Ok(value) => Some(value),
-        Err(error) => {
-            failure.borrow_mut().get_or_insert(error);
-            None
-        }
-    }
+/// Decides a scope that reads nothing beyond its rows. The check can still
+/// charge `work`, and a stop it met refuses the decision.
+pub(super) fn decide_rows<T>(
+    work: &Work,
+    check: impl FnOnce(CheckReads<'_>) -> T,
+) -> Result<T, Error> {
+    let attempt = Attempt::begin(work)?;
+    let answer = check(CheckReads {
+        charge: &|units| attempt.charge(units).ok(),
+        lookups: None,
+    });
+    attempt.conclude(answer)
 }
 
 impl RuleIndexes<'_> {
@@ -61,36 +64,36 @@ impl RuleIndexes<'_> {
         draft: &mut Draft,
         (prior, changed): (&RowSpace, &[ScopedRow]),
         access: &mut RuleAccess<'_>,
-        check: impl FnOnce(GateReads<'_>) -> T,
+        check: impl FnOnce(CheckReads<'_>) -> T,
     ) -> Result<T, Error> {
         let work = self.work;
         let start = work.ledger().work_units();
         let reader = RefCell::new((self, draft, access));
-        let failure = RefCell::new(None);
+        let attempt = Attempt::begin(work)?;
         let probe = |aspect, owner, query: IndexQuery| {
-            let (indexes, draft, access) = &mut *reader.borrow_mut();
-            record(
-                &failure,
-                indexes.probe((table, fields), draft, access, (aspect, owner), &query),
-            )
+            let probe = || {
+                let (indexes, draft, access) = &mut *reader.borrow_mut();
+                indexes.probe((table, fields), draft, access, (aspect, owner), &query)
+            };
+            attempt.step(probe).ok()
         };
         let before = |kind, id, direction| {
-            let (indexes, draft, access) = &mut *reader.borrow_mut();
-            record(
-                &failure,
-                indexes.endpoints((prior, changed), draft, access, (kind, id, direction)),
-            )
+            let endpoints = || {
+                let (indexes, draft, access) = &mut *reader.borrow_mut();
+                indexes.endpoints((prior, changed), draft, access, (kind, id, direction))
+            };
+            attempt.step(endpoints).ok()
         };
         let reads = GateReads {
             work: &|| work.ledger().work_units() - start,
             probe: &probe,
             before: &before,
         };
-        let decision = check(reads);
-        match failure.into_inner() {
-            Some(error) => Err(error),
-            None => Ok(decision),
-        }
+        let answer = check(CheckReads {
+            charge: &|units| attempt.charge(units).ok(),
+            lookups: Some(reads),
+        });
+        attempt.conclude(answer)
     }
 
     fn probe(

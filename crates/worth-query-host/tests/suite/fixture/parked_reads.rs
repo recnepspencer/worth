@@ -1,12 +1,14 @@
-//! Media whose chosen reads wait, so a test can act in the middle of one.
+//! Media whose chosen reads wait, so a test can act in the middle of one, or
+//! whose page reads fail while a test says so.
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_query_host::{RamDisk, RamMedia};
 use worth_store::{
-    AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
+    AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength, WriterLease,
 };
 
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -17,6 +19,7 @@ pub struct ParkedReads<F> {
     parks: F,
     parked: SyncSender<()>,
     resume: Mutex<Receiver<()>>,
+    failing: FailingReads,
 }
 
 /// The test's end of a [`ParkedReads`].
@@ -36,6 +39,48 @@ impl Parked {
     }
 }
 
+/// Fails the page reads of its disk for as long as one closure runs.
+#[derive(Clone, Default)]
+pub struct FailingReads {
+    armed: Arc<AtomicBool>,
+    refused: Arc<AtomicU64>,
+}
+
+impl FailingReads {
+    /// A disk no read of which waits, and what makes its page reads fail.
+    pub fn of(disk: &RamDisk) -> (ParkedReads<fn(&str, u64) -> bool>, Self) {
+        let (mut media, _) = ParkedReads::of(disk, (|_, _| false) as fn(&str, u64) -> bool);
+        let failing = Self::default();
+        media.failing = failing.clone();
+        (media, failing)
+    }
+
+    pub fn during<T>(&self, run: impl FnOnce() -> T) -> T {
+        self.armed.store(true, Ordering::SeqCst);
+        let answer = run();
+        self.armed.store(false, Ordering::SeqCst);
+        answer
+    }
+
+    /// How many reads failed so far.
+    pub fn refused(&self) -> u64 {
+        self.refused.load(Ordering::SeqCst)
+    }
+
+    fn check(&self, name: &str) -> Result<(), Error> {
+        if !self.armed.load(Ordering::SeqCst) || !name.starts_with("pages/") {
+            return Ok(());
+        }
+        self.refused.fetch_add(1, Ordering::SeqCst);
+        Err(Error::Media {
+            op: MediaOp::Read,
+            name: name.to_owned(),
+            kind: std::io::ErrorKind::Other,
+            detail: "the test failed this read".to_owned(),
+        })
+    }
+}
+
 impl<F: Fn(&str, u64) -> bool + Send + Sync> ParkedReads<F> {
     pub fn of(disk: &RamDisk, parks: F) -> (Self, Parked) {
         let (parked, arrived) = sync_channel(1);
@@ -45,6 +90,7 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> ParkedReads<F> {
             parks,
             parked,
             resume: Mutex::new(resume),
+            failing: FailingReads::default(),
         };
         (media, Parked { arrived, release })
     }
@@ -56,6 +102,7 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> Media for ParkedReads<F> {
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        self.failing.check(name)?;
         if (self.parks)(name, offset) {
             self.parked.send(()).unwrap();
             let resume = self.resume.lock().unwrap();

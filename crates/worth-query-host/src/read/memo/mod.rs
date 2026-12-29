@@ -60,8 +60,9 @@ struct Inherited {
 #[derive(Default)]
 struct Call {
     inherited: Inherited,
-    // Only this callback decides how its own read errors are handled.
+    // A typed callback cannot handle a refused read. An untyped one can.
     typed: bool,
+    // What overrides the callback's answer. A stop of the request always does.
     refusal: RefCell<Option<Error>>,
     evidence: RefCell<Evidence>,
     suspended: std::cell::Cell<bool>,

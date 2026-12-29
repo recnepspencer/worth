@@ -1,6 +1,6 @@
 //! Ceilings refuse at the same item, with the same ledger, under every policy.
-use worth_exec::{issue_root_work, uncancellable_token};
-use worth_exec::{ChargedBytes, Error};
+use worth_exec::{issue_root_work, scratch_work, uncancellable_token};
+use worth_exec::{CancellationSource, ChargedBytes, Error, Work};
 
 use crate::policies;
 
@@ -100,4 +100,53 @@ fn a_charge_whose_exact_sum_passes_u64_max_passes_a_u64_max_ceiling() {
     );
     work.charge(1, ChargedBytes::new(1)).unwrap();
     assert_eq!(work.ledger().work_units(), u64::MAX);
+}
+
+#[test]
+fn scratch_work_shares_the_ceilings_and_the_cancellation_but_not_the_spending() {
+    let source = CancellationSource::new();
+    let parent = issue_root_work(
+        policies()[1],
+        crate::budget(Some(100), None),
+        source.token(),
+    );
+    parent.charge(60, ChargedBytes::ZERO).unwrap();
+    let scratch = scratch_work(&parent);
+    scratch.charge(90, ChargedBytes::ZERO).unwrap();
+    assert_eq!(
+        scratch.charge(20, ChargedBytes::ZERO),
+        Err(Error::WorkCeilingReached { ceiling: 100 })
+    );
+    drop(scratch);
+    assert_eq!(parent.ledger().work_units(), 60);
+    parent.charge(40, ChargedBytes::ZERO).unwrap();
+    let scratch = scratch_work(&parent);
+    source.cancel();
+    assert_eq!(scratch.checkpoint(), Err(Error::Cancelled));
+}
+
+#[test]
+fn a_request_counts_what_any_piece_of_it_refused_and_nothing_else() {
+    for policy in policies() {
+        let source = CancellationSource::new();
+        let work = issue_root_work(policy, crate::budget(Some(100), None), source.token());
+        let refusals = work.refusals();
+        let hidden = |work: &Work, units| {
+            let _hidden = work.charge(units, ChargedBytes::ZERO);
+        };
+        hidden(&work, 10);
+        assert_eq!(refusals.seen(), 0);
+        let pieces = work.map_ordered(&[101u64, 1], |piece, &units| {
+            hidden(piece, units);
+            Ok::<_, Error>(())
+        });
+        pieces.unwrap();
+        let charged = refusals.seen();
+        assert!(charged > 0, "{policy:?}");
+        hidden(&scratch_work(&work), 101);
+        assert_eq!(refusals.seen(), charged, "scratch work is its own");
+        source.cancel();
+        hidden(&work, 0);
+        assert_eq!(refusals.seen(), charged + 1);
+    }
 }

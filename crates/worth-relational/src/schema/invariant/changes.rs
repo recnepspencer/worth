@@ -1,12 +1,12 @@
 //! The declared inputs and per-candidate evidence of a changed-row rule.
 
 use crate::schema::ChangeInputs;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use worth_id::EntityId;
 
-use super::{InvariantDecl, InvariantInput, InvariantRefusal, ScopedRow};
+use super::{Attempt, InvariantDecl, InvariantInput, InvariantRefusal, ScopedRow};
 use crate::rows::Draft;
 use crate::Error;
 
@@ -20,12 +20,19 @@ type Images = (Option<ScopedRow>, Option<ScopedRow>);
 pub struct InvariantChanges<'a> {
     pub(crate) inputs: &'a ChangeInputs,
     pub(crate) draft: RefCell<&'a mut Draft>,
-    pub(crate) failure: Cell<Option<Error>>,
+    pub(crate) attempt: Attempt<'a>,
     pub(crate) rows: Vec<Images>,
     pub(crate) links: Vec<(u32, EntityId, EntityId, bool)>,
 }
 
 impl InvariantChanges<'_> {
+    /// Charges `units` of work to the commit or preview deciding this
+    /// candidate. A refusal ends the decision with that stop, whatever the
+    /// rule answers. Zero units only ask whether it was stopped.
+    pub fn charge(&self, units: u64) -> Result<(), Error> {
+        self.attempt.charge(units)
+    }
+
     /// Before and after, sorted by entity id.
     pub fn rows(&self) -> &[Images] {
         &self.rows

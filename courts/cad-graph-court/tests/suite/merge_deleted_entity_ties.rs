@@ -13,6 +13,7 @@ use worth_relational::{
 use worth_value::Value;
 
 use super::part_graph::{blank, Parts, ADMIN, BOX, LABELS_IN, LINK, PARTS, ROOT, SEEN, SHAPE};
+use super::unbounded_work;
 
 pub(super) fn fork(parts: &Parts) -> BranchId {
     parts
@@ -54,7 +55,7 @@ fn rows(parts: &Parts, cluster: u64) -> u64 {
 pub(super) fn merge_resolving(parts: &Parts, from: BranchId, side: Side) -> ConflictKind {
     let preview = parts
         .home
-        .preview_merge(MAIN, from, &Resolutions::new())
+        .preview_merge(MAIN, from, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let [conflict] = preview.conflicts[..] else {
         panic!("one conflict: {:?}", preview.conflicts);
@@ -210,7 +211,10 @@ fn keeping_the_modifying_side_restores_the_deleted_entity() {
     boxed(&parts, MAIN, doomed);
     delete(&parts, side, doomed);
     let mut resolutions = Resolutions::new();
-    let preview = parts.home.preview_merge(MAIN, side, &resolutions).unwrap();
+    let preview = parts
+        .home
+        .preview_merge(MAIN, side, &resolutions, &unbounded_work())
+        .unwrap();
     resolutions.choose(&preview.conflicts[0], Side::Target);
     let options = MergeOptions {
         resolutions,

@@ -14,6 +14,9 @@
     {"name": "ExecDeterminism.map_vector", "type": "ExecDeterminism.mapObservations = ExecDeterminism.mapVector"},
     {"name": "ExecDeterminism.stage_vector", "type": "ExecDeterminism.stageObservations = ExecDeterminism.stageVector"},
     {"name": "ExecDeterminism.wave_vector", "type": "ExecDeterminism.waveObservations = ExecDeterminism.waveVector"},
-    {"name": "ExecDeterminism.missing_conflict_changes_state", "type": "ExecDeterminism.observe (ExecDeterminism.waves ExecDeterminism.blind [] 7 [ExecDeterminism.slots ExecDeterminism.firstWave]) ≠ ExecDeterminism.observe (ExecDeterminism.serial ExecDeterminism.blind [] 7 (ExecDeterminism.slots ExecDeterminism.firstWave))"}
+    {"name": "ExecDeterminism.missing_conflict_changes_state", "type": "ExecDeterminism.observe (ExecDeterminism.waves ExecDeterminism.blind [] 7 [ExecDeterminism.slots ExecDeterminism.firstWave]) ≠ ExecDeterminism.observe (ExecDeterminism.serial ExecDeterminism.blind [] 7 (ExecDeterminism.slots ExecDeterminism.firstWave))"},
+    {"name": "ExecDeterminism.stopped_decision_never_admits", "type": "open ExecDeterminism in ∀ (r : Reader) {A : Type} (c : Callback r A) (s : r.S) (first : r.E) (later : List r.E), (refusals r c s).1 = first :: later → decision r c s none = .error first"},
+    {"name": "ExecDeterminism.refused_only_by_the_reader", "type": "open ExecDeterminism in ∀ (r : Reader) {A : Type} (c : Callback r A) (s : r.S), (refusals r c s).1 = [] → decision r c s none = .ok (refusals r c s).2.1"},
+    {"name": "ExecDeterminism.decision_vector", "type": "ExecDeterminism.decisionObservations = ExecDeterminism.decisionVector"}
   ]
 }

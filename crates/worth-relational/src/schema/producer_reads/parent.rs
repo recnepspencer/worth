@@ -170,7 +170,8 @@ impl<'r> DerivedReads<'r, '_> {
         child: Option<(&[u8], &[u8])>,
     ) -> Result<DerivedOutput, Unproduced> {
         let result = self.run(decl, child);
-        let uncaught = self.undisclosed
+        let uncaught = self.stopped.is_some()
+            || self.undisclosed
             || self.pending.is_some()
             || self.fault.is_some()
             || self.standing.is_some();

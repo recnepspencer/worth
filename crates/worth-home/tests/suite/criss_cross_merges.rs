@@ -7,6 +7,7 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, MAIN};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{home, labelled, text, LABEL};
 
 fn set(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) {
@@ -56,7 +57,7 @@ fn a_criss_cross_merge_never_reverts_a_later_change_to_a_merged_row() {
         };
         set(&home, target, node, name, 0);
         let preview = home
-            .preview_merge(target, source, &Resolutions::new())
+            .preview_merge(target, source, &Resolutions::new(), &unbounded_work())
             .unwrap();
         assert_eq!(preview.conflicts.len(), 1, "left reverts: {reverting_left}");
         assert_eq!(preview.conflicts[0].kind(), ConflictKind::BasesDisagree);

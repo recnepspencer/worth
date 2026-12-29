@@ -66,6 +66,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             &choices.choices,
             &self.intent,
             (choices.binding.target_head, expected),
+            &self.core().review_work(),
         )?;
         Ok(())
     }
@@ -298,9 +299,10 @@ pub(super) fn saved_review<P: WorthProgram>(
     intent: &crate::BranchIntent,
 ) -> Result<Option<MergeReview<P>>, Error> {
     require_review(core, reader, target, source)?;
+    let pair = BranchMergePair { target, source };
+    let work = core.review_work();
     let Some((choices, landing, readiness)) =
-        core.rel
-            .resume_merge_review(BranchMergePair { target, source }, reader, intent)?
+        (core.rel).resume_merge_review(pair, reader, intent, &work)?
     else {
         return Ok(None);
     };

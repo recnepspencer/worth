@@ -5,6 +5,7 @@ use super::{proposal::Publication, ApprovalReadiness, BranchIntent, Home, MergeL
 use crate::{Error, ReleaseFence};
 use std::sync::Arc;
 use worth_authz::Ability;
+use worth_exec::Work;
 use worth_id::{BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
@@ -40,9 +41,10 @@ impl Home {
         choices: &Resolutions,
         intent: &BranchIntent,
         expected: (CommitId, ApprovalDigest),
+        work: &Work,
     ) -> Result<Receipt, Error> {
         let preview = admit::<PreviewMergeOp>(&self.shared.admission)?;
-        let draft = self.review_draft(&preview, pair, reader, choices, intent, expected)?;
+        let draft = self.review_draft((&preview, work), pair, reader, choices, intent, expected)?;
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let row = draft.cell()?;
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
@@ -64,7 +66,7 @@ impl Home {
     /// discover, using one pinned root throughout.
     fn review_draft(
         &self,
-        preview: &GatePass<PreviewMergeOp>,
+        preview: (&GatePass<PreviewMergeOp>, &Work),
         pair: BranchMergePair,
         reader: Reader,
         choices: &Resolutions,
@@ -139,6 +141,7 @@ impl Home {
         pair: BranchMergePair,
         reader: Reader,
         intent: &BranchIntent,
+        work: &Work,
     ) -> Result<Option<(Resolutions, MergeLanding, ApprovalReadiness)>, Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
@@ -159,7 +162,7 @@ impl Home {
             let choices = resolutions(&draft);
             let publication = Publication::new(intent, None, crate::proposal::Route::Merge(None));
             let mut review = self.reviewed(
-                &pass,
+                (&pass, work),
                 &root,
                 pair,
                 (&choices, &publication),
@@ -169,7 +172,7 @@ impl Home {
                 return Err(Error::MergePlanChanged);
             }
             let readiness =
-                self.readiness_of(&root, pair, &mut review, (reader, reader.principal()))?;
+                self.readiness_of(&root, pair, &mut review, (reader, reader.principal()), work)?;
             Ok(Some((choices, review.landing, readiness)))
         })
     }

@@ -73,6 +73,7 @@ impl<P: WorthProgram> MergeReview<P> {
             binding.target_head,
             reader,
             &resolutions.choices,
+            &core.review_work(),
             |preview| PinnedSnapshot::inspect_preview(&core, preview, reader, f),
         )
     }

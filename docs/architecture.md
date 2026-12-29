@@ -416,6 +416,29 @@ before admitting the next item. A stop observed inside a child still latches
 immediately there. The caller receives a new state only after the last wave
 succeeds.
 
+**Stops and faults inside a callback.** Only the `Work` a request runs under
+may report a stop: a spent budget, a cancellation or a timeout. Only the
+store may report a read it could not make. A rule, scoped invariant, gate or
+producer meets both through the reader it is handed, and the reader keeps
+the first one. When the callback returns, that stop or fault is the answer,
+whether the callback passed or named a violation: a fault wins over a
+violation, since the callback decided over rows it did not have. So neither
+becomes a rule violation, a stored refusal or a settled output, and the head
+does not move. Every such callback can charge the request for its own work
+(`RuleChanges::charge`, `ScopeRows::charge`, `ProducerReads::charge` and
+those of path and pair readers), with or without declared lookups; zero
+units only ask whether the request stopped. A stop met by a memoized child
+ends every demand around it, typed or not. A nested scope's own ceiling
+(`Work::nested`) stays local to that scope. A demand is kept for other
+requests only if its job was refused nothing while it ran
+(`Work::refusals`), so a child that hides a refused charge leaves no partial
+answer behind. Lean `stopped_attempt` proves this for every callback.
+
+A merge preview, review or readiness spends the bounded root its host issued
+(`HomeConfig::max_job_budget`), its trial settlement included. A durable
+seal, a reconcile and a gate at the writer keep their own root, which no
+caller cancels.
+
 ## 3. The fail-closed front door
 
 The relational lifecycle decides which operations may enter. Closing stops

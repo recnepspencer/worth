@@ -1,5 +1,6 @@
 use super::{Call, Confined, Error, MemoDisclosure, PinnedSnapshot, Reading, WorthProducer};
 use std::sync::Arc;
+use worth_exec::Refusals;
 use worth_query_decl::encode_atomic;
 impl<P> PinnedSnapshot<P> {
     pub(super) fn compute<W: WorthProducer, F: From<Error>>(
@@ -13,6 +14,7 @@ impl<P> PinnedSnapshot<P> {
         let pinned = &self.pinned;
         let snapshot = Self {
             pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
+            refusals: self.refusals.clone(),
             program: self.program,
         };
         let rows = reading.named_rows();
@@ -33,6 +35,8 @@ impl<P> PinnedSnapshot<P> {
             relation: reading.relation,
             fields: decl.memo_footprint().map(|f| f.fields()),
         };
+        let refused = || self.refusals.as_ref().map(Refusals::seen);
+        let before = refused();
         let settlement = &pinned.core.lowered.settlement;
         let produced = settlement
             .confine(F::from, || produce(&confined))
@@ -46,6 +50,8 @@ impl<P> PinnedSnapshot<P> {
         }
         let evidence = call.evidence.get_mut();
         let own = snapshot.pinned()?.answer_views()?;
+        // The callback may have hidden a refused charge and answered.
+        evidence.incomplete |= refused() != before;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
         evidence.computed(pinned, own);

@@ -12,6 +12,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, text, LABEL, LINK, NODE, SCOPE};
 
 pub(crate) const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(2);
@@ -77,7 +78,9 @@ pub(crate) fn resolving(
 ) -> Resolutions {
     let mut resolutions = Resolutions::new();
     for _ in 0..2 {
-        let preview = home.preview_merge(MAIN, fork, &resolutions).unwrap();
+        let preview = home
+            .preview_merge(MAIN, fork, &resolutions, &unbounded_work())
+            .unwrap();
         for conflict in &preview.conflicts {
             let kind = conflict.kind();
             assert!(

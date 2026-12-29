@@ -29,6 +29,11 @@ MUTANTS = [
     ("report the proposal instead of the staged write", ".ok (s ++ [w], w)", ".ok (s ++ [w], d)"),
     ("report the original key after retry", ".ok (s ++ [w], w)",
      ".ok (s ++ [w], if r == 6 then r else w)"),
+    ("let the answer outrank the kept refusal",
+     "    match kept with\n    | some refusal => .error refusal\n    | none => .ok answer",
+     "    match kept with\n    | _ => .ok answer"),
+    ("keep only the last refusal", "(kept.or asked.1)", "(asked.1.or kept)"),
+    ("forget what was kept at a step that fits", "(kept.or asked.1)", "asked.1"),
 ]
 
 

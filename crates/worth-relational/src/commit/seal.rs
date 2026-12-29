@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy};
+use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
@@ -113,6 +113,12 @@ fn unchanged_keys(tx: &Tx, snapshot: &[Restamp]) -> Result<BTreeSet<RowKey>, Err
     Ok(unchanged)
 }
 
+/// The root work of one durable commit: `tx`'s own budget, and no token. A
+/// commit whose caller gives up either lands whole or refuses by itself.
+pub(super) fn durable_work(tx: &Tx, policy: ExecutionRequestPolicy) -> Work {
+    issue_root_work(policy, tx.budget, uncancellable_token())
+}
+
 pub(crate) fn seal(
     mut tx: Tx,
     mut merge: Option<MergeSeal<'_>>,
@@ -128,7 +134,7 @@ pub(crate) fn seal(
             None => false,
         };
     }
-    let work = issue_root_work(policy, tx.budget, uncancellable_token());
+    let work = durable_work(&tx, policy);
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
@@ -152,7 +158,7 @@ pub(crate) fn seal(
     let settled = settle_derived(&mut tx, &work)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
-    tx.check(Some(&work))?;
+    tx.check(&work)?;
     settle_postures(&tx.postures, &mut tx.rows)?;
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;

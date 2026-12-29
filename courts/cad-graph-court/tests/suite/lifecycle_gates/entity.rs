@@ -6,6 +6,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::super::unbounded_work;
 use super::world::{World, GRANTED, ITEM, VALUE};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +50,9 @@ fn concurrent_edit(stage: EntityLifecycle) -> Option<ConflictKind> {
     if stage == EntityLifecycle::Live {
         world.home.act(MAIN, |tx| write(tx, entity, 41)).unwrap();
     }
-    let preview = world.home.preview_merge(MAIN, fork, &Resolutions::new());
+    let preview = world
+        .home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work());
     let conflicts = preview.unwrap().conflicts;
     let kinds: Vec<ConflictKind> = conflicts
         .iter()

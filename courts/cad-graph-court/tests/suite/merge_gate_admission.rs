@@ -18,6 +18,7 @@ use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 use worth_value::{DeleteRule, GraphBreach, GraphLaw};
 
+use super::unbounded_work;
 use cad_graph_court::{clock, config, SCOPE};
 
 const ITEM: TableId = TableId::new(71);
@@ -192,7 +193,9 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
     home.act(MAIN, |tx| tx.relate(PARENT, a, b)).unwrap();
     home.act(fork, |tx| tx.relate(PARENT, b, a)).unwrap();
 
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(conflict_kinds(&preview), [ConflictKind::Law]);
     let at = preview.conflicts.first().map(|conflict| conflict.entity());
     assert!(
@@ -224,7 +227,9 @@ fn preview_and_merge_agree_on_a_unique_value_both_branches_take() {
     item(&home, MAIN, "taken");
     item(&home, fork, "taken");
 
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(conflict_kinds(&preview), [ConflictKind::Law]);
 
     let before = head(&home);
@@ -246,7 +251,9 @@ fn preview_and_merge_agree_on_a_unique_value_both_branches_take() {
 fn a_merge_the_preview_finds_clean_lands() {
     let home = gate_home(&RamDisk::new());
     let fork = fork_for(&home, Path::ThreeWay);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(conflict_kinds(&preview), []);
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();

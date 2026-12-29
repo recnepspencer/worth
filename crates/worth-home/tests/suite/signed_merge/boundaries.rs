@@ -1,3 +1,4 @@
+use super::super::fixture::unbounded_work;
 use super::*;
 use std::time::Duration;
 use worth_authz::{Grant, Rights};
@@ -241,14 +242,14 @@ fn criss_cross_resolution_and_action_survive_the_same_reopen() {
         .tag(7, None, LandedCommit);
     let mut decisions = Resolutions::new();
     let (reviewed, _) = refs
-        .review_merge(w.source, &decisions, WHO, &terms)
+        .review_merge(w.source, &decisions, WHO, &terms, &unbounded_work())
         .unwrap();
     let conflicts = &reviewed.preview.conflicts;
     assert_eq!(conflicts.len(), 1);
     assert_eq!(conflicts[0].kind(), ConflictKind::BasesDisagree);
     decisions.choose(&conflicts[0], Side::Source);
     let (resolved, _) = refs
-        .review_merge(w.source, &decisions, WHO, &terms)
+        .review_merge(w.source, &decisions, WHO, &terms, &unbounded_work())
         .unwrap();
     let action = ActionPlan::new("register", 1, w.row, &[7], review(distinct(2)));
     let p = refs
@@ -257,6 +258,7 @@ fn criss_cross_resolution_and_action_survive_the_same_reopen() {
             &terms,
             action,
             [1; 32],
+            &unbounded_work(),
             |tx, view| {
                 assert_eq!(
                     view.get(w.row, LABEL)?.unwrap().fields()[0].value(),

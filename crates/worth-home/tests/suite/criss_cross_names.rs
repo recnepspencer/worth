@@ -5,6 +5,7 @@ use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, ScopeKey};
 use worth_relational::{DurabilityPolicy, NameSpec, Resolutions, Side, MAIN};
 
+use super::fixture::unbounded_work;
 use super::fixture::{admit, home, labelled, principal, NAMES};
 
 fn fork(home: &Home) -> BranchId {
@@ -33,7 +34,7 @@ fn a_name_both_branches_retired_stays_retired_across_a_criss_cross() {
     home.merge_branch(right, left_one, &plain, None).unwrap();
 
     let preview = home
-        .preview_merge(MAIN, right, &Resolutions::new())
+        .preview_merge(MAIN, right, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
     home.merge_branch(MAIN, right, &plain, None).unwrap();
@@ -83,7 +84,9 @@ fn a_name_follows_the_scope_chosen_for_its_holder_across_a_criss_cross() {
 
 /// Merges, settling the one conflict there is toward `side`.
 fn merge_choosing(home: &Home, (into, from): (BranchId, BranchId), side: Side) {
-    let preview = home.preview_merge(into, from, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(into, from, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     let [conflict] = preview.conflicts.as_slice() else {
         panic!("one conflict, of the holder: {:?}", preview.conflicts);
     };

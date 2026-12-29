@@ -98,3 +98,30 @@ fn ordered_maps_and_conflicting_waves_replay_the_proved_vectors() {
         assert_eq!(stages, list("stageVector"), "{policy:?}");
     }
 }
+
+/// Each script of charges runs under a ceiling of 5 and hides every refusal.
+/// The work still knows it stopped, and what a refused charge left unspent.
+#[test]
+fn hidden_refusals_replay_the_proved_decision_vector() {
+    let mut observed = Vec::new();
+    let charges = list("chargeVector");
+    for script in charges.split(|&units| units == 0) {
+        if script.is_empty() {
+            continue;
+        }
+        let work = issue_root_work(
+            policies()[0],
+            crate::budget(Some(5), None),
+            uncancellable_token(),
+        );
+        for &units in script {
+            let _hidden = work.charge(units, ChargedBytes::ZERO);
+        }
+        let decision: Result<Vec<u64>, Failure> = match work.exceeded() {
+            Some(stop) => Err(Failure::Work(stop)),
+            None => Ok(Vec::new()),
+        };
+        observed.extend(observe(decision, &work));
+    }
+    assert_eq!(observed, list("decisionVector"));
+}

@@ -14,6 +14,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, NODE, SCOPE};
 use super::governed::{
     as_principal, builder, distinct, fork, govern_merges, grant, home, item, item_in,
@@ -131,7 +132,13 @@ fn reviewed(home: &Home) -> (String, Option<String>, ApprovalReadiness) {
     let resolutions = Resolutions::new();
     let (landing, readiness) = home
         .ref_transaction(MAIN, principal(ALICE).into())
-        .review_merge(FEATURE, &resolutions, principal(ALICE), &Default::default())
+        .review_merge(
+            FEATURE,
+            &resolutions,
+            principal(ALICE),
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     let MergeLanding {
         preview, landed, ..
@@ -288,6 +295,7 @@ fn a_row_gate_over_a_row_the_source_flags_out_of_sight_is_unknown_alike() {
             &resolutions,
             reader,
             &Default::default(),
+            &unbounded_work(),
         );
         review.unwrap().1.gates
     };

@@ -20,12 +20,18 @@ fn unsupported(name: &str) -> worth_query_decl::Error {
 impl Lookups {
     pub(super) fn decide<T>(
         &self,
-        layout: &EntityLayout,
-        reads: Option<worth_relational::GateReads<'_>>,
-        check: impl FnOnce(Option<worth_query_decl::GateReads<'_>>) -> T,
+        (item, layout): (&'static str, &EntityLayout),
+        reads: worth_relational::CheckReads<'_>,
+        check: impl FnOnce(worth_query_decl::CheckReads<'_>) -> T,
     ) -> Option<T> {
-        let Some(read) = reads else {
-            return Some(check(None));
+        // The spine keeps what failed and answers with it.
+        let interrupted = || worth_query_decl::Error::Interrupted { item };
+        let charge = |units| (reads.charge)(units).ok_or_else(interrupted);
+        let Some(read) = reads.lookups else {
+            return Some(check(worth_query_decl::CheckReads {
+                charge: &charge,
+                lookups: None,
+            }));
         };
         let invalid_probe = std::cell::Cell::new(false);
         let probe = |name: &'static str, owner, query: &worth_query_decl::IndexProbe| {
@@ -41,7 +47,7 @@ impl Lookups {
             let predicate =
                 super::Predicate::new(name, index.plan, query).map_err(|_| invalid())?;
             let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
-                .ok_or_else(|| unsupported(name))?;
+                .ok_or_else(interrupted)?;
             let mut hits = Vec::new();
             for row in found {
                 let hit = stored(layout, &row).map_err(|_| invalid())?;
@@ -60,14 +66,17 @@ impl Lookups {
                 invalid_probe.set(true);
                 unsupported(name)
             })?;
-            (read.before)(*kind, id, direction).ok_or_else(|| unsupported(name))
+            (read.before)(*kind, id, direction).ok_or_else(interrupted)
         };
-        let readers = Some(worth_query_decl::GateReads {
+        let readers = worth_query_decl::GateReads {
             work: read.work,
             probe: &probe,
             before: &before,
+        };
+        let result = check(worth_query_decl::CheckReads {
+            charge: &charge,
+            lookups: Some(readers),
         });
-        let result = check(readers);
         (!invalid_probe.get()).then_some(result)
     }
 }

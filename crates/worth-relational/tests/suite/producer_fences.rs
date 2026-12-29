@@ -27,7 +27,9 @@ use std::sync::Arc;
 use worth_authz::{
     Ability, Audience, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
 };
-use worth_exec::ExecutionRequestPolicy;
+use worth_exec::{
+    issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
+};
 use worth_id::{
     CommitSeq, EntityId, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId,
 };
@@ -48,6 +50,11 @@ const RANK: SchemaAspectId = SchemaAspectId::new(24);
 const TAG: SchemaAspectId = SchemaAspectId::new(25);
 const VIA: u32 = 20;
 const ACTOR: EntityId = EntityId::new(TableId::new(33), 1, 0);
+
+/// The work of a caller that neither bounds nor cancels its request.
+fn unbounded(policy: ExecutionRequestPolicy) -> Work {
+    issue_root_work(policy, unbounded_budget(), uncancellable_token())
+}
 
 fn actor() -> Option<Audience> {
     Some(Audience::new(

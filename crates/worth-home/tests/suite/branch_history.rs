@@ -10,6 +10,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{home, label, labelled, principal, text, LABEL, SCORE};
 use super::governed::{self, ALICE, POLICY};
 
@@ -84,7 +85,9 @@ fn concurrent_edits_of_one_row_surface_a_conflict_until_resolved() {
         .unwrap();
     set_rank(&home, MAIN, node, 2);
     set_rank(&home, fork, node, 3);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(preview.conflicts[0].kind(), ConflictKind::BothModified);
     assert!(matches!(
@@ -93,7 +96,9 @@ fn concurrent_edits_of_one_row_surface_a_conflict_until_resolved() {
     ));
     let mut resolutions = Resolutions::new();
     resolutions.choose(&preview.conflicts[0], Side::Source);
-    let resolved = home.preview_merge(MAIN, fork, &resolutions).unwrap();
+    let resolved = home
+        .preview_merge(MAIN, fork, &resolutions, &unbounded_work())
+        .unwrap();
     let options = MergeOptions {
         resolutions,
         expected: Some(resolved.proposal.digest()),
@@ -112,7 +117,9 @@ fn a_merge_whose_plan_changed_since_preview_is_refused() {
         .unwrap();
     set_rank(&home, fork, node, 3);
     set_rank(&home, MAIN, node, 4);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     set_rank(&home, fork, node, 5);
     let options = MergeOptions {
         expected: Some(preview.proposal.digest()),

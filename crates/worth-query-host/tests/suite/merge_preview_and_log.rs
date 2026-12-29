@@ -3,6 +3,8 @@
 //! pages a branch's history newest first and shows nothing to a principal
 //! who may not read the branch.
 
+mod cancelled_settlement;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BranchProtection, ChangeKind, DisclosedField, Grant, GrantTarget, Home, Rights,

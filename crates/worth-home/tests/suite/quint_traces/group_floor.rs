@@ -1,5 +1,6 @@
 //! Neither teller explicitly reads the balance. The first attempt must lose
 //! at publication, then see a named refusal on retry. A legal repair survives reopen.
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{clock, open, principal};
 use super::super::group_summary::{
     floor::{protected, seeded},
@@ -31,7 +32,7 @@ fn pocket_floor_blind_probe_and_recovery() {
         tx
     };
     let mut pending = attempt(left, -60);
-    pending.stage(|_| Ok(())).unwrap();
+    pending.stage(&unbounded_work(), |_| Ok(())).unwrap();
     record(&home, "prepare", "ok");
     assert!(home.commit(attempt(right, -60)).is_committed());
     record(&home, "rival", "ok");

@@ -3,6 +3,7 @@
 //! naming any other field, one written or one emitted alike, and a path
 //! through a link neither end released.
 
+use super::no_lookups;
 use worth_id::BranchId;
 use worth_query_decl::{
     BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, Prior, ProducerDecl,
@@ -274,7 +275,7 @@ fn decide(gate: BranchGateDecl, prior: Prior) -> Result<(), bool> {
     };
     let gate = gate.lower(&Line::ENTITY).unwrap();
     let select = gate.prepare(&landing).unwrap();
-    gate.check(&landing, select, std::slice::from_ref(&line), None)
+    gate.check(&landing, select, std::slice::from_ref(&line), no_lookups())
         .map_err(|violation| violation.read_failed())
 }
 

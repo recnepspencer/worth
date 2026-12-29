@@ -9,6 +9,7 @@ use crate::helping::HelperThreads;
 use crate::kernel;
 use crate::lease::WorkerLease;
 use crate::ledger::{ChargedBytes, WorkLedger};
+use crate::refusals::Refusals;
 use crate::Error;
 
 /// Work a request runs: its thread policy, what it may still spend, what it
@@ -42,6 +43,8 @@ pub struct Work {
     nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
+    /// Shared by every piece of the request.
+    refusals: Refusals,
     pub(crate) in_ordered_batch: bool,
     ledger: Cell<WorkLedger>,
     refused: Cell<bool>,
@@ -66,16 +69,23 @@ pub fn issue_root_work(
         nested: None,
         cancellation,
         lease,
+        refusals: Refusals::default(),
         in_ordered_batch: false,
     };
     spawner.child(policy, Allowance::request(budget))
 }
 
-/// The budget `work` spends under, for platform code that issues root work
-/// bounded exactly like an existing piece. Only the platform owners may name
-/// it: `work` may be platform-owned and unbounded.
-pub fn budget_of(work: &Work) -> ExecutionBudget {
-    work.ceilings()
+/// Serial root work bounded by the ceilings of `parent` and stopped with it,
+/// whose spending is never settled into `parent`: for platform code that
+/// works out an answer it may throw away. Whoever keeps such an answer
+/// charges `parent` for it. Only the platform owners may name it, since its
+/// charges alone bound nothing.
+pub fn scratch_work(parent: &Work) -> Work {
+    issue_root_work(
+        ExecutionRequestPolicy::Serial,
+        parent.ceilings(),
+        parent.cancellation.clone(),
+    )
 }
 
 impl Work {
@@ -124,11 +134,15 @@ impl Work {
     /// Refuses once the requester has stopped the request, latching the
     /// stop so the work answers it from then on.
     pub fn checkpoint(&self) -> Result<(), Error> {
-        self.check_stop()?;
-        match self.cancellation.stopped() {
-            Some(stop) => Err(self.latch(stop)),
-            None => Ok(()),
-        }
+        let stop = match self.stopped.get() {
+            Some(stop) => stop,
+            None => match self.cancellation.stopped() {
+                Some(stop) => self.latch(stop),
+                None => return Ok(()),
+            },
+        };
+        self.refusals.count();
+        Err(stop)
     }
 
     /// The request stop this work, or a piece it settled, observed: refuses
@@ -153,6 +167,12 @@ impl Work {
     /// another budget, so an owner must not keep it for other requests.
     pub fn refused(&self) -> bool {
         self.refused.get()
+    }
+
+    /// What the whole request refused, this work and every other piece of
+    /// it, to be read by an owner that sees no piece's own work.
+    pub fn refusals(&self) -> Refusals {
+        self.refusals.clone()
     }
 
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
@@ -180,6 +200,7 @@ impl Work {
             },
         };
         self.refused.set(true);
+        self.refusals.count();
         Err(refusal)
     }
 
@@ -219,6 +240,7 @@ impl Work {
             nested: self.nested,
             cancellation: self.cancellation.clone(),
             lease: self.lease.clone(),
+            refusals: self.refusals.clone(),
             in_ordered_batch: self.in_ordered_batch,
         }
     }
@@ -299,6 +321,8 @@ pub(crate) struct Spawner {
     nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
+    /// Shared by every piece of the request.
+    refusals: Refusals,
     pub(crate) in_ordered_batch: bool,
 }
 
@@ -348,6 +372,7 @@ impl Spawner {
             nested: self.nested,
             cancellation: self.cancellation,
             lease: self.lease,
+            refusals: self.refusals,
             in_ordered_batch: self.in_ordered_batch,
             ledger: Cell::new(WorkLedger::default()),
             refused: Cell::new(false),

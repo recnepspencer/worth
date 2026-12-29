@@ -5,6 +5,7 @@ use worth_home::{DeleteNote, ForkNote, MergeOptions, ReplayActor};
 use worth_id::BranchId;
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Side, MAIN};
 
+use super::super::unbounded_work;
 use super::edits::write_all;
 use super::world::World;
 
@@ -58,7 +59,9 @@ impl World {
         // A choice may uncover a conflict the preview before it could not
         // show; a broken law is shown too, and no choice settles it.
         let shown = loop {
-            let shown = self.run(|home| home.preview_merge(into, from, &options.resolutions))?;
+            let shown = self.run(|home| {
+                home.preview_merge(into, from, &options.resolutions, &unbounded_work())
+            })?;
             let open = shown
                 .as_ref()
                 .map_or(&[][..], |preview| &preview.conflicts[..]);

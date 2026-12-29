@@ -113,7 +113,7 @@ impl AuthorizedDraft<'_> {
         let current = tx.rows.changes()?;
         if !std::ptr::eq(current.as_slice(), edited) && current.as_slice() != edited {
             settled = settle_derived(tx, work)?.or(settled);
-            tx.check(Some(work))?;
+            tx.check(work)?;
         }
         Ok((settled, CheckedDraft::check(tx, restamped)?))
     }

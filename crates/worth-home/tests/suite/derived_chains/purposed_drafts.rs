@@ -1,8 +1,8 @@
 //! An action begun for a reader settles for that reader and purpose, without
 //! being told: what one purpose settled is no answer for another.
+use super::super::fixture::unbounded_work;
 use super::*;
 use worth_authz::{Ability, PurposeId};
-use worth_exec::ExecutionRequestPolicy;
 use worth_relational::{settle_unsealed, Reader};
 
 const WHO: EntityId = super::super::fixture::principal(1);
@@ -16,7 +16,7 @@ fn an_action_takes_up_only_what_was_settled_for_its_own_reader_and_purpose() {
     let begin = |reader: Option<Reader>| home.begin(MAIN, reader).unwrap();
     let mut first = begin(Some(reading(1)));
     first.put(links[0], VALUE, int(5)).unwrap();
-    settle_unsealed(&mut first, ExecutionRequestPolicy::Serial).unwrap();
+    settle_unsealed(&mut first, &unbounded_work()).unwrap();
     let settled = first.rehearsal().unwrap();
 
     for other in [Some(reading(2)), Some(Reader::new(WHO)), None] {

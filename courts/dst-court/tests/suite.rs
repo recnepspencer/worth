@@ -38,4 +38,17 @@ mod suite {
     mod store_dst;
     mod webhook_inbox_dst;
     mod witnessed_rows_dst;
+
+    use worth_exec::{
+        issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
+    };
+
+    /// The work of a caller that neither bounds nor cancels its request.
+    fn unbounded_work() -> Work {
+        issue_root_work(
+            ExecutionRequestPolicy::Serial,
+            unbounded_budget(),
+            uncancellable_token(),
+        )
+    }
 }

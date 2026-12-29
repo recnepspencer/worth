@@ -54,14 +54,17 @@ impl PageCodec for Settled {
     }
 }
 
-/// Whether `produced` can be a settled output. A failed, denied or
-/// out-of-order read ends a producer before its later inputs, so what it
+/// Whether `produced` can be a settled output. A stop, or a failed, denied or
+/// out-of-order read, ends a producer before its later inputs, so what it
 /// recorded is not all it reads.
 fn settles(produced: &Produced) -> bool {
     match produced {
         Ok(_) | Err(ProducerFailure::Refused(_)) => true,
         Err(
-            ProducerFailure::Store(_) | ProducerFailure::Undisclosed | ProducerFailure::Order(_),
+            ProducerFailure::Stopped(_)
+            | ProducerFailure::Store(_)
+            | ProducerFailure::Undisclosed
+            | ProducerFailure::Order(_),
         ) => false,
     }
 }
@@ -90,9 +93,12 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write(fields)
         }
         Err(
-            ProducerFailure::Store(_) | ProducerFailure::Undisclosed | ProducerFailure::Order(_),
+            ProducerFailure::Stopped(_)
+            | ProducerFailure::Store(_)
+            | ProducerFailure::Undisclosed
+            | ProducerFailure::Order(_),
         ) => Err(ValueError::NonCanonical {
-            reason: "a failed, denied or out-of-order read is never a settled output",
+            reason: "a stop or a failed, denied or out-of-order read is never a settled output",
         }),
         Err(ProducerFailure::Refused(reason)) => {
             out.write_tag_u8(2);

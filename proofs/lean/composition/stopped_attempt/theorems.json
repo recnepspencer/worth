@@ -1,0 +1,56 @@
+{
+  "imports": [
+    "StoppedAttempt"
+  ],
+  "theorems": [
+    {
+      "name": "StoppedAttempt.stop_is_absorbing",
+      "type": "open StoppedAttempt in ∀ (request : Request) (w : Work) (stop : Stop), interruption request w = some stop → (attempt request w).failure = some (.stopped stop) ∧ (attempt request w).passed = false ∧ (attempt request w).stored = [] ∧ (attempt request w).published = false"
+    },
+    {
+      "name": "StoppedAttempt.stopped_settlement_keeps_nothing",
+      "type": "open StoppedAttempt in ∀ (request : Request) (w : Work) (stop : Stop), (settling request.producers w).1 = some stop → (attempt request w).kept = []"
+    },
+    {
+      "name": "StoppedAttempt.no_stop_is_invented",
+      "type": "open StoppedAttempt in ∀ (request : Request) (w : Work), interruption request w = none → ∀ (stop : Stop), (attempt request w).failure ≠ some (.stopped stop)"
+    },
+    {
+      "name": "StoppedAttempt.stopped_job_answers_its_stop",
+      "type": "open StoppedAttempt in ∀ (body : Call) (w : Work) (stop : Stop), (trace body w).work.met = some stop → job body w = (.error stop, (trace body w).finished)"
+    },
+    {
+      "name": "StoppedAttempt.heard_stop_ends_a_demand",
+      "type": "open StoppedAttempt in ∀ (lookups typed : Bool) (c : Call) (w : Work) (stop : Stop), (true, stop) ∈ (trace c w).told → ends stop = true → ∃ first, ends first = true ∧ conclude (.demand typed) (run lookups (.demand typed) c w none).kept (run lookups (.demand typed) c w none).answer = .error first"
+    },
+    {
+      "name": "StoppedAttempt.local_stops_never_end_a_job",
+      "type": "open StoppedAttempt in ∀ (c : Call) (w : Work), (∀ s, w.met = some s → ends s = true) → ∀ s, (trace c w).work.met = some s → ends s = true"
+    },
+    {
+      "name": "StoppedAttempt.a_hidden_stop_is_reachable",
+      "type": "open StoppedAttempt in ∀ refuses, interruption ⟨[], [(false, hides 9 refuses)]⟩ bounded = some .budget"
+    },
+    {
+      "name": "StoppedAttempt.a_hidden_child_stop_is_reachable",
+      "type": "open StoppedAttempt in (trace (quoted false (hides 6 false)) bounded).work.met = some .budget"
+    },
+    {
+      "name": "StoppedAttempt.callback_vector",
+      "type": "open StoppedAttempt in callbackObservations = callbackVector"
+    },
+    {
+      "name": "StoppedAttempt.fault_vector",
+      "type": "open StoppedAttempt in faultObservations = faultVector"
+    },
+    {
+      "name": "StoppedAttempt.memo_vector",
+      "type": "open StoppedAttempt in memoObservations = memoVector"
+    },
+    {
+      "name": "StoppedAttempt.preview_vector",
+      "type": "open StoppedAttempt in previewObservations = previewVector"
+    }
+  ],
+  "allowed_axioms": []
+}

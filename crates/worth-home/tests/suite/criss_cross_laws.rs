@@ -9,6 +9,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, MAIN};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{NODE, SCOPE};
 use super::law_parity::{home, ints, put, COUNT, FILLER, TAGS};
 
@@ -45,7 +46,7 @@ fn equal_counts_over_bases_that_differ_on_the_counter_refuse_on_disagreement() {
     put(&home, MAIN, node, COUNT, ints(&[8]));
     put(&home, right, node, COUNT, ints(&[8]));
     let preview = home
-        .preview_merge(MAIN, right, &Resolutions::new())
+        .preview_merge(MAIN, right, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let kinds: Vec<_> = (preview.conflicts.iter())
         .filter(|conflict| conflict.aspect() == COUNT)
@@ -96,7 +97,7 @@ fn a_picked_increment_agrees_with_the_base_predating_the_counter() {
         .unwrap();
     // The two 8s are equal creations against R1 and one +3 against L1.
     let preview = home
-        .preview_merge(MAIN, right, &Resolutions::new())
+        .preview_merge(MAIN, right, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(preview.conflicts.is_empty(), "{preview:?}");
     home.merge_branch(MAIN, right, &MergeOptions::default(), None)

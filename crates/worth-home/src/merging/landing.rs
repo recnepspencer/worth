@@ -219,7 +219,15 @@ impl Home {
             }
             _ => Planning::Compute,
         };
-        let result = self.merge_on(&mut tx, &inputs, (&options.resolutions, &blind), planning);
+        let chosen = &options.resolutions;
+        let result = self
+            .merge_on(&mut tx, &inputs, (chosen, &blind), planning)
+            .and_then(|conflicts| {
+                if conflicts.is_empty() {
+                    tx.apply_derived_choices(chosen, self.shared.config.workers)?;
+                }
+                Ok(conflicts)
+            });
         if tx.opening_ref().head != into {
             return Err(Error::HeadMoved { branch: target });
         }

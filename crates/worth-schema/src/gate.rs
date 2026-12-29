@@ -45,6 +45,17 @@ pub struct GateRefusal {
     pub subject: Option<EntityId>,
 }
 
+/// What a check is handed beside its rows, in every scope. Whoever answers
+/// these keeps the first charge or read that fails and refuses the whole
+/// decision with it, whatever the check then returns.
+// v2-guard: plain-data
+pub struct CheckReads<'a> {
+    /// Charges work units; `None` once the decision was stopped.
+    pub charge: &'a dyn Fn(u64) -> Option<()>,
+    /// Present only while deciding changed rows.
+    pub lookups: Option<GateReads<'a>>,
+}
+
 /// Reads beyond the changed rows. Other scopes cannot leave their boundary.
 // v2-guard: plain-data
 pub struct GateReads<'a> {
@@ -55,12 +66,7 @@ pub struct GateReads<'a> {
 
 /// Decides a gate over the rows of its scope, in id order.
 type GateCheck = Arc<
-    dyn Fn(
-            &GateLanding,
-            InvariantScope,
-            &[ScopedRow],
-            Option<GateReads<'_>>,
-        ) -> Result<(), GateRefusal>
+    dyn Fn(&GateLanding, InvariantScope, &[ScopedRow], CheckReads<'_>) -> Result<(), GateRefusal>
         + Send
         + Sync,
 >;
@@ -110,7 +116,7 @@ impl GateDecl {
                 &GateLanding,
                 InvariantScope,
                 &[ScopedRow],
-                Option<GateReads<'_>>,
+                CheckReads<'_>,
             ) -> Result<(), GateRefusal>
             + Send
             + Sync
@@ -143,7 +149,7 @@ impl GateDecl {
         landing: &GateLanding,
         scope: InvariantScope,
         rows: &[ScopedRow],
-        reads: Option<GateReads<'_>>,
+        reads: CheckReads<'_>,
     ) -> Result<(), GateRefusal> {
         (self.check)(landing, scope, rows, reads).map_err(|refusal| {
             let tag = self

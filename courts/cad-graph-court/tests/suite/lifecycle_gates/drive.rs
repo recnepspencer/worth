@@ -19,6 +19,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
 
+use super::super::unbounded_work;
 use super::world::{World, VALUE};
 
 /// What driving an operation came to; `None` when the state cannot hand
@@ -125,7 +126,7 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
             done(home.merge_branch(MAIN, world.feature, &options, None))
         }
         CommitLifecycle::PreviewMerge => {
-            done(home.preview_merge(MAIN, world.feature, &Resolutions::new()))
+            done(home.preview_merge(MAIN, world.feature, &Resolutions::new(), &unbounded_work()))
         }
         CommitLifecycle::CherryPick => {
             let by = replay_as(world, op);
@@ -209,7 +210,7 @@ fn approve(world: &World) -> Result<(), Error> {
     let none = Resolutions::new();
     let digest = world
         .home
-        .preview_merge(MAIN, world.feature, &none)?
+        .preview_merge(MAIN, world.feature, &none, &unbounded_work())?
         .proposal;
     world.home.record_approval(world.who, &digest).map(drop)
 }

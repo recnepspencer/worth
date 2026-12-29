@@ -1,0 +1,13 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/rejected/unbounded_preview_settlement.rs:7:25
+  |
+7 |     settle_unsealed(tx, ExecutionRequestPolicy::Serial)
+  |     ---------------     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `&Work`, found `ExecutionRequestPolicy`
+  |     |
+  |     arguments to this function are incorrect
+  |
+note: function defined here
+ --> src/commit/settle.rs
+  |
+  | pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
+  |        ^^^^^^^^^^^^^^^

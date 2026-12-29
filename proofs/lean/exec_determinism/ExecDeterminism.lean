@@ -4,6 +4,9 @@ System guarantees
   map_ordered_serial_equiv and speculate_waves_serial_equiv preserve the
   accepted prefix, first evaluation or stage error and remaining work for
   arbitrary ordered waves and arbitrary sets of completed worker slots.
+  stopped_decision_never_admits: a callback whose reader refused any step
+  decides nothing. The first refusal is the decision, whatever the callback
+  does with it, and refused_only_by_the_reader is the converse.
 
 Modeled Rust paths under crates/worth-exec/src
   crates/worth-exec/src/speculate.rs::speculate fills only the slot claimed by that
@@ -20,6 +23,12 @@ Modeled Rust paths under crates/worth-exec/src
   observations. History records only its successful writes. On refusal the prefix
   in Outcome is ghost state: observe hides the entire candidate, as Rust returns
   only Err.
+  Reader is any source of refusals: a spent budget, a stop or a failed read.
+  crates/worth-exec/src/work.rs::Work::exceeded keeps the first, as do
+  crates/worth-relational/src/schema/invariant/attempt.rs::Attempt and
+  crates/worth-query-decl/src/invariant/attempt.rs::Fault. spending is
+  Work::charge under one ceiling: a refused charge spends nothing, and a
+  smaller one may fit after it. decisionVector replays it.
 
 Assumptions
   BudgetStable models crates/worth-exec/src/work.rs::Attempt::holds_under. For
@@ -57,6 +66,11 @@ Unmodeled Rust paths
   The model uses natural work units and one ceiling. Error codes represent deterministic refusals. Rust
   tests in crates/worth-exec/tests/suite/exec_vectors.rs replay this file through
   both APIs.
+
+Rust witnesses:
+  crates/worth-exec/tests/suite/exec_vectors.rs::hidden_refusals_replay_the_proved_decision_vector
+  crates/worth-exec/tests/suite/exec_vectors.rs::ordered_maps_and_conflicting_waves_replay_the_proved_vectors
+  crates/worth-query-host/tests/suite/edit_ordered/conformance.rs::lean_field_vector_observes_landed_writes_and_the_caught_read_fence
 -/
 namespace ExecDeterminism
 
@@ -402,5 +416,88 @@ def fieldObservations : List Nat :=
 
 def fieldVector : List Nat := [6, 16, 26, 0, 0, 5, 6, 7]
 theorem field_vector : fieldObservations = fieldVector := by decide
+
+/-- Any source of refusals a callback steps through. -/
+structure Reader where
+  S : Type
+  Op : Type
+  E : Type
+  ask : S → Op → Option E × S
+
+/-- Any callback: after each step it goes on however it likes. -/
+inductive Callback (r : Reader) (A : Type) where
+  | says (answer : A)
+  | step (op : r.Op) (next : Option r.E → Callback r A)
+
+/-- What the reader refused while the callback ran, in order. -/
+def refusals (r : Reader) {A : Type} : Callback r A → r.S → List r.E × A × r.S
+  | .says answer, s => ([], answer, s)
+  | .step op next, s =>
+    let asked := r.ask s op
+    let rest := refusals r (next asked.1) asked.2
+    (asked.1.toList ++ rest.1, rest.2)
+
+/-- The decision as the platform takes it, over the one refusal it keeps. -/
+def decision (r : Reader) {A : Type} : Callback r A → r.S → Option r.E → Except r.E A
+  | .says answer, _, kept =>
+    match kept with
+    | some refusal => .error refusal
+    | none => .ok answer
+  | .step op next, s, kept =>
+    let asked := r.ask s op
+    decision r (next asked.1) asked.2 (kept.or asked.1)
+
+theorem decision_keeps_the_first (r : Reader) {A : Type} (c : Callback r A) :
+    ∀ (s : r.S) (kept : Option r.E),
+      decision r c s kept =
+        match kept.or (refusals r c s).1.head? with
+        | some refusal => .error refusal
+        | none => .ok (refusals r c s).2.1 := by
+  induction c with
+  | says answer => intro s kept; cases kept <;> simp [decision, refusals]
+  | step op next ih =>
+    intro s kept
+    simp only [decision, refusals, ih, Option.or_assoc]
+    cases (r.ask s op).1 <;> simp
+
+theorem stopped_decision_never_admits (r : Reader) {A : Type} (c : Callback r A) (s : r.S)
+    (first : r.E) (later : List r.E) (refused : (refusals r c s).1 = first :: later) :
+    decision r c s none = .error first := by
+  simp [decision_keeps_the_first, refused]
+
+theorem refused_only_by_the_reader (r : Reader) {A : Type} (c : Callback r A) (s : r.S)
+    (heard : (refusals r c s).1 = []) :
+    decision r c s none = .ok (refusals r c s).2.1 := by
+  simp [decision_keeps_the_first, heard]
+
+def spending : Reader where
+  S := Nat
+  Op := Nat
+  E := Nat
+  ask left units := if units ≤ left then (none, left - units) else (some 99, left)
+
+/-- Charges in turn, drops every refusal, and passes. -/
+def swallows : List Nat → Callback spending Nat
+  | [] => .says 0
+  | units :: rest => .step units fun _ => swallows rest
+
+/-- Each script's charges under a ceiling of 5, ended by a 0. -/
+def chargeVector : List Nat := [2, 3, 0, 6, 0, 6, 1, 0, 2, 4, 3, 0]
+/-- What each script's decision is, 99 for the stop, and what is left. -/
+def decisionVector : List Nat := [0, 0, 99, 5, 99, 4, 99, 0]
+
+def scripts : List Nat → List Nat → List (List Nat)
+  | _, [] => []
+  | script, 0 :: rest => script :: scripts [] rest
+  | script, units :: rest => scripts (script ++ [units]) rest
+
+def decisionObservations : List Nat :=
+  (scripts [] chargeVector).flatMap fun script =>
+    [match decision spending (swallows script) (5 : Nat) none with
+      | .error stop => stop
+      | .ok answer => answer,
+      (refusals spending (swallows script) (5 : Nat)).2.2]
+
+theorem decision_vector : decisionObservations = decisionVector := by decide
 
 end ExecDeterminism

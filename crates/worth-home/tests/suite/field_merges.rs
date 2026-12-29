@@ -14,6 +14,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, NODE, SCOPE};
 
 const TITLE: SchemaAspectId = SchemaAspectId::new(1);
@@ -81,7 +82,9 @@ fn edits_of_different_fields_both_land() {
     let fork = fork(&home);
     put(&home, MAIN, node, RANK, vec![int(2)]);
     put(&home, fork, node, TITLE, vec![int(7)]);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert!(preview.conflicts.is_empty());
     merge(&home, fork, Resolutions::new());
     assert_eq!(read(&home, node, TITLE), Some(vec![int(7)]));
@@ -96,7 +99,7 @@ fn a_reviewed_merge_refuses_a_source_save_between_admission_and_publication() {
     put(&home, MAIN, node, RANK, vec![int(2)]);
     put(&home, source, node, TITLE, vec![int(7)]);
     let preview = home
-        .preview_merge(MAIN, source, &Resolutions::new())
+        .preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let options = MergeOptions {
         expected: Some(preview.proposal.digest()),
@@ -116,7 +119,7 @@ fn a_reviewed_merge_refuses_a_source_save_between_admission_and_publication() {
     assert_eq!(read(&home, node, TITLE), Some(vec![int(1)]));
     assert_eq!(read(&home, node, RANK), Some(vec![int(2)]));
     let fresh = home
-        .preview_merge(MAIN, source, &Resolutions::new())
+        .preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert_ne!(preview.proposal.digest(), fresh.proposal.digest());
 }
@@ -129,7 +132,9 @@ fn resolving_one_fields_conflict_keeps_a_siblings_clean_edit() {
     put(&home, MAIN, node, TITLE, vec![int(3)]);
     put(&home, MAIN, node, RANK, vec![int(9)]);
     put(&home, fork, node, TITLE, vec![int(4)]);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(preview.conflicts[0].kind(), ConflictKind::BothModified);
     assert_eq!(preview.conflicts[0].aspect(), TITLE);
@@ -214,7 +219,9 @@ fn prefer_richer_lets_a_value_beat_a_clear_and_conflicts_on_two_values() {
     let fork = self::fork(&home);
     put(&home, MAIN, node, NOTE, vec![int(7)]);
     put(&home, fork, node, NOTE, vec![int(8)]);
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(preview.conflicts[0].kind(), ConflictKind::BothModified);
 }
@@ -227,7 +234,9 @@ fn a_modify_delete_resolves_toward_either_side() {
         let fork = fork(&home);
         put(&home, MAIN, node, TITLE, vec![int(5)]);
         home.act(fork, |tx| tx.delete(node).map(drop)).unwrap();
-        let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+        let preview = home
+            .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+            .unwrap();
         let conflict = preview.conflicts.iter().find(|c| c.aspect() == TITLE);
         assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::ModifyDelete));
         let mut resolutions = Resolutions::new();
@@ -273,7 +282,7 @@ fn a_merge_restamps_a_kept_target_the_source_wrote_and_removed_since_the_base() 
     // Against the remembered [5], main's [9] is a change, not the base.
     put(&home, later, node, MEMO, vec![int(7)]);
     let preview = home
-        .preview_merge(MAIN, later, &Resolutions::new())
+        .preview_merge(MAIN, later, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let conflict = preview.conflicts.iter().find(|c| c.aspect() == MEMO);
     assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::BothModified));
@@ -298,7 +307,7 @@ fn a_reapplied_merge_restamps_a_kept_target_as_the_merge_did() {
     // remembered [5], main's [9] is still a change, not the base.
     put(&home, later, node, MEMO, vec![int(7)]);
     let preview = home
-        .preview_merge(MAIN, later, &Resolutions::new())
+        .preview_merge(MAIN, later, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let conflict = preview.conflicts.iter().find(|c| c.aspect() == MEMO);
     assert_eq!(conflict.map(|c| c.kind()), Some(ConflictKind::BothModified));

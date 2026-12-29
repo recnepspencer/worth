@@ -173,6 +173,7 @@ mod suite {
     mod spilled_withheld_twins;
     mod staged_derived_blobs;
     mod strict_throughput;
+    mod swallowed_stops;
     mod unknown_grant_abilities;
     mod withheld_changes;
     mod witnessed_rows;
