@@ -68,6 +68,7 @@ fn an_edit_after_undo_stays_on_the_branch_and_the_undone_future_keeps_a_line() {
 }
 
 mod futures;
+mod gesture_history;
 
 #[test]
 fn undoing_a_future_a_line_already_keeps_opens_no_other_line() {

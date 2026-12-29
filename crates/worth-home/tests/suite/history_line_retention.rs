@@ -91,3 +91,26 @@ fn a_retirement_and_the_line_it_spared_survive_a_reopen() {
     assert_eq!(recorded(&reopened), [first]);
     assert!(reopened.home_records().unwrap().truncated(second).unwrap());
 }
+
+#[test]
+fn cancelling_one_gesture_forgets_its_entire_history_without_truncating_other_lines() {
+    let home = home();
+    let other = home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
+        .unwrap();
+    let published = undone_line(&home, MAIN, "published");
+    let independent = undone_line(&home, other, "independent");
+    let gesture = home.begin_gesture(MAIN, None).unwrap();
+    let first = undone_line(&home, gesture, "gesture");
+    let child = undone_line(&home, first, "child");
+    assert_eq!(
+        home.retire_history_line(first, 1).unwrap(),
+        LineRetirement::HasDescendants
+    );
+    home.cancel_gesture(gesture).unwrap();
+    assert_eq!(recorded(&home), [published, independent]);
+    for line in [first, child] {
+        assert!(matches!(home.branch(line), Err(Error::UnknownBranch(gone)) if gone == line));
+        assert!(!home.home_records().unwrap().truncated(line).unwrap());
+    }
+}
