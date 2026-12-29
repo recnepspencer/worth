@@ -202,3 +202,23 @@ fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule
         assert!(error.to_string().contains("item"), "{error}");
     }
 }
+
+#[test]
+fn a_name_needs_a_disclosure_safe_standing_or_a_historical_reason() {
+    use worth_query_decl::{NameStanding, PersistentNameId};
+    const NAME: FieldDecl = FieldDecl::of::<PersistentNameId>("pick");
+    const CHECKED: FieldDecl = NAME.named::<PersistentNameId>(1);
+    const ORPHAN: FieldDecl = FieldDecl::of::<NameStanding>("state");
+    const STATE: FieldDecl = ORPHAN.standing_for(0);
+    const PRIVATE: FieldDecl = CHECKED.sensitive();
+    const HIDDEN: FieldDecl = STATE.sensitive();
+    const HISTORICAL: FieldDecl = NAME.weak_ref("archived pick");
+    let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
+    assert_eq!(Option::<PersistentNameId>::REFERENCES, References::Present);
+    assert!(admit(const { &[Task::ENTITY.fields(&[NAME])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[ORPHAN])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[CHECKED])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[PRIVATE, STATE])] }).is_err());
+    admit(const { &[Task::ENTITY.fields(&[PRIVATE, HIDDEN])] }).unwrap();
+    admit(const { &[Task::ENTITY.fields(&[HISTORICAL])] }).unwrap();
+}

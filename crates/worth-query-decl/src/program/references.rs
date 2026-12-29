@@ -17,7 +17,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             if field.is_public_projection()
                 && (entity.is_none()
                     || shape.policy() != worth_authz::FieldPolicy::Open
-                    || field.derivation().is_some()
+                    || field.is_derived()
                     || field.formula().is_some()
                     || field.members().is_some())
             {
@@ -32,8 +32,28 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 }
                 (true, _) => false,
                 (false, Posture::Inferred) => {
-                    content == References::None && shape.target().is_none()
+                    content == References::None
+                        && shape.target().is_none()
+                        && field.identity() != <crate::NameStanding as crate::FieldType>::IDENTITY
                 }
+                (false, Posture::Named(standing, scheme)) => {
+                    let output = fields
+                        .get(standing)
+                        .ok_or_else(|| invalid("missing standing"))?;
+                    entity.is_some_and(|e| e.scope() == RowScope::Branch)
+                        && shape.kind() == ValueKind::Name
+                        && !shape.is_optional()
+                        && !field.is_derived()
+                        && output.standing_source() == Some(index)
+                        && output.identity() == <crate::NameStanding as crate::FieldType>::IDENTITY
+                        && scheme.is_none_or(|s| catalog.parts.naming.contains(s))
+                        && worth_authz::FieldPolicy::fed([shape.policy(), output.shape().policy()])
+                            == Some(output.shape().policy())
+                }
+                (false, Posture::Standing(source)) => field.derivation().is_none()
+                    && fields.get(source).is_some_and(
+                        |input| matches!(input.posture, Posture::Named(slot, _) if slot == index),
+                    ),
                 (false, Posture::Weak(reason)) => {
                     content != References::None && !reason.trim().is_empty()
                 }
@@ -60,7 +80,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 }
             };
             if !valid {
-                return Err(invalid("expected a single directed max_out = 1 link with block or cascade, a disclosure owner, a justified weak_ref, or no_refs for opaque data"));
+                return Err(invalid("expected a single directed max_out = 1 link with block or cascade, a disclosure owner, a named field with its standing and registered scheme, a justified weak_ref, or no_refs for opaque data"));
             }
         }
     }
@@ -71,7 +91,7 @@ fn admits_link(field: &crate::FieldDecl, relation: &crate::RelationDecl) -> bool
     field.shape().kind() == ValueKind::Entity
         && field.shape().target() == Some(relation.to())
         && field.references() == References::Present
-        && field.derivation().is_none()
+        && !field.is_derived()
         && relation.single_target()
         && !relation.has(GraphLaw::Owned)
         && relation.on_delete() != DeleteRule::Detach

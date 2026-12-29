@@ -305,3 +305,33 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     w.session.branches().cherry_pick(picked).unwrap();
     assert_ne!(w.session.pin().unwrap().commit(), before);
 }
+
+#[test]
+fn release_checks_every_datum_even_after_an_unrelated_commit() {
+    use super::fixture::datums::{self, Datum};
+    let home = datums::open(&RamDisk::new());
+    let (s, drawing) = datums::drawing(&home);
+    let children = drawing.split(&s);
+    drawing.unrelated(&s);
+    let branches = s.branches();
+    branches.switch(MAIN).unwrap();
+    let refused = branches
+        .merge_branch(drawing.branch, None, None, None)
+        .unwrap_err();
+    assert_eq!(refused.spec().gate_reason, Some("choose"), "{refused:?}");
+    assert_eq!(refused.spec().gate_subject, Some(drawing.datum.id()));
+    branches.switch(drawing.branch).unwrap();
+    datums::edit(&s, |d| {
+        d.set(
+            drawing.datum,
+            Datum::TARGET,
+            worth_query_decl::NamedRef::new(children[0].id()),
+        )
+    })
+    .unwrap();
+    branches.switch(MAIN).unwrap();
+    branches
+        .merge_branch(drawing.branch, None, None, None)
+        .unwrap();
+    assert_eq!(drawing.state(&s), worth_query_decl::NameStanding::Live);
+}

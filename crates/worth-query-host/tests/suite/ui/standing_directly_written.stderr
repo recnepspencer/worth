@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/standing_directly_written.rs:26:19
+   |
+26 |     draft.set(id, Datum::STATE, NameStanding::Live)
+   |           ---     ^^^^^^^^^^^^ expected `0`, found `1`
+   |           |
+   |           arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Datum, NameStanding, 0>`
+              found struct `FieldRef<Datum, NameStanding, 1>`
+note: method defined here
+  --> src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |            ^^^

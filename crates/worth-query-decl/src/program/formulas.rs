@@ -24,7 +24,7 @@ pub(super) fn check_formulas(
     for (name, fields) in others {
         if fields
             .iter()
-            .any(|f| f.derivation().is_some() || f.formula().is_some())
+            .any(|f| f.is_derived() || f.formula().is_some())
         {
             return Err(Error::invalid(
                 name,
@@ -40,7 +40,7 @@ pub(super) fn check_formulas(
             let refuse = |reason: String| {
                 Error::invalid(entity.name(), format!("field `{}`: {reason}", field.name()))
             };
-            let computed = field.derivation().is_some() || field.formula().is_some();
+            let computed = field.is_derived() || field.formula().is_some();
             if computed && entity.scope() != RowScope::Branch {
                 return Err(refuse(
                     "a derived or formula field is a branch row's".to_owned(),
@@ -51,7 +51,7 @@ pub(super) fn check_formulas(
                     "a formula field is required; its source may not be empty".to_owned(),
                 ));
             }
-            let Some(source) = field.derivation() else {
+            if !field.is_derived() {
                 continue;
             };
             if field.shape().is_optional()
@@ -75,6 +75,9 @@ pub(super) fn check_formulas(
                         .to_owned(),
                 ));
             }
+            let Some(source) = field.derivation() else {
+                continue;
+            };
             let formula = Formula::admit(entities, entity, index, source)
                 .map_err(|error| refuse(error.reason().to_owned()))?;
             if formula

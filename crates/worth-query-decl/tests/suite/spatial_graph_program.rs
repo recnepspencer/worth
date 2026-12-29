@@ -12,6 +12,7 @@ use worth_query_decl::{
 #[derive(WorthSchema)]
 #[worth(entity = "graph.region")]
 pub struct Region {
+    #[worth(weak_ref = "original import identity")]
     pub name: PersistentNameId,
     pub bounds: SpatialBox<3>,
     pub visits: Counter,
@@ -23,6 +24,7 @@ pub struct Node {
     pub slot: u32,
     pub position: SpatialBox<3>,
     pub weight: CanonicalF64,
+    #[worth(weak_ref = "original graph label")]
     pub label: Option<PersistentNameId>,
 }
 

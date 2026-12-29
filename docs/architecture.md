@@ -834,6 +834,13 @@ Inspection never publishes a revision or wakes subscribers.
   `LineageSource::visible` checks each name, including a retired holder's
   last scopes. No operation tag, hidden peer count or placeholder escapes.
 
+- A `named(standing = field)` declaration lowers to a tracked derived
+  aspect on the referencing entity. The exact resolver depends on the
+  authored name and the disclosure gates and lineage of the selected head.
+  A missing successor gate withholds the whole answer without probing
+  private liveness. Readers and release gates consume the stored standing.
+  A stop or storage fault aborts settlement before publication.
+
 ### Tags, persisted readings and the trusted home
 
 - `SessionBranches::tag` opens a fenced branch view. A slot is local to one

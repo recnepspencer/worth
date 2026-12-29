@@ -323,7 +323,7 @@ impl<W: WorthProducer> RowSet<W> {
             }
             let mut fields = Vec::new();
             for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
-                if field.derivation().is_none() {
+                if !field.is_derived() {
                     let cell = value
                         .as_ref()
                         .map(|v| slot.cell(v))
