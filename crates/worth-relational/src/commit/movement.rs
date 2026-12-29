@@ -110,12 +110,25 @@ pub(super) fn put_effects(
     for effect in effects {
         out.write(&effect.destination)?;
         out.write(&effect.operation)?;
-        out.write(&match &effect.payload {
-            crate::effects::EffectPayload::Inline(bytes) => {
-                worth_value::Value::Bytes(bytes.clone())
+        match &effect.payload {
+            crate::effects::EffectPayload::WithInputs(bytes, inputs) => {
+                out.write(&worth_value::Value::UInt(worth_id::usize_to_u64(
+                    inputs.len(),
+                )))?;
+                out.write(bytes)?;
+                for input in inputs {
+                    out.write(&input.entity)?;
+                    out.write(&input.aspect.get())?;
+                    out.write(&input.blob)?;
+                }
             }
-            crate::effects::EffectPayload::Blob(blob) => worth_value::Value::blob(*blob),
-        })?;
+            crate::effects::EffectPayload::Inline(bytes) => {
+                out.write(&worth_value::Value::Bytes(bytes.clone()))?
+            }
+            crate::effects::EffectPayload::Blob(blob) => {
+                out.write(&worth_value::Value::blob(*blob))?
+            }
+        }
         out.write(&effect.max_sends)?;
     }
     Ok(())
@@ -132,9 +145,24 @@ pub(super) fn get_effects(
             let payload = match input.read::<Value>()? {
                 Value::Bytes(bytes) => crate::effects::EffectPayload::Inline(bytes),
                 Value::Blob(blob) => crate::effects::EffectPayload::Blob(*blob),
+                Value::UInt(n) => {
+                    let count = usize::try_from(n).map_err(|_| bad("input count"))?;
+                    if !(1..=crate::EffectInput::LIMIT).contains(&count) {
+                        return Err(bad("input count"));
+                    }
+                    let bytes = input.read()?;
+                    let mut sources = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        sources.push(crate::EffectInput {
+                            entity: input.read()?,
+                            aspect: worth_id::SchemaAspectId::new(input.read()?),
+                            blob: input.read()?,
+                        });
+                    }
+                    crate::effects::EffectPayload::WithInputs(bytes, sources)
+                }
                 Value::Bool(_)
                 | Value::Int(_)
-                | Value::UInt(_)
                 | Value::Float(_)
                 | Value::Decimal(_)
                 | Value::BigInt(_)

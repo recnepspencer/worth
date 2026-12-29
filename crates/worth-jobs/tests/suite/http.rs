@@ -22,7 +22,7 @@ impl HttpAuthenticator for Nobody {
     }
 }
 
-fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
+pub(super) fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
     let mut routes = WorthHttpRouter::<Desk>::new();
     let completions = w
         .jobs

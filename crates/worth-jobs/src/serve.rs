@@ -24,6 +24,8 @@ pub struct LeasedJob<J: WorthJob> {
     /// What the worker presents with its result.
     pub lease: SignedJobLease,
     pub input: J::Input,
+    /// In enqueue order. The handles expose neither size nor digest.
+    pub blobs: Vec<crate::JobInput>,
 }
 
 impl<P: JobProgram> JobHost<P> {
@@ -79,7 +81,9 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    if job != crate::JobId::of::<J>(send.origin(), message.input())? {
+    let record = inner.home.effects().effect(effect)?;
+    let inputs = record.intent().payload.inputs();
+    if job != crate::JobId::of::<J>(send.origin(), message.input())?.bind(inputs) {
         return Ok(DriverOutcome::Failed);
     }
     let issued = inner.issue(
@@ -113,6 +117,12 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     deliver(LeasedJob {
         lease,
         input: message.input().clone(),
+        blobs: (0..u64::try_from(inputs.len()).map_err(|_| Error::Corrupt)?)
+            .map(|index| crate::JobInput {
+                job: job.to_bytes(),
+                index,
+            })
+            .collect(),
     })?;
     Ok(DriverOutcome::Accepted)
 }
@@ -123,7 +133,10 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     message: &JobDispatch<J>,
 ) -> Result<ReconcileOutcome, Error> {
     let (generation, job) = (probe.through_generation(), message.job());
-    if job != crate::JobId::of::<J>(probe.origin(), message.input())? {
+    if job
+        != crate::JobId::of::<J>(probe.origin(), message.input())?
+            .bind(probe.intent().payload.inputs())
+    {
         return Ok(ReconcileOutcome::ProvenNotExecuted);
     }
     let probed = inner.settle(job, |run, now| run.probe(generation, now))?;

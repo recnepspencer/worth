@@ -30,12 +30,25 @@ pub trait WorthEffect: WorthBinaryValue + 'static {
 }
 
 impl<P, A> Draft<'_, P, A> {
+    /// Send a typed message with fields resolved by this draft.
+    pub fn send_with_inputs<E: WorthEffect>(
+        &mut self,
+        message: &E,
+        max_sends: u32,
+        inputs: Vec<crate::EffectInput>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Effect, E>,
+    {
+        self.send_bounded(message, Some(max_sends), inputs)
+    }
+
     /// Enqueue a typed inline message through the ordinary effect fence.
     pub fn send<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
         P: Declares<Effect, E>,
     {
-        self.send_bounded(message, None)
+        self.send_bounded(message, None, Vec::new())
     }
 
     /// Enqueue a typed inline message with an explicit per-effect send cap.
@@ -47,13 +60,14 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Effect, E>,
     {
-        self.send_bounded(message, Some(max_sends))
+        self.send_bounded(message, Some(max_sends), Vec::new())
     }
 
     fn send_bounded<E: WorthEffect>(
         &mut self,
         message: &E,
         max_sends: Option<u32>,
+        inputs: Vec<crate::EffectInput>,
     ) -> Result<(), Error>
     where
         P: Declares<Effect, E>,
@@ -62,13 +76,22 @@ impl<P, A> Draft<'_, P, A> {
         self.send_effect(EffectIntent {
             destination: E::DESTINATION,
             operation: E::OPERATION,
-            payload: EffectPayload::Inline(bytes),
+            payload: if inputs.is_empty() {
+                EffectPayload::Inline(bytes)
+            } else {
+                EffectPayload::WithInputs(bytes, inputs)
+            },
             max_sends,
         })
     }
 }
 
 impl<P> crate::GovernanceTx<'_, P> {
+    /// Release a cancelled or refused operation's input custody.
+    pub fn release_effect_inputs(&mut self, id: u64) -> Result<(), Error> {
+        Ok(self.tx.release_effect_inputs(id)?)
+    }
+
     /// Enqueues typed effect `message` atomically with this governance commit.
     pub fn send_effect<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
@@ -102,7 +125,8 @@ struct Router<'a> {
 
 impl Router<'_> {
     fn inline<'i>(&self, intent: &'i EffectIntent) -> Option<(&Route, &'i [u8])> {
-        let EffectPayload::Inline(bytes) = &intent.payload else {
+        let (EffectPayload::Inline(bytes) | EffectPayload::WithInputs(bytes, _)) = &intent.payload
+        else {
             return None;
         };
         let route = self.routes.get(&(intent.destination, intent.operation))?;
