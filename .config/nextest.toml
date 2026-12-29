@@ -11,16 +11,17 @@ retries = 0
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = '(package(worth-query-host) & test(/^(suite::compile_fences::compile_fences_enforce_facade_and_declaration_seals|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/)) | (package(worth-macros) & test(grammar_diagnostics)) | (package(worth-query-decl) & test(compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics)) | (package(worth-signal) & test(only_owned_requests_and_issued_completions_cross_the_driver_boundary)) | (package(worth-http) & test(only_declared_operations_mount_and_protocol_handlers_get_no_session)) | (package(worth-sso) & test(keys_seeds_grants_step_ups_workloads_and_the_identity_program_offer_no_way_around_their_seals))'
+# Keep the cold-build budget and the shared Cargo lock on the same suites.
+filter = '''
+    (package(worth-query-host) & test(/^(suite::compile_fences::(compile_fences_enforce_facade_and_declaration_seals|history_journey_compiles)|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/))
+    | (package(worth-macros) & test(grammar_diagnostics))
+    | (package(worth-query-decl) & test(compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics))
+    | (package(worth-relational) & test(retired_dual_head_state_fails_to_compile))
+    | (package(worth-signal) & test(only_owned_requests_and_issued_completions_cross_the_driver_boundary))
+    | (package(worth-http) & test(only_declared_operations_mount_and_protocol_handlers_get_no_session))
+    | (package(worth-sso) & test(keys_seeds_grants_step_ups_workloads_and_the_identity_program_offer_no_way_around_their_seals))
+'''
 test-group = 'compile-fences'
-
-[[profile.default.overrides]]
-# Cold trybuild runs compile dependencies on constrained CI runners.
-filter = 'test(compile_fences)'
-slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
-
-[[profile.default.overrides]]
-filter = '(package(worth-query-host) & test(=suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)) | (package(worth-http) & test(only_declared_operations_mount_and_protocol_handlers_get_no_session))'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
