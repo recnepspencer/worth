@@ -178,3 +178,45 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
         Some(Ambiguous)
     );
 }
+
+#[test]
+fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
+    use worth_query_host::Media;
+    let disk = RamDisk::new();
+    let w = World::new(&disk, "initial");
+    let branches = w.actor.branches();
+    let rename = |name: &str| {
+        w.actor
+            .act::<Edit, _>(Run::Fresh, w.reports.id(), None, |d| {
+                d.set(w.reports, Key::NAME, text(name))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    rename(&"x".repeat(16384));
+    let source = branches.create("incoming").unwrap();
+    rename("local");
+    insert(&w.actor, source, w.reports, b"a", Allow);
+    insert(&w.actor, source, w.reports, b"b", Deny);
+    branches.merge_branch(source, None, None, None).unwrap();
+    let merged = w.actor.pin().unwrap().commit();
+    branches.revert_commit(merged).unwrap();
+    branches.switch(source).unwrap();
+    rename("moved");
+    branches.switch(MAIN).unwrap();
+    let actor = w.actor.principal();
+    w.home.checkpoint().unwrap();
+    drop((w.actor, w.other));
+    w.home.close().unwrap();
+    drop(w.home);
+    let home = open(&disk);
+    let session = home.session(actor).unwrap();
+    let segment = "blobs/segments/0000000000000001.seg";
+    let bytes = disk.contents(segment).unwrap();
+    let media = RamMedia::new(&disk);
+    media.remove(segment).unwrap();
+    let result = session.branches().reapply_undone_merge(merged);
+    assert!(matches!(result, Err(Error::Store(_))), "{result:?}");
+    media.append(segment, &bytes).unwrap();
+    session.branches().reapply_undone_merge(merged).unwrap();
+}

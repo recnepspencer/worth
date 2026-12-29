@@ -56,7 +56,11 @@ fn world(path: &Path) -> World {
     let open = |mode| Home::<Quotes>::directory(path, mode, config()).open();
     let home = open(DirectoryMode::CreateOnly).unwrap().0;
     let owner = principal(&home, "engineer", OWNER);
-    let clerk = principal(&home, "clerk", CLERK);
+    let clerk = principal(
+        &home,
+        "clerk",
+        &[CLERK, &[worth_query_host::Ability::Merge]].concat(),
+    );
     let session = home.session(owner).unwrap();
     let quote = Quote {
         name: BoundedString::new("bracket").unwrap(),
@@ -129,4 +133,49 @@ fn a_pin_asked_for_impact_while_a_formula_was_unreadable_explains_it_once_it_rea
 #[test]
 fn a_pin_asked_for_causes_while_a_formula_was_unreadable_explains_it_once_it_reads() {
     recovers("formula-causes", causes);
+}
+
+#[test]
+fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
+    in_directory("formula-disclosure", |path| {
+        let w = world(path);
+        let branches = w.owner.branches();
+        let source = branches.create("change").unwrap();
+        branches.switch(source).unwrap();
+        edit(&w.owner, |d| d.set(w.row, Quote::BASE, 42)).unwrap();
+        branches.switch(worth_query_host::MAIN).unwrap();
+        edit(&w.owner, |d| {
+            d.set(w.row, Quote::NAME, BoundedString::new("changed").unwrap())
+        })
+        .unwrap();
+
+        let attempt = || {
+            let commit = edit(&w.clerk, |d| d.set(w.row, Quote::BASE, 43));
+            let preview = w
+                .clerk
+                .branches()
+                .preview_merge(source, None)
+                .map(|review| review.conflicts().is_empty());
+            (commit, preview)
+        };
+        let during = unreadable(path, || {
+            let result = attempt();
+            let owner = edit(&w.owner, |d| d.set(w.row, Quote::BASE, 43));
+            assert!(matches!(owner, Err(Error::Store(_))), "{owner:?}");
+            result
+        });
+        assert!(
+            matches!(&during.0, Err(Error::Authz(e)) if matches!(**e, worth_authz::Error::RowsOutOfReach { .. })),
+            "{during:?}"
+        );
+        assert!(during.1.unwrap());
+        assert!(w
+            .clerk
+            .branches()
+            .preview_merge(source, None)
+            .unwrap()
+            .conflicts()
+            .is_empty());
+        edit(&w.clerk, |d| d.set(w.row, Quote::BASE, 43)).unwrap();
+    });
 }

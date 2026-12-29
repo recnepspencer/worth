@@ -5,7 +5,7 @@ use super::{follow_identified_edges, settle::Settlement, settle_unsealed, Tx};
 use crate::derived::{signal, DerivedState, Target};
 use crate::git::{Resolutions, Side};
 use crate::rows::{DerivedDispute, Edge};
-use crate::schema::Emissions;
+use crate::schema::{Emissions, Produced, ProducerFailure};
 use crate::Error;
 use worth_exec::{ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
@@ -43,14 +43,11 @@ impl DerivedDispute {
     }
 }
 
-fn emissions(state: &DerivedState, target: Target) -> Result<Option<&Emissions>, Error> {
+fn answer(state: &DerivedState, target: Target) -> Result<Option<&Produced>, Error> {
     let Some(node) = state.node_of(target) else {
         return Ok(None);
     };
-    Ok(match state.graph.peek(node).map_err(signal)? {
-        Some(Ok((_, emitted))) => Some(emitted),
-        _ => None,
-    })
+    state.graph.peek(node).map_err(signal)
 }
 
 /// Usually each input is a paged head. A replay can name an older second
@@ -81,7 +78,11 @@ fn input_answers(
                 history.insert(state)
             }
         };
-        Ok(emissions(state, target)?.cloned())
+        match answer(state, target)? {
+            Some(Ok((_, emitted))) => Ok(Some(emitted.clone())),
+            Some(Err(ProducerFailure::Store(fault))) => Err(Error::Store((**fault).clone())),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -104,8 +105,12 @@ impl Settlement {
         };
         let mut disputes = Disputes::default();
         for &target in &self.targets {
-            let Some(pairs) = emissions(&self.state, target)?.and_then(|e| e.disputes.as_deref())
-            else {
+            // Materialization already refused visible failures. A skipped
+            // preview output contributes no candidate disputes.
+            let Some(Ok((_, emitted))) = answer(&self.state, target)? else {
+                continue;
+            };
+            let Some(pairs) = emitted.disputes.as_deref() else {
                 continue;
             };
             let prior = [ours(target)?, theirs(target)?];

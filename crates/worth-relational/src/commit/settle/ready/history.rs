@@ -13,7 +13,6 @@ impl DerivedState {
         indexes: &IndexSet,
         work: &Work,
     ) -> Result<u64, Error> {
-        self.graph.inspect_dependencies();
         if !schema.staged_indexes() {
             self.graph
                 .settle_eager(work)
