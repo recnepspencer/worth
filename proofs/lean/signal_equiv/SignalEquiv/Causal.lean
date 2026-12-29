@@ -37,6 +37,9 @@ Modeled Rust paths: crates/worth-relational/src/view/causal.rs
 Unmodeled Rust paths: the edge and depth limits, settling a private fork of
   the graph for a historical view (`ReadView::causal_state`), static invariant
   names, and producer checks.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/causal_inspection.rs::hidden_fanout_cannot_consume_a_visible_budget_or_change_truncation
 -/
 namespace SignalEquiv
 

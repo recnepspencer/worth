@@ -11,6 +11,12 @@
 // (StalePreview). The environment supplies an intact checkpoint and WAL.
 // Output and calls are observed in crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs.
 // Unmodeled: media failures, disclosure, names, exact intervals and threads.
+//
+// ITF trace discovery.itf.json
+// ITF trace refusal.itf.json
+// Rust witnesses:
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery/refusal.rs::deferred_attempts_match_the_prefix_trace
 module Discovery {
   const defect: str
   type St = { pc: int, writer: int, edge: bool, watched: bool, moved: bool,

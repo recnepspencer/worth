@@ -39,6 +39,16 @@ Conformance: `crates/worth-authz/tests/suite/witness_release_vectors.rs`
 replays `headVector` through `DisclosureReads`, and
 `crates/worth-query-host/tests/suite/witnessed_rows/release_vectors.rs`
 through a held answer, computed and reused, on a real home.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/witnessed_rows/authored.rs::supplier_data_changes_only_the_joint_readers_row_and_blob
+  crates/worth-authz/tests/suite/witness_release_vectors.rs::a_recorded_read_is_released_exactly_where_lean_releases_it
+  crates/worth-query-host/tests/suite/witnessed_rows/release_vectors.rs::a_reused_answer_is_released_exactly_where_lean_releases_it
+  crates/worth-query-host/tests/suite/witnessed_rows/release_vectors.rs::an_answer_in_hand_is_released_exactly_where_lean_releases_it
+  crates/worth-authz/tests/suite/witnessed_rows.rs::a_row_of_three_witnesses_is_seen_by_readers_of_all_three
+  crates/worth-home/tests/suite/formal_vectors.rs::only_readers_of_every_witness_observe_a_birth_and_wake
+  crates/worth-query-host/tests/suite/witnessed_rows/paths/changes.rs::every_lean_coverage_case_is_disclosed_even_without_hits
+  crates/worth-relational/tests/suite/released_reads.rs::only_a_released_field_can_feed_a_witnessed_path
 -/
 
 namespace WitnessRelease

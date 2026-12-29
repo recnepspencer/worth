@@ -72,6 +72,9 @@ Conformance:
     against an archive of a real home: every event, every account and every
     readable effect. The refusals are modeled only: no public path writes an
     audit the home cannot read.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/audit_vectors.rs::an_archive_exports_every_publication_as_the_lean_model_says
 -/
 
 namespace AuditProjection

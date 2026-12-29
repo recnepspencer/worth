@@ -13,6 +13,10 @@
 // intervening third writer.
 // At most two L reads per attempt. Ghost before/effectsBefore capture the
 // pre-publication state. Reads retain their actual prefix through rollback.
+//
+// ITF trace group_draft.itf.json
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/group_draft.rs::group_draft_replays_the_prefix_seen_before_losing_and_retrying
 module GroupDraft {
   const defect: str
   // A starts in 7 at 100, B in 7 at zero. C's bucket 0 means absent.

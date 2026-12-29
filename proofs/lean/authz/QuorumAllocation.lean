@@ -56,6 +56,9 @@ Conformance: crates/worth-authz/tests/suite/approval_quorums/allocation.rs
 builds every cell of `allocationCells` as group memberships in a fact world,
 decides it through `BranchAuthorization::quorum_progress`, and compares with
 `allocationVector`.
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/approval_quorums/allocation.rs::distinct_signers_are_allocated_as_the_lean_search_proves
 -/
 
 namespace QuorumAllocation

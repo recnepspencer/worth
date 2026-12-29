@@ -49,6 +49,9 @@ Modeled Rust paths: crates/worth-authz/src/rebac/access.rs,
 Unmodeled Rust paths: the partition fast path (`partition_access`), which
   answers whole only when no deny, conflict or path rule can withhold a needed
   right; the early exit (RebacEarlyExit.lean); conflict-of-interest relations.
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_row_decisions_match_the_lean_separation_vector
 -/
 
 namespace BranchDataSeparation

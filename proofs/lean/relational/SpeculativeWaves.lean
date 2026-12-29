@@ -53,6 +53,9 @@ purity, storage encoding, hash collision resistance, scheduler liveness,
 resource limits, crash recovery or graph hydration. Conservative refusals
 are cache misses. Bounds on speculation affect cost only. Quiescence is
 conditional on termination of the shared serial computation.
+
+Rust witnesses:
+  crates/worth-relational/tests/suite/producer_fences/ranked_waves/chains/formal_vectors.rs::published_boundaries_and_retained_work_match_the_verified_runs
 -/
 namespace SpeculativeWaves
 

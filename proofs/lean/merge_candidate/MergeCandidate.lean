@@ -61,6 +61,15 @@ Unmodeled Rust paths:
   Authorization, settlement internals, release races and persistence are
   premises or independent runtime checks. An actual landing can refuse for
   additional reasons. The Workshop court executes the preview vectors.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/reviewed_revert.rs::protection_admits_shared_and_delete_only_but_never_direct_closed
+  crates/worth-query-host/tests/suite/reviewed_revert.rs::later_sibling_survives_reopen
+  crates/worth-home/tests/suite/counter_replays.rs::equal_independent_increments_add_and_only_picked_deltas_are_shared
+  crates/worth-query-host/tests/suite/approved_publication/signed_merge.rs::two_teams_release_once
+  packages/worth-workshop/tests/suite/merge_candidates.rs::hidden_dispute_neither_blocks_inspection_nor_changes_disclosed_reads
+  packages/worth-workshop/tests/suite/merge_candidates.rs::candidate_equals_landed_disclosure_on_all_three_paths
+  crates/worth-home/tests/suite/reviewed_revert/trace.rs::both_media_match_every_review_transition
 -/
 namespace MergeCandidate
 

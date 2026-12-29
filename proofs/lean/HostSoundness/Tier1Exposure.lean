@@ -68,6 +68,12 @@ the three registrations of `exposure_vector` through production
 `a_producer_reading_a_secret_field_never_registers`), and
 `crates/worth-query-host/tests/suite/lean_vectors.rs` reads `exposureCases` and
 `exposure_vector` from this file and replays each case through those registrations.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/tier_one_producers.rs::a_produced_output_is_disclosed_like_the_fields_it_reads
+  crates/worth-query-host/tests/suite/tier_one_producers.rs::a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read
+  crates/worth-query-host/tests/suite/tier_one_producers.rs::a_producer_reading_a_secret_field_never_registers
+  crates/worth-query-host/tests/suite/lean_vectors.rs::every_exposure_case_registers_as_exposure_vector_decides
 -/
 
 namespace Tier1Exposure

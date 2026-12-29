@@ -108,6 +108,10 @@ Conformance: `crates/worth-query-host/tests/suite/lean_vectors.rs` reads
 `revocation_moves_posture` and `bob_grant_keeps_alice_posture` state from
 this file and replays them through `PinnedSnapshot::disclosure_fingerprint`
 (`ReadView::posture`) on a real home.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/lean_vectors.rs::granting_bob_keeps_alices_posture_as_bob_grant_keeps_alice_posture_states
+  crates/worth-query-host/tests/suite/lean_vectors.rs::revoking_alices_grant_moves_her_posture_as_revocation_moves_posture_states
 -/
 
 namespace PostureSoundness

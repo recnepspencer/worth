@@ -17,6 +17,9 @@ Modeled Rust paths in crates/worth-relational/src:
   crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs.
 Unmodeled: physical index traversal, persistence codecs, authorization,
 worker scheduling and other causes of commit refusal.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
 -/
 namespace Discovery
 abbrev Edge := Nat × Nat

@@ -23,6 +23,9 @@ entries it denotes. No assumption about cancellation order or page occupancy.
 Unmodeled Rust paths: separator search, balancing, page I/O and byte order,
 dependency scheduling and failed stages. GroupSum models the successful feed
 and typed wire, GroupPin the disclosure gate. GroupVectors exercises Rust.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::signed_group_cancellation_preserves_zero_members_and_wide_intermediates
 -/
 
 namespace GroupSum

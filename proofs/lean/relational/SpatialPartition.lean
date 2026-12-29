@@ -26,6 +26,10 @@ Assumptions & Code-Path Map
   probe again when the box of a room it had found moves.
 * Unmodeled: tree mechanics, floating point rounding, rank changes,
   disclosure and media. These are separate checks in the Rust suites.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/spatial_partition.rs::identical_coordinates_wake_only_the_changed_floor_even_after_reopen
+  crates/worth-relational/tests/suite/producer_fences/lane_stages.rs::a_new_owner_reruns_the_owners_probe_and_not_the_probe_of_every_owner
 -/
 namespace SpatialPartition
 

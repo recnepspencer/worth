@@ -28,6 +28,9 @@ Modeled Rust paths and assumptions.
   conclusion and the box limit on the compiled coalescing.
 Unmodeled Rust paths. Float rounding (min and max are exact on finite
 values), the nearest-pair cost, wire admission and index paging.
+
+Rust witnesses:
+  crates/worth-value/tests/suite/footprint_coalescing.rs::lean_scope_vectors_match_point_and_batch_coverage
 -/
 import FootprintDag
 

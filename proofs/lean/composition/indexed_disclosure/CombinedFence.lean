@@ -22,6 +22,10 @@ Assumptions & Code-Path Map
   crates/worth-query-host/tests/suite/spatial_partition/pruning.rs.
 * Unmodeled: partition keys (SpatialPartition), rank limits, and how a grid
   finds the boxes that meet a cover.
+
+Rust witnesses:
+  crates/worth-relational/tests/suite/producer_fences/combined_fence.rs::a_commit_that_moved_a_candidate_is_refused_even_when_its_ids_agree
+  crates/worth-query-host/tests/suite/spatial_partition/pruning.rs::a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit
 -/
 namespace CombinedFence
 

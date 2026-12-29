@@ -101,6 +101,11 @@ Conformance: `gestureVector` and `workVector` list operations with the state
   home, and its `marks` counts each report it observes but infers the anchor
   or fatal return from the attempt having failed. The order of the two is
   seen only in the retry's deadline, which the observer's clock would move.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/gesture_vectors.rs::every_step_settles_and_sweeps_gestures_as_the_lean_model_does
+  crates/worth-query-host/tests/suite/gesture_vectors.rs::every_dispatch_beside_a_gesture_is_decided_as_the_lean_model_decides_it
+  crates/worth-query-host/tests/suite/worker_vectors.rs::every_tick_leaves_the_worker_the_lean_model_computes
 -/
 
 /-!

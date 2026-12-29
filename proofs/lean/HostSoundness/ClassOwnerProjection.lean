@@ -58,6 +58,10 @@ Conformance:
     crates/worth-query-host/tests/suite/inherited_catalog/withheld_owner.rs:
     a lot is deleted while its entry comes to inherit a denial, and the
     lot's `RowChange` owners must match.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/bank_world/owner_vectors.rs::production_owners_match_the_lean_owner_vector
+  crates/worth-query-host/tests/suite/inherited_catalog/withheld_owner.rs::a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner
 -/
 
 namespace ClassOwnerProjection

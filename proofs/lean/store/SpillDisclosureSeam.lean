@@ -43,6 +43,9 @@ Unmodeled Rust paths:
 
 Conformance: crates/worth-home/tests/suite/spilled_disclosure.rs replays
   `disclosureVector` on twin homes reopened cold, the twin's blob damaged.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/spilled_disclosure.rs::a_refused_long_field_is_never_opened_and_its_twin_reads_the_same
 -/
 
 namespace SpillDisclosureSeam

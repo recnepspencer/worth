@@ -24,6 +24,9 @@ Modeled Rust paths and premises (crates/worth-relational/src):
 Unmodeled Rust paths: deriving grants, clock persistence, branch movement
 and races at release (GroupPin.qnt). The proof is per successful fence.
 GroupVectors binds both outcomes to production reads.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::retained_group_reads_need_the_older_edge_and_current_scope
 -/
 import CommitExactness
 import GroupSum

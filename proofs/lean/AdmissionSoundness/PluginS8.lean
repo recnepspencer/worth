@@ -64,6 +64,11 @@ Unmodeled Rust paths: delegated and group grants, denies, grant windows,
   field masking in worth-query-host; the certification kit's
   `S8PluginNonInterference` check runs the real platform
   (courts/dst-court/tests/suite/plugin_certification.rs).
+
+Rust witnesses:
+  crates/worth-jobs/tests/suite/formal_vectors.rs::an_install_splits_each_entry_as_the_lean_model_does
+  crates/worth-jobs/tests/suite/formal_vectors.rs::signed_extensions_bind_the_payload_bytes_in_the_lean_vector
+  courts/dst-court/tests/suite/plugin_certification.rs::the_honest_mirror_plugin_passes_all_thirteen_checks
 -/
 
 namespace PluginS8

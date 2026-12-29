@@ -30,6 +30,13 @@
 // Recovery actions abstract an authoritative WAL or checkpoint image.
 // Unmodeled: encoding, disclosure, multiple writers and storage failure.
 // The ghost op and wave count allow replay of the public host observations.
+//
+// ITF trace refined.itf.json
+// Rust witnesses:
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
+//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
 module Refined {
   const defect: str
   type St = { op: int, wide: bool, turn: bool, prevSize: bool, prevTurn: bool,

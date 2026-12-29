@@ -12,6 +12,10 @@
 // MovesTagLater, ForgetsReceipt and DoubleSpendsSharedProof break individual components.
 // Session::signed_merge_status releases historical identity (AnswersLatestHead).
 // Abstract row payloads, physical torn writes and cryptographic identity to ordinals.
+//
+// ITF trace signed_merge.itf.json
+// Rust witnesses:
+//   crates/worth-home/tests/suite/signed_merge/trace.rs::submitted_synced_and_visible_are_separate_observations
 module Signing {
   const defect: str
   type Frame = { commit: int, signed: int, pin: int, frozen: int, tag: int, receipt: int, spends: int }

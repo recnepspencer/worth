@@ -13,6 +13,9 @@ edits. Unmodeled: principal admission, physical media and choice of field winner
 GroupFloor.qnt and formal_vectors replay the blind race, old-group and combined
 debit cases. Mutants drop departures, add parent balances, omit the old group or
 upgrade a historical ref.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::pocket_floor_vectors_preserve_member_images_and_check_combined_groups
 -/
 import CommitExactness
 

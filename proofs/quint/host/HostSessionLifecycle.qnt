@@ -163,7 +163,8 @@
 //   crates/worth-home/src/publish/driving.rs: reserve, finish_send
 //   crates/worth-query-host/src/schedule.rs: tick_schedules
 //   crates/worth-home/src/keyed.rs, crates/worth-relational/src/effects/inbound.rs
-//   (driven by crates/worth-query-host/tests/suite/host_quint_trace.rs,
+//   (driven by crates/worth-query-host/tests/suite/host_quint_trace/drive.rs and
+//   crates/worth-query-host/tests/suite/host_quint_trace/ops.rs,
 //   whose traces replay through `HostSessionTrace` from
 //   proofs/quint/host/*.itf.json)
 //
@@ -182,11 +183,17 @@
 //   holder census (WholeSystemLifecycle.qnt); crash recovery of watches,
 //   aggregates and pins, which a reopened home opens afresh.
 //
-// Conformance: crates/worth-query-host/tests/suite/host_quint_trace.rs
-// drives real homes (`Home` and `Session` over RAM media and a manual clock)
-// through two fixed scripts and requires each ITF trace to equal the file
+// Conformance: crates/worth-query-host/tests/suite/host_quint_trace/drive.rs and
+// crates/worth-query-host/tests/suite/host_quint_trace/ops.rs drive real
+// homes (`Home` and `Session` over RAM media and a manual clock)
+// through two fixed scripts and require each ITF trace to equal the file
 // committed here; `run_quint.py trace` replays them through
 // `HostSessionTrace`.
+//
+// Rust witnesses:
+//   crates/worth-query-host/tests/suite/host_quint_trace/drive.rs::a_relation_bound_home_replays_through_the_host_model
+//   crates/worth-query-host/tests/suite/host_quint_trace/ops.rs::a_plain_home_replays_through_the_host_model
+//   crates/worth-query-host/tests/suite/host_quint_trace/delivery.rs::overflow_rearms_and_revocation_during_delivery_owes_one_more_pass
 module HostSessionLifecycle {
   const GLOBAL_EPOCH: bool
   const TRACK_WINDOWS: bool

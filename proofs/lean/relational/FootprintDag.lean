@@ -42,6 +42,10 @@ Modeled Rust paths and assumptions.
   The lost-bridge mutant bypasses the clean posting search.
 Unmodeled Rust paths. Index encoding, storage hydration, stage
 internals, recovery, policy, naming conflicts and execution budgets.
+
+Rust witnesses:
+  crates/worth-value/tests/suite/footprint.rs::lean_box_vectors_match_point_and_batch_coverage
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
 -/
 namespace FootprintDag
 

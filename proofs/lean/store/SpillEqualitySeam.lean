@@ -53,6 +53,9 @@ Unmodeled Rust paths:
 
 Conformance: crates/worth-relational/tests/suite/stored_value_conformance.rs
   replays `equalityVector` at the production threshold.
+
+Rust witnesses:
+  crates/worth-relational/tests/suite/stored_value_conformance.rs::stored_fields_are_equal_as_their_values_are_in_memory_or_out
 -/
 
 namespace SpillEqualitySeam

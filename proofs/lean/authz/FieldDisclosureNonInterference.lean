@@ -79,6 +79,12 @@ Unmodeled Rust paths: deciding the rights themselves (rebac/**), expression
   evaluation inside filters (worth-expr), the relational read paths that call
   disclosure (crates/worth-relational/src/view/**, covered for indexed reads
   by composition/indexed_disclosure), timing and allocation side channels.
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_aggregates_match_the_lean_aggregate_vector
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_capability_fields_match_the_lean_capability_vector
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_optional_fields_match_the_lean_optional_vector
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_pages_match_the_lean_page_order_vector
 -/
 
 namespace FieldDisclosureNonInterference

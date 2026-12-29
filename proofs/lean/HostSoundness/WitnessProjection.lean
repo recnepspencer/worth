@@ -39,7 +39,11 @@ kept for later stores (`crates/worth-query-host/src/memo/stored.rs`).
 
 Conformance: the release rule is replayed from
 `proofs/lean/composition/witnessed_settlement`. The epoch rule is replayed by
-`crates/worth-home/tests/suite/witnessed_rows/records.rs` on a real home.
+`crates/worth-home/tests/suite/witnessed_rows/held_reads.rs` on a real home.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/witnessed_rows/authored.rs::supplier_data_changes_only_the_joint_readers_row_and_blob
+  crates/worth-home/tests/suite/witnessed_rows/held_reads.rs::settling_rows_nobody_told_of_moves_no_readers_authority
 -/
 
 import PostureSoundness

@@ -32,6 +32,9 @@ Modeled Rust paths in crates/worth-relational/src and assumptions:
 Unmodeled Rust paths: physical row collection and sorting, raw byte framing,
 digest construction, other slot kinds, media authentication, atomic root
 selection and resolution of field winners. GroupPin treats authorization.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::cold_group_replay_replaces_the_old_bucket_and_price_once
 -/
 import GroupTree
 

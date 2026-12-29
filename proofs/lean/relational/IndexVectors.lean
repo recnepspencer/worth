@@ -39,6 +39,9 @@ Modeled Rust paths: crates/worth-relational/src/commit/feed.rs
   crates/worth-authz/src/ranking/score.rs (`rank`).
 
 Unmodeled Rust paths: those of the three files above.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/index_vectors.rs::indexes_and_rankings_follow_each_commit_as_the_lean_model_records
 -/
 
 namespace IndexVectors

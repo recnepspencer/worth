@@ -61,6 +61,13 @@ Unmodeled Rust paths: branch access and rewind fencing (crates/worth-jobs/tests/
   the agent's standing and delegations (crates/worth-jobs/src/admit.rs,
   checked by the worth-jobs authority suite), staged intakes
   (StagingQuarantine.lean).
+
+Rust witnesses:
+  crates/worth-jobs/tests/suite/formal_vectors.rs::a_lease_is_admitted_as_the_lean_model_admits_it
+  crates/worth-jobs/tests/suite/formal_vectors.rs::live_and_cancelled_results_stay_on_the_signed_branch_as_in_lean
+  crates/worth-jobs/tests/suite/formal_vectors.rs::renewal_replaces_the_deadline_and_stops_at_the_lean_ceiling
+  crates/worth-jobs/tests/suite/feature_jobs.rs::lost_access_and_deletion_refuse_identically_even_after_name_reuse
+  crates/worth-jobs/tests/suite/feature_jobs.rs::undo_of_the_emitting_commit_refuses_the_pending_job
 -/
 
 namespace FencedAdmission

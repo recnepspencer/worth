@@ -114,10 +114,11 @@
 //      reached from `RebacMergeGate::admit`. Mutant `MergeSkipsApproval` admits it
 //      without one.
 //   A8 A tier-two memo entry is keyed by the view's disclosure posture as
-//      well as its inputs and the versions of what it read.
-//      crates/worth-query-host/src/read/memo/mod.rs (`MemoDisclosure::key`, `recipe`)
-//      supplies the resident and durable keys, reached from
-//      `PinnedSnapshot::produce`
+//      well as its inputs and footprint (`MemoDisclosure::key` in
+//      crates/worth-query-host/src/read/memo/evidence.rs), and answers a later
+//      commit only while what it read is unchanged
+//      (crates/worth-query-host/src/read/memo/dependencies.rs::compare).
+//      Both are reached from `PinnedSnapshot::produce`
 //      (crates/worth-query-host/src/read/memo/mod.rs). Mutant
 //      `MemoIgnoresDisclosure` keys by inputs alone, so one audience is answered
 //      from another's entry. A query here is one step, so the rechecks around a
@@ -263,6 +264,10 @@
 // Conformance: crates/worth-home/tests/suite/quint_traces.rs records
 // the gesture slot, parent and fork through both flush paths. The remaining
 // composed protocols (including reveal ordering) are outside this trace.
+//
+// ITF trace gesture_recovery.itf.json
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces.rs::gesture_recovery_preserves_the_durable_heads_across_repeated_crashes
 module WholeSystemLifecycle {
   const COUNT_BEFORE_FENCE: bool
   const WAKE_ONLY_DISCLOSED: bool

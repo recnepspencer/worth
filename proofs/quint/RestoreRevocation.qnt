@@ -52,6 +52,9 @@
 // A branch's denial also withholds the same ability from its rows; the
 // abilities here are data ones on the scope and lifecycle ones on branches.
 // A child publishes nothing, so it has no steps of its own.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/later_revocations/restored_access.rs::a_child_opens_what_the_restore_model_says_its_decision_returns
 module RestoreRevocation {
   // "none", or the one production rule this instance breaks.
   const defect: str

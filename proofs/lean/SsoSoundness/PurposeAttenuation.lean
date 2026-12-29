@@ -44,6 +44,9 @@ Unmodeled Rust paths: which scopes a client may ask and the purpose they
   name (`OidcClient::purpose_of`, crates/worth-sso/src/oidc/client.rs, tested
   by the worth-sso suite), relationship paths and delegation in worth-authz
   (authz/RebacReachability.lean), grant windows and emergency branches.
+
+Rust witnesses:
+  crates/worth-sso/tests/suite/formal_vectors.rs::a_purpose_admits_what_the_lean_model_admits
 -/
 
 namespace PurposeAttenuation

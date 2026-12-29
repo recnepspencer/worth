@@ -19,6 +19,10 @@ crates/worth-store/src/replica/extension.rs ReplicaStore.commit_import,
 crates/worth-store/src/replica/mod.rs ReplicaStore.restart.
 Unmodeled: CRC32C checksums, multi-level internal block fanout arithmetic,
 in-memory CLOCK frame eviction, and OS page-cache scheduling.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors/cow_recovery.rs::replica_checkpoint_and_single_manifest_import_matches_the_lean_vector
+  crates/worth-store/tests/suite/formal_vectors/cow_recovery.rs::cow_index_recovery_matches_the_lean_vector
 -/
 namespace CowIndexRecovery
 

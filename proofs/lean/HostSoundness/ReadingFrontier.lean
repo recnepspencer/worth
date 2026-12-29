@@ -5,6 +5,10 @@ checks accumulation, while the host compares the projections under one posture.
 Modeled Rust paths: crates/worth-relational/src/readings/branch.rs Node::cross
 and crates/worth-query-host/src/read/memo/dependencies.rs compare.
 Unmodeled Rust paths: the graph's reverse index and concurrent lease retirement.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/footprint_memo/frontier.rs::a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin
+  crates/worth-query-host/tests/suite/footprint_memo/predicates/hidden.rs::crossing_the_frontier_limit_changes_work_only_for_the_operator
 -/
 namespace ReadingFrontier
 
