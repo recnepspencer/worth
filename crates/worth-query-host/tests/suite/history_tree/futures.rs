@@ -13,7 +13,7 @@ fn redo_on_a_keeper_never_offers_its_rewound_parent() {
     history.undo(&session.expected_head().unwrap()).unwrap();
     assert_eq!(
         history
-            .redo_choices()
+            .redo_choices(&session.expected_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -72,7 +72,7 @@ fn ahead() -> (
     peer.history().checkout_history(keeper).unwrap();
     set_y(&peer, part, 2);
     let offer = history
-        .redo_choices()
+        .redo_choices(&session.expected_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == keeper)

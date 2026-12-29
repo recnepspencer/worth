@@ -206,7 +206,11 @@ fn rewinds(landing: Landing, count: usize, steps: &[(bool, bool, Since)]) {
         match (undo, again && landing == Landing::Merge) {
             (true, true) => world.reapply(standing),
             (true, false) => {
-                let choices = world.alice.history().redo_choices().unwrap();
+                let choices = world
+                    .alice
+                    .history()
+                    .redo_choices(&world.alice.expected_head().expect("rewound head"))
+                    .expect("redo choices");
                 let offer = choices.iter().find(|o| o.line() == MAIN).unwrap();
                 let redone = world.alice.history().redo_to(offer).expect("redo");
                 assert_eq!(world.alice.expected_head().unwrap().head(), standing);

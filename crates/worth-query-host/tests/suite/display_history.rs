@@ -146,7 +146,7 @@ fn check_history(s: &Session<Sheet>, expected: ExpectedHeadToken, redo: &[Branch
     assert_eq!(s.expected_head().unwrap(), expected);
     assert_eq!(
         s.history()
-            .redo_choices()
+            .redo_choices(&expected)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -174,7 +174,7 @@ fn display_edit_then_undo(
     let head = after_edit.head();
     assert_ne!(head, original);
     assert_eq!(edited.commit(), head);
-    assert!(s.history().redo_choices().unwrap().is_empty());
+    assert!(s.history().redo_choices(&after_edit).unwrap().is_empty());
     assert_eq!(
         display(home, &edited, &faces, 17, scale),
         [0, 1, 2, 3, 4, 5]
@@ -217,7 +217,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let after_undo = s.expected_head().unwrap();
     assert_eq!(
         s.history()
-            .redo_choices()
+            .redo_choices(&after_undo)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -269,7 +269,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     assert_eq!(after_undo.head(), pending.commit());
     assert_eq!(
         s.history()
-            .redo_choices()
+            .redo_choices(&after_undo)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -317,7 +317,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     assert_eq!(pending.head(), original);
     assert_eq!(
         s.history()
-            .redo_choices()
+            .redo_choices(&pending)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -341,7 +341,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     assert_eq!((redone.branch(), redone.commit()), (line, head));
     let after_redo = s.expected_head().unwrap();
     assert_eq!(after_redo.head(), head);
-    assert!(s.history().redo_choices().unwrap().is_empty());
+    assert!(s.history().redo_choices(&after_redo).unwrap().is_empty());
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     check_history(&s, after_redo, &[]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());
@@ -418,7 +418,7 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     assert_eq!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
         s.history()
-            .redo_choices()
+            .redo_choices(&s.expected_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())

@@ -281,13 +281,18 @@ fn lines_bookmarks_and_redo_choices_list_only_what_the_principal_may_read() {
         .undo(&editor.expected_head().unwrap())
         .unwrap();
     assert!(!editor.history().lines().unwrap().is_empty());
-    assert!(!editor.history().redo_choices().unwrap().is_empty());
+    let current = editor.expected_head().unwrap();
+    assert!(!editor.history().redo_choices(&current).unwrap().is_empty());
     let stranger = home
         .session(home.governance().register_principal(b"stranger").unwrap())
         .unwrap();
     assert!(stranger.history().lines().unwrap().is_empty());
     assert!(stranger.history().bookmarks().unwrap().is_empty());
-    assert!(stranger.history().redo_choices().unwrap().is_empty());
+    assert!(stranger
+        .history()
+        .redo_choices(&current)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -417,7 +422,7 @@ fn refused_redo_keeps_the_original_standing() {
         limited.history().redo_to(
             &limited
                 .history()
-                .redo_choices()
+                .redo_choices(&limited.expected_head().unwrap())
                 .unwrap()
                 .into_iter()
                 .find(|o| o.line() == MAIN)
@@ -462,6 +467,26 @@ fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
     history.checkout_history(first).unwrap();
     assert_eq!(head_y(&editor, part), 1);
     drop(gesture);
+}
+
+#[test]
+fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads() {
+    let (home, session) = editor_home();
+    bolt(&session);
+    let seen = session.expected_head().unwrap();
+    let peer = home.session(session.principal()).unwrap();
+    peer.history().undo(&seen).unwrap();
+    let moved = peer.expected_head().unwrap();
+    let stranger = home
+        .session(home.governance().register_principal(b"stranger").unwrap())
+        .unwrap();
+    assert!(stranger.history().redo_choices(&seen).unwrap().is_empty());
+    assert!(matches!(
+        session.history().redo_choices(&seen),
+        Err(Error::HeadMoved { branch: MAIN })
+    ));
+    assert_eq!(session.expected_head().unwrap(), moved);
+    assert!(!session.history().redo_choices(&moved).unwrap().is_empty());
 }
 
 #[test]
@@ -510,7 +535,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     let HistoryStep::Moved { head: undo, .. } = history.undo(&seen).unwrap() else {
         panic!("undo")
     };
-    let offer = history.redo_choices().unwrap()[0];
+    let offer = history.redo_choices(&undo).unwrap()[0];
     let following = session.clone();
     let writer = home.session(session.principal()).unwrap();
     let changes = session.changes().unwrap();
@@ -534,7 +559,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     assert_eq!(session.branch().unwrap(), elsewhere);
     assert_eq!(head_y(&session, part), 0);
     let advanced = history
-        .redo_choices()
+        .redo_choices(&session.expected_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == MAIN)

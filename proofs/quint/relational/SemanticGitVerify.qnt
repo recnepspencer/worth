@@ -472,8 +472,8 @@ module ReviewedRevertTrace {
 // The two commit numbers abstract a single undoable group. Grants, line
 // retirement, retention and session selection are outside this protocol.
 // The ghost 'wrong' records a publication from stale input. Real observations
-// in crates/worth-home/tests/suite/quint_traces/history_heads.rs normalize generations
-// to the opening references. Each apply is one atomic decision or peer step.
+// in crates/worth-home/tests/suite/quint_traces/history_heads.rs::stale_history_fences_match_the_quint_trace
+// normalize generations to the opening references. Each apply is one atomic decision or peer step.
 module HistoryFences {
   const GENERATION: bool
   const IN_LANE: bool

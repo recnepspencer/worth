@@ -268,7 +268,10 @@ impl Twins {
                 for w in [&self.many, &self.one] {
                     // The head may also start an older, abandoned line.
                     let line = w.s.branch().unwrap();
-                    let offers = w.s.history().redo_choices().unwrap();
+                    let offers =
+                        w.s.history()
+                            .redo_choices(&w.s.expected_head().unwrap())
+                            .unwrap();
                     let step =
                         w.s.history()
                             .redo_to(offers.iter().find(|o| o.line() == line).unwrap());

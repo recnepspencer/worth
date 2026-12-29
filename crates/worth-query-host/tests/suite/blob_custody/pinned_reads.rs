@@ -60,7 +60,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(
         owner
             .history()
-            .redo_choices()
+            .redo_choices(&undone)
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -74,7 +74,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(
         owner
             .history()
-            .redo_choices()
+            .redo_choices(&undone)
             .unwrap()
             .iter()
             .map(|offer| offer.line())

@@ -60,7 +60,7 @@ fn ahead(session: &Session<Cad>, line: BranchId) -> RedoOffer {
     session.history().checkout_history(original).unwrap();
     session
         .history()
-        .redo_choices()
+        .redo_choices(&session.expected_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == line)

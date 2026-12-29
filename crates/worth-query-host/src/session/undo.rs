@@ -102,37 +102,32 @@ impl<'s, P> SessionUndo<'s, P> {
         })
     }
 
-    /// Every visible continuation, with both heads from one root.
-    pub fn redo_choices(&self) -> Result<Vec<RedoOffer>, Error> {
+    /// Every visible continuation of the observed head, with both heads
+    /// from one root. An unreadable line hides even a change of head.
+    pub fn redo_choices(&self, from: &ExpectedHeadToken) -> Result<Vec<RedoOffer>, Error> {
+        self.source(from)?;
         let core = &self.session.core;
         core.require_open()?;
-        let branch = self.session.branch()?;
+        let branch = from.branch();
         if !self.session.readable(branch)? {
             return Ok(Vec::new());
         }
         let futures = core.rel.home_records()?.redo_futures(branch)?;
+        if futures.from != *from {
+            return Err(Error::HeadMoved { branch });
+        }
         history::choices(futures, &|line| self.session.readable(line))
     }
 
     /// Continue the observed head or ask the caller to choose a future.
     pub fn redo(&self, from: &ExpectedHeadToken) -> Result<HistoryStep, Error> {
-        self.source(from)?;
-        self.may_read(from.branch())?;
-        let futures = self
-            .session
-            .core
-            .rel
-            .home_records()?
-            .redo_futures(from.branch())?;
-        if futures.from != *from {
-            return Err(Error::HeadMoved {
-                branch: from.branch(),
-            });
-        }
-        let choices = history::choices(futures, &|line| self.session.readable(line))?;
+        let choices = self.redo_choices(from)?;
         match choices.as_slice() {
             [only] => self.redo_to(only),
-            [] => Err(worth_relational::Error::NothingToRedo.into()),
+            [] => {
+                self.may_read(from.branch())?;
+                Err(worth_relational::Error::NothingToRedo.into())
+            }
             _ => Ok(HistoryStep::ChoiceRequired(choices)),
         }
     }

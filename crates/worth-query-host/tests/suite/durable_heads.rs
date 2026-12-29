@@ -265,7 +265,10 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .unwrap();
             let before = commit.head().unwrap();
             session.history().undo(&before).unwrap();
-            let offer = session.history().redo_choices().unwrap()[0];
+            let offer = session
+                .history()
+                .redo_choices(&session.expected_head().unwrap())
+                .unwrap()[0];
             let input = format!(
                 "{}\n{}",
                 before.to_wire().unwrap(),
@@ -284,7 +287,13 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
             let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
             let (who, _) = home.governance().find_principal(b"writer").unwrap();
             let session = home.session(who).unwrap();
-            assert_eq!(session.history().redo_choices().unwrap(), [offer]);
+            assert_eq!(
+                session
+                    .history()
+                    .redo_choices(&session.expected_head().unwrap())
+                    .unwrap(),
+                [offer]
+            );
             let HistoryStep::Moved { head, .. } = session.history().redo_to(&offer).unwrap() else {
                 panic!("redo")
             };

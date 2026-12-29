@@ -167,7 +167,8 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                         (MAIN, previous)
                     );
                     let snapshot = history.lines().expect("before viewer");
-                    let choices = history.redo_choices().expect("choices");
+                    let observed = editor.expected_head().expect("rewound head");
+                    let choices = history.redo_choices(&observed).expect("choices");
                     let main = choices
                         .iter()
                         .find(|offer| offer.line() == MAIN)
@@ -184,9 +185,9 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     assert_eq!(head(&reader), previous);
                     assert_eq!(history.bookmarks().expect("unchanged"), marks);
                     assert_eq!(history.lines().expect("no new lines"), snapshot);
-                    assert_eq!(history.redo_choices().expect("same tip"), choices);
+                    assert_eq!(history.redo_choices(&observed).expect("same tip"), choices);
                     let redone = if rng.chance(1, 2) {
-                        history.redo(&editor.expected_head().unwrap())
+                        history.redo(&observed)
                     } else {
                         peer.history().redo_to(main)
                     };

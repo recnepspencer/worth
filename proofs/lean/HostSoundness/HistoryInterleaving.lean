@@ -134,6 +134,8 @@ Conformance: `historyVector` lists events with the refusal, main's head and
   a step the model follows with a truncation is compared after both; its one
   thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
+  The Rust witness for `moveVector` is
+  crates/worth-query-host/tests/suite/history_tree.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
 -/
 
 /-!

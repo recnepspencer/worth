@@ -112,7 +112,12 @@ impl Tree {
             },
             3 => {
                 let target = self.branches[b];
-                let offers = history.redo_choices().unwrap();
+                // The stranger cannot read main. Supply the watcher's
+                // observation so the acting session still filters the offers.
+                let observer = if line == MAIN { &self.watcher } else { session };
+                let offers = history
+                    .redo_choices(&observer.expected_head().unwrap())
+                    .unwrap();
                 match offers.iter().find(|o| o.line() == target) {
                     Some(offer) => history.redo_to(offer).map(Some),
                     // The original vector also exercises a checkout at the same
@@ -167,7 +172,7 @@ impl Tree {
         let history = self.watcher.history();
         history.checkout_history(line).unwrap();
         let redoes = history
-            .redo_choices()
+            .redo_choices(&self.watcher.expected_head().unwrap())
             .unwrap()
             .iter()
             .any(|o| o.line() == line);
