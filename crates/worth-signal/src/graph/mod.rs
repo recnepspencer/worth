@@ -132,6 +132,7 @@ where
 {
     pub(crate) schema: Arc<GraphSchema<K, V, R, N, G>>,
     pub(crate) branch: Branch<K, V, R, N, G>,
+    inspecting: bool,
 }
 
 impl<K, V, R, N, G: RegionLaw> Clone for Graph<K, V, R, N, G>
@@ -144,6 +145,7 @@ where
         Self {
             schema: Arc::clone(&self.schema),
             branch: self.branch.clone(),
+            inspecting: self.inspecting,
         }
     }
 }
@@ -165,7 +167,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         Self {
             schema: Arc::new(GraphSchema::new()),
             branch: Branch::new(),
+            inspecting: false,
         }
+    }
+
+    /// Mark this private fork as a dependency inspection. Computations can
+    /// record incomplete inputs for disclosure without publishing a value.
+    /// This fork must never be used for publication.
+    pub fn inspect_dependencies(&mut self) {
+        self.inspecting = true;
     }
 
     pub fn add_input(&mut self, value: V) -> Result<NodeId, Error> {

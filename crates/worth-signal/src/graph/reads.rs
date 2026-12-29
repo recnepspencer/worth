@@ -338,6 +338,11 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             .ok_or(Pending(Wait::UnknownSource(source)))
     }
 
+    /// Whether this computation is tracing dependencies on a private fork.
+    pub fn inspecting_dependencies(&self) -> bool {
+        self.graph.inspecting
+    }
+
     /// Keeps the first store error and refuses the read.
     pub fn fail(&mut self, error: N::Error) -> Pending {
         self.failure.get_or_insert(StoreFault::Storage(error));

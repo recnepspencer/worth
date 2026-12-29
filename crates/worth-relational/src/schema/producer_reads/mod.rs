@@ -50,6 +50,8 @@ pub(crate) enum ProducerFailure {
     Undisclosed,
     Order(&'static str),
     Refused(String),
+    /// An incomplete dependency trace on a private historical graph.
+    Store(Arc<worth_store::Error>),
 }
 
 pub(crate) enum ProbeRows<'a> {
@@ -143,6 +145,7 @@ pub struct DerivedReads<'r, 'g> {
     standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
+    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -176,6 +179,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             standing: None,
             pending: None,
             deferred,
+            fault: None,
         }
     }
 
@@ -201,6 +205,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
         if let Some(wait) = self.pending {
             return Err(wait);
+        }
+        if let Some(fault) = self.fault {
+            return Ok(Err(ProducerFailure::Store(fault)));
         }
         if let Some(reason) = self.standing {
             return Ok(Err(ProducerFailure::Order(reason)));
@@ -282,6 +289,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
+            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable((**fault).clone())),
             // A live producer always takes precedence over the reopen
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
@@ -292,9 +300,16 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     }
 
     fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
-        let wait = self.reads.fail(crate::Error::Store(fault));
-        self.pending.get_or_insert(wait);
-        wait.into()
+        // Historical inspection traces every producer before filtering
+        // by disclosure. A hidden input must not abort unrelated answers.
+        // The incomplete graph is discarded after this read.
+        if !self.reads.inspecting_dependencies() {
+            let wait = self.reads.fail(crate::Error::Store(fault));
+            self.pending.get_or_insert(wait);
+            return wait.into();
+        }
+        self.fault.get_or_insert_with(|| Arc::new(fault));
+        Unproduced::refused("a producer input could not be loaded")
     }
 
     /// The entity `aspect` of `entity` points to through its field
