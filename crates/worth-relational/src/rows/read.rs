@@ -38,7 +38,7 @@ impl RowRead for RowSpace {
         Some(self)
     }
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
-        Ok(self.get(key)?.map(|row| row.cell().clone()))
+        Ok(self.get(key)?.map(Atom::into_cell))
     }
     fn pages(&self) -> Pages {
         RowSpace::pages(self).clone()

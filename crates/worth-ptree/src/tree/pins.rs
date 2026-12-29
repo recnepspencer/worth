@@ -6,7 +6,10 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-const SLOTS: usize = 16;
+// Bound per-root metadata while keeping wide worker pools off one another's
+// reference counts. Only overlapping reads allocate the table, and each
+// occupied slot adds one pin, irrespective of the number of lookups.
+const SLOTS: usize = 64;
 
 thread_local! {
     // Collisions affect throughput only. A thread keeps its slot across roots.
