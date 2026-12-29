@@ -165,17 +165,22 @@ fn only_the_edited_path_is_written_again_and_later_edits_detach_from_its_pages()
 
 #[test]
 fn parallel_lookups_keep_their_snapshot_across_eviction() {
+    race_eviction(16);
+    // A team wider than the pin table must share some counters safely.
+    race_eviction(65);
+}
+
+fn race_eviction(readers: usize) {
     use std::sync::Barrier;
     use worth_ptree::PTree;
 
-    const READERS: usize = 16;
     let mut tree: PTree<u64, u64, Count> = PTree::default()
         .edit_batch((0..2048).map(|k| Edit::Put(2 * k, k + 1)))
         .unwrap();
     tree.evict_on_flush(|store, request| request.install(*store, ()));
-    let start = Barrier::new(READERS + 1);
+    let start = Barrier::new(readers + 1);
     std::thread::scope(|scope| {
-        for worker in 0..READERS {
+        for worker in 0..readers {
             let pin = tree.clone();
             let start = &start;
             scope.spawn(move || {

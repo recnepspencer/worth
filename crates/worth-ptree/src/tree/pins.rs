@@ -11,12 +11,45 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 // occupied slot adds one pin, irrespective of the number of lookups.
 const SLOTS: usize = 64;
 
-thread_local! {
-    // Collisions affect throughput only. A thread keeps its slot across roots.
-    static SLOT: usize = {
+// A long-lived caller can outlast many generations of helper threads.
+// Recycle their counter indices on exit so the next team doesn't end up
+// sharing the caller's pin just because a thread ID wrapped. Counts only
+// influence placement. The page lifetime is still entirely owned by Arc.
+static READERS: [AtomicUsize; SLOTS] = [const { AtomicUsize::new(0) }; SLOTS];
+
+struct Reader(usize);
+
+impl Reader {
+    fn register() -> Self {
+        for (index, count) in READERS.iter().enumerate() {
+            if count.load(Ordering::Relaxed) == 0
+                && count
+                    .compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                return Self(index);
+            }
+        }
+        // Wider teams can share pins without waiting for an index.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        NEXT.fetch_add(1, Ordering::Relaxed) % SLOTS
-    };
+        let index = NEXT.fetch_add(1, Ordering::Relaxed) % SLOTS;
+        if let Some(count) = READERS.get(index) {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+        Self(index)
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        if let Some(count) = READERS.get(self.0) {
+            count.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+thread_local! {
+    static READER: Reader = Reader::register();
 }
 
 #[repr(align(64))]
@@ -54,7 +87,9 @@ impl<T: Clone> Pins<T> {
         let slots = self
             .slots
             .get_or_init(|| (0..SLOTS).map(|_| Slot::new()).collect());
-        let Some(slot) = slots.get(SLOT.with(|slot| *slot)) else {
+        // Other thread-local destructors can still read after Reader drops.
+        let index = READER.try_with(|reader| reader.0).unwrap_or_default();
+        let Some(slot) = slots.get(index) else {
             return self.first.upgrade();
         };
         slot.get_or_init(|| {
