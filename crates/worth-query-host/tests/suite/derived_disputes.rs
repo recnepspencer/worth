@@ -29,7 +29,7 @@ mod publication;
 #[derive(WorthSchema)]
 #[worth(entity = "policy.key")]
 pub struct Key {
-    pub name: BoundedString<32>,
+    pub name: BoundedString<32768>,
 }
 
 #[derive(WorthSchema)]
@@ -87,6 +87,7 @@ worth_program! {
 fn open(disk: &RamDisk) -> Home<Policies> {
     Home::<Policies>::builder(RamMedia::new(disk), config())
         .produce::<EffectivePolicy, Key>(|reads, key| {
+            reads.field(key, Key::NAME)?;
             let mut maximal = Vec::new();
             let mut answer = None;
             for rule in reads.neighbors_in::<Applies>(key)? {

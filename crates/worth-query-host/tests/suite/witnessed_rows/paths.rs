@@ -85,7 +85,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{Below, Home, RamDisk, RamMedia, Reached, Run, UndecidedReason, Unproduced};
+use worth_query_host::{
+    Below, Home, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason, Unproduced,
+};
 
 #[derive(WorthAction)]
 #[worth(
@@ -101,12 +103,21 @@ worth_program! {
     actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn area(position: i64) -> SpatialBox<3> {
+pub(in crate::suite) fn area(position: i64) -> SpatialBox<3> {
     SpatialBox::new([position as f64; 3], [position as f64; 3]).unwrap()
 }
 
 fn open(disk: &RamDisk, count: Arc<AtomicUsize>) -> Home<Assembly> {
-    Home::<Assembly>::builder(RamMedia::new(disk), config())
+    open_with(disk, config(), count)
+}
+
+/// The assembly home under `config`, counting the paths it places.
+pub(in crate::suite) fn open_with(
+    disk: &RamDisk,
+    config: HomeConfig,
+    count: Arc<AtomicUsize>,
+) -> Home<Assembly> {
+    Home::<Assembly>::builder(RamMedia::new(disk), config)
         .produce_paths::<PlacePaths>(move |reads, at| {
             count.fetch_add(1, Ordering::Relaxed);
             let offset = reads.field(at.step, Step::OFFSET)?;

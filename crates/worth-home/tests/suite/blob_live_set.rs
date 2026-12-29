@@ -87,7 +87,7 @@ fn collection_leaves_the_blobs_the_lean_model_says_are_held() {
     let [side, tagged, viewed, lost] = [(); 4].map(|()| fork(&home, MAIN));
     home.act(MAIN, |tx| tx.put(node, LABEL, cell(blob(3))))
         .unwrap();
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
 
     home.act(side, |tx| {
         tx.enqueue_effect(send(blob(8)));

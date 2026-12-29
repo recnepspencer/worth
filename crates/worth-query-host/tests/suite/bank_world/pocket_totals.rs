@@ -176,11 +176,17 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
         pin
     };
     let merged = check(70);
-    teller.history().undo().unwrap();
+    teller
+        .history()
+        .undo(&teller.expected_head().unwrap())
+        .unwrap();
     check(100);
     stale(&merged, owner);
     let tip = teller.pin_at(merged.commit()).unwrap();
-    teller.history().redo().unwrap();
+    teller
+        .history()
+        .redo(&teller.expected_head().unwrap())
+        .unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
     stale(&merged, owner);
@@ -251,8 +257,14 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     // First clock sample admits the read. The second acquires its release root.
     clock.arm(1, move || {
-        teller.history().undo().unwrap();
-        teller.history().redo().unwrap();
+        teller
+            .history()
+            .undo(&teller.expected_head().unwrap())
+            .unwrap();
+        teller
+            .history()
+            .redo(&teller.expected_head().unwrap())
+            .unwrap();
     });
     stale(&pin, owner);
     assert!(clock.ran());

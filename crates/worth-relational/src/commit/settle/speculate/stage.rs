@@ -137,7 +137,7 @@ pub(super) fn capture_stage(
     let accepted = state.finish_bucket(
         nodes,
         report,
-        computed.iter().map(|(&id, &p)| (id, p)),
+        std::iter::empty(),
         &mut DerivedReport::default(),
         false,
     )?;
@@ -238,11 +238,14 @@ pub(super) fn accept_stage(
             if let Some((part, proof)) = clear.get(&node)
                 && reads.replay_exact(clock, proof)
             {
-                // The answer was worked out on scratch work. This settlement
-                // keeps it, so pays what running the producer here would
-                // have cost. The graph answers a refusal as the stop.
-                let _refused = reads.charge(part.probes.charged);
-                return Ok((part.value.clone(), part.probes));
+                // Replay every debit separately. When the next one fails,
+                // the graph keeps that stop and the work keeps the prefix.
+                for &units in &part.probes.charges {
+                    if reads.charge(units).is_err() {
+                        break;
+                    }
+                }
+                return Ok((part.value.clone(), part.probes.clone()));
             }
             missed.store(true, Ordering::Relaxed);
             compute(node, reads)

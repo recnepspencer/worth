@@ -245,9 +245,15 @@ fn target_ability_survives_adoption_rewind_and_replay() {
     let linked = || planner.pin().unwrap().edge::<Uses>(order, part).unwrap();
     assert!(linked());
     let added = planner.pin().unwrap().commit();
-    planner.history().undo().unwrap();
+    planner
+        .history()
+        .undo(&planner.expected_head().unwrap())
+        .unwrap();
     assert!(!linked());
-    planner.history().redo().unwrap();
+    planner
+        .history()
+        .redo(&planner.expected_head().unwrap())
+        .unwrap();
     assert!(linked());
     planner.branches().revert_commit(added).unwrap();
     assert!(!linked());

@@ -71,7 +71,7 @@ pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
 pub use gesture::WorkspaceGesture;
-pub use history::{Bookmark, HistoryLine, HistoryStep};
+pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
     ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
@@ -101,13 +101,13 @@ pub use read::{
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
-    reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
-    DelegatedGovernance, DerivedConflict, EdgeChange, FieldConflict, InspectedCherryPick,
-    InspectedRevert, LandedEdge, LandedRow, LandingOutcome, LandingRequest, LifecycleConflict,
-    LiveId, MergeConflict, MergeResolutions, MergeReview, RefTransaction, RevertReview, RevertSide,
-    RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
-    SignedMergePlan, SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus,
-    StagedSignedMerge, TagChange,
+    reveal_intent, ActionPlan, Approval, Carried, ChangeKind, CherryPickReview, CommitLogPage,
+    CommitRecord, DelegatedGovernance, DerivedConflict, EdgeChange, FieldConflict,
+    InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
+    LifecycleConflict, LiveId, MergeConflict, MergeResolutions, MergeReview, RefTransaction,
+    Reopened, RevertReview, RevertSide, RowChange, Session, SessionBlobs, SessionBranches,
+    SessionSecrets, SessionUndo, SignedMergePlan, SignedMergePreparation, SignedMergeReceipt,
+    SignedMergeStatus, StagedSignedMerge, TagChange,
 };
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
@@ -158,9 +158,10 @@ pub use worth_relational::{
 };
 pub use worth_relational::{
     Birth, ConflictKind, DurabilityPolicy, EdgeDirection, EntityName, ExpectedHeadToken,
-    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision,
-    MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName, Sharing,
-    Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION, MAIN,
+    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
+    MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
+    ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION,
+    HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,

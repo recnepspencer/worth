@@ -62,8 +62,8 @@ where
     /// every row read fails and the evaluation is refused whatever the
     /// computation returns.
     failure: Option<StoreFault<N::Error>>,
-    /// The units every accepted charge added up to.
-    charged: u64,
+    /// Nonzero debits in callback order for serial replay.
+    charges: Vec<u64>,
 }
 
 impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
@@ -87,7 +87,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             work,
             deps,
             failure: None,
-            charged: 0,
+            charges: Vec::new(),
         }
     }
 
@@ -114,14 +114,15 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
                 self.failure
                     .get_or_insert(StoreFault::Domain(Error::Work(*stop)));
             })?;
-        self.charged = self.charged.saturating_add(units);
+        if units != 0 {
+            self.charges.push(units);
+        }
         Ok(())
     }
 
-    /// What this evaluation has charged so far. A host that keeps the answer
-    /// for another settlement charges that settlement as much.
-    pub fn charged(&self) -> u64 {
-        self.charged
+    /// Take the accepted debits for replay on the work keeping this answer.
+    pub fn take_charges(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.charges)
     }
 
     /// The exact current output of `node`: any change to it re-evaluates

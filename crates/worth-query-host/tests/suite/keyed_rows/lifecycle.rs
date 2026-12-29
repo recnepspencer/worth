@@ -29,12 +29,24 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
     let again = edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 3, 0))).unwrap();
     assert_eq!((again, x_of(&editor).unwrap()), (bolt(), 3));
     // Undo walks back through the second life, the deletion and the edit.
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert!(matches!(x_of(&editor), Err(Error::NotFound(_))));
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
-    editor.history().redo().unwrap();
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 3);
     taken(
         edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 4, 0))),

@@ -145,7 +145,9 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
                 None,
             ))
         }
-        CommitLifecycle::Undo => done(home.undo(MAIN, Some(world.who))),
+        CommitLifecycle::Undo => {
+            done(home.undo(&home.expected_head(MAIN).unwrap(), Some(world.who)))
+        }
         CommitLifecycle::Redo => done(redo(world)),
         CommitLifecycle::AdoptGesture => done(adopt(world)),
         CommitLifecycle::ProgramTransition => {
@@ -196,10 +198,18 @@ fn adopt(world: &mut World) -> Result<(), Error> {
 /// undid; a refused redo is redone trusted, so a refusal leaves `MAIN` as
 /// it found it.
 fn redo(world: &World) -> Result<(), Error> {
-    world.home.undo(MAIN, None)?;
-    let redone = world.home.redo(MAIN, Some(world.who.into()));
+    world
+        .home
+        .undo(&world.home.expected_head(MAIN).unwrap(), None)?;
+    let redone = world
+        .home
+        .expected_head(MAIN)
+        .and_then(|head| world.home.redo(&head, &head, Some(world.who.into())));
     if redone.is_err() {
-        world.home.redo(MAIN, None)?;
+        world
+            .home
+            .expected_head(MAIN)
+            .and_then(|head| world.home.redo(&head, &head, None))?;
     }
     redone.map(drop)
 }

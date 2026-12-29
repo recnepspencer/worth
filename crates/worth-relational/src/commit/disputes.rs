@@ -5,12 +5,13 @@ use super::{follow_identified_edges, settle::Settlement, settle_unsealed, Tx};
 use crate::derived::{signal, DerivedState, Target};
 use crate::git::{Resolutions, Side};
 use crate::rows::{DerivedDispute, Edge};
-use crate::schema::Emissions;
+use crate::schema::{Emissions, Produced, ProducerFailure};
 use crate::Error;
+use std::sync::Arc;
 use worth_exec::{ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 
-/// A producer pair without a direction cannot become a resolution key.
+/// The output and endpoints needed to disclose a dispute before assigning sides.
 pub(crate) struct DisputePair {
     pub(crate) subject: EntityId,
     pub(crate) output: SchemaAspectId,
@@ -21,6 +22,7 @@ pub(crate) struct DisputePair {
 #[derive(Default)]
 pub(super) struct Disputes {
     pub(super) assignable: Vec<DerivedDispute>,
+    pub(super) unreadable: Vec<(DisputePair, Arc<worth_store::Error>)>,
     pub(super) unassignable: Vec<DisputePair>,
 }
 
@@ -43,15 +45,14 @@ impl DerivedDispute {
     }
 }
 
-fn emissions(state: &DerivedState, target: Target) -> Result<Option<&Emissions>, Error> {
+fn answer(state: &DerivedState, target: Target) -> Result<Option<&Produced>, Error> {
     let Some(node) = state.node_of(target) else {
         return Ok(None);
     };
-    Ok(match state.graph.peek(node).map_err(signal)? {
-        Some(Ok((_, emitted))) => Some(emitted),
-        _ => None,
-    })
+    state.graph.peek(node).map_err(signal)
 }
+
+type InputAnswer = Result<Option<Emissions>, Arc<worth_store::Error>>;
 
 /// Usually each input is a paged head. A replay can name an older second
 /// parent. Settle that immutable revision once, only if we need its answers.
@@ -60,7 +61,7 @@ fn input_answers(
     work: &Work,
     branch: BranchId,
     head: CommitId,
-) -> impl FnMut(Target) -> Result<Option<Emissions>, Error> {
+) -> impl FnMut(Target) -> Result<InputAnswer, Error> {
     let kept = tx
         .base
         .derived
@@ -69,7 +70,7 @@ fn input_answers(
     let mut history = None;
     move |target| {
         if let Some(entry) = kept {
-            return entry.emissions(target);
+            return entry.emissions(target).map(Ok);
         }
         let state = match &history {
             Some(state) => state,
@@ -81,7 +82,11 @@ fn input_answers(
                 history.insert(state)
             }
         };
-        Ok(emissions(state, target)?.cloned())
+        Ok(match answer(state, target)? {
+            Some(Ok((_, emitted))) => Ok(Some(emitted.clone())),
+            Some(Err(ProducerFailure::Store(fault))) => Err(fault.clone()),
+            _ => Ok(None),
+        })
     }
 }
 
@@ -104,11 +109,35 @@ impl Settlement {
         };
         let mut disputes = Disputes::default();
         for &target in &self.targets {
-            let Some(pairs) = emissions(&self.state, target)?.and_then(|e| e.disputes.as_deref())
-            else {
+            // Materialization already refused visible failures. A skipped
+            // preview output contributes no candidate disputes.
+            let Some(Ok((_, emitted))) = answer(&self.state, target)? else {
                 continue;
             };
-            let prior = [ours(target)?, theirs(target)?];
+            let Some(pairs) = emitted.disputes.as_deref() else {
+                continue;
+            };
+            let subject = target.1;
+            let output = tx.schema.numbered(target.0)?.output();
+            // A failed comparison is neither a new dispute nor an absent one.
+            // Keep each pair for the same disclosure check as a known dispute.
+            let prior = match (ours(target)?, theirs(target)?) {
+                (Ok(left), Ok(right)) => [left, right],
+                (Err(fault), _) | (_, Err(fault)) => {
+                    for &(relation, (a, b)) in pairs.iter() {
+                        disputes.unreadable.push((
+                            DisputePair {
+                                subject,
+                                output,
+                                relation,
+                                rows: [a, b],
+                            },
+                            fault.clone(),
+                        ));
+                    }
+                    continue;
+                }
+            };
             let reported = |pair| {
                 prior.iter().flatten().any(|answer| {
                     answer
@@ -121,8 +150,6 @@ impl Settlement {
                 if reported(pair) {
                     continue;
                 }
-                let subject = target.1;
-                let output = tx.schema.numbered(target.0)?.output();
                 // One exclusive row fixes both directions. Otherwise keep
                 // the unordered pair for disclosure and final sealing.
                 use Side::{Source, Target};
@@ -153,7 +180,15 @@ impl Settlement {
 }
 
 impl Tx {
-    pub fn derived_conflicts(&self) -> &[DerivedDispute] {
+    pub fn has_disputes(&self) -> bool {
+        !self.disputes.assignable.is_empty() || !self.disputes.unreadable.is_empty()
+    }
+
+    pub(crate) fn unreadable_disputes(&self) -> &[(DisputePair, Arc<worth_store::Error>)] {
+        &self.disputes.unreadable
+    }
+
+    pub(crate) fn derived_conflicts(&self) -> &[DerivedDispute] {
         &self.disputes.assignable
     }
 
@@ -196,6 +231,22 @@ impl Tx {
                 }
             }
             if pending.len() == before {
+                // Only pending choices have passed disclosure. History may
+                // also be unreadable for an unrelated, hidden pair.
+                for (pair, fault) in probe.unreadable_disputes() {
+                    let [a, b] = pair.rows;
+                    for (target, source) in [(a, b), (b, a)] {
+                        if pending.contains_key(&DerivedDispute {
+                            subject: pair.subject,
+                            output: pair.output,
+                            relation: pair.relation,
+                            target,
+                            source,
+                        }) {
+                            return Err(Error::Store((**fault).clone()));
+                        }
+                    }
+                }
                 return Err(Error::MergePlanChanged);
             }
         }

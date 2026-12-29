@@ -187,6 +187,11 @@ pub struct Committed {
 }
 
 impl Committed {
+    /// The head at this write's own publication, if it named a branch.
+    pub fn head(&self) -> Option<worth_relational::ExpectedHeadToken> {
+        self.receipt.head()
+    }
+
     /// The commit; `None` when the write changed only home rows.
     pub fn commit(&self) -> Option<CommitId> {
         self.receipt.commit()

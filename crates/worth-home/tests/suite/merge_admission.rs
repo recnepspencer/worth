@@ -163,7 +163,13 @@ fn a_saved_review_is_stale_when_either_head_moves() {
             reader,
             &choices,
             &intent,
-            (home.branch(MAIN).unwrap().head(), digest),
+            (
+                [
+                    home.branch(MAIN).unwrap().head(),
+                    home.branch(source).unwrap().head(),
+                ],
+                digest,
+            ),
             &unbounded_work(),
         )
         .unwrap();
@@ -218,7 +224,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
                 reader,
                 &choices,
                 &intent,
-                (before, digest),
+                ([before, home.branch(source)?.head()], digest),
                 &unbounded_work(),
             )?;
             saved = home
@@ -229,10 +235,28 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     )
     .unwrap();
     assert!(saved);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
     assert!(home
         .resume_merge_review(pair, reader, &intent, &unbounded_work())
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn cancelled_up_to_date_preview_refuses() {
+    let home = home();
+    let source = shared_main_with_fork(&home);
+    let cancel = worth_exec::CancellationSource::new();
+    cancel.cancel();
+    let work = worth_exec::issue_root_work(
+        worth_exec::ExecutionRequestPolicy::Serial,
+        worth_exec::unbounded_budget(),
+        cancel.token(),
+    );
+    let result = home.preview_merge(MAIN, source, &Default::default(), &work);
+    assert_eq!(
+        result.err().unwrap().stop(),
+        Some(worth_exec::ExecutionStop::Cancelled)
+    );
 }

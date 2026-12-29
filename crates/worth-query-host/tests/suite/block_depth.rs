@@ -174,10 +174,22 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     let (editor, _) = home.governance().find_principal(b"editor").unwrap();
     let s = home.session(editor).unwrap();
     selection.check(&s, 10, 8_000);
-    assert_eq!(s.history().redo_choices().unwrap(), [MAIN]);
-    s.history().redo().unwrap();
+    assert_eq!(
+        s.history()
+            .redo_choices(&s.expected_head().unwrap())
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [MAIN]
+    );
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     selection.check(&s, 15, 12_000);
-    assert!(s.history().redo_choices().unwrap().is_empty());
+    assert!(s
+        .history()
+        .redo_choices(&s.expected_head().unwrap())
+        .unwrap()
+        .is_empty());
     drop(s);
     home.close().unwrap();
 }
@@ -199,9 +211,17 @@ fn prepare(path: &Path) -> Vec<u8> {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     selection.check(&s, 15, 12_000);
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
-    assert_eq!(s.history().redo_choices().unwrap(), [MAIN]);
+    assert_eq!(
+        s.history()
+            .redo_choices(&s.expected_head().unwrap())
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [MAIN]
+    );
     drop(s);
     home.close().unwrap();
     drop(home);

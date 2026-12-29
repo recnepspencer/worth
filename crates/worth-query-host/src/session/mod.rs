@@ -58,7 +58,7 @@ pub use log::{CommitLogPage, CommitRecord};
 pub use refs::RefTransaction;
 pub use resolutions::{DerivedConflict, LifecycleConflict, MergeConflict, MergeResolutions};
 pub use revert::{InspectedRevert, RevertReview, RevertSide};
-pub use review::MergeReview;
+pub use review::{Carried, MergeReview, Reopened};
 pub use secrets::{reveal_intent, SessionSecrets};
 pub(crate) use shared::{changed_fields, PageRows, Point, SharedPage, Transition};
 pub use tags::TagChange;
@@ -179,8 +179,18 @@ impl<P> Session<P> {
     /// Moves the session to where `target` already stands, so the branch
     /// cannot be retired on the way.
     pub(crate) fn settle(&self, target: Standing) -> Result<(), Error> {
+        self.settle_from(target, None)
+    }
+
+    /// A competing session switch must not be overwritten by a late redo.
+    fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         let branch = target.branch();
         let mut standing = self.standing.lock()?;
+        if let Some(expected) = from
+            && standing.branch() != expected
+        {
+            return Err(Error::HeadMoved { branch: expected });
+        }
         if standing.branch() == branch {
             return Ok(());
         }

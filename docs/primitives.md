@@ -342,6 +342,37 @@ Undo cannot restore the deleted records.
 | Decode budgets | `worth-value/src/codec/budget.rs::DecodeBudget` | Bytes, depth and items any stored value may cost to decode. |
 | Downstream app guard | `tools/worth_app_guard/check.py`, `tools/clippy-worth-app.toml` | The one check of an app built on the facades: facade-only dependencies, declared scopes, bounded budgets and cancellation, no shadow home authority, no macro internals, no hand-written value codecs or fingerprints, plus the Clippy `disallowed-methods` policy an app composes. Rules are `rules/*.py`; per-app ratchets live in its `worth_app_guard.json`. |
 
+### History movements
+
+Use the same observation to display history and request a move. Each token
+binds the home, line, commit and movement generation. A commit reached again
+by undo and redo has a new generation.
+
+```rust
+let (seen, pin) = session.durable_head_pin()?;
+let page = pin.commit_log(None, 20)?;
+let history = session.history();
+if let HistoryStep::Moved { head, selected: true, .. } = history.undo(&seen)? {
+    match history.redo(&head)? {
+        HistoryStep::ChoiceRequired(offers) => {
+            // Retain the exact offer the user picked, including both tokens.
+            let picked = choose(&offers);
+            let step = history.redo_to(picked)?;
+            show(step);
+        }
+        step => show(step),
+    }
+}
+```
+
+`NextGroup` publishes one group. `AlreadyAhead` returns `Selected` without
+publishing. `Moved { selected: false, .. }` means publication succeeded
+but the session did not follow it. Do not repeat that write. `Receipt::head()`
+and `Committed::head()` name the reference at their own cut, even if a later
+writer has already moved it. On `HeadMoved`, refresh the review before
+requesting another move. Only durable observations can travel as `HeadWire`
+and `RedoWire`. Parsing them confers no rights.
+
 ## 9. Wire codecs, ordered keys and page formats
 
 WorthBin framing belongs to `worth-http`. The net decoder admits client
@@ -580,6 +611,7 @@ the one an absent branch gives, whatever the tokens say.
 | Audience subscription | `worth-query-host/src/live/controller.rs::LiveStreamController` | Share one watch for a fixed branch, principal and purpose. Each query, a page relayed without handles (`live/relayed.rs::RelayedPage`) included, narrows its own interest on it. |
 | Record watch | `worth-query-host/src/live/record.rs::Home::watch_record` | Wake one session when a durable home record is written, through the change stream's own live cursor, narrowed to that record. `worth-jobs` watches a job's record with it. |
 | Durable work wakes | `worth-home/src/work_lanes.rs::WorkLaneMask`, `Home::work_revisions` | Each publication names the lanes it may have moved: schedules, effects, leases, record expiries or the shippable log. Each cluster declares its lane in `ClusterSpec::work`; an expiring record answers for the expiry row projected from it. A reader of one lane sleeps through the others, and one that fell behind takes every lane. |
+| Live delivery debt | `worth-query-host/src/live/cursor.rs::LiveCursor::{poll, delivered}` | A failed poll keeps its change and a delivered one is never repeated. `poll` records what it drains before the next step that can fail, a switch of branch included. It answers `fresh`, which pacing hears once, and `owed`, every disclosed movement no frame has told. Only a returned frame, or an evaluation that found its answer unchanged, clears the debt. `Pending` and an error keep it. A posture readopted through nothing the reader observes is never owed. The choke audit confines `poll` to `Changes::poll`, `Live::drive` and `RecordWatch::changed`, and `proofs/lean/live_footprint` proves the rule. |
 | Shared deliveries | `worth-signal/src/delivery/shared.rs` | `SharedWindow` publishes into a bounded window. Each `DeliveryCursor` can read exact transitions and gaps or acknowledge changes before rebuilding. Evicted payloads and callbacks retire outside the lock. |
 | Commit notices | `worth-home/src/live.rs::Home::disclosed_change`, `worth-query-host/src/live/commits.rs::Session::on_commit` | `CommitNotice` pairs the branch with its head at each disclosed transition, including intermediate heads in a group. Before each callback the fixed-branch watch rechecks entry and polls the same bounded window. Visible child insertions, deletions (including cascades) and disclosed relation moves reset row streams but preserve ordered heads when surviving rows retain their rights. A disclosed edge alone can supply a notice. Hidden-only moves and deletions preserve pending notices and emit none. Loss of entry, authority resets, failed disclosure and overflow discard pending notices. |
 | Query delivery windows | `worth-home/src/live.rs::Home::notify_live` | Streaming queries use `DeliveryWindow::publish` for data and `DeliveryWindow::wake` for disclosure failures and authority changes. `Interest::drain` consumes the retained tail on lag. A relayed page only re-reads the head, so `Subscription::reread_on` trades its window for a `DirtySignal`, woken by the same publications and interrupts. A notice retains no rows, so a reader takes what changed from one snapshot diff. |

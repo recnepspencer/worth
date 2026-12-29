@@ -156,7 +156,10 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let adopted = log.records().first().unwrap();
         assert_eq!(Some(adopted.commit()), receipt.commit());
         assert_eq!(adopted.summary(), "Move bolt");
-        session.history().undo().unwrap();
+        session
+            .history()
+            .undo(&session.expected_head().unwrap())
+            .unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });
 }

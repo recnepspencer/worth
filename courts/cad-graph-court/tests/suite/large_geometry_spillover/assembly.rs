@@ -91,12 +91,18 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // The commit is one step: undone, none of it is left; redone, all.
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     let undone = session.pin().unwrap();
     assert_eq!(undone.commit(), head);
     assert!(!holds(&undone, &rows, &ids));
     drop(undone);
-    session.history().redo().unwrap();
+    session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap();
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // Main moves meanwhile, so the merge is three-way.

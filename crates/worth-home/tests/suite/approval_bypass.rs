@@ -144,7 +144,7 @@ fn reapplying_an_undone_merge_cannot_skip_the_approvals() {
         home.record_approval(principal(BOB), &approval).unwrap();
         let merged = home.merge_branch(MAIN, source, &as_principal(ALICE), None);
         let merge = merged.unwrap().commit().expect("a merge commit");
-        home.undo(MAIN, None).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
         merge
     };
     only_lands_ungoverned(prepare, |home, merge| {
@@ -171,16 +171,21 @@ fn adopting_a_gesture_cannot_skip_the_approvals() {
 #[test]
 fn undo_and_redo_cannot_skip_the_approvals() {
     let edit = |home: &Home| written(home, MAIN, "undone");
-    only_lands_ungoverned(edit, |home, _| home.undo(MAIN, ACTOR));
     only_lands_ungoverned(edit, |home, _| {
-        home.undo_keeping(MAIN, ACTOR.map(Into::into))
+        home.undo(&home.expected_head(MAIN).unwrap(), ACTOR)
+    });
+    only_lands_ungoverned(edit, |home, _| {
+        home.undo_keeping(&home.expected_head(MAIN).unwrap(), ACTOR.map(Into::into))
             .map(|(receipt, _)| receipt)
     });
     let undone = |home: &Home| {
         written(home, MAIN, "redone");
-        home.undo(MAIN, None).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     };
-    only_lands_ungoverned(undone, |home, ()| home.redo(MAIN, ACTOR.map(Into::into)));
+    only_lands_ungoverned(undone, |home, ()| {
+        home.expected_head(MAIN)
+            .and_then(|head| home.redo(&head, &head, ACTOR.map(Into::into)))
+    });
 }
 
 #[test]
@@ -223,7 +228,7 @@ fn a_branch_recorded_open_closes_once_its_policy_asks_for_approvals() {
     let home = open(&disk, reviewed(), &clock());
     assert!(home.protection(MAIN).unwrap().forbids_direct_writes());
     closed(write(&home, (MAIN, ACTOR), "direct"));
-    closed(home.undo(MAIN, ACTOR));
+    closed(home.undo(&home.expected_head(MAIN).unwrap(), ACTOR));
     closed(home.revert_commit(MAIN, undoable, replaying(MAIN), None));
     merging_still_waits_for_approval(&home, source);
 }

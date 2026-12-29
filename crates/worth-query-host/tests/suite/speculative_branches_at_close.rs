@@ -96,7 +96,10 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
         drafted(&session, "scratch");
         insert(&session, "second").unwrap();
         session.history().bookmark("draft").unwrap();
-        session.history().undo().unwrap();
+        session
+            .history()
+            .undo(&session.expected_head().unwrap())
+            .unwrap();
         let lines = session.history().lines().unwrap();
         assert_eq!(session.history().bookmarks().unwrap().len(), 1);
         lines[0].line()
@@ -114,7 +117,10 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
     // A line of main's own now fills the retention; a discarded line was
     // never truncated, so it does not answer as one.
     insert(&session, "on main").unwrap();
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     let probed = session.history().checkout_history(discarded);
     assert!(
         !matches!(probed, Ok(HistoryStep::TruncatedBoundary)),

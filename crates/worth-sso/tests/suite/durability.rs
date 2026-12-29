@@ -80,7 +80,7 @@ fn undoing_the_identity_home_brings_back_no_ending() -> Test {
     let session = idp.home.session(idp.idp.service_principal())?;
     // Every ending is a home record or a spent nonce, which undo never
     // reaches: undo whatever history holds, and none returns.
-    while session.history().undo().is_ok() {}
+    while session.history().undo(&session.expected_head()?).is_ok() {}
     drop(session);
     still_ended(&idp, &e)?;
     let fresh = idp.reopen()?;

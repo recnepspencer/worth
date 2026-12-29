@@ -14,10 +14,13 @@
 //! of their own and never truncated.
 
 mod lines;
+mod redo;
+pub(crate) use redo::choices;
+pub use redo::{RedoKind, RedoOffer, RedoWire};
 
 use worth_home::{ForkPlan, ForkProtection, Receipt};
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling};
+use worth_id::{BranchId, EntityId};
+use worth_relational::{DurabilityPolicy, ExpectedHeadToken, ForkGrantCeiling};
 
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
@@ -29,11 +32,20 @@ use worth_home::{ForkNote, LineRetirement};
 /// Where one history move left the session.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum HistoryStep {
-    /// The session's line and head after the move.
-    At { line: BranchId, head: CommitId },
+    /// A published movement, even when the session could not follow it.
+    Moved {
+        line: BranchId,
+        head: ExpectedHeadToken,
+        selected: bool,
+    },
+    /// A line selection without a head movement.
+    Selected {
+        line: BranchId,
+        head: ExpectedHeadToken,
+    },
     /// More than one future continues from the head; pick one with
     /// [`SessionUndo::redo_to`](crate::SessionUndo::redo_to).
-    ChoiceRequired(Vec<BranchId>),
+    ChoiceRequired(Vec<RedoOffer>),
     /// The target lies on a line truncated past the home's retention.
     TruncatedBoundary,
 }
@@ -52,14 +64,14 @@ pub(crate) fn history_plan(durability: DurabilityPolicy, by: EntityId) -> ForkPl
 /// that keeps its head when no line keeps it yet.
 pub(crate) fn undo(
     core: &Core,
-    branch: BranchId,
+    from: &ExpectedHeadToken,
     by: worth_relational::Reader,
 ) -> Result<Receipt, Error> {
     let pending = core.occupied.reserve_fork();
-    let (receipt, line) = core.rel.undo_keeping(branch, Some(by))?;
+    let (receipt, line) = core.rel.undo_keeping(from, Some(by))?;
     drop(pending);
     if let Some(line) = line {
-        drop(retain(core, &[line, branch]));
+        drop(retain(core, &[line, from.branch()]));
     }
     Ok(receipt)
 }
@@ -115,21 +127,4 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
         }
     }
     Ok(())
-}
-
-/// Offer each reachable future once, preferring the current line.
-pub(crate) fn redo_choices(
-    core: &Core,
-    current: BranchId,
-    visible: &dyn Fn(BranchId) -> Result<bool, Error>,
-) -> Result<Vec<BranchId>, Error> {
-    let mut choices = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for (line, future) in core.rel.home_records()?.redo_futures(current)? {
-        if !seen.contains(&future) && visible(line)? {
-            seen.insert(future);
-            choices.push(line);
-        }
-    }
-    Ok(choices)
 }

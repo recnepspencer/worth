@@ -170,10 +170,9 @@ impl<'r> DerivedReads<'r, '_> {
         child: Option<(&[u8], &[u8])>,
     ) -> Result<DerivedOutput, Unproduced> {
         let result = self.run(decl, child);
-        let uncaught = self.stopped.is_some()
+        let uncaught = self.failure.is_some()
             || self.undisclosed
             || self.pending.is_some()
-            || self.fault.is_some()
             || self.standing.is_some();
         if self.image != Image::Standing || uncaught {
             return result;

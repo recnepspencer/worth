@@ -195,7 +195,10 @@ fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
     let actor = home.session(who).unwrap();
     actor.branches().switch(intake).unwrap();
     let (refused, runs) = decide(&actor, (id, MAIN), || {
-        sender.history().undo().unwrap();
+        sender
+            .history()
+            .undo(&sender.expected_head().unwrap())
+            .unwrap();
     });
     assert_eq!((spine(refused), runs), (closed(id), 2));
 }

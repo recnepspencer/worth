@@ -2816,7 +2816,7 @@ match live.poll()? {
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
+  session. After `history().undo(&seen)`, `history().redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -3111,8 +3111,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
-- **Undo and history.** `session.history()` provides `undo`, `redo`,
-  `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
+- **Undo and history.** Take `let (seen, pin) = session.durable_head_pin()?`
+  and show `pin.commit_log(None, limit)?`. Pass that token to
+  `session.history().undo(&seen)?` or `session.history().redo(&seen)?`.
+  For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
+  `Selected` step publishes nothing. A `Moved` step has landed even if
+  `selected` is false. Keep its head or the write's `Committed::head()`
+  for the next decision. Refresh stale observations on `HeadMoved`.
+  See [history movements](primitives.md#history-movements). A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
   `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.
@@ -3180,14 +3186,28 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   apply the original intent with `session.branches().governed(intent, None)`
   if the review used one. On that branch handle call
   `branches.resume_merge_review(source)?`. A matching draft gives
-  `Some((choices, digest))`. Preview those choices for the remaining
-  conflicts. After editing them, preview again to get the new digest.
+  `Some(review)`. Save and resume both return the whole review, including
+  answered questions. Replace the old pair together with `review` and
+  `let mut choices = review.resolutions();`. Use `review.chosen(&choices, field)?`,
+  `chosen_edge`, `chosen_lifecycle` and `chosen_derived` to distinguish open
+  questions from explicit source or target decisions. Ordinary previews
+  still list only outstanding conflicts. After editing the choices, preview
+  again to get the new digest.
   Pass the matching digest to `merge_branch`.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
+- **Carry choices after repair.** Keep the earlier review and its choices.
+  Get `let current = branches.preview_merge(source, None)?;` and call
+  `let mut carried = current.carry(&earlier, &choices)?;`. Only disclosed
+  decisions with unchanged subjects, sides, direction and bases transfer.
+  Use the handles in `carried.reopened` with `current` and `&mut carried.choices`.
+  Lifecycle bundles reopen as a unit. If previewing the carried choices
+  exposes another question, call `carry` on that preview with the same
+  earlier review and choices. The preview keeps its prerequisite decisions.
+  Carrying does not save the draft.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints an `Approval` with
   `branches().approve(review.proposal())`. A holder of `Approve` without

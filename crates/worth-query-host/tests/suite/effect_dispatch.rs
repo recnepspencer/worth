@@ -175,7 +175,10 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
         .and_then(Acted::executed)
         .unwrap();
     let id = home.effects().due_effects(1).unwrap()[0].id();
-    session.history().undo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         home.effects().effect(id).unwrap().state(),
         EffectState::Cancelled
@@ -184,7 +187,11 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
     let (fork, _) = home
         .environment_fork(RamMedia::new(&RamDisk::new()), config)
         .unwrap();
-    fork.session(who).unwrap().history().redo().unwrap();
+    let fork_session = fork.session(who).unwrap();
+    fork_session
+        .history()
+        .redo(&fork_session.expected_head().unwrap())
+        .unwrap();
     fork.effects()
         .set_effect_posture(EffectPosture::Live)
         .unwrap();
@@ -193,7 +200,10 @@ fn redoing_an_inherited_cancellation_never_makes_it_dispatchable() {
         EffectState::Pending
     );
     assert!(fork.effects().due_effects(1).unwrap().is_empty());
-    session.history().redo().unwrap();
+    session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap();
     assert_eq!(home.effects().due_effects(1).unwrap()[0].id(), id);
 }
 

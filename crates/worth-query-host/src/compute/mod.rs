@@ -70,8 +70,12 @@ pub fn detached_compute<R>(
 }
 
 fn check_stop(work: &Work) -> Result<(), Error> {
-    work.checkpoint()?;
-    work.exceeded().map_or(Ok(()), |stop| Err(stop.into()))
+    // Every charge checkpoints first. A ceiling already reached
+    // therefore precedes any cancellation observed here.
+    if let Some(stop) = work.exceeded() {
+        return Err(stop.into());
+    }
+    Ok(work.checkpoint()?)
 }
 
 impl Core {

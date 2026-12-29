@@ -61,17 +61,23 @@ fn going_to_a_bookmark_lands_on_its_commit_whatever_was_tried_on_its_pin() {
         on_pin(&session, pin).unwrap();
         assert_eq!(y(&session, bolt), 1, "the marked state is readable");
         refused_as_pinned(set_y(&session, bolt, 9), pin);
-        refused_as_pinned(session.history().undo().map(drop), pin);
+        refused_as_pinned(
+            session
+                .history()
+                .undo(&session.expected_head().unwrap())
+                .map(drop),
+            pin,
+        );
         refused_as_pinned(session.begin_gesture().map(drop), pin);
         assert_eq!(y(&session, bolt), 1);
     }
-    let HistoryStep::At { line, head } = history.goto_bookmark("mark").unwrap() else {
+    let HistoryStep::Selected { line, head } = history.goto_bookmark("mark").unwrap() else {
         panic!("the bookmark stands");
     };
-    assert_eq!(head, commit);
+    assert_eq!(head.head(), commit);
     assert_ne!(line, pin, "work continues on a line of its own");
     set_y(&session, bolt, 9).unwrap();
-    history.undo().unwrap();
+    history.undo(&session.expected_head().unwrap()).unwrap();
     assert_eq!(y(&session, bolt), 1);
     history.remove_bookmark("mark").unwrap();
     assert!(history.bookmarks().unwrap().is_empty());

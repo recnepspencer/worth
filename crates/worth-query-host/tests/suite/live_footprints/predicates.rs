@@ -241,10 +241,16 @@ fn history_moves_rebind_the_predicate_and_reject_the_old_branch_cursor() {
     set(&editor, rows[0], Account::CODE, 2);
     page.poll();
     fresh(&page, &editor, 1);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
     editor.branches().switch(feature).unwrap();

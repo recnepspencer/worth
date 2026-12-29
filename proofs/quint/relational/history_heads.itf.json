@@ -1,0 +1,25 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "0" }, "reply": "open" },
+    { "#meta": { "index": 1 }, "op": "redo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "1" }, "reply": "moved" },
+    { "#meta": { "index": 2 }, "op": "observe", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "1" }, "reply": "seen" },
+    { "#meta": { "index": 3 }, "op": "undo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "2" }, "reply": "moved" },
+    { "#meta": { "index": 4 }, "op": "observe", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "2" }, "reply": "seen" },
+    { "#meta": { "index": 5 }, "op": "peer", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "3" }, "reply": "peer" },
+    { "#meta": { "index": 6 }, "op": "peer", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "peer" },
+    { "#meta": { "index": 7 }, "op": "redo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "stale" },
+    { "#meta": { "index": 8 }, "op": "observe", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "0" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "seen" },
+    { "#meta": { "index": 9 }, "op": "source", "src": { "#bigint": "1" }, "srcGen": { "#bigint": "1" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "source" },
+    { "#meta": { "index": 10 }, "op": "redo", "src": { "#bigint": "1" }, "srcGen": { "#bigint": "1" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "stale" },
+    { "#meta": { "index": 11 }, "op": "source", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "source" },
+    { "#meta": { "index": 12 }, "op": "redo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "stale" },
+    { "#meta": { "index": 13 }, "op": "observe", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "4" }, "reply": "seen" },
+    { "#meta": { "index": 14 }, "op": "redo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "5" }, "reply": "moved" },
+    { "#meta": { "index": 15 }, "op": "observe", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "5" }, "reply": "seen" },
+    { "#meta": { "index": 16 }, "op": "peer", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "0" }, "dstGen": { "#bigint": "6" }, "reply": "peer" },
+    { "#meta": { "index": 17 }, "op": "peer", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "7" }, "reply": "peer" },
+    { "#meta": { "index": 18 }, "op": "undo", "src": { "#bigint": "0" }, "srcGen": { "#bigint": "2" }, "dst": { "#bigint": "1" }, "dstGen": { "#bigint": "7" }, "reply": "stale" }
+  ]
+}

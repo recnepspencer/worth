@@ -191,7 +191,7 @@ fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
         Reading::for_rows(b"outer", &[]),
         |reads| {
             let old = reads.produce::<Cloth, _, _>(reading, |child| weave(child, id))?;
-            weaver.history().undo()?;
+            weaver.history().undo(&weaver.expected_head()?)?;
             spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
             let head = weaver.pin()?;
             let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
@@ -212,7 +212,10 @@ fn a_row_of_undone_work_gives_way_to_the_head() {
     let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
     spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
     persist(&home, &weaver.pin().unwrap(), id);
-    weaver.history().undo().unwrap();
+    weaver
+        .history()
+        .undo(&weaver.expected_head().unwrap())
+        .unwrap();
     let head = persist(&home, &weaver.pin().unwrap(), id);
     assert_eq!(head, (cloth(1), true));
     drop(weaver);

@@ -1,4 +1,5 @@
 //! Review choices belong to a reader and two specific branch heads.
+mod decisions;
 mod landing;
 
 use worth_query_decl::EntityRef;
@@ -9,7 +10,10 @@ use worth_query_host::{
 
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER, SCOPE};
 
-fn diverged(disk: &RamDisk, cost: i64) -> (Home<Cad>, Session<Cad>, BranchId, EntityRef<Part>) {
+pub(super) fn diverged(
+    disk: &RamDisk,
+    cost: i64,
+) -> (Home<Cad>, Session<Cad>, BranchId, EntityRef<Part>) {
     let home = open_on(RamMedia::new(disk), config());
     let actor = home.session(principal(&home, "reviewer", OWNER)).unwrap();
     let (bolt, _) = actor
@@ -76,7 +80,8 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
     let home = open_on(RamMedia::new(&disk), config());
     let actor = home.session(who).unwrap();
     let branches = actor.branches();
-    let (resumed, digest) = branches.resume_merge_review(source).unwrap().unwrap();
+    let draft = branches.resume_merge_review(source).unwrap().unwrap();
+    let (resumed, digest) = (draft.resolutions(), draft.digest());
     assert_eq!(
         branches
             .preview_merge(source, Some(&resumed))
@@ -89,7 +94,11 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
         .merge_branch(source, Some(&resumed), Some(digest), None)
         .is_err());
     assert_eq!(
-        branches.resume_merge_review(source).unwrap().unwrap().1,
+        branches
+            .resume_merge_review(source)
+            .unwrap()
+            .unwrap()
+            .digest(),
         digest
     );
     let current = branches.preview_merge(source, Some(&resumed)).unwrap();
@@ -103,7 +112,10 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
         .unwrap();
     let row = actor.pin().unwrap().view(bolt).unwrap();
     assert_eq!((row.x, row.cost.present()), (1, Some(42)));
-    actor.history().undo().unwrap();
+    actor
+        .history()
+        .undo(&actor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);
     assert!(branches.resume_merge_review(source).unwrap().is_none());
 }
@@ -269,7 +281,7 @@ fn discarding_one_review_keeps_the_other_reviewers_choices_across_reopen() {
             .resume_merge_review(source)
             .unwrap()
             .unwrap()
-            .1,
+            .digest(),
         second.digest()
     );
 }
@@ -310,7 +322,11 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
         }
         gov.revoke(target, id).unwrap();
         assert_eq!(
-            branches.resume_merge_review(source).unwrap().unwrap().1,
+            branches
+                .resume_merge_review(source)
+                .unwrap()
+                .unwrap()
+                .digest(),
             digest
         );
     }
@@ -342,7 +358,11 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
                 .save_merge_review_choices(source, choices, digest)
                 .unwrap();
             assert_eq!(
-                branches.resume_merge_review(source).unwrap().unwrap().1,
+                branches
+                    .resume_merge_review(source)
+                    .unwrap()
+                    .unwrap()
+                    .digest(),
                 digest
             );
         };
@@ -372,7 +392,10 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         let home = open_on(RamMedia::new(&disk), config());
         let actor = home.session(who).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), landed);
-        actor.history().undo().unwrap();
+        actor
+            .history()
+            .undo(&actor.expected_head().unwrap())
+            .unwrap();
         assert_eq!(actor.pin().unwrap().commit(), before);
         for id in [who, other] {
             assert!(home
@@ -386,4 +409,28 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         (before, digest, landed)
     };
     assert_eq!(land(false), land(true));
+}
+
+pub(super) fn carry_cases<const N: usize>(name: &str) -> Vec<[i64; N]> {
+    let lean = include_str!("../../../../proofs/lean/merge_candidate/MergeCandidate.lean");
+    let (_, cases) = lean.split_once(&format!("def {name} : List ")).unwrap();
+    let (_, rows) = cases.split_once(":= [").unwrap();
+    let (rows, _) = rows.split_once(']').unwrap();
+    let cases: Vec<_> = rows
+        .trim()
+        .split("),")
+        .map(|row| {
+            row.trim()
+                .strip_prefix('(')
+                .unwrap()
+                .trim_end_matches(')')
+                .split(',')
+                .map(|s| s.trim().parse().unwrap())
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap()
+        })
+        .collect();
+    assert!(!cases.is_empty());
+    cases
 }

@@ -50,6 +50,7 @@ pub(crate) enum ProducerFailure {
     Undisclosed,
     Order(&'static str),
     Refused(String),
+    /// An unreadable input. Keep the failure on its output until disclosure.
     Store(Arc<worth_store::Error>),
 }
 
@@ -135,8 +136,8 @@ pub struct DerivedReads<'r, 'g> {
     probe: Option<&'r mut Probe<'r>>,
     emitted: emission::Building,
     emission_failed: bool,
-    /// The first charge refused, which outranks every other answer.
-    stopped: Option<worth_exec::Error>,
+    /// The first stop or storage fault survives even a callback that catches it.
+    failure: Option<ProducerFailure>,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
     /// A refusal the callback cannot catch: the output refuses with it.
@@ -144,7 +145,6 @@ pub struct DerivedReads<'r, 'g> {
     standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
-    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -172,13 +172,12 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             probe: None,
             emitted: emission::Building::default(),
             emission_failed: false,
-            stopped: None,
+            failure: None,
             children_own_rows: false,
             undisclosed: false,
             standing: None,
             pending: None,
             deferred,
-            fault: None,
         }
     }
 
@@ -196,17 +195,14 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     ) -> Result<Produced, Pending> {
         self.children_own_rows = child.is_none() && decl.has_children();
         let result = self.produce(decl, child);
-        if let Some(stop) = self.stopped {
-            return Ok(Err(ProducerFailure::Stopped(stop)));
+        if let Some(failure) = self.failure {
+            return Ok(Err(failure));
         }
         if self.undisclosed {
             return Ok(Err(ProducerFailure::Undisclosed));
         }
         if let Some(wait) = self.pending {
             return Err(wait);
-        }
-        if let Some(fault) = self.fault {
-            return Ok(Err(ProducerFailure::Store(fault)));
         }
         if let Some(reason) = self.standing {
             return Ok(Err(ProducerFailure::Order(reason)));
@@ -236,12 +232,17 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// output. A refusal ends that settlement with the stop, whatever the
     /// producer answers. Zero units only ask whether it was stopped.
     pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
+        // A later debit must not latch a graph-wide stop ahead of a failed input.
+        if matches!(self.failure, Some(ProducerFailure::Store(_))) {
+            return Err(Unproduced::refused("a producer input could not be loaded"));
+        }
         let charged = self.reads.charge(units);
         charged.map_err(|stop| self.stop(stop))
     }
 
     fn stop(&mut self, stop: worth_exec::Error) -> Unproduced {
-        Unproduced(Fault::Stopped(*self.stopped.get_or_insert(stop)))
+        self.failure.get_or_insert(ProducerFailure::Stopped(stop));
+        Unproduced(Fault::Stopped(stop))
     }
 
     /// Whether `entity` exists on the branch.
@@ -288,18 +289,19 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
-            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
+            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable((**fault).clone())),
             // A live producer always takes precedence over the reopen
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
-                Some(fault) => Err(self.unavailable(Arc::new(fault))),
+                Some(fault) => Err(self.unavailable(fault)),
                 None => Err(unproduced()),
             },
         }
     }
 
-    fn unavailable(&mut self, fault: Arc<worth_store::Error>) -> Unproduced {
-        self.fault.get_or_insert(fault);
+    fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
+        self.failure
+            .get_or_insert_with(|| ProducerFailure::Store(Arc::new(fault)));
         Unproduced::refused("a producer input could not be loaded")
     }
 

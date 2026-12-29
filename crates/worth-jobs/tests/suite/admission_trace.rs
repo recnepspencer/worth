@@ -272,7 +272,8 @@ impl Bench {
             Call::AdmitWebhook(n) => ("admitWebhook", n, self.inbox.admit(n)?),
             Call::Undo => {
                 let shop = &self.inbox.shop;
-                shop.home.session(shop.people.billing)?.history().undo()?;
+                let billing = shop.home.session(shop.people.billing)?;
+                billing.history().undo(&billing.expected_head()?)?;
                 ("undo", 0, "ok")
             }
             Call::Staged(call) => self.quarantine.call(call)?,

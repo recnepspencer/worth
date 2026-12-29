@@ -90,7 +90,8 @@ fn an_undo_past_a_checkpoint_leaves_every_chain_settled() {
     home.act(MAIN, |tx| tx.put(accounts[500], BALANCE, int(2_501)))
         .expect("a transfer commits");
     home.checkpoint().expect("checkpoint");
-    home.undo(MAIN, None).expect("the transfer is undone");
+    home.undo(&home.expected_head(MAIN).unwrap(), None)
+        .expect("the transfer is undone");
 
     // The unrelated edit must not pay for validating the undone chain.
     let (_, relabelled) = home

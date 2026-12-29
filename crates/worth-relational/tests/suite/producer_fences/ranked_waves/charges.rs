@@ -35,7 +35,8 @@ fn settled(
         DerivedDecl::tracked(WINNER, move |reads, id| {
             let rank = reads.rank()?.unwrap();
             overlap.enter(rank);
-            reads.charge(UNITS)?;
+            reads.charge(UNITS / 4)?;
+            reads.charge(3 * UNITS / 4)?;
             Ok(DerivedOutput::Inline(
                 reads.get(id, RANK)?.unwrap().to_vec(),
             ))
@@ -118,4 +119,63 @@ fn a_cancelled_preview_settlement_replays_the_proved_vector() {
         observed,
         proved.map(|n| n.parse().unwrap()).collect::<Vec<usize>>()
     );
+}
+
+#[test]
+fn failing_replay_spends_the_accepted_prefix() {
+    let run = |policy| {
+        let (result, ledger, ..) = settled(policy, 2 * UNITS + UNITS / 2);
+        assert_eq!(
+            result.unwrap_err().stop(),
+            Some(ExecutionStop::BudgetExceeded)
+        );
+        (ledger.work_units(), ledger.charged_bytes())
+    };
+    let serial = run(ExecutionRequestPolicy::Serial);
+    assert!(serial.0 >= 2 * UNITS + UNITS / 4);
+    assert_eq!(run(parallel()), serial);
+}
+
+#[test]
+fn cancelled_settlement_without_callbacks_refuses() {
+    for (schema, unrelated) in [(members(), false), (ranked().table(ITEM), true)] {
+        let db = Race::new(schema.build().unwrap());
+        let mut tx = db.begin(&db.genesis, 1);
+        if unrelated {
+            tx.create(ITEM, 0, ScopeKey::DEFAULT).unwrap();
+        }
+        let cancel = CancellationSource::new();
+        cancel.cancel();
+        let work = issue_root_work(
+            ExecutionRequestPolicy::Serial,
+            unbounded_budget(),
+            cancel.token(),
+        );
+        assert_eq!(
+            worth_relational::settle_unsealed(&mut tx, &work)
+                .unwrap_err()
+                .stop(),
+            Some(ExecutionStop::Cancelled)
+        );
+    }
+}
+
+#[test]
+fn a_bounded_stage_names_its_index_and_stop() {
+    let db = Race::new(members().build().unwrap());
+    let mut tx = db.begin(&db.genesis, 1);
+    let budget = ExecutionBudget::bounded(1.try_into().unwrap(), std::num::NonZeroU64::MAX);
+    let work = issue_root_work(
+        ExecutionRequestPolicy::Serial,
+        budget,
+        uncancellable_token(),
+    );
+    let error = tx
+        .stage(&work, |_| {
+            work.charge(2, worth_exec::ChargedBytes::ZERO)?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(matches!(error, Error::Stage { stage: 0, .. }));
+    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
 }

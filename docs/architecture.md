@@ -430,9 +430,10 @@ those of path and pair readers), with or without declared lookups; zero
 units only ask whether the request stopped. A stop met by a memoized child
 ends every demand around it, typed or not. A nested scope's own ceiling
 (`Work::nested`) stays local to that scope. A demand is kept for other
-requests only if its job was refused nothing while it ran
-(`Work::refusals`), so a child that hides a refused charge leaves no partial
-answer behind. Lean `stopped_attempt` proves this for every callback.
+requests only if its own work and the descendants it settled encountered
+no refusals (`Work::refusals`). Lean `stopped_attempt` proves the stop and
+retention rules for arbitrary callbacks. Rust tests verify that a discarded
+attempt or speculative sibling cannot invalidate that demand.
 
 A merge preview, review or readiness spends the bounded root its host issued
 (`HomeConfig::max_job_budget`), its trial settlement included. A durable

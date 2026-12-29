@@ -190,11 +190,11 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         if first && self.admitted.fold().is_some() {
             self.watch()?;
         }
-        let (moved, plan) = Self::drive(&mut self.changes, first, awaiting)?;
-        self.admitted.adopt(moved);
+        let (wake, plan) = Self::drive(&mut self.changes, first, awaiting)?;
+        self.admitted.adopt(wake.fresh);
         let cursor = &self.changes.cursor;
         let audience = (cursor.core().clone(), cursor.branch(), cursor.reader());
-        self.demand.poll(&audience.0, plan, || {
+        let answer = self.demand.poll(&audience.0, plan, || {
             self.evaluations += 1;
             let mut state = State {
                 params: &self.params,
@@ -208,7 +208,8 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
                 *state.seen = None;
             }
             result
-        })
+        });
+        self.changes.settle(answer)
     }
 
     /// Next paced change or retry on the home's monotonic microsecond clock.
@@ -323,16 +324,35 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
 impl<P, Q, F> Live<P, Q, F> {
     /// Ordinary and settled pages observe one cursor transition before
     /// consulting the same pacing rule, including authority-only moves.
+    /// Pacing hears only what is fresh, so a change still owed neither
+    /// restarts a window nor cuts a backoff short.
     pub(super) fn drive(
         changes: &mut Changes,
         first: bool,
         awaiting: bool,
-    ) -> Result<(super::cursor::Moved, crate::kernel::PollPlan), Error> {
+    ) -> Result<(super::cursor::Wake, crate::kernel::PollPlan), Error> {
         changes.cursor.core().require_open()?;
-        let moved = changes.cursor.poll()?;
+        let wake = changes.cursor.poll()?;
+        let fresh = wake.fresh;
         Ok((
-            moved,
-            plan_poll(first, awaiting && moved.any(), moved.any(), moved.posture()),
+            wake,
+            plan_poll(first, awaiting && fresh.any(), fresh.any(), fresh.posture()),
         ))
+    }
+}
+
+impl Changes {
+    /// Settles the cursor's debt when a paced page's `answer` told it: a
+    /// frame, or an evaluation that found the page unchanged. A change the
+    /// pace still holds and a refused evaluation stay owed.
+    pub(super) fn settle<R, D>(
+        &mut self,
+        answer: Result<Frame<R, D>, Error>,
+    ) -> Result<Frame<R, D>, Error> {
+        match &answer {
+            Ok(Frame::Reset(_) | Frame::Delta(_) | Frame::Quiet) => self.cursor.delivered(),
+            Ok(Frame::Pending { .. }) | Err(_) => {}
+        }
+        answer
     }
 }

@@ -17,7 +17,7 @@ impl Home {
         validity: Validity,
     ) -> Result<super::Receipt, Error> {
         let details = Details {
-            unchanged_head: Some((target, root.reference(target)?.head)),
+            unchanged_head: Some(root.reference(target)?.token(root.home)),
             ..Details::default()
         };
         let mut wakes = Vec::new();

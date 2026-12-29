@@ -304,7 +304,15 @@ impl World {
             return;
         }
         self.sight();
-        if self.must(|home| home.undo(MAIN, None)).is_some() {
+        if self
+            .must(|home| {
+                home.undo(
+                    &home.expected_head(MAIN).expect("observe history head"),
+                    None,
+                )
+            })
+            .is_some()
+        {
             let before = self.sight();
             assert_eq!(self.now, before, "an undo moved authority");
             self.coverage.note("undo left authority alone");

@@ -63,7 +63,7 @@ impl Call {
 
     /// Records the stop that ends this demand, typed or not, over any
     /// refusal the callback already handled.
-    fn stopped(&self, error: &Error) {
+    pub(super) fn stopped(&self, error: &Error) {
         let mut refusal = self.refusal.borrow_mut();
         if !refusal.as_ref().is_some_and(ends_request) {
             *refusal = Some(error.clone());

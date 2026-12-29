@@ -58,7 +58,7 @@ impl ReadView {
         disclosed(&self.selected, &disclosure)
     }
     /// Up to `limit` accounts of this view's first-parent history, newest first: from the view's
-    /// commit, or from the parent of `after`, which must be in the branch's history (otherwise
+    /// commit, or from the parent of `after`, which must be in the selected history (otherwise
     /// the log is empty). A walk passes at most `scan` commits without an account. Every commit
     /// is read from this view's one root, so a page never mixes two heads. An audience that may
     /// not read the branch sees an empty log, so neither tells an unreadable history from an
@@ -74,8 +74,15 @@ impl ReadView {
         };
         let mut cursor = match after {
             None => Some(self.selected.commit().clone()),
-            Some(after) => match self.root.branch_commit(self.branch, after) {
-                Ok(node) => self.first_parent(&node)?,
+            Some(after) => match self.root.commit(after) {
+                Ok(node)
+                    if after == self.commit()
+                        || self.root.graph.advance(self.commit(), after)?.0
+                            == worth_merge::MergeAdvance::UpToDate =>
+                {
+                    self.first_parent(&node)?
+                }
+                Ok(_) => None,
                 Err(Error::UnknownCommit(_)) => None,
                 Err(other) => return Err(other),
             },

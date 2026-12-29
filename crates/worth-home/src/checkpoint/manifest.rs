@@ -2,7 +2,7 @@
 
 use worth_id::{usize_to_u64, HomeIncarnation, Stamp};
 use worth_relational::{
-    BranchRef, CommitGraph, DeclarationBinding, GrantWire, HeadWire, RelationEnds, TreeWire,
+    BranchRef, CommitGraph, DeclarationBinding, DerivedHeadWire, GrantWire, RelationEnds, TreeWire,
 };
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
@@ -27,7 +27,7 @@ pub(super) struct Manifest {
     pub(super) commit_ids: TreeWire<u64>,
     pub(super) commits: TreeWire<u64>,
     /// Each branch head's settled derived parts, on pages after the trees'.
-    pub(super) derived: Vec<HeadWire>,
+    pub(super) derived: Vec<DerivedHeadWire>,
 }
 
 fn corrupt(what: &'static str) -> ValueError {
@@ -48,7 +48,7 @@ impl WorthBinaryValue for Manifest {
             .__derived_field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
             .__derived_field("commit_ids", TreeWire::<u64>::FINGERPRINT)
             .__derived_field("commits", TreeWire::<u64>::FINGERPRINT)
-            .__derived_field("derived", Vec::<HeadWire>::FINGERPRINT);
+            .__derived_field("derived", Vec::<DerivedHeadWire>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = DeclarationBinding::MIN_WIRE_BYTES + 4 + 8 + 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

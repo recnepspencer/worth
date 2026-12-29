@@ -73,7 +73,7 @@ fn delete_track(booking_first: bool) {
     assert!(after.query(Markers).unwrap().rows().is_empty());
     assert!(after.probe::<Windows>(&stab).unwrap().is_empty());
     assert!(after.probe::<Areas>(&overlap).unwrap().is_empty());
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [1, 0, 1]);
 }
 

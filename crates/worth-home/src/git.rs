@@ -68,6 +68,15 @@ fn cancel_effects(
     writes.sort_by_key(|write| write.key);
     Ok(writes)
 }
+
+fn require_head(root: &DbRoot, expected: &ExpectedHeadToken) -> Result<(), Error> {
+    let branch = expected.branch();
+    if root.reference(branch)?.token(root.home) != *expected {
+        return Err(Error::HeadMoved { branch });
+    }
+    Ok(())
+}
+
 impl Home {
     /// Publishes the delta `delta` decides under the lanes of `branches`, for the operation
     /// `pass` admitted; a delta that moves no branch is decided under the home lane.
@@ -202,15 +211,16 @@ impl Home {
         };
         Ok(LoggedWrite::authored(protection_key(branch), protection))
     }
-    /// Rewinds `branch` by its head's undo group. Pending effects of the undone commits are
+    /// Rewinds the group observed at `from`. Pending effects of the undone commits are
     /// cancelled in the same delta; an undo is refused if any of them may already have been
     /// sent. Bound to a principal by `by`, it is refused unless that principal could write every
     /// row the undone commits wrote directly, under the branch's protection; any undo is refused
     /// unless every gate of the branch's policy holds over the head it rewinds to.
-    pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
+    pub fn undo(&self, from: &ExpectedHeadToken, by: Option<EntityId>) -> Result<Receipt, Error> {
+        let branch = from.branch();
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
-            let (to, home) = self.undone(root, (branch, by.map(Into::into)), limits)?;
+            let (to, home) = self.undone(root, (from, by.map(Into::into)), limits)?;
             Ok(RootDelta::transaction(
                 vec![RefOp::MoveRef {
                     branch,
@@ -225,9 +235,11 @@ impl Home {
     pub(super) fn undone(
         &self,
         root: &DbRoot,
-        (branch, by): (BranchId, Option<worth_relational::Reader>),
+        (from, by): (&ExpectedHeadToken, Option<worth_relational::Reader>),
         limits: &mut Validity,
     ) -> Result<(CommitId, Vec<LoggedWrite>), Error> {
+        require_head(root, from)?;
+        let branch = from.branch();
         let (undone, to) = undo_span(root, branch)?;
         self.rewind_admits(
             root,
@@ -238,15 +250,23 @@ impl Home {
         )?;
         Ok((to, cancel_effects(branch, root, &undone)?))
     }
-    /// Replays the next undone group of `branch`, re-enqueueing the effects its undo cancelled;
+    /// Replays the next undone group on `to` while both `from` and `to` still stand,
+    /// re-enqueueing the effects its undo cancelled;
     /// governed by `by` and the branch's policy exactly as [`Home::undo`] is.
     pub fn redo(
         &self,
-        branch: BranchId,
+        from: &ExpectedHeadToken,
+        to: &ExpectedHeadToken,
         by: Option<worth_relational::Reader>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<RedoOp>(&self.shared.admission)?;
-        self.moved(&pass, &[branch], |root, limits| {
+        let branch = to.branch();
+        self.moved(&pass, &[from.branch(), branch], |root, limits| {
+            require_head(root, from)?;
+            require_head(root, to)?;
+            if from.head() != to.head() {
+                return Err(Error::NothingToRedo);
+            }
             let reference = root.reference(branch)?;
             let tip = reference.redo_tip.ok_or(Error::NothingToRedo)?;
             let mut chain = Vec::new();

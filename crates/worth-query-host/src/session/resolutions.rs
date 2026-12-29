@@ -7,15 +7,33 @@ use worth_id::BranchMergePair;
 use worth_query_decl::WorthProgram;
 use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
 
-#[derive(Debug)]
 pub(super) struct Binding {
     pub proposal: ApprovalProposal,
     pub target_head: CommitId,
+    pub bases: Vec<CommitId>,
     pub reader: Reader,
     pub home: HomeId,
+    pub disputes: Disputes,
+    pub prerequisites: Prerequisites,
+}
+
+/// Questions answered on the way to a later preview. Saved and resumed
+/// reviews expose all their questions directly and have no prerequisites.
+/// Sides live only in Resolutions.
+#[derive(Default)]
+pub(super) struct Prerequisites {
+    pub rows: Vec<RawConflict>,
+    pub derived: Vec<worth_relational::DerivedDispute>,
 }
 
 impl Binding {
+    pub fn rows(&self) -> impl Iterator<Item = &RawConflict> {
+        self.prerequisites
+            .rows
+            .iter()
+            .chain(self.disputes.conflicts.iter().map(|c| &c.raw))
+    }
+
     pub fn branches(&self) -> Result<(BranchMergePair, CommitId), Error> {
         match self.proposal.subject() {
             ApprovalSubject::BranchSource {
@@ -43,6 +61,25 @@ impl<P: WorthProgram> MergeResolutions<P> {
             binding,
             choices,
             program: PhantomData,
+        }
+    }
+
+    pub(super) fn prerequisites(&self) -> Prerequisites {
+        let b = &self.binding;
+        Prerequisites {
+            rows: b
+                .rows()
+                .filter(|row| self.choices.choice(&row.row_key()).is_some())
+                .copied()
+                .collect(),
+            derived: b
+                .prerequisites
+                .derived
+                .iter()
+                .chain(b.disputes.derived.iter().map(|d| &d.raw))
+                .filter(|d| self.choices.derived_choice(d).is_some())
+                .copied()
+                .collect(),
         }
     }
 
@@ -186,6 +223,12 @@ impl Disputes {
                 .collect(),
             token,
         }
+    }
+    pub fn derived(&self, conflict: &DerivedConflict) -> Result<(), Error> {
+        if !Arc::ptr_eq(&self.token, &conflict.review) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        Ok(())
     }
     pub fn field(&self, conflict: &FieldConflict) -> Result<&MergeConflict, Error> {
         if !Arc::ptr_eq(&self.token, &conflict.review) || !self.fields.contains(conflict) {

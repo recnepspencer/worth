@@ -3,7 +3,9 @@
 //! writes no row of the branch wakes it and resynchronizes it, and a grant
 //! window lapsing with no commit at all is announced ahead by
 //! `next_posture_boundary` and found by the first poll at or after it.
-//! None of them serves a row decided under the authority that lapsed.
+//! None of them serves a row decided under the authority that lapsed. A
+//! posture the principal moves to through nothing it observes is never
+//! told, even when the poll adopting it fails.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -15,9 +17,12 @@ use worth_query_host::{
 };
 
 use super::fixture::{
-    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Edit, Held, Part,
-    PartsByName, Seen, EDITOR, SCOPE, VIEWER,
+    clock, config_at, editor_home, entrant, grant, open_on, part, principal, rights_on, text, Cad,
+    Doc, Docs, DriveEdit, Edit, FiledIn, Folder, Held, Part, PartsByName, RefusedReads, Seen,
+    EDITOR, SCOPE, VIEWER,
 };
+use super::live_revocation::{tells_nothing_hidden, told_beside};
+use super::posture_isolation::{drive_on, refile};
 
 /// An editor with one part and a reader of the shared scope, on a manual
 /// clock; the reader's read lapses at `lapses`.
@@ -159,4 +164,50 @@ fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
             branch
         );
     }
+}
+
+/// Everything the reader of a drive is told, one wall reading of some polls
+/// refused, while a doc it may not see is `refiled` between folders it may
+/// not see, or left where it is.
+fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
+    let clock = RefusedReads::new();
+    let (_home, editor, reader, (_, second, shown)) = drive_on(config_at(clock.clone()));
+    let (third, hidden) = editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            let label = text("third");
+            let (third, doc) = (w.insert(Folder { label })?, w.insert(Doc { size: 9 })?);
+            w.relate::<FiledIn>(doc, second)?;
+            Ok((third, doc))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    let posture = || reader.pin().unwrap().disclosure_fingerprint().unwrap();
+    let mut filed = (second, third);
+    told_beside(
+        (&clock, nth),
+        &reader,
+        Docs,
+        || {
+            editor
+                .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.set(shown, Doc::SIZE, 8)
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        },
+        || {
+            if refiled {
+                let before = posture();
+                refile(&editor, hidden, filed);
+                filed = (filed.1, filed.0);
+                assert_ne!(posture(), before, "the refiling moved the posture");
+            }
+        },
+    )
+}
+
+#[test]
+fn a_posture_readopted_unseen_beside_a_poll_refused_at_any_step_is_told_as_none() {
+    tells_nothing_hidden(told_beside_a_hidden_doc);
 }
