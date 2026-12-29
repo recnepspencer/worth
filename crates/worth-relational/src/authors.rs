@@ -56,8 +56,8 @@ fn branch_authors(
     bases: &[CommitId],
 ) -> Result<(AuthorSet, bool), Error> {
     let mut authors = CommitAuthors::default();
-    // The retained graph bounds the contribution, independent of the
-    // separate per-entity action history budget.
+    // Branch contributions share the history walk budget across ranges
+    // and replay origins. Entity approvals use author_commits separately.
     let mut remaining = root.graph.limits.history_visits;
     if bases.is_empty() || !authors.record_range(root, from, bases, &mut remaining)? {
         return Ok((AuthorSet::Unknown, false));

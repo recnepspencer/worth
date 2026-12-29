@@ -674,8 +674,8 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   excludes the subject's creators and editors across both parents. For a
   replayed merge, only source commits that changed the subject contribute
   authors. Branch merge reviews retain their whole-merge scope. Each action
-  author walk shares a limit of 1,024 commit visits
-  (`MAX_AUTHOR_WALK_COMMITS`) across ordinary ancestry, replay origins and
+  author walk shares `RelationalLimits::author_commits` (1,024 visits by
+  default) across ordinary ancestry, replay origins and
   replayed merge ranges. Exhaustion yields `AuthorSet::Unknown`, so a
   separating clause cannot count approvals from a partial history.
 - **Step-up authentication.** `fresh_auth(..)` actions spend a single-use
