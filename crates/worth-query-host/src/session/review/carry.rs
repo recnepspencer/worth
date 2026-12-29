@@ -38,6 +38,8 @@ pub struct Reopened {
 impl<P: WorthProgram> MergeReview<P> {
     /// Reconsider an earlier review's decisions after a repair, without
     /// changing the saved draft. Only this reader's decisions can transfer.
+    /// A different source must include the earlier source head in its
+    /// history, with branch read access on the target and both sources.
     pub fn carry(
         &self,
         earlier: &Self,
@@ -50,11 +52,27 @@ impl<P: WorthProgram> MergeReview<P> {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
         let (pair, source) = old.branches()?;
-        let prior = (pair == new.branches()?.0 && old.bases == new.bases)
-            .then_some([old.target_head, source]);
-        self.with_views(&self.base, |views| {
+        let (current, _) = new.branches()?;
+        let same_scope = pair.target == current.target && old.bases == new.bases;
+        let fork = (same_scope && pair.source != current.source).then_some(pair.source);
+        self.with_views(&self.base, fork, |views, earlier_source| {
             let [into, from] = views;
             into.require_on_branch(Ability::Merge)?;
+            // Use the bound head, never the old branch's live tip. A missing
+            // or unreadable history gives no evidence of a fork.
+            let descendant = if let Some(original) = earlier_source {
+                original.allows_on_branch(Ability::Enter)?
+                    && original.allows_on_branch(Ability::Read)?
+                    && into.allows_on_branch(Ability::Read)?
+                    && from.allows_on_branch(Ability::Read)?
+                    && crate::Unknown::Commit
+                        .absent(from.revision(source).map_err(Error::from))?
+                        .is_some()
+            } else {
+                false
+            };
+            let prior = (same_scope && (pair.source == current.source || descendant))
+                .then_some([old.target_head, source]);
             let mut result = Carried {
                 // The receiver may itself be a saved draft whose choices
                 // have since lost disclosure. Start with its binding only.

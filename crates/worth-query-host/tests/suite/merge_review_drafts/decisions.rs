@@ -397,3 +397,191 @@ fn carried_and_prerequisite_choices_install_the_approved_cells() {
         assert_eq!((row.cost.present(), row.x), (Some(landed_cost), landed_x));
     }
 }
+
+#[test]
+fn first_repair_on_a_fork_and_next_repair_on_the_draft_reopen_only_changed_parts() {
+    let (_home, actor) = start();
+    let [x, y, z] = edit(&actor, |w| {
+        Ok([
+            w.insert(part("x", 0, 0))?,
+            w.insert(part("y", 0, 0))?,
+            w.insert(part("z", 0, 0))?,
+        ])
+    })
+    .unwrap();
+    let b = actor.branches();
+    let design = b.create("design").unwrap();
+    for (branch, value) in [(design, 2), (MAIN, 1)] {
+        b.switch(branch).unwrap();
+        edit(&actor, |w| {
+            for part in [x, y, z] {
+                w.set(part, Part::X, value)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    let mut earlier = b.preview_merge(design, None).unwrap();
+    assert_eq!(earlier.field_conflicts().len(), 3);
+    let mut choices = earlier.resolutions();
+    for field in earlier.field_conflicts() {
+        let side = if field.is(Part::X) == Some(z) {
+            Side::Target
+        } else {
+            Side::Source
+        };
+        earlier.choose(&mut choices, field, side).unwrap();
+    }
+    b.switch(design).unwrap();
+    let draft = b.create("draft").unwrap();
+    for (changed, value) in [(x, 3), (y, 4)] {
+        b.switch(draft).unwrap();
+        edit(&actor, |w| w.set(changed, Part::X, value)).unwrap();
+        b.switch(MAIN).unwrap();
+        let next = b.preview_merge(draft, None).unwrap();
+        let mut result = next.carry(&earlier, &choices).unwrap();
+        assert_eq!(result.reopened.fields.len(), 1);
+        let open = &result.reopened.fields[0];
+        assert_eq!(open.is(Part::X), Some(changed));
+        for field in next.field_conflicts() {
+            let part = field.is(Part::X).unwrap();
+            let expected = if part == changed {
+                None
+            } else if part == z {
+                Some(Side::Target)
+            } else {
+                Some(Side::Source)
+            };
+            assert_eq!(next.chosen(&result.choices, field).unwrap(), expected);
+        }
+        next.choose(&mut result.choices, open, Side::Source)
+            .unwrap();
+        earlier = next;
+        choices = result.choices;
+    }
+    b.merge_branch(draft, Some(&choices), None, None).unwrap();
+    let pin = actor.pin().unwrap();
+    assert_eq!([x, y, z].map(|p| pin.view(p).unwrap().x), [3, 4, 1]);
+}
+
+#[test]
+fn only_a_disclosed_descendant_can_carry_identical_questions() {
+    for [after_head, readable, expected] in carry_cases("forkCases") {
+        let (_home, actor, design, bolt) = diverged(&RamDisk::new(), 1);
+        let b = actor.branches();
+        b.switch(design).unwrap();
+        // Both forks inherit the exact same disputed x, including its stamp.
+        // Only draft includes the unrelated edit at the reviewed head.
+        let withheld = if readable == 1 {
+            Rights::NONE
+        } else {
+            Rights::of(&[Ability::Read])
+        };
+        let other = b.create_withholding("other", withheld).unwrap();
+        edit(&actor, |w| w.set(bolt, Part::Y, 7)).unwrap();
+        let draft = b.create_withholding("draft", withheld).unwrap();
+        b.switch(MAIN).unwrap();
+        let old = b.preview_merge(design, None).unwrap();
+        let mut choices = old.resolutions();
+        old.choose(&mut choices, &old.field_conflicts()[0], Side::Source)
+            .unwrap();
+        let source = if after_head == 1 { draft } else { other };
+        assert_eq!(
+            b.divergence(source).unwrap().bases,
+            b.divergence(design).unwrap().bases
+        );
+        let now = b.preview_merge(source, None).unwrap();
+        let result = now.carry(&old, &choices).unwrap();
+        assert_eq!(now.field_conflicts().len(), 1);
+        let field = &now.field_conflicts()[0];
+        assert_eq!(field.is(Part::X), Some(bolt));
+        assert_eq!(
+            now.chosen(&result.choices, field).unwrap(),
+            (expected == 2).then_some(Side::Source)
+        );
+        assert_eq!(result.reopened.fields.len(), usize::from(expected == 0));
+    }
+}
+
+#[test]
+fn moving_the_target_reopens_the_same_field_on_design_and_its_fork() {
+    let (_home, actor, design, bolt) = diverged(&RamDisk::new(), 1);
+    let b = actor.branches();
+    for (branch, value) in [(design, 2), (MAIN, 1)] {
+        b.switch(branch).unwrap();
+        edit(&actor, |w| w.set(bolt, Part::Y, value)).unwrap();
+    }
+    let old = b.preview_merge(design, None).unwrap();
+    let mut choices = old.resolutions();
+    for field in old.field_conflicts() {
+        old.choose(&mut choices, field, Side::Source).unwrap();
+    }
+    b.switch(design).unwrap();
+    let draft = b.create("draft").unwrap();
+    // The draft inherits the reviewed head, not this later tip.
+    edit(&actor, |w| w.insert(part("later", 0, 0))).unwrap();
+    b.switch(MAIN).unwrap();
+    edit(&actor, |w| w.set(bolt, Part::Y, 3)).unwrap();
+    for source in [design, draft] {
+        let now = b.preview_merge(source, None).unwrap();
+        let carried = now.carry(&old, &choices).unwrap();
+        assert_eq!(carried.reopened.fields.len(), 1);
+        assert_eq!(carried.reopened.fields[0].is(Part::Y), Some(bolt));
+        let x = now
+            .field_conflicts()
+            .iter()
+            .find(|f| f.is(Part::X) == Some(bolt))
+            .unwrap();
+        assert_eq!(now.chosen(&carried.choices, x).unwrap(), Some(Side::Source));
+    }
+}
+
+#[test]
+fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
+    let (home, actor, design, _) = diverged(&RamDisk::new(), 1);
+    let b = actor.branches();
+    let old = b.preview_merge(design, None).unwrap();
+    let mut choices = old.resolutions();
+    old.choose(&mut choices, &old.field_conflicts()[0], Side::Source)
+        .unwrap();
+    b.switch(design).unwrap();
+    let draft = b.create("draft").unwrap();
+    b.switch(MAIN).unwrap();
+    let now = b.preview_merge(draft, None).unwrap();
+    let gov = home.governance();
+    let id = gov.grant_id(b"withheld history");
+    let original = GrantTarget::Branch(design);
+    gov.grant(&Grant::deny(
+        id,
+        actor.principal(),
+        Rights::of(&[Ability::Read]),
+        original,
+    ))
+    .unwrap();
+    assert_eq!(
+        now.carry(&old, &choices).unwrap().reopened.fields,
+        now.field_conflicts()
+    );
+    gov.revoke(original, id).unwrap();
+    assert!(now
+        .carry(&old, &choices)
+        .unwrap()
+        .reopened
+        .fields
+        .is_empty());
+
+    // A branch deny would also hide the rows. Keep Enter and Merge on
+    // main, with row access independently granted on the scope.
+    let target = GrantTarget::Branch(MAIN);
+    gov.revoke(target, gov.grant_id(b"reviewer@main")).unwrap();
+    grant(
+        &home,
+        ("merger", actor.principal()),
+        &[Ability::Merge],
+        target,
+    );
+    assert_eq!(
+        now.carry(&old, &choices).unwrap().reopened.fields,
+        now.field_conflicts()
+    );
+}

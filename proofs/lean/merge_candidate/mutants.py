@@ -26,16 +26,19 @@ DIRECTED = [
 
 CARRY = [
     (f"ignore {field}", f"old.{field} = now.{field}", "True")
-    for field in ("branches", "bases", "identity", "target", "source")
+    for field in ("branches.1", "bases", "identity", "target", "source")
 ] + [
+    ("ignore source ancestry", "descends = true", "True"),
+    ("leak withheld ancestry", "readable = true", "True"),
+    ("require same source", "(readable = true ∧ descends = true)", "False"),
     ("install target instead of source", "then q.source.map", "then q.target.map"),
     ("drop receiver prerequisite", "some own => some own", "some _ => none"),
     ("prefer prior over receiver", "some own => some own",
      "some own => some (((prior.lookup e.key).map Prod.snd).getD own)"),
     ("copy hidden prerequisite", "if a e.key then some",
      "if a e.key || e.prerequisite.isSome then some"),
-    ("reopen hidden conflict", "resolve s.prior e) else none",
-     "resolve s.prior e) else some (e.key, e.question.identity.1, none)"),
+    ("reopen hidden conflict", "resolve s.readable s.descends s.prior e) else none",
+     "resolve s.readable s.descends s.prior e) else some (e.key, e.question.identity.1, none)"),
 ]
 
 
@@ -71,6 +74,8 @@ def main():
             print(name, run.stdout, flush=True)
             if (name, before, after) in CARRY:
                 proof = {
+                    "require same source": "unchanged_fork_transfers",
+                    "leak withheld ancestry": "carry_projection",
                     "reopen hidden conflict": "carry_projection",
                     "drop receiver prerequisite": "receiver_keeps_prerequisite",
                     "prefer prior over receiver": "receiver_keeps_prerequisite",
