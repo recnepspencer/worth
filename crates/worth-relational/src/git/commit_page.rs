@@ -147,6 +147,7 @@ impl PageCodec for Arc<CommitNode> {
                 rows,
                 indexes,
                 derived: None,
+                gesture: None,
                 derived_meta: None,
                 sealed_changes: None,
             },
