@@ -30,6 +30,8 @@ pub struct MergeLanding {
     pub preview: MergePreview,
     /// Exact even for a source-pinned approval.
     pub target_head: CommitId,
+    /// The exact common frontier, even for a source-pinned proposal.
+    pub bases: Vec<CommitId>,
     /// Disclosed aspect and edge changes, absent on conflict or law failure.
     /// Derived outputs are settled for checks and excluded from the list.
     pub landed: Option<Landing>,
@@ -243,6 +245,7 @@ impl Home {
             snapshot,
             landing: MergeLanding {
                 target_head: into,
+                bases: bases.clone(),
                 preview: MergePreview {
                     proposal,
                     derived,

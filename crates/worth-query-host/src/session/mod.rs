@@ -58,7 +58,7 @@ pub use log::{CommitLogPage, CommitRecord};
 pub use refs::RefTransaction;
 pub use resolutions::{DerivedConflict, LifecycleConflict, MergeConflict, MergeResolutions};
 pub use revert::{InspectedRevert, RevertReview, RevertSide};
-pub use review::MergeReview;
+pub use review::{Carried, MergeReview, Reopened};
 pub use secrets::{reveal_intent, SessionSecrets};
 pub(crate) use shared::{changed_fields, PageRows, Point, SharedPage, Transition};
 pub use tags::TagChange;

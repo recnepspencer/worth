@@ -3,8 +3,8 @@
 //! branch; the candidate lists its conflicts as rows, takes one resolution
 //! per conflict, seals the merge plan's digest, collects an approval the
 //! approver's own session mints (never the author's) and lands the merge
-//! compare-and-swap on the sealed digest. The review keeps its state in
-//! memory: the home records nothing for it until the merge itself.
+//! compare-and-swap on the sealed digest. The reviewer can save a partial draft
+//! and resume it by opening the same pair again.
 //!
 //! ```
 //! use worth_review_pkg::{ConflictRow, Error};
@@ -22,8 +22,8 @@ use std::fmt;
 use worth_query_decl::WorthProgram;
 
 use worth_query_host::{
-    Approval, ApprovalDigest, BranchId, ConflictKind, EntityId, MergeConflict, MergeResolutions,
-    MergeReview, PrincipalId, Receipt, Session, Side,
+    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedConflict, EntityId, MergeResolutions,
+    MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
 };
 
 /// Why a review step refused.
@@ -86,7 +86,8 @@ pub struct ReviewCandidate<P: WorthProgram> {
     target: BranchId,
     source: BranchId,
     author: PrincipalId,
-    conflicts: Vec<(MergeConflict, Option<&'static str>, Option<Side>)>,
+    choices: MergeResolutions<P>,
+    conflicts: Vec<ConflictRow>,
     sealed: Option<worth_query_host::ApprovalProposal>,
     approval: Option<Approval>,
 }
@@ -94,31 +95,89 @@ pub struct ReviewCandidate<P: WorthProgram> {
 impl<P: WorthProgram> ReviewCandidate<P> {
     /// Opens a review of the branch `author`'s session is on landing on
     /// `reviewer`'s branch; the author is that session's principal.
+    /// Resumes a current draft or starts fresh if either branch moved.
     pub fn open<A>(reviewer: &Session<P>, author: &Session<A>) -> Result<Self, Error> {
         let source = author.branch()?;
-        let preview = reviewer.branches().preview_merge(source, None)?;
+        let branches = reviewer.branches();
+        let draft = match branches.resume_merge_review(source) {
+            Ok(saved) => saved,
+            Err(error) if error.kind() == RefusalKind::Stale => None,
+            Err(error) => return Err(error.into()),
+        };
+        let review = match draft {
+            Some(saved) => saved,
+            None => branches.preview_merge(source, None)?,
+        };
+        Self::from_review(reviewer, author.principal(), source, review)
+    }
+
+    fn from_review(
+        reviewer: &Session<P>,
+        author: PrincipalId,
+        source: BranchId,
+        review: MergeReview<P>,
+    ) -> Result<Self, Error> {
+        let choices = review.resolutions();
         let program = reviewer.program();
-        let conflicts = (preview.conflicts().iter().cloned())
-            .map(|conflict| {
-                let table = conflict.entity().table();
-                let row = program
-                    .parts()
-                    .entities
-                    .iter()
-                    .find(|entity| entity.table() == table)
-                    .map(|entity| entity.name());
-                (conflict, row, None)
-            })
-            .collect();
+        let mut conflicts = Vec::new();
+        let mut show = |entity: EntityId, kind, resolution| {
+            let row = program
+                .parts()
+                .entities
+                .iter()
+                .find(|decl| decl.table() == entity.table())
+                .map(|decl| decl.name());
+            conflicts.push(ConflictRow {
+                entity,
+                row,
+                kind,
+                resolution,
+            });
+        };
+        for field in review.field_conflicts() {
+            show(field.entity, field.kind, review.chosen(&choices, field)?);
+        }
+        for life in review.lifecycle_conflicts() {
+            show(
+                life.entity(),
+                ConflictKind::ModifyDelete,
+                review.chosen_lifecycle(&choices, life)?,
+            );
+        }
+        for edge in review.edge_conflicts() {
+            show(
+                edge.entity(),
+                edge.kind(),
+                review.chosen_edge(&choices, edge)?,
+            );
+        }
+        for law in review
+            .conflicts()
+            .iter()
+            .filter(|c| c.kind() == ConflictKind::Law)
+        {
+            show(law.entity(), law.kind(), None);
+        }
         Ok(Self {
-            review: preview,
+            review,
+            choices,
+            conflicts,
             target: reviewer.branch()?,
             source,
-            author: author.principal(),
-            conflicts,
+            author,
             sealed: None,
             approval: None,
         })
+    }
+
+    /// Replace the draft and continue with the newly issued handles.
+    pub fn save(&mut self, reviewer: &Session<P>) -> Result<(), Error> {
+        let branches = reviewer.branches();
+        let preview = branches.preview_merge(self.source, Some(&self.choices))?;
+        let saved =
+            branches.save_merge_review_choices(self.source, &self.choices, preview.digest())?;
+        *self = Self::from_review(reviewer, self.author, self.source, saved)?;
+        Ok(())
     }
 
     pub fn target(&self) -> BranchId {
@@ -129,65 +188,71 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         self.source
     }
 
-    /// Every conflict, with its chosen resolution.
+    /// Every row conflict, with its chosen resolution.
     pub fn conflicts(&self) -> Vec<ConflictRow> {
-        (self.conflicts.iter())
-            .map(|(conflict, row, resolution)| ConflictRow {
-                entity: conflict.entity(),
-                row: *row,
-                kind: conflict.kind(),
-                resolution: *resolution,
-            })
+        self.conflicts.clone()
+    }
+
+    /// Producer disputes have directed alternatives instead of row kinds.
+    pub fn derived_conflicts(&self) -> Result<Vec<(&DerivedConflict, Option<Side>)>, Error> {
+        self.review
+            .derived_conflicts()
+            .iter()
+            .map(|d| Ok((d, self.review.chosen_derived(&self.choices, d)?)))
             .collect()
     }
 
-    /// Keeps `side`'s version of every conflicting row of `entity`. Any
-    /// seal and approval lapse: the plan changed.
+    /// Keep one side for every disputed row or direction on this entity. A failed
+    /// choice leaves the previous plan intact.
     pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
+        let mut choices = self.choices.clone();
         let mut found = false;
-        for (conflict, _, resolution) in &mut self.conflicts {
-            if conflict.entity() == entity {
-                *resolution = Some(side);
-                found = true;
+        for field in self
+            .review
+            .field_conflicts()
+            .iter()
+            .filter(|c| c.entity == entity)
+        {
+            self.review.choose(&mut choices, field, side)?;
+            found = true;
+        }
+        for life in self
+            .review
+            .lifecycle_conflicts()
+            .iter()
+            .filter(|c| c.entity() == entity)
+        {
+            self.review.choose_lifecycle(&mut choices, life, side)?;
+            found = true;
+        }
+        for edge in self
+            .review
+            .edge_conflicts()
+            .filter(|c| c.entity() == entity)
+        {
+            self.review.choose_edge(&mut choices, edge, side)?;
+            found = true;
+        }
+        for dispute in self
+            .review
+            .derived_conflicts()
+            .iter()
+            .filter(|c| c.subject() == entity)
+        {
+            self.review.choose_derived(&mut choices, dispute, side)?;
+            found = true;
+        }
+        if !found {
+            return Err(Error::NoSuchConflict(entity));
+        }
+        for row in &mut self.conflicts {
+            if row.entity == entity && row.kind != ConflictKind::Law {
+                row.resolution = Some(side);
             }
         }
+        self.choices = choices;
         (self.sealed, self.approval) = (None, None);
-        match found {
-            true => Ok(()),
-            false => Err(Error::NoSuchConflict(entity)),
-        }
-    }
-
-    fn resolutions(&self) -> Result<MergeResolutions<P>, Error> {
-        let mut choices = self.review.resolutions();
-        let remaining = self
-            .conflicts
-            .iter()
-            .filter(|(_, _, side)| side.is_none())
-            .count();
-        if remaining > 0 {
-            return Err(Error::Unresolved { remaining });
-        }
-        let side = |entity| {
-            self.conflicts
-                .iter()
-                .find(|(c, _, _)| c.entity() == entity)
-                .and_then(|(_, _, side)| *side)
-                .ok_or(Error::NoSuchConflict(entity))
-        };
-        for field in self.review.field_conflicts() {
-            self.review
-                .choose(&mut choices, field, side(field.entity)?)?;
-        }
-        for life in self.review.lifecycle_conflicts() {
-            self.review
-                .choose_lifecycle(&mut choices, life, side(life.entity())?)?;
-        }
-        for edge in self.review.edge_conflicts() {
-            self.review
-                .choose_edge(&mut choices, edge, side(edge.entity())?)?;
-        }
-        Ok(choices)
+        Ok(())
     }
 
     /// Seals the plan every resolution makes: the digest the merge must
@@ -195,8 +260,8 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     pub fn seal(&mut self, reviewer: &Session<P>) -> Result<ApprovalDigest, Error> {
         let preview = reviewer
             .branches()
-            .preview_merge(self.source, Some(&self.resolutions()?))?;
-        let remaining = preview.conflicts().len();
+            .preview_merge(self.source, Some(&self.choices))?;
+        let remaining = preview.conflicts().len() + preview.derived_conflicts().len();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }
@@ -232,10 +297,9 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     pub fn merge(&self, merger: &Session<P>) -> Result<Receipt, Error> {
         let digest = self.sealed().ok_or(Error::NotSealed)?;
         let approval = self.approval.as_ref().ok_or(Error::NotApproved)?;
-        let resolutions = self.resolutions()?;
         Ok(merger.branches().merge_branch(
             self.source,
-            Some(&resolutions),
+            Some(&self.choices),
             Some(digest),
             Some(approval),
         )?)

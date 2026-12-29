@@ -353,7 +353,19 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
         .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
     stale(tagged.preview_merge(source, Some(&res)));
     stale(tagged.merge(source, Some(&res), None, None));
-    b.save_merge_review_choices(source, &res, digest)?;
+    let saved = b.save_merge_review_choices(source, &res, digest)?;
+    stale(saved.chosen(&res, field));
+    let resumed = b.resume_merge_review(source)?.ok_or("missing draft")?;
+    for current in [&saved, &resumed] {
+        let [question] = current.field_conflicts() else {
+            return Err("one saved question".into());
+        };
+        assert_eq!(
+            current.chosen(&current.resolutions(), question)?,
+            Some(Side::Source)
+        );
+        assert_eq!(current.digest(), digest);
+    }
     assert!(foreign.resume_merge_review(source)?.is_none());
     let changed = actor.branches().governed(
         worth_query_host::BranchIntent {
