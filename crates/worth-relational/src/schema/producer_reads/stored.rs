@@ -1,13 +1,13 @@
-//! A producer's output as it is stored, and the long fields a producer
-//! reads: an output is classified once as it is returned, and an input's
-//! long field is loaded from its blob only when the producer reads it.
+//! Stored producer inputs and outputs. Track placement once per entity,
+//! materialize spilled fields on demand and classify each returned output.
 
 use std::sync::Arc;
 
+use worth_id::EntityId;
 use worth_value::Value;
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::StoredCell;
+use crate::rows::{directory_key, DirectoryRow, StoredCell};
 use crate::schema::DerivedOutput;
 
 /// A producer's output as the graph, its pages and its deltas hold it:
@@ -37,6 +37,34 @@ impl StoredDerivedOutput {
 }
 
 impl DerivedReads<'_, '_> {
+    /// One graph snapshot per evaluation. The first tracked directory read
+    /// covers every use, including absence. Admission and rank checks belong
+    /// to each caller and never follow from a cached placement.
+    pub(super) fn placement(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<Option<DirectoryRow>, Unproduced> {
+        let known = if entity == self.subject {
+            self.subject_placement
+        } else {
+            self.remote_placements.get(&entity).copied()
+        };
+        if let Some(place) = known {
+            return Ok(place);
+        }
+        let place = self
+            .tracked(&directory_key(entity))?
+            .map(|cell| DirectoryRow::decode(&cell))
+            .transpose()
+            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))?;
+        if entity == self.subject {
+            self.subject_placement = Some(place);
+        } else {
+            self.remote_placements.insert(entity, place);
+        }
+        Ok(place)
+    }
+
     /// The values of `cell`, each spilled field read from its blob.
     pub(super) fn values(&mut self, cell: &StoredCell) -> Result<Arc<[Value]>, Unproduced> {
         cell.materialize(self.pages)

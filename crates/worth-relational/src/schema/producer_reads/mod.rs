@@ -19,6 +19,7 @@ mod rank;
 mod stored;
 pub(crate) use stored::StoredDerivedOutput;
 
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -32,8 +33,7 @@ use self::logical::LogicalRows;
 use super::{DerivedDecl, Schema};
 use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM,
-    RESERVED_CLUSTERS,
+    aspect_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM, RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
@@ -122,8 +122,9 @@ pub struct DerivedReads<'r, 'g> {
     output: SchemaAspectId,
     schema: &'r Schema,
     discloser_of_subject: Option<Option<EntityId>>,
-    // One tracked lookup per subject placement.
+    // A subject-only placement lookup needs no map allocation.
     subject_placement: Option<Option<DirectoryRow>>,
+    remote_placements: BTreeMap<EntityId, Option<DirectoryRow>>,
     position: Option<rank::Position>,
     probe: Option<&'r mut Probe<'r>>,
     emitted: emission::Building,
@@ -158,6 +159,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             schema,
             discloser_of_subject: None,
             subject_placement: None,
+            remote_placements: BTreeMap::new(),
             position: None,
             probe: None,
             emitted: emission::Building::default(),
@@ -216,24 +218,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             self.pending.get_or_insert(wait);
             wait.into()
         })
-    }
-
-    /// Where `entity` lives on the branch, or `None` if it does not exist.
-    fn placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Unproduced> {
-        if entity == self.subject
-            && let Some(known) = self.subject_placement
-        {
-            return Ok(known);
-        }
-        let placement = self
-            .tracked(&directory_key(entity))?
-            .map(|cell| DirectoryRow::decode(&cell))
-            .transpose()
-            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))?;
-        if entity == self.subject {
-            self.subject_placement = Some(placement);
-        }
-        Ok(placement)
     }
 
     /// Whether `entity` exists on the branch.
