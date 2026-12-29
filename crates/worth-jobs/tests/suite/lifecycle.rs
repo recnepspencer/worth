@@ -93,7 +93,10 @@ fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> T
     assert!(!watch.changed()?);
     let elsewhere = World::new()?;
     let stranger = elsewhere.home.session(elsewhere.people.ana)?;
-    assert!(w.jobs.watch(watched, &stranger, || {}).is_err());
+    assert!(matches!(
+        w.jobs.watch(watched, &stranger, || {}),
+        Err(Error::UnknownJob)
+    ));
 
     // Another job's enqueue writes only that job's record.
     w.request(2, w.workload())?;

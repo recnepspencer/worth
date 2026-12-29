@@ -5,7 +5,9 @@ use crate::{
     Error, JobAuthority, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, JobStatus,
     SignedJobLease,
 };
-use worth_query_host::{Ability, EffectStanding, PrincipalId, Timestamp};
+use worth_query_host::{
+    Ability, EffectStanding, GovernanceTx, PrincipalId, RefusalKind, Timestamp,
+};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -14,18 +16,36 @@ pub enum Heartbeat {
     Cancelling,
 }
 
+impl JobRun {
+    pub(crate) fn require_requester<P, const WRITE: bool>(
+        &self,
+        d: &mut GovernanceTx<'_, P, WRITE>,
+        caller: PrincipalId,
+    ) -> Result<(), Error> {
+        if self.requester()? != caller {
+            return Err(Error::UnknownJob);
+        }
+        for ability in [Ability::Enter, Ability::Read] {
+            d.require_branch_right(caller, self.origin(), ability)
+                .map_err(|error| {
+                    if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
+                        Error::UnknownJob
+                    } else {
+                        Error::Home(error)
+                    }
+                })?;
+        }
+        Ok(())
+    }
+}
+
 impl<P: JobProgram> JobHost<P> {
     /// The authenticated requester may withdraw its own job while it
     /// can still enter and read the origin. Unknown and foreign jobs agree.
     pub fn cancel(&self, caller: PrincipalId, job: JobId) -> Result<JobStatus, Error> {
         let key = job.key()?;
         self.0.settle_in(job, |d, run, now| {
-            if run.requester()? != caller {
-                return Err(Error::UnknownJob);
-            }
-            for ability in [Ability::Enter, Ability::Read] {
-                d.require_branch_right(caller, run.origin(), ability)?;
-            }
+            run.require_requester(d, caller)?;
             if !run.is_ended() {
                 let id = if run.effect() == 0 {
                     d.record_effect_id::<JobRun>(&key, run.ordinal())?

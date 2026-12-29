@@ -89,6 +89,36 @@ fn an_inaccessible_feature_never_discloses_the_input_to_the_worker() -> Test {
 }
 
 #[test]
+fn a_requester_who_lost_the_origin_cannot_watch_or_cancel() -> Test {
+    for deleted in [false, true] {
+        let s = Staging::new()?;
+        let branch = feature(&s)?;
+        let job = request::<Render>(&s, branch, s.w.workload())?;
+        let ana = s.session(s.w.people.ana)?;
+        if deleted {
+            ana.branches().delete("feature")?;
+        } else {
+            let g = s.w.home.governance();
+            g.grant(&Grant::deny(
+                g.grant_id(b"deny-reader"),
+                ana.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Branch(branch),
+            ))?;
+        }
+        assert!(matches!(
+            s.w.jobs.watch(job, &ana, || {}),
+            Err(Error::UnknownJob)
+        ));
+        assert!(matches!(
+            s.w.jobs.cancel(ana.principal(), job),
+            Err(Error::UnknownJob)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
     for deleted in [false, true] {
         let s = Staging::new()?;

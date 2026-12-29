@@ -74,6 +74,8 @@ impl<P: JobProgram> JobHost<P> {
         )
     }
 
+    /// Home-level lookup with no caller filter. Check disclosure before
+    /// sharing the result with a principal.
     /// The job, origin and dispatch in one snapshot. A missing origin or
     /// cancelled effect refuses open work. A parked dispatch is dead-lettered.
     pub fn status(&self, job: JobId) -> Result<JobStatus, Error> {
@@ -100,6 +102,7 @@ impl<P: JobProgram> JobHost<P> {
         })
     }
 
+    /// The requester must still be able to enter and read the origin.
     /// Wakes `watcher` when job `job`'s record changes: an attempt leased,
     /// progress told, a result landed or the job refused. Read
     /// [`Self::status`] on each wake; the ledger dead-letters a dispatch
@@ -111,7 +114,19 @@ impl<P: JobProgram> JobHost<P> {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<RecordWatch, Error> {
         let home = &self.0.home;
-        Ok(home.watch_record::<JobRun>(watcher, &job.key()?, wake)?)
+        let key = job.key()?;
+        home.govern_read(|g| {
+            let run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+            run.require_requester(g, watcher.principal())
+        })?;
+        home.watch_record::<JobRun>(watcher, &key, wake)
+            .map_err(|error| {
+                if matches!(error, worth_query_host::Error::Unsupported { .. }) {
+                    Error::UnknownJob
+                } else {
+                    Error::Home(error)
+                }
+            })
     }
 }
 
