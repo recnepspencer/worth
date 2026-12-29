@@ -14,7 +14,7 @@ use super::Session;
 
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::Standing;
-use crate::{Error, Unknown};
+use crate::{Error, ExpectedHeadToken, RedoKind, RedoOffer, Unknown};
 use worth_home::ForkNote;
 
 /// The session's history-tree operations.
@@ -27,12 +27,20 @@ impl<'s, P> SessionUndo<'s, P> {
         Self { session }
     }
 
-    fn at(&self) -> Result<HistoryStep, Error> {
-        let line = self.session.branch()?;
-        Ok(HistoryStep::At {
-            line,
-            head: self.session.core.rel.branch(line)?.head(),
-        })
+    fn select(&self, target: Standing) -> Result<HistoryStep, Error> {
+        let line = target.branch();
+        let home = &self.session.core.rel;
+        let head = home.branch(line)?.token(home.home_id());
+        self.session.settle(target)?;
+        Ok(HistoryStep::Selected { line, head })
+    }
+
+    fn source(&self, from: &ExpectedHeadToken) -> Result<(), Error> {
+        let branch = self.session.branch()?;
+        if from.branch() != branch {
+            return Err(Error::HeadMoved { branch });
+        }
+        Ok(())
     }
 
     /// Refuses unless the session may move `line`'s head.
@@ -78,58 +86,91 @@ impl<'s, P> SessionUndo<'s, P> {
         Ok(Some(HistoryStep::TruncatedBoundary))
     }
 
-    /// Undoes the newest undo group on the session's line. Its future is
-    /// kept: a later edit on the line ends only the in-place redo.
-    pub fn undo(&self) -> Result<HistoryStep, Error> {
-        let line = self.session.branch()?;
+    /// Rewind exactly the group at the observed head, keeping its future.
+    pub fn undo(&self, from: &ExpectedHeadToken) -> Result<HistoryStep, Error> {
+        self.source(from)?;
+        let line = from.branch();
         self.may_move(line)?;
-        let receipt = history::undo(&self.session.core, line, self.session.reader())?;
-
+        let receipt = history::undo(&self.session.core, from, self.session.reader())?;
         let head = receipt
-            .commit()
+            .head()
             .ok_or(worth_relational::Error::Corrupt("undo without head"))?;
-        Ok(HistoryStep::At { line, head })
+        Ok(HistoryStep::Moved {
+            line,
+            head,
+            selected: self.session.branch().ok() == Some(line),
+        })
     }
 
-    /// Every line whose next step continues from the session's head.
-    pub fn redo_choices(&self) -> Result<Vec<BranchId>, Error> {
-        self.session.core.require_open()?;
-        let visible = |branch| self.session.readable(branch);
-        history::redo_choices(&self.session.core, self.session.branch()?, &visible)
+    /// Every visible continuation, with both heads from one root.
+    pub fn redo_choices(&self) -> Result<Vec<RedoOffer>, Error> {
+        let core = &self.session.core;
+        core.require_open()?;
+        let branch = self.session.branch()?;
+        if !self.session.readable(branch)? {
+            return Ok(Vec::new());
+        }
+        let futures = core.rel.home_records()?.redo_futures(branch)?;
+        history::choices(futures, &|line| self.session.readable(line))
     }
 
-    /// Redoes the one future of the head, or asks for a choice.
-    pub fn redo(&self) -> Result<HistoryStep, Error> {
-        match self.redo_choices()?.as_slice() {
-            [only] => self.redo_to(*only),
+    /// Continue the observed head or ask the caller to choose a future.
+    pub fn redo(&self, from: &ExpectedHeadToken) -> Result<HistoryStep, Error> {
+        self.source(from)?;
+        self.may_read(from.branch())?;
+        let futures = self
+            .session
+            .core
+            .rel
+            .home_records()?
+            .redo_futures(from.branch())?;
+        if futures.from != *from {
+            return Err(Error::HeadMoved {
+                branch: from.branch(),
+            });
+        }
+        let choices = history::choices(futures, &|line| self.session.readable(line))?;
+        match choices.as_slice() {
+            [only] => self.redo_to(only),
             [] => Err(worth_relational::Error::NothingToRedo.into()),
-            many => Ok(HistoryStep::ChoiceRequired(many.to_vec())),
+            _ => Ok(HistoryStep::ChoiceRequired(choices)),
         }
     }
 
-    /// Continues along `line`: redoes one group in place when it is the
-    /// session's line; otherwise switches to it, and redoes its next group
-    /// when it waits at the same head.
-    pub fn redo_to(&self, line: BranchId) -> Result<HistoryStep, Error> {
+    /// Continue only the offered pair of lines. A landed redo is final
+    /// even if another switch prevents the session from following it.
+    pub fn redo_to(&self, offer: &RedoOffer) -> Result<HistoryStep, Error> {
+        self.source(offer.from())?;
+        let line = offer.line();
         if let Some(boundary) = self.reachable(line)? {
             return Ok(boundary);
         }
         let core = &self.session.core;
-        // Keep both lines occupied until the redo has landed.
         let Some(target) = Standing::claim(core, line)? else {
             return Ok(HistoryStep::TruncatedBoundary);
         };
-        let head = core.rel.branch(self.session.branch()?)?.head();
-        let reference = core.rel.branch(line)?;
-        if reference.head() == head && reference.redo_tip().is_some() {
-            self.may_move(line)?;
-            core.rel.redo(line, Some(self.session.reader()))?;
-            self.session.settle(target)?;
-        } else {
-            self.may_read(line)?;
-            self.session.settle(target)?;
+        let from = offer.from().branch();
+        self.may_read(from)?;
+        match offer.kind() {
+            RedoKind::AlreadyAhead => {
+                let head = offer.selection(core)?;
+                self.session.settle_from(target, Some(from))?;
+                Ok(HistoryStep::Selected { line, head })
+            }
+            RedoKind::NextGroup => {
+                self.may_move(line)?;
+                let receipt = offer.publish(core, self.session.reader())?;
+                let head = receipt
+                    .head()
+                    .ok_or(worth_relational::Error::Corrupt("redo without head"))?;
+                let selected = self.session.settle_from(target, Some(from)).is_ok();
+                Ok(HistoryStep::Moved {
+                    line,
+                    head,
+                    selected,
+                })
+            }
         }
-        self.at()
     }
 
     /// Moves the session onto `line` at its head: O(1), whatever the
@@ -142,8 +183,7 @@ impl<'s, P> SessionUndo<'s, P> {
         let Some(target) = Standing::claim(&self.session.core, line)? else {
             return Ok(HistoryStep::TruncatedBoundary);
         };
-        self.session.settle(target)?;
-        self.at()
+        self.select(target)
     }
 
     /// Every live line of the tree the principal may read, oldest first.
@@ -206,7 +246,6 @@ impl<'s, P> SessionUndo<'s, P> {
         let mark = self.visible_bookmark(name)?;
         self.may_move(self.governs(&mark)?)?;
         let target = history::fork_line(core, &mark, self.session.principal())?;
-        self.session.settle(target)?;
-        self.at()
+        self.select(target)
     }
 }

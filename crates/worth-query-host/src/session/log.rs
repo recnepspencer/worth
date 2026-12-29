@@ -1,10 +1,6 @@
 //! First-parent history. Each page uses one view and one release fence.
 use super::Session;
-use crate::{
-    diagnostics::TransactionKind,
-    home::{Core, Fenced},
-    Error,
-};
+use crate::{diagnostics::TransactionKind, home::Fenced, Error};
 use worth_authz::{DisclosedField, GateId};
 use worth_id::CommitId;
 use worth_relational::DisclosedCommit;
@@ -91,7 +87,8 @@ impl<P> Session<P> {
                 next: None,
             });
         };
-        page(&self.core, fenced, after, limit)
+        self.core
+            .release_through(&fenced.view, || page(&fenced.view, after, limit))
     }
     /// Only a readable front-door commit in this branch's history has an account.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
@@ -106,17 +103,25 @@ impl<P> Session<P> {
     }
 }
 
+impl<P> crate::PinnedSnapshot<P> {
+    /// First-parent history at this pin, disclosed under current authority.
+    pub fn commit_log(
+        &self,
+        after: Option<CommitId>,
+        limit: usize,
+    ) -> Result<CommitLogPage, Error> {
+        self.pinned()?.read(|view| Ok(page(view, after, limit)?))
+    }
+}
+
 pub(super) fn page(
-    core: &Core,
-    Fenced { view, .. }: Fenced,
+    view: &worth_relational::ReadView,
     after: Option<CommitId>,
     limit: usize,
-) -> Result<CommitLogPage, Error> {
-    core.release_through(&view, || {
-        let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
-        Ok(CommitLogPage {
-            records: log.commits.into_iter().map(CommitRecord::of).collect(),
-            next: log.next,
-        })
+) -> Result<CommitLogPage, worth_relational::Error> {
+    let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
+    Ok(CommitLogPage {
+        records: log.commits.into_iter().map(CommitRecord::of).collect(),
+        next: log.next,
     })
 }

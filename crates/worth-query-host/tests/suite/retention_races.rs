@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::thread;
 
 use worth_query_host::{
-    Acted, BranchId, Error, HistoryStep, Home, RamDisk, RamMedia, Run, Session,
+    Acted, BranchId, Error, HistoryStep, Home, RamDisk, RamMedia, RedoOffer, Run, Session,
 };
 
 use super::bookmark_races::race_clock;
@@ -39,19 +39,42 @@ fn undos_pruning_at_once_on_two_branches_always_leave_a_line() {
         edit(&main, &format!("main {round}"));
         edit(&other, &format!("other {round}"));
         thread::scope(|scope| {
-            scope.spawn(|| other.history().undo().unwrap());
-            main.history().undo().unwrap();
+            scope.spawn(|| {
+                other
+                    .history()
+                    .undo(&other.expected_head().unwrap())
+                    .unwrap()
+            });
+            main.history().undo(&main.expected_head().unwrap()).unwrap();
         });
         let lines = main.history().lines().unwrap();
         assert!(!lines.is_empty(), "round {round} pruned every line");
     }
 }
 
-/// Steps `session` onto `line`, by redo or by checkout.
-fn step(session: &Session<Cad>, line: BranchId, redoing: bool) -> Result<HistoryStep, Error> {
-    match redoing {
-        true => session.history().redo_to(line),
-        false => session.history().checkout_history(line),
+/// Make the keeper a distinct future from the current redo tip.
+fn ahead(session: &Session<Cad>, line: BranchId) -> RedoOffer {
+    let original = session.branch().unwrap();
+    session.history().checkout_history(line).unwrap();
+    edit(session, "further");
+    session.history().checkout_history(original).unwrap();
+    session
+        .history()
+        .redo_choices()
+        .unwrap()
+        .into_iter()
+        .find(|o| o.line() == line)
+        .unwrap()
+}
+
+fn step(
+    session: &Session<Cad>,
+    line: BranchId,
+    offer: Option<RedoOffer>,
+) -> Result<HistoryStep, Error> {
+    match offer {
+        Some(offer) => session.history().redo_to(&offer),
+        None => session.history().checkout_history(line),
     }
 }
 
@@ -74,18 +97,28 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
         let (tested, racing) = on_two_branches(&home);
         let stood = tested.branch().unwrap();
         edit(&tested, "kept");
-        tested.history().undo().unwrap();
+        tested
+            .history()
+            .undo(&tested.expected_head().unwrap())
+            .unwrap();
         let line = tested.history().lines().unwrap()[0].line();
+        let offer = redoing.then(|| ahead(&tested, line));
         clock.arm(reading, move || {
             edit(&racing, "newer");
-            racing.history().undo().unwrap();
+            racing
+                .history()
+                .undo(&racing.expected_head().unwrap())
+                .unwrap();
         });
-        let stepped = step(&tested, line, redoing);
+        let stepped = step(&tested, line, offer);
         assert!(clock.ran(), "the step reads the clock at {reading}");
         let lines = tested.history().lines().unwrap();
         assert_eq!(lines.iter().any(|held| held.line() == line), claimed);
         if claimed {
-            assert!(matches!(stepped, Ok(HistoryStep::At { .. })), "{stepped:?}");
+            assert!(
+                matches!(stepped, Ok(HistoryStep::Selected { .. })),
+                "{stepped:?}"
+            );
             assert_eq!(tested.pin().unwrap().branch(), line);
         } else {
             assert!(matches!(stepped, Err(Error::Authz(_))), "{stepped:?}");
@@ -101,16 +134,25 @@ fn a_session_racing_retention_for_a_line_always_stands_on_a_live_branch() {
     let stood = main.branch().unwrap();
     for round in 0..200 {
         edit(&main, &format!("main {round}"));
-        main.history().undo().unwrap();
+        main.history().undo(&main.expected_head().unwrap()).unwrap();
         let line = main.history().lines().unwrap().last().unwrap().line();
+        let offer = ahead(&main, line);
         edit(&other, &format!("other {round}"));
         // Steps on and off the line until the prune has been and gone, so
         // it lands between a step's checks and its claim in some rounds.
         thread::scope(|scope| {
-            let pruning = scope.spawn(|| other.history().undo().unwrap());
+            let pruning = scope.spawn(|| {
+                other
+                    .history()
+                    .undo(&other.expected_head().unwrap())
+                    .unwrap()
+            });
             let mut redoing = false;
             while !pruning.is_finished() {
-                if matches!(step(&main, line, redoing), Ok(HistoryStep::At { .. })) {
+                if matches!(
+                    step(&main, line, redoing.then_some(offer)),
+                    Ok(HistoryStep::Selected { .. })
+                ) {
                     assert_eq!(main.pin().unwrap().branch(), line, "round {round}");
                     main.branches().switch(stood).unwrap();
                 }
@@ -127,17 +169,26 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
     let (tested, racing) = on_two_branches(&home);
     let main = tested.branch().unwrap();
     edit(&tested, "kept");
-    tested.history().undo().unwrap();
+    tested
+        .history()
+        .undo(&tested.expected_head().unwrap())
+        .unwrap();
     let line = tested.history().lines().unwrap()[0].line();
     tested.history().checkout_history(line).unwrap();
     for round in 0..3 {
         edit(&racing, &format!("round {round}"));
-        racing.history().undo().unwrap();
+        racing
+            .history()
+            .undo(&racing.expected_head().unwrap())
+            .unwrap();
         assert_eq!(tested.pin().unwrap().branch(), line);
     }
     tested.history().checkout_history(main).unwrap();
     edit(&racing, "last");
-    racing.history().undo().unwrap();
+    racing
+        .history()
+        .undo(&racing.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         tested.history().checkout_history(line).unwrap(),
         HistoryStep::TruncatedBoundary

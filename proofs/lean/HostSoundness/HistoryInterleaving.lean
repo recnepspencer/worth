@@ -1914,4 +1914,71 @@ theorem history_interleaving_vector :
     replay (init 2) (rows 24 historyVector.toList) = true := by
   decide +kernel
 
+/-! One fixed home and line. Group size minus one is a function of immutable
+commit history, as in undo_span. The decision root may differ arbitrarily
+from the observed root. Batch.add saves the post-splice reference before
+later publications. Only a successful cut reaches SessionUndo; switch
+success is an independent input. Grants and crash recovery are external. -/
+structure Head where
+  commit : Nat
+  generation : Nat
+  deriving DecidableEq
+
+def advanceHead (h : Head) (commit : Nat) : Head := ⟨commit, h.generation + 1⟩
+
+def expectedUndo (parent span : Nat → Nat) (seen current : Head) : Option Head :=
+  if current = seen then
+    some (advanceHead current (climb parent (span current.commit + 1) current.commit))
+  else none
+
+theorem expected_move_rewinds_observed_group (parent span : Nat → Nat) (seen current landed : Head)
+    (ok : expectedUndo parent span seen current = some landed) :
+    current = seen ∧ landed = advanceHead seen (climb parent (span seen.commit + 1) seen.commit) := by
+  unfold expectedUndo at ok
+  split at ok
+  · rename_i h
+    subst current
+    exact ⟨rfl, (Option.some.inj ok).symm⟩
+  · contradiction
+
+/-- The reference saved for the caller and the reference visible at handoff. -/
+def releaseCut (start : Head) (commit : Nat) (later : List Nat) : Head × Head :=
+  let saved := advanceHead start commit
+  let latest := later.foldl advanceHead saved
+  (saved, latest)
+
+theorem receipt_head_is_own_cut (start : Head) (commit : Nat) (later : List Nat) :
+    (releaseCut start commit later).1 = advanceHead start commit := by rfl
+
+inductive Report where
+  | moved (head : Head) (selected : Bool)
+  | selected (head : Head)
+  | refused
+  deriving DecidableEq
+
+def report (target : Head) (published : Option Head) (switched : Bool) : Report :=
+  match published with
+  | some cut => .moved cut switched
+  | none => if switched then .selected target else .refused
+
+theorem landed_move_survives_selection_failure (target cut : Head) :
+    report target (some cut) false = .moved cut false ∧
+    report target none true = .selected target := by exact ⟨rfl, rfl⟩
+
+/-- Two writes in one group, undo, redo with a failed switch, stale undo,
+selection of an already advanced line. Commit and generation relative to
+the original pin. A later writer cannot replace the issued receipt. -/
+def moveObservations : Array Nat :=
+  let seen : Head := ⟨2, 2⟩
+  let rewind := (expectedUndo Nat.pred (fun _ => 1) seen seen).getD seen
+  let cut := (releaseCut rewind 2 [3]).1
+  #[rewind.commit, rewind.generation, cut.commit, cut.generation,
+    if (expectedUndo Nat.pred (fun _ => 1) seen cut).isNone then 1 else 0,
+    if report rewind (some cut) false = .moved cut false then 1 else 0,
+    if report cut none true = .selected cut then 1 else 0]
+
+def moveVector : Array Nat := #[0, 3, 2, 4, 1, 1, 1]
+
+theorem history_move_vector : moveObservations = moveVector := by decide
+
 end HistoryInterleaving

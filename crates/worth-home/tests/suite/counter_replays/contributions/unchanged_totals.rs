@@ -53,7 +53,7 @@ fn reapplying_a_join_that_kept_the_target_preserves_a_later_revert() {
         let picked = pick(&home, MAIN, plus);
         merge(&home, MAIN, source, row, 5);
         let joined = head(&home, MAIN);
-        home.undo(MAIN, None).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
         home.revert_commit(MAIN, picked, ReplayActor::System, None)
             .unwrap();
         let home = reopen(home);

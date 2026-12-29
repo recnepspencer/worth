@@ -291,7 +291,12 @@ impl Desk {
                 trace.op(step, format_args!("undo on {branch:?}"));
                 let past = &self.lines[&branch].past;
                 let after = self.after(Some(branch), &past[past.len() - 2].1);
-                must(self.home().undo(branch, None), after, "an undo")?;
+                must(
+                    self.home()
+                        .undo(&self.home().expected_head(branch).unwrap(), None),
+                    after,
+                    "an undo",
+                )?;
                 let line = self.lines.get_mut(&branch).expect("a live branch");
                 line.undone.extend(line.past.pop());
                 Ok(())
@@ -300,7 +305,13 @@ impl Desk {
                 trace.op(step, format_args!("redo on {branch:?}"));
                 let next = self.lines[&branch].undone.last().expect("an undone commit");
                 let after = self.after(Some(branch), &next.1);
-                must(self.home().redo(branch, None), after, "a redo")?;
+                must(
+                    self.home()
+                        .expected_head(branch)
+                        .and_then(|head| self.home().redo(&head, &head, None)),
+                    after,
+                    "a redo",
+                )?;
                 let line = self.lines.get_mut(&branch).expect("a live branch");
                 line.past.extend(line.undone.pop());
                 Ok(())

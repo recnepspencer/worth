@@ -136,8 +136,14 @@ impl Landed {
     }
 
     fn undo(&self) {
-        let step = self.alice.history().undo();
-        assert!(matches!(step, Ok(HistoryStep::At { .. })), "{step:?}");
+        let step = self
+            .alice
+            .history()
+            .undo(&self.alice.expected_head().unwrap());
+        assert!(
+            matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
+            "{step:?}"
+        );
     }
 
     /// Bob edits one of his rows and deletes another while the landing is
@@ -200,12 +206,16 @@ fn rewinds(landing: Landing, count: usize, steps: &[(bool, bool, Since)]) {
         match (undo, again && landing == Landing::Merge) {
             (true, true) => world.reapply(standing),
             (true, false) => {
-                let redone = world.alice.history().redo_to(MAIN).expect("redo");
+                let choices = world.alice.history().redo_choices().unwrap();
+                let offer = choices.iter().find(|o| o.line() == MAIN).unwrap();
+                let redone = world.alice.history().redo_to(offer).expect("redo");
+                assert_eq!(world.alice.expected_head().unwrap().head(), standing);
                 assert_eq!(
                     redone,
-                    HistoryStep::At {
+                    HistoryStep::Moved {
                         line: MAIN,
-                        head: standing
+                        selected: true,
+                        head: world.alice.expected_head().unwrap()
                     }
                 );
             }
@@ -268,12 +278,26 @@ fn taking_a_landing_back_still_needs_every_row_it_wrote() {
         Err(Error::Authz(_)) => {}
         other => panic!("a merge carrying a hidden row: {other:?}"),
     };
-    refused(alice.history().undo().map(drop));
+    refused(
+        alice
+            .history()
+            .undo(&alice.expected_head().unwrap())
+            .map(drop),
+    );
     refused(alice.branches().revert_commit(landing).map(drop));
-    bob.history().undo().expect("its author may undo it");
-    refused(alice.history().redo_to(MAIN).map(drop));
+    bob.history()
+        .undo(&bob.expected_head().unwrap())
+        .expect("its author may undo it");
+    refused(
+        alice
+            .history()
+            .redo(&alice.expected_head().unwrap())
+            .map(drop),
+    );
     refused(alice.branches().reapply_undone_merge(landing).map(drop));
-    bob.history().redo_to(MAIN).expect("or redo it");
+    bob.history()
+        .redo(&bob.expected_head().unwrap())
+        .expect("or redo it");
     assert_eq!(amount(&bob, private), 1);
     assert_eq!(head(&bob), landing);
 }

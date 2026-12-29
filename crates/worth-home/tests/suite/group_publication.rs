@@ -102,6 +102,7 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
         if checkpoint {
             home.checkpoint().unwrap();
         }
+        let generation = home.expected_head(MAIN).unwrap().movement_generation();
         let watch = home.subscribe(MAIN, actor).unwrap();
         let lead = pause(&home, &gate);
         let before = home.media_counters();
@@ -123,12 +124,18 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
         for (i, worker) in renewals.into_iter().rev().enumerate() {
             let receipt = worker.finish("renewal").into_result().unwrap();
             assert_eq!(receipt.lsn(), start + 1 + i as u64);
+            assert_eq!(receipt.head(), None);
         }
         let mut history = Vec::new();
         for (id, worker) in edits {
             let receipt = worker.finish("edit").into_result().unwrap();
             assert_eq!(receipt.lsn(), start + 9 + history.len() as u64);
-            history.push((id, receipt.commit().unwrap()));
+            let cut = receipt.head().unwrap();
+            assert_eq!(
+                cut.movement_generation(),
+                generation + 1 + history.len() as u64
+            );
+            history.push((id, cut.head()));
         }
         let spent = home.media_counters().since(&before);
         // One WAL append+sync for the group, plus two durable_tail writes+syncs

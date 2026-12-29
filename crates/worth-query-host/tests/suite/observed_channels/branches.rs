@@ -114,13 +114,19 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
         ReportStatus::Superseded
     );
     assert_eq!(w.read(), stale);
-    w.planner.history().undo().unwrap();
+    w.planner
+        .history()
+        .undo(&w.planner.expected_head().unwrap())
+        .unwrap();
     assert_eq!(label(), ObservedValue::Absent);
     assert_eq!(w.read(), ObservedValue::Absent);
     assert_eq!(
         w.worker.report(1, health(1)).unwrap(),
         ReportStatus::Accepted
     );
-    w.planner.history().redo().unwrap();
+    w.planner
+        .history()
+        .redo(&w.planner.expected_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }

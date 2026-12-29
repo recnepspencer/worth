@@ -118,9 +118,12 @@ fn undo_and_redo_judge_the_written_parent() {
     home.act(MAIN, |tx| tx.put(order, SECOND, vec![Value::UInt(5)]))
         .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    home.undo(MAIN, Some(actor)).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), Some(actor))
+        .unwrap();
     assert_ne!(home.branch(MAIN).unwrap().head(), head);
-    home.redo(MAIN, Some(actor.into())).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, Some(actor.into())))
+        .unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }
 
@@ -304,7 +307,10 @@ fn restoring_a_retracted_line_requires_rights_to_reattach_its_edge() {
     let (home, order, actor) = linked_order(2);
     home.act(MAIN, |tx| tx.remove(order, SECOND)).unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    assert!(matches!(home.undo(MAIN, Some(actor)), Err(Error::Authz(_))));
+    assert!(matches!(
+        home.undo(&home.expected_head(MAIN).unwrap(), Some(actor)),
+        Err(Error::Authz(_))
+    ));
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }
 

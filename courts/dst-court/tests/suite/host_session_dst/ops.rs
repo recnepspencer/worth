@@ -351,10 +351,13 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 // Undo moves one group at a time. Each private edit is a
                 // separate action, including both writes of an Unbook.
                 for _ in 0..private {
-                    feature.history().undo()?;
+                    feature.history().undo(&feature.expected_head()?)?;
                 }
                 assert_eq!(feature.pin()?.commit(), target);
-                feature.history().undo().map(|_| ())
+                feature
+                    .history()
+                    .undo(&feature.expected_head().unwrap())
+                    .map(|_| ())
             })),
         },
         Op::Protect { forbid } => {

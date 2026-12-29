@@ -30,7 +30,7 @@ fn passing(movement: Movement, path: [ScopeKey; 3]) -> u64 {
         }));
     }
     if movement == Movement::Redo {
-        home.undo(MAIN, None).unwrap();
+        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     }
     let stage = Stage {
         home,

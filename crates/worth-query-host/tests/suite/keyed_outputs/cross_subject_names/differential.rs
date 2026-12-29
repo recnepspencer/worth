@@ -260,15 +260,22 @@ impl Twins {
         match self.dice.roll(12) {
             0 | 1 if self.at > 0 => {
                 for w in [&self.many, &self.one] {
-                    w.s.history().undo().unwrap();
+                    w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
                 }
                 self.step_to(self.at - 1);
             }
             2 if self.at + 1 < self.states.len() => {
                 for w in [&self.many, &self.one] {
                     // The head may also start an older, abandoned line.
-                    let step = w.s.history().redo_to(w.s.branch().unwrap());
-                    assert!(matches!(step, Ok(HistoryStep::At { .. })), "{step:?}");
+                    let line = w.s.branch().unwrap();
+                    let offers = w.s.history().redo_choices().unwrap();
+                    let step =
+                        w.s.history()
+                            .redo_to(offers.iter().find(|o| o.line() == line).unwrap());
+                    assert!(
+                        matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
+                        "{step:?}"
+                    );
                 }
                 self.step_to(self.at + 1);
             }

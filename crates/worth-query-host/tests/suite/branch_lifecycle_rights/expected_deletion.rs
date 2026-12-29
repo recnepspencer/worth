@@ -95,7 +95,10 @@ fn a_commit_landing_after_the_look_keeps_the_branch() {
     assert_eq!(parts(&draft), 1);
     // An undo returns to the commit looked at, but not to the branch
     // looked at: its future is now another's work.
-    draft.history().undo().unwrap();
+    draft
+        .history()
+        .undo(&draft.expected_head().unwrap())
+        .unwrap();
     assert_eq!(draft.expected_head().unwrap().head(), seen.head.head());
     assert_eq!(code(delete(&main, &seen)), "REL_HEAD_MOVED");
     delete(&main, &look(&draft)).unwrap();
@@ -250,7 +253,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     // An undone future belongs to its line's history, not to whoever
     // copied `Delete` onto it.
     insert(&main, "undone").unwrap();
-    main.history().undo().unwrap();
+    main.history().undo(&main.expected_head().unwrap()).unwrap();
     let line = main.history().lines().unwrap()[0].line();
     draft.branches().switch(line).unwrap();
     assert_eq!(code(delete(&main, &look(&draft))), "REL_SCHEMA");

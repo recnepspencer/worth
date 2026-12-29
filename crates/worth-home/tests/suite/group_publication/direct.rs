@@ -89,7 +89,9 @@ fn reenter(movement: Movement) {
         Movement::Share => owner
             .set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
             .map(drop),
-        Movement::Undo => owner.undo(MAIN, None).map(drop),
+        Movement::Undo => owner
+            .undo(&owner.expected_head(MAIN).unwrap(), None)
+            .map(drop),
         Movement::Merge => owner
             .merge_branch(MAIN, fork, &MergeOptions::default(), None)
             .map(drop),

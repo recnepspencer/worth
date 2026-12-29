@@ -146,7 +146,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
                 home.merge_branch(MAIN, branch, &MergeOptions::default(), None)
                     .unwrap();
                 let merged = home.branch(MAIN).unwrap().head();
-                home.undo(MAIN, None).unwrap();
+                home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
                 home.reapply_undone_merge(
                     MAIN,
                     merged,
@@ -171,7 +171,8 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
         )?,
         Movement::Redo => {
             undo_for_redo(&home, source, links);
-            home.redo(MAIN, Some(actor.into()))?
+            home.expected_head(MAIN)
+                .and_then(|head| home.redo(&head, &head, Some(actor.into())))?
         }
     };
     let mut landed = home.begin(MAIN, None).unwrap();
@@ -187,7 +188,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
 // trusted setup can restore the hidden links for the redo under test.
 fn undo_for_redo(home: &Home, source: bool, links: u32) {
     let head = home.branch(MAIN).unwrap().head();
-    let undone = home.undo(MAIN, Some(principal(ACTOR)));
+    let undone = home.undo(&home.expected_head(MAIN).unwrap(), Some(principal(ACTOR)));
     if links == 0 {
         undone.unwrap();
         return;
@@ -204,7 +205,7 @@ fn undo_for_redo(home: &Home, source: bool, links: u32) {
         "{undone:?}"
     );
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
 }
 
 fn twins(movement: Movement) {

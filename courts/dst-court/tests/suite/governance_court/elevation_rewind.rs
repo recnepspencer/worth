@@ -45,7 +45,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
     for _ in 0..later {
         admin
             .history()
-            .undo()
+            .undo(&admin.expected_head().unwrap())
             .expect("an ordinary commit after the audit undoes");
     }
     assert_eq!(
@@ -53,7 +53,10 @@ fn rewind(seed: u64, trace: &mut Trace) {
         audit,
         "undoing the ordinary commits leaves the audit at the head"
     );
-    let undone = admin.history().undo().map(drop);
+    let undone = admin
+        .history()
+        .undo(&admin.expected_head().unwrap())
+        .map(drop);
     let reverted = admin.branches().revert_commit(audit).map(drop);
     for (rewind, refused) in [("undo", undone), ("revert", reverted)] {
         trace.note(format!(

@@ -147,8 +147,8 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
             missing(undo.checkout_history(line), stranger, line),
             Ability::Enter
         );
-        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
     }
+    assert!(undo.redo_choices().unwrap().is_empty());
 }
 
 #[test]
@@ -165,11 +165,22 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
             .unwrap();
     };
     set(0);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     let truncated = editor.history().lines().unwrap()[0].line();
+    editor.history().checkout_history(truncated).unwrap();
+    set(9);
+    editor.history().checkout_history(MAIN).unwrap();
+    let offers = editor.history().redo_choices().unwrap();
+    let offer = offers.iter().find(|o| o.line() == truncated).unwrap();
     for y in 1..4 {
         set(y);
-        editor.history().undo().unwrap();
+        editor
+            .history()
+            .undo(&editor.expected_head().unwrap())
+            .unwrap();
     }
     let lines = editor.history().lines().unwrap();
     assert!(
@@ -188,6 +199,10 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
             missing(undo.checkout_history(line), stranger, line),
             Ability::Enter
         );
-        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
     }
+    assert_eq!(
+        missing(undo.redo_to(offer), stranger, truncated),
+        Ability::Enter
+    );
+    assert!(undo.redo_choices().unwrap().is_empty());
 }

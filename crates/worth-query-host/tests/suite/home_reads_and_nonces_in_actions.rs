@@ -191,7 +191,10 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {

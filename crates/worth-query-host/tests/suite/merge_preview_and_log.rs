@@ -334,3 +334,42 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         ));
     }
 }
+
+#[test]
+fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
+    let (_home, session) = editor_home();
+    let write = |name: &str| {
+        session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                w.summary(name.to_owned());
+                w.insert(part(name, 1, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .1
+            .head()
+            .unwrap()
+    };
+    let first = write("first");
+    let second = write("second");
+    let (review, pin) = session.durable_head_pin().unwrap();
+    assert_eq!(review, second);
+    let newer = write("later");
+    let page = pin.commit_log(None, 1).unwrap();
+    assert_eq!(page.records()[0].commit(), second.head());
+    assert_eq!(
+        pin.commit_log(page.next(), 1).unwrap().records()[0].commit(),
+        first.head()
+    );
+    assert_eq!(
+        session.commit_log(None, 1).unwrap().records()[0].commit(),
+        newer.head()
+    );
+    assert!(session
+        .pin_at(first.head())
+        .unwrap()
+        .commit_log(Some(newer.head()), 1)
+        .unwrap()
+        .records()
+        .is_empty());
+}

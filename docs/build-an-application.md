@@ -2812,7 +2812,7 @@ match live.poll()? {
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session: after `history().undo()`, `redo()` or `branches().switch(b)`, the
+  session. After `history().undo(&seen)`, `history().redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -3107,8 +3107,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
-- **Undo and history.** `session.history()` provides `undo`, `redo`,
-  `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
+- **Undo and history.** Take `let (seen, pin) = session.durable_head_pin()?`
+  and show `pin.commit_log(None, limit)?`. Pass that token to
+  `session.history().undo(&seen)?` or `session.history().redo(&seen)?`.
+  For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
+  `Selected` step publishes nothing. A `Moved` step has landed even if
+  `selected` is false. Keep its head or the write's `Committed::head()`
+  for the next decision. Refresh stale observations on `HeadMoved`.
+  See [history movements](primitives.md#history-movements). A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,
   merge, undo, gesture, bookmark or delete there refuses with `REL_BRANCH_PINNED`.
   `goto_bookmark` starts a new line from it, and `remove_bookmark` deletes it.

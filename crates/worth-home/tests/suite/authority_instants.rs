@@ -114,7 +114,8 @@ impl World {
             fork
         };
         let (ahead, undone) = (fork(other), fork(node));
-        home.undo(undone, None).unwrap();
+        home.undo(&home.expected_head(undone).unwrap(), None)
+            .unwrap();
         let pin = home
             .fork(MAIN, history(None), ForkNote::Bookmark("held".into()))
             .unwrap();
@@ -203,11 +204,18 @@ fn delegate(world: &World) -> Result<(), Error> {
 }
 
 fn undo(world: &World) -> Result<(), Error> {
-    world.home.undo(MAIN, Some(ACTOR)).map(drop)
+    world
+        .home
+        .undo(&world.home.expected_head(MAIN).unwrap(), Some(ACTOR))
+        .map(drop)
 }
 
 fn redo(world: &World) -> Result<(), Error> {
-    world.home.redo(world.undone, Some(ACTOR.into())).map(drop)
+    world
+        .home
+        .expected_head(world.undone)
+        .and_then(|head| world.home.redo(&head, &head, Some(ACTOR.into())))
+        .map(drop)
 }
 
 fn fork(world: &World) -> Result<(), Error> {

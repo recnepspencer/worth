@@ -272,9 +272,12 @@ fn undoing_a_reconcile_takes_the_stamp_back_and_redo_restores_it() {
     let branch = fleet.branches[0];
     home.reconcile_branch(branch).unwrap();
     assert!(pending(&home).is_empty());
-    home.undo(branch, None).unwrap();
+    home.undo(&home.expected_head(branch).unwrap(), None)
+        .unwrap();
     assert_eq!(pending(&home), vec![branch]);
-    home.redo(branch, None).unwrap();
+    home.expected_head(branch)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert!(pending(&home).is_empty());
 }
 
@@ -327,10 +330,13 @@ fn a_watch_is_delivered_the_status_once_the_last_pending_branch_reconciles() {
     assert_eq!(dirty.load(Ordering::SeqCst), 0);
     home.reconcile_branch(*last).unwrap();
     let cleared = home.reconciliation_status().unwrap();
-    home.undo(*last, None).unwrap();
+    home.undo(&home.expected_head(*last).unwrap(), None)
+        .unwrap();
     assert_eq!(pending(&home), vec![*last]);
     let joined = home.watch_reconciliation().unwrap();
-    home.redo(*last, None).unwrap();
+    home.expected_head(*last)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert_eq!(joined.poll().unwrap().0.len(), 1);
     let (delivered, missed) = watch.poll().unwrap();
     assert_eq!((delivered.len(), missed), (2, 0));

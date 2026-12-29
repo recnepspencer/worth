@@ -233,7 +233,14 @@ pub(super) fn undo(
             after.effects.insert(effect, Effect::Cancelled);
         }
     }
-    match (attempt_after(sim.home().undo(branch, None), &after)?, span) {
+    match (
+        attempt_after(
+            sim.home()
+                .undo(&sim.home().expected_head(branch).unwrap(), None),
+            &after,
+        )?,
+        span,
+    ) {
         (Ok(_), Some(_)) if !sent => {
             sim.tally.note("undo");
             sim.model = after;
@@ -268,7 +275,15 @@ pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
             }
         }
     }
-    match (attempt_after(sim.home().redo(branch, None), &after)?, &span) {
+    match (
+        attempt_after(
+            sim.home()
+                .expected_head(branch)
+                .and_then(|head| sim.home().redo(&head, &head, None)),
+            &after,
+        )?,
+        &span,
+    ) {
         (Ok(_), Some(_)) => {
             sim.tally.note("redo");
             sim.model = after;

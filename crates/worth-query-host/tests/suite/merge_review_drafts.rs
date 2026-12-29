@@ -103,7 +103,10 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
         .unwrap();
     let row = actor.pin().unwrap().view(bolt).unwrap();
     assert_eq!((row.x, row.cost.present()), (1, Some(42)));
-    actor.history().undo().unwrap();
+    actor
+        .history()
+        .undo(&actor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);
     assert!(branches.resume_merge_review(source).unwrap().is_none());
 }
@@ -372,7 +375,10 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         let home = open_on(RamMedia::new(&disk), config());
         let actor = home.session(who).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), landed);
-        actor.history().undo().unwrap();
+        actor
+            .history()
+            .undo(&actor.expected_head().unwrap())
+            .unwrap();
         assert_eq!(actor.pin().unwrap().commit(), before);
         for id in [who, other] {
             assert!(home

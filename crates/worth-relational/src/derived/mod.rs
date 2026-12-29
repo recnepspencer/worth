@@ -41,7 +41,7 @@ pub(crate) mod wave;
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
-pub use checkpoint::{put_heads, take_heads, HeadWire};
+pub use checkpoint::{put_heads, take_heads, DerivedHeadWire};
 pub(crate) use crossings::crossings;
 pub(crate) use delta::DerivedDelta;
 pub(crate) use extend::Demand;

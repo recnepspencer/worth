@@ -276,10 +276,16 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(MAIN).unwrap();
     w.assign(Run::Fresh, || {}).unwrap().executed().unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
-    w.planner.history().undo().unwrap();
+    w.planner
+        .history()
+        .undo(&w.planner.expected_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.worker.report(1, health(12)).unwrap();
-    w.planner.history().redo().unwrap();
+    w.planner
+        .history()
+        .redo(&w.planner.expected_head().unwrap())
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }
 

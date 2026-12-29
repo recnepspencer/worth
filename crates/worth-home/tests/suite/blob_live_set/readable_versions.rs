@@ -152,8 +152,17 @@ impl World {
     fn rewind(&mut self) {
         let branch = self.branch();
         let (what, moved) = match self.pick(3) {
-            0 => ("redo", self.home.redo(branch, None)),
-            _ => ("undo", self.home.undo(branch, None)),
+            0 => (
+                "redo",
+                self.home
+                    .expected_head(branch)
+                    .and_then(|head| self.home.redo(&head, &head, None)),
+            ),
+            _ => (
+                "undo",
+                self.home
+                    .undo(&self.home.expected_head(branch).unwrap(), None),
+            ),
         };
         match moved {
             Ok(_) => self.count(what),

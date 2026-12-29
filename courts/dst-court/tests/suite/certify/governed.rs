@@ -199,11 +199,19 @@ impl Certifiable for Governed {
             }
             6 => self.merge(),
             7 => {
-                let undone = self.world.feature().history().undo();
+                let undone = self
+                    .world
+                    .feature()
+                    .history()
+                    .undo(&self.world.feature().expected_head().unwrap());
                 format!("undo {:?}", undone.map(|_| ()).map_err(|e| e.spec().code))
             }
             8 => {
-                let redone = self.world.feature().history().redo();
+                let redone = self
+                    .world
+                    .feature()
+                    .history()
+                    .redo(&self.world.feature().expected_head().unwrap());
                 format!("redo {:?}", redone.map(|_| ()).map_err(|e| e.spec().code))
             }
             9 => {

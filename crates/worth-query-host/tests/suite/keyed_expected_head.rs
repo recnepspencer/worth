@@ -51,7 +51,10 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
             replay(&session, &basis, original);
-            session.history().undo().unwrap();
+            session
+                .history()
+                .undo(&session.expected_head().unwrap())
+                .unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
             replay(&session, &basis, original);
             let (divergent, later) = session
@@ -104,8 +107,14 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         .and_then(Acted::executed)
         .unwrap();
     let basis = session.expected_head().unwrap();
-    session.history().undo().unwrap();
-    session.history().redo().unwrap();
+    session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .unwrap();
+    session
+        .history()
+        .redo(&session.expected_head().unwrap())
+        .unwrap();
     let now = session.expected_head().unwrap();
     assert_eq!(now.head(), basis.head());
     assert_ne!(now.movement_generation(), basis.movement_generation());
@@ -151,8 +160,8 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
                 w.expect_head(&basis)?;
                 w.set(row, Part::Y, 8)?;
                 if round_trip {
-                    peer.history().undo()?;
-                    peer.history().redo()?;
+                    peer.history().undo(&peer.expected_head()?)?;
+                    peer.history().redo(&peer.expected_head()?)?;
                 } else {
                     peer.act::<Edit, _>(Run::Fresh, who, None, |p| p.set(row, Part::X, 7))?
                         .executed()?;

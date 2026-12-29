@@ -41,6 +41,7 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
         .unwrap();
     preview.branches().switch(branch).unwrap();
     let head = preview.expected_head().unwrap();
+    assert!(head.to_wire().is_err());
     let pin = preview.pin_at(head.head()).unwrap();
     assert_eq!(pin.view(bolt).unwrap().x, 7);
     speculative(&preview, branch);
@@ -71,6 +72,7 @@ fn memory_only_forks_refuse_durable_reads_even_at_the_parents_commit() {
     reader.branches().switch(scratch).unwrap();
     assert_eq!(reader.pin().unwrap().commit(), parent.head());
     speculative(&reader, scratch);
+    assert!(reader.expected_head().unwrap().to_wire().is_err());
 }
 
 #[test]
@@ -243,5 +245,81 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
         reader.durable_head_pin().map(drop),
     ] {
         refused(result, MAIN);
+    }
+}
+
+#[test]
+fn durable_heads_and_redo_offers_survive_a_fresh_process() {
+    use super::fixture::{config, directory};
+    use worth_query_host::{ExpectedHeadToken, FsMedia, HistoryStep, Home, RedoOffer};
+    directory::reopen(
+        "suite::durable_heads::durable_heads_and_redo_offers_survive_a_fresh_process",
+        |path| {
+            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
+            let (_, commit) = session
+                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                    w.insert(part("bolt", 0, 1))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let before = commit.head().unwrap();
+            session.history().undo(&before).unwrap();
+            let offer = session.history().redo_choices().unwrap()[0];
+            let input = format!(
+                "{}\n{}",
+                before.to_wire().unwrap(),
+                offer.to_wire().unwrap()
+            );
+            drop(session);
+            home.close().unwrap();
+            input.into_bytes()
+        },
+        |path, input| {
+            let mut text = String::new();
+            input.read_to_string(&mut text).unwrap();
+            let (token, offer) = text.split_once('\n').unwrap();
+            let before = ExpectedHeadToken::from_wire(token.parse().unwrap());
+            let offer = RedoOffer::from_wire(offer.parse().unwrap());
+            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (who, _) = home.governance().find_principal(b"writer").unwrap();
+            let session = home.session(who).unwrap();
+            assert_eq!(session.history().redo_choices().unwrap(), [offer]);
+            let HistoryStep::Moved { head, .. } = session.history().redo_to(&offer).unwrap() else {
+                panic!("redo")
+            };
+            assert_eq!(head.head(), before.head());
+            assert_eq!(head.movement_generation(), before.movement_generation() + 2);
+            assert!(matches!(
+                session.history().undo(&before),
+                Err(Error::HeadMoved { .. })
+            ));
+        },
+    );
+}
+
+#[test]
+fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
+    use worth_query_host::RedoWire;
+    let (_home, session) = editor_home();
+    let initial = session.expected_head().unwrap().to_wire().unwrap();
+    let (_, receipt) = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 0, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let next = receipt.head().unwrap().to_wire().unwrap();
+    // The first byte following the version belongs to the home.
+    let mut foreign = initial.to_string();
+    let different = if &foreign[2..4] == "00" { "01" } else { "00" };
+    foreign.replace_range(2..4, different);
+    for invalid in [
+        format!("1.{initial}.{next}"),
+        format!("1.{initial}.{foreign}"),
+        format!("2.{initial}.{initial}"),
+        format!("1.{initial}"),
+    ] {
+        assert!(invalid.parse::<RedoWire>().is_err());
     }
 }

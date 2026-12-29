@@ -37,8 +37,16 @@ fn head(session: &Session<Vault>) -> CommitId {
     session.pin().expect("pin").commit()
 }
 
-fn at(line: BranchId, head: CommitId) -> HistoryStep {
-    HistoryStep::At { line, head }
+fn position(step: HistoryStep) -> (BranchId, CommitId) {
+    match step {
+        HistoryStep::Moved {
+            line,
+            head,
+            selected: true,
+        }
+        | HistoryStep::Selected { line, head } => (line, head.head()),
+        other => panic!("did not arrive: {other:?}"),
+    }
 }
 
 fn race(
@@ -60,17 +68,25 @@ fn race(
         }
     };
     let history = session.history();
+    let observed = session.expected_head().unwrap();
     let result = if before {
         // The front door reads the clock before the undo holds the branch.
         clock.arm(0, interleave);
-        history.undo()
+        history.undo(&observed)
     } else {
         // Only the rewind itself changes the watched branch.
         let stream = session.changes().expect("changes");
         stream.on_dirty(interleave).expect("undo wake");
-        history.undo()
+        history.undo(&observed)
     };
     let (seen, raced) = receive.try_recv().expect("race fired");
+    let result = if before {
+        assert!(matches!(result, Err(Error::HeadMoved { branch: MAIN })));
+        assert_eq!(head(session), raced);
+        history.undo(&session.expected_head().unwrap())
+    } else {
+        result
+    };
     let (landing, future) = if before {
         assert_eq!(seen, original);
         (original, raced)
@@ -82,16 +98,16 @@ fn race(
     let kept = lines.last().expect("keeper");
     assert_eq!((kept.parent(), kept.forked_at()), (MAIN, landing));
     assert_eq!(head(session), if before { landing } else { raced });
-    assert_eq!(result.expect("undo"), at(MAIN, landing));
+    assert_eq!(position(result.expect("undo")), (MAIN, landing));
     // End in-place redo. Only a correct keeper can now recover the edit.
     let current = edit(session, amount + 2);
     assert_eq!(
-        history.checkout_history(kept.line()).expect("future"),
-        at(kept.line(), future)
+        position(history.checkout_history(kept.line()).expect("future")),
+        (kept.line(), future)
     );
     assert_eq!(
-        history.checkout_history(MAIN).expect("main"),
-        at(MAIN, current)
+        position(history.checkout_history(MAIN).expect("main")),
+        (MAIN, current)
     );
 }
 
@@ -142,10 +158,20 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     );
                     let previous = head(&editor);
                     let future = edit(&peer, 100 + step as i64);
-                    assert_eq!(history.undo().expect("rewind"), at(MAIN, previous));
+                    assert_eq!(
+                        position(
+                            history
+                                .undo(&editor.expected_head().unwrap())
+                                .expect("rewind")
+                        ),
+                        (MAIN, previous)
+                    );
                     let snapshot = history.lines().expect("before viewer");
                     let choices = history.redo_choices().expect("choices");
-                    assert!(choices.contains(&MAIN));
+                    let main = choices
+                        .iter()
+                        .find(|offer| offer.line() == MAIN)
+                        .expect("in place");
                     assert!(matches!(
                         reader.history().goto_bookmark("saved"),
                         Err(Error::Authz(_))
@@ -160,15 +186,15 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     assert_eq!(history.lines().expect("no new lines"), snapshot);
                     assert_eq!(history.redo_choices().expect("same tip"), choices);
                     let redone = if rng.chance(1, 2) {
-                        history.redo()
+                        history.redo(&editor.expected_head().unwrap())
                     } else {
-                        peer.history().redo_to(MAIN)
+                        peer.history().redo_to(main)
                     };
-                    assert_eq!(redone.expect("redo"), at(MAIN, future));
+                    assert_eq!(position(redone.expect("redo")), (MAIN, future));
                     let returned = history.goto_bookmark("saved").expect("return via pin");
                     assert_eq!(
-                        returned,
-                        at(editor.branch().expect("new line"), mark.commit())
+                        position(returned),
+                        (editor.branch().expect("new line"), mark.commit())
                     );
                     assert_eq!(head(&peer), future);
                     history.checkout_history(MAIN).expect("return");
@@ -198,17 +224,23 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
                 let kept = visiting.history().lines().expect("lines");
                 let kept = kept.last().expect("a line holds the future").line();
                 assert_eq!(
-                    visiting.history().checkout_history(kept).expect("visit"),
-                    at(kept, future)
+                    position(visiting.history().checkout_history(kept).expect("visit")),
+                    (kept, future)
                 );
             }
-            let undone = peer.history().undo().expect("peer undo");
+            let undone = peer
+                .history()
+                .undo(&peer.expected_head().unwrap())
+                .expect("peer undo");
             let edited = edits.then(|| edit(&peer, amount + 2));
             send.send((undone, edited)).expect("report");
         }
     };
     let _listener = home.home_work(interleave).expect("first publication");
-    let undone = session.history().undo().expect("undo");
+    let undone = session
+        .history()
+        .undo(&session.expected_head().unwrap())
+        .expect("undo");
     let (raced, edited) = receive.try_recv().expect("race fired");
     let moved = head(session);
     // End in-place redo. Only a kept line can now recover the future.
@@ -219,19 +251,22 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     let kept = lines.iter().find(|line| holds(line.line()));
     let kept = kept.expect("the undone future is still kept").line();
     assert_eq!(
-        history.checkout_history(kept).expect("the future"),
-        at(kept, future)
+        position(history.checkout_history(kept).expect("the future")),
+        (kept, future)
     );
     if visits {
         assert_eq!(viewer.branch().expect("the visited line"), kept);
         assert_eq!(head(&viewer), future);
     }
     // Each undo took its own step.
-    assert_eq!((undone, raced), (at(MAIN, landing), at(MAIN, parent)));
+    assert_eq!(
+        (position(undone), position(raced)),
+        ((MAIN, landing), (MAIN, parent))
+    );
     assert_eq!(moved, edited.unwrap_or(parent));
     assert_eq!(
-        history.checkout_history(MAIN).expect("main"),
-        at(MAIN, current)
+        position(history.checkout_history(MAIN).expect("main")),
+        (MAIN, current)
     );
 }
 
@@ -268,24 +303,28 @@ fn an_undo_decided_beside_another_fork_still_keeps_its_future() {
                 let peer = home.session(ids.editor).expect("peer");
                 peer.branches().switch(elsewhere).expect("elsewhere");
                 // After the front door, the next reading judges the undone rows.
+                let observed = editor.expected_head().unwrap();
                 clock.arm(1, move || {
                     let name = format!("pin {step}");
                     peer.history().bookmark(&name).expect("pin");
                 });
                 let history = editor.history();
-                assert_eq!(history.undo().expect("undo"), at(MAIN, parent));
+                assert_eq!(
+                    position(history.undo(&observed).expect("undo")),
+                    (MAIN, parent)
+                );
                 let pin = history.bookmarks().expect("pins")[step].pin();
                 let kept = history.lines().expect("lines");
                 let kept = kept.last().expect("keeper").line();
                 assert!(pin < kept, "the pin opened first");
                 let current = edit(&editor, step as i64 * 10 + 1);
                 assert_eq!(
-                    history.checkout_history(kept).expect("future"),
-                    at(kept, future)
+                    position(history.checkout_history(kept).expect("future")),
+                    (kept, future)
                 );
                 assert_eq!(
-                    history.checkout_history(MAIN).expect("main"),
-                    at(MAIN, current)
+                    position(history.checkout_history(MAIN).expect("main")),
+                    (MAIN, current)
                 );
             }
         },

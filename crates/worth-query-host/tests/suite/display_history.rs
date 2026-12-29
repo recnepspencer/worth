@@ -144,7 +144,15 @@ fn display(
 
 fn check_history(s: &Session<Sheet>, expected: ExpectedHeadToken, redo: &[BranchId]) {
     assert_eq!(s.expected_head().unwrap(), expected);
-    assert_eq!(s.history().redo_choices().unwrap(), redo);
+    assert_eq!(
+        s.history()
+            .redo_choices()
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        redo
+    );
 }
 
 fn display_edit_then_undo(
@@ -175,10 +183,11 @@ fn display_edit_then_undo(
     assert!(display(home, &edited, &faces, 17, scale).is_empty());
     check_history(&s, after_edit, &[]);
     assert_eq!(
-        s.history().undo().unwrap(),
-        HistoryStep::At {
+        s.history().undo(&s.expected_head().unwrap()).unwrap(),
+        HistoryStep::Moved {
             line,
-            head: original
+            selected: true,
+            head: s.expected_head().unwrap()
         }
     );
     assert_eq!(s.pin().unwrap().commit(), original);
@@ -206,7 +215,15 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let pending = s.pin().unwrap();
     let original = pending.commit();
     let after_undo = s.expected_head().unwrap();
-    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    assert_eq!(
+        s.history()
+            .redo_choices()
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [line]
+    );
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0, 1, 2, 3, 4, 5]);
     // Both doors must use the retained edit even while the session shows the original.
     check_retained_edit(&edited, faces[0].0);
@@ -225,8 +242,16 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     assert_eq!((pin.branch(), pin.commit()), (line, original));
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     assert!(display(&home, &pin, &faces, 10, 2).is_empty());
-    assert_eq!(s.history().redo().unwrap(), HistoryStep::At { line, head });
+    assert_eq!(
+        s.history().redo(&s.expected_head().unwrap()).unwrap(),
+        HistoryStep::Moved {
+            line,
+            head: s.expected_head().unwrap(),
+            selected: true
+        }
+    );
     let redone = s.pin().unwrap();
+    assert_eq!(redone.commit(), head);
     let after_redo = s.expected_head().unwrap();
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());
@@ -242,7 +267,15 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     let line = edited.branch();
     let after_undo = s.expected_head().unwrap();
     assert_eq!(after_undo.head(), pending.commit());
-    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    assert_eq!(
+        s.history()
+            .redo_choices()
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [line]
+    );
     // Same scale and rows as the edit. Only the first face changed on undo.
     assert_eq!(display(&home, &pending, &faces, 10, 2), [0]);
     check_history(&s, after_undo, &[line]);
@@ -282,13 +315,29 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
         .collect();
     let pending = s.expected_head().unwrap();
     assert_eq!(pending.head(), original);
-    assert_eq!(s.history().redo_choices().unwrap(), [line]);
+    assert_eq!(
+        s.history()
+            .redo_choices()
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [line]
+    );
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     assert!(display(&home, &pin, &faces, 10, 2).is_empty());
     check_history(&s, pending, &[line]);
 
-    assert_eq!(s.history().redo().unwrap(), HistoryStep::At { line, head });
+    assert_eq!(
+        s.history().redo(&s.expected_head().unwrap()).unwrap(),
+        HistoryStep::Moved {
+            line,
+            head: s.expected_head().unwrap(),
+            selected: true
+        }
+    );
     let redone = s.pin().unwrap();
+    assert_eq!(redone.commit(), head);
     assert_eq!((redone.branch(), redone.commit()), (line, head));
     let after_redo = s.expected_head().unwrap();
     assert_eq!(after_redo.head(), head);
@@ -365,13 +414,25 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, second);
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), held.commit());
-    assert_eq!(s.history().redo_choices().unwrap(), [held.branch()]);
+    assert_eq!(
+        s.history()
+            .redo_choices()
+            .unwrap()
+            .iter()
+            .map(|offer| offer.line())
+            .collect::<Vec<_>>(),
+        [held.branch()]
+    );
     attach(3);
     assert_ne!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
-        s.history().redo().unwrap_err().spec().code,
+        s.history()
+            .redo(&s.expected_head().unwrap())
+            .unwrap_err()
+            .spec()
+            .code,
         "REL_NOTHING_TO_REDO"
     );
 }

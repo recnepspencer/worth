@@ -41,13 +41,19 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     assert!(main.diff_from(&base).unwrap().is_empty());
     let forward = [link(source, first, Removed), link(source, second, Added)];
     assert_eq!(main.edge_diff_from(&base).unwrap(), forward);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     let undone = editor.pin().unwrap();
     assert_eq!(
         undone.edge_diff_from(&main).unwrap(),
         [link(source, first, Added), link(source, second, Removed)]
     );
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     assert_eq!(
         editor.pin().unwrap().edge_diff_from(&undone).unwrap(),
         forward

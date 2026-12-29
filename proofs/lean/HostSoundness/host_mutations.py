@@ -146,6 +146,10 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if L.effects id = some .pending then\n    ({ L with effects := upd L.effects id (some .inflight)",
      "  if L.effects id = some .pending ∨ L.effects id = some .uncertain then\n"
      "    ({ L with effects := upd L.effects id (some .inflight)"),
+    ("history: report selection as publication", H, "then .selected target else .refused", "then .moved target true else .refused"),
+    ("history: return current head instead of cut", H, "(saved, latest)", "(latest, latest)"),
+    ("history: lose a landed move on switch failure", H, "some cut => .moved cut switched", "some cut => if switched then .moved cut true else .refused"),
+    ("history: rewind a returned commit", H, "if current = seen then", "if current.commit = seen.commit then"),
     ("history: different heads are always futures", H,
      "isAnc p head candidate && head != candidate", "head != candidate"),
     ("history: an undo forks no keeper for the head it rewinds", H,
