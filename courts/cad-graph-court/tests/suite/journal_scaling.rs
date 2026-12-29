@@ -182,9 +182,18 @@ fn run(scale: u32, checkpoints: u32) -> Cost {
         let (_store, recovery) = Store::open(RamMedia::new(&disk), StoreConfig::new(HOME)).unwrap();
         let wal = recovery.records().last().unwrap().payload();
         eprintln!("scale={scale} wal_bytes={}", wal.len());
-        let budget = DecodeBudget::new(wal.len(), DecodeBudget::STORED.depth(), 900_000);
-        let log: LoggedDelta = decode_admitted(wal, budget).unwrap();
-        assert_eq!(encode_column(&log).unwrap().as_bytes(), wal);
+        // Apply the item budget to the logical column and reproduce the
+        // original physical record, including its clock and block packing.
+        let recovered = LoggedDelta::from_record(wal).unwrap();
+        let column = encode_column(&recovered).unwrap();
+        let budget = DecodeBudget::new(
+            column.as_bytes().len(),
+            DecodeBudget::STORED.depth(),
+            900_000,
+        );
+        let log: LoggedDelta = decode_admitted(column.as_bytes(), budget).unwrap();
+        let prepared = LoggedDelta::prepare(log.delta).unwrap().pack().unwrap();
+        assert_eq!(prepared.finish(log.clock).unwrap(), wal);
         wal.len()
     };
     let check = |home: &Home| {
