@@ -65,6 +65,7 @@ fn a_failed_disclosure_only_lags_interests_that_would_have_judged_it() {
         notes.poll().unwrap(),
         Polled {
             lagged: 1,
+            disclosure_changed: true,
             ..Polled::default()
         }
     );

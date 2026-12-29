@@ -20,6 +20,10 @@ mod controller;
 mod cursor;
 mod delta;
 mod demand;
+mod display;
+pub use display::{
+    Accepted, DisplayChange, DisplayFrame, DisplayStep, LiveDisplay, Offer, Shown, ViewKey,
+};
 mod fold;
 mod grouped;
 mod page;

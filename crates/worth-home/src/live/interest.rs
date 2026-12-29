@@ -23,6 +23,8 @@ pub struct Polled {
     /// grant window opening or lapsing with no commit included). Having
     /// missed any, it must resynchronize.
     pub lagged: u64,
+    /// A disclosure interruption, distinct from window overflow or placement alone.
+    pub disclosure_changed: bool,
     /// The posture it last adopted, with no lag after it: its fingerprint
     /// moved while the rights of every readable row stayed the same. A
     /// consumer keyed by the posture it read under may take this one as
@@ -92,6 +94,7 @@ impl Interest {
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
         let placements = std::mem::take(&mut self.placement_resets);
         let mut lagged = std::mem::take(&mut self.lagged);
+        let disclosure_changed = lagged > placements;
         // A silent adoption always installs the watch posture. A lag
         // in either order requires resync and consumes that adoption.
         let readopted = std::mem::take(&mut self.readopted)
@@ -105,6 +108,7 @@ impl Interest {
                 }
                 return Ok(Polled {
                     lagged,
+                    disclosure_changed,
                     readopted,
                     ..Polled::default()
                 });
@@ -117,6 +121,7 @@ impl Interest {
                     changes,
                     placement_notices: None,
                     lagged,
+                    disclosure_changed,
                     readopted,
                 })
             }
@@ -136,6 +141,7 @@ impl Interest {
             }
         }
         Ok(Polled {
+            disclosure_changed,
             lagged,
             ..Polled::default()
         })

@@ -133,10 +133,15 @@ impl<P> Session<P> {
     /// protection: those are judged for no purpose, as is a domain ability an action requires. A deny
     /// binds whatever the purpose. Every read, gate, aggregate, stream and watch the session
     /// opens from now on, its writes' own reads among them, is disclosed and fenced for that
-    /// purpose. Handles opened before stay bound to the purpose they were disclosed for.
+    /// purpose. Existing handles retain their opening purpose, except displays,
+    /// which withdraw on the next poll and follow the session's new reader.
     #[must_use]
     pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
         self.actor = self.actor.for_purpose(purpose);
+        self.standing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .purpose = purpose;
         self
     }
     /// The purpose this session acts for, if any.
@@ -185,6 +190,7 @@ impl<P> Session<P> {
             return Ok(());
         }
         *standing = target;
+        standing.purpose = self.purpose();
         let wakes = self.moves.get().map(|window| window.publish(branch));
         drop(standing);
         if let Some(wakes) = wakes {

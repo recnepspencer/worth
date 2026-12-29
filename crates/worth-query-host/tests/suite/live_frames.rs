@@ -190,3 +190,180 @@ fn every_live_handle_may_be_polled_from_another_thread() {
     });
     assert_eq!(rows.join().unwrap(), 1);
 }
+
+use super::fixture::PartCount;
+use worth_query_host::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer, Reading, Shown};
+
+pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
+    let DisplayFrame::Offered(offer) = display.poll().unwrap() else {
+        panic!("expected offer")
+    };
+    assert_eq!(offer.shown().head().head(), offer.shown().pin().commit());
+    offer
+}
+
+pub(super) fn install<P>(display: &mut LiveDisplay<P>) {
+    let offer = offered(display);
+    assert_eq!(display.accept(offer, None).unwrap(), Accepted::Shown);
+}
+
+pub(super) fn vector(name: &str) -> Vec<u64> {
+    let source =
+        include_str!("../../../../proofs/lean/composition/shown_snapshot/ShownSnapshot.lean");
+    let (_, values) = source
+        .split_once(&format!("def {name} : List Nat := ["))
+        .unwrap();
+    values
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .map(|s| s.trim().parse().unwrap())
+        .collect()
+}
+
+fn schedule(shown: &Shown<Cad>, row: EntityRef<Part>) -> u64 {
+    shown
+        .pin()
+        .produce::<PartCount>(Reading::for_rows(b"schedule", &[row.id()]), |r| {
+            Ok(r.view(row)?.x as u64)
+        })
+        .unwrap()
+}
+
+#[test]
+fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
+    let (_home, s) = editor_home();
+    let row = insert(&s, "part", 0, 0);
+    let mut d = s.live_display().unwrap();
+    install(&mut d);
+    let old = d.shown().unwrap();
+    let base = old.pin().commit();
+    let before = schedule(old, row);
+    edit(&s, row, Part::X, 1);
+    let skipped = offered(&mut d);
+    assert_eq!(
+        [before, schedule(skipped.shown(), row)].as_slice(),
+        vector("rowsVector")
+    );
+    edit(&s, row, Part::X, 2);
+    assert_eq!(d.accept(skipped, None).unwrap(), Accepted::Superseded);
+    let held = offered(&mut d);
+    let DisplayChange::Step(step) = held.change() else {
+        panic!("step")
+    };
+    assert_eq!(step.from().commit(), base);
+    assert_eq!(step.rows().len(), 1);
+    let next = held.shown();
+    assert_eq!(schedule(next, row), 2);
+    assert!(next
+        .pin()
+        .produce::<PartCount>(Reading::for_rows(b"last", &[]), |r| Ok(
+            r.view(row)?.x as u64
+        ))
+        .is_err());
+    assert!(!d.withdrawn().unwrap());
+    assert_eq!(schedule(d.shown().unwrap(), row), 0);
+    let retry = offered(&mut d);
+    assert_eq!(retry.shown().view(), next.view());
+    assert_eq!(retry.shown().as_of(), next.as_of());
+    assert_eq!(retry.shown().pin().view(row).unwrap().x, 2);
+    assert_eq!(d.accept(retry, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(held, None).unwrap(), Accepted::Superseded);
+    assert_eq!(schedule(d.shown().unwrap(), row), 2);
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}
+
+#[test]
+fn edge_only_commit_changes_the_neighbor_producer() {
+    use super::ordered_demands::program::{
+        assembly, edit, solid, workers, Assembly, Contact, Measure,
+    };
+    let (home, s) = assembly(workers(0));
+    let supplier = home
+        .session(super::fixture::entrant(&home, "supplier"))
+        .unwrap();
+    let mut hidden = supplier.live_display().unwrap();
+    let (a, b) = edit(&s, |w| {
+        Ok((w.insert(solid(1., 1))?, w.insert(solid(2., 2))?))
+    });
+    let count = |v: &Shown<Assembly>| {
+        v.pin()
+            .produce::<Measure>(Reading::whole_tables(b"neighbors"), |r| {
+                Ok(r.neighbors::<Contact>(a, 8)?.len() as u64)
+            })
+            .unwrap()
+    };
+    let mut d = s.live_display().unwrap();
+    install(&mut d);
+    let before = count(d.shown().unwrap());
+    install(&mut hidden);
+    edit(&s, |w| w.relate::<Contact>(a, b));
+    assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
+    let offer = offered(&mut d);
+    let DisplayChange::Step(step) = offer.change() else {
+        panic!("step")
+    };
+    assert!(step.rows().is_empty());
+    assert_eq!(step.edges().len(), 1);
+    assert_eq!(
+        [before, count(offer.shown())].as_slice(),
+        vector("edgesVector")
+    );
+    assert_eq!(d.accept(offer, None).unwrap(), Accepted::Shown);
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}
+
+#[test]
+fn an_offer_cannot_cross_displays() {
+    let (_home, s) = editor_home();
+    let (mut a, mut b) = (s.live_display().unwrap(), s.live_display().unwrap());
+    let own = offered(&mut b);
+    assert_eq!(
+        b.accept(offered(&mut a), None).unwrap(),
+        Accepted::Superseded
+    );
+    assert!(b.shown().is_none());
+    assert_eq!(b.accept(own, None).unwrap(), Accepted::Shown);
+}
+
+#[test]
+fn current_job_replays_the_display_trace() {
+    use super::fixture::budget;
+    use worth_query_host::{JobEnd, JobStanding, LatestJob, SignalError, Tick};
+    let (_home, s) = editor_home();
+    let mut d = s.live_display().unwrap();
+    let mut jobs = LatestJob::new();
+    let mut replies = Vec::new();
+    let now = Tick::new(0);
+    for x in [1, 7] {
+        let row = insert(&s, &format!("job{x}"), x, 0);
+        install(&mut d);
+        let shown = d.shown().unwrap();
+        jobs.want(now, (shown.view().clone(), 4), |ticket, stop| {
+            let job = shown
+                .pin()
+                .compute_job(budget(1000, 1 << 20), stop)
+                .unwrap();
+            let answer = job
+                .run(|ctx| Ok(ctx.snapshot().view(row)?.x as u64))
+                .unwrap()
+                .0;
+            replies.push((ticket, answer));
+            Ok::<_, SignalError>(())
+        })
+        .unwrap();
+    }
+    let mut observed = Vec::new();
+    for (ticket, value) in replies {
+        jobs.finish(now, ticket, JobEnd::Answered(value)).unwrap();
+        let ((view, question), standing) = jobs.standing().unwrap().unwrap();
+        assert_eq!((view, *question), (d.shown().unwrap().view(), 4));
+        observed.push(match standing {
+            JobStanding::Running => 0,
+            JobStanding::Answered(n) => *n,
+            JobStanding::Failed | JobStanding::Stopped(_) => panic!("job refused"),
+        });
+    }
+    assert_eq!(observed, vector("jobVector"));
+}

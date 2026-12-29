@@ -82,6 +82,8 @@ pub(crate) struct Standing {
     // and grants without moving preview sessions, so remember what they
     // entered, never a right to read it.
     gesture: bool,
+    /// The session selection followed by displays. Other handles fix their opening purpose.
+    pub(crate) purpose: Option<worth_authz::PurposeId>,
 }
 
 impl Standing {
@@ -98,6 +100,7 @@ impl Standing {
             core: Arc::clone(core),
             branch,
             gesture: false,
+            purpose: None,
         };
         let held = core.rel.branch(branch).map_err(Error::from);
         Ok(Unknown::Branch.absent(held)?.map(|reference| {
@@ -114,6 +117,7 @@ impl Standing {
             core: Arc::clone(core),
             branch,
             gesture: false,
+            purpose: None,
         }
     }
 

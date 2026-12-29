@@ -52,3 +52,32 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
     let refused = outsider.expected_head().unwrap_err();
     assert_eq!(refused.kind(), RefusalKind::Authz);
 }
+
+#[test]
+fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::{Accepted, DisplayFrame, Error};
+    let (home, editor) = editor_home();
+    let s = home
+        .session(principal(&home, "writer", super::fixture::EDITOR))
+        .unwrap();
+    let mut d = s.live_display().unwrap();
+    install(&mut d);
+    let token = *d.shown().unwrap().head();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 1, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+    assert!(matches!(
+        s.act_expected::<Edit, _>(token, s.principal(), None, |w| w.insert(part("mine", 2, 2))),
+        Err(Error::HeadMoved { .. })
+    ));
+    d.renew();
+    let next = offered(&mut d);
+    assert_eq!(*next.shown().head(), s.expected_head().unwrap());
+    assert_eq!(d.accept(next, None).unwrap(), Accepted::Shown);
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}

@@ -211,3 +211,65 @@ fn told_beside_a_hidden_doc(refiled: bool, nth: u64) -> (Vec<String>, bool) {
 fn a_posture_readopted_unseen_beside_a_poll_refused_at_any_step_is_told_as_none() {
     tells_nothing_hidden(told_beside_a_hidden_doc);
 }
+
+#[test]
+fn display_expires_answers_then_withdraws_at_the_rights_boundary() {
+    use super::fixture::PartCount;
+    use super::live_frames::offered;
+    use worth_query_host::{Accepted, DisplayFrame, Reading};
+    let end = Timestamp::from_unix_micros(2_000_000);
+    let due = Timestamp::from_unix_micros(1_500_000);
+    let (clock, _home, s) = lapsing(end);
+    let mut d = s.live_display().unwrap();
+    let first = offered(&mut d);
+    let key = first.shown().view().clone();
+    let token = *first.shown().head();
+    let expires = first
+        .shown()
+        .pin()
+        .produce::<PartCount>(Reading::self_contained_untracked(b"until"), |_| {
+            Ok(1_500_000)
+        })
+        .unwrap();
+    assert_eq!(due, Timestamp::from_unix_micros(expires as i64));
+    assert_eq!(d.accept(first, Some(due)).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(due));
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+    clock.advance(Duration::from_millis(500)).unwrap();
+    let refreshed = offered(&mut d);
+    assert_eq!(*refreshed.shown().head(), token);
+    assert_eq!(refreshed.shown().as_of(), due);
+    assert_ne!(refreshed.shown().view(), &key);
+    assert_eq!(
+        d.accept(refreshed, Some(due)).unwrap(),
+        Accepted::Superseded
+    );
+    let refreshed = offered(&mut d);
+    assert_eq!(d.accept(refreshed, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(end));
+    clock.advance(Duration::from_millis(500)).unwrap();
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+    assert!(d.shown().is_none());
+    assert!(offered(&mut d)
+        .shown()
+        .pin()
+        .query_all(PartsByName)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn losing_and_regaining_inherited_read_both_withdraw_the_display() {
+    use super::live_frames::install;
+    use worth_query_host::DisplayFrame;
+    let (_home, editor, reader, (first, second, doc)) = super::posture_isolation::drive();
+    let mut d = reader.live_display().unwrap();
+    install(&mut d);
+    for (from, to, visible) in [(first, second, false), (second, first, true)] {
+        refile(&editor, doc, (from, to));
+        assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+        assert!(d.shown().is_none());
+        install(&mut d);
+        assert_eq!(d.shown().unwrap().pin().exists(doc).unwrap(), visible);
+    }
+}

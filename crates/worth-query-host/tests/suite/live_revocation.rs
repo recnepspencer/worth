@@ -446,3 +446,57 @@ fn told_beside_a_hidden_part(edited: bool, nth: u64) -> (Vec<String>, bool) {
 fn hidden_commits_beside_a_poll_refused_at_any_step_are_told_as_none() {
     tells_nothing_hidden(told_beside_a_hidden_part);
 }
+
+#[test]
+fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::{Ability, Accepted, Disclosed, DisplayFrame, MAIN};
+    for boundary in 0..3 {
+        let (_clock, home, editor, reader) = reading();
+        let row = insert(&editor, "priced", 3);
+        grant(
+            &home,
+            ("sensitive", reader.principal()),
+            &[Ability::ReadSensitive],
+            GrantTarget::Scope(SCOPE),
+        );
+        let mut d = reader.live_display().unwrap();
+        install(&mut d);
+        assert_eq!(
+            d.shown().unwrap().pin().view(row).unwrap().cost.present(),
+            Some(30)
+        );
+        insert(&editor, "other", 2);
+        let held = offered(&mut d);
+        let governance = home.governance();
+        if boundary == 0 {
+            governance
+                .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"sensitive"))
+                .unwrap();
+            assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
+            assert!(d.shown().is_none());
+            let next = offered(&mut d);
+            assert_ne!(next.shown().view(), held.shown().view());
+            assert_eq!(
+                next.shown().pin().view(row).unwrap().cost,
+                Disclosed::Withheld
+            );
+        } else {
+            governance
+                .grant(&Grant::deny(
+                    governance.grant_id(b"enter denied"),
+                    reader.principal(),
+                    Rights::of(&[Ability::Enter]),
+                    GrantTarget::Branch(MAIN),
+                ))
+                .unwrap();
+            if boundary == 1 {
+                assert!(held.shown().pin().view(row).is_err());
+                assert!(d.withdrawn().unwrap());
+            } else {
+                assert_eq!(d.accept(held, None).unwrap(), Accepted::Withdrawn);
+            }
+            assert!(d.shown().is_none());
+        }
+    }
+}

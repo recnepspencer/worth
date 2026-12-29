@@ -255,3 +255,29 @@ fn a_record_watch_refused_at_any_step_answers_the_move_once() {
         );
     }
 }
+
+#[test]
+fn empty_query_and_coverage_producer_gain_the_first_match() {
+    use super::fixture::{editor_home, Cad, PartCount, PartsByName};
+    use super::live_frames::{install, offered, vector};
+    use worth_query_host::{Reading, Shown};
+    let (_home, s) = editor_home();
+    let mut d = s.live_display().unwrap();
+    let count = |v: &Shown<Cad>| {
+        let n = v
+            .pin()
+            .produce::<PartCount>(Reading::whole_tables(b"coverage"), |r| {
+                Ok(r.query_all(PartsByName)?.len() as u64)
+            })
+            .unwrap();
+        assert_eq!(n, v.pin().query_all(PartsByName).unwrap().len() as u64);
+        n
+    };
+    install(&mut d);
+    let before = count(d.shown().unwrap());
+    super::live_queries::insert(&s, "first", 1);
+    assert_eq!(
+        [before, count(offered(&mut d).shown())].as_slice(),
+        vector("coverageVector")
+    );
+}

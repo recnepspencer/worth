@@ -223,6 +223,16 @@ impl Pinned {
         }
     }
 
+    /// Release the originally offered head, including its movement generation,
+    /// at the same clock sample that judges the bundle's earliest deadline.
+    pub(crate) fn release_head(
+        &self,
+        deadline: Option<worth_value::Timestamp>,
+    ) -> Result<(), Error> {
+        self.core
+            .release_after(ReleaseFence::Head(&self.origin), deadline, || Ok(()))
+    }
+
     /// Whether what the snapshot disclosed through its held view may still
     /// be released, and the posture it was disclosed under still stands
     /// once it is: `false` once a window it relied on closed or the

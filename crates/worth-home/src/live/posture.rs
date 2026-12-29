@@ -268,26 +268,10 @@ impl Home {
                 // changing rights. Check both endpoints and the optional
                 // identity together under the authority of that snapshot.
                 let mut impact = Impact::Hidden;
-                'edges: for change in &touched.edges {
-                    for (rows, disclosure, cell) in [
-                        (
-                            &old.snapshot.rows,
-                            before,
-                            change.before.as_ref().map(|row| row.cell()),
-                        ),
-                        (&new.snapshot.rows, after, change.after.as_ref()),
-                    ] {
-                        let Some(cell) = cell else { continue };
-                        if visible(rows, disclosure, change.key.entity())?.is_some()
-                            && visible(rows, disclosure, change.key.item())?.is_some()
-                            && match named(cell) {
-                                Some(id) => visible(rows, disclosure, id)?.is_some(),
-                                None => true,
-                            }
-                        {
-                            impact = Impact::DisclosedEdge;
-                            break 'edges;
-                        }
+                for change in &touched.edges {
+                    if edge_visible(change, (old, new), (before, after))? {
+                        impact = Impact::DisclosedEdge;
+                        break;
                     }
                 }
                 // At a stable epoch only children entering or leaving the
@@ -311,11 +295,12 @@ impl Home {
                     if prior == current {
                         continue;
                     }
-                    // A deleted row has no remaining rights to revoke. A surviving
-                    // row must retain every previously disclosed capability.
-                    if let Some((_, rights)) = prior
+                    // Births and deletions are data. A surviving holder whose
+                    // visible rights changed invalidates the earlier disclosure
+                    // in either direction, even if its fields did not change.
+                    if prior.map(|(_, rights)| rights) != current.map(|(_, rights)| rights)
+                        && scope_of(&old.snapshot.rows, entity)?.is_some()
                         && scope_of(&new.snapshot.rows, entity)?.is_some()
-                        && !current.is_some_and(|(_, now)| now.covers(rights))
                     {
                         return Ok(Some(Impact::Reset));
                     }
@@ -370,4 +355,37 @@ impl Subscription {
         let (branch, reader) = self.with(|watch| Ok((watch.branch, watch.reader)))?;
         self.home.next_posture_boundary(branch, reader)
     }
+}
+
+/// The endpoints and any edge identity must be visible together on one side.
+pub(super) fn edge_visible(
+    change: &RowChange,
+    (old, new): (&worth_relational::CommitNode, &worth_relational::CommitNode),
+    (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+) -> Result<bool, Error> {
+    for (rows, disclosure, cell) in [
+        (
+            &old.snapshot.rows,
+            before,
+            change.before.as_ref().map(|row| row.cell()),
+        ),
+        (&new.snapshot.rows, after, change.after.as_ref()),
+    ] {
+        let Some(cell) = cell else { continue };
+        let visible = |entity| -> Result<bool, Error> {
+            let Some(scope) = scope_of(rows, entity)? else {
+                return Ok(false);
+            };
+            Ok(disclosure
+                .rights(RowRef::new(entity, scope))?
+                .contains(Ability::Read))
+        };
+        if visible(change.key.entity())?
+            && visible(change.key.item())?
+            && named(cell).map(visible).transpose()?.unwrap_or(true)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }

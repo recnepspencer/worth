@@ -84,9 +84,10 @@ pub use worth_home::{HomeRecord, RecordKey, RecordPage};
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{
-    Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
-    GroupFrame, Grouped, Live, LiveDelivery, LiveSettled, LiveStats, LiveStreamController, Pace,
-    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
+    Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
+    FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
+    LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
+    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Shown, Unfolded, ViewKey,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{

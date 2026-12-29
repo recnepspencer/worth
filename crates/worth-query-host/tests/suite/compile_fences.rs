@@ -16,15 +16,19 @@ use std::path::Path;
 
 const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
 
-const BUILD_UI_FILES: [&str; 5] = [
+const BUILD_UI_FILES: [&str; 6] = [
     "byte_uses_of_a_canonical_field.rs",
     "pinned_loan.rs",
+    "display_turn.rs",
     "decode_a_zero_width_value.rs",
     "expect_an_evolving_field.rs",
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 68] = [
+const CHECK_ONLY_UI_FILES: [&str; 71] = [
+    "shown_private.rs",
+    "offer_consumed.rs",
+    "withdrawal_required.rs",
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
