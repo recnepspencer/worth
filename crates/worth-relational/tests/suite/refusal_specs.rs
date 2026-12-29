@@ -107,6 +107,7 @@ every_variant! {
     Error::InvalidMergeKeeper { .. } => Error::InvalidMergeKeeper { keeper: name() },
     Error::UnknownName(_) => Error::UnknownName(name()),
     Error::DanglingReference { .. } => Error::DanglingReference { entity: entity(), what: "a half edge" },
+    Error::TopologicalRankCycle { .. } => Error::TopologicalRankCycle { owner: entity() },
     Error::IdentifiedEdge { .. } => Error::IdentifiedEdge { entity: entity(), what: "a second row on one pair of endpoints" },
     Error::Corrupt(_) => Error::Corrupt("tag row"),
     Error::Producer(_) => Error::Producer("division by zero".into()),

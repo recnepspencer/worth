@@ -123,6 +123,9 @@ impl Tx {
         {
             return Ok(());
         }
+        if !schema.topological_ranks().is_empty() {
+            super::settle::settle_graph(self)?;
+        }
         let edits = self.floor_edits()?;
         let floors = FloorCheck::Draft {
             base: &self.indexes,

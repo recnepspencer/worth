@@ -11,8 +11,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use worth_authz::{FreshAuthAdmission, FreshAuthProof};
 use worth_id::{BranchMergePair, Derivation, Domain};
 use worth_relational::{
-    admit, authors_of, follow_identified_edges, settle_unsealed, ActionPlan, BranchSharingRow,
-    DbRoot, MergeBranchOp, MergeSeal, ReadView, Reader, RowKey, Snapshot, StoredCell, Tx,
+    admit, authors_of, settle_unsealed, ActionPlan, BranchSharingRow, DbRoot, MergeBranchOp,
+    MergeSeal, ReadView, Reader, RowKey, Snapshot, StoredCell, Tx,
 };
 use worth_value::encode_column;
 fn disclose(views: &(ReadView, ReadView)) -> Result<(), Error> {
@@ -180,7 +180,6 @@ impl RefTransaction<'_> {
             }
             let mut trial = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             trial.resume_merge(&tx)?;
-            follow_identified_edges(&mut trial)?;
             settle_unsealed(&mut trial, work)?;
             trial.check(work)?;
             let settlement = commitment(&trial)?;

@@ -292,3 +292,39 @@ pub trait WorthRelation: WorthRow {
 )]
 // v2-guard: law-trait
 pub trait IdentifiableRelation: WorthRelation {}
+
+/// A ranked table whose order is maintained within each owner. Each
+/// directed edge in any of the listed relations runs from earlier to later.
+#[derive(Clone, Copy, Debug)]
+pub struct TopologicalRank {
+    field: crate::FieldId,
+    owner: &'static RelationDecl,
+    edges: &'static [RelationDecl],
+}
+
+impl TopologicalRank {
+    /// The owner relation runs from the ranked row to its disclosure owner.
+    pub const fn new<T: WorthEntity, const F: u16>(
+        field: crate::FieldRef<T, u64, F>,
+        owner: &'static RelationDecl,
+        edges: &'static [RelationDecl],
+    ) -> Self {
+        Self {
+            field: field.id(),
+            owner,
+            edges,
+        }
+    }
+
+    pub const fn rank_field(&self) -> crate::FieldId {
+        self.field
+    }
+
+    pub const fn owner(&self) -> &'static RelationDecl {
+        self.owner
+    }
+
+    pub const fn edges(&self) -> &'static [RelationDecl] {
+        self.edges
+    }
+}

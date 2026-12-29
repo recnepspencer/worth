@@ -1259,6 +1259,31 @@ Use `Exact` or closed `Range` on a multikey index, `Stab` on intervals,
 ordered keys. Empty answers track the same predicate. The name lookup
 tracks the exact live holder. Use `resolve_name` for lineage traversal.
 
+**Maintaining a causal order.** When a ranked producer's authored
+`u64` position follows precedence edges, list one rule for its root
+table in `worth_program!`. Import `TopologicalRank` and `WorthRelation`
+from `worth_query_decl`.
+
+```rust,ignore
+relations: [Member, Before, Precedes],
+topological_ranks: [
+    TopologicalRank::new(Task::POSITION, &Member::RELATION,
+        &[Before::RELATION, Precedes::RELATION]),
+],
+```
+
+Link each participating task through `Member` to its disclosure owner.
+An edge in either listed relation puts its source before its target
+within that owner. Both plain and identifiable relations work. A cycle
+in their union refuses the commit and appears as a law conflict in merge
+review. Rank edits merge provisionally by last writer. Before producers
+run, WORTH keeps complete, distinct positions that satisfy every edge.
+Otherwise it numbers tasks from zero, choosing the ready task with the
+lowest current position, then entity ID. A missing position sorts at
+`u64::MAX`. Only changed positions are written. The
+[executable example](../crates/worth-query-host/tests/suite/topological_ranks.rs)
+shows branch edits, preview, landing and reopen.
+
 **Deriving stages.** Schema assembly always assigns each ranked producer
 to its earliest layer. Manual stage numbers are rejected. For example, suppose a
 producer called `Cells` emits `Span`. The following reader can probe the

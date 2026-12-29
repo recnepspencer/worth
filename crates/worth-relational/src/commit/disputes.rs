@@ -1,7 +1,7 @@
 //! Bind a producer's unordered pair to the two contributing heads. Only
 //! final settled answers count, including those adopted from a rehearsal.
 //! An authored decision is admitted like any other merge write.
-use super::{follow_identified_edges, settle::Settlement, settle_unsealed, Tx};
+use super::{settle::Settlement, settle_unsealed, Tx};
 use crate::derived::{signal, DerivedState, Target};
 use crate::git::{Resolutions, Side};
 use crate::rows::{DerivedDispute, Edge};
@@ -221,7 +221,6 @@ impl Tx {
             let mut probe = self.settlement_overlay(self.rows.fork()).fork()?;
             probe.budget = self.budget;
             probe.unfollowed = self.unfollowed;
-            follow_identified_edges(&mut probe)?;
             settle_unsealed(&mut probe, work)?;
             let before = pending.len();
             for dispute in probe.derived_conflicts() {

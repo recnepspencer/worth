@@ -232,3 +232,97 @@ fn inherit(
     };
     Ok(decl.order)
 }
+
+pub(crate) struct TopologicalRank {
+    pub(crate) table: TableId,
+    pub(crate) field: SchemaAspectId,
+    pub(crate) owner: u32,
+    pub(crate) edges: Vec<u32>,
+}
+
+impl super::SchemaBuilder {
+    /// Maintain the authored u64 rank index of `table` within each target
+    /// of `owner`. Each edge kind orders its source before its target.
+    pub fn topological_rank(
+        mut self,
+        table: TableId,
+        field: SchemaAspectId,
+        owner: u32,
+        edges: &[u32],
+    ) -> Self {
+        self.1.push(TopologicalRank {
+            table,
+            field,
+            owner,
+            edges: edges.to_vec(),
+        });
+        self
+    }
+}
+
+impl super::Schema {
+    pub(crate) fn topological_ranks(&self) -> &BTreeMap<TableId, TopologicalRank> {
+        &self.0.topological
+    }
+}
+
+pub(super) fn bind_topological(
+    catalog: &mut Catalog,
+    rules: Vec<TopologicalRank>,
+) -> Result<(), Error> {
+    for mut rule in rules {
+        let table = rule.table;
+        let Some(class) = catalog.classes.child(table) else {
+            return Err(Error::Schema(
+                "topological ranks require a disclosure owner",
+            ));
+        };
+        if catalog.ranks.get(&table) != Some(&rule.field)
+            || catalog.emitted.contains_key(&table)
+            || catalog.rank_parents.contains_key(&table)
+        {
+            return Err(Error::Schema(
+                "topological rank must be the authored root rank",
+            ));
+        }
+        let relation = |kind| {
+            catalog
+                .relations
+                .get(&kind)
+                .ok_or(Error::UnknownRelation(kind))
+        };
+        let owner = relation(rule.owner)?;
+        if owner.from() != table
+            || owner.to() != class.owner
+            || owner.symmetric()
+            || catalog.emitted_links.contains_key(&rule.owner)
+        {
+            return Err(Error::Schema("invalid topological rank owner relation"));
+        }
+        rule.edges.sort_unstable();
+        rule.edges.dedup();
+        if rule.edges.is_empty() {
+            return Err(Error::Schema("topological order requires causal edges"));
+        }
+        for &kind in &rule.edges {
+            let edge = relation(kind)?;
+            if edge.from() != table
+                || edge.to() != table
+                || edge.symmetric()
+                || catalog.emitted_links.contains_key(&kind)
+            {
+                return Err(Error::Schema("invalid topological rank edge relation"));
+            }
+        }
+        // Only the causal graph is authoritative. Resolve even a manual
+        // rank provisionally, then normalize the merged graph before use.
+        let rank = Arc::make_mut(&mut catalog.aspects)
+            .get_mut(&rule.field)
+            .ok_or(Error::UnknownAspect(rule.field))?;
+        *rank = rank.clone().merged(super::MergeLaw::LastWriterWins);
+        if catalog.topological.insert(table, rule).is_some() {
+            return Err(Error::Schema("only one topological rank per table"));
+        }
+    }
+    Ok(())
+}

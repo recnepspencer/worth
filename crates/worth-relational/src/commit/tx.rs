@@ -381,7 +381,11 @@ impl Tx {
     ) -> Result<(), Error> {
         let index = self.stages;
         self.stages += 1;
-        let checked = stage(self).and_then(|()| self.check(work));
+        let checked = stage(self).and_then(|()| {
+            self.follow_written_edges()?;
+            super::topological::settle_topological_ranks(self)?;
+            self.check(work)
+        });
         checked.map_err(|cause| Error::Stage {
             stage: index,
             cause: Box::new(cause),
