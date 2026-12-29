@@ -57,15 +57,15 @@ pub struct Starts;
 pub struct Areas;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.assign",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span,Marker),rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+ emits(Span,Marker),rank=Booking::POSITION,owner=Booking::TRACK, after(Early))]
 pub struct Assign;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.early",evaluation=fresh,output=u64,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+#[worth(producer="timetable.early",evaluation=fresh,output=u64,reads(Booking), reads_earlier(Span),required,
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Early;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.check",evaluation=fresh,output=u64,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Check;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.resolve",evaluation=fresh,output=Vec<u64>,reads(Marker,Span),required)]
@@ -140,6 +140,9 @@ fn timetable(
     let runs_total = runs.clone();
     let runs_resolve = runs;
     Home::<Timetable>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Early, Booking>(move |reads, id| {
             runs_early.lock().unwrap().push(0);
             if matches!(reads.rank()?, Some(0 | u64::MAX)) {

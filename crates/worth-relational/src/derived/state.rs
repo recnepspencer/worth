@@ -62,10 +62,6 @@ pub struct DerivedState {
     pub(crate) unowned_rows: bool,
     /// Targets declared, forgotten or settled since the last capture.
     pub(crate) changed_targets: TargetSet,
-    /// Targets woken by a region crossing in the current commit, so
-    /// undeclared-footprint speculation avoids running them ahead of an
-    /// earlier unsettled rank in the same cluster.
-    pub(crate) crossed_targets: TargetSet,
     /// Nodes forgotten since the ready set last looked.
     pub(crate) departed: Vec<NodeId>,
     /// In-flight parent -> child membership and child -> emitted rows caches
@@ -98,7 +94,6 @@ impl DerivedState {
             settled_head: None,
             unowned_rows: false,
             changed_targets: Default::default(),
-            crossed_targets: Default::default(),
             departed: Vec::new(),
             prior_children: Default::default(),
             prior_rows: Default::default(),
@@ -192,11 +187,6 @@ impl DerivedState {
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)
-    }
-
-    pub(crate) fn crossed(&self, node: NodeId) -> bool {
-        self.target_of(node)
-            .is_some_and(|target| self.crossed_targets.contains(&target))
     }
 
     pub(crate) fn child_spec(&self, node: NodeId) -> Option<(InlineBytes, InlineBytes)> {

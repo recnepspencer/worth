@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use worth_signal::NodeId;
 
-use super::{after, OrderedReady, Queue, FIRST};
+use super::{after, OrderedReady, Queue};
 use crate::derived::wave::OrderKey;
 use crate::derived::DerivedState;
 use crate::schema::Schema;
@@ -95,16 +95,5 @@ impl OrderedReady {
         };
         self.visits += visits;
         Ok(found)
-    }
-
-    /// The next stage a chain at `rank` may run, itself or a prerequisite.
-    pub(in crate::commit::settle) fn next_for_rank(
-        &mut self,
-        state: &DerivedState,
-        schema: &Schema,
-        rank: u64,
-    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
-        let next = self.next_ready(state, schema, FIRST)?;
-        Ok(next.filter(|(order, _)| *order <= (1, rank, u16::MAX)))
     }
 }

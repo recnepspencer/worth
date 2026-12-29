@@ -83,6 +83,46 @@ pub(crate) struct Lowered {
     settling: BTreeMap<TableId, Settling>,
 }
 
+// Only omit a same-item edge when the rank fence itself excludes that
+// item. In particular an authored table cannot be hidden from inference.
+fn validate_earlier_reads(
+    program: &ProgramDecl,
+    schema: &Schema,
+    outputs: &BTreeMap<&'static str, (TableId, SchemaAspectId)>,
+) -> Result<(), Error> {
+    use worth_relational::Order;
+    for reader in program.parts().producers {
+        for &name in reader.earlier_tables() {
+            let table = program
+                .entity(name)
+                .ok_or(Error::Undeclared { name })?
+                .table();
+            let subject = outputs.get(reader.name()).map(|&(_, aspect)| aspect);
+            let stage = |decl: &DerivedDecl| match decl.order() {
+                Order::Ranked { stage, .. } => Some(stage),
+                Order::Index(_) | Order::Unranked => None,
+            };
+            let at = schema
+                .derived()
+                .iter()
+                .find(|d| Some(d.output()) == subject)
+                .and_then(stage);
+            let writer = schema
+                .derived()
+                .iter()
+                .find(|d| d.emission_tables().contains(&table))
+                .and_then(stage);
+            if !matches!((at,writer), (Some(a),Some(w)) if w >= a)
+                || reader.read_set().iter().filter(|&&row| row == name).count() != 1
+            {
+                return Err(Error::unsupported(reader.name(),
+                    "reads_earlier requires a table emitted at this or a later ranked stage, absent from reads"));
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Lowered {
     /// Lowers `program` under `policy`, the program's authorization with
     /// every declared conflict-of-interest rule (`ProgramDecl::governed`),
@@ -226,7 +266,20 @@ impl Lowered {
             schemes.insert(name, (lowered.id(), *scheme));
             builder = builder.naming(lowered);
         }
-        let schema = builder.build()?;
+        let schema = builder.build().map_err(|error| {
+            if let worth_relational::Error::MissingRankedFootprint { output, root } = error
+                && let Some((&producer, _)) =
+                    produced.iter().find(|(_, (_, aspect))| *aspect == output)
+                && let Some(entity) = entities.iter().find(|e| e.table() == root)
+            {
+                return Error::Schema {
+                    producer,
+                    root: entity.name(),
+                };
+            }
+            Error::from(error)
+        })?;
+        validate_earlier_reads(program, &schema, &produced)?;
         for layout in layouts.values_mut() {
             if schema.disclosure_owner_table(layout.table) {
                 layout.class = Some(ClassSide::Owner);

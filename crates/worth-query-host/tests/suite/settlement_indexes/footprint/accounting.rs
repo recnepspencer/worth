@@ -73,6 +73,9 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     let captured = Arc::new(OnceLock::<Weak<PinnedSnapshot<Model>>>::new());
     let outer = captured.clone();
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Pocket, Booking>(move |reads, id, _| {
             let track = reads.field(id, Booking::TRACK)?;
             if let Some(pin) = outer.get().and_then(Weak::upgrade) {
@@ -114,10 +117,11 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
 }
 
 #[test]
-fn private_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), Error> {
+fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), Error> {
     let calls = Visits::default();
     let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Pocket, Booking>(move |r, id, rows| {
             let area = r.field(id, Booking::AREA)?;
             edits::reserve(r, id, rows, area, &calls)
@@ -149,7 +153,7 @@ fn private_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), Er
             d.set(b, Booking::AREA, area(5.))
         })?
         .executed()?;
-    assert!(receipt.derived().speculated_accepted > 0);
+    assert_eq!(receipt.derived().dag_nodes_executed, 2);
     assert_eq!(
         stats
             .settlement_stats::<Pocket>(None)?

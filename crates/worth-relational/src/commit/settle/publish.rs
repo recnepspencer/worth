@@ -36,10 +36,7 @@ impl Publication<'_> {
         let state = &mut stages.state;
         let schema = &self.tx.schema;
         if stages.indexes.is_some() {
-            let demand = match stages.private {
-                true => Demand::Refuse,
-                false => Demand::Extend(&stages.materialized.1),
-            };
+            let demand = Demand::Extend(&stages.materialized.1);
             if state.expand(schema, demand, &touched, self.clock, stages.observes)? {
                 return Ok(false);
             }
@@ -80,7 +77,6 @@ impl Publication<'_> {
         for node in touched.iter().copied() {
             if let Some(target) = state.target_of(node) {
                 state.touch(target);
-                state.crossed_targets.remove(&target);
                 self.targets.insert(target);
             }
         }

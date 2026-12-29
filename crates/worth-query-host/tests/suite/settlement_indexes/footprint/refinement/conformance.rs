@@ -92,7 +92,6 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
             let touch = edit.derived();
             assert_eq!(touch.dag_waves, 1);
             assert_eq!(touch.dag_nodes_executed, 2);
-            assert_eq!(touch.speculated_attempted, 0);
             trace.record(8, observe(&s, &ids), touch.dag_waves, false);
             counts.calls.lock().unwrap().clear();
             counts.layers.store(0, SeqCst);

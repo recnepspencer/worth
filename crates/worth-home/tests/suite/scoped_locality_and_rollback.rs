@@ -223,7 +223,10 @@ fn ranked_producer_earlier_fence_does_not_conflict_with_sibling_table() {
                 .inherit_through(RelationKind::new(CHILD_OF))
                 .inherit_through(RelationKind::new(NOTE_OF)),
         )
-        .derived(rank_decl)
+        .derived(rank_decl.footprint(STEP_RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .derived(
             DerivedDecl::tracked(STEP_SUM, |reads, subject| {
                 let earlier = reads.earlier()?;
@@ -238,7 +241,7 @@ fn ranked_producer_earlier_fence_does_not_conflict_with_sibling_table() {
                 }
                 Ok(DerivedOutput::Inline(vec![Value::Int(sum)]))
             })
-            .ranked(STEP_RANK, ITEM_OWNER, 0),
+            .ranked_auto(STEP_RANK, ITEM_OWNER, &[], &[]),
         )
         .build()
         .unwrap();

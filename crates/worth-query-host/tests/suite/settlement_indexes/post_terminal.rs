@@ -77,7 +77,7 @@ pub struct BucketTimes;
 
 #[derive(WorthProducer)]
 #[worth(producer="tiling.place",evaluation=fresh,output=u64,reads(Booking,Piece,Bucket),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Place;
 #[derive(WorthProducer)]
 #[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span,Piece,Bucket),required,
@@ -247,6 +247,9 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     let plan = plan.clone();
     Home::<Tiling>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Place, Booking>(move |r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let start = r.field(id, Booking::START)?;

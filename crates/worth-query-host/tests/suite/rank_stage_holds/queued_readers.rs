@@ -76,7 +76,6 @@ fn plane(names: &NamingScheme) -> DerivedDecl {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Schedule {
-    Ranked,
     Authored,
     Refined,
 }
@@ -100,13 +99,10 @@ fn schema(schedule: Schedule) -> Schema {
         )?)]))
     });
     let (field, posting) = DerivedDecl::rank_index(PLANK, RANK, FieldPolicy::Open);
-    let posting = if schedule != Schedule::Ranked {
-        // Both planks share a footprint, so rank one follows rank zero.
-        posting.footprint(RANK, |_| Ok(Footprint::Keys(vec![1]).into()))
-    } else {
-        posting
-    };
+    // v2-guard: global-footprint hold the entire partition while testing queued readers
+    let posting = posting.footprint(RANK, |_| Ok(Footprint::All.into()));
     let plane = if schedule == Schedule::Refined {
+        // v2-guard: global-footprint hold every reader behind the pending Measure projection
         plane.footprint(MEASURE, |_| Ok(Footprint::All.into()))
     } else {
         plane
@@ -140,16 +136,16 @@ fn schema(schedule: Schedule) -> Schema {
             field: 0,
         })
         .partition_index(MEASURE, OWNER)
-        .derived(measure.ranked(RANK, OWNER, 0))
+        .derived(measure.ranked_auto(RANK, OWNER, &[], &[]))
         .derived(
             plane
                 .emits(SHAVING)
                 .disclosed_emission(SHAVING, PARENT)
                 .emits_link(CURL)
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[MEASURE])
                 .reads_indexes(),
         )
-        .derived(inspect.ranked(RANK, OWNER, 2))
+        .derived(inspect.ranked_auto(RANK, OWNER, &[], &[PLANE]))
         .build()
         .unwrap()
 }
@@ -185,7 +181,7 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
         let stamp = Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(lsn));
         let next = apply(root, &schema, &delta, LogPosition { lsn, stamp }, snapshot).unwrap();
         let report = prepared.take_details().0;
-        assert_eq!(report.dag_waves > 0, schedule != Schedule::Ranked);
+        assert!(report.dag_waves > 0);
         if schedule == Schedule::Authored && lsn == 2 {
             // Measure and the woken Plane run as one root. A hold either
             // cuts that wave short before Inspect or stops the next wave
@@ -234,8 +230,11 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
 
 fn check_modes(same_plank: bool) {
     let parallel = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
-    finish_cut(ExecutionRequestPolicy::Serial, Schedule::Ranked, same_plank);
-    finish_cut(parallel, Schedule::Ranked, same_plank);
+    finish_cut(
+        ExecutionRequestPolicy::Serial,
+        Schedule::Authored,
+        same_plank,
+    );
     finish_cut(parallel, Schedule::Authored, same_plank);
 }
 

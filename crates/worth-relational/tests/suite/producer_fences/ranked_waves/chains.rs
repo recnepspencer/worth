@@ -1,6 +1,5 @@
 //! Each plan creates its own subject. Only the heavy stage reads the
 //! spatial index, and only the final boundary stage writes it.
-mod formal_vectors;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
@@ -57,12 +56,7 @@ impl Kernels {
         assert_eq!(self.peak.load(SeqCst), 4, "{parallel:?}");
         assert_eq!([2, 3, 4, 5].map(|i| self.calls[i].load(SeqCst)), [1; 4]);
         assert!(parallel.max_in_flight >= 4);
-        assert!(parallel.speculated_accepted >= 4);
-        assert!(parallel.settlement_waves < serial.settlement_waves);
-        assert_eq!(
-            parallel.speculated_attempted,
-            parallel.speculated_accepted + parallel.speculated_rejected
-        );
+        assert_eq!(parallel.dag_waves, serial.dag_waves);
     }
 }
 
@@ -136,22 +130,33 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         }
         Ok(DerivedOutput::Inline(vec![Value::Int(v)]))
     });
-    let mut builder = indexed_items(ranked().table(TASK).table(ITEM))
-        .relation(RelationDecl::new(VIA_TASK, TASK, TEAM).laws(&[
-            GraphLaw::Cardinality {
-                max_out: Some(1),
-                max_in: None,
-            },
-            GraphLaw::SamePartition,
-        ]))
-        .policy(
-            [VIA, VIA_ITEM, VIA_TASK]
-                .into_iter()
-                .fold(RebacPolicy::new(), |p, r| {
-                    p.inherit_through(RelationKind::new(r))
-                }),
-        )
-        .disclosed_with(TASK, TEAM, VIA_TASK);
+    let mut builder = indexed_items(
+        ranked_with(SCORE, |cell| {
+            let [Value::Int(score)] = cell else { panic!() };
+            if *score < 10 {
+                worth_value::Footprint::All
+            } else {
+                worth_value::Footprint::Keys(vec![*score as u64])
+            }
+        })
+        .table(TASK)
+        .table(ITEM),
+    )
+    .relation(RelationDecl::new(VIA_TASK, TASK, TEAM).laws(&[
+        GraphLaw::Cardinality {
+            max_out: Some(1),
+            max_in: None,
+        },
+        GraphLaw::SamePartition,
+    ]))
+    .policy(
+        [VIA, VIA_ITEM, VIA_TASK]
+            .into_iter()
+            .fold(RebacPolicy::new(), |p, r| {
+                p.inherit_through(RelationKind::new(r))
+            }),
+    )
+    .disclosed_with(TASK, TEAM, VIA_TASK);
     for aspect in [GROUP, INPUT, KERNEL, SUPPORT, BOUNDARY] {
         builder = builder.aspect(AspectDecl::field(aspect, TASK, FieldPolicy::Open));
     }
@@ -159,15 +164,15 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         .derived(
             plan.emits(TASK)
                 .disclosed_emission(TASK, GROUP)
-                .ranked(RANK, OWNER, 0),
+                .ranked_auto(RANK, OWNER, &[], &[]),
         )
-        .derived(heavy.ranked(RANK, OWNER, 2).reads_indexes())
-        .derived(support.ranked(RANK, OWNER, 5))
+        .derived(heavy.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+        .derived(support.ranked_auto(RANK, OWNER, &[], &[KERNEL]))
         .derived(
             boundary
                 .emits(ITEM)
                 .disclosed_emission(ITEM, PARENT)
-                .ranked(RANK, OWNER, 6),
+                .ranked_auto(RANK, OWNER, &[], &[SUPPORT]),
         )
         .build()
         .unwrap()
@@ -214,26 +219,24 @@ fn a_cold_rebuild_releases_all_plans_after_stock_settles() {
     );
     kernels.check(&twins);
     assert_eq!(kernels.calls[1].load(SeqCst), 1);
-    assert_eq!(twins.reports[1].speculated_accepted, 20);
+    assert_eq!(twins.reports[1].dag_waves, 2);
 }
 
 #[test]
-fn private_emitted_subjects_run_disjoint_kernels_together() {
+fn emitted_subjects_run_disjoint_kernels_together() {
     let (mut twins, kernels, team, _) = stock();
     add(&mut twins, &kernels, team, 5);
     kernels.check(&twins);
-    assert_eq!(twins.reports[1].speculated_rejected, 0);
-    assert_eq!(twins.reports[1].speculated_accepted, 16);
+    assert_eq!(twins.reports[1].dag_waves, 1);
 }
 
 #[test]
-fn a_boundary_insertion_invalidates_the_kernel_but_preserves_its_plan() {
+fn a_shared_boundary_orders_only_the_intersecting_kernels() {
     let (mut twins, kernels, team, _) = stock();
     add(&mut twins, &kernels, team, 8);
     kernels.check(&twins);
-    assert_eq!([6, 7, 8].map(|i| kernels.calls[i].load(SeqCst)), [1, 2, 1]);
-    assert_eq!(twins.reports[1].speculated_rejected, 3);
-    assert_eq!(twins.reports[1].speculated_accepted, 25);
+    assert_eq!([6, 7, 8].map(|i| kernels.calls[i].load(SeqCst)), [1, 1, 1]);
+    assert_eq!(twins.reports[1].dag_waves, 2);
 }
 
 #[test]
@@ -245,8 +248,7 @@ fn resizing_stock_retains_disjoint_kernels_through_child_preemption() {
         |at| kernels.start(at == 1),
     );
     kernels.check(&twins);
-    assert!(twins.reports[1].retained_across_rescan >= 3);
-    assert_eq!(twins.reports[1].speculated_rejected, 0);
+    assert!(twins.reports[1].dag_nodes_executed >= 4);
 }
 
 #[test]
@@ -302,9 +304,9 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
             .derived(
                 plan.emits(ITEM)
                     .disclosed_emission(ITEM, PARENT)
-                    .ranked(RANK, OWNER, 0),
+                    .ranked_auto(RANK, OWNER, &[], &[]),
             )
-            .derived(child.ranked(RANK, OWNER, 2))
+            .derived(child.ranked_auto(RANK, OWNER, &[], &[]))
             .build()
             .unwrap(),
     );

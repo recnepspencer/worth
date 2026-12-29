@@ -58,7 +58,10 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                 .inherit_through(RelationKind::new(STEP_OF))
                 .inherit_through(RelationKind::new(EMIT_OF)),
         )
-        .derived(rank_decl)
+        .derived(rank_decl.footprint(STEP_RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .derived(
             DerivedDecl::tracked(STEP_EMIT, |reads, subject| {
                 let Some(owner) = reads.get(subject, STEP_OWNER)? else {
@@ -74,7 +77,7 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                 )?;
                 Ok(DerivedOutput::Absent)
             })
-            .ranked(STEP_RANK, STEP_OWNER, 0)
+            .ranked_auto(STEP_RANK, STEP_OWNER, &[], &[])
             .emits(EMITTED)
             .disclosed_emission(EMITTED, EMIT_OWNER),
         )
@@ -91,7 +94,7 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                     u64::try_from(earlier.len()).unwrap(),
                 )]))
             })
-            .ranked(STEP_RANK, STEP_OWNER, 1),
+            .ranked_auto(STEP_RANK, STEP_OWNER, &[], &[STEP_EMIT]),
         )
         .build()
         .unwrap();

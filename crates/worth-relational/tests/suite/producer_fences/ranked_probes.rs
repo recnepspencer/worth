@@ -23,8 +23,15 @@ fn check(builder: SchemaBuilder, aspect: SchemaAspectId, query: IndexQuery, move
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
         .aspect(projection)
-        .derived(index)
-        .derived(select.ranked(RANK, OWNER, 1).reads_authored_indexes())
+        .derived(index.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
+        .derived(
+            select
+                .ranked_auto(RANK, OWNER, &[], &[])
+                .reads_authored_indexes(),
+        )
         .build()
         .unwrap();
     let db = Race::new(schema);

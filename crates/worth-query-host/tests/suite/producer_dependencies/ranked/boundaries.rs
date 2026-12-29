@@ -14,6 +14,9 @@ enum Peer {
 
 fn cross_boundary(read: Peer) {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Entry::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Posted, Entry>(move |r, id| {
             if let Some(target) = r.field(id, Entry::CARRY)? {
                 let visible = match read {
@@ -72,11 +75,11 @@ fn incoming_links_cannot_cross_a_forward_rank() {
 // Same persisted names and field layouts, opposite stage order.
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, after(Amounts))]
 pub struct Balance;
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 0)]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT)]
 pub struct Amounts;
 
 worth_program! {
@@ -91,6 +94,9 @@ worth_program! {
 
 fn reversed(disk: &RamDisk) -> Result<Home<Reversed>, Error> {
     Home::<Reversed>::builder(RamMedia::new(disk), config())
+        .footprint(Entry::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Balance, Entry>(|r, id| {
             // The reader is declared first. Catching a blocked read must
             // never turn the temporary zero into its committed value.

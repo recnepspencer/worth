@@ -2,11 +2,11 @@ use super::*;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Inspection::POSITION,owner=Inspection::TRACK,stage=2)]
+ rank=Inspection::POSITION,owner=Inspection::TRACK)]
 pub struct Prefix;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.read_prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=4)]
+ rank=Booking::POSITION,owner=Booking::TRACK, after(Prefix))]
 pub struct ReadPrefix;
 
 worth_program! {
@@ -22,6 +22,9 @@ worth_program! {
 #[test]
 fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected() {
     let home = Home::<Ordered>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Split, Booking>(split)
         .produce::<Prefix, Inspection>(|r, _| Ok(r.earlier::<Inspection>()?.len() as u64))
         .produce::<ReadPrefix, Inspection>(|r, id| {
@@ -77,30 +80,4 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(counts(), [32, 32, 20, 20]);
-}
-
-#[derive(WorthProducer)]
-#[worth(producer="schedule.premature", evaluation=fresh, output=u64, reads(Inspection),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
-pub struct Premature;
-
-worth_program! {
-    pub struct Unordered;
-    name:"premature.schedule",
-    entities:[Track,Booking,Inspection,Span],
-    actions:[Edit],
-    producers:[Split,Premature],
-    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[test]
-fn an_emitted_subject_cannot_declare_its_writers_stage() {
-    let opened = Home::<Unordered>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Split, Booking>(split)
-        .produce::<Premature, Inspection>(|_, _| Ok(0))
-        .open();
-    assert!(
-        matches!(opened,Err(Error::Relational(inner)) if matches!(*inner,
-        worth_relational::Error::Schema("expected a later stage of the emitting root")))
-    );
 }

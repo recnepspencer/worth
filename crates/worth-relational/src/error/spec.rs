@@ -85,6 +85,7 @@ impl Error {
             Self::Shape { .. } => ErrorSpec::new("REL_SHAPE", Validation, FINAL, SAFE, 422, "Write exactly the fields the aspect declares."),
             Self::ReservedCluster(_) => ErrorSpec::new("REL_RESERVED_CLUSTER", Validation, FINAL, SAFE, 422, "Use a cluster below the reserved range."),
             Self::InvalidInitialOwner(_) => ErrorSpec::new("REL_INITIAL_OWNER", Validation, FINAL, SAFE, 422, "Supply one owner with distinct nonempty grants on CreateOnly."),
+            Self::MissingRankedFootprint {..} => ErrorSpec::new("REL_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare a global barrier."),
             Self::Schema(_) => ErrorSpec::new("REL_SCHEMA", Validation, FINAL, SAFE, 422, "Fix the schema declaration the message names."),
             Self::ClassMoveLimit { .. } => ErrorSpec::new("REL_CLASS_MOVE_LIMIT", Unavailable, FINAL, ORACLE, 503, "Raise the class move child limit or move a smaller class."),
             Self::Law { .. } => ErrorSpec::new("REL_LAW", GraphLaw, FINAL, ORACLE, 422, "Change the write so it keeps the relation's declared laws."),

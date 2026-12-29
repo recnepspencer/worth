@@ -68,7 +68,6 @@ pub(crate) fn commit_phase(
     for (node, _) in invalidation.crossed() {
         if let Some(target) = state.target_of(node) {
             reached.insert(target);
-            state.crossed_targets.insert(target);
         }
     }
     if canonical {

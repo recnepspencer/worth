@@ -1,6 +1,4 @@
-//! One producer's unsettled nodes in dispatch order. The tree is persistent,
-//! so a speculative chain forks the whole ready set in O(1) and maintains
-//! its own later stages by the same edits the canonical frontier makes.
+//! One producer’s unsettled nodes in dispatch order.
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 use worth_signal::NodeId;
 
@@ -9,7 +7,6 @@ use crate::derived::wave::OrderKey;
 /// `None` sorts before every node of its order.
 type Place = (OrderKey, Option<NodeId>);
 
-#[derive(Clone)]
 pub(super) struct Queue(PTree<Place, (), Count, HeapNodeStore>);
 
 impl Queue {

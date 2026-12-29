@@ -122,6 +122,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                         | Value::Str(_)
                         | Value::Int(_)
                         | Value::Paths(_)
+                        | Value::GlobalBarrier(_)
                         | Value::Partitioned(..)
                         | Value::Float(_)
                         | Value::List(_) => quote!(::core::option::Option::None),

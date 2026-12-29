@@ -9,7 +9,6 @@ mod names;
 mod publish;
 mod reads;
 mod ready;
-mod speculate;
 mod wakes;
 
 use std::collections::BTreeSet;
@@ -121,7 +120,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         moved: Vec::new(),
         reseeded: false,
         projected: Default::default(),
-        private: false,
         canonical,
         state,
         indexes,
@@ -144,7 +142,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);
-    let mut first_blocked = false;
     let mut prefix = dag::Prefix::default();
     let mut ready = OrderedReady::new();
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
@@ -174,7 +171,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 (&stages.materialized.1, roots, &parents),
                 work,
                 publication.report,
-                (std::mem::take(&mut first_blocked), dispatch),
+                dispatch,
             )?;
             opening.record(&stages.state, parents, &mut publication.tx.rows);
             match stage {
@@ -197,18 +194,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 NextStage::Dag(nodes) => {
                     publication.dag(&mut stages, (nodes, &mut ready), work, &mut prefix)?;
                     stages.ingest_ready(&mut ready, &schema, preview)?;
-                }
-                NextStage::Speculate(window) => {
-                    first_blocked = publication.speculate_undeclared(
-                        &mut stages,
-                        &mut ready,
-                        work,
-                        window,
-                        preview,
-                    )?;
-                    if !ready.is_empty() || stages.state.has_unsettled() {
-                        continue;
-                    }
                 }
             }
         } else {
@@ -253,9 +238,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
         stages.materialized.0 = tx.rows.changes()?;
     }
-    report.speculated_rejected = report
-        .speculated_attempted
-        .saturating_sub(report.speculated_accepted);
     report.footprint_updates += stages.finish_footprints(tx)?;
     let scans = stages.state.footprints.take_directory_scans();
     report.footprint_directory_scans += scans;
@@ -286,8 +268,6 @@ struct Stages<'a> {
     moved: Vec<EntityId>,
     reseeded: bool,
     projected: crate::derived::wave::Projections,
-    /// A worker writes only its own phases and stops at a cold miss.
-    private: bool,
     canonical: bool,
     state: DerivedState,
     indexes: Option<crate::indexes::IndexSet>,

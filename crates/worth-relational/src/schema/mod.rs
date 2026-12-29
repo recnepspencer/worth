@@ -16,6 +16,7 @@ mod ranks;
 mod retained_edges;
 mod rollout;
 mod stages;
+pub(crate) use stages::Binding;
 mod stats;
 pub use retained_edges::RelationEnds;
 pub use stats::SettlementStats;
@@ -79,7 +80,7 @@ struct Catalog {
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
     ranks: BTreeMap<TableId, SchemaAspectId>,
     rank_parents: BTreeMap<TableId, SchemaAspectId>,
-    footprints: BTreeMap<TableId, BTreeMap<u16, Option<stages::Binding>>>,
+    footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
     indexes: Vec<IndexDecl>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,

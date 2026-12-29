@@ -5,7 +5,7 @@ use worth_query_host::{ProducerReads, RowSet, Unproduced};
 
 #[derive(WorthProducer)]
 #[worth(producer="allotment.allot",evaluation=fresh,output=Vec<u64>,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"))]
 pub struct Allot;
 
 worth_program! {
@@ -313,7 +313,7 @@ fn another_owners_lower_ranks_look_the_same_as_an_absent_owner() {
 
 #[derive(WorthProducer)]
 #[worth(producer="allotment.allot",version=2,evaluation=fresh,output=Vec<u64>,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"))]
 pub struct RevisedAllot;
 
 worth_program! {

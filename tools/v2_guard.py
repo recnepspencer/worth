@@ -267,6 +267,7 @@ class Guard(SourceChecks):
                 self.error("crates/worth-net/Cargo.toml", "serde_json is banned in the binary transport")
         courts = {pathlib.Path(m).name for m in workspace if m.startswith("courts/")}
         for member in workspace:
+            self.check_ranked_contracts(member)
             name = pathlib.Path(member).name
             if member.startswith("courts/"):
                 continue

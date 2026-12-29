@@ -38,6 +38,15 @@ fn emitted_cells_release_parallel_mesh_and_mass_before_join_and_finish() {
 }
 
 pub(super) fn layered() -> u64 {
+    run_layers(1)
+}
+
+#[test]
+fn disjoint_ranked_pipelines_share_one_frontier() {
+    assert_eq!(run_layers(32), 18);
+}
+
+fn run_layers(count: u64) -> u64 {
     let gate = Arc::<Gate>::default();
     let sibling = |gate: Arc<Gate>, extra: u64| {
         move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id: EntityRef<Booking>| {
@@ -84,11 +93,15 @@ pub(super) fn layered() -> u64 {
                 calendar: 1,
                 support: 1,
             })?;
+            for position in 2..=count {
+                d.insert(booking(track, position, 0, 2, position as f64 * 10.0))?;
+            }
             d.insert(booking(track, 1, 0, 2, 1.0))
         })
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 1);
+    assert_eq!(receipt.derived().dag_nodes_executed as u64, count);
     s.pin().unwrap().produced::<Finish, _>(id).unwrap().unwrap()
 }
 
@@ -112,6 +125,9 @@ worth_program! {
 #[test]
 fn same_item_cycle_refuses_open_before_evaluation() {
     let opened = Home::<Cycle>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Left, Booking>(|_, _| unreachable!())
         .produce::<Right, Booking>(|_, _| unreachable!())
         .open();
@@ -135,7 +151,7 @@ pub struct Add {}
 pub struct Amount;
 #[derive(WorthProducer)]
 #[worth(producer="layers.copy",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK,after(Amount))]
+ rank=Reader::POSITION,owner=Reader::TRACK,after(Amount), footprint = global("a copy may depend on any booking in the partition"))]
 pub struct CopyAmount;
 worth_program! {
     pub struct SharedRank;
@@ -148,11 +164,11 @@ worth_program! {
 
 #[derive(WorthProducer)]
 #[worth(producer="layers.span",evaluation=fresh,output=u64,reads(Booking),required,emits(Span),
- rank=Booking::POSITION,owner=Booking::TRACK)]
+ rank=Booking::POSITION,owner=Booking::TRACK, footprint=global("publish spans across the peer partition"))]
 pub struct ProjectSpan;
 #[derive(WorthProducer)]
 #[worth(producer="layers.peer",evaluation=fresh,output=u64,reads(Reader,Booking,Span),required,
- rank=Reader::POSITION,owner=Reader::TRACK,after(ProjectSpan))]
+ rank=Reader::POSITION,owner=Reader::TRACK,after(ProjectSpan),footprint=global("read across all peer spans"))]
 pub struct ReadPeer;
 worth_program! {
     pub struct PeerIndex;
@@ -167,8 +183,6 @@ worth_program! {
 fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<PeerIndex>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .footprint(Booking::POSITION, |_| Footprint::All)
-        .footprint(Reader::POSITION, |_| Footprint::All)
         .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
@@ -228,4 +242,75 @@ fn a_stage_does_not_admit_an_equal_rank_on_another_root() {
             "{result:?}"
         );
     }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="layers.audit",evaluation=fresh,output=u64,reads(Booking),required,
+ rank=Booking::POSITION,owner=Booking::TRACK,footprint=global("must inspect whole partition"))]
+pub struct Audit;
+worth_program! {
+    pub struct Audits;
+    name:"layers.audits",
+    entities:[Track,Booking],
+    actions:[Edit],
+    producers:[Audit],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
+    let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let observed = runs.clone();
+    let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
+    let home = Home::<Audits>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+        .produce::<Audit, Booking>(move |r, id| {
+            let rank = r.field(id, Booking::POSITION)?;
+            observed.lock().unwrap().push(rank);
+            Ok(rank)
+        })
+        .open()?
+        .0;
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            for position in (1..=4).rev() {
+                d.insert(booking(track, position, 0, 2, position as f64))?;
+            }
+            Ok(())
+        })?
+        .executed()?;
+    assert_eq!(*runs.lock().unwrap(), [1, 2, 3, 4]);
+    assert_eq!(receipt.derived().dag_waves, 4);
+    assert_eq!(receipt.derived().max_in_flight, 1);
+    Ok(())
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="layers.hidden",evaluation=fresh,output=u64,reads(Booking),reads_earlier(Span),
+ required,rank=Booking::POSITION,owner=Booking::TRACK,after(Cells))]
+pub struct Hidden;
+worth_program! {
+    pub struct FalsePrefix;
+    name:"layers.false_prefix",
+    entities:[Track,Booking,Span],
+    actions:[Edit],
+    producers:[Hidden,Cells],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn earlier_reads_cannot_hide_a_same_item_input() {
+    let opened = Home::<FalsePrefix>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |p| Footprint::Keys(vec![p]))
+        .produce::<Hidden, Booking>(|_, _| unreachable!())
+        .produce_rows::<Cells, Booking>(|_, _, _| unreachable!())
+        .open();
+    assert!(
+        matches!(opened,Err(Error::Unsupported{item:"layers.hidden",why}) if why.contains("reads_earlier"))
+    );
 }

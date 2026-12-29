@@ -56,11 +56,6 @@ impl Draft {
         }
     }
 
-    /// A private write set over the settled prefix, with the original fences.
-    pub(crate) fn over_prefix(&self, prefix: &RowSpace) -> Self {
-        Self::from_candidate(Arc::new(RowCandidate::over_prefix(self.base(), prefix)))
-    }
-
     pub(crate) fn adopt(&mut self, observed: ReadSet) {
         if let Some(reads) = observed.release.into_inner() {
             self.reads.release.get_or_init(Arc::default).include(&reads);
@@ -127,7 +122,7 @@ impl Draft {
         if let Entry::Vacant(entry) = self.reads.points.entry(Reverse(*key)) {
             let base = self.candidate.base().get(key)?;
             entry.insert(base.as_ref().map(super::Atom::stamp));
-            return self.candidate.after_read(key, base);
+            return Ok(self.candidate.after_read(key, base));
         }
         self.candidate.get(key)
     }

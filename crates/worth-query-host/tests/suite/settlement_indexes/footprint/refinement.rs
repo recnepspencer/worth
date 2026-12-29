@@ -8,7 +8,7 @@ use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.resolve",evaluation=fresh,output=i64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct ResolveOffset;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.occupy",evaluation=fresh,output=u64,reads(Booking),required,
@@ -147,7 +147,6 @@ fn assert_plan(report: DerivedReport, counts: &Counts, waves: usize) {
     // One prerequisite wave, followed by the consumer frontiers.
     assert_eq!(report.dag_waves, 1 + waves);
     assert_eq!(report.dag_nodes_executed, 4);
-    assert_eq!(report.speculated_attempted, 0);
     let mut calls = std::mem::take(&mut *counts.calls.lock().unwrap());
     calls.sort_unstable();
     assert_eq!(calls, [1, 2]);
@@ -178,14 +177,7 @@ fn independent_consumers_overlap_after_resolution_and_checkpoint_identically() {
         let counts = Arc::<Counts>::default();
         let home = layout(&disk, workers, 6, counts.clone(), 1);
         let (_, _, report) = seed(&home, 6);
-        assert_eq!(
-            (
-                report.dag_waves,
-                report.dag_nodes_executed,
-                report.speculated_attempted
-            ),
-            (2, 14, 0)
-        );
+        assert_eq!((report.dag_waves, report.dag_nodes_executed), (2, 14));
         let mut calls = counts.calls.lock().unwrap().clone();
         calls.sort_unstable();
         assert_eq!(calls, [0, 1, 2, 3, 4, 5, 6]);
@@ -206,7 +198,7 @@ fn underreported_intersection_waits_for_the_upstream_edit() {
 }
 
 #[test]
-fn a_projection_alone_tracks_the_source_and_requires_registration() {
+fn a_stage_projection_tracks_the_source_and_requires_registration() {
     let make = || {
         Home::<Layout>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<ResolveOffset, Booking>(|r, id| r.field(id, Booking::START))
@@ -214,16 +206,17 @@ fn a_projection_alone_tracks_the_source_and_requires_registration() {
     };
     assert!(make().open().is_err());
     let home = make()
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .stage_footprint::<Occupy>(1, |x| Footprint::Interval { low: x, high: x }.into())
         .open()
         .unwrap()
         .0;
     let (s, ids, initial) = seed(&home, 2);
-    // With no authored default, the three prerequisite roots are barriers.
-    // The three distinct offsets share the next wave.
-    assert_eq!(initial.dag_waves, 4);
+    // Three disjoint roots and three distinct offsets take one wave each.
+    assert_eq!(initial.dag_waves, 2);
     let report = change(&s, ids[0], false, true).unwrap();
     assert_eq!(report.dag_nodes_executed, 2);
     assert_eq!(report.dag_waves, 2);
-    assert_eq!(report.speculated_attempted, 0);
 }

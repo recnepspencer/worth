@@ -13,6 +13,7 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
                 Footprint::Keys(vec![rank])
             }
         })
+        // v2-guard: global-footprint test rank fences even with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
         .produce::<Place, Booking>(move |r, id| {
             if r.field(id, Booking::MARKER)? {
@@ -68,7 +69,7 @@ use super::super::stages::{Add, Reader};
 
 #[derive(WorthProducer)]
 #[worth(producer="shop.datum",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=4)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Datum;
 #[derive(WorthProducer)]
 #[worth(producer="shop.envelope",evaluation=fresh,output=u64,reads(Booking),required,
@@ -76,7 +77,7 @@ pub struct Datum;
 pub struct Envelope;
 #[derive(WorthProducer)]
 #[worth(producer="shop.locate",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK,stage=0)]
+ rank=Reader::POSITION,owner=Reader::TRACK, after(Envelope))]
 pub struct Locate;
 #[derive(WorthProducer)]
 #[worth(producer="shop.cut",evaluation=fresh,output=u64,reads(Reader),required,

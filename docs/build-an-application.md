@@ -1240,8 +1240,8 @@ Use `Exact` or closed `Range` on a multikey index, `Stab` on intervals,
 ordered keys. Empty answers track the same predicate. The name lookup
 tracks the exact live holder. Use `resolve_name` for lineage traversal.
 
-**Deriving stages.** Omit the stage when declaring a ranked producer to let
-schema assembly choose its earliest layer. For example, suppose a
+**Deriving stages.** Schema assembly always assigns each ranked producer
+to its earliest layer. Manual stage numbers are rejected. For example, suppose a
 producer called `Cells` emits `Span`. The following reader can probe the
 spatial index on the emitted rows, including its own rank.
 
@@ -1257,10 +1257,18 @@ A second reader of those same cells can run alongside `Mesh`. For scalar
 dependencies on the same item add `after(Mesh, MassProperties)` to the
 consumer's attribute and read those outputs with `reads.produced`.
 Reading a producer's own emitted table means reading earlier ranks.
-Open refuses a cycle with `Error::ProducerStageCycle`. Explicit `stage`
-numbers remain available, including for cross-rank reads of later stages.
+Open refuses a cycle with `Error::ProducerStageCycle`. A producer's
+stage is the length of its longest path through emission, read, managed
+index, `after` and footprint dependencies. Registration order has no effect.
 
-**Declaring footprints.** Bind a cheap, deterministic projection of one
+**Declaring footprints.** Every ranked producer needs a scheduling
+contract. `HomeBuilder::open` returns `Error::Schema { producer, root }`
+when a binding is missing. An authored root projection is inherited by
+all stages without an override. A producer naming a source must also
+register its own `stage_footprint`, even when the root has a projection.
+A sibling's override cannot satisfy a missing declaration.
+
+Bind a cheap, deterministic projection of one
 open authored field on the ranked root. For a stored `SpatialBox<3>` the
 binding can be as small as this.
 
@@ -1303,13 +1311,12 @@ The closure receives the current field value. WORTH automatically takes
 the union of old and new postings for an edit, including when a box
 moves away from another item or shrinks. A reachable clean item can
 delay a later dirty root without running its producer until it wakes.
-In a mixed pipeline each ranked table without a declaration acts as
-`Footprint::All`. A change to the projection field updates the index
+A change to the projection field updates the index
 even when no producer reads that field. Inverted bounds and nonfinite
 coordinates refuse the edit before the checkpoint can retain them.
 
-The checkpoint shares paged postings across forks. When enabling
-footprints or changing the projection field, WORTH rebuilds missing or
+The checkpoint shares paged postings across forks. When changing the
+projection field, WORTH rebuilds missing or
 incompatible postings from the branch's committed rows on first use.
 If the closure changes for the same field, call
 `builder.footprint_versioned(Feature::BOUNDS, 2, project)` and increment
@@ -1337,9 +1344,25 @@ let builder = builder
 The first argument versions the projection. Register both producers as
 usual. The callback receives the declared source's output type. The
 source must be an open ranked output on this root, small enough to
-materialize inline. A missing projection or a fixed stage at or before
-the source refuses open. Automatic stages include the source edge in
-cycle detection and longest-path inference.
+materialize inline. The source edge participates in cycle detection
+and longest-path inference.
+
+For an independently authored child use `rank = Booking::POSITION`,
+`owner = Task::BOOKING` and `reads(Task, Booking)`. A projection on
+`Booking` covers the child. To refine it, add `footprint = ComputeBounds`
+where `ComputeBounds` produces one value per ranked booking. Register
+`stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
+WORTH tracks the parent's output and reprojects when it changes. A
+per-child output cannot supply a unique image for the whole root.
+
+**Ordering a whole partition.** For a stage that must inspect every
+rank, declare `footprint = global("must inspect whole partition")` in
+its producer attribute. This serializes the stage across ranks. An
+empty or whitespace-only reason fails compilation. A conditional
+`Footprint::All` is useful for a particular item with global impact.
+The source guard rejects an unconditional `Footprint::All`
+projection unless the preceding line gives a reason in a
+`// v2-guard: global-footprint <reason>` comment.
 
 **Using an earlier rank's finished output.** An edit at stage zero
 can need a span projected at stage one of an earlier revision. Give
@@ -1356,17 +1379,16 @@ Use `referencing` to name individual prerequisites. A point read or
 `probe_earlier` can consume their later-stage outputs and postings.
 A reference orders the reader but does not filter an index probe by
 publisher. The probe still covers the visible strict prefix of its
-partition. Use a fixed stage for an edit that reads its own downstream
-writer's emitted table at lower ranks only. Automatic inference treats
-that table as a same-item input.
+partition. Declare `reads(Edit), reads_earlier(Span)` when an edit reads
+a downstream writer's spans only at strictly earlier ranks. This keeps
+the disclosure check and avoids a false same-item cycle. Use
+`reads(Edit, Span)` for same-item dependencies.
 
 WORTH finishes every stage in the ready prefix of each partition before
 advancing past a blocked rank. Within that prefix it settles lower stages
 first, then projects each dependent stage from its tracked source. In the
 example, the base finishes first. Independent edits can run together.
-An explicit authored `Footprint::All` on every root orders every chain.
-Without an authored declaration the default barrier applies within
-each stage and declares no cross-stage rank dependencies.
+A global barrier on the first stage orders every chain in its partition.
 
 A single-stage partition runs one dependency graph. Two independent
 chains of 16 roots each take 16 waves, even if their ranks are grouped
@@ -1405,11 +1427,7 @@ root dispatches respectively. With stage projections each stage has its
 own frontiers. Two disjoint consumers following one resolution wave
 therefore report two waves in total. Stage batches count separately.
 
-Without a footprint, each ranked chain can use a worker to evaluate against its own
-private emissions. Settlement checks each result in rank and stage order.
-Use `committed.derived()` to inspect `speculated_attempted`,
-`speculated_accepted`, `speculated_rejected`, and `retained_across_rescan`
-in ranked buckets. `settlement_waves` counts dispatched batches and
+`settlement_waves` counts dispatched batches and
 `max_in_flight` counts the largest batch of rank chains. These counters
 describe this execution only and do not enter the commit or its digest.
 

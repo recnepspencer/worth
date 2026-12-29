@@ -127,14 +127,14 @@ pub struct Tags;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.layout", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 0)]
+        reads(Member, Stud), reads_earlier(Peg), required, emits(Stud), rank = Member::POSITION,
+        owner = Member::FRAME)]
 pub struct Layout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.raise", evaluation = fresh, output = u64,
         reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, stage = 1)]
+        owner = Member::FRAME)]
 pub struct Raise;
 
 /// Unranked: its subjects are emitted studs.

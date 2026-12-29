@@ -73,7 +73,8 @@ pub enum Role {
 pub struct Names;
 #[derive(WorthProducer)]
 #[worth(producer="document.transform",evaluation=fresh,output=u64,reads(Edit,Span),required,
- emits(Span),rank=Edit::POSITION,owner=Edit::DOCUMENT,stage=0)]
+ emits(Span),rank=Edit::POSITION,owner=Edit::DOCUMENT,
+ footprint=global("arbitrary predecessor edges can span the entire document"))]
 pub struct Transform;
 #[derive(WorthAction)]
 #[worth(action = "document.change", writes(Edit, Document, DependsOn))]

@@ -20,14 +20,6 @@ pub struct DerivedReport {
     /// Settlement passes. Scalar chains settle together, while a new
     /// generation of subjects starts a further pass in the same commit.
     pub phases: u64,
-    /// Ranked buckets tried on private snapshots, including rejected work.
-    pub speculated_attempted: usize,
-    /// Private buckets reused at the canonical frontier.
-    pub speculated_accepted: usize,
-    /// Attempts discarded, including invalidated suffixes.
-    pub speculated_rejected: usize,
-    /// Reused buckets that waited through a frontier change.
-    pub retained_across_rescan: usize,
     /// Evaluation batches, including serial fallback and projection passes.
     pub settlement_waves: usize,
     /// Kahn frontiers that executed ranked work, including partial frontiers.
@@ -41,7 +33,7 @@ pub struct DerivedReport {
     /// Ordered rank lookups performed while maintaining the scheduler frontier.
     pub rank_lookups: u64,
     /// Nodes and producer queues the scheduler looked at, over every
-    /// canonical and speculative decision of this commit. Always zero for a
+    /// dispatch decision of this commit. Always zero for a
     /// schema that settles rows across owners, where it would count them.
     pub scheduler_visits: u64,
     /// Largest number of rank chains dispatched together (one for serial work).

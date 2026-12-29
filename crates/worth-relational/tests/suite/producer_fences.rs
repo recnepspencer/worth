@@ -269,8 +269,15 @@ fn ranked_schema() -> Schema {
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
         .aspect(projection)
-        .derived(index)
-        .derived(elect.ranked(RANK, OWNER, 1).reads_authored_indexes())
+        .derived(index.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
+        .derived(
+            elect
+                .ranked_auto(RANK, OWNER, &[], &[])
+                .reads_authored_indexes(),
+        )
         .build()
         .unwrap()
 }

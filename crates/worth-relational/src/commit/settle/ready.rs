@@ -4,14 +4,12 @@
 //! A node enters once when it is marked or declared and leaves once when it
 //! settles or its target goes. Choosing a stage seeks the producers' queues
 //! instead of visiting the remaining population, so `N` distinct ranks cost
-//! `O(N log N)` whether they settle one by one, in speculative chains
-//! or, for a refined schema, through the prefix that `ranked` feeds.
+//! `O(N log N)` whether they settle one by one or, for a refined schema, through the prefix that `ranked` feeds.
 mod follow;
 mod history;
 mod order;
 mod queue;
 mod ranked;
-mod window;
 
 use std::collections::BTreeMap;
 
@@ -35,19 +33,14 @@ pub(super) const FIRST: OrderKey = (0, 0, 0);
 pub(super) enum NextStage {
     Settled(Vec<NodeId>),
     Dag(Vec<NodeId>),
-    /// Orders, not nodes: a chain applied before another in the same window
-    /// may replace the graph and every node of it.
-    Speculate(Vec<OrderKey>),
     Withheld,
     Idle,
 }
 
-#[derive(Clone)]
 pub(super) struct OrderedReady {
     entries: PTree<NodeId, (u32, OrderKey), Count, HeapNodeStore>,
     queues: BTreeMap<u32, Queue>,
-    /// Empty unless the schema is refined, which never speculates: a fork
-    /// for a speculative chain has nothing here to copy.
+    /// Refined stages draw their ready prefix from this set.
     pub(super) ranked: Ranked,
     pub(super) rank_lookups: u64,
     /// Nodes and queues visited by every decision above.
@@ -225,7 +218,7 @@ impl OrderedReady {
         roots: (&RowSpace, &IndexSet, &crate::schema::Parents<'_>),
         work: &Work,
         report: &mut DerivedReport,
-        (first_blocked, dispatch): (bool, Dispatch<'_>),
+        dispatch: Dispatch<'_>,
     ) -> Result<NextStage, Error> {
         if self.is_empty() {
             return Ok(
@@ -263,15 +256,8 @@ impl OrderedReady {
                 return Ok(NextStage::Dag(ranked));
             }
         }
-        let width = work.policy().max_workers().get();
-        if !schema.has_footprints() && width > 1 && !first_blocked {
-            let window = self.speculation_window(state, schema, width)?;
-            if window.len() >= 2 {
-                return Ok(NextStage::Speculate(window));
-            }
-        }
         let canonical = matches!(dispatch, Dispatch::Commit);
-        let work = (work, first_blocked, canonical);
+        let work = (work, canonical);
         let accepted = self.settle_first(state, schema, roots, work, report)?;
         Ok(if accepted.is_empty() {
             NextStage::Idle
@@ -285,7 +271,7 @@ impl OrderedReady {
         state: &mut DerivedState,
         schema: &Schema,
         roots: (&RowSpace, &IndexSet, &crate::schema::Parents<'_>),
-        (work, first_blocked, canonical): (&Work, bool, bool),
+        (work, canonical): (&Work, bool),
         report: &mut DerivedReport,
     ) -> Result<Vec<NodeId>, Error> {
         let (mut cycle, mut from, mut ordered) = (None, Some(FIRST), false);
@@ -318,9 +304,6 @@ impl OrderedReady {
                     entity: target.1,
                     output: decl.output(),
                 });
-            }
-            if first_blocked && tier == 1 {
-                continue;
             }
             let (witnessed, own): (Vec<_>, Vec<_>) = nodes
                 .into_iter()

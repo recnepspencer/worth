@@ -27,7 +27,7 @@ fn sealed(
         Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
     });
     let reader = if ranked {
-        reader.ranked(RANK, OWNER, 1)
+        reader.ranked_auto(RANK, OWNER, &[], &[])
     } else {
         reader
     };
@@ -58,10 +58,13 @@ fn sealed(
         .partition_index(LATER, OWNER)
         .aspect(by_rank)
         .aspect(by_place)
-        .derived(ranks)
+        .derived(ranks.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .derived(places)
         .derived(reader.reads_indexes())
-        .derived(later.ranked(RANK, OWNER, 2))
+        .derived(later.ranked_auto(RANK, OWNER, &[], if ranked { &[WINNER] } else { &[] }))
         .build()
         .unwrap();
     let db = Race::new(schema);
@@ -199,9 +202,16 @@ fn the_end_of_an_earlier_rows_link_is_not_itself_a_later_read() {
         .aspect(AspectDecl::field(CHOICE, MEMBER, FieldPolicy::Open))
         .relation(RelationDecl::new(CHOSEN, MEMBER, TEAM))
         .aspect(by_rank)
-        .derived(ranks)
-        .derived(count.ranked(RANK, OWNER, 1))
-        .derived(choose.emits_link(CHOSEN).ranked(RANK, OWNER, 2))
+        .derived(ranks.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
+        .derived(count.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(
+            choose
+                .emits_link(CHOSEN)
+                .ranked_auto(RANK, OWNER, &[], &[WINNER]),
+        )
         .build()
         .unwrap();
     let db = Race::new(schema);
