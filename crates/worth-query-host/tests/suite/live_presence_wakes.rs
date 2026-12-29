@@ -4,6 +4,7 @@
 //! withheld from it. Its presence is a row of
 //! no fields the release fence tells wherever the row is visible; the
 //! birth or removal of a row the reader may not see wakes nothing.
+//! A record watch keeps a move its refused call drained for the next one.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -16,7 +17,12 @@ use worth_query_host::{
     Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, ScopeKey, Session,
 };
 
-use super::fixture::{config, grant, principal, Held, Seen, EDITOR, SCOPE, VIEWER};
+use worth_value::Value;
+
+use super::fixture::{
+    config, config_at, grant, open_on, principal, text, Edit, Held, RefusedReads, Seen, Unit,
+    EDITOR, SCOPE, VIEWER,
+};
 
 /// A marker whose one field is optional and open.
 #[derive(WorthSchema)]
@@ -198,4 +204,54 @@ fn the_birth_and_removal_of_rows_the_reader_may_not_see_wake_nothing() {
         1,
         "only the first page was evaluated"
     );
+}
+
+/// How a watch refused its `nth` wall reading answers a record write, and,
+/// when `switches`, its watcher's switch of branch: whether that call failed
+/// (`None` when it read less often), its answer or the next one's, and the
+/// one after.
+fn watched_past(switches: bool, nth: u64) -> (Option<bool>, [bool; 2]) {
+    let clock = RefusedReads::new();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let watcher = home.session(editor.principal()).unwrap();
+    let side = editor.branches().create("side").unwrap();
+    let key = [Value::text("mm")];
+    let mut watch = home.watch_record::<Unit>(&watcher, &key, || {}).unwrap();
+    assert!(!watch.changed().unwrap());
+    if switches {
+        watcher.branches().switch(side).unwrap();
+    } else {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.put_record(Unit {
+                    code: text("mm"),
+                    per_metre: 1000,
+                    supplier: None,
+                })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    }
+    let (first, reached) = clock.refusing(nth, || watch.changed());
+    let failed = reached.then_some(first.is_err());
+    let told = first.unwrap_or_else(|_| watch.changed().unwrap());
+    (failed, [told, watch.changed().unwrap()])
+}
+
+#[test]
+fn a_record_watch_refused_at_any_step_answers_the_move_once() {
+    for switches in [false, true] {
+        let runs: Vec<_> = (1..=16).map(|nth| watched_past(switches, nth)).collect();
+        for (at, (_, told)) in runs.iter().enumerate() {
+            assert_eq!(*told, [true, false], "switches {switches}, step {at}");
+        }
+        let failed: Vec<bool> = runs.iter().map_while(|(failed, _)| *failed).collect();
+        assert!(failed.len() < runs.len() && failed.contains(&true));
+        // The step entering the branch followed lies between two drains.
+        assert_eq!(
+            failed.windows(3).any(|w| w == [false, true, false]),
+            switches
+        );
+    }
 }

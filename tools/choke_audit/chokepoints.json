@@ -324,6 +324,24 @@
       "why": "bypasses the pinned history methods through a qualified ReadView call"
     },
     {
+      "id": "live-cursor-drain",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "receivers": ["cursor"], "names": ["poll"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/live/changes.rs", "fn": "Changes::poll"},
+        {"file": "crates/worth-query-host/src/live/page.rs", "fn": "Live::drive"},
+        {"file": "crates/worth-query-host/src/live/record.rs", "fn": "RecordWatch::changed"}
+      ],
+      "why": "drains a live cursor outside the three readers that settle its debt; a new reader must call `LiveCursor::delivered` once it told what the cursor owed, and never before"
+    },
+    {
+      "id": "live-cursor-drain-qualified",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "path", "paths": [["LiveCursor", "poll"]]},
+      "allow": [],
+      "why": "drains a live cursor through a qualified call, past the rule that confines its three readers"
+    },
+    {
       "id": "host-spine-write-doors",
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"]},

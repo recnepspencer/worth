@@ -14,6 +14,11 @@
 //! A cursor narrowed to a footprint keeps every subscription it follows
 //! its session through narrowed alike, so a commit changing nothing its
 //! handle reads wakes it on no branch. It counts the wakes it delivers.
+//!
+//! Draining the subscription forgets what it held, so the cursor keeps
+//! every disclosed movement as a debt until its handle says it was
+//! [`delivered`](LiveCursor::delivered): a poll that fails after a drain
+//! leaves the change to the next one.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +32,7 @@ use worth_value::Timestamp;
 use crate::home::{Core, DisclosureFingerprint, Standing};
 use crate::Error;
 
-/// What moved since a cursor's last poll.
+/// What moved on the branch a cursor follows, as its reader observes it.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Moved {
     /// Commits the reader may observe something of.
@@ -53,10 +58,39 @@ impl Moved {
     pub(crate) fn any(self) -> bool {
         self.commits > 0 || self.posture()
     }
+
+    /// This movement, then `later`. The branch left is the one the first
+    /// switch left, and the posture adopted is the last.
+    fn then(self, later: Self) -> Self {
+        Self {
+            commits: self.commits + later.commits,
+            lagged: self.lagged + later.lagged,
+            readopted: later.readopted.or(self.readopted),
+            left: self.left.or(later.left),
+        }
+    }
+
+    /// The part a reader is owed: a posture adopted through nothing it
+    /// observes is never one.
+    fn disclosed(self) -> Self {
+        Self {
+            readopted: None,
+            ..self
+        }
+    }
+}
+
+/// What a successful poll answers, to two separate questions.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wake {
+    /// What no poll reported before. Pacing hears each movement here once.
+    pub(crate) fresh: Moved,
+    /// Every disclosed movement not yet delivered, `fresh` included.
+    pub(crate) owed: Moved,
 }
 
 /// What a cursor's caller asked to be woken by.
-type Wake = Arc<dyn Fn() + Send + Sync>;
+type Callback = Arc<dyn Fn() + Send + Sync>;
 
 /// A non-owning check on a live query's original delivery authority.
 /// It expires when that subscription closes or the query follows a switch.
@@ -98,11 +132,15 @@ pub(crate) struct LiveCursor {
     branch: BranchId,
     reader: Reader,
     follows: Weak<Mutex<Standing>>,
-    wake: Mutex<Option<Wake>>,
+    wake: Mutex<Option<Callback>>,
     /// What the handle reads; `None` for everything the reader observes.
     footprint: Option<Arc<Mutex<WatchFootprint>>>,
     /// Wakes delivered to the caller.
     wakes: Arc<AtomicU64>,
+    /// Drained by a poll that then failed, so reported by none.
+    unreported: Moved,
+    /// Disclosed and reported, but not yet delivered.
+    owed: Moved,
 }
 
 impl LiveCursor {
@@ -134,6 +172,8 @@ impl LiveCursor {
             wake: Mutex::default(),
             footprint: None,
             wakes: Arc::default(),
+            unreported: Moved::default(),
+            owed: Moved::default(),
         }
     }
 
@@ -186,7 +226,7 @@ impl LiveCursor {
         self.rouse(Arc::new(wake))
     }
 
-    fn rouse(&self, wake: Wake) -> Result<(), Error> {
+    fn rouse(&self, wake: Callback) -> Result<(), Error> {
         let mut registered = self.wake.lock()?;
         arm(self.subscription()?, &wake)?;
         let displaced = registered.replace(wake);
@@ -211,7 +251,7 @@ impl LiveCursor {
         let starting = Arc::new(Mutex::new(()));
         let initial = starting.lock()?;
         let ready = starting.clone();
-        let wake: Wake = Arc::new(move || {
+        let wake: Callback = Arc::new(move || {
             let Ok(started) = ready.lock() else { return };
             drop(started);
             let (Some(stream), Some(core)) = (stream.upgrade(), host.upgrade()) else {
@@ -250,12 +290,13 @@ impl LiveCursor {
         Ok(())
     }
 
-    /// What moved since the last poll, after following the session onto
-    /// the branch it stands on now; refused once the reader may no longer
-    /// enter the branch, before anything is told: not a lag, not even that
-    /// nothing moved.
-    pub(crate) fn poll(&mut self) -> Result<Moved, Error> {
-        let left = self.follow()?;
+    /// What moved since the last poll and what is still owed, after
+    /// following the session onto the branch it stands on now; refused once
+    /// the reader may no longer enter the branch, before anything is told:
+    /// not a lag, not even that nothing moved. A refusal keeps what was
+    /// already drained for the next poll to report.
+    pub(crate) fn poll(&mut self) -> Result<Wake, Error> {
+        self.follow()?;
         let subscription = self.subscription()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let Polled {
@@ -264,27 +305,38 @@ impl LiveCursor {
             readopted,
             ..
         } = subscription.poll()?;
-        Ok(Moved {
+        let fresh = std::mem::take(&mut self.unreported).then(Moved {
             commits: changes.len(),
-            lagged: lagged + left.lagged,
-            readopted: (readopted.map(DisclosureFingerprint::from)).or(left.readopted),
-            left: left.left,
+            lagged,
+            readopted: readopted.map(DisclosureFingerprint::from),
+            left: None,
+        });
+        self.owed = self.owed.then(fresh.disclosed());
+        Ok(Wake {
+            fresh,
+            owed: self.owed,
         })
     }
 
+    /// Settles the debt: the handle returned a frame telling everything the
+    /// last poll owed, or evaluated and found its answer unchanged.
+    pub(crate) fn delivered(&mut self) {
+        self.owed = Moved::default();
+    }
+
     /// Re-subscribes on the branch the session stands on, when it moved
-    /// off the cursor's: the branch it left, and what the subscription it
+    /// off the cursor's. The branch it left, and what the subscription it
     /// drops still held of a lag or a move of the reader's posture there,
-    /// so a revocation that landed before the switch is never dropped
-    /// with it.
-    fn follow(&mut self) -> Result<Moved, Error> {
+    /// are recorded at once, so neither a revocation that landed before the
+    /// switch nor the switch itself is lost if the poll then fails.
+    fn follow(&mut self) -> Result<(), Error> {
         let held = self.subscription()?;
         let Some(standing) = self.follows.upgrade() else {
-            return Ok(Moved::default());
+            return Ok(());
         };
         let branch = standing.lock()?.branch();
         if branch == self.branch {
-            return Ok(Moved::default());
+            return Ok(());
         }
         self.core.open_view(branch, self.reader, None)?;
         let footprint = self.footprint.as_ref().map(|w| w.lock()).transpose()?;
@@ -299,12 +351,13 @@ impl LiveCursor {
             lagged, readopted, ..
         } = held.poll()?;
         self.subscription = Some(Arc::new(subscription));
-        Ok(Moved {
+        self.unreported = self.unreported.then(Moved {
             commits: 0,
             lagged,
             readopted: readopted.map(DisclosureFingerprint::from),
             left: Some(std::mem::replace(&mut self.branch, branch)),
-        })
+        });
+        Ok(())
     }
 
     /// The first instant after now at which the reader's posture moves
@@ -355,7 +408,7 @@ fn subscribe(
 }
 
 /// Calls `wake` whenever `subscription` has something to poll.
-fn arm(subscription: &Subscription, wake: &Wake) -> Result<(), Error> {
+fn arm(subscription: &Subscription, wake: &Callback) -> Result<(), Error> {
     let wake = wake.clone();
     Ok(subscription.on_dirty(move || wake())?)
 }

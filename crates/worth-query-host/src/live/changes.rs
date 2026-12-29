@@ -6,6 +6,7 @@
 use worth_id::BranchId;
 use worth_value::Timestamp;
 
+use super::cursor::Moved;
 use super::{Frame, LiveCursor};
 use crate::home::{discloses_alike, Mark};
 use crate::session::{changes_between, RowChange, Session};
@@ -55,9 +56,18 @@ impl Changes {
     /// that differ between the commit last delivered and the head now, each
     /// disclosed as the principal observes it now; a switch to a branch
     /// where other authority decides what it sees resets instead, since
-    /// rows both branches hold alike may be disclosed apart.
+    /// rows both branches hold alike may be disclosed apart. A refused poll
+    /// keeps what moved, and the next one answers it once, as the refused
+    /// one would have.
     pub fn poll(&mut self) -> Result<Frame<u64, Vec<RowChange>>, Error> {
-        let moved = self.cursor.poll()?;
+        let owed = self.cursor.poll()?.owed;
+        let frame = self.tell(owed)?;
+        self.cursor.delivered();
+        Ok(frame)
+    }
+
+    /// The frame telling everything `moved` since the last one delivered.
+    fn tell(&mut self, moved: Moved) -> Result<Frame<u64, Vec<RowChange>>, Error> {
         let (core, reader) = (self.cursor.core().clone(), self.cursor.reader());
         let branch = self.cursor.branch();
         if moved.lagged > 0 {

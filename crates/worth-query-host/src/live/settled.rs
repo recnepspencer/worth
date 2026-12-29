@@ -94,15 +94,15 @@ impl<R: WorthSettledRow> LiveSettled<R> {
     }
     pub fn poll(&mut self) -> Result<Frame<SettledPage<R>, SettledDelta<R>>, Error> {
         let awaiting = self.held.is_none() && self.demand.awaiting_authority()?;
-        let (moved, plan) = super::Live::<(), R>::drive(
+        let (wake, plan) = super::Live::<(), R>::drive(
             &mut self.changes,
             self.held.is_none() && !awaiting,
             awaiting,
         )?;
-        if moved.posture() || moved.lagged > 0 {
+        if wake.owed.posture() {
             self.held = None;
         }
-        self.demand.poll(self.changes.cursor.core(), plan, || {
+        let answer = self.demand.poll(self.changes.cursor.core(), plan, || {
             let held = self.held.as_ref().map(|held| (held.at, held.rows.len()));
             let (at, reread, page) = (self.evaluate)(&self.changes, held)?;
             let kept = |view: &SettledView<R>| (view.id(), view.row.slots().clone());
@@ -141,6 +141,7 @@ impl<R: WorthSettledRow> LiveSettled<R> {
                 removed: gone.into_values().map(|(id, _)| id).collect(),
                 gaps: page.gaps,
             })))
-        })
+        });
+        self.changes.settle(answer)
     }
 }

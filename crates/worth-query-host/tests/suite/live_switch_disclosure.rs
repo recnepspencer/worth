@@ -5,17 +5,18 @@
 //! fold, so a row that left sight never lingers and a hidden edit on the
 //! branch switched to never shows; a revocation that landed before the
 //! switch is never dropped with the subscription the switch replaced, nor
-//! by a switch the reader may not follow.
+//! by a switch the reader may not follow. A poll that follows the switch and
+//! then fails leaves it to the next poll, which tells it as this one would.
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, Rights, RowChange, Run,
-    Session, MAIN,
+    Ability, Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RamDisk, RamMedia, Rights,
+    RowChange, Run, Session, MAIN,
 };
 
 use super::fixture::{
-    editor_home, grant, part, principal, Cad, Doc, Docs, Drive, DriveEdit, Edit, Folder, Part,
-    PartsByName, SCOPE, VIEWER,
+    config_at, editor_home, grant, open_on, part, principal, Cad, Doc, Docs, Drive, DriveEdit,
+    Edit, Folder, Part, PartsByName, RefusedReads, EDITOR, SCOPE, VIEWER,
 };
 use super::posture_isolation::{drive, refile};
 
@@ -24,6 +25,11 @@ use super::posture_isolation::{drive, refile};
 /// enter and read `feature` too.
 fn forked() -> (Home<Cad>, Session<Cad>, BranchId) {
     let (home, editor) = editor_home();
+    fork(home, &editor)
+}
+
+/// [`forked`], from a fresh home and its editor.
+fn fork(home: Home<Cad>, editor: &Session<Cad>) -> (Home<Cad>, Session<Cad>, BranchId) {
     for (name, x) in [("a", 2), ("b", 3)] {
         editor
             .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -204,4 +210,91 @@ fn a_hidden_edit_on_the_branch_switched_to_never_moves_what_the_reader_observes(
         observed_across_the_switch(false),
         "the fork resized the doc only where the reader cannot see it"
     );
+}
+
+/// What happens to the authority of the session before it switches.
+type Arrange = fn(&Home<Cad>, &Session<Cad>, BranchId);
+/// Which of the editor's session and the reader's the stream follows.
+type Follows = fn(Session<Cad>, Session<Cad>) -> Session<Cad>;
+
+/// What a stream tells of a switch made after `arrange`, when the poll
+/// following it is refused its `nth` wall reading: whether that poll failed
+/// (`None` when it read less often), the frame telling the switch, and the
+/// poll after it.
+fn switched_past(
+    (arrange, follows): (Arrange, Follows),
+    nth: u64,
+) -> (Option<bool>, [Frame<u64, Vec<RowChange>>; 2]) {
+    let clock = RefusedReads::new();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (home, reader, feature) = fork(home, &editor);
+    let elsewhere = home.session(editor.principal()).unwrap();
+    elsewhere.branches().switch(feature).unwrap();
+    elsewhere
+        .act::<Edit, _>(Run::Fresh, elsewhere.principal(), None, |w| {
+            w.insert(part("feature only", 4, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let session = follows(editor, reader);
+    let mut stream = session.changes().unwrap();
+    arrange(&home, &session, feature);
+    session.branches().switch(feature).unwrap();
+    let (first, reached) = clock.refusing(nth, || stream.poll());
+    let failed = reached.then_some(first.is_err());
+    let told = first.unwrap_or_else(|_| stream.poll().unwrap());
+    (failed, [told, stream.poll().unwrap()])
+}
+
+#[test]
+fn a_switch_survives_a_poll_refused_at_any_step_after_following_it() {
+    let nothing: Arrange = |_, _, _| {};
+    let revoked: Arrange = |home, _, _| {
+        let governance = home.governance();
+        let scope_grant = governance.grant_id(b"reader");
+        governance
+            .revoke(GrantTarget::Scope(SCOPE), scope_grant)
+            .unwrap();
+    };
+    let editor: Follows = |editor, _| editor;
+    let reader: Follows = |_, reader| reader;
+    for (case, world, delta) in [
+        ("one authority decides both", (nothing, editor), true),
+        (
+            "another decides the branch",
+            (deny_rows_on as Arrange, reader),
+            false,
+        ),
+        ("a revocation came first", (revoked, reader), false),
+    ] {
+        let runs: Vec<_> = (1..=16).map(|nth| switched_past(world, nth)).collect();
+        let steps = runs
+            .iter()
+            .take_while(|(failed, _)| failed.is_some())
+            .count();
+        let clean = &runs[steps].1;
+        match &clean[0] {
+            Frame::Delta(rows) => assert!(delta && rows.len() == 1, "{case}: {rows:?}"),
+            told @ (Frame::Reset(_) | Frame::Pending { .. } | Frame::Quiet) => {
+                assert!(!delta && reset(told), "{case}: {told:?}")
+            }
+        }
+        assert_eq!(clean[1], Frame::Quiet, "{case}");
+        let failed: Vec<bool> = runs[..steps]
+            .iter()
+            .map(|(f, _)| *f == Some(true))
+            .collect();
+        for (at, (_, told)) in runs[..steps].iter().enumerate() {
+            if failed[at] {
+                assert_eq!(told, clean, "{case}: refused at step {at}");
+            }
+        }
+        // Between the drain of the branch left and that of the one followed,
+        // which answer a lag when refused, lies the step entering the latter.
+        assert!(
+            failed.windows(3).any(|w| w == [false, true, false]),
+            "{case}: a refusal right after the switch was followed: {failed:?}"
+        );
+    }
 }
