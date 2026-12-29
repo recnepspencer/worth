@@ -174,3 +174,85 @@ fn leaving_the_filter_and_a_delete_and_insert_in_one_commit_move_their_buckets()
     assert_eq!(board.groups, regions(&viewer));
     assert_eq!(board.groups[&key("us")], fold(&[1]));
 }
+
+#[test]
+fn a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery() {
+    use super::super::lean_vectors::{definition, numbers};
+    use super::{Line, Lines};
+    use std::time::Duration;
+
+    let World {
+        editor,
+        viewer,
+        clock,
+        ..
+    } = world();
+    let row = commit(&editor, |w| {
+        w.insert(Line {
+            quantity: 1,
+            band: 0,
+        })
+    });
+    let grouped = || {
+        viewer
+            .live(Lines, Pace::immediate())
+            .unwrap()
+            .group_by(Line::BAND)
+            .fold(Line::QUANTITY)
+    };
+    let mut live = grouped();
+    assert!(
+        matches!(live.poll().unwrap(), Frame::Reset(groups) if groups.get(&2) == Some(&fold(&[1])))
+    );
+
+    const MODEL: &str =
+        include_str!("../../../../../proofs/lean/live_footprint/LiveFootprint.lean");
+    let list = |name| numbers(definition(MODEL, name));
+    let mut fresh = Some(grouped());
+    let mut observed = Vec::new();
+    for step in list("bandScript").chunks(2) {
+        let quantity = i64::try_from(step[0]).unwrap();
+        if quantity != 0 {
+            commit(&editor, |w| w.set(row, Line::QUANTITY, quantity));
+            clock.advance(Duration::from_secs(1)).unwrap();
+        } else if step[1] == 0 {
+            clock.advance(Duration::from_millis(1)).unwrap();
+        }
+        match live.poll() {
+            // Band 128 is stored as an integer but cannot decode as i8.
+            Err(worth_query_host::Error::Declaration(inner))
+                if matches!(
+                    *inner,
+                    worth_query_decl::Error::Value(worth_query_decl::ValueError::OutOfRange {
+                        what: "i8"
+                    })
+                ) =>
+            {
+                assert!(fresh.as_mut().unwrap().poll().is_err());
+                observed.push(3);
+            }
+            Ok(Frame::Pending { .. }) => observed.push(2),
+            Ok(Frame::Quiet) => observed.push(0),
+            Ok(Frame::Delta(changes)) => {
+                let [GroupDelta::Remove { key: old }, GroupDelta::Upsert { key, aggregate }] =
+                    changes.as_slice()
+                else {
+                    panic!("expected one bucket move, got {changes:?}")
+                };
+                assert_eq!(*aggregate, fold(&[quantity]));
+                // A reader that failed its initial reset must recover too.
+                if let Some(mut fresh) = fresh.take() {
+                    assert!(matches!(fresh.poll().unwrap(), Frame::Reset(groups)
+                        if groups.len() == 1 && groups.get(key) == Some(aggregate)));
+                }
+                observed.extend([
+                    1,
+                    u64::try_from(*old).unwrap(),
+                    u64::try_from(*key).unwrap(),
+                ]);
+            }
+            other => panic!("unexpected grouped poll {other:?}"),
+        }
+    }
+    assert_eq!(observed, list("bandVector"));
+}

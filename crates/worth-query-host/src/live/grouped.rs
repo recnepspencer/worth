@@ -41,9 +41,6 @@ pub enum GroupDelta<K> {
 /// by key, or the buckets that changed.
 pub type GroupFrame<K> = Frame<BTreeMap<K, Aggregate>, Vec<GroupDelta<K>>>;
 
-/// A grouped frame before its buckets' keys are read as their type.
-type Untyped = Frame<Vec<(Bucket, Aggregate)>, Vec<(Bucket, Option<Aggregate>)>>;
-
 /// A live query grouped by a key, waiting for the field it folds.
 pub struct GroupBy<P, Q: WorthQuery, K> {
     live: Live<P, Q>,
@@ -93,30 +90,7 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
     /// `Delta` names each bucket whose fold changed, in key order, and
     /// `Quiet` means no bucket's did.
     pub fn poll(&mut self) -> Result<GroupFrame<K>, Error> {
-        Ok(match self.evaluate(evaluate_groups::<P, Q>)? {
-            Frame::Reset(groups) => Frame::Reset(
-                (groups.iter())
-                    .filter_map(|(bucket, aggregate)| {
-                        Some(typed::<K>(bucket)?.map(|key| (key, *aggregate)))
-                    })
-                    .collect::<Result<_, Error>>()?,
-            ),
-            Frame::Delta(changes) => Frame::Delta(by_key(
-                (changes.iter())
-                    .filter_map(|(bucket, now)| {
-                        Some(typed::<K>(bucket)?.map(|key| match now {
-                            Some(aggregate) => GroupDelta::Upsert {
-                                key,
-                                aggregate: *aggregate,
-                            },
-                            None => GroupDelta::Remove { key },
-                        }))
-                    })
-                    .collect::<Result<_, Error>>()?,
-            )),
-            Frame::Pending { until } => Frame::Pending { until },
-            Frame::Quiet => Frame::Quiet,
-        })
+        self.evaluate(evaluate_groups::<P, Q, K>)
     }
 }
 
@@ -125,10 +99,10 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
 /// reader's posture moved while it ran: then it is discarded and a retry
 /// follows. An incremental evaluation compares only the buckets it
 /// touched, a rebuild every one.
-fn evaluate_groups<P, Q: WorthQuery>(
+fn evaluate_groups<P, Q: WorthQuery, K: FieldType + Ord>(
     audience: &(Arc<Core>, BranchId, Reader),
     state: &mut State<'_>,
-) -> Result<Option<Untyped>, Error> {
+) -> Result<Option<GroupFrame<K>>, Error> {
     let (snapshot, posture, ()) = advance::<P, Q, _>(audience, state, |_, _, _| Ok(()))?;
     let held = snapshot.pinned()?.holds(posture)?;
     let rebuilt = state.admitted.touched.rebuilt;
@@ -159,7 +133,21 @@ fn evaluate_groups<P, Q: WorthQuery>(
     let repeats = last.is_some() && changes.is_empty();
     match admit_page(held, repeats) {
         PageAdmission::Deliver => {
+            // Decode the entire frame before advancing the reader's baseline.
+            // A refused key leaves the previous groups intact for the retry.
             if let Some(Held::Groups(groups)) = state.held {
+                let delta = changes
+                    .iter()
+                    .filter_map(|(bucket, now)| {
+                        Some(typed::<K>(bucket)?.map(|key| match now {
+                            Some(aggregate) => GroupDelta::Upsert {
+                                key,
+                                aggregate: *aggregate,
+                            },
+                            None => GroupDelta::Remove { key },
+                        }))
+                    })
+                    .collect::<Result<_, Error>>()?;
                 for (bucket, now) in &changes {
                     if let Some(value) = now {
                         groups.insert(bucket.clone(), *value);
@@ -167,13 +155,19 @@ fn evaluate_groups<P, Q: WorthQuery>(
                         groups.remove(bucket);
                     }
                 }
-                Ok(Some(Frame::Delta(changes)))
+                Ok(Some(Frame::Delta(by_key(delta))))
             } else {
-                let groups: Vec<_> = fold
+                let groups = fold
                     .groups()
-                    .map(|(bucket, value)| (bucket.clone(), value))
-                    .collect();
-                *state.held = Some(Held::Groups(groups.iter().cloned().collect()));
+                    .filter_map(|(bucket, aggregate)| {
+                        Some(typed::<K>(bucket)?.map(|key| (key, aggregate)))
+                    })
+                    .collect::<Result<_, Error>>()?;
+                *state.held = Some(Held::Groups(
+                    fold.groups()
+                        .map(|(bucket, value)| (bucket.clone(), value))
+                        .collect(),
+                ));
                 Ok(Some(Frame::Reset(groups)))
             }
         }

@@ -231,6 +231,10 @@ LIVE_PLANTS = {
                           "impl Home { fn sneak(&self, v: &[&ReadView]) { let _ = self.release_on(v, None, false, f); } }"),
     "relational-live-footprint-door": ("crates/worth-home/src/live/posture.rs",
                                        "impl Home { fn sneak(&self, n: &WatchFootprint, c: &[C]) { let _ = n.judged(c); } }"),
+    "live-cursor-drain": ("crates/worth-query-host/src/live/commits.rs",
+                          "fn bypass(c: &mut Changes) { let _ = c.cursor.poll(); }"),
+    "live-cursor-drain-qualified": ("crates/worth-query-host/src/live/relayed.rs",
+                                    "fn bypass(c: &mut LiveCursor) { let _ = LiveCursor::poll(c); }"),
     "relational-transition-registry-exhaustive": (
         "crates/worth-relational/src/lifecycle/transition.rs",
         "fn undecided(t: Transition) -> bool { match t { Transition::Commit => true, _ => false } }"),

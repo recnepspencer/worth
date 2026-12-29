@@ -51,8 +51,11 @@ impl RecordWatch {
     /// the last call, which the next move then wakes again. Ask before
     /// reading the record, so no write falls between. Follows the watcher
     /// onto the branch it stands on now, and refuses once it may no longer
-    /// enter that branch.
+    /// enter that branch. A refused call keeps the move for the next one,
+    /// which answers it once.
     pub fn changed(&mut self) -> Result<bool, Error> {
-        Ok(self.changes.cursor.poll()?.any())
+        let wake = self.changes.cursor.poll()?;
+        self.changes.cursor.delivered();
+        Ok(wake.owed.any())
     }
 }
