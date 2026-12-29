@@ -37,6 +37,23 @@ impl crate::commit::Validity {
 }
 
 impl Tx {
+    /// Authority on both sides of adoption, including purpose and grant
+    /// windows. The parent head is fenced separately and gesture rows
+    /// are checked by the settlement and disclosure gates.
+    pub(crate) fn gesture_posture(
+        &self,
+        parent: worth_id::BranchId,
+        gesture: worth_id::BranchId,
+    ) -> Result<Option<[[u8; 32]; 2]>, Error> {
+        let Some(actor) = self.authority.write_actor() else {
+            return Ok(None);
+        };
+        let posture = |branch| {
+            super::posture::home_authority_digest(&self.base, actor.on_branch(branch), true)
+        };
+        Ok(Some([posture(parent)?, posture(gesture)?]))
+    }
+
     /// The head this transaction began on as its actor (or the principal
     /// its program transition was authorized for) observes it, from the
     /// root it began on. Refused for any other unauthenticated

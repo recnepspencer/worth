@@ -48,7 +48,7 @@ pub(crate) use extend::Demand;
 pub(crate) use fault::signal;
 pub use heads::BranchDerived;
 pub use heads::DerivedHeads;
-pub(crate) use rehearsal::{Opening, Rehearsed};
+pub(crate) use rehearsal::{Gesture, Opening, Rehearsed};
 pub(crate) use rewind::rebase_holds;
 pub(crate) use state::DerivedState;
 pub(crate) use target::Target;

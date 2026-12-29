@@ -77,7 +77,19 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
     let writers = Incoming::writers(incoming.as_ref(), &schema);
-    let mut state = tx.base.derived.scratch(tx.branch).for_changes(
+    let mut scratch = heads.scratch(tx.branch);
+    // A first adoption has no persisted parent graph. Its opening is
+    // exactly empty, so it can check offers like any other paged head.
+    if tx.advancing.adopts.is_some() && tx.reference.clock == 0 {
+        scratch.put(
+            tx.branch,
+            Some(crate::derived::BranchDerived::empty(
+                tx.reference.head,
+                &tx.base.pages,
+            )),
+        );
+    }
+    let mut state = scratch.for_changes(
         &schema,
         tx.branch,
         tx.reference.head,
@@ -88,6 +100,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     if let Some(earlier) = &earlier {
         earlier.offer(&mut state, &authored)?;
     }
+    tx.offer_gesture(&mut state, &authored)?;
     let mut opening = Opening::default();
     state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();

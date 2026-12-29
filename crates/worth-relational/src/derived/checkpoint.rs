@@ -121,6 +121,7 @@ pub fn take_heads(
             return Err(Error::Corrupt("derived producer count"));
         }
         let derived = BranchDerived {
+            gesture: None,
             head: CommitId::from_bytes(head),
             revision,
             deferred,

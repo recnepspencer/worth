@@ -66,6 +66,7 @@ impl DbRoot {
                 rows: RowSpace::new(pages),
                 indexes: IndexSet::new(schema, pages)?,
                 derived: None,
+                gesture: None,
                 derived_meta: None,
                 sealed_changes: None,
             },
