@@ -29,6 +29,7 @@ pub(super) struct Packer {
     name: Option<String>,
     buf: Vec<u8>,
     total: u64,
+    limit: u64,
     hash: Sha256Stream,
 }
 
@@ -44,16 +45,18 @@ pub(super) struct Spill {
     media: Weak<dyn Media>,
     name: String,
     pub total: u64,
+    pub limit: u64,
     pub sha256: [u8; 32],
 }
 
 impl Packer {
-    pub(super) fn new(media: Arc<dyn Media>) -> Self {
+    pub(super) fn new(media: Arc<dyn Media>, limit: u64) -> Self {
         Self {
             media,
             name: None,
             buf: Vec::new(),
             total: 0,
+            limit,
             hash: Sha256Stream::default(),
         }
     }
@@ -63,7 +66,7 @@ impl Packer {
             .total
             .checked_add(usize_to_u64(bytes.len()))
             .ok_or(Error::Exhausted)?;
-        let limit = super::parts::max_stream_bytes();
+        let limit = self.limit;
         if total > limit {
             return Err(Error::TooLarge {
                 bytes: total,
@@ -108,6 +111,7 @@ impl Packer {
             media: Arc::downgrade(&self.media),
             name,
             total: self.total,
+            limit: self.limit,
             sha256: std::mem::take(&mut self.hash).finish(),
         }))
     }

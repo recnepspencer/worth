@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_store::{
-    BackupCut, BackupRequest, BlobCharges, BlobTransferNeed, BlobTransferOffer, Durability, Error,
-    ExportCursor, Media, MediaOp, RamDisk, RamMedia, RecoveryLimits, ReplicaBinding, ReplicaConfig,
-    ReplicaStore, Store, StoreSource,
+    BackupCut, BlobCharges, BlobTransferNeed, BlobTransferOffer, Durability, Error, ExportCursor,
+    Media, MediaOp, RamDisk, RamMedia, ReplicaBinding, ReplicaConfig, ReplicaStore, Store,
+    StoreSource,
 };
 
 use crate::{config, home, open_ram, Landing, ScriptedMedia};
@@ -26,12 +26,7 @@ fn replica_binding() -> ReplicaBinding {
 }
 
 fn export_base(primary: &Store, tag: u8, binding: ReplicaBinding) -> (ExportCursor, Vec<u8>) {
-    let req = BackupRequest {
-        attempt: binding.channel,
-        deployment: [99; 32],
-        limits: RecoveryLimits::default(),
-    };
-    let (cursor, transfer) = ExportCursor::base_part(primary, binding, req, |dst, r| {
+    let (cursor, transfer) = ExportCursor::base_part(primary, binding, [99; 32], |dst, r| {
         let mut parts = dst.begin(r)?;
         let top = parts.page(b"replica-base", &[])?;
         parts.finish(

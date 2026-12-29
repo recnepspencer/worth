@@ -39,12 +39,9 @@ impl Store {
         self.complete(pending, durability)
     }
 
-    /// Maximum number of records assigned together under the WAL lock.
-    pub const MAX_BATCH_RECORDS: usize = 256;
-
-    /// Limit on the payload grouped ahead of a batch's last record, which
-    /// may be one larger action up to the store's commit ceiling.
-    pub const MAX_BATCH_BYTES: usize = 256 << 10;
+    pub fn batching(&self) -> crate::BatchingPolicy {
+        self.wal.policy
+    }
 
     /// The longest logical record this store admits: see
     /// [`StoreConfig::with_max_commit_bytes`](crate::StoreConfig::with_max_commit_bytes).
@@ -131,19 +128,22 @@ impl Store {
                 reason: "blob charges must match the WAL batch",
             }));
         }
-        if !(1..=Self::MAX_BATCH_RECORDS).contains(&count) {
+        if !(1..=self.batching().max_batch_records()).contains(&count) {
             return Err(Rejected(Error::InvalidConfig {
-                reason: "a WAL batch needs 1 to 256 records",
+                reason: "empty WAL batch or admission record limit exceeded",
             }));
         }
         for len in lens.clone() {
             admit_len(len, self.max_commit_bytes).map_err(Rejected)?;
         }
-        let ahead: usize = lens.take(count - 1).sum();
-        if usize_to_u64(ahead) > usize_to_u64(Self::MAX_BATCH_BYTES) {
+        let ahead = lens
+            .take(count - 1)
+            .try_fold(0usize, usize::checked_add)
+            .ok_or(Rejected(Error::Exhausted))?;
+        if usize_to_u64(ahead) > usize_to_u64(self.batching().max_batch_bytes()) {
             return Err(Rejected(Error::TooLarge {
                 bytes: usize_to_u64(ahead),
-                limit: usize_to_u64(Self::MAX_BATCH_BYTES),
+                limit: usize_to_u64(self.batching().max_batch_bytes()),
             }));
         }
         Ok(())

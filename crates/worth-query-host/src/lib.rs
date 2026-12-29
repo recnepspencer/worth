@@ -181,11 +181,11 @@ pub use worth_signal::{
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
-    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, BlobTransferNeed,
-    BlobTransferOffer, CacheStats, DirectoryMode, Error as StoreError, FsMedia, Media,
-    MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
+    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BatchingPolicy, BlobReader,
+    BlobTransferNeed, BlobTransferOffer, CacheStats, DirectoryMode, Error as StoreError, FsMedia,
+    Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport,
     RecoveryLimits, RecoveryPoint, ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport,
-    SharedCachePool, SignedAnchor, StorageBudgetEnvelope, TailFence,
+    SharedCachePool, SignedAnchor, StorageBudgetEnvelope, StoreConfig, TailFence,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

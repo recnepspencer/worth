@@ -7,9 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use worth_store::{
-    BackupCut, BackupRequest, BlobCharges, Durability, Error, ExportCursor, RamDisk, RamMedia,
-    RecoveryLimits, ReplicaBinding, ReplicaConfig, ReplicaPageWriter, ReplicaStore, Store,
-    StoreSource,
+    BackupCut, BlobCharges, Durability, Error, ExportCursor, RamDisk, RamMedia, ReplicaBinding,
+    ReplicaConfig, ReplicaPageWriter, ReplicaStore, Store, StoreSource,
 };
 
 use crate::{config, open_ram};
@@ -30,12 +29,7 @@ fn export_base(
     binding: ReplicaBinding,
     tag: &[u8],
 ) -> (ExportCursor, Vec<u8>, worth_store::ReplicaPoint) {
-    let req = BackupRequest {
-        attempt: binding.channel,
-        deployment: [19; 32],
-        limits: RecoveryLimits::default(),
-    };
-    let (cursor, transfer) = ExportCursor::base_part(primary, binding, req, |dst, r| {
+    let (cursor, transfer) = ExportCursor::base_part(primary, binding, [19; 32], |dst, r| {
         let mut parts = dst.begin(r)?;
         let top = parts.page(tag, &[])?;
         parts.finish(
@@ -310,4 +304,119 @@ fn authenticated_replica_extension_negotiates_have_need_and_sends_zero_duplicate
     );
     let (reader, _) = replica.checkpoint();
     assert_eq!(reader.read_blob(blob_id).unwrap(), big_blob);
+}
+
+#[test]
+fn large_inventory_resumes_in_bounded_windows_and_refuses_a_smaller_receiver() {
+    let binding = replica_binding();
+    let expanded = ReplicaConfig::new()
+        .with_recovery_limits(65_538, 3 << 30, 4 << 30)
+        .unwrap();
+    let wide = config(98).with_replica(expanded);
+    let (primary, _) = open_ram(&RamDisk::new(), wide.clone());
+    drop(
+        primary
+            .commit(b"base", Durability::StrictFullSync, ())
+            .unwrap(),
+    );
+    let (mut cursor, base, point) = export_base(&primary, binding, b"seed");
+    cursor.resume(point).unwrap();
+    let install = |cfg| {
+        let media = Arc::new(RamMedia::new(&RamDisk::new()));
+        let (mut follower, _) =
+            ReplicaStore::open(StoreSource::Shared(media), cfg, binding).unwrap();
+        follower
+            .install(&base, [1; 32], |_| Ok::<_, Error>(()))
+            .unwrap();
+        follower
+    };
+    let mut follower = install(wide);
+    let mut small = install(config(98));
+    // One four-byte object per distinct chunk crosses the bitmap boundary
+    // without materializing gigabytes of payloads.
+    let overlay = primary.blobs().overlay();
+    let refs: BlobCharges = (0..=32_768u32)
+        .map(|n| (overlay.put(&n.to_le_bytes()).unwrap(), 4))
+        .collect();
+    let _pins = overlay.flush_overlay().unwrap();
+    drop(
+        primary
+            .commit(b"objects", Durability::StrictFullSync, ())
+            .unwrap(),
+    );
+    let send = |cursor: &mut ExportCursor| {
+        primary
+            .covered_range(u64::MAX)
+            .unwrap()
+            .replica_extension_part(cursor, |_| Ok::<_, Error>(refs.clone()))
+            .unwrap()
+            .unwrap()
+    };
+    for (offset, size) in [(0, 4096), (4096, 1)] {
+        let packet = send(&mut cursor);
+        assert!(!packet.completes());
+        let bytes = packet.into_bytes();
+        if offset == 0 {
+            assert!(matches!(
+                small.receive(&bytes, [2; 32], |_| Ok::<_, Error>(((), refs.clone()))),
+                Err(Error::TooLarge {
+                    bytes: 65_538,
+                    limit: 32_768
+                })
+            ));
+            assert!(small.resume().unwrap().unwrap().is_whole());
+            let mut short = install(
+                config(98).with_replica(
+                    expanded
+                        .with_recovery_limits(65_538, 3 << 30, 131_075)
+                        .unwrap(),
+                ),
+            );
+            assert!(matches!(
+                short.receive(&bytes, [2; 32], |_| Ok::<_, Error>(((), refs.clone()))),
+                Err(Error::TooLarge {
+                    bytes: 131_076,
+                    limit: 131_075
+                })
+            ));
+            assert!(short.resume().unwrap().unwrap().is_whole());
+        }
+        assert!(follower
+            .receive(&bytes, [2; 32], |_| Ok::<_, Error>(((), refs.clone())))
+            .unwrap()
+            .is_none());
+        let wire = follower.resume().unwrap().unwrap().to_bytes();
+        assert_eq!(wire.last(), Some(if offset == 0 { &5 } else { &6 }));
+        assert_eq!(
+            wire.len(),
+            32 + 44 + 32 + 4 + size + 1 + if offset == 0 { 0 } else { 4 }
+        );
+        let resume = worth_store::ReplicaResume::from_bytes(&wire).unwrap();
+        let need = resume.need.as_ref().unwrap();
+        assert_eq!((need.offset, need.bits.len()), (offset, size));
+        let mut invalid = resume.clone();
+        invalid.need.as_mut().unwrap().offset += 4096;
+        assert_eq!(cursor.resume_with(&invalid), Err(Error::OutsideCoverage));
+        let mut short = resume.clone();
+        short.need.as_mut().unwrap().bits.pop();
+        assert_eq!(cursor.resume_with(&short), Err(Error::OutsideCoverage));
+        assert_eq!(follower.point(), Some(point));
+        cursor.resume_with(&resume).unwrap();
+        cursor.resume_with(&resume).unwrap();
+        assert_eq!(cursor.resume(resume.point), Err(Error::OutsideCoverage));
+    }
+    let data = send(&mut cursor);
+    assert!(data.completes());
+    let end = data.point();
+    assert_eq!(
+        follower
+            .receive(&data.into_bytes(), [3; 32], |_| Ok::<_, Error>(((), refs)))
+            .unwrap(),
+        Some(())
+    );
+    assert_eq!(follower.point(), Some(end));
+    cursor
+        .resume_with(&follower.resume().unwrap().unwrap())
+        .unwrap();
+    assert_eq!(cursor.acknowledged(), Some(end));
 }

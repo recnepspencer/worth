@@ -11,30 +11,16 @@ use worth_id::usize_to_u64;
 use super::resume::{HeldParts, ReplicaResume};
 use super::spill::{Spill, Staged};
 use super::{ReplicaStore, ReplicaTransfer};
-use crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
 use crate::little_endian::{LeReader, LeWriter};
+use crate::REPLICA_PART_BYTES;
 use crate::{Error, Media, ReplicaPoint};
 
-/// The most stream bytes one part carries.
-pub const REPLICA_PART_BYTES: usize = 16 << 20;
 pub(super) const BASE_PART: u8 = 3;
 pub(super) const EXTENSION_PART: u8 = 4;
 pub(super) const STAGING_DIR: &str = "replica-staging";
 /// A staged stream starts with `tag || stream_sha256 || total_bytes ||
 /// total_parts`; its parts follow in order.
 const STAGED_HEADER: usize = 1 + 32 + 8 + 4;
-/// An extension's points, frame length and blob-closure head.
-const EXTENSION_METADATA: u64 = 44 + 44 + 4 + 48;
-
-/// The largest stream either side packs or stages: a record at the
-/// protocol ceiling over all its frames, with a blob closure the archive
-/// limits bound by the same ceiling, and the extension's metadata. A base
-/// is bounded by the ceiling alone.
-pub(super) fn max_stream_bytes() -> u64 {
-    crate::wal::max_wire_bytes(MAX_PROTOCOL_COMMIT_BYTES)
-        .saturating_add(MAX_PROTOCOL_COMMIT_BYTES)
-        .saturating_add(EXTENSION_METADATA)
-}
 
 /// The packed stream of an offer sent in parts, spilled to the sender's
 /// media until the receiver confirms its point.
@@ -46,9 +32,8 @@ pub(super) struct Stream {
     spill: Spill,
 }
 
-fn part_count(total: u64) -> Result<u32, Error> {
+fn part_count(total: u64, limit: u64) -> Result<u32, Error> {
     let part = usize_to_u64(REPLICA_PART_BYTES);
-    let limit = max_stream_bytes();
     if total == 0 || total > limit {
         return Err(Error::TooLarge {
             bytes: total,
@@ -69,7 +54,7 @@ impl Stream {
             tag,
             point,
             previous,
-            parts: part_count(spill.total)?,
+            parts: part_count(spill.total, spill.limit)?,
             spill,
         })
     }
@@ -121,7 +106,11 @@ pub(super) struct Part<'a> {
 }
 
 impl<'a> Part<'a> {
-    pub(super) fn read(tag: u8, mut input: LeReader<'a>) -> Result<Self, Error> {
+    pub(super) fn read(
+        tag: u8,
+        mut input: LeReader<'a>,
+        config: crate::ReplicaConfig,
+    ) -> Result<Self, Error> {
         let point = ReplicaPoint::read(&mut input)?;
         let previous = if tag == EXTENSION_PART {
             Some(ReplicaPoint::read(&mut input)?)
@@ -139,7 +128,17 @@ impl<'a> Part<'a> {
         let expected = total
             .saturating_sub(start)
             .min(usize_to_u64(REPLICA_PART_BYTES));
-        if part_count(total)? != parts || index >= parts || usize_to_u64(len) != expected {
+        // Only part zero starts a staged stream. Charge its actual WAL
+        // frame separately so spare protocol capacity cannot fund blobs.
+        let limit = if tag == BASE_PART {
+            config.recovery_limits().max_bytes
+        } else if index == 0 {
+            let (_, _, frame) = super::extension::frame_header(slice)?;
+            config.recovery_limits().max_bytes + usize_to_u64(crate::config::EXTENSION_HEAD) + frame
+        } else {
+            config.max_extension_bytes()
+        };
+        if part_count(total, limit)? != parts || index >= parts || usize_to_u64(len) != expected {
             return Err(Error::corrupt(
                 "replica transfer",
                 0,
@@ -205,6 +204,17 @@ impl ReplicaStore {
         if let Some(held) = offer.held {
             let parts = self.staged_parts(offer.point)?;
             offer.held = Some(HeldParts { parts, ..held });
+        }
+        if let Some(need) = &mut offer.need {
+            let start = worth_id::u32_to_usize(need.offset);
+            need.bits = need
+                .bits
+                .get(start..)
+                .ok_or(Error::OutsideCoverage)?
+                .iter()
+                .take(super::resume::NEED_WINDOW)
+                .copied()
+                .collect();
         }
         Ok(Some(offer))
     }

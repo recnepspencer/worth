@@ -200,7 +200,10 @@ impl BackupArchive {
                     .ok_or(Error::Exhausted)?;
                 check(contents.logical, limits.max_logical_bytes)?;
                 let count = blob_len.div_ceil(width);
-                if contents.blobs.insert(id, blob_len).is_some() || input.u64()? != count {
+                if contents.blobs.insert(id, blob_len).is_some()
+                    || input.u64()? != count
+                    || usize_to_u64(input.rest().len() / 32) != count
+                {
                     return Err(bad("blob descriptor"));
                 }
                 let mut ids = Vec::with_capacity(size(count)?);

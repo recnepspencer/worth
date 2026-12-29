@@ -107,7 +107,7 @@ impl ClusterStore {
             repairs,
             open_wal,
             ..
-        } = Store::recovered(StoreSource::Shared(raw), &config, |media, _| {
+        } = Store::recovered(StoreSource::Shared(raw), &config, |media, _, _| {
             let mut manifest = if create {
                 if !media.list("")?.is_empty() {
                     return Err(Error::DirectoryOccupied);

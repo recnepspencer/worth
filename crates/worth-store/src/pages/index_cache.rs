@@ -1,7 +1,5 @@
-//! Strictly `O(1)`-bounded in-memory caches for `DiskIndex`:
-//! - `BlockCache`: at most 16 leaf CoW index blocks (`<= 2,048` slots).
-//! - `InternalCache`: at most 16 internal CoW index blocks.
-//! - `ChildrenCache`: at most 64 slot child lists / 2,048 `PageRef`s.
+//! Bounded per-open index metadata, sized from the same envelope as
+//! the pool. These decoded index structures live outside the frame CLOCK.
 
 use std::collections::VecDeque;
 
@@ -10,15 +8,38 @@ use worth_id::usize_to_u64;
 use crate::pages::index_wire::{DiskSlot, InternalBlock, SLOTS_PER_LEAF};
 use crate::PageRef;
 
-pub(super) const BLOCK_CACHE_LIMIT: usize = 16;
-pub(super) const INTERNAL_CACHE_LIMIT: usize = 16;
-pub(super) const CHILDREN_CACHE_LIMIT: usize = 64;
-pub(super) const CHILDREN_CACHE_REF_CAP: usize = 2_048;
+/// One leaf/internal pair and four child lists per 4 MiB. Even the
+/// smallest cache can remember a lookup. Bound linear scans and the
+/// checkpoint's off-lock cache snapshot independently of database size.
+pub(super) fn empty(
+    envelope: crate::StorageBudgetEnvelope,
+) -> (BlockCache, InternalCache, ChildrenCache) {
+    let blocks = usize::try_from((envelope.cache_bytes() / (4 << 20)).clamp(1, 64)).unwrap_or(64);
+    (
+        BlockCache {
+            limit: blocks,
+            entries: Vec::new(),
+            next: 0,
+        },
+        InternalCache {
+            limit: blocks,
+            entries: Vec::new(),
+            next: 0,
+        },
+        ChildrenCache {
+            lists: 4 * blocks,
+            refs: 128 * blocks,
+            entries: VecDeque::new(),
+            total_refs: 0,
+        },
+    )
+}
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct BlockCache {
     entries: Vec<(u64, [DiskSlot; SLOTS_PER_LEAF])>,
     next: usize,
+    limit: usize,
 }
 
 impl BlockCache {
@@ -42,21 +63,22 @@ impl BlockCache {
             *existing = entries;
             return;
         }
-        if self.entries.len() < BLOCK_CACHE_LIMIT {
+        if self.entries.len() < self.limit {
             self.entries.push((group, entries));
         } else {
             if let Some(slot) = self.entries.get_mut(self.next) {
                 *slot = (group, entries);
             }
-            self.next = (self.next + 1) % BLOCK_CACHE_LIMIT;
+            self.next = (self.next + 1) % self.limit;
         }
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct InternalCache {
     entries: Vec<(u64, u64, InternalBlock)>,
     next: usize,
+    limit: usize,
 }
 
 impl InternalCache {
@@ -76,13 +98,13 @@ impl InternalCache {
             *existing = block;
             return;
         }
-        if self.entries.len() < INTERNAL_CACHE_LIMIT {
+        if self.entries.len() < self.limit {
             self.entries.push((block_id, written_gen, block));
         } else {
             if let Some(slot) = self.entries.get_mut(self.next) {
                 *slot = (block_id, written_gen, block);
             }
-            self.next = (self.next + 1) % INTERNAL_CACHE_LIMIT;
+            self.next = (self.next + 1) % self.limit;
         }
     }
 
@@ -95,10 +117,12 @@ impl InternalCache {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct ChildrenCache {
     entries: VecDeque<(u64, u64, Vec<PageRef>)>,
     total_refs: usize,
+    lists: usize,
+    refs: usize,
 }
 
 impl ChildrenCache {
@@ -111,7 +135,7 @@ impl ChildrenCache {
 
     pub(super) fn insert(&mut self, slot: u64, generation: u64, children: Vec<PageRef>) {
         let len = children.len();
-        if len == 0 || len > CHILDREN_CACHE_REF_CAP {
+        if len == 0 || len > self.refs {
             return;
         }
         if let Some(pos) = self.entries.iter().position(|(s, _, _)| *s == slot)
@@ -119,9 +143,7 @@ impl ChildrenCache {
         {
             self.total_refs = self.total_refs.saturating_sub(old.len());
         }
-        while self.entries.len() >= CHILDREN_CACHE_LIMIT
-            || self.total_refs.saturating_add(len) > CHILDREN_CACHE_REF_CAP
-        {
+        while self.entries.len() >= self.lists || self.total_refs.saturating_add(len) > self.refs {
             let Some((_, _, evicted)) = self.entries.pop_front() else {
                 break;
             };

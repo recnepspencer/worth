@@ -37,6 +37,7 @@ pub struct ArchiveControl<'a> {
 /// [`Store::checkpoint`] persists pages and releases the preceding WAL.
 pub struct Store {
     snapshot: Option<SnapshotDirectory>,
+    pub(crate) replica_config: crate::ReplicaConfig,
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
     pub(crate) epoch: RecoveryEpoch,
@@ -128,6 +129,7 @@ impl Store {
         scan: impl FnOnce(
             &FusedMedia,
             Option<DirectoryMode>,
+            crate::StorageBudgetEnvelope,
         ) -> Result<(T, crate::pages::PageTable, OpenEpoch), Error>,
     ) -> Result<Opening<T>, Error> {
         config.validate()?;
@@ -155,25 +157,28 @@ impl Store {
         scan: impl FnOnce(
             &FusedMedia,
             Option<DirectoryMode>,
+            crate::StorageBudgetEnvelope,
         ) -> Result<(T, crate::pages::PageTable, OpenEpoch), Error>,
     ) -> Result<Opening<T>, Error> {
         let health = fused.health();
-        let (pending, table, epochs) = scan(&fused, mode)?;
+        let pool = config.cache_pool();
+        let envelope = pool.envelope();
+        let (pending, table, epochs) = scan(&fused, mode, envelope)?;
         let (epoch, lease, clustered) = match epochs {
             OpenEpoch::Standalone(epoch) => (epoch, epoch, false),
             OpenEpoch::Voter { term, lease } => (term, lease, true),
         };
         let media = Arc::new(fused);
-        let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
+        let pages = PagedNodeStore::open(media.clone(), config.home, pool, table);
         let (blobs, repairs) =
             BlobStore::scan(media.clone(), lease, config.lease_ttl_epochs, config.blob)?;
         let settings = WalSettings {
             home: config.home,
             epoch,
             clustered,
-            policy: config.group_commit,
+            policy: config.batching,
             segment_bytes: config.segment_bytes,
-            envelope: config.envelope,
+            envelope,
         };
         let wal_media = media.clone();
         let open_wal = Box::new(move |tip| WalLog::open(wal_media, health, settings, tip));
@@ -201,8 +206,8 @@ impl Store {
             blobs,
             repairs,
             open_wal,
-        } = Self::recovered(source, &config, |fused, mode| {
-            let (pending, table) = inspect(fused, config.home, floor, mode)?;
+        } = Self::recovered(source, &config, |fused, mode, envelope| {
+            let (pending, table) = inspect(fused, config.home, floor, mode, envelope)?;
             let epoch = pending.epoch.get();
             Ok((pending, table, OpenEpoch::Standalone(epoch)))
         })?;
@@ -232,6 +237,7 @@ impl Store {
             blobs,
             manifest,
             checkpoints: Mutex::new(()),
+            replica_config: config.replica,
             max_commit_bytes: config.max_commit_bytes,
             tail_fence: config.tail_fence,
         };

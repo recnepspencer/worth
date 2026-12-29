@@ -65,7 +65,13 @@ pub(super) fn encode_incremental(
                 generation: root.generation(),
             });
         }
-        return publish_empty(media, ctx, min_new_generation, snapshot_seq);
+        return publish_empty(
+            media,
+            ctx,
+            min_new_generation,
+            snapshot_seq,
+            (block_cache, internal_cache, children_cache),
+        );
     }
 
     let prev_slots = prev.as_ref().map_or(0, |d| d.slot_count);

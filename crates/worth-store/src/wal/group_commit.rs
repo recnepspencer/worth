@@ -15,7 +15,7 @@ use worth_id::{usize_to_u64, HomeId};
 
 use crate::media::{sync_full, Health};
 use crate::wal::frame::{ValidatedRecord, CHUNK_SCRATCH_BYTES, SEGMENT_HEADER_BYTES};
-use crate::wal::policy::WalGroupCommitPolicy;
+use crate::wal::policy::BatchingPolicy;
 use crate::wal::segments::{create_segment, Segment};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
 use crate::{
@@ -88,7 +88,7 @@ pub(crate) struct WalLog {
     home: HomeId,
     epoch: u32,
     clustered: bool,
-    policy: WalGroupCommitPolicy,
+    pub(crate) policy: BatchingPolicy,
     segment_bytes: u64,
     envelope: StorageBudgetEnvelope,
     state: Mutex<WalState>,
@@ -107,7 +107,7 @@ pub(crate) struct WalSettings {
     pub(crate) home: HomeId,
     pub(crate) epoch: u32,
     pub(crate) clustered: bool,
-    pub(crate) policy: WalGroupCommitPolicy,
+    pub(crate) policy: BatchingPolicy,
     pub(crate) segment_bytes: u64,
     pub(crate) envelope: StorageBudgetEnvelope,
 }

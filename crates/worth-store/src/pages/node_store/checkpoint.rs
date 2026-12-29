@@ -104,7 +104,7 @@ impl PagesInner {
             .collect();
         DirtySnapshot {
             prev: state.table.disk_meta(),
-            caches: state.table.disk_caches(),
+            caches: state.table.disk_caches(self.pool.envelope()),
             overlay,
             frames,
             slot_count: state.table.slot_count(),
@@ -209,6 +209,7 @@ impl PagesInner {
                 self.media.as_ref(),
                 CompactInput {
                     snap: &disk_snap,
+                    envelope: self.pool.envelope(),
                     overlay: &snap.overlay,
                     slot_count: snap.slot_count,
                     min_new_generation: snap.min_new_generation,

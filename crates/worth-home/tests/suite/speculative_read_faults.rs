@@ -156,7 +156,7 @@ fn open(disk: &RamDisk, reads: &Arc<Mutex<Reads>>) -> Home {
         inner: RamMedia::new(disk),
         reads: reads.clone(),
     };
-    // One page to each shard: what a stage just read is soon read again.
+    // A small cache forces repeated reads across settlement ranks.
     let budget = StorageBudgetEnvelope::new(64 << 10, 0, 32 << 10, 4 << 20).unwrap();
     let config = config(&clock())
         .cache_pool(SharedCachePool::new(budget))
@@ -169,11 +169,8 @@ fn open(disk: &RamDisk, reads: &Arc<Mutex<Reads>>) -> Home {
 /// repeats the whole commit, so the world is no larger than that takes.
 const SHEETS: usize = 14;
 const FILLERS: u64 = 40;
-/// A sheet whose page settling comes back to some seventy times. A commit
-/// that took a failed read for nothing moved published a stale probe at a
-/// dozen of them in a row, so failing every third read cannot pass them by.
+/// Inject at every repeated read of this sheet during settlement.
 const SWEPT: usize = 4;
-const STRIDE: usize = 3;
 
 /// What every cell of a sheet must publish, by rank.
 fn placed(cells: &[EntityId; 3], values: [i64; 3]) -> Vec<i64> {
@@ -266,7 +263,6 @@ fn a_failed_read_never_lets_a_stale_probe_into_a_commit() {
     drop(home);
     let page = page_of(&copy(&disk), sheets[SWEPT][0]);
     let outcomes: Vec<bool> = (1..)
-        .step_by(STRIDE)
         .map_while(|nth| attempt(&copy(&disk), &sheets, page.clone(), nth))
         .collect();
     let refused = outcomes.iter().filter(|published| !**published).count();

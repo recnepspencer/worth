@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use worth_id::{BranchId, CommitId, HomeId};
 use worth_relational::{DbRoot, Error, Pages, ReadView, Reader, Schema, MAIN};
 use worth_store::{
-    BackupRequest, BlobCharges, ExportCursor, PageRef, RecoveredRecord, ReplicaBinding,
-    ReplicaPoint, ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
+    BlobCharges, ExportCursor, PageRef, RecoveredRecord, ReplicaBinding, ReplicaPoint,
+    ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 use worth_value::Timestamp;
 
@@ -41,12 +41,7 @@ impl Home {
         if binding.lineage != crate::inventory::recovery_lineage(self.store().home(), deployment) {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        let request = BackupRequest {
-            deployment,
-            attempt: binding.channel,
-            limits: ReplicaTransfer::limits(),
-        };
-        ExportCursor::base_part(self.store(), binding, request, |archive, request| {
+        ExportCursor::base_part(self.store(), binding, deployment, |archive, request| {
             self.export(
                 archive,
                 request,
@@ -139,10 +134,10 @@ impl Replica {
     ) -> Result<Self, Error> {
         let declarations = Declarations::installed(&schema)?;
         config.check_release(deployment, binding.release)?;
-        if binding.lineage != crate::inventory::recovery_lineage(config.home, deployment) {
+        if binding.lineage != crate::inventory::recovery_lineage(config.id(), deployment) {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        let (store, records) = ReplicaStore::open(source, config.store(), binding)?;
+        let (store, records) = ReplicaStore::open(source, config.storage.clone(), binding)?;
         let received = store.point();
         let replica = Self {
             stream: Mutex::default(),
@@ -155,7 +150,7 @@ impl Replica {
             }),
             published: RwLock::default(),
             schema,
-            home: config.home,
+            home: config.storage.home(),
             limits: config.limits,
             declarations,
             deployment,
@@ -253,6 +248,7 @@ impl Replica {
         let pending = import.pending.is_some();
         let store = &mut import.store;
         let candidate = if matches!(bytes.first(), Some(1 | 3)) {
+            let limits = store.recovery_limits();
             store.install(bytes, token, |chain| {
                 backup::load_base(
                     chain.base(),
@@ -260,7 +256,7 @@ impl Replica {
                     self.deployment,
                     self.binding.release,
                     &self.schema,
-                    (ReplicaTransfer::limits(), Some(chain.blobs())),
+                    (limits, Some(chain.blobs())),
                 )
                 .map(drop)
             })?;

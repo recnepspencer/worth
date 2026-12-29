@@ -8,7 +8,6 @@ use std::{
     sync::{Arc, Condvar, Mutex, PoisonError},
 };
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_store::Store;
 use worth_value::Timestamp;
 
 /// One key in use: it stays so while its run, or the preview its run staged, keeps this.
@@ -187,7 +186,7 @@ impl Home {
     ) -> CommitOutcome {
         let queue = &self.shared.group;
         let mut state = queue.state.lock().unwrap_or_else(PoisonError::into_inner);
-        while state.waiting.len() == Store::MAX_BATCH_RECORDS {
+        while state.waiting.len() == self.store().batching().max_batch_records() {
             state.blocked += 1;
             state = queue
                 .space

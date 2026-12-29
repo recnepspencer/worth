@@ -1,9 +1,13 @@
 //! How a store is opened.
 
+mod replica;
+pub(crate) use replica::EXTENSION_HEAD;
+pub use replica::{ReplicaConfig, DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS, REPLICA_PART_BYTES};
+
 use worth_id::HomeId;
 
 use crate::blob::BlobSettings;
-use crate::{Error, SharedCachePool, StorageBudgetEnvelope, TailFence, WalGroupCommitPolicy};
+use crate::{BatchingPolicy, Error, SharedCachePool, StorageBudgetEnvelope, TailFence};
 
 /// The default admission ceiling of one logical commit: 256 MiB.
 pub const DEFAULT_MAX_COMMIT_BYTES: u64 = 256 << 20;
@@ -21,41 +25,10 @@ const MIN_BLOB_BATCH_BYTES: usize = 64 << 10;
 const DEFAULT_BLOB_SEGMENT_BYTES: u64 = 64 << 20;
 const MIN_BLOB_SEGMENT_BYTES: u64 = 128 << 10;
 const DEFAULT_BLOB_COMPACT_DEAD_PERCENT: u8 = 50;
-/// Default number of imported records between automatic replica checkpoints.
-pub const DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS: usize = 1024;
-
-/// Configuration for read-replica checkpointing and WAL retirement.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReplicaConfig {
-    checkpoint_every_records: usize,
-}
-
-impl Default for ReplicaConfig {
-    fn default() -> Self {
-        Self {
-            checkpoint_every_records: DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
-        }
-    }
-}
-
-impl ReplicaConfig {
-    pub const fn new() -> Self {
-        Self {
-            checkpoint_every_records: DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
-        }
-    }
-
-    /// Checkpoint the replica and retire covered WAL segments every `records`
-    /// imported commits (`0` disables automatic periodic checkpoints).
-    #[must_use]
-    pub const fn checkpoint_every_records(mut self, records: usize) -> Self {
-        self.checkpoint_every_records = records;
-        self
-    }
-
-    pub const fn checkpoint_interval(self) -> usize {
-        self.checkpoint_every_records
-    }
+#[derive(Clone)]
+enum CacheBacking {
+    Private(StorageBudgetEnvelope),
+    Shared(SharedCachePool),
 }
 
 /// The settings of one store.
@@ -66,10 +39,9 @@ impl ReplicaConfig {
 #[derive(Clone)]
 pub struct StoreConfig {
     pub(crate) home: HomeId,
-    pub(crate) pool: Option<SharedCachePool>,
-    pub(crate) envelope: StorageBudgetEnvelope,
+    cache: CacheBacking,
     pub(crate) segment_bytes: u64,
-    pub(crate) group_commit: WalGroupCommitPolicy,
+    pub(crate) batching: BatchingPolicy,
     pub(crate) lease_ttl_epochs: u32,
     pub(crate) blob: BlobSettings,
     pub(crate) max_commit_bytes: u64,
@@ -86,10 +58,9 @@ impl StoreConfig {
     pub fn new(home: HomeId) -> Self {
         Self {
             home,
-            pool: None,
-            envelope: StorageBudgetEnvelope::default(),
+            cache: CacheBacking::Private(StorageBudgetEnvelope::default()),
             segment_bytes: DEFAULT_SEGMENT_BYTES,
-            group_commit: WalGroupCommitPolicy::default(),
+            batching: BatchingPolicy::default(),
             lease_ttl_epochs: 2,
             blob: BlobSettings {
                 batch_bytes: DEFAULT_BLOB_BATCH_BYTES,
@@ -102,17 +73,16 @@ impl StoreConfig {
         }
     }
 
-    /// Bounds a private cache pool and the WAL tail by `envelope`.
+    /// Select a private pool and WAL budget, replacing any shared pool.
     pub fn with_envelope(mut self, envelope: StorageBudgetEnvelope) -> Self {
-        self.envelope = envelope;
+        self.cache = CacheBacking::Private(envelope);
         self
     }
 
     /// Shares `pool` (and its envelope) with other stores. Each store open
     /// on one pool must have a distinct `HomeId`: see [`SharedCachePool`].
     pub fn with_cache_pool(mut self, pool: SharedCachePool) -> Self {
-        self.envelope = pool.envelope();
-        self.pool = Some(pool);
+        self.cache = CacheBacking::Shared(pool);
         self
     }
 
@@ -122,8 +92,8 @@ impl StoreConfig {
         self
     }
 
-    pub fn with_group_commit(mut self, policy: WalGroupCommitPolicy) -> Self {
-        self.group_commit = policy;
+    pub fn with_batching(mut self, policy: BatchingPolicy) -> Self {
+        self.batching = policy;
         self
     }
 
@@ -224,8 +194,16 @@ impl StoreConfig {
     }
 
     pub(crate) fn cache_pool(&self) -> SharedCachePool {
-        self.pool
-            .clone()
-            .unwrap_or_else(|| SharedCachePool::new(self.envelope))
+        match &self.cache {
+            CacheBacking::Private(envelope) => SharedCachePool::new(*envelope),
+            CacheBacking::Shared(pool) => pool.clone(),
+        }
+    }
+
+    /// Same-Home snapshots and replicas must never alias writer frames.
+    pub(crate) fn isolate_cache(&mut self) {
+        if let CacheBacking::Shared(pool) = &self.cache {
+            self.cache = CacheBacking::Private(pool.envelope());
+        }
     }
 }

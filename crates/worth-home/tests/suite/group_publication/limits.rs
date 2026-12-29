@@ -3,7 +3,7 @@
 use super::*;
 use crate::suite::fixture::NODE;
 use worth_relational::Schema;
-use worth_store::Store;
+use worth_store::BatchingPolicy;
 
 fn parked() -> (Home, Arc<Gate>, Running<CommitOutcome>) {
     let gate = Arc::new(Gate::default());
@@ -39,7 +39,7 @@ fn finish_flushes(
     }
     assert_eq!(home.queued_commits(), 0);
     let spent = home.media_counters().since(&before);
-    assert!(spent.write_bytes < Store::MAX_BATCH_BYTES as u64);
+    assert!(spent.write_bytes < BatchingPolicy::default().max_batch_bytes() as u64);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
         (expected * 2 + 1, expected * 2 + 1, 0)
@@ -50,7 +50,7 @@ fn finish_flushes(
 fn a_full_queue_wakes_the_next_caller_when_the_leader_drains_it() {
     let (home, gate, lead) = parked();
     let mut workers = Vec::new();
-    for _ in 0..Store::MAX_BATCH_RECORDS {
+    for _ in 0..BatchingPolicy::default().max_batch_records() {
         workers.push(creates(&home, 1));
     }
     assert_eq!(home.queued_commits(), 256);
@@ -147,4 +147,20 @@ fn checkpoint_install_retains_the_whole_group_published_during_page_flush() {
     assert!(report.from_checkpoint);
     assert!(report.replayed >= 9);
     verify(&again);
+}
+
+#[test]
+fn configured_admission_splits_queued_changes_before_assignment() {
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+    let table = Schema::builder().table(NODE).build().unwrap();
+    let policy = BatchingPolicy::default()
+        .with_admission(3, 256 << 10)
+        .unwrap();
+    let storage = worth_store::StoreConfig::new(config(&clock()).id()).with_batching(policy);
+    let cfg = worth_home::HomeConfig::from_store(storage, clock());
+    let home = Home::open_shared(media, table, cfg).unwrap().0;
+    let lead = pause(&home, &gate);
+    let workers = [2, 1, 1].map(|n| creates(&home, n));
+    finish_flushes(&home, &gate, lead, workers.into(), 2);
 }

@@ -3,25 +3,28 @@
 //! - `token || point || held: u32 || tag (3 base | 4 extension)` for the first
 //!   `held` parts of a multipart offer,
 //! - `token || point || offer_digest: [u8; 32] || bits_len: u32 || bits || tag (5)`
-//!   for a `have/need` bitset answering a blob inventory offer.
+//!   for the first window, or tag 6 with a u32 byte offset before bits_len
+//!   for a subsequent window of the `have/need` bitset answering a blob inventory offer.
 //!
 //! Only a packet completing an offer carries the token for `point` itself;
 //! multipart prefixes and `have/need` offers carry a distinct prefix token so
 //! a partial receipt can never pass as a durable confirmation.
 
-use super::extension::EXTENSION_OFFER;
+use super::extension::{EXTENSION_OFFER, NEED_CONTINUATION};
 use super::parts::{BASE_PART, EXTENSION_PART};
 use super::ReplicaStore;
 use crate::{Error, ReplicaPoint};
 
-/// Maximum compact `have/need` bitset size (`32,768` chunks / 8 bits = 4 KiB).
-const MAX_NEED_BITS_BYTES: usize = 4096;
+/// Each control reply covers at most 32,768 chunks. Larger inventories
+/// continue at a byte offset under the same point and offer digest.
+pub(super) const NEED_WINDOW: usize = 4096;
 
 /// A receiver's compact `have/need` bitset answering an offered blob inventory.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BlobNeedResume {
     pub offer_digest: [u8; 32],
+    pub offset: u32,
     pub bits: Vec<u8>,
 }
 
@@ -61,10 +64,17 @@ impl ReplicaResume {
             out.push(if held.base { BASE_PART } else { EXTENSION_PART });
         } else if let Some(need) = &self.need {
             out.extend_from_slice(&need.offer_digest);
+            if need.offset != 0 {
+                out.extend_from_slice(&need.offset.to_le_bytes());
+            }
             let len = u32::try_from(need.bits.len()).unwrap_or(u32::MAX);
             out.extend_from_slice(&len.to_le_bytes());
             out.extend_from_slice(&need.bits);
-            out.push(EXTENSION_OFFER);
+            out.push(if need.offset == 0 {
+                EXTENSION_OFFER
+            } else {
+                NEED_CONTINUATION
+            });
         }
         out
     }
@@ -81,23 +91,37 @@ impl ReplicaResume {
                 (Some(HeldParts { parts, base }), None)
             }
             rest => {
-                let Some((&EXTENSION_OFFER, body)) = rest.split_last() else {
+                let Some((&tag @ (EXTENSION_OFFER | NEED_CONTINUATION), body)) = rest.split_last()
+                else {
                     return Err(Error::ReplicaRole);
                 };
                 let (digest, len_and_bits) =
                     body.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+                let (offset, len_and_bits) = if tag == NEED_CONTINUATION {
+                    let (offset, rest) = len_and_bits
+                        .split_first_chunk::<4>()
+                        .ok_or(Error::ReplicaRole)?;
+                    let offset = u32::from_le_bytes(*offset);
+                    if offset == 0 || !worth_id::u32_to_usize(offset).is_multiple_of(NEED_WINDOW) {
+                        return Err(Error::ReplicaRole);
+                    }
+                    (offset, rest)
+                } else {
+                    (0, len_and_bits)
+                };
                 let (len_bytes, bits) = len_and_bits
                     .split_first_chunk::<4>()
                     .ok_or(Error::ReplicaRole)?;
                 let len = usize::try_from(u32::from_le_bytes(*len_bytes))
                     .map_err(|_| Error::ReplicaRole)?;
-                if len > MAX_NEED_BITS_BYTES || bits.len() != len {
+                if len > NEED_WINDOW || bits.len() != len {
                     return Err(Error::ReplicaRole);
                 }
                 (
                     None,
                     Some(BlobNeedResume {
                         offer_digest: *digest,
+                        offset,
                         bits: bits.to_vec(),
                     }),
                 )

@@ -49,6 +49,7 @@ impl DiskIndex {
         name: String,
         ctx: IndexContext,
         expected_roots: &[PageRef],
+        envelope: crate::StorageBudgetEnvelope,
     ) -> Result<(Self, Vec<(u64, u64)>), Error> {
         let file_len = media
             .stat(&name)?
@@ -102,13 +103,7 @@ impl DiskIndex {
             roots,
         };
         Ok((
-            Self {
-                name,
-                meta,
-                cache: BlockCache::default(),
-                internal_cache: InternalCache::default(),
-                children_cache: ChildrenCache::default(),
-            },
+            Self::from_published(name, meta, super::index_cache::empty(envelope)),
             free_hints,
         ))
     }

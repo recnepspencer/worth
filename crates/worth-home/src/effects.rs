@@ -297,8 +297,8 @@ impl Home {
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
         admit::<EnvironmentForkOp>(&self.shared.admission)?;
-        if config.home == self.shared.config.home {
-            return Err(Error::EnvironmentForkSharesHome { home: config.home });
+        if config.id() == self.shared.config.id() {
+            return Err(Error::EnvironmentForkSharesHome { home: config.id() });
         }
         // No checkpoint reclaims a page while the fork copies it: the root
         // it copies is the published one, pinned by its handle.
@@ -352,7 +352,7 @@ impl Home {
         prepare_child(root, config, floor, changes)?;
         let store = worth_store::Store::open_above(
             worth_store::StoreSource::Shared(media.clone()),
-            config.store(),
+            config.storage.clone(),
             floor,
         )?
         .0;
@@ -392,6 +392,6 @@ pub(super) fn prepare_child(
         phase: AUTHORED,
     });
     root.home_rows.apply(&changes, floor)?;
-    root.home = config.home;
+    root.home = config.id();
     Ok(())
 }
