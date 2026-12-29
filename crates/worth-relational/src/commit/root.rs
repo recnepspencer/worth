@@ -330,6 +330,8 @@ impl DbRoot {
         } else {
             crate::rows::phase_stamp(to_clock, crate::rows::REPOINTED)
         };
+        // Shared history can carry prior records and birth captures from a live-only graph.
+        derived.replayable = false;
         Ok(Some(derived))
     }
     /// Whether every authority cluster (`DisclosureInput::Decides`) in

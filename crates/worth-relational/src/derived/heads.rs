@@ -29,7 +29,7 @@ pub struct BranchDerived {
     /// Can WAL replay reconstruct the records needed for implicit replacements?
     /// Archives and replicas can replay from before a live-only rebuild over a
     /// missing non-genesis head, so clones and checkpoints retain the restriction.
-    pub(super) replayable: bool,
+    pub(crate) replayable: bool,
     pub(crate) gesture: Option<std::sync::Arc<super::Gesture>>,
     pub(crate) head: CommitId,
     pub(crate) revision: Stamp,
