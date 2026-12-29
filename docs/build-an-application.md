@@ -4276,7 +4276,12 @@ workloads:
 ```rust
 let audience = PluginHost::audience(self.home());
 let tokens = self.sso().identity().authenticator(TokenPolicy::HybridPqOnly, &audience);
-WorthHttpServer::new(self.home().clone(), routes, tokens, HttpLimits::default())
+let defaults = HttpLimits::default();
+let limits = HttpLimits {
+    max_body_bytes: defaults.max_body_bytes.max(routes.required_body_bytes()),
+    ..defaults
+};
+WorthHttpServer::new(self.home().clone(), routes, tokens, limits)
 ```
 
 The remote plugin (`ErpConnector`) asks `/oauth/token` for its token with
