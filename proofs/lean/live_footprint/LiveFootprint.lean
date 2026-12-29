@@ -45,7 +45,10 @@ System guarantees:
      next one tells them as the failed one would have and none does after it
      (`debt_repaid_once`), pacing hears each movement once
      (`fresh_reported_once`), and hidden movement leaves no debt and shows
-     nothing (`hidden_debt_is_quiet`).
+     nothing (`hidden_debt_is_quiet`, `twin_edits_told_alike`).
+     A changed page survives a failed poll (`failed_page_change_is_owed`).
+     The last delivered answer survives every unsuccessful prefix and changes
+     only when the reader settles its debt (`delivery_is_atomic`).
 
 Assumptions (enforcing Rust symbol; production paths that could break it
 between two evaluations; the mutant negating it):
@@ -142,6 +145,10 @@ between two evaluations; the mutant negating it):
      poll at each of those steps and are replayed by the Rust suite. Mutants:
      a failed read clears the debt; a held change clears it; merging drops an
      earlier lag; a switch is recorded only once the branch is entered.
+     `evaluate_groups` (crates/worth-query-host/src/live/grouped.rs) converts
+     changed keys before updating Held::Groups. `band_vector_conforms` reaches
+     a post-drain conversion error twice, then delivers from the old bucket.
+     Mutant: a failed poll installs its candidate before conversion succeeds.
   A13 Pacing hears `fresh` alone (`Live::drive` into `plan_poll`), and a
      posture readopted through nothing the reader observes is neither movement
      nor debt (`Moved::any`, `Moved::disclosed`). Mutants: pacing hears what is
@@ -162,7 +169,12 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `Fold::set`, `Fold::rebuild`, `delta::frame`,
   `shared::changed_fields`, `RowDelta::apply`, `Live::poll`,
   `LiveCursor::poll`, `LiveCursor::follow`, `LiveCursor::delivered`,
-  `Changes::poll`, `Changes::settle`, `Live::drive`; worth-authz
+  `Changes::poll`, `Changes::settle`, `Live::drive`, `evaluate_groups` (the
+  delivered baseline, with a single derived i8 key in the replay). The
+  disclosure-to-debt proofs classify one commit per poll at fixed posture.
+  The general reader takes evaluation outcomes and candidate answers as
+  inputs, including failures after drain. It abstracts from internal fold
+  caches, codec implementation and scheduling of retries. worth-authz
   `RowOrder::compare_keys`, `RowOrder::page_keyed`.
 
 Unmodeled Rust paths: a cursor's encoding and authentication
@@ -180,6 +192,7 @@ Unmodeled Rust paths: a cursor's encoding and authentication
   concurrency of wake delivery.
 
 Rust witnesses:
+  crates/worth-query-host/tests/suite/live_groups/buckets.rs::a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery
   crates/worth-query-host/tests/suite/live_changes.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
   crates/worth-query-host/tests/suite/live_queries/owed.rs::a_debounced_page_waits_and_delivers_as_the_delivery_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
@@ -2247,6 +2260,56 @@ theorem failed_poll_keeps_debt (c : Cursor) (ps : List Poll) (p : Poll)
       simp_all [Cursor.follow, Cursor.report, Moved.andThen, Moved.disclosed, Poll.leaves,
         Bool.or_assoc]
 
+/-- A reader owns its last delivered answer separately from the cursor. The
+candidate may be an internal representation that fails conversion to a frame. -/
+structure Reader (α : Type) where
+  last : α
+  cursor : Cursor := {}
+
+def Reader.step {α : Type} (r : Reader α) (p : Poll) (candidate : α) : Reader α × Option Wake :=
+  let (next, wake) := r.cursor.poll p
+  let last := match p.ending with
+    | .told => candidate
+    | .failed => r.last
+    | .held | .refused => r.last
+  (⟨last, next⟩, wake)
+
+def Reader.run {α : Type} (r : Reader α) (xs : List (Poll × α)) : Reader α :=
+  xs.foldl (fun s x => (s.step x.1 x.2).1) r
+
+/-- Every unsuccessful prefix preserves the baseline. The first successful
+poll reports the entire accumulated debt and installs the new baseline with
+neither reported nor unreported movement outstanding. -/
+theorem delivery_is_atomic (α : Type) (r : Reader α) (xs : List (Poll × α))
+    (p : Poll) (answer : α) (waiting : ∀ x ∈ xs, x.1.ending ≠ .told)
+    (success : p.ending = .told) :
+    let ps := xs.map Prod.fst
+    let prior := r.run xs
+    let result := prior.step p answer
+    prior.last = r.last ∧ prior.cursor = r.cursor.run ps ∧
+    result.1 = ⟨answer, {}⟩ ∧ ∃ w, result.2 = some w ∧
+      w.owed.commits = r.cursor.holds (·.commits) + ((ps ++ [p]).map (·.drains (·.commits))).sum ∧
+      w.owed.lagged = r.cursor.holds (·.lagged) + ((ps ++ [p]).map (·.drains (·.lagged))).sum ∧
+      w.owed.left.isSome =
+        (r.cursor.owed.left.isSome || r.cursor.unreported.left.isSome || (ps ++ [p]).any Poll.leaves) := by
+  have kept : r.run xs = ⟨r.last, r.cursor.run (xs.map Prod.fst)⟩ := by
+    induction xs generalizing r with
+    | nil => rfl
+    | cons x xs ih =>
+      have head := waiting x (by simp)
+      have rest := ih (r.step x.1 x.2).1 (fun y mem => waiting y (by simp [mem]))
+      simp only [Reader.run, Cursor.run, List.foldl_cons, List.map_cons] at rest ⊢
+      rw [rest]
+      cases e : x.1.ending <;> simp_all [Reader.step]
+  have untold : ∀ q ∈ xs.map Prod.fst, q.ending ≠ .told := by
+    intro q mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    exact waiting x hx
+  dsimp only
+  rw [kept]
+  refine ⟨rfl, rfl, ?_, failed_poll_keeps_debt _ _ _ untold (by simp [success])⟩
+  simp [Reader.step, Cursor.poll, success, Cursor.report, Cursor.settle]
+
 /-- A poll that finds nothing new to drain. -/
 def Poll.Silent (p : Poll) : Prop := p.switched = none ∧ p.drained.any = false
 
@@ -2396,7 +2459,7 @@ theorem twins_told (alike : Bool) : ∀ (ps ps' : List Poll) (c c' : Cursor),
 /-- Homes that differ only in hidden movement are told alike, whatever polls
 fail; and where all movement is hidden no poll shows anything, no failure
 leaves a debt, and pacing never hears of it. -/
-theorem hidden_debt_is_quiet (alike : Bool) :
+theorem silent_debt_is_quiet (alike : Bool) :
     (∀ (ps ps' : List Poll), Twins ps ps' → told alike {} ps = told alike {} ps') ∧
     (∀ (ps : List Poll), (∀ q ∈ ps, q.Silent) →
       (∀ s ∈ told alike {} ps, s = none ∨ s = some (.quiet, 0, false)) ∧
@@ -2432,6 +2495,60 @@ theorem hidden_debt_is_quiet (alike : Bool) :
     rcases mem with rfl | mem
     · exact still.1
     · exact rest.1 s mem
+
+/-- A commit at fixed posture, with its two stored worlds and the outcome of
+the poll. An internal posture readoption can accompany an invisible edit. -/
+structure Edit where
+  old : List Row
+  now : List Row
+  ending : Ending
+  readopted : Option Nat
+
+def Edit.classify (fp h : List Nat) (e : Edit) : Poll :=
+  { ending := e.ending
+    drained := { commits := (wakes fp h false e.old e.now).toNat, readopted := e.readopted } }
+
+/-- The complementary positive case: a page difference crosses the release
+fence and survives a failed evaluation as debt against the old page. -/
+theorem failed_page_change_is_owed (q : Query) (h : List Nat) (old now : List Row)
+    (changed : page q h old ≠ page q h now) :
+    let edit : Edit := ⟨old, now, .failed, none⟩
+    let r : Reader (List PageRow) := ⟨page q h old, {}⟩
+    let after := (r.step (edit.classify (pageReads q) h) (page q h now)).1
+    after.last = page q h old ∧ after.cursor.owed.commits = 1 := by
+  simp [Reader.step, Edit.classify, page_change_wakes q h old now changed, Cursor.poll,
+    Cursor.follow, Cursor.report, Cursor.settle, Moved.andThen, Moved.disclosed]
+
+/-- Even with visible commits interleaved, two histories differing only in
+withheld fields and internal readoptions produce the same reports. -/
+theorem twin_edits_told_alike (fp h : List Nat) (alike : Bool) (pairs : List (Edit × Edit))
+    (same : ∀ e ∈ pairs, e.1.ending = e.2.ending ∧
+      LiveFootprint.Twins h e.1.old e.2.old ∧ LiveFootprint.Twins h e.1.now e.2.now) :
+    told alike {} (pairs.map fun e => e.1.classify fp h) =
+      told alike {} (pairs.map fun e => e.2.classify fp h) := by
+  apply (silent_debt_is_quiet alike).1
+  induction pairs with
+  | nil => trivial
+  | cons e es ih =>
+    obtain ⟨ending, before, after⟩ := same e (by simp)
+    have rest := ih (fun x mem => same x (by simp [mem]))
+    simp only [List.map_cons, Twins]
+    refine ⟨ending, trivial, ?_, rest⟩
+    simp [Moved.Alike, Edit.classify, wakes, twins_ids h _ _ before, twins_ids h _ _ after,
+      seen_twins fp h _ _ _ _ before after]
+
+/-- Start at stored worlds, before release or drain. Withheld changes cannot
+affect a report, leave debt or start a pacing window, even across failures. -/
+theorem hidden_debt_is_quiet (fp h : List Nat) (alike : Bool) (edits : List Edit)
+    (hidden : ∀ e ∈ edits, LiveFootprint.Twins h e.old e.now) :
+    let ps := edits.map (Edit.classify fp h)
+    (∀ s ∈ told alike {} ps, s = none ∨ s = some (.quiet, 0, false)) ∧
+      (Cursor.run {} ps).owed = {} ∧ paced {} 0 ps = 0 := by
+  apply (silent_debt_is_quiet alike).2
+  intro q mem
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp mem
+  simp [Poll.Silent, Edit.classify, withheld_edit_never_wakes fp h _ _ (hidden e he),
+    Moved.any, Moved.posture]
 
 /-! ### Conformance vectors
 
@@ -2509,6 +2626,29 @@ def heldVector : List Nat :=
    3, 100, 3, 100, 3, 40, 3, 1000, 3, 999, 3, 1, 1, 0, 0, 0]
 
 theorem held_vector_conforms : pageTrace {} 0 none pageScript = heldVector := by decide
+
+/-- One line, initially quantity 1 and band 2. Each pair gives a replacement
+quantity (0 means no write) and whether backoff holds this poll. Band is
+quantity + 1. A positive band above 127 fails i8 conversion after the drain.
+Codes: 3 conversion error, 2 pending, 1 remove old and upsert new, 0 quiet. -/
+def bandTrace : Reader Nat → Nat → List Nat → List Nat
+  | r, quantity, write :: held :: rest =>
+    let now := if write = 0 then quantity else write
+    let key := now + 1
+    let ending : Ending := if held = 1 then .held else if key > 127 then .failed else .told
+    let (next, wake) := r.step { drained := { commits := (write != 0).toNat }, ending } key
+    let code := match ending, wake with
+      | .failed, _ => [3]
+      | .held, _ => [2]
+      | .told, some w => if w.owed.any && r.last != next.last then [1, r.last, next.last] else [0]
+      | _, _ => []
+    code ++ bandTrace next now rest
+  | _, _, _ => []
+
+def bandScript : List Nat := [127, 0, 0, 1, 0, 0, 2, 0, 0, 0, 4, 0, 0, 0]
+def bandVector : List Nat := [3, 2, 3, 1, 2, 3, 0, 1, 3, 5, 0]
+
+theorem band_vector_conforms : bandTrace ⟨2, {}⟩ 1 bandScript = bandVector := by decide
 
 end Delivery
 
