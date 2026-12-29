@@ -64,7 +64,14 @@ fn commit(held: bool) -> (Allocated, u64) {
         home.act(MAIN, |tx| {
             for n in 0..ROWS {
                 let part = tx.create(PART, 0, SCOPE)?;
-                let text = format!("{n:08}").repeat(SPILL_THRESHOLD_BYTES / 8 - 1);
+                // Keep the physical WAL large even after block packing.
+                let mut seed = n as u64;
+                let text: String = (0..SPILL_THRESHOLD_BYTES - 8)
+                    .map(|_| {
+                        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        char::from(b'!' + (seed >> 58) as u8)
+                    })
+                    .collect();
                 let drawing = match n {
                     0 => Value::blob(BlobRef::new(
                         blob.to_bytes(),

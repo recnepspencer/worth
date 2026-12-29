@@ -121,9 +121,12 @@ pub fn edit<T>(
 
 /// A label of exactly `len` bytes that names `rank`.
 pub fn label(rank: usize, len: usize) -> BoundedString<{ 16 * 1024 }> {
-    let tag = format!("{rank:08}");
-    BoundedString::new(format!("{tag}{}", "p".repeat(len - tag.len())))
-        .expect("the name fits its bound")
+    // Repeated padding packs into a single WAL frame. Vary the bytes
+    // independently of the operation stream so replay draws stay stable.
+    let mut rng = dst_court::Rng::new(rank as u64);
+    let mut name = format!("{rank:08}");
+    name.extend((name.len()..len).map(|_| char::from(b'!' + (rng.next_u64() >> 58) as u8)));
+    BoundedString::new(name).expect("the name fits its bound")
 }
 
 /// A solid whose shell of `len` bytes no compression shrinks.
