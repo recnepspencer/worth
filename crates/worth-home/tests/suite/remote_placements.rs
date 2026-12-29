@@ -140,11 +140,6 @@ fn measure(width: u32) -> (usize, Vec<usize>) {
             if width > WIDTH { 2 } else { 1 }
         );
     }
-    eprintln!(
-        "cells=32 width={width} directories={} wal_bytes={} explicit_bytes={bytes}",
-        directories.iter().sum::<usize>(),
-        record.len()
-    );
     (bytes, directories)
 }
 
