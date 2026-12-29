@@ -9,7 +9,7 @@ use std::time::Duration;
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_jobs::{
     AdmissionMode, Error, Heartbeat, JobBlob, JobCompletion, JobHeartbeat, JobOptions, JobProgress,
-    JobStatus, SignedJobLease, WorthJob, COMPLETE_PATH, HEARTBEAT_PATH, MAX_COMPLETION_BYTES,
+    JobStatus, SignedJobLease, WorthJob, COMPLETE_PATH, HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES,
     UPLOAD_PATH,
 };
 use worth_query_decl::{BlobField, WorthSchema};
@@ -29,9 +29,13 @@ impl WorthJob for Export {
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
-    const MAX_STAGED_BLOBS: usize = 256;
-    const MAX_STAGED_BYTES: u64 = 4 << 20;
-    const MAX_RUNTIME: Duration = Duration::from_secs(90);
+    const LIMITS: worth_jobs::JobLimits = worth_jobs::JobLimits {
+        max_completion_bytes: 64,
+        max_staged_blobs: 256,
+        max_staged_bytes: 4 << 20,
+        max_runtime: Duration::from_secs(90),
+        ..worth_jobs::JobLimits::DEFAULT
+    };
     type Input = RenderInput;
     type Output = JobBlob;
     type Admit = Attach;
@@ -97,8 +101,20 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
         .into_vec())
     };
     assert_eq!(post(&server, COMPLETE_PATH, &completion(two)?)?.0, 401);
+    // A valid lease with an oversized descriptor is refused before
+    // interpreting it as a JobBlob, even though the envelope fits.
+    let oversized = encode_column(&JobCompletion {
+        lease: InlineBytes::try_new(one.as_bytes())?,
+        output: InlineBytes::from_array(&[0; 65]),
+    })?;
+    assert_eq!(post(&server, COMPLETE_PATH, oversized.as_bytes())?.0, 413);
     assert_eq!(
-        post(&server, COMPLETE_PATH, &vec![0; MAX_COMPLETION_BYTES + 1])?.0,
+        post(
+            &server,
+            COMPLETE_PATH,
+            &vec![0; MAX_COMPLETION_BODY_BYTES + 1]
+        )?
+        .0,
         413
     );
     w.advance(Duration::from_secs(10))?;
@@ -383,5 +399,91 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
             Err(Error::RefusedAuthority)
         ));
     }
+    Ok(())
+}
+
+pub struct Archive;
+impl WorthJob for Archive {
+    const DESTINATION: u64 = Render::DESTINATION;
+    const OPERATION: u64 = 82;
+    const PURPOSE: PurposeId = RENDER_PURPOSE;
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    type Input = RenderInput;
+    type Output = InlineBytes;
+    type Admit = Attach;
+}
+
+#[test]
+fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
+    let s = Staging::new()?;
+    let w = &s.w;
+    let leases = s.leases::<Archive>(&[1, 2], w.workload())?;
+    let [local, remote] = leases.as_slice() else {
+        return Err("two leases".into());
+    };
+    let mut router = WorthHttpRouter::new();
+    w.jobs
+        .completions()
+        .kind::<Archive>(|_, _, _| Ok(()))?
+        .mount(&mut router)?;
+    let largest = encode_column(&JobCompletion {
+        lease: InlineBytes::try_new(vec![0; 8192])?,
+        output: InlineBytes::try_new(vec![0; 1 << 20])?,
+    })?;
+    assert_eq!(largest.as_bytes().len(), MAX_COMPLETION_BODY_BYTES);
+    assert_eq!(router.required_body_bytes(), MAX_COMPLETION_BODY_BYTES);
+    let limits = HttpLimits {
+        max_body_bytes: router.required_body_bytes(),
+        ..Default::default()
+    };
+    let server = WorthHttpServer::new(w.home.clone(), router, Nobody, limits)?;
+    let overhead = encode_column(&InlineBytes::from_array(&[]))?
+        .as_bytes()
+        .len();
+    for extra in [1, 0] {
+        let output = InlineBytes::try_new(vec![7; (1 << 20) + extra - overhead])?;
+        let encoded = encode_column(&output)?.into_vec();
+        assert_eq!(encoded.len(), (1 << 20) + extra);
+        let body = encode_column(&JobCompletion {
+            lease: InlineBytes::try_new(remote.as_bytes())?,
+            output: InlineBytes::try_new(encoded)?,
+        })?;
+        assert!(body.as_bytes().len() > 1 << 20);
+        let result = w
+            .jobs
+            .complete_job::<Archive>(w.jobs.verify(local)?, &output, |_, _, _| Ok(()));
+        let status = post(&server, COMPLETE_PATH, body.as_bytes())?.0;
+        if extra == 1 {
+            assert!(matches!(result, Err(Error::BodyTooLarge)));
+            assert_eq!(status, 413);
+        } else {
+            assert!(result?.stamp.is_some());
+            assert_eq!(status, 200);
+            assert_eq!(
+                w.jobs.status(w.jobs.verify(remote)?.job())?,
+                JobStatus::Completed { attempt: 1 }
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn upload_framing_must_fit_the_server_at_startup() -> Test {
+    let w = World::new()?;
+    let mut router = WorthHttpRouter::new();
+    w.jobs
+        .completions()
+        .kind::<Export>(|_, _, _| Ok(()))?
+        .mount(&mut router)?;
+    assert_eq!(router.required_body_bytes(), (4 << 20) + 8194);
+    let limits = HttpLimits {
+        max_body_bytes: router.required_body_bytes() - 1,
+        ..Default::default()
+    };
+    assert!(matches!(
+        WorthHttpServer::new(w.home.clone(), router, Nobody, limits),
+        Err(worth_http::Error::Configuration)
+    ));
     Ok(())
 }

@@ -1,32 +1,28 @@
 //! A single original record with its blob closure: negotiates `have/need`
 //! inventory when blobs are present and streams only missing chunks directly
-//! from the sender's [`BlobStore`] into the receiver's [`BlobStore`] under a
+//! from the sender's [`crate::BlobStore`] into the receiver's [`crate::BlobStore`] under a
 //! staging lease (zero scratch archive and zero duplicate chunk transfer).
 use std::io::Read;
 
-use super::resume::{BlobNeedResume, ReplicaResume};
+use super::resume::{BlobNeedResume, ReplicaResume, NEED_WINDOW};
 use super::spill::{Packed, Packer};
 use super::{parts, transfer, ReplicaStore, ReplicaTransfer};
+use crate::config::EXTENSION_HEAD;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
 use crate::little_endian::{LeReader, LeWriter};
 use crate::recovery::scan::scan_to;
 use crate::wal::ValidatedRecord;
 use crate::{
-    BlobCharges, BlobPin, BlobStore, BlobTransferNeed, BlobTransferOffer, Error, RecoveredRecord,
+    BlobCharges, BlobPin, BlobTransferNeed, BlobTransferOffer, Error, RecoveredRecord,
     ReplicaPoint, Store,
 };
 use worth_id::{usize_to_u64, AuditStream};
 
-/// `previous || point || frame length` ahead of an extension's frame.
-const EXTENSION_HEAD: usize = 44 + 44 + 4;
 /// Wire tag for an extension blob inventory offer (`completes = false`).
 pub(super) const EXTENSION_OFFER: u8 = 5;
-
-fn direct_limits() -> (u64, u64, u64) {
-    let limits = ReplicaTransfer::limits();
-    (limits.max_parts, limits.max_bytes, limits.max_logical_bytes)
-}
+/// Request or reply for a subsequent window of the same inventory.
+pub(super) const NEED_CONTINUATION: u8 = 6;
 
 /// Sender-side state for an extension whose blob inventory has been offered
 /// and is awaiting (or has received) the receiver's compact `have/need` bitset.
@@ -34,13 +30,25 @@ fn direct_limits() -> (u64, u64, u64) {
 pub(super) struct PendingNegotiation {
     pub(super) after: ReplicaPoint,
     pub(super) point: ReplicaPoint,
-    pub(super) offer: BlobTransferOffer,
+    pub(super) offer: std::sync::Arc<BlobTransferOffer>,
+    bitmap_bytes: usize,
+    bits: Vec<u8>,
     pub(super) offer_digest: [u8; 32],
     pub(super) need: Option<BlobTransferNeed>,
 }
 
 impl PendingNegotiation {
     pub(super) fn packet(&self) -> Result<ReplicaTransfer, Error> {
+        // Only the first request needs the inventory. A lost continuation
+        // is safe to retry at its original offset.
+        if !self.bits.is_empty() {
+            let mut out = LeWriter::default();
+            out.u8(NEED_CONTINUATION);
+            self.after.write(&mut out);
+            self.point.write(&mut out);
+            out.count(self.bits.len())?.bytes(&self.offer_digest);
+            return ReplicaTransfer::finish(self.point, out, false);
+        }
         let offer_bytes = self.offer.to_bytes()?;
         let mut out = LeWriter::with_capacity(1 + 44 + 44 + 4 + offer_bytes.len() + 4);
         out.u8(EXTENSION_OFFER);
@@ -54,11 +62,27 @@ impl PendingNegotiation {
         if resume.offer_digest != self.offer_digest {
             return Err(Error::OutsideCoverage);
         }
-        let need = self.offer.decode_need_bitset(&resume.bits)?;
-        Ok(Self {
-            need: Some(need),
-            ..self.clone()
-        })
+        let offset = worth_id::u32_to_usize(resume.offset);
+        let expected = self.bitmap_bytes.saturating_sub(offset).min(NEED_WINDOW);
+        if (offset != 0 && offset >= self.bitmap_bytes)
+            || offset > self.bits.len()
+            || resume.bits.len() != expected
+            || !offset.is_multiple_of(NEED_WINDOW)
+        {
+            return Err(Error::OutsideCoverage);
+        }
+        if offset < self.bits.len() {
+            if self.bits.get(offset..) != Some(resume.bits.as_slice()) {
+                return Err(Error::OutsideCoverage);
+            }
+            return Ok(self.clone());
+        }
+        let mut next = self.clone();
+        next.bits.extend_from_slice(&resume.bits);
+        if next.bits.len() == self.bitmap_bytes {
+            next.need = Some(self.offer.decode_need_bitset(&next.bits)?);
+        }
+        Ok(next)
     }
 }
 
@@ -76,48 +100,21 @@ impl Store {
             pins => pins?,
         };
         let offer = self.blobs.export_inventory(refs)?;
-        let limits = ReplicaTransfer::limits();
-        if offer.total_logical_bytes() > limits.max_logical_bytes {
-            return Err(Error::TooLarge {
-                bytes: offer.total_logical_bytes(),
-                limit: limits.max_logical_bytes,
-            });
-        }
-        let parts = usize_to_u64(offer.blob_count())
-            .saturating_add(usize_to_u64(offer.unique_chunk_count()));
-        if parts > limits.max_parts {
-            return Err(Error::TooLarge {
-                bytes: parts,
-                limit: limits.max_parts,
-            });
-        }
-        let offer_digest = offer.offer_digest()?;
+        let encoded = offer.to_bytes()?;
+        let bitmap_bytes = offer
+            .admit_direct(self.replica_config.recovery_limits(), encoded.len())?
+            .len()
+            .div_ceil(8);
+        let offer_digest = crate::blob::sha256(&encoded);
         Ok(PendingNegotiation {
             after,
             point,
-            offer,
+            offer: std::sync::Arc::new(offer),
+            bitmap_bytes,
+            bits: Vec::new(),
             offer_digest,
             need: None,
         })
-    }
-
-    pub(super) fn pack_extension_empty(
-        &self,
-        after: ReplicaPoint,
-        point: ReplicaPoint,
-        bytes: Vec<u8>,
-    ) -> Result<Packed, Error> {
-        let mut packer = Packer::new(self.media.clone());
-        let mut head = LeWriter::with_capacity(EXTENSION_HEAD);
-        after.write(&mut head);
-        point.write(&mut head);
-        head.count(bytes.len())?;
-        packer.write(&head.finish())?;
-        packer.write(&bytes)?;
-        drop(bytes);
-        let mut out = |chunk: &[u8]| packer.write(chunk);
-        BlobStore::pack_empty_direct(&mut out)?;
-        packer.finish()
     }
 
     pub(super) fn pack_extension_needed(
@@ -135,7 +132,10 @@ impl Store {
             }
             pins => pins?,
         };
-        let mut packer = Packer::new(self.media.clone());
+        let mut packer = Packer::new(
+            self.media.clone(),
+            self.replica_config.max_extension_bytes(),
+        );
         let mut head = LeWriter::with_capacity(EXTENSION_HEAD);
         after.write(&mut head);
         point.write(&mut head);
@@ -144,8 +144,12 @@ impl Store {
         packer.write(&bytes)?;
         drop(bytes);
         let mut out = |chunk: &[u8]| packer.write(chunk);
-        self.blobs
-            .pack_direct_needed(offer, need, &mut out, direct_limits())?;
+        self.blobs.pack_direct_needed(
+            offer,
+            need,
+            &mut out,
+            self.replica_config.recovery_limits(),
+        )?;
         packer.finish()
     }
 }
@@ -163,20 +167,25 @@ struct DecodedRecordFrame {
     record: RecoveredRecord,
 }
 
+pub(super) fn frame_header(bytes: &[u8]) -> Result<(ReplicaPoint, ReplicaPoint, u64), Error> {
+    let mut head = LeReader::new("replica extension", bytes);
+    let previous = ReplicaPoint::read(&mut head)?;
+    let point = ReplicaPoint::read(&mut head)?;
+    let len = u64::from(head.u32()?);
+    let limit = crate::wal::max_wire_bytes(MAX_PROTOCOL_COMMIT_BYTES);
+    if len > limit {
+        return Err(Error::TooLarge { bytes: len, limit });
+    }
+    Ok((previous, point, len))
+}
+
 impl DecodedRecordFrame {
     fn decode(input: &mut dyn Read, stream: AuditStream) -> Result<Self, Error> {
         let mut head = [0; EXTENSION_HEAD];
         input
             .read_exact(&mut head)
             .map_err(|_| Error::corrupt("replica extension", 0, "short stream"))?;
-        let mut head = LeReader::new("replica extension", &head);
-        let previous = ReplicaPoint::read(&mut head)?;
-        let point = ReplicaPoint::read(&mut head)?;
-        let len = u64::from(head.u32()?);
-        let limit = crate::wal::max_wire_bytes(MAX_PROTOCOL_COMMIT_BYTES);
-        if len > limit {
-            return Err(Error::TooLarge { bytes: len, limit });
-        }
+        let (previous, point, len) = frame_header(&head)?;
         let mut frame = Vec::new();
         input
             .take(len)
@@ -220,19 +229,21 @@ impl ReplicaStore {
         token: [u8; 32],
     ) -> Result<Option<Extension>, Error> {
         let (kind, mut input) = transfer::open(bytes)?;
-        if !matches!(kind, 2 | parts::EXTENSION_PART | EXTENSION_OFFER)
-            || self.state.role != Role::Replica
+        if !matches!(
+            kind,
+            2 | parts::EXTENSION_PART | EXTENSION_OFFER | NEED_CONTINUATION
+        ) || self.state.role != Role::Replica
         {
             return Err(Error::ReplicaRole);
         }
-        if kind == EXTENSION_OFFER {
+        if matches!(kind, EXTENSION_OFFER | NEED_CONTINUATION) {
             return self
-                .handle_extension_offer(&mut input, token)
+                .handle_extension_offer(kind, &mut input, token)
                 .map(|()| None);
         }
         let stream = self.state.binding.stream(self.manifest.home);
         let ext = if kind == parts::EXTENSION_PART {
-            let part = parts::Part::read(kind, input)?;
+            let part = parts::Part::read(kind, input, self.replica_config)?;
             if part.point.lsn <= self.state.durable.lsn {
                 if self.known_point(part.point.lsn)? == part.point {
                     return Ok(None);
@@ -253,7 +264,9 @@ impl ReplicaStore {
             if Some(decoded.previous) != part.previous || decoded.point != part.point {
                 return Err(Error::ArchiveDiverged);
             }
-            let (refs, pins) = self.blobs.ingest_direct(&mut reader, direct_limits())?;
+            let (refs, pins) = self
+                .blobs
+                .ingest_direct(&mut reader, self.replica_config.recovery_limits())?;
             Extension {
                 point: decoded.point,
                 record: decoded.record,
@@ -275,7 +288,9 @@ impl ReplicaStore {
             if decoded.previous != self.state.durable || decoded.point.epoch < self.manifest.epoch {
                 return Err(self.diverged()?);
             }
-            let (refs, pins) = self.blobs.ingest_direct(&mut rest, direct_limits())?;
+            let (refs, pins) = self
+                .blobs
+                .ingest_direct(&mut rest, self.replica_config.recovery_limits())?;
             Extension {
                 point: decoded.point,
                 record: decoded.record,
@@ -289,14 +304,12 @@ impl ReplicaStore {
 
     fn handle_extension_offer(
         &mut self,
+        kind: u8,
         input: &mut LeReader<'_>,
         token: [u8; 32],
     ) -> Result<(), Error> {
         let previous = ReplicaPoint::read(input)?;
         let point = ReplicaPoint::read(input)?;
-        let offer_len = input.count(1)?;
-        let offer_bytes = input.take(offer_len)?;
-        input.end()?;
         if point.lsn <= self.state.durable.lsn {
             if self.known_point(point.lsn)? == point {
                 return Ok(());
@@ -312,16 +325,47 @@ impl ReplicaStore {
         {
             return Err(self.diverged()?);
         }
+        if kind == NEED_CONTINUATION {
+            let offset = input.u32()?;
+            let digest = input.array::<32>()?;
+            input.end()?;
+            let held = self
+                .staging
+                .as_mut()
+                .filter(|s| s.point == point)
+                .ok_or(Error::OutsideCoverage)?;
+            let need = held.need.as_mut().ok_or(Error::OutsideCoverage)?;
+            let at = worth_id::u32_to_usize(offset);
+            if offset == 0
+                || digest != need.offer_digest
+                || at >= need.bits.len()
+                || (offset != need.offset
+                    && at != worth_id::u32_to_usize(need.offset) + NEED_WINDOW)
+            {
+                return Err(Error::OutsideCoverage);
+            }
+            need.offset = offset;
+            held.token = token;
+            return Ok(());
+        }
+        let offer_len = input.count(1)?;
+        let offer_bytes = input.take(offer_len)?;
+        input.end()?;
         let offer = BlobTransferOffer::from_bytes(offer_bytes)?;
+        offer.admit_direct(self.recovery_limits(), offer_bytes.len())?;
         let need = self.blobs.plan_receive(&offer)?;
         let bits = offer.encode_need_bitset(&need)?;
-        let offer_digest = offer.offer_digest()?;
+        let offer_digest = crate::blob::sha256(offer_bytes);
         self.sweep_staging()?;
         self.staging = Some(ReplicaResume {
             point,
             token,
             held: None,
-            need: Some(BlobNeedResume { offer_digest, bits }),
+            need: Some(BlobNeedResume {
+                offer_digest,
+                offset: 0,
+                bits,
+            }),
         });
         Ok(())
     }

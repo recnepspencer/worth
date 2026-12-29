@@ -1,0 +1,27 @@
+error[E0080]: evaluation panicked: a standing field must be a NameStanding paired with a named field
+ --> tests/suite/ui/named_wrong_standing.rs:8:12
+  |
+8 |     state: u64,
+  |            ^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+  |
+note: inside `FieldDecl::check_name`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: src/row/mod.rs
+  |
+  | /         assert!(
+  | |             (self.identity.identity_tag() == crate::NameStanding::IDENTITY.identity_tag())
+  | |                 == matches!(self.posture, Posture::Standing(_)),
+  | |             "a standing field must be a NameStanding paired with a named field"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> tests/suite/ui/named_wrong_standing.rs:3:10
+  |
+3 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

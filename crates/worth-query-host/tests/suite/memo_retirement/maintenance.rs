@@ -82,3 +82,42 @@ fn an_idle_homes_maintenance_turns_touch_no_media_and_walk_no_history() {
         "a write makes the next turn do its work"
     );
 }
+
+#[test]
+fn a_bounded_memo_pass_yields_then_resumes_until_the_sweep_ends() {
+    use worth_query_host::{MaintenancePolicy, TickSpan};
+    let disk = RamDisk::new();
+    let home: Home<Press> = open(&disk, config());
+    let writer = session(&home);
+    let ids = plates(&writer, 3);
+    Ran::default().persist(&home, &writer.pin().unwrap(), &ids);
+    drop((writer, home));
+
+    let time = clock();
+    let config = config_at(time.clone()).maintenance(MaintenancePolicy {
+        cadence: TickSpan::from_secs(3).unwrap(),
+        continuation: TickSpan::from_millis(7).unwrap(),
+        memos: MemoSweepLimits::new(1, 0),
+        ..Default::default()
+    });
+    let home: Home<NextPress> = open(&disk, config);
+    let mut work = home.home_work(|| {}).unwrap();
+    let never = |error: &Error| panic!("{error}");
+    for delay in [3000, 7, 7] {
+        assert!(work.advance(None, &never).unwrap().is_empty());
+        let wait = Duration::from_millis(delay);
+        assert_eq!(work.wake_in(home.clock().unwrap()), Some(wait));
+        time.advance(wait).unwrap();
+        let mut turns = work.advance(None, &never).unwrap();
+        assert_eq!(turns.len(), 1);
+        let (job, run) = turns.pop().unwrap();
+        assert_eq!(job.task(), HomeTask::Maintenance);
+        work.complete(job, run(), &never).unwrap();
+    }
+    assert!(work.advance(None, &never).unwrap().is_empty());
+    assert_eq!(
+        work.wake_in(home.clock().unwrap()),
+        Some(Duration::from_secs(3))
+    );
+    assert_eq!(retire(&home, WHOLE), step(0, 0));
+}

@@ -390,3 +390,53 @@ fn renewal_replaces_the_credit_stalled_delta_and_survives_old_expiry() -> Test {
     ));
     Ok(())
 }
+
+#[test]
+fn a_smaller_blob_queue_preserves_the_live_slot() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let mut s = w
+        .server(&server, &client, b"reader")?
+        .with_policy(NetPolicy {
+            blob_chunks: 1,
+            ..Default::default()
+        })?;
+    let (id, mut c, _) = open(&mut s, &server, &client, None)?;
+    s.blob_chunk(id, 2, b"first")?;
+    assert!(matches!(s.blob_chunk(id, 2, b"second"), Err(Error::Busy)));
+    c.credit(LIVE, 1)?;
+    send(&mut c, &mut s, id)?;
+    w.balance(87)?;
+    assert!(matches!(
+        read(&mut c, &mut s, id)?,
+        WorthFrame::Delta { .. }
+    ));
+    Ok(())
+}
+
+#[test]
+fn queue_and_executor_overrides_must_preserve_bounded_admission() -> Test {
+    let w = World::new()?;
+    let (server, client) = (Keys::new()?, Keys::new()?);
+    let defaults = NetPolicy::default();
+    for policy in [
+        NetPolicy {
+            blob_chunks: 7,
+            ..defaults
+        },
+        NetPolicy {
+            credited_streams: 17,
+            ..defaults
+        },
+        NetPolicy {
+            outstanding_jobs: std::num::NonZeroUsize::MIN,
+            ..defaults
+        },
+    ] {
+        assert!(matches!(
+            w.server(&server, &client, b"reader")?.with_policy(policy),
+            Err(Error::Configuration)
+        ));
+    }
+    Ok(())
+}

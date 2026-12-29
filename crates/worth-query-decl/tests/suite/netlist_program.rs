@@ -41,6 +41,7 @@ pub enum CellKind {
 #[worth(entity = "netlist.cell")]
 pub struct Cell {
     pub kind: CellKind,
+    #[worth(weak_ref = "original import identity")]
     pub name: PersistentNameId,
     pub footprint: SpatialBox<2>,
 }

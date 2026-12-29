@@ -9,8 +9,6 @@ use worth_query_host::{
     Timestamp,
 };
 
-const WAIT_LIMIT: Duration = Duration::from_secs(30);
-
 /// Why a flight served no value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Unserved {
@@ -24,12 +22,14 @@ pub enum Unserved {
 
 /// Each key's value, fetched once for every caller that needs it.
 pub struct SingleFlight<K, V: Clone + PartialEq + Send + Sync> {
+    wait_limit: Duration,
     table: Mutex<FlightTable<K, V>>,
 }
 
 impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
-    pub fn new(policy: FlightPolicy) -> Self {
+    pub fn new(policy: FlightPolicy, wait_limit: Duration) -> Self {
         Self {
+            wait_limit,
             table: Mutex::new(FlightTable::new(policy)),
         }
     }
@@ -40,7 +40,7 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
     /// or fresh.
     ///
     /// Waiters wake when their attempt lands or their token stops.
-    /// An attempt still outstanding after 30 seconds is unavailable.
+    /// An attempt still outstanding after the configured wait is unavailable.
     ///
     /// The leader's `cancel` does not stop its `fetch`: `fetch` must watch
     /// the token itself. A fetch that errs, or a leader that unwinds,
@@ -85,7 +85,7 @@ impl<K: Ord + Clone, V: Clone + PartialEq + Send + Sync> SingleFlight<K, V> {
                 }
                 FlightLook::Wait(landing) => {
                     drop(table);
-                    if !landing.wait_unless_cancelled(cancel, WAIT_LIMIT) {
+                    if !landing.wait_unless_cancelled(cancel, self.wait_limit) {
                         return Err(Unserved::Unavailable);
                     }
                     table = self.lock()?;

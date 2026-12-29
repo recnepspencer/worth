@@ -21,9 +21,6 @@ use std::time::Duration;
 use worth_query_decl::BoundedString;
 use worth_query_host::PurposeId;
 
-/// How long a transaction waits for its user, in microseconds.
-const TX_TTL: u64 = 600_000_000;
-
 /// An authorization request, admitted against its client's registration.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
@@ -56,10 +53,10 @@ fn pkce_verifies(verifier: &str, challenge: &[u8]) -> bool {
 }
 
 impl IdentityHome {
-    /// Holds `request` for ten minutes, under an id for the login page.
+    /// Holds `request` for the configured transaction lifetime, under an id for the login page.
     pub(crate) fn begin_authorization(&self, request: &AuthRequest) -> Result<TxId, Error> {
         let tx = TxId::draw()?;
-        let expires_at = after(self.now()?, TX_TTL)?;
+        let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;
         let row = AuthTx {
             tx: bytes(&tx.digest())?,
             client: text(&request.client)?,
@@ -114,7 +111,7 @@ impl IdentityHome {
             }
             require_active(w, terms.subject.as_bytes())?;
             w.delete_record::<AuthTx>(&key(&digest)?)?;
-            let code_expires = put_code(w, &terms, &code_digest, now)?;
+            let code_expires = put_code(w, &terms, &code_digest, now, &self.0.lifetimes)?;
             Ok(w.write_expiring_record(
                 OidcCode {
                     digest: code_digest.clone(),

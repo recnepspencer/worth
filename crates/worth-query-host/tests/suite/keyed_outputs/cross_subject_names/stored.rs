@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::InlineBytes as Target;
+use worth_query_decl::{NameStanding, PersistentNameId};
 use worth_query_host::{Grant, GrantTarget, InlineBytes, Reading, Rights};
 
 #[derive(WorthNamingScheme)]
@@ -16,7 +16,9 @@ pub struct ShelfNames;
 #[worth(entity = "storage.ticket", disclosed_with = Warehouse)]
 pub struct Ticket {
     pub warehouse: EntityRef<Warehouse>,
-    pub target: Target<32>,
+    #[worth(named(standing = state))]
+    pub target: PersistentNameId,
+    pub state: NameStanding,
 }
 
 #[derive(WorthAction)]
@@ -44,10 +46,6 @@ worth_program! {
     queries: [Parcels],
     naming: [ParcelNames, ShelfNames],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-fn bytes(value: Target<32>) -> [u8; 32] {
-    value.as_bytes().try_into().unwrap()
 }
 
 fn holders(mut ids: Vec<EntityId>) -> InlineBytes {
@@ -82,7 +80,7 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
         })
         .produce::<Follow, Ticket>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);
-            let key = bytes(r.field(id, Ticket::TARGET)?);
+            let key = r.field(id, Ticket::TARGET)?.to_bytes();
             Ok(r.resolve_stored_name(key, NameSelection::AllDescendants)
                 .map_or_else(
                     |error| InlineBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
@@ -110,7 +108,7 @@ fn lookup(
             calls += 1;
             outer.produce::<Lookup, _, _>(child, |r| {
                 calls += 1;
-                let key = bytes(r.row(ticket)?.target);
+                let key = r.row(ticket)?.target.to_bytes();
                 match r.resolve_stored_name(key, NameSelection::AllDescendants) {
                     Ok(found) => Ok(answer(found)),
                     Err(Error::Relational(e)) => {
@@ -155,10 +153,13 @@ fn watch(
     key: [u8; 32],
 ) -> EntityRef<Ticket> {
     act(s, |d| {
-        d.insert(Ticket {
-            warehouse,
-            target: Target::new(key).unwrap(),
-        })
+        d.insert(
+            NewTicket {
+                warehouse,
+                target: PersistentNameId::from_bytes(key),
+            }
+            .build()?,
+        )
     })
 }
 
@@ -174,7 +175,7 @@ fn parcels_now(s: &Session<Inventory>) -> Vec<EntityId> {
 }
 
 #[test]
-fn nested_and_settled_reads_follow_a_stored_birth_through_split_reunion_and_retirement() {
+fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() {
     let disk = RamDisk::new();
     let runs = Arc::default();
     let mut home = open(&disk, &runs);
@@ -192,6 +193,7 @@ fn nested_and_settled_reads_follow_a_stored_birth_through_split_reunion_and_reti
         .id()
         .to_bytes();
     let ticket = watch(&s, warehouse, key);
+    let mut observed = Vec::new();
     for (plan, count) in [
         (None, 1),
         (Some("left<whole#1 right<whole#2"), 2),
@@ -203,6 +205,18 @@ fn nested_and_settled_reads_follow_a_stored_birth_through_split_reunion_and_reti
         }
         let ids = parcels_now(&s);
         assert_eq!(ids.len(), count);
+        let standing = match count {
+            0 => NameStanding::Retired,
+            1 => NameStanding::Live,
+            _ => NameStanding::Choose,
+        };
+        let stored = s.pin().unwrap().view(ticket).unwrap().state;
+        assert_eq!(stored, standing);
+        observed.push(stored);
+        if count == 2 {
+            act(&s, |d| d.set(warehouse, Warehouse::REVISION, 1));
+            observed.push(s.pin().unwrap().view(ticket).unwrap().state);
+        }
         let expected = holders(ids);
         assert_eq!(
             s.pin().unwrap().produced::<Follow, _>(ticket).unwrap(),
@@ -222,6 +236,18 @@ fn nested_and_settled_reads_follow_a_stored_birth_through_split_reunion_and_reti
         );
         assert_eq!(runs.load(Ordering::Relaxed), 0);
     }
+    let lean = include_str!("../../../../../../proofs/lean/relational/PersistentNaming.lean");
+    use crate::suite::lean_vectors::{definition, numbers};
+    let expected = numbers(definition(lean, "standingVector"));
+    use worth_query_decl::{FieldType, Value};
+    let stored: Vec<_> = observed
+        .into_iter()
+        .map(|s| s.to_value().unwrap())
+        .collect();
+    assert_eq!(
+        stored,
+        expected.into_iter().map(Value::UInt).collect::<Vec<_>>()
+    );
 }
 
 fn birth(s: &Session<Inventory>, row: EntityRef<Shelf>) -> EntityName {

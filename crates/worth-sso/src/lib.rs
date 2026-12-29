@@ -72,8 +72,8 @@ pub use identity::{
     step_up_challenge, watermark_page_stream, watermark_stream, Identity, IdentityHome,
     IdentityWorker, IsolatedIdentityHome, IssuedSession, KeyCustody, PasskeyAssertion,
     RestoredIdentity, RevocationView, RevocationWatermark, ScimUserWrite, SsoAuthenticator,
-    SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential, SubjectAuth, SubjectId, TotpAlg,
-    TotpEnrollment, Watermark, WorkloadToken,
+    SsoLifetimePolicy, SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential, SubjectAuth,
+    SubjectId, TotpAlg, TotpEnrollment, Watermark, WorkloadToken,
 };
 pub use key_id::KeyId;
 pub use keys::{HybridSigningKey, HybridVerifyingKey};

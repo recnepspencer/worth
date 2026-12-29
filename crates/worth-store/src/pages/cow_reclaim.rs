@@ -23,6 +23,7 @@ use crate::pages::{blocks_name, children_name};
 use crate::{Error, Media, PageRef};
 
 pub(super) struct CompactInput<'a> {
+    pub(super) envelope: crate::StorageBudgetEnvelope,
     pub(super) snap: &'a CheckpointSnapshot,
     pub(super) overlay: &'a BTreeMap<u64, (u64, Slot)>,
     pub(super) slot_count: u64,
@@ -40,6 +41,7 @@ pub(super) fn encode_compacted(
 ) -> Result<PublishedIndex, Error> {
     let CompactInput {
         snap,
+        envelope,
         overlay,
         slot_count,
         mut min_new_generation,
@@ -53,7 +55,8 @@ pub(super) fn encode_compacted(
     let total = usize::try_from(slot_count).map_err(|_| Error::Exhausted)?;
     let mut slots = Vec::with_capacity(total);
     let mut children_buf = Vec::new();
-    let mut children_cache = ChildrenCache::default();
+    let (mut block_cache, mut internal_cache, mut children_cache) =
+        super::index_cache::empty(envelope);
     let mut retiring_gens = Vec::with_capacity(retiring.len());
 
     let disk_slots = snap.disk_slot_count();
@@ -147,11 +150,7 @@ pub(super) fn encode_compacted(
             media,
             meta,
             &[],
-            (
-                BlockCache::default(),
-                InternalCache::default(),
-                ChildrenCache::default(),
-            ),
+            super::index_cache::empty(envelope),
             snapshot_seq,
             retiring_gens,
             trimmed_slots,
@@ -165,8 +164,6 @@ pub(super) fn encode_compacted(
         sync_full(media, &cname)?;
     }
 
-    let mut block_cache = BlockCache::default();
-    let mut internal_cache = InternalCache::default();
     let (root_ptr, next_block_id, tree_height, blocks_buf) =
         build_compacted_tree(ctx, &slots, &mut block_cache, &mut internal_cache)?;
     let bname = blocks_name(arena);

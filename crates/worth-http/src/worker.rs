@@ -5,6 +5,7 @@ use std::{
     num::NonZeroUsize,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
         Arc, Mutex,
     },
@@ -24,11 +25,13 @@ pub struct Worker<T, R> {
     finished: Receiver<Finished<T, R>>,
     capacity: NonZeroUsize,
     outstanding: usize,
+    stopped: Arc<AtomicBool>,
 }
 
 impl<T: Send + 'static, R: Send + 'static> Worker<T, R> {
-    /// At most `capacity` jobs may be queued, running or unread. A thread
-    /// retires after a result `last` accepts, and its queued jobs with it.
+    /// At most `capacity` jobs may be queued, running or unread. A result
+    /// accepted by `last` stops the whole pool from starting further jobs.
+    /// Already running jobs still return their own results.
     pub fn new(
         name: &str,
         threads: NonZeroUsize,
@@ -39,11 +42,13 @@ impl<T: Send + 'static, R: Send + 'static> Worker<T, R> {
         let (jobs, queue) = mpsc::channel::<(T, Job<R>)>();
         let (finish, finished) = mpsc::channel();
         let queue = Arc::new(Mutex::new(queue));
+        let stopped = Arc::new(AtomicBool::new(false));
         for _ in 0..threads.get() {
+            let stopped = stopped.clone();
             let (queue, finish, waker) = (queue.clone(), finish.clone(), waker.clone());
             std::thread::Builder::new()
                 .name(name.into())
-                .spawn(move || run(&queue, &finish, &waker, last))
+                .spawn(move || run(&queue, &finish, &waker, last, &stopped))
                 .map_err(|_| Error::Transport)?;
         }
         Ok(Self {
@@ -51,6 +56,7 @@ impl<T: Send + 'static, R: Send + 'static> Worker<T, R> {
             finished,
             capacity,
             outstanding: 0,
+            stopped,
         })
     }
 
@@ -59,6 +65,9 @@ impl<T: Send + 'static, R: Send + 'static> Worker<T, R> {
         ticket: T,
         job: impl FnOnce() -> R + Send + 'static,
     ) -> Result<(), Error> {
+        if self.stopped.load(Ordering::Acquire) {
+            return Err(Error::Transport);
+        }
         if self.outstanding >= self.capacity.get() {
             return Err(Error::Busy);
         }
@@ -106,11 +115,19 @@ fn run<T, R>(
     finish: &Sender<Finished<T, R>>,
     waker: &Waker,
     last: fn(&Option<R>) -> bool,
+    stopped: &AtomicBool,
 ) {
-    while let Some((ticket, job)) = next(queue) {
+    while !stopped.load(Ordering::Acquire)
+        && let Some((ticket, job)) = next(queue)
+    {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
         let result = catch_unwind(AssertUnwindSafe(job)).ok();
-        let last = last(&result);
-        if finish.send((ticket, result)).is_err() || waker.wake().is_err() || last {
+        if last(&result) {
+            stopped.store(true, Ordering::Release);
+        }
+        if finish.send((ticket, result)).is_err() || waker.wake().is_err() {
             return;
         }
     }

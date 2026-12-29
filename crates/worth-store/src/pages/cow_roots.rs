@@ -166,6 +166,7 @@ pub(super) fn publish_empty(
     ctx: IndexContext,
     min_new_generation: u64,
     snapshot_seq: u64,
+    caches: (BlockCache, InternalCache, ChildrenCache),
 ) -> Result<PublishedIndex, Error> {
     let meta = DiskMeta {
         ctx,
@@ -183,11 +184,7 @@ pub(super) fn publish_empty(
         media,
         meta,
         &[],
-        (
-            BlockCache::default(),
-            InternalCache::default(),
-            ChildrenCache::default(),
-        ),
+        caches,
         snapshot_seq,
         Vec::new(),
         Vec::new(),

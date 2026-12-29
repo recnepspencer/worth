@@ -50,5 +50,5 @@ pub use record::{
     RecordPlacement, WorthAspect, WorthRecord,
 };
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
-pub use scheme::{NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme};
+pub use scheme::{NameField, NamedRef, SplitsWith, WorthNamingScheme};
 pub use written::{admit_written, reads_itself};

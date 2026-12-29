@@ -131,3 +131,78 @@ fn nested_kernel_maps_stay_on_the_dispatching_worker_in_order() {
     assert_eq!(output[0].1, [23, 22, 21]);
     assert_eq!(output[1].1, [13, 12, 11]);
 }
+
+#[test]
+fn simultaneous_roots_share_callers_and_helpers_but_keep_independent_ledgers() {
+    use std::sync::Barrier;
+    use worth_exec::SharedWorkers;
+    for policy in policies() {
+        let team = SharedWorkers::new(policy);
+        let start = Barrier::new(8);
+        let concurrency = Concurrency::default();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let work = team.issue_root_work(unbounded_budget(), uncancellable_token());
+                    let caller = std::thread::current().id();
+                    start.wait();
+                    let values = work
+                        .map_ordered(&[1; 64], |item, value| {
+                            if policy == ExecutionRequestPolicy::Serial {
+                                assert_eq!(caller, std::thread::current().id());
+                            }
+                            concurrency.leaf(item, *value)
+                        })
+                        .unwrap();
+                    assert_eq!(values.len(), 64);
+                    assert_eq!(work.ledger().work_units(), 64);
+                });
+            }
+        });
+        assert!(concurrency.peak.load(Ordering::SeqCst) <= policy.max_workers().get());
+        // Once idle the whole configured width is available again, even
+        // when each callback opens another root on the saturated team.
+        let width = policy.max_workers().get();
+        let gate = Barrier::new(width);
+        let root = team.issue_root_work(unbounded_budget(), uncancellable_token());
+        root.map_ordered(&vec![(); width], |_, ()| {
+            gate.wait();
+            team.issue_root_work(unbounded_budget(), uncancellable_token())
+                .map_ordered(&[()], |_, ()| Ok::<_, Error>(()))
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn cancelling_a_waiting_root_does_not_wait_for_the_active_batch() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use worth_exec::{CancellationSource, SharedWorkers};
+    let team = SharedWorkers::new(ExecutionRequestPolicy::Serial);
+    let source = CancellationSource::new();
+    let (started, wait) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    std::thread::scope(|scope| {
+        let active = team.issue_root_work(unbounded_budget(), uncancellable_token());
+        active
+            .run_admitted(|| {
+                scope.spawn(|| {
+                    let waiting = team.issue_root_work(unbounded_budget(), source.token());
+                    started.send(()).unwrap();
+                    done.send(waiting.map_ordered(&[()], |_, ()| Ok::<_, Error>(())))
+                        .unwrap();
+                });
+                wait.recv().unwrap();
+                let before = result.recv_timeout(Duration::from_millis(30));
+                source.cancel();
+                assert_eq!(before, Err(mpsc::RecvTimeoutError::Timeout));
+                assert_eq!(
+                    result.recv_timeout(Duration::from_secs(5)).unwrap(),
+                    Err(Error::Cancelled)
+                );
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+    });
+}

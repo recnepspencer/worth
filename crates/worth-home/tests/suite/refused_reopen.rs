@@ -262,7 +262,7 @@ fn a_first_action_larger_than_a_group_still_follows_its_incarnation() {
         Ok(())
     })
     .unwrap();
-    let limit = worth_store::Store::MAX_BATCH_BYTES as u64;
+    let limit = worth_store::BatchingPolicy::default().max_batch_bytes() as u64;
     assert!(home.media_counters().write_bytes > limit);
     assert_eq!(home.last_lsn().get(), base + 2);
     drop(home);

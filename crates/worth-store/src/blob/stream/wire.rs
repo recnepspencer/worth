@@ -26,7 +26,7 @@ impl BlobTransferOffer {
     }
 
     /// Encodes `need` as a compact bitset over this offer's sorted unique
-    /// chunks (`1` bit per chunk, `<= 4 KiB` even for `32,768` chunks).
+    /// chunks (one bit per chunk, paged on the resume wire).
     pub(crate) fn encode_need_bitset(&self, need: &BlobTransferNeed) -> Result<Vec<u8>, Error> {
         let unique: Vec<ChunkId> = self.unique_chunks().into_iter().collect();
         let wanted: BTreeSet<ChunkId> = need.chunks.iter().copied().collect();

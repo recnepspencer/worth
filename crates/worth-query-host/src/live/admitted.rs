@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use worth_authz::RowOrder;
-use worth_exec::{issue_root_work, CancellationSource, ChargedBytes, DensityAdaptive, Work};
+use worth_exec::{CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::{QueryDecl, QueryParam};
 use worth_relational::{ReadView, WatchFootprint};
@@ -170,9 +170,8 @@ impl Admitted {
         let reading = Reading {
             matcher,
             order: Arc::new(matcher.decl.row_order()),
-            work: issue_root_work(
-                pinned.core.config.engine.worker_policy(),
-                pinned.core.config.execution_budget,
+            work: pinned.core.config.engine.worker_pool().issue_root_work(
+                pinned.core.config.execution.live_budget(),
                 CancellationSource::new().token(),
             ),
         };

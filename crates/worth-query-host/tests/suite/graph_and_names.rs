@@ -1,6 +1,8 @@
 //! Walks, reachability and persistent names through the reader's
 //! disclosure.
 
+mod resolution_failures;
+
 use worth_query_host::{Acted, EdgeDirection, NameSelection, ResolvedName, Run, WalkLimit};
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
@@ -94,4 +96,63 @@ fn a_mount_needs_a_holder_from_its_creation_to_its_last_edge() {
         format!("{dropped:?}").contains("MinReachability"),
         "{dropped:?}"
     );
+}
+
+#[test]
+fn target_changes_refresh_an_unchanged_datum() {
+    use super::fixture::datums::*;
+    use worth_query_decl::NameStanding::{Choose, Live};
+    let home = open(&worth_query_host::RamDisk::new());
+    let (s, drawing) = drawing(&home);
+    let before = s.pin().unwrap();
+    assert_eq!(drawing.state(&s), Live);
+    drawing.split(&s);
+    assert_eq!(drawing.state(&s), Choose);
+    drawing.unrelated(&s);
+    assert_eq!(drawing.state(&s), Choose);
+    assert_eq!(before.view(drawing.datum).unwrap().state, Live);
+}
+
+#[test]
+fn recreating_the_same_shape_does_not_reanimate_a_retired_name() {
+    use super::fixture::datums::*;
+    let home = open(&worth_query_host::RamDisk::new());
+    let (s, drawing) = drawing(&home);
+    edit(&s, |d| {
+        d.delete(drawing.root)?;
+        let replacement = d.insert(Face {
+            model: drawing.model,
+            area: 10,
+        })?;
+        d.name_entity(replacement, "pick.faces", b"replacement")
+    })
+    .unwrap();
+    // The deleted child lost its disclosure edge. Its former class
+    // cannot distinguish the old name from one never born here.
+    assert_eq!(
+        drawing.state(&s),
+        worth_query_decl::NameStanding::Unresolved
+    );
+}
+
+#[test]
+fn a_verified_name_of_another_scheme_cannot_satisfy_a_typed_pick() {
+    use super::fixture::datums::*;
+    use worth_query_decl::{NameStanding, NamedRef};
+    let home = open(&worth_query_host::RamDisk::new());
+    let (s, drawing) = drawing(&home);
+    let name = edit(&s, |d| {
+        let name = d.name_entity(drawing.left, "pick.edges", b"root")?.0;
+        d.set(drawing.datum, Datum::TARGET, NamedRef::new(name.id()))?;
+        Ok(name)
+    })
+    .unwrap();
+    assert_eq!(
+        s.pin()
+            .unwrap()
+            .resolve_name(name, NameSelection::Exact)
+            .unwrap(),
+        ResolvedName::Exact(drawing.left.id())
+    );
+    assert_eq!(drawing.state(&s), NameStanding::Unresolved);
 }

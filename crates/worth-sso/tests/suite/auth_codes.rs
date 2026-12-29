@@ -106,3 +106,31 @@ fn a_code_of_a_subject_deactivated_since_begins_nothing() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn a_short_exchange_window_keeps_the_expired_grant_recognizable() -> Test {
+    let idp = Idp::new()?;
+    let policy = SsoLifetimePolicy {
+        code_exchange: worth_query_host::TickSpan::from_secs(2).ok_or("exchange")?,
+        ..Default::default()
+    };
+    let service = WorthSso::open(
+        &idp.home,
+        &idp.custody.key_custody(),
+        SsoConfig::new("https://login.example.com")?.lifetimes(policy),
+    )?;
+    let home = service.identity();
+    home.register_subject(subject(CLERK))?;
+    let code = home.issue_code(auth(subject(CLERK)))?;
+    idp.clock.advance(Duration::from_secs(2))?;
+    assert_refused!(home.exchange_code(&code, AUDIENCE), Error::Expired);
+    let invalid = SsoLifetimePolicy {
+        code_retention: worth_query_host::TickSpan::ONE,
+        ..policy
+    };
+    assert!(matches!(
+        IdentityHome::open_with_lifetimes(idp.home.clone(), idp.custody.key_custody(), invalid),
+        Err(Error::InvalidConfig)
+    ));
+    Ok(())
+}

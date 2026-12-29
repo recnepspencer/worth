@@ -25,7 +25,7 @@ fn open(disk: &RamDisk) -> ReplicaStore {
     .0
 }
 fn export(store: &Store) -> (ExportCursor, ReplicaTransfer) {
-    ExportCursor::base_part(store, binding(), request(), |dst, request| {
+    ExportCursor::base_part(store, binding(), request().deployment, |dst, request| {
         let mut parts = dst.begin(request)?;
         let page = parts.page(b"root", &[])?;
         parts.finish(
@@ -283,7 +283,8 @@ fn one_inventory_rehydrates_the_same_pages_and_chunked_blobs_on_both_paths() {
     let mut dst = archive(&RamDisk::new());
     let receipt = publish(&mut dst, request()).unwrap();
     let offline = dst.verify_base(receipt.id, request().limits).unwrap();
-    let (_, packet) = ExportCursor::base_part(&source, binding(), request(), publish).unwrap();
+    let (_, packet) =
+        ExportCursor::base_part(&source, binding(), request().deployment, publish).unwrap();
     let disk = RamDisk::new();
     let mut follower = open(&disk);
     follower
@@ -296,4 +297,87 @@ fn one_inventory_rehydrates_the_same_pages_and_chunked_blobs_on_both_paths() {
         .unwrap();
     drop(follower);
     assert_eq!(open(&disk).checkpoint().0.read_blob(id).unwrap(), bytes);
+}
+
+#[test]
+fn configured_checkpoint_inventory_exceeds_the_default_on_both_sides() {
+    let expanded = worth_store::ReplicaConfig::new()
+        .with_recovery_limits(33_025, 2 << 30, 4 << 30)
+        .unwrap();
+    let wide = config(1).with_replica(expanded);
+    // Removing each scratch object syncs the directory. RamDisk copies the entire namespace per sync.
+    let dir = crate::scratch_dir("replica-inventory");
+    let (store, _) = Store::open(worth_store::FsMedia::open(&dir).unwrap(), wide.clone()).unwrap();
+    append(&store, 1);
+    let (_, transfer) =
+        ExportCursor::base_part(&store, binding(), request().deployment, |dst, req| {
+            let mut parts = dst.begin(req)?;
+            let mut groups = Vec::new();
+            for group in 0..256u32 {
+                let children = (0..128)
+                    .map(|i| parts.page(&(group * 128 + i).to_le_bytes(), &[]))
+                    .collect::<Result<Vec<_>, _>>()?;
+                groups.push(parts.page(b"group", &children)?);
+            }
+            let top = parts.page(b"root", &groups)?;
+            parts.finish(
+                &store.covered_range(1)?,
+                BackupCut {
+                    through: 1,
+                    ..cut()
+                },
+                top,
+            )
+        })
+        .unwrap();
+    let point = transfer.point();
+    let bytes = transfer.into_bytes();
+    let mut small = open(&RamDisk::new());
+    assert!(matches!(
+        small.install(&bytes, [1; 32], |_| Ok::<_, Error>(())),
+        Err(Error::TooLarge {
+            bytes: 33_025,
+            limit: 32_768
+        })
+    ));
+    assert_eq!(small.point(), None);
+    let media = Arc::new(RamMedia::new(&RamDisk::new()));
+    let (mut replica, _) = ReplicaStore::open(StoreSource::Shared(media), wide, binding()).unwrap();
+    replica
+        .install(&bytes, [1; 32], |verified| {
+            assert_eq!(verified.base().page_count(), 33_025);
+            Ok::<_, Error>(())
+        })
+        .unwrap();
+    assert_eq!(replica.point(), Some(point));
+}
+
+#[test]
+fn replica_limits_reject_invalid_values_and_bound_packed_bytes() {
+    let cfg = worth_store::ReplicaConfig::new();
+    for (parts, bytes, logical) in [
+        (0, 1, 1),
+        (1, 0, 1),
+        (1, 1, 0),
+        (1, u64::MAX, 1),
+        (u64::MAX, 1, 1),
+    ] {
+        assert!(matches!(
+            cfg.with_recovery_limits(parts, bytes, logical),
+            Err(Error::InvalidConfig { .. })
+        ));
+    }
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    let (_, base) = export(&store);
+    let bytes = base.into_bytes();
+    let media = Arc::new(RamMedia::new(&RamDisk::new()));
+    let limit = bytes.len() as u64 - 6; // packet tag, CRC and one byte short
+    let cfg = config(1).with_replica(cfg.with_recovery_limits(1, limit, 1).unwrap());
+    let (mut replica, _) = ReplicaStore::open(StoreSource::Shared(media), cfg, binding()).unwrap();
+    assert!(
+        matches!(replica.install(&bytes, [1; 32], |_| Ok::<_, Error>(())),
+        Err(Error::TooLarge { limit: cap, .. }) if cap == limit)
+    );
+    assert_eq!(replica.point(), None);
 }

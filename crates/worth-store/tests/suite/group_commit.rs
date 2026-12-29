@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use worth_store::{
-    Commit, Durability, Error, MediaOp, RamDisk, RamMedia, Store, WalGroupCommitPolicy,
-};
+use worth_store::{BatchingPolicy, Commit, Durability, Error, MediaOp, RamDisk, RamMedia, Store};
 
 use crate::{config, Landing, ScriptedMedia};
 
@@ -22,7 +20,7 @@ fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append()
     frames.push(b"overflow");
     assert!(store.commit_batch(&frames, strict).is_err());
     frames.pop();
-    let large = vec![0; Store::MAX_BATCH_BYTES + 1];
+    let large = vec![0; store.batching().max_batch_bytes() + 1];
     assert!(matches!(
         store.commit_batch(&[&large, b"x"], strict),
         Err(Error::TooLarge { .. })
@@ -54,7 +52,7 @@ fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append()
 fn a_record_larger_than_a_group_stays_intact_behind_a_small_predecessor() {
     let disk = RamDisk::new();
     let (store, _) = crate::open_ram(&disk, config(1));
-    let large = vec![7; Store::MAX_BATCH_BYTES + 1];
+    let large = vec![7; store.batching().max_batch_bytes() + 1];
     let strict = Durability::StrictFullSync;
     let before = store.media_counters();
     let last = store
@@ -83,7 +81,7 @@ const THREADS: usize = 16;
 const PER_THREAD: usize = 8;
 
 fn slow_store(
-    policy: WalGroupCommitPolicy,
+    policy: BatchingPolicy,
 ) -> (
     Store,
     Arc<std::sync::atomic::AtomicU64>,
@@ -105,7 +103,7 @@ fn slow_store(
             }
             Ok(())
         });
-    let store = Store::open(media, config(1).with_group_commit(policy))
+    let store = Store::open(media, config(1).with_batching(policy))
         .unwrap()
         .0;
     (store, wal_syncs, tail_syncs)
@@ -159,7 +157,7 @@ fn concurrent_strict_commits(
 
 #[test]
 fn concurrent_strict_commits_share_syncs_in_cohorts() {
-    let (store, wal_syncs, tail_syncs) = slow_store(WalGroupCommitPolicy::default());
+    let (store, wal_syncs, tail_syncs) = slow_store(BatchingPolicy::default());
     let store = Arc::new(store);
     let syncs = concurrent_strict_commits(&store, &wal_syncs, &tail_syncs);
     assert!(
@@ -224,7 +222,8 @@ fn a_waiting_receipt_covers_the_prefix_synced_during_publication() {
 
 #[test]
 fn a_one_record_cohort_policy_syncs_every_commit_alone() {
-    let (store, wal_syncs, tail_syncs) = slow_store(WalGroupCommitPolicy::new(1, 1 << 20).unwrap());
+    let (store, wal_syncs, tail_syncs) =
+        slow_store(BatchingPolicy::default().with_cohort(1, 1 << 20).unwrap());
     let store = Arc::new(store);
     assert_eq!(
         concurrent_strict_commits(&store, &wal_syncs, &tail_syncs),
@@ -235,11 +234,11 @@ fn a_one_record_cohort_policy_syncs_every_commit_alone() {
 #[test]
 fn cohort_policies_need_room_for_at_least_one_record() {
     assert!(matches!(
-        WalGroupCommitPolicy::new(0, 1),
+        BatchingPolicy::default().with_cohort(0, 1),
         Err(Error::InvalidConfig { .. })
     ));
     assert!(matches!(
-        WalGroupCommitPolicy::new(1, 0),
+        BatchingPolicy::default().with_cohort(1, 0),
         Err(Error::InvalidConfig { .. })
     ));
 }
@@ -360,4 +359,29 @@ fn torn_second_frame_above_the_floor_recovers_only_the_complete_first_change() {
         let payloads: Vec<_> = recovery.records().iter().map(|r| r.payload()).collect();
         assert_eq!(payloads, [b"base", b"xxxx"]);
     }
+}
+
+#[test]
+fn admission_bounds_the_prefix_and_cohorts_flush_large_records_individually() {
+    let policy = BatchingPolicy::default();
+    assert!(policy.with_admission(0, 1).is_err());
+    assert!(policy.with_admission(1, 0).is_err());
+    let policy = policy
+        .with_admission(2, 3)
+        .unwrap()
+        .with_cohort(1, 1)
+        .unwrap();
+    let (store, _) = crate::open_ram(&RamDisk::new(), config(1).with_batching(policy));
+    let sync = Durability::StrictFullSync;
+    assert!(store.commit_batch(&[b"a", b"b", b"c"], sync).is_err());
+    assert!(matches!(
+        store.commit_batch(&[b"four", b"x"], sync),
+        Err(Error::TooLarge { bytes: 4, limit: 3 })
+    ));
+    assert_eq!(store.last_lsn().get(), 0);
+    let before = store.media_counters();
+    drop(store.commit_batch(&[b"abc", &[7; 8192]], sync).unwrap());
+    assert_eq!(store.last_lsn().get(), 2);
+    // Two cohort writes and one durable tail.
+    assert_eq!(store.media_counters().since(&before).writes, 3);
 }

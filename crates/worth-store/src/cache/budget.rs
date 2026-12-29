@@ -2,8 +2,6 @@
 
 use worth_id::usize_to_u64;
 
-use crate::cache::pool::CACHE_SHARDS;
-use crate::cache::PAGE_SLOT_BYTES;
 use crate::{BudgetResource, Error};
 
 /// The memory a store (or a pool of stores) may hold, as four inequalities
@@ -11,7 +9,7 @@ use crate::{BudgetResource, Error};
 ///
 /// 1. resident frame bytes `+` decoded node bytes `<=` `cache_bytes`, over
 ///    every home of the pool (enforced per shard, each shard holding at most
-///    `cache_bytes / 16`),
+///    `cache_bytes / shard_count`),
 /// 2. pinned frame bytes `<=` `pinned_bytes`,
 /// 3. dirty page bytes of one home `<=` `dirty_bytes`,
 /// 4. unflushed WAL tail bytes `<=` `wal_tail_bytes`.
@@ -67,10 +65,9 @@ impl StorageBudgetEnvelope {
         dirty_bytes: u64,
         wal_tail_bytes: u64,
     ) -> Result<Self, Error> {
-        let shard_floor = usize_to_u64(CACHE_SHARDS * PAGE_SLOT_BYTES);
-        if cache_bytes < shard_floor {
+        if cache_bytes < 64 << 10 {
             return Err(Error::InvalidConfig {
-                reason: "cache_bytes must hold one page per shard (64 KiB)",
+                reason: "cache_bytes must be at least 64 KiB",
             });
         }
         if pinned_bytes
@@ -105,9 +102,15 @@ impl StorageBudgetEnvelope {
         self.wal_tail_bytes
     }
 
+    /// Target 4 MiB per lock, keeping small pools concurrent and bounding
+    /// the cost of walking all shards during checkpoint and teardown.
+    pub(super) fn shard_count(&self) -> usize {
+        usize::try_from((self.cache_bytes / (4 << 20)).clamp(4, 64)).unwrap_or(64)
+    }
+
     /// The resident ceiling of one cache shard.
     pub fn shard_bytes(&self) -> u64 {
-        self.cache_bytes / usize_to_u64(CACHE_SHARDS)
+        self.cache_bytes / usize_to_u64(self.shard_count())
     }
 
     /// The envelope one shard enforces: its slice of the resident bytes.

@@ -1,0 +1,28 @@
+error[E0080]: evaluation panicked: a persistent name requires named(standing = field) or weak_ref = "reason"
+ --> tests/suite/ui/bare_persistent_name.rs:8:13
+  |
+8 |     target: Saved,
+  |             ^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+  |
+note: inside `FieldDecl::check_name`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: src/row/mod.rs
+  |
+  | /         assert!(
+  | |             !matches!(self.shape.kind(), ValueKind::Name)
+  | |                 || matches!(self.posture, Posture::Named(..))
+  | |                 || matches!(self.posture, Posture::Weak(reason) if !reason.is_empty()),
+  | |             "a persistent name requires named(standing = field) or weak_ref = \"reason\""
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> tests/suite/ui/bare_persistent_name.rs:5:10
+  |
+5 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

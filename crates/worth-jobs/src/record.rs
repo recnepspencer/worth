@@ -79,13 +79,8 @@ impl JobRun {
         (origin, ordinal, requester): (BranchId, u64, EntityId),
         input: &[u8],
         authority: JobAuthority,
-        lease: u64,
+        (lease, runtime): (u64, u64),
     ) -> Result<Self, Error> {
-        let runtime = Timestamp::whole_micros(J::MAX_RUNTIME).map_err(|_| Error::InvalidConfig)?;
-        crate::job::UploadLimits::of::<J>()?;
-        if runtime < lease || runtime > 86_400_000_000 {
-            return Err(Error::InvalidConfig);
-        }
         let digest = Derivation::new(Domain::Effect)
             .fixed(b"worth.jobs.input\0")
             .fixed(input)

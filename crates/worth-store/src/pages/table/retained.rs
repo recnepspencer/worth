@@ -143,12 +143,13 @@ impl PageTable {
         media: &dyn Media,
         home: HomeId,
         shared: Vec<String>,
+        envelope: crate::StorageBudgetEnvelope,
     ) -> Result<(), Error> {
         for name in shared {
             let id = index_generation(&name)
                 .ok_or_else(|| Error::corrupt(&name, 0, "a page index without a generation"))?;
             let ctx = IndexContext::new(home, id);
-            let (disk, _) = DiskIndex::open(media, name, ctx, &[])?;
+            let (disk, _) = DiskIndex::open(media, name, ctx, &[], envelope)?;
             self.retained.indexes.push(disk);
         }
         Ok(())

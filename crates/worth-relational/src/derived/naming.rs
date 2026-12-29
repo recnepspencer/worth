@@ -149,3 +149,61 @@ impl DerivedReads<'_, '_> {
         typed::<K>(raw).map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
     }
 }
+
+/// A stored answer is disclosed to every reader of the use. Unlike an
+/// interactive lookup it cannot even expose ambiguity from a hidden piece.
+/// Track the missing gate, never probe the private lineage behind it.
+struct Complete<'a, 'r, 'g> {
+    source: Tracked<'a, 'r, 'g>,
+    scheme: Option<u32>,
+    withheld: bool,
+}
+
+impl LineageSource for Complete<'_, '_, '_> {
+    type Fault = Unproduced;
+
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
+        self.source.0.charge(1)?;
+        let found = self.source.record(name)?;
+        Ok(found.filter(|record| self.scheme.is_none_or(|id| record.scheme == id)))
+    }
+
+    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+        self.source.visible(record)
+    }
+
+    fn hidden(&mut self, _: PersistentNameId) -> Result<Hidden, Unproduced> {
+        self.withheld = true;
+        Ok(Hidden::Gone)
+    }
+}
+
+impl DerivedReads<'_, '_> {
+    /// Resolve a stored entity name for a standing. An absent birth, a
+    /// different scheme or any withheld piece yields no public answer.
+    /// Stops and input failures escape through the settlement boundary.
+    pub fn resolve_complete(
+        &mut self,
+        name: PersistentNameId,
+        scheme: Option<u32>,
+    ) -> Result<Option<ResolvedName<EntityId>>, Unproduced> {
+        let mut source = Complete {
+            source: Tracked(self, &any_table),
+            scheme,
+            withheld: false,
+        };
+        let answer = resolve_raw(
+            &mut source,
+            crate::OfEntity::TAG,
+            name,
+            NameSelection::Exact,
+        )?;
+        if source.withheld {
+            return Ok(None);
+        }
+        answer
+            .map(typed::<crate::OfEntity>)
+            .transpose()
+            .map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
+    }
+}

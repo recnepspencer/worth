@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_store::{
-    BackupCut, BackupRequest, Durability, Error, ExportCursor, Media, MediaOp, PageRef, RamDisk,
-    RamMedia, RecoveryLimits, ReplicaBinding, ReplicaConfig, ReplicaStore, Store, StoreSource,
+    BackupCut, Durability, Error, ExportCursor, Media, MediaOp, PageRef, RamDisk, RamMedia,
+    ReplicaBinding, ReplicaConfig, ReplicaStore, Store, StoreSource,
 };
 
 use crate::{config, home, open_ram, Landing, ScriptedMedia};
@@ -196,12 +196,7 @@ fn replica_checkpoint_crash_before_and_after_manifest_swap_recovers_without_losi
                 .commit(b"base", Durability::StrictFullSync, ())
                 .unwrap(),
         );
-        let req = BackupRequest {
-            attempt: binding.channel,
-            deployment: [9; 32],
-            limits: RecoveryLimits::default(),
-        };
-        let (mut cursor, base) = ExportCursor::base_part(&primary, binding, req, |dst, r| {
+        let (mut cursor, base) = ExportCursor::base_part(&primary, binding, [9; 32], |dst, r| {
             let mut parts = dst.begin(r)?;
             let top = parts.page(b"base-root", &[])?;
             parts.finish(

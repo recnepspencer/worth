@@ -236,10 +236,19 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
             ReconcileOutcome::StillUncertain
         }
     }
-    let w = World::new()?;
+    let (fired, schedule) = mpsc::channel();
+    let w = World::with_handler(move |_| {
+        let _result = fired.send(());
+        Ok(())
+    })?;
     let (server, device) = (Keys::new()?, Keys::new()?);
     let s = w.server(&server, &device, b"reader")?;
     let key = s.verifying_key();
+    let s = s.with_policy(NetPolicy {
+        background_threads: std::num::NonZeroUsize::new(2).ok_or("threads")?,
+        outstanding_jobs: std::num::NonZeroUsize::new(3).ok_or("capacity")?,
+        ..NetPolicy::default()
+    })?;
     let mut daemon = WorthNetDaemon::new(s)?;
     let (send, entered) = mpsc::channel();
     let (finish, wait) = mpsc::channel();
@@ -265,6 +274,16 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
             })?
             .executed()?;
         assert_eq!(entered.recv_timeout(Duration::from_secs(5))?, 1);
+        // A second thread must fire the schedule while effect one is
+        // blocked. Effect two must still await its predecessor.
+        w.home
+            .session(w.author)?
+            .act::<Update, _>(Run::Fresh, w.author, None, |draft| {
+                draft
+                    .schedule::<Update>(b"rates", Temporal::AtOrAfter(worth_query_host::Tick::ZERO))
+            })?
+            .executed()?;
+        schedule.recv_timeout(Duration::from_secs(5))?;
         w.home.governance().deactivate_principal(w.reader)?;
         let mut buf = [0; 2048];
         loop {

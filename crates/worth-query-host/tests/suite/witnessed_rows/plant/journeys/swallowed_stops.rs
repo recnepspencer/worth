@@ -26,7 +26,10 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
     drop(home);
 
     let charges = Charges::default();
-    let config = config().max_job_budget(budget(CEILING, 1 << 32));
+    let config = config().execution(worth_query_host::ExecutionProfile {
+        merge_reviews: budget(CEILING, 1 << 32),
+        ..Default::default()
+    });
     let home = open_charging(&disk, config, &skid.runs, &charges);
     let integrator = home.session(who).unwrap();
     let head = integrator.pin().unwrap().commit();

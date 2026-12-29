@@ -8,21 +8,22 @@ use worth_store::{BlobId, ReplicaPoint, REPLICA_PART_BYTES};
 /// A base holding a 48 MiB blob: four parts.
 pub(super) fn wide_base(store: &Store) -> (ExportCursor, Vec<Vec<u8>>, ReplicaPoint, BlobId) {
     let id = store.blobs().put(&payload(48 * MIB, 2)).unwrap();
-    let (mut cursor, first) = ExportCursor::base_part(store, binding(), request(), |dst, req| {
-        let mut parts = dst.begin(req)?;
-        let page = parts.page(b"root", &[])?;
-        parts.blob(store.blobs().reader(id)?)?;
-        parts.finish(
-            &store.covered_range(u64::MAX)?,
-            BackupCut {
-                through: store.last_lsn().get(),
-                epoch: store.epoch().get(),
-                ..cut()
-            },
-            page,
-        )
-    })
-    .unwrap();
+    let (mut cursor, first) =
+        ExportCursor::base_part(store, binding(), request().deployment, |dst, req| {
+            let mut parts = dst.begin(req)?;
+            let page = parts.page(b"root", &[])?;
+            parts.blob(store.blobs().reader(id)?)?;
+            parts.finish(
+                &store.covered_range(u64::MAX)?,
+                BackupCut {
+                    through: store.last_lsn().get(),
+                    epoch: store.epoch().get(),
+                    ..cut()
+                },
+                page,
+            )
+        })
+        .unwrap();
     let point = first.point();
     let mut packets = vec![first.into_bytes()];
     while let Some(part) = cursor.next_base_part().unwrap() {

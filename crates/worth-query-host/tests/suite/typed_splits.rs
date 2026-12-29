@@ -396,3 +396,67 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     }
     assert_eq!(pin.name_of(row.id()).unwrap(), None);
 }
+
+#[test]
+fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directions() {
+    use super::fixture::datums::{self, Model, Picks};
+    use super::lean_vectors::{definition, numbers};
+    use worth_query_decl::{FieldType, NameStanding, Value};
+    let lean = include_str!("../../../../proofs/lean/relational/PersistentNaming.lean");
+    let expected: Vec<_> = numbers(definition(lean, "standingHistoryVector"))
+        .into_iter()
+        .map(Value::UInt)
+        .collect();
+    for reverse in [false, true] {
+        let disk = RamDisk::new();
+        let home = datums::open(&disk);
+        let (s, drawing) = datums::drawing(&home);
+        let mut history = Vec::new();
+        let mut check = |s: &Session<Picks>| {
+            let cold = match s
+                .pin()
+                .unwrap()
+                .resolve_name(drawing.parent, NameSelection::Exact)
+                .unwrap()
+            {
+                ResolvedName::Exact(_) => NameStanding::Live,
+                ResolvedName::Ambiguous { .. } => NameStanding::Choose,
+                ResolvedName::Retired { .. } => NameStanding::Retired,
+                ResolvedName::Plural(_) => panic!("an exact lookup returned a plural answer"),
+            };
+            let stored = drawing.state(s);
+            assert_eq!(stored, cold);
+            history.push(stored.to_value().unwrap());
+        };
+        let other = s.branches().create("other").unwrap();
+        drawing.split(&s);
+        let split_commit = s.pin().unwrap().commit();
+        check(&s);
+        s.history().undo(&s.expected_head().unwrap()).unwrap();
+        check(&s);
+        s.history().redo(&s.expected_head().unwrap()).unwrap();
+        check(&s);
+        s.branches().revert_commit(split_commit).unwrap();
+        check(&s);
+        drawing.split(&s);
+        s.branches().switch(other).unwrap();
+        datums::edit(&s, |d| d.set(drawing.model, Model::REVISION, 7)).unwrap();
+        let (target, source) = if reverse {
+            (drawing.branch, other)
+        } else {
+            (other, drawing.branch)
+        };
+        s.branches().switch(target).unwrap();
+        s.branches().merge_branch(source, None, None, None).unwrap();
+        check(&s);
+        home.checkpoint().unwrap();
+        let who = s.principal();
+        drop((s, home));
+        disk.crash();
+        let home = datums::open(&disk);
+        let s = home.session(who).unwrap();
+        s.branches().switch(target).unwrap();
+        check(&s);
+        assert_eq!(history, expected);
+    }
+}

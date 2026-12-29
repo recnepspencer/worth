@@ -187,7 +187,7 @@ fn a_refused_offer_leaves_nothing_to_confirm() {
     assert_eq!(cursor.offered(), Some(first.point()));
     // A commit at the protocol ceiling, over all its frames and with its
     // blob closure, always fits one stream.
-    assert!(ReplicaTransfer::max_stream_bytes() > 2 << 30);
+    assert!(worth_store::ReplicaConfig::default().max_extension_bytes() > 2 << 30);
 }
 
 /// A replica imports what its source admitted, whatever its own ceiling.

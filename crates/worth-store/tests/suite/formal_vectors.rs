@@ -64,6 +64,17 @@ fn envelope_admission_matches_the_lean_vector() {
 }
 
 #[test]
+fn shard_geometry_matches_the_lean_vector() {
+    let rows = lean_vector(BUDGET, "shardVector");
+    for row in rows.chunks(2) {
+        let envelope = StorageBudgetEnvelope::new(row[0], 0, 0, 0).unwrap();
+        let pool = worth_store::SharedCachePool::new(envelope);
+        assert_eq!(pool.shard_count() as u64, row[1]);
+        assert_eq!(envelope.shard_bytes(), row[0] / row[1]);
+    }
+}
+
+#[test]
 fn envelope_validity_matches_the_lean_vector() {
     let vector = lean_vector(BUDGET, "validVector");
     for row in vector.chunks(5) {

@@ -12,10 +12,6 @@ use worth_query_host::{
     ObligationTicket, Serving, TickSpan, Timestamp,
 };
 
-/// Enough for a few slow peers. More requests than this wait their turn
-/// within their own deadline.
-const HANDLERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(3);
-
 /// One admitted request, ready for its handler.
 pub(crate) struct Call {
     pub handle: Arc<WorkerHandler>,
@@ -74,19 +70,23 @@ pub(crate) struct Waiting {
     worker: Option<Worker<Ticket, Answer>>,
     waker: Arc<Waker>,
     capacity: NonZeroUsize,
+    handlers: NonZeroUsize,
 }
 
 impl Waiting {
-    pub fn new(waker: &Arc<Waker>, capacity: u32, patience: Duration) -> Self {
-        Self {
-            pool: ObligationPool::new(timeout(patience)),
+    pub fn new(waker: &Arc<Waker>, limits: crate::HttpLimits) -> Result<Self, Error> {
+        let capacity = usize::try_from(limits.max_concurrent_requests)
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .ok_or(Error::Configuration)?;
+        let handlers = NonZeroUsize::new(limits.protocol_handlers).ok_or(Error::Configuration)?;
+        Ok(Self {
+            pool: ObligationPool::new(timeout(limits.read_timeout)),
             worker: None,
             waker: waker.clone(),
-            capacity: usize::try_from(capacity)
-                .ok()
-                .and_then(NonZeroUsize::new)
-                .unwrap_or(NonZeroUsize::MIN),
-        }
+            capacity,
+            handlers: handlers.min(capacity),
+        })
     }
 
     /// Start a call on the worker. Its deadline runs from `call.now`.
@@ -140,7 +140,7 @@ impl Waiting {
             Some(worker) => Ok(worker),
             none => Ok(none.insert(Worker::new(
                 "worth-http-route",
-                HANDLERS,
+                self.handlers,
                 self.capacity,
                 &self.waker,
                 |_| false,

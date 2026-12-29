@@ -62,7 +62,11 @@ struct World {
 fn world() -> World {
     let (kinds, load) = (Script::default(), Script::default());
     let (by_kind, by_load) = (kinds.clone(), load.clone());
-    let config = config().max_job_budget(budget(CEILING, 1 << 30));
+    let config = config().execution(worth_query_host::ExecutionProfile {
+        merge_reviews: budget(CEILING, 1 << 30),
+        managed_jobs: budget(1, 1),
+        ..Default::default()
+    });
     let (home, _) = Home::<Lots>::builder(RamMedia::new(&RamDisk::new()), config)
         .bind_changes::<Kinds>(move |changes| {
             by_kind.decide(Violation::new(FOREIGN), |units| changes.charge(units))

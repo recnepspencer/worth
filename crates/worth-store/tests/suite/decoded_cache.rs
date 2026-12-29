@@ -8,8 +8,8 @@ use worth_store::{
 
 use crate::{config, home, open_ram};
 
-/// 64 KiB: 4 KiB per shard, so [`ROOM`] nodes of [`NODE`] bytes each.
-const NODE: u64 = 256;
+/// 64 KiB: 16 KiB per shard, so [`ROOM`] nodes of [`NODE`] bytes each.
+const NODE: u64 = 1024;
 const ROOM: usize = 16;
 
 fn store() -> Store {
@@ -70,12 +70,12 @@ fn a_node_larger_than_a_shard_is_answered_without_evicting_anything() {
     let pages: Vec<_> = one_shard(store.pages().cache_pool()).take(4).collect();
     let cache = store.pages().decoded_cache();
     read(&cache, &pages[..3]);
-    assert_eq!(*cache.keep(pages[3], 7, 4097), 7);
+    assert_eq!(*cache.keep(pages[3], 7, 16385), 7);
     assert!(cache.get(pages[3]).is_none());
     assert_eq!(read(&cache, &pages[..3]), 3);
     assert_eq!(store.pages().cache_pool().stats().decoded_bytes, 3 * NODE);
     // Exactly a shard fits, once everything else in it has left.
-    cache.keep(pages[3], 7, 4096);
+    cache.keep(pages[3], 7, 16384);
     assert!(cache.get(pages[3]).is_some());
     assert_eq!(read(&cache, &pages[..1]), 0);
 }

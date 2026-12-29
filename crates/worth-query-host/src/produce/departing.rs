@@ -50,7 +50,7 @@ impl ProducerReads<'_, '_, '_> {
             .slots
             .iter()
             .zip(layout.fields)
-            .filter(|(_, f)| f.derivation().is_none())
+            .filter(|(_, f)| !f.is_derived())
             .map(|(s, _)| s.aspect)
             .collect();
         self.reads
@@ -70,9 +70,9 @@ fn decode<E: WorthEntity>(
     let mut cells = row.fields.into_iter();
     let mut fields = Vec::with_capacity(layout.slots.len());
     for (slot, field) in layout.slots.iter().zip(layout.fields) {
-        fields.push(match field.derivation() {
-            Some(_) => None,
-            None => {
+        fields.push(match field.is_derived() {
+            true => None,
+            false => {
                 let missing = || Unproduced::refused("missing emitted field");
                 let cell = cells.next().ok_or_else(missing)?;
                 Some(slot.value(&cell).map_err(refusal)?)

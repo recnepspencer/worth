@@ -11,6 +11,18 @@ use worth_value::ValueKind;
 use super::assemble::Catalog;
 use crate::{EntityDecl, Error, RowScope};
 
+impl Catalog<'_> {
+    /// A class includes its owner and every row disclosed with that owner.
+    pub(super) fn in_disclosure_class(&self, entity: &EntityDecl) -> bool {
+        entity.disclosure_owner().is_some()
+            || self.parts.entities.iter().any(|child| {
+                child
+                    .disclosure_owner()
+                    .is_some_and(|class| class.owner() == entity.name())
+            })
+    }
+}
+
 pub(super) fn check_classes(catalog: &Catalog<'_>) -> Result<(), Error> {
     let entities = catalog.parts.entities;
     entities
@@ -24,7 +36,7 @@ pub(super) fn check_classes(catalog: &Catalog<'_>) -> Result<(), Error> {
                 "a program declares at most one principal entity",
             ));
         }
-        check_principal(entities, principal)?;
+        check_principal(catalog, principal)?;
     }
     Ok(())
 }
@@ -32,13 +44,11 @@ pub(super) fn check_classes(catalog: &Catalog<'_>) -> Result<(), Error> {
 /// A principal entity is a branch row placed on its own: never owned,
 /// and in no co-disclosure class, so a principal's row is placed under
 /// exactly the id the home registered it as.
-fn check_principal(entities: &[EntityDecl], principal: &EntityDecl) -> Result<(), Error> {
-    let classed = principal.disclosure_owner().is_some()
-        || (entities.iter()).any(|e| {
-            e.disclosure_owner()
-                .is_some_and(|c| c.owner() == principal.name())
-        });
-    if principal.scope() != RowScope::Branch || principal.owner().is_some() || classed {
+fn check_principal(catalog: &Catalog<'_>, principal: &EntityDecl) -> Result<(), Error> {
+    if principal.scope() != RowScope::Branch
+        || principal.owner().is_some()
+        || catalog.in_disclosure_class(principal)
+    {
         return Err(Error::invalid(
             principal.name(),
             "a principal entity is a branch row of its own: not owned, and in no co-disclosure class",

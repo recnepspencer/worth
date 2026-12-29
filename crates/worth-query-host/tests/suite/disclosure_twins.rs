@@ -157,3 +157,54 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
     assert_eq!(empty, (true, 0, None));
     assert_eq!(world(true), empty);
 }
+
+#[test]
+fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
+    use super::fixture::{datums::*, grant, seeded, OWNER};
+    use worth_query_host::{GrantTarget, RamDisk, ScopeKey, MAIN};
+
+    let observe = |retire: bool| {
+        let home = open(&RamDisk::new());
+        let (s, drawing) = drawing(&home);
+        s.branches().switch(MAIN).unwrap();
+        let secret = ScopeKey::derived("private", b"part");
+        grant(
+            &home,
+            ("private", s.principal()),
+            OWNER,
+            GrantTarget::Scope(secret),
+        );
+        let hidden = seeded(&home, || {
+            let hidden = edit(&s, |d| {
+                let model = d.in_scope(secret).insert(Model { revision: 0 })?;
+                let hidden = d.insert(Face { model, area: 4 })?;
+                d.split_entity::<Faces, _>(
+                    drawing.parent,
+                    Role::Side,
+                    &[
+                        (Side { index: 1 }, drawing.left),
+                        (Side { index: 2 }, hidden),
+                    ],
+                )?;
+                Ok(hidden)
+            })
+            .unwrap();
+            if retire {
+                edit(&s, |d| d.delete(hidden)).unwrap();
+            }
+            hidden
+        });
+        let supplier = home.session(principal(&home, "supplier", OWNER)).unwrap();
+        assert!(!supplier.pin().unwrap().exists(hidden).unwrap());
+        let state = drawing.state(&supplier);
+        assert_eq!(state, worth_query_decl::NameStanding::Unresolved);
+        let refusal = edit(&supplier, |d| d.set(drawing.model, Model::REVISION, 2)).unwrap_err();
+        assert_eq!(refusal.spec().gate_subject, Some(drawing.datum.id()));
+        assert_eq!(refusal.spec().gate_reason, Some("repair"));
+        (
+            state,
+            format!("{refusal:?} | {refusal} | {:?}", refusal.spec()),
+        )
+    };
+    assert_eq!(observe(false), observe(true));
+}

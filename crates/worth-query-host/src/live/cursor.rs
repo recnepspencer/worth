@@ -268,7 +268,7 @@ impl LiveCursor {
                 } else {
                     pending.extend(batch.changes.iter().map(|c| **c));
                 }
-                if pending.len() > core.config.engine.live_limit().get() {
+                if pending.len() > core.config.engine.delivery_policy().live_capacity.get() {
                     return;
                 }
                 let Some(notice) = pending.pop_front() else {

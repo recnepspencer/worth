@@ -266,6 +266,7 @@ impl Lowered {
             schemes.insert(name, (lowered.id(), *scheme));
             builder = builder.naming(lowered);
         }
+        builder = naming::lower_standings(&layouts, &schemes, builder)?;
         let schema = builder.build().map_err(|error| {
             if let worth_relational::Error::MissingRankedFootprint { output, root } = error
                 && let Some((&producer, _)) =

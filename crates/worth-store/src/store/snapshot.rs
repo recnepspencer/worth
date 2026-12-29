@@ -88,7 +88,7 @@ impl Store {
         config.validate()?;
         // Pool keys contain the HomeId, not the open. Never evict the
         // concurrent writer's dirty frames or admit them into this view.
-        config.pool = None;
+        config.isolate_cache();
         const MAX_ATTEMPTS: u64 = 8;
         for _ in 0..MAX_ATTEMPTS {
             let manifest = validate_manifest(dir.manifest()?, config.home)?;
@@ -125,7 +125,7 @@ impl Store {
             blobs,
             open_wal,
             ..
-        } = Self::assemble(fused, config, None, |media, _| {
+        } = Self::assemble(fused, config, None, |media, _, envelope| {
             let scan = scan_to(media, manifest, Some(manifest.durable_through))?;
             if manifest.roots.is_empty() && scan.records.is_empty() {
                 return Err(Error::NotFound {
@@ -134,7 +134,7 @@ impl Store {
             }
             Ok((
                 scan,
-                load_pages(media, manifest)?,
+                load_pages(media, manifest, envelope)?,
                 OpenEpoch::Standalone(manifest.epoch),
             ))
         })?;
@@ -164,6 +164,7 @@ impl Store {
             pages,
             blobs,
             checkpoints: Mutex::new(()),
+            replica_config: config.replica,
             max_commit_bytes: config.max_commit_bytes,
             tail_fence: config.tail_fence,
         };

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, EdgeGraph, NodeId, Phase, RetryLimit,
-    RetryPolicy, Serving, Signal, Tick, TickSpan,
+    RetryPolicy, Serving, Signal, Tick,
 };
 use worth_value::Timestamp;
 
@@ -21,15 +21,6 @@ pub(super) struct Demand {
 // The authority input pairs its generation with the paced change it has
 // disclosed. None keeps the same forced request live through backoff.
 type Version = (u64, Option<u64>);
-
-const FIRST_BACKOFF: TickSpan = match TickSpan::from_millis(1) {
-    Some(span) => span,
-    None => TickSpan::ONE,
-};
-const MAX_BACKOFF: TickSpan = match TickSpan::from_secs(1) {
-    Some(span) => span,
-    None => TickSpan::ONE,
-};
 
 struct Refresh {
     core: Arc<Core>,
@@ -130,12 +121,13 @@ impl Refresh {
             Some(time) => changed.pace(time),
             None => changed,
         })?;
+        let delivery = core.config.engine.delivery_policy();
         let policy = AsyncPolicy {
             retry: RetryPolicy {
                 limit: RetryLimit::WhileDemanded,
                 backoff: Backoff::Exponential {
-                    initial: FIRST_BACKOFF,
-                    cap: MAX_BACKOFF,
+                    initial: delivery.live_retry_initial.min(delivery.live_retry_cap),
+                    cap: delivery.live_retry_cap,
                 },
             },
             ..AsyncPolicy::once()
@@ -177,7 +169,16 @@ impl Refresh {
             check_native(tick)?;
             // A reachable gate can mask an unreachable retry only within
             // one maximum backoff of the native clock limit.
-            if tick.get() > u64::MAX / 1_000 - MAX_BACKOFF.get() {
+            if tick.get()
+                > (u64::MAX / 1_000).saturating_sub(
+                    self.core
+                        .config
+                        .engine
+                        .delivery_policy()
+                        .live_retry_cap
+                        .get(),
+                )
+            {
                 for obligation in self.graph.obligations() {
                     if let Phase::Backoff { retry_at, .. } = obligation.phase {
                         check_native(retry_at)?;

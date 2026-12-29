@@ -30,6 +30,9 @@ Assumptions:
      (crates/worth-store/src/cache/budget.rs).
   A3 Environment: `u64` overflow is refused by `checked_add`; the model
      works over `Nat`.
+  A4 Pool geometry comes from StorageBudgetEnvelope::shard_count, checked by
+     shardVector and the fixed-count mutant. Index metadata is outside the
+     resident frame and decoded node accounting.
   Reachability: `admitsVector` and `validVector` contain admitted and refused
   rows, replayed by crates/worth-store/tests/suite/formal_vectors.rs.
 
@@ -40,6 +43,7 @@ Unmodeled Rust paths: how usage is measured and released by the frame cache
   eviction policy.
 
 Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors.rs::shard_geometry_matches_the_lean_vector
   crates/worth-store/tests/suite/formal_vectors.rs::envelope_validity_matches_the_lean_vector
   crates/worth-store/tests/suite/formal_vectors.rs::envelope_admission_matches_the_lean_vector
 -/
@@ -48,7 +52,7 @@ namespace StoreBudgetEnvelope
 
 /-- One more than the largest `u64`. -/
 def word : Nat := 2 ^ 64
-def shards : Nat := 16
+def shards (cache : Nat) : Nat := min 64 (max 4 (cache / 4194304))
 def slotBytes : Nat := 4096
 
 structure Envelope where
@@ -75,7 +79,7 @@ inductive Request where
 
 /-- `StorageBudgetEnvelope::new`: a page per shard, and room for clean frames. -/
 def valid (e : Envelope) : Bool :=
-  decide (shards * slotBytes ≤ e.cache) && decide (e.pinned + e.dirty < word) &&
+  decide (65536 ≤ e.cache) && decide (e.pinned + e.dirty < word) &&
     decide (e.pinned + e.dirty ≤ e.cache)
 
 /-- What a request adds to, and the limit it is checked against. -/
@@ -120,9 +124,12 @@ theorem unevictable_frames_fit_the_cache {e : Envelope} {u : Usage}
 
 /-- Every shard of a valid envelope holds at least one full page slot. -/
 theorem every_shard_holds_a_page {e : Envelope} (fits : valid e = true) :
-    slotBytes ≤ e.cache / shards := by
+    slotBytes ≤ e.cache / shards e.cache := by
   simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at fits
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr (by rw [Nat.mul_comm]; exact fits.1.1)
+  have pos : 0 < shards e.cache := by unfold shards; omega
+  apply (Nat.le_div_iff_mul_le pos).mpr
+  unfold shards slotBytes
+  omega
 
 /-- Bytes held over a list of shards. -/
 def total : List Nat → Nat
@@ -141,11 +148,11 @@ theorem total_le {limit : Nat} : ∀ (held : List Nat), (∀ h ∈ held, h ≤ l
 /-- When each shard keeps frames and nodes within its slice of the cache, all
 of them together fit the cache, whichever homes they belong to. -/
 theorem shard_slices_fit_the_cache {cache : Nat} {held : List Nat}
-    (count : held.length = shards) (each : ∀ h ∈ held, h ≤ cache / shards) :
+    (count : held.length = shards cache) (each : ∀ h ∈ held, h ≤ cache / shards cache) :
     total held ≤ cache := by
   have sum := total_le held each
   rw [count] at sum
-  exact Nat.le_trans sum (Nat.mul_div_le cache shards)
+  exact Nat.le_trans sum (Nat.mul_div_le cache (shards cache))
 
 /-- With every value a `u64` (as in Rust), the overflow guard never refuses
 an admission that fits its limit: refusal means a genuine overrun. -/
@@ -220,5 +227,16 @@ def validRow (row : List Nat) : Bool :=
   | _ => false
 
 theorem valid_vector_conforms : (rows 5 validVector.toList).all validRow = true := by decide
+
+/-- Rows of cache bytes and shard count, including both clamps. -/
+def shardVector : Array Nat :=
+  #[65536, 4, 20971519, 4, 20971520, 5, 67108864, 16, 536870912, 64, 18446744073709551615, 64]
+
+def shardRow (row : List Nat) : Bool :=
+  match row with
+  | [cache, expected] => shards cache == expected
+  | _ => false
+
+theorem shard_vector_conforms : (rows 2 shardVector.toList).all shardRow = true := by decide
 
 end StoreBudgetEnvelope

@@ -335,7 +335,7 @@ impl Home {
                     tx,
                     merge,
                     disclose,
-                    self.shared.config.workers,
+                    self.shared.config.worker_pool().policy(),
                     &blobs,
                     &|| self.now(),
                 )

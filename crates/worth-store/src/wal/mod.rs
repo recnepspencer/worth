@@ -7,7 +7,7 @@ mod segments;
 mod tail;
 
 pub(crate) use group_commit::WalLoan;
-pub use policy::{AdmissionClass, WalGroupCommitPolicy};
+pub use policy::{AdmissionClass, BatchingPolicy};
 
 pub(crate) use frame::{
     admit_len, decode_frames, decode_segment_header, frame_epoch_beyond, max_wire_bytes,

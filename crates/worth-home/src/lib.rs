@@ -41,6 +41,7 @@ pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects
 mod backup;
 mod blind;
 mod blob_gc;
+pub use blob_gc::BlobReclamation;
 mod break_glass;
 mod checkpoint;
 mod clock;
@@ -131,7 +132,7 @@ pub use break_glass::{
 };
 pub use close::SessionHold;
 pub use commit_preview::CommitPreview;
-pub use config::HomeConfig;
+pub use config::{DeliveryPolicy, HomeConfig, MaintenancePolicy, SchedulePolicy};
 pub use divergence::Divergence;
 pub use due::WorkDue;
 pub use home_records::{

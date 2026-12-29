@@ -224,7 +224,7 @@ impl Home {
             .merge_on(&mut tx, &inputs, (chosen, &blind), planning)
             .and_then(|conflicts| {
                 if conflicts.is_empty() {
-                    tx.apply_derived_choices(chosen, self.shared.config.workers)?;
+                    tx.apply_derived_choices(chosen, self.shared.config.worker_pool().policy())?;
                 }
                 Ok(conflicts)
             });

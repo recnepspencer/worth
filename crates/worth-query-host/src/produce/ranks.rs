@@ -121,7 +121,7 @@ impl ProducerRegistry {
                 .fields
                 .get(field.index())
                 .ok_or(Error::Undeclared { name })?;
-            if source.derivation().is_some()
+            if source.is_derived()
                 || source.formula().is_some()
                 || source.shape().policy() != worth_authz::FieldPolicy::Open
             {
@@ -174,7 +174,7 @@ impl ProducerRegistry {
                 return Err(Error::unsupported(name, "rank requires a disclosure owner"));
             };
             if (owner.row() == subject && via != owner.index())
-                || source.derivation().is_some()
+                || source.is_derived()
                 || source.formula().is_some()
                 || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
             {
@@ -241,7 +241,7 @@ impl Order {
                 f.shape().target() == Some(rank.row())
                     && !f.shape().is_optional()
                     && f.members().is_none()
-                    && f.derivation().is_none()
+                    && !f.is_derived()
                     && f.formula().is_none()
             })
         {

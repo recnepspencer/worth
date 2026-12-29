@@ -12,9 +12,9 @@ impl Home {
     fn snapshot(dir: SnapshotDirectory, schema: Schema, config: HomeConfig) -> Result<Self, Error> {
         let declarations = Declarations::installed(&schema)?;
         let (store, recovered) =
-            Store::open_snapshot(dir, config.store(), |reader, roots, records| {
+            Store::open_snapshot(dir, config.storage.clone(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, &declarations, config.home)
+                rebuild(reader, roots, records, &schema, &declarations, config.id())
             })?;
         let incarnation = recovered.root.incarnation.get();
         Self::assemble(

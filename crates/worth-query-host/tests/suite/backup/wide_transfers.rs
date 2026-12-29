@@ -113,6 +113,17 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
 
     let r = follower();
     let (cut, first) = next(&r);
+    let limited = config().replica(
+        ReplicaConfig::new()
+            .with_recovery_limits(32_768, 32 << 20, 1 << 30)
+            .unwrap(),
+    );
+    let receiver = Home::<Sheets>::builder(RamMedia::new(&RamDisk::new()), limited.clone())
+        .open_replica(site.clone())
+        .unwrap();
+    assert!(matches!(receiver.receive(&first),
+        Err(worth_query_host::Error::Store(e)) if matches!(*e, worth_query_host::StoreError::TooLarge { limit, .. } if limit == 32 << 20)));
+    assert!(receiver.resume().unwrap().is_empty());
     assert_eq!(r.receive(&first).unwrap(), None);
     let (_, lost) = next(&r);
     // The follower never saw the second part: it resumes holding one, and
@@ -154,6 +165,18 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
     assert_eq!(r.receive(&first).unwrap(), Some(durable));
     drop(r);
     disk.crash();
+    // A smaller budget on reopen also refuses a multipart blob stream
+    // before staging its prefix, even though the WAL frame itself fits.
+    let limited = Home::<Sheets>::builder(RamMedia::new(&disk), limited)
+        .open_replica(site.clone())
+        .unwrap();
+    let before = limited.resume().unwrap();
+    assert!(
+        matches!(limited.receive(&first), Err(worth_query_host::Error::Store(e))
+        if matches!(*e, worth_query_host::StoreError::TooLarge { .. }))
+    );
+    assert_eq!(limited.resume().unwrap(), before);
+    drop(limited);
     // The reopened follower swept its staged part and resumes from its
     // durable point; the source rewinds its built stream to part zero.
     let r = follower();
