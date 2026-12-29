@@ -125,3 +125,89 @@ fn hidden_refusals_replay_the_proved_decision_vector() {
     }
     assert_eq!(observed, list("decisionVector"));
 }
+
+/// Each triple asks for more units and bytes and supplies the independent
+/// local meter decision. Even a denied reservation contributes to demand.
+fn metered(work: &Work, code: u64, requests: &[u64]) -> Result<u64, Error> {
+    use worth_exec::{Reading, Usage};
+    work.lend(|loan| {
+        let mut spent = Usage::default();
+        let mut asked = Usage::default();
+        for request in requests.chunks(3) {
+            let [units, bytes, local]: [u64; 3] = request.try_into().unwrap();
+            let units = spent.units + units;
+            let bytes = ChargedBytes::new(spent.bytes.get() + bytes);
+            asked.units = asked.units.max(units);
+            asked.bytes = asked.bytes.max(bytes);
+            if local == 1
+                && units <= loan.unit_ceiling().unwrap()
+                && bytes <= loan.byte_ceiling().unwrap()
+            {
+                spent = Usage { units, bytes };
+            }
+        }
+        (Reading::of_meter(spent, asked).unwrap(), code)
+    })
+}
+
+#[test]
+fn ordered_loans_replay_every_meter_vector() {
+    let rows = MODEL
+        .split_once("def lendVectors : List (List Nat) := [")
+        .unwrap()
+        .1
+        .split_once("\n]")
+        .unwrap()
+        .0;
+    assert!(!rows.trim().is_empty());
+    for line in rows.trim().lines() {
+        let row: Vec<u64> = line
+            .trim()
+            .trim_end_matches(',')
+            .strip_prefix('[')
+            .unwrap()
+            .strip_suffix(']')
+            .unwrap()
+            .split(',')
+            .map(|n| n.trim().parse().unwrap())
+            .collect();
+        let (header, requests) = row.split_at(8);
+        let [units, bytes, x, y, code, expected, total, memory]: [u64; 8] =
+            header.try_into().unwrap();
+        for policy in policies() {
+            let work = issue_root_work(
+                policy,
+                crate::budget(Some(units), Some(ChargedBytes::new(bytes))),
+                uncancellable_token(),
+            );
+            let first = [x, y, 1];
+            let items = [(3, first.as_slice()), (code, requests)];
+            let outputs = work
+                .map_ordered(&items, |child, &(value, ops)| {
+                    let outcome = match metered(child, value, ops) {
+                        Ok(answer) => answer,
+                        Err(Error::WorkCeilingReached { ceiling }) if ceiling == units => 1,
+                        Err(Error::ByteCeilingReached { ceiling }) if ceiling == bytes => 2,
+                        Err(error) => return Err(error),
+                    };
+                    let paid = child.ledger();
+                    Ok((outcome, paid.work_units(), paid.charged_bytes().get()))
+                })
+                .unwrap();
+            assert_eq!(
+                outputs,
+                [(3, x, y), (expected, total - x, memory - y)],
+                "{line} {policy:?}"
+            );
+            assert_eq!(
+                (
+                    work.ledger().work_units(),
+                    work.ledger().charged_bytes().get()
+                ),
+                (total, memory)
+            );
+            assert_eq!(work.refused(), matches!(expected, 1 | 2));
+            assert_eq!(work.exceeded().is_some(), work.refused());
+        }
+    }
+}

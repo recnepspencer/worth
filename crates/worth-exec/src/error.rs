@@ -6,6 +6,8 @@ use std::fmt;
 /// stop, never a domain refusal: [`stop`](Self::stop) names which.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// The meter reported less demand than it spent.
+    InvalidReading,
     /// The ordered evaluator unwound at this zero-based input position.
     WorkerPanicked { index: usize },
     /// The request's cancellation source was cancelled.
@@ -46,9 +48,9 @@ impl Error {
             Self::WorkerPanicked { .. } => ExecutionStop::WorkerPanicked,
             Self::Cancelled => ExecutionStop::Cancelled,
             Self::TimedOut => ExecutionStop::TimedOut,
-            Self::WorkCeilingReached { .. } | Self::ByteCeilingReached { .. } => {
-                ExecutionStop::BudgetExceeded
-            }
+            Self::InvalidReading
+            | Self::WorkCeilingReached { .. }
+            | Self::ByteCeilingReached { .. } => ExecutionStop::BudgetExceeded,
             Self::NestedBudgetExceeded(_) => ExecutionStop::NestedBudgetExceeded,
         }
     }
@@ -57,6 +59,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidReading => formatter.write_str("meter demand is below spend"),
             Self::WorkerPanicked { index } => write!(formatter, "the worker evaluating item {index} panicked"),
             Self::Cancelled => formatter.write_str("the work was cancelled by its requester"),
             Self::TimedOut => formatter.write_str(

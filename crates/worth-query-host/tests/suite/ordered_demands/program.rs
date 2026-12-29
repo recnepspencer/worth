@@ -156,9 +156,12 @@ pub fn request<T>(
     s: &Session<Assembly>,
     f: impl FnOnce(&mut JobContext<'_, Assembly>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    s.compute_job(budget(1_000_000, 1 << 30))?
-        .run(f)
-        .map(|(answer, _)| answer)
+    s.compute_job(
+        budget(1_000_000, 1 << 30),
+        worth_query_host::CancellationSource::new().token(),
+    )?
+    .run(f)
+    .map(|(answer, _)| answer)
 }
 
 /// A solid outside the probed region and, above 4, outside the query.

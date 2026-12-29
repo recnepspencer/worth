@@ -379,3 +379,57 @@ fn joint_trace() -> Vec<String> {
     }
     result
 }
+
+#[test]
+fn latest_job_rejects_the_first_a_after_reuse() {
+    use worth_signal::{Error, JobEnd, JobStanding, LatestJob};
+    let mut jobs = LatestJob::<i64, i64>::new();
+    let mut tickets = Vec::new();
+    let mut states = Vec::new();
+    let now = Tick::new(1);
+    for (event, arg) in [
+        ("start", 0),
+        ("want", 1),
+        ("want", 2),
+        ("want", 1),
+        ("finish", 1),
+        ("finish", 2),
+        ("finish", 0),
+    ] {
+        if event == "want" {
+            jobs.want(now, arg, |ticket, stop| {
+                tickets.push(Some((ticket, stop)));
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+        } else if event == "finish" {
+            let (ticket, stop) = tickets[usize::try_from(arg).unwrap()].take().unwrap();
+            assert_eq!(stop.is_cancelled(), arg != 2);
+            jobs.finish(now, ticket, JobEnd::Answered(arg)).unwrap();
+        }
+        let (key, answer) = match jobs.standing().unwrap() {
+            None => (0, -1),
+            Some((key, JobStanding::Running)) => (*key, -1),
+            Some((key, JobStanding::Answered(value))) => (*key, *value),
+            other => panic!("unexpected standing {other:?}"),
+        };
+        states.push(vec![(
+            "trace",
+            record(&[
+                ("event", format!("\"{event}\"")),
+                ("arg", int(arg)),
+                ("key", int(key)),
+                ("answer", int(answer)),
+            ]),
+        )]);
+    }
+    assert_eq!(
+        jobs.standing().unwrap(),
+        Some((&1, JobStanding::Answered(&2)))
+    );
+    same_as_committed(
+        "latest_job.itf.json",
+        include_str!("../../../../proofs/quint/conformance/latest_job.itf.json"),
+        &itf(&states),
+    );
+}

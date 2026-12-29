@@ -63,15 +63,16 @@ impl<P: JobProgram> JobHost<P> {
         session.branches().switch(token.origin())?;
         let bound = NonZeroU64::new(u64::try_from(limits.chunk).map_err(|_| Error::InvalidConfig)?)
             .ok_or(Error::InvalidConfig)?;
-        let job = session.compute_job(ExecutionBudget::bounded(bound, bound))?;
+        let job = session.compute_job(
+            ExecutionBudget::bounded(bound, bound),
+            stop.cloned()
+                .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
+        )?;
         let mut writer = session.blobs().writer()?;
         let ticket = writer.lease();
         let staged = (|| {
             let (_, ledger) = job.run(|ctx| {
                 for chunk in bytes.chunks(65536) {
-                    if stop.is_some_and(CancellationToken::is_cancelled) {
-                        return Err(worth_query_host::Error::LeaseChanged);
-                    }
                     ctx.charge(1, u64::try_from(chunk.len()).unwrap_or(u64::MAX))?;
                     writer.push(chunk)?;
                 }
@@ -174,7 +175,11 @@ impl<P: JobProgram> JobHost<P> {
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let job = session.compute_job(ExecutionBudget::bounded(bound, bound))?;
+        let job = session.compute_job(
+            ExecutionBudget::bounded(bound, bound),
+            stop.cloned()
+                .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
+        )?;
         reader
             .seek(SeekFrom::Start(offset))
             .map_err(|_| Error::Corrupt)?;
@@ -183,9 +188,6 @@ impl<P: JobProgram> JobHost<P> {
             ctx.charge(count.div_ceil(65536).max(1), count)?;
             let mut bytes = vec![0; size];
             for chunk in bytes.chunks_mut(65536) {
-                if stop.is_some_and(CancellationToken::is_cancelled) {
-                    return Err(worth_query_host::Error::LeaseChanged);
-                }
                 ctx.check_stop()?;
                 let mut rest = chunk;
                 while !rest.is_empty() {

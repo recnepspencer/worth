@@ -16,18 +16,23 @@ use std::path::Path;
 
 const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
 
-const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
+const BUILD_UI_FILES: [&str; 5] = [
     "byte_uses_of_a_canonical_field.rs",
+    "pinned_loan.rs",
     "decode_a_zero_width_value.rs",
     "expect_an_evolving_field.rs",
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 68] = [
+const CHECK_ONLY_UI_FILES: [&str; 72] = [
     "undo_without_head.rs",
     "undo_with_commit.rs",
     "redo_with_branch.rs",
     "forge_redo_offer.rs",
+    "loan_escape.rs",
+    "meter_fields.rs",
+    "job_ticket_clone.rs",
+    "job_without_stop.rs",
     "entry_without_lease.rs",
     "lease_cloned.rs",
     "forged_reads.rs",
@@ -106,7 +111,7 @@ fn compile_fences_enforce_facade_and_declaration_seals() {
         .collect();
     let expected: BTreeSet<String> = CHECK_ONLY_UI_FILES
         .into_iter()
-        .chain(EVOLVING_BYTE_UI_FILES)
+        .chain(BUILD_UI_FILES)
         .chain(SHARED_HELPER_UI_FILES)
         .map(str::to_owned)
         .collect();

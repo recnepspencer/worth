@@ -285,6 +285,7 @@ jobs:
       - name: Async obligation and debounce lifecycle, with signal ITF trace replays
         if: matrix.track == 'async'
         run: |
+          python3 -B proofs/quint/check_models.py
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 32 --verify 16 --invariants-after
           witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDeferredStart --samples 20000 --steps 32 --verify 8

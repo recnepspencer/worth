@@ -89,6 +89,11 @@ impl Allowance {
         }
     }
 
+    pub(crate) fn balance(self) -> ExecutionBudget {
+        self.nested
+            .map_or(self.request.0, |scope| self.request.0.narrow(scope.0))
+    }
+
     /// Whether `spent` fits every balance.
     pub(crate) fn admits(self, spent: WorkLedger) -> bool {
         self.request.admits(spent) && self.nested.is_none_or(|nested| nested.admits(spent))
