@@ -15,7 +15,9 @@
 // lane. MatchByKey substitutes the current ticket on a repeated key. witnessABA
 // reaches the late first answer. Two keys, three launches, arbitrary reply
 // order, successful launches only. Job stop reasons and launch errors are
-// outside this model. Mounted Rust witnesses follow.
+// outside this model.
+// ITF trace latest_job.itf.json
+// Rust witnesses:
 // crates/worth-signal/tests/suite/quint_traces.rs::latest_job_rejects_the_first_a_after_reuse
 // crates/worth-signal/tests/suite/edge_obligations.rs::launch_failure_leaves_nothing_running
 //
