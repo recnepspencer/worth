@@ -196,8 +196,13 @@ fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
     rename(&"x".repeat(16384));
     let source = branches.create("incoming").unwrap();
     rename("local");
+    // Preserve both pre-merge heads so preview and landing compare the same history.
+    let target = branches.create("target").unwrap();
     insert(&w.actor, source, w.reports, b"a", Allow);
     insert(&w.actor, source, w.reports, b"b", Deny);
+    branches.switch(source).unwrap();
+    let frozen = branches.create("frozen").unwrap();
+    branches.switch(MAIN).unwrap();
     branches.merge_branch(source, None, None, None).unwrap();
     let merged = w.actor.pin().unwrap().commit();
     branches.revert_commit(merged).unwrap();
@@ -205,6 +210,8 @@ fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
     rename("moved");
     branches.switch(MAIN).unwrap();
     let actor = w.actor.principal();
+    super::authority::hide_actions(&w);
+    let other = w.other.principal();
     w.home.checkpoint().unwrap();
     drop((w.actor, w.other));
     w.home.close().unwrap();
@@ -215,6 +222,27 @@ fn reapply_undone_merge_reports_an_unreadable_original_dispute() {
     let bytes = disk.contents(segment).unwrap();
     let media = RamMedia::new(&disk);
     media.remove(segment).unwrap();
+    let restricted = home.session(other).unwrap();
+    restricted.branches().switch(target).unwrap();
+    let review = restricted.branches().preview_merge(frozen, None).unwrap();
+    assert!(review.derived_conflicts().is_empty());
+    let result = restricted.branches().merge_branch(frozen, None, None, None);
+    assert!(
+        matches!(result, Err(Error::ReleaseUnavailable)),
+        "{result:?}"
+    );
+    restricted.branches().switch(MAIN).unwrap();
+    let result = restricted.branches().reapply_undone_merge(merged);
+    assert!(
+        matches!(result, Err(Error::ReleaseUnavailable)),
+        "{result:?}"
+    );
+    session.branches().switch(target).unwrap();
+    let result = session.branches().preview_merge(frozen, None);
+    assert!(matches!(result, Err(Error::Store(_))), "{result:?}");
+    let result = session.branches().merge_branch(frozen, None, None, None);
+    assert!(matches!(result, Err(Error::Store(_))), "{result:?}");
+    session.branches().switch(MAIN).unwrap();
     let result = session.branches().reapply_undone_merge(merged);
     assert!(matches!(result, Err(Error::Store(_))), "{result:?}");
     media.append(segment, &bytes).unwrap();

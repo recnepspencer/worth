@@ -192,7 +192,7 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
     }
 }
 
-fn hide_actions(w: &World) {
+pub(super) fn hide_actions(w: &World) {
     let g = w.home.governance();
     g.grant(&Grant::deny(
         g.grant_id(b"private-actions"),

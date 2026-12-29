@@ -99,7 +99,7 @@ impl Home {
         source: BranchId,
         revision: Option<CommitId>,
     ) -> Result<(), Error> {
-        if tx.derived_conflicts().is_empty() {
+        if !tx.has_disputes() {
             return Ok(());
         }
         let pair = BranchMergePair {
@@ -116,12 +116,7 @@ impl Home {
                 Some(commit),
             )?;
         }
-        for dispute in tx.derived_conflicts() {
-            if !dispute.visible(&[&target, &incoming])? {
-                return Err(Error::ReleaseUnavailable);
-            }
-        }
-        Ok(())
+        tx.require_disclosed_disputes([&target, &incoming])
     }
 
     /// The audience's views of `target` and `source` on `root`.
