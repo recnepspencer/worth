@@ -26,9 +26,9 @@ use crate::Error;
 /// One branch head's paged derived state.
 #[derive(Clone)]
 pub struct BranchDerived {
-    /// Can replay reconstruct the records needed for implicit replacements?
-    /// A live rebuild over a missing non-genesis head has no counterpart
-    /// during replay. Clones keep that restriction until checkpoint load.
+    /// Can WAL replay reconstruct the records needed for implicit replacements?
+    /// Archives and replicas can replay from before a live-only rebuild over a
+    /// missing non-genesis head, so clones and checkpoints retain the restriction.
     pub(super) replayable: bool,
     pub(crate) gesture: Option<std::sync::Arc<super::Gesture>>,
     pub(crate) head: CommitId,

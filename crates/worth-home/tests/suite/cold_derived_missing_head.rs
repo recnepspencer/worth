@@ -96,12 +96,7 @@ fn main_without_derived_head() -> (Arc<Home>, EntityId, RamDisk) {
     (home, item, disk)
 }
 
-#[test]
-fn a_mixed_commit_after_a_live_rebuild_replays_without_the_missing_head() {
-    let (home, item, disk) = main_without_derived_head();
-    // Only the live writer rebuilds the graph at this non-genesis head.
-    home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(5)]))
-        .unwrap();
+fn update_and_create(home: &Home, item: EntityId) -> EntityId {
     let (item2, _) = home
         .act(MAIN, |tx| {
             tx.put(item, INPUT, vec![Value::Int(7)])?;
@@ -110,6 +105,88 @@ fn a_mixed_commit_after_a_live_rebuild_replays_without_the_missing_head() {
             Ok(item2)
         })
         .unwrap();
+    item2
+}
+
+#[test]
+fn an_archive_replays_a_mixed_commit_across_a_primary_checkpoint_after_a_live_rebuild() {
+    use worth_home::{inspect_prefix, HomeConfig, LaterAuthority, Restored};
+    use worth_id::HomeId;
+    use worth_store::{
+        ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RamMedia, RecoveryLimits, Store,
+        StoreSource,
+    };
+
+    let (home, item, _) = main_without_derived_head();
+    let limits = RecoveryLimits::default();
+    let deployment = [2; 32];
+    let release = [3; 32];
+    let plan = ArchivePlan {
+        archive_id: [4; 32],
+        hold_bytes_cap: 1 << 20,
+        max_frames_per_range: 16,
+        request: BackupRequest {
+            attempt: [5; 32],
+            deployment,
+            limits,
+        },
+    };
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let base = home.start_archive(&mut archive, plan, release).unwrap();
+    Store::activate_archive(home.archive_control(), &base).unwrap();
+
+    // The archive still replays from the missing head after the primary
+    // checkpoints the graph rebuilt by this edit.
+    home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(5)]))
+        .unwrap();
+    home.archive_step(&mut archive, 16).unwrap();
+    home.checkpoint().unwrap();
+    let item2 = update_and_create(&home, item);
+    let tip = home
+        .archive_step(&mut archive, 16)
+        .unwrap()
+        .acknowledged
+        .unwrap();
+    let chain = archive.verify_chain(tip, limits).unwrap();
+    let point = chain.point(tip.through()).unwrap();
+    let schema = schema(Some(Arc::new(Gate::default())));
+    let report = inspect_prefix(
+        &chain,
+        point,
+        base.cut.home,
+        (deployment, release),
+        &schema,
+        limits,
+    )
+    .unwrap();
+    assert_eq!(report.main_head, home.branch(MAIN).unwrap().head());
+    let Restored::Child(child, _) = Home::restore(
+        StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new()))),
+        schema,
+        HomeConfig::new(HomeId::from_bytes([53; 16]), clock()),
+        (base.cut.home, deployment, release),
+        (&chain, point, limits),
+        LaterAuthority::Refuse,
+    )
+    .unwrap() else {
+        panic!("the archive tip has no later revocations");
+    };
+    let mut tx = child.begin(MAIN, None).unwrap();
+    assert_eq!(tx.get(item, DOUBLED).unwrap(), Some(vec![Value::Int(14)]));
+    assert_eq!(tx.get(item2, DOUBLED).unwrap(), Some(vec![Value::Int(22)]));
+}
+
+#[test]
+fn a_mixed_commit_after_a_live_rebuild_replays_without_the_missing_head() {
+    let (home, item, disk) = main_without_derived_head();
+    // Only the live writer rebuilds the graph at this non-genesis head.
+    home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(5)]))
+        .unwrap();
+    let item2 = update_and_create(&home, item);
     let head = home.branch(MAIN).unwrap().head();
     disk.crash();
     drop(home);

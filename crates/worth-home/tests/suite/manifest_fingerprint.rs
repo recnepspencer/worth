@@ -7,8 +7,8 @@ use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
 use super::fixture::{clock, config};
 
-/// The manifest's wire tag as checkpoints persist it (layout 19).
-const MANIFEST_WIRE_TAG: u64 = 0xc1ff_5e1c_e205_6c63;
+/// The manifest's wire tag as checkpoints persist it (layout 19 with derived replayability).
+const MANIFEST_WIRE_TAG: u64 = 0xf794_f385_a267_b8d7;
 
 #[test]
 fn checkpoint_manifests_keep_their_known_answer_wire_tag() {

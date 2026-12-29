@@ -7,16 +7,16 @@ fn heads_past_the_inline_size_carry_three_posting_trees() {
     // owners, no regions), followed immediately by the target tree.
     let owners = Some((9_u64, 9_u64));
     let targets = Some((9_u64, ((0_u128, 0_u128), (0_u64, false))));
-    for flags in [1_u8, 3, 4, 6] {
+    for flags in [1_u8, 3, 5, 7, 33] {
         let header = (1_u64, ([7_u8; 32], (worth_id::Stamp::ZERO, flags)));
         let trees = ((None::<u64>, (owners, None::<u64>)), targets);
         let mut bytes = encode_column(&(header, trees)).unwrap().into_vec();
         bytes[..8].copy_from_slice(&DerivedHeadWire::FINGERPRINT.wire_tag().to_le_bytes());
         let head = decode_admitted::<DerivedHeadWire>(&bytes, DecodeBudget::STORED);
-        if flags & 4 == 0 {
+        if flags & 32 == 0 {
             assert_eq!(encode_column(&head.unwrap()).unwrap().as_bytes(), bytes);
         } else {
-            // Bit 2 names no part of the layout.
+            // Bit 5 is reserved.
             assert!(matches!(head, Err(worth_value::Error::OutOfRange { .. })));
         }
     }
