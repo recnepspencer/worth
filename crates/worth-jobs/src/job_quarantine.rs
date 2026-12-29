@@ -146,6 +146,7 @@ impl<P: JobProgram> Inner<P> {
             d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
             run.release_uploads(d)?;
             run.complete(digest, Some(intake.branch))?;
+            d.release_effect_inputs(token.effect())?;
             d.put_record(run)?;
             Ok(true)
         })?;

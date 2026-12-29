@@ -17,7 +17,7 @@ const OUT: RenderOutput = RenderOutput { pages: 3 };
 
 /// The robot's grants again, its reads bound to `reads` and its writes to
 /// `writes`.
-fn bind(w: &World, reads: Option<PurposeId>, writes: Option<PurposeId>) -> Test {
+pub(super) fn bind(w: &World, reads: Option<PurposeId>, writes: Option<PurposeId>) -> Test {
     let g = w.home.governance();
     let main = GrantTarget::Branch(MAIN);
     let scope = GrantTarget::Scope(SCOPE);

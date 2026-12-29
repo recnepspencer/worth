@@ -16,6 +16,7 @@ use worth_query_host::{
 };
 
 use super::attempt_custody::{Published, Worker};
+use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
 use super::plugin_mart::{
     ErpEvents, Mart, Order, OrderRef, Orders, Request as MartRequest, ShipOrder, Status, SyncOrder,
@@ -87,7 +88,7 @@ worth_program! {
     pub(super) struct TamperDesk;
     name: "desk",
     version: 1,
-    entities: [Rendering, Artifact, Worker, Published],
+    entities: [Rendering, Artifact, Restricted, Worker, Published],
     records: [RawJobRun],
     queries: [Renderings],
     actions: [Request, Attach],

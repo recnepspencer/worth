@@ -17,6 +17,20 @@ use crate::{
     WorthJob,
 };
 
+/// POST a binary [`JobDownload`]. A successful reply is the raw range.
+pub const DOWNLOAD_PATH: &str = "/jobs/input";
+
+/// A range in one declared input, authorized solely by the signed lease.
+// v2-guard: plain-data
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.download")]
+pub struct JobDownload {
+    pub lease: InlineBytes,
+    pub input: crate::JobInput,
+    pub offset: u64,
+    pub length: u64,
+}
+
 /// Upload format: big-endian u16 lease length, signed lease, raw bytes.
 /// Returns an encoded [`crate::JobBlob`].
 pub const UPLOAD_PATH: &str = "/jobs/blob";
@@ -69,7 +83,11 @@ pub struct JobCompletionReceipt {
 type Completer<P> =
     dyn Fn(&JobHost<P>, JobLeaseToken, &[u8]) -> Result<JobAdmission, Error> + Send + Sync;
 
+type Downloader<P> =
+    fn(&JobHost<P>, &JobLeaseToken, JobDownload, &CancellationToken) -> Result<Bytes, Error>;
+
 struct Lane<P> {
+    download: Downloader<P>,
     complete: Box<Completer<P>>,
     limits: crate::job::UploadLimits,
 }
@@ -117,6 +135,16 @@ impl<P: JobProgram> JobCompletions<P> {
                 kind,
                 Lane {
                     complete: Box::new(completer),
+                    download: |host, token, request, stop| {
+                        let (bytes, _) = host.download_range::<J>(
+                            token,
+                            request.input,
+                            request.offset,
+                            request.length,
+                            Some(stop),
+                        )?;
+                        Ok(Bytes::from(bytes))
+                    },
                     limits: crate::job::UploadLimits::of::<J>()?,
                 },
             )
@@ -137,6 +165,15 @@ impl<P: JobProgram> JobCompletions<P> {
         let token = self.host.verify(&lease)?;
         let completer = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
         (completer.complete)(&self.host, token, completion.output.as_bytes())
+    }
+
+    fn download(&self, body: &[u8], stop: &CancellationToken) -> Result<Bytes, Error> {
+        let request = decode_admitted::<JobDownload>(body, DecodeBudget::STORED)?;
+        let token = self
+            .host
+            .verify(&SignedJobLease::from_bytes(request.lease.as_bytes()))?;
+        let lane = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
+        (lane.download)(&self.host, &token, request, stop)
     }
 
     fn upload(&self, body: &[u8], stop: &CancellationToken) -> Result<Bytes, Error> {
@@ -208,6 +245,15 @@ impl<P: JobProgram> JobCompletions<P> {
     {
         let completions = Arc::new(self);
         completions.mount_upload(router)?;
+        let downloads = completions.clone();
+        router
+            .async_protocol_route(
+                Method::POST,
+                DOWNLOAD_PATH,
+                MAX_LEASE_BYTES + 128,
+                move |_, body, _, stop| Ok(worker_reply(downloads.download(&body, stop))),
+            )
+            .map_err(|_| Error::InvalidConfig)?;
         let control = completions.clone();
         router
             .async_protocol_route(

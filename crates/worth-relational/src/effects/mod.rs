@@ -47,6 +47,18 @@ pub(crate) fn dispose(
     Ok(())
 }
 
+/// Retire custody without rewriting the provider operation or its scheduling facts.
+pub(crate) fn release_inputs(
+    fields: &crate::rows::StoredCell,
+) -> Result<Option<crate::rows::StoredCell>, Error> {
+    let mut record = record::decode_effect(fields)?;
+    if record.released || record.intent().payload.inputs().is_empty() {
+        return Ok(None);
+    }
+    record.released = true;
+    Ok(Some(record.cell()))
+}
+
 /// The standing of an effect on its issuing branch, without its payload.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EffectStanding {

@@ -3371,6 +3371,37 @@ When `MAIN` already forbids direct writes, fork a feature first. Enqueue
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
 
+### Give a worker a version of a blob field
+
+Set `WorthJob::MAX_INPUT_BLOBS` to enable input attachments (default zero,
+maximum 64). Bound each object with `MAX_INPUT_BLOB_BYTES` and their sum
+with `MAX_INPUT_BYTES` (both default to 64 MiB). Set
+`MAX_DOWNLOAD_CHUNK_BYTES` for one read (default 1 MiB, maximum 64 MiB).
+
+```rust,ignore
+let source = worth_query_host::EffectField::new(document, Document::DATA);
+let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
+```
+
+Keep the returned job ID. It commits to the ordered fields and their content
+digests. Replacing an attachment changes the ID for a new request. Retries
+of the original job keep the original bytes. Enqueue requires the requester
+and the agent acting for the job's purpose to see the source. Clearing the
+field leaves the original bytes available to the job. Deleting the source
+row or withdrawing access stops subsequent reads.
+
+The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
+to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
+a work ledger. For HTTP, mount the same completion routes described below
+and POST an encoded `JobDownload` column to `/jobs/input` with the signed
+lease, input handle, byte offset and positive length. A 200 response carries
+raw bytes. Resume at the first byte still needed. A short response, including
+an empty response at the end, means EOF. Use the latest lease after renewal.
+A handle alone grants no access.
+
+The ledger releases the input references when the job ends. Branch history,
+snapshots and other live owners can still retain those objects.
+
 ### Renew a worker lease and publish a large result
 
 Choose `JobOptions::timeout` as the interval a worker can go silent

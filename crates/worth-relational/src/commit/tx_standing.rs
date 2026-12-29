@@ -74,6 +74,19 @@ impl Tx {
         Ok(())
     }
 
+    /// Retire custody in the same governance commit as a terminal refusal
+    /// or cancellation. Keep the immutable operation and provider key.
+    pub fn release_effect_inputs(&mut self, id: u64) -> Result<(), Error> {
+        let key = effect_key(id);
+        let Some(fields) = self.home.get(&key)? else {
+            return Ok(());
+        };
+        if let Some(released) = crate::effects::release_inputs(&fields)? {
+            self.home.put(key, released)?;
+        }
+        Ok(())
+    }
+
     /// Origin and zero-based position of the next effect in this commit.
     pub fn effect_origin(&self) -> (BranchId, u64) {
         (self.branch, worth_id::usize_to_u64(self.effects.len()))
