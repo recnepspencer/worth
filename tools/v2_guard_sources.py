@@ -228,7 +228,7 @@ class SourceChecks(Findings):
                 break
             elif fence is not None and not line.strip().startswith("# ") and line.strip() != "#":
                 block.append(line)
-        if not block:
+        if not any(line.strip() for line in block or ()):
             self.error(rel, "lib.rs needs a caller doc-test")
 
     def check_tests(self, crate: pathlib.Path) -> None:

@@ -60,6 +60,8 @@ cases = edge_cases + [
  ("pub field", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub struct Leak { pub x: u8 }\nuse ', 'pub fields without'),
  ("pub tuple field", 'crates/worth-exec/src/budget.rs', '\nuse ', '\npub struct Leak(pub u8);\nuse ', 'pub fields without'),
  ("doctest", 'crates/worth-exec/src/lib.rs', lambda text: text.replace('//! ```\n', ''), None, 'needs a caller doc-test'),
+ ("blank doctest", 'crates/worth-exec/src/lib.rs', lambda text: re.sub(r'(?s)(//! ```\n).*?(//! ```\n)', r'\1//!\n\2', text, count=1), None,
+  'needs a caller doc-test'),
  ("test name", 'crates/worth-exec/tests/suite.rs', '\nmod suite', '\n#[test]\nfn hardening_r4() {}\nmod suite', 'not named for a behaviour'),
  ("cfg test", 'crates/worth-exec/src/budget.rs', '\nuse ', '\n#[cfg(test)]\nmod t {}\nuse ', 'cfg(test)'),
  ("layout", None, {'crates/worth-exec/tests/other.rs': '#[test]\nfn some_behaviour_holds() {}\n'}, None,
