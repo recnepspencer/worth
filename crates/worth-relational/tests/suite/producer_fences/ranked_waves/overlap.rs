@@ -55,6 +55,32 @@ fn overlap_proof(separate: bool) {
 }
 
 #[test]
+fn independent_ranks_use_the_requested_workers_and_publish_the_serial_delta() {
+    let overlap = Arc::new(Overlap::default());
+    let mut twins = Twins::new(items(Probe::Spatial, overlap.clone()).build().unwrap());
+    let workers = 64;
+    twins.policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    twins.observed(
+        |tx| {
+            let owner = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
+            for rank in 1..=workers + 1 {
+                insert(tx, owner, rank as u64, rank as i64 * 10);
+            }
+        },
+        |at| {
+            *overlap.0.lock().unwrap() = Counts {
+                wait_for: if at == 1 { workers } else { 0 },
+                ..Default::default()
+            };
+        },
+    );
+    assert_eq!(overlap.0.lock().unwrap().peak, workers);
+    assert_eq!(twins.reports[1].max_in_flight, workers);
+}
+
+#[test]
 fn disjoint_boxes_on_one_owner_run_once_in_parallel() {
     overlap_proof(false);
 }
