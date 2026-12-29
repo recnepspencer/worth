@@ -66,14 +66,12 @@ const MAX_JOB_BUDGET: ExecutionBudget = ExecutionBudget::bounded(
     NonZeroU64::MIN.saturating_add(256 * MIB - 1),
 );
 const LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(255);
-const DESKTOP_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
-const SERVER_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(7);
 const SERVER_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
 
 impl HomeConfig {
     /// A home reading time only from `clock`, authenticating every
-    /// pagination cursor it issues with `cursor`: serial work and the
-    /// default page-cache envelope.
+    /// pagination cursor it issues with `cursor`. Requests use the host's
+    /// available parallelism unless overridden with [`Self::workers`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
             engine: worth_home::HomeConfig::new(home, clock).live_capacity(LIVE_CAPACITY),
@@ -89,14 +87,13 @@ impl HomeConfig {
         }
     }
 
-    /// One user's desktop document home: the OS clock, two workers and a
+    /// One user's desktop document home: the OS clock and a
     /// 64 MiB page cache that fills lazily up to its ceiling.
     pub fn desktop_default(home: HomeId, cursor: CursorKey) -> Self {
         Self::new(home, Arc::new(SystemClock::new()), cursor)
-            .workers(ExecutionRequestPolicy::Automatic(DESKTOP_WORKERS))
     }
 
-    /// A multi-tenant server home: the OS clock, eight workers, a 512 MiB
+    /// A multi-tenant server home: the OS clock, a 512 MiB
     /// page cache that fills lazily up to its ceiling, and `cursor`
     /// authenticating every pagination cursor the home issues.
     pub fn server_default(home: HomeId, cursor: CursorKey) -> Self {
@@ -105,7 +102,6 @@ impl HomeConfig {
         let budget = StorageBudgetEnvelope::new(512 * MIB, 64 * MIB, 128 * MIB, 32 * MIB)
             .unwrap_or_default();
         Self::new(home, Arc::new(SystemClock::new()), cursor)
-            .workers(ExecutionRequestPolicy::Automatic(SERVER_WORKERS))
             .storage_budget(budget)
             .live_capacity(SERVER_LIVE_CAPACITY)
     }

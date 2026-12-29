@@ -316,9 +316,10 @@ impl Home {
         schema: Schema,
         config: HomeConfig,
         declarations: Declarations,
-        (root, incarnation): (DbRoot, u64),
+        (mut root, incarnation): (DbRoot, u64),
         clock: i64,
     ) -> Result<Self, Error> {
+        root.workers = Some(config.workers);
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let shared = Shared {

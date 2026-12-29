@@ -1,0 +1,118 @@
+//! Independent messages can settle together even without a workers override.
+use super::{
+    principal, Acted, Body, Edit, Home, Mail, Mailbox, Message, RamDisk, RamMedia, References, Run,
+    Total, EDITOR,
+};
+use crate::suite::fixture::{budget, clock, HOME};
+use std::io::Write;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+use worth_query_host::{CancellationSource, CursorKey, ExecutionRequestPolicy, HomeConfig};
+
+#[derive(Default)]
+struct Overlap {
+    // No arrival leaves until the first group is full. A timeout breaks
+    // the rendezvous on a regression, never counts as evidence of overlap.
+    arrivals: Mutex<usize>,
+    full: Condvar,
+}
+
+impl Overlap {
+    fn meet(&self, target: usize) {
+        let mut count = self.arrivals.lock().unwrap();
+        if *count >= target {
+            return;
+        }
+        *count += 1;
+        if *count == target {
+            self.full.notify_all();
+            return;
+        }
+        let (count, _) = self
+            .full
+            .wait_timeout_while(count, Duration::from_secs(20), |n| *n < target)
+            .unwrap();
+        assert!(
+            *count >= target,
+            "only {count} of {target} producers overlapped"
+        );
+    }
+}
+
+fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>, Vec<u8>) {
+    let target = match expected {
+        ExecutionRequestPolicy::Serial => 1,
+        ExecutionRequestPolicy::Automatic(n) => n.get().min(16),
+    };
+    let disk = RamDisk::new();
+    let overlap = Arc::new(Overlap::default());
+    let meeting = overlap.clone();
+    let caller = std::thread::current().id();
+    let home = Home::<Mail>::builder(RamMedia::new(&disk), config)
+        .produce::<Body, Message>(move |r, id| {
+            if target == 1 {
+                assert_eq!(std::thread::current().id(), caller);
+            }
+            meeting.meet(target);
+            Ok(r.field(id, Message::SIZE)?.to_le_bytes().to_vec())
+        })
+        .produce::<Total, Message>(|r, id| Ok(u64::from(r.field(id, Message::SIZE)?)))
+        .produce::<References, Message>(|_, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let session = home.session(who).unwrap();
+    let (ids, _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let mailbox = d.insert(Mailbox { label: 1 })?;
+            (1..=16)
+                .map(|size| d.insert(Message { mailbox, size }))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let observed = *overlap.arrivals.lock().unwrap();
+    let job = session
+        .compute_job(budget(1, 1), CancellationSource::new().token())
+        .unwrap();
+    let policy = job.run(|ctx| Ok(ctx.work().policy())).unwrap().0;
+    writeln!(
+        std::io::stderr().lock(),
+        "policy={policy:?} observed_concurrent={observed} required={target}"
+    )
+    .unwrap();
+    assert_eq!(policy, expected);
+    assert!(observed >= target);
+    let pin = session.pin().unwrap();
+    let bodies = ids
+        .into_iter()
+        .map(|id| pin.produced::<Body, _>(id).unwrap().unwrap())
+        .collect();
+    home.checkpoint().unwrap();
+    (bodies, disk.contents("pages/slots.dat").unwrap())
+}
+
+#[test]
+fn default_homes_overlap_independent_producers_and_match_serial_bytes() {
+    let cursor = CursorKey::new([7; 32]);
+    let host = ExecutionRequestPolicy::Automatic(
+        std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
+    );
+    let serial = settle(
+        HomeConfig::new(HOME, clock(), cursor.clone()).workers(ExecutionRequestPolicy::Serial),
+        ExecutionRequestPolicy::Serial,
+    );
+    assert!(!serial.1.is_empty());
+    let default = settle(HomeConfig::new(HOME, clock(), cursor.clone()), host);
+    assert_eq!(default.0, serial.0);
+    assert!(default.1 == serial.1);
+    // The presets use system timestamps, so compare the actual output bytes.
+    for preset in [
+        HomeConfig::desktop_default(HOME, cursor.clone()),
+        HomeConfig::server_default(HOME, cursor),
+    ] {
+        assert_eq!(settle(preset, host).0, serial.0);
+    }
+}

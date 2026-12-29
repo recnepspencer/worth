@@ -11,9 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use worth_exec::{
-    issue_root_work, unbounded_budget, uncancellable_token, ExecutionBudget, ExecutionRequestPolicy,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token, ExecutionBudget};
 
 use worth_authz::Disclosure;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -175,11 +173,7 @@ impl ReadView {
                 .map_or(unbounded_budget(), |units| {
                     ExecutionBudget::bounded(units, NonZeroU64::MAX)
                 });
-            let work = issue_root_work(
-                ExecutionRequestPolicy::Serial,
-                budget,
-                uncancellable_token(),
-            );
+            let work = issue_root_work(self.root.worker_policy(), budget, uncancellable_token());
             let lookups =
                 state.settle_history(&self.schema, rows, &self.selected.snapshot.indexes, &work)?;
             if lookups != 0 {

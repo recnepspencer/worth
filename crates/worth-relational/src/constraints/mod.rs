@@ -210,8 +210,9 @@ pub fn reconcile_by_law(
     schema: &Schema,
     (rows, home): (&mut Draft, &mut Draft),
     floors: FloorCheck<'_>,
+    workers: worth_exec::ExecutionRequestPolicy,
 ) -> Result<bool, Error> {
-    let work = standing_work();
+    let work = standing_work(workers);
     review_by_law((transition, carried), schema, (rows, home), floors, &work)
 }
 

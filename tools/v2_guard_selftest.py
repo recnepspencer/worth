@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
-Usage: python3 -B tools/v2_guard_selftest.py [--check-anchors | --ownership | --edge | --cycles | --shard INDEX COUNT]
+Usage: python3 -B tools/v2_guard_selftest.py [--check-anchors | --ownership | --workers | --edge | --cycles | --shard INDEX COUNT]
 
 `--check-anchors` only checks, in the checkout and without running the guard,
 that every file a case edits exists and still holds the text the case plants at.
@@ -14,7 +14,6 @@ zero requires the guard CLI to print the same base output.
 """
 
 import pathlib, re, shutil, sys
-
 from v2_guard_scratch import ROOT, Scratch, fan_out
 
 ANCHORS_ONLY = sys.argv[1:] == ['--check-anchors']
@@ -246,8 +245,9 @@ cases += [
 from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
 from v2_guard_ownership_cases import OWNERSHIP_CASES, OWNERSHIP_CONTROLS  # noqa: E402
 from v2_guard_codec_cases import CODEC_CASES, CODEC_CONTROLS  # noqa: E402
-cases += HOST_CASES + OWNERSHIP_CASES + CODEC_CASES
-controls += HOST_CONTROLS + OWNERSHIP_CONTROLS + CODEC_CONTROLS
+from v2_guard_worker_cases import WORKER_CASES, WORKER_CONTROLS  # noqa: E402
+cases += HOST_CASES + OWNERSHIP_CASES + CODEC_CASES + WORKER_CASES
+controls += HOST_CONTROLS + OWNERSHIP_CONTROLS + CODEC_CONTROLS + WORKER_CONTROLS
 
 def edited(rel, old, new):
     """(text, text with one edit applied); a missing file or anchor raises."""
@@ -294,6 +294,8 @@ if sys.argv[1:2] == ['--shard']:
     cases, controls = cases[count - 1 - shard::count], controls[count - 1 - shard::count]  # shard zero, with the fixed plants, gets fewest
 elif OWNERSHIP_ONLY:
     cases, controls, shard = OWNERSHIP_CASES, OWNERSHIP_CONTROLS, 1
+elif sys.argv[1:] == ['--workers']:
+    cases, controls, shard = WORKER_CASES, WORKER_CONTROLS, 1
 elif sys.argv[1:] == ['--edge']:
     cases = edge_cases
 elif sys.argv[1:] == ['--cycles']:

@@ -16,6 +16,12 @@ pub enum ExecutionRequestPolicy {
 }
 
 impl ExecutionRequestPolicy {
+    /// Use the parallelism available to this process. If the host cannot
+    /// report it, the calling thread is the only worker we can count on.
+    pub fn host_default() -> Self {
+        Self::Automatic(std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
+    }
+
     /// The most threads the request may use.
     pub const fn max_workers(self) -> NonZeroUsize {
         match self {
