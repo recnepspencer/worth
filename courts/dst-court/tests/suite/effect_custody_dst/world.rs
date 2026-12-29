@@ -271,7 +271,12 @@ impl World {
     fn undo(&mut self, step: usize, trace: &mut Trace) {
         trace.op(step, "undo");
         let before = self.rows();
-        match self.run(|home| home.undo(&home.expected_head(MAIN).unwrap(), None)) {
+        match self.run(|home| {
+            home.undo(
+                &home.expected_head(MAIN).expect("observe history head"),
+                None,
+            )
+        }) {
             None | Some(Err(Error::NothingToUndo)) => {}
             Some(Ok(_)) => {
                 let withdrawn = self.rows().into_iter().zip(before).any(|(after, before)| {

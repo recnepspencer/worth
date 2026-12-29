@@ -356,7 +356,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 assert_eq!(feature.pin()?.commit(), target);
                 feature
                     .history()
-                    .undo(&feature.expected_head().unwrap())
+                    .undo(&feature.expected_head().expect("observe history head"))
                     .map(|_| ())
             })),
         },

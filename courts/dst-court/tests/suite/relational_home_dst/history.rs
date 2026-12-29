@@ -235,8 +235,12 @@ pub(super) fn undo(
     }
     match (
         attempt_after(
-            sim.home()
-                .undo(&sim.home().expected_head(branch).unwrap(), None),
+            sim.home().undo(
+                &sim.home()
+                    .expected_head(branch)
+                    .expect("observe history head"),
+                None,
+            ),
             &after,
         )?,
         span,

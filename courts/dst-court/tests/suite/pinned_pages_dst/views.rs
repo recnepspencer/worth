@@ -292,8 +292,13 @@ impl Desk {
                 let past = &self.lines[&branch].past;
                 let after = self.after(Some(branch), &past[past.len() - 2].1);
                 must(
-                    self.home()
-                        .undo(&self.home().expected_head(branch).unwrap(), None),
+                    self.home().undo(
+                        &self
+                            .home()
+                            .expected_head(branch)
+                            .expect("observe history head"),
+                        None,
+                    ),
                     after,
                     "an undo",
                 )?;

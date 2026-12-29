@@ -68,7 +68,7 @@ fn race(
         }
     };
     let history = session.history();
-    let observed = session.expected_head().unwrap();
+    let observed = session.expected_head().expect("observe history head");
     let result = if before {
         // The front door reads the clock before the undo holds the branch.
         clock.arm(0, interleave);
@@ -83,7 +83,7 @@ fn race(
     let result = if before {
         assert!(matches!(result, Err(Error::HeadMoved { branch: MAIN })));
         assert_eq!(head(session), raced);
-        history.undo(&session.expected_head().unwrap())
+        history.undo(&session.expected_head().expect("observe history head"))
     } else {
         result
     };
@@ -161,7 +161,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     assert_eq!(
                         position(
                             history
-                                .undo(&editor.expected_head().unwrap())
+                                .undo(&editor.expected_head().expect("observe history head"))
                                 .expect("rewind")
                         ),
                         (MAIN, previous)
@@ -231,7 +231,7 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
             }
             let undone = peer
                 .history()
-                .undo(&peer.expected_head().unwrap())
+                .undo(&peer.expected_head().expect("observe history head"))
                 .expect("peer undo");
             let edited = edits.then(|| edit(&peer, amount + 2));
             send.send((undone, edited)).expect("report");
@@ -240,7 +240,7 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     let _listener = home.home_work(interleave).expect("first publication");
     let undone = session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.expected_head().expect("observe history head"))
         .expect("undo");
     let (raced, edited) = receive.try_recv().expect("race fired");
     let moved = head(session);
@@ -304,7 +304,7 @@ fn an_undo_decided_beside_another_fork_still_keeps_its_future() {
                 let peer = home.session(ids.editor).expect("peer");
                 peer.branches().switch(elsewhere).expect("elsewhere");
                 // After the front door, the next reading judges the undone rows.
-                let observed = editor.expected_head().unwrap();
+                let observed = editor.expected_head().expect("observe history head");
                 clock.arm(1, move || {
                     let name = format!("pin {step}");
                     peer.history().bookmark(&name).expect("pin");

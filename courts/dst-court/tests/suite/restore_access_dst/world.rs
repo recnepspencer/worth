@@ -305,7 +305,12 @@ impl World {
         }
         self.sight();
         if self
-            .must(|home| home.undo(&home.expected_head(MAIN).unwrap(), None))
+            .must(|home| {
+                home.undo(
+                    &home.expected_head(MAIN).expect("observe history head"),
+                    None,
+                )
+            })
             .is_some()
         {
             let before = self.sight();

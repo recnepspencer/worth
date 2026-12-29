@@ -278,11 +278,17 @@ impl World {
         trace.op(step, format_args!("undo {branch:?}, keeping: {keeping}"));
         let undone = self.run(|home| {
             if keeping {
-                home.undo_keeping(&home.expected_head(branch).unwrap(), None)
-                    .map(|(_, line)| line)
+                home.undo_keeping(
+                    &home.expected_head(branch).expect("observe history head"),
+                    None,
+                )
+                .map(|(_, line)| line)
             } else {
-                home.undo(&home.expected_head(branch).unwrap(), None)
-                    .map(|_| None)
+                home.undo(
+                    &home.expected_head(branch).expect("observe history head"),
+                    None,
+                )
+                .map(|_| None)
             }
         });
         match undone {
