@@ -150,6 +150,7 @@ mod suite {
     mod reinstalled_rule_reconciliation;
     mod relation_endpoints;
     mod relation_target_abilities;
+    mod remote_placements;
     mod reopen_recovery;
     mod replay_fencing;
     mod replay_vectors;
