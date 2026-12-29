@@ -113,7 +113,7 @@ fn a_reader_that_loses_its_output_to_reclamation_midway_finds_a_miss() {
     let (retired, _) = home
         .retire_memos(None, LIMITS, 0, |_| MemoStanding::Superseded)
         .unwrap();
-    let reclaimed = home.reclaim_blobs(ReclaimLimits::UNBOUNDED).unwrap();
+    let reclaimed = home.reclaim_blobs(ReclaimLimits::UNBOUNDED).unwrap().report;
     gate.release();
     // The field being read is pinned; the one after it is not.
     assert_eq!((retired.rows, reclaimed.objects_removed), (1, 1));

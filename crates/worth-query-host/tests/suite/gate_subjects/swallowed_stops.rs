@@ -70,7 +70,10 @@ const EXCESS: u64 = 1 << 40;
 /// The gate's word on landing one sheet on `MAIN`, whose gate charges
 /// `units` and then finds the sheet `sound` or not.
 fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
-    let config = config().max_job_budget(budget(CEILING, 1 << 30));
+    let config = config().execution(worth_query_host::ExecutionProfile {
+        merge_reviews: budget(CEILING, 1 << 30),
+        ..Default::default()
+    });
     let (home, _) = Home::<Press>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let session = home.session(principal(&home, "printer", OWNER)).unwrap();
     let head = |session: &Session<Press>| session.pin().unwrap().commit();

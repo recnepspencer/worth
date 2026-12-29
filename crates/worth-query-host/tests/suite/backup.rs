@@ -1,3 +1,4 @@
+mod delegated_reads;
 mod prefix_receipts;
 mod publications;
 mod reset;

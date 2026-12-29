@@ -37,9 +37,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// which matches exactly one non-empty segment there. A route mounted
     /// at the exact path wins. Any other `*` is a configuration error.
     ///
-    /// A body may reach the smaller of the route's limit and
-    /// `HttpLimits::max_body_bytes`. The response keeps the handler's
-    /// status and headers. Framing headers are refused, and a response
+    /// Startup refuses a route limit above `HttpLimits::max_body_bytes`.
+    /// The response keeps the handler's status and headers. Framing headers are refused, and a response
     /// without `Cache-Control` is sent as private.
     ///
     /// The handler runs on the reactor and delays every other connection.
@@ -98,11 +97,15 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         max_body_bytes: usize,
         handler: Handler,
     ) -> Result<(), Error> {
+        let method = framing::Method::of(method.as_str()).ok_or(Error::Configuration)?;
         let route = Protocol {
-            max_body_bytes,
+            max_body_bytes: if method.carries_body() {
+                max_body_bytes
+            } else {
+                0
+            },
             handler,
         };
-        let method = framing::Method::of(method.as_str()).ok_or(Error::Configuration)?;
         self.insert(
             path,
             RouteEntry::Protocol(BTreeMap::from([(method, route)])),

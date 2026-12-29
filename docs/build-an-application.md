@@ -778,9 +778,17 @@ production clocks and budgets. Both presets and `HomeConfig::new` use the
 parallelism available to the process, falling back to one worker if the host
 cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Automatic(n))`
 or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
-Builder methods tune the config further:
-`workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
-`memo_budget`, `query_policy`, `relational_limits`, `rollout`.
+Use `HomeConfig::execution` with an `ExecutionProfile` to set independent
+allowances for managed jobs, merge reviews, queries and live evaluations.
+`HomeConfig::delivery` takes a `DeliveryPolicy` for live and internal queues,
+change bytes, redo retention and live retries. Use `DeliveryPolicy::server()`
+as the starting point to retain the server's larger live window.
+`HomeConfig::schedule` takes a `SchedulePolicy` for per-schedule catch-up
+and Home work retries. `HomeConfig::maintenance` takes a `MaintenancePolicy`
+for cadence, continuation delay, sweep limits and wall-clock upload custody.
+`HomeConfig::replica_routing` takes a `ReplicaRoutingPolicy` for concurrent
+row requests, grant lifetime and response wait. Configure replication
+checkpoint cadence separately with `HomeConfig::replica`.
 
 Use [`MemoBudget`](memoization.md) for resident and durable readings,
 preview retention and producer nesting. `HomeConfig::query_policy` takes
@@ -1070,7 +1078,8 @@ Pass the token from `LatestJob::want` so replacing the question stops its work.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
-The same ceiling bounds each merge preview, review and readiness.
+Set `ExecutionProfile::merge_reviews` to bound each merge preview, review
+and readiness check.
 For work with no snapshot use `detached_compute(policy, budget, stop, run)`.
 Only the foreign meter adapter uses `Work::lend` to settle arithmetic.
 Applications never build a root `Work`, a never-cancelled token or a
@@ -1080,9 +1089,10 @@ The home worker policy bounds the batch. Use `view.work()` for nested
 calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
 The host re-exports this type as `Work`. Pass the callback's child to
 `map_ordered` so nested maps stay on their current worker and share the
-request's budget, cancellation token and worker lease. The outer map
-reuses scoped helpers for the lifetime of the request. Ordinary actions have
-no caller budget or cancellation token.
+request's budget, cancellation token and worker lease. Simultaneous outer
+maps share the Home's worker limit, including their calling threads. Idle
+requests hold no slots. Ordinary actions have no caller budget or
+cancellation token.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
@@ -2176,7 +2186,11 @@ published key whose `use`, `alg` or `key_ops` names another purpose or
 algorithm verifies nothing. It then signs the user in with a native
 session and redirects to the login page, so App Homes still admit only
 hybrid-signed tokens. Every failure is the same 401. Both routes are
-`async_protocol_route`s: a slow provider holds up no other request.
+`async_protocol_route`s. Set `HttpLimits::protocol_handlers` to bound
+concurrent handlers per reactor and `keepalive_timeout` for idle streams.
+Use `SsoConfig::lifetimes` with `SsoLifetimePolicy` to shorten sign-in,
+code exchange or ceremony windows and tune provider key refresh and waits.
+Code retention controls how long the service can recognize an expired code.
 
 The user is the principal `idp:okta:sub:<sub>`. An email claim never names
 it, because a provider may give an address to someone else. Read a user's
@@ -3473,7 +3487,7 @@ snapshots and other live owners can still retain those objects.
 ### Renew a worker lease and publish a large result
 
 Choose `JobOptions::timeout` as the interval a worker can go silent
-(up to 15 minutes). Each attempt has a separate `WorthJob::MAX_RUNTIME`
+(up to 15 minutes). Each attempt has a separate `WorthJob::LIMITS.max_runtime`
 (default 12 hours, at most 24 hours). The worker calls
 `jobs.heartbeat(&token, Some(JobProgress { basis_points: 3500 }))?`
 before expiry. Use `None` to leave progress unchanged. On
@@ -3495,7 +3509,8 @@ For binary results, set `WorthJob::MAX_BLOB_CHUNK_BYTES` on the job kind
 (default zero, maximum 64 MiB). Call
 `let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
 for each object. An attempt defaults to 16 objects and 64 MiB in total.
-Override `MAX_STAGED_BLOBS` (up to 256) and `MAX_STAGED_BYTES` on the job.
+Set `WorthJob::LIMITS` with a `JobLimits` value based on `JobLimits::DEFAULT`.
+Override `max_staged_blobs` (up to 256) and `max_staged_bytes` there.
 Concurrent uploads reserve both limits before writing. Keep the returned `JobBlob` in
 the small `Solve::Output` descriptor. The admission callback receives
 the draft, output and the attempt's tickets. For example,
@@ -3509,14 +3524,18 @@ jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
 ```
 
 Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
-For remote workers, raise `HttpLimits::max_body_bytes` to at least the
-largest upload plus 8194 bytes. POST binary data to `/jobs/blob` with a
+Before starting the server, set `HttpLimits::max_body_bytes` to at least
+`router.required_body_bytes()`. Startup rejects smaller budgets. This
+includes 8194 bytes of framing for the largest upload and a separate
+allowance for the lease and column framing on completions.
+POST binary data to `/jobs/blob` with a
 two-byte big-endian lease length followed by the signed lease and raw
 payload. Decode the response as a `JobBlob` column. POST a `JobHeartbeat`
 column to `/jobs/heartbeat`. A successful reply carries the raw replacement
 lease or an empty body to request a stop. Set `acknowledge_cancel` on the
 final heartbeat after stopping. The acknowledgement also returns an empty
-success. `/jobs/complete` retains its 1 MiB limit including framing.
+success. Local admission and `/jobs/complete` both accept up to 1 MiB of
+encoded output. Set `JobLimits::max_completion_bytes` for a smaller limit.
 
 ### Quarantine AI and bulk intake on staging branches
 
@@ -3844,6 +3863,11 @@ Drive the client on input, pending writes and its lease deadline. After
 the initial page grant more frames with `credit(LIVE, n)`. Streams 2 and
 above have separate blob credits. Renew before expiry. Discard the local
 page on `Withdraw`, `Revoked` or lease expiry, including during a disconnect.
+Set `WorthNetServer::with_policy` before admitting peers. `NetPolicy`
+can reduce the six-chunk queue and sixteen credited streams, tune replica
+retry and drain timeouts, and size the executor. Allow at least three
+outstanding jobs so each Home work lane can issue one. Two or three
+threads let schedules progress during a blocked effect.
 `WorthNetDaemon::serve` owns the listener, fires due main-branch schedules,
 runs bounded blob reclamation each minute and drains on `shutdown().request()`
 before closing the home. Release any independently held sessions first.
@@ -4118,8 +4142,10 @@ locally admitted deployment. The CLI executes no application code.
 
 - **Inspection.** `worth-devtools` docks an inspector on a session. It
   shows rows, history, branches and tapped transactions exactly as that
-  session may see them. The `worth-devtools` binary inspects, verifies and
-  scrubs a closed home directory offline.
+  session may see them. Pass a `DockPolicy` to `DevToolsDock::attach` to
+  bound journal depth, retained changes and inspected rows independently
+  of the transaction tap and engine history. The `worth-devtools` binary
+  inspects, verifies and scrubs a closed home directory offline.
 - **Inspect one poll.** In a developer tool, sample the same handle around
   the poll you already perform. Keep using `frame` for normal delivery.
 
@@ -4286,7 +4312,12 @@ workloads:
 ```rust
 let audience = PluginHost::audience(self.home());
 let tokens = self.sso().identity().authenticator(TokenPolicy::HybridPqOnly, &audience);
-WorthHttpServer::new(self.home().clone(), routes, tokens, HttpLimits::default())
+let defaults = HttpLimits::default();
+let limits = HttpLimits {
+    max_body_bytes: defaults.max_body_bytes.max(routes.required_body_bytes()),
+    ..defaults
+};
+WorthHttpServer::new(self.home().clone(), routes, tokens, limits)
 ```
 
 The remote plugin (`ErpConnector`) asks `/oauth/token` for its token with

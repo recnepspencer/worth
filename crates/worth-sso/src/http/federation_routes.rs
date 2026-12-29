@@ -61,8 +61,10 @@ pub(super) fn start(sso: &Sso, parts: &Parts, cancel: &CancellationToken) -> Rep
         append_query_param(&url, name, value)
     });
     // Lax, so the provider's top-level redirect back carries it.
+    // Round up to whole cookie seconds. The home checks the exact deadline.
+    let seconds = sso.config.lifetimes.transaction.get().div_ceil(1_000_000);
     let line = format!(
-        "{STATE_COOKIE}={}; Path=/auth/federation; HttpOnly; Secure; SameSite=Lax; Max-Age=600",
+        "{STATE_COOKIE}={}; Path=/auth/federation; HttpOnly; Secure; SameSite=Lax; Max-Age={seconds}",
         *state
     );
     let mut response = redirect(&url)?;

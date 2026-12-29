@@ -3,8 +3,6 @@
 use crate::{wire, Error, WorthFrame, LIVE, MAX_FRAME_BYTES};
 use std::collections::VecDeque;
 
-const MAX_BLOBS: usize = 6;
-const MAX_STREAMS: usize = 16;
 #[derive(Default)]
 pub(crate) struct Queue {
     live: Option<Vec<u8>>,
@@ -18,7 +16,7 @@ impl Queue {
     pub fn has_credit(&self) -> bool {
         self.live_credit != 0 || !self.credit.is_empty()
     }
-    pub fn grant(&mut self, stream: u32, n: u16) -> Result<(), Error> {
+    pub fn grant(&mut self, stream: u32, n: u16, limit: usize) -> Result<(), Error> {
         if stream == 0 || n == 0 {
             return Err(Error::Invalid);
         }
@@ -26,21 +24,21 @@ impl Queue {
             self.live_credit = self.live_credit.saturating_add(n);
         } else if let Some((_, c)) = self.credit.iter_mut().find(|(id, _)| *id == stream) {
             *c = c.saturating_add(n);
-        } else if self.credit.len() < MAX_STREAMS {
+        } else if self.credit.len() < limit {
             self.credit.push((stream, n))
         } else {
             return Err(Error::Busy);
         }
         Ok(())
     }
-    pub fn blob(&mut self, stream: u32, chunk: &[u8]) -> Result<(), Error> {
+    pub fn blob(&mut self, stream: u32, chunk: &[u8], limit: usize) -> Result<(), Error> {
         if stream <= LIVE {
             return Err(Error::Invalid);
         }
         if chunk.len() > MAX_FRAME_BYTES - 8 {
             return Err(Error::TooLarge);
         }
-        if self.blobs.len() >= MAX_BLOBS {
+        if self.blobs.len() >= limit {
             return Err(Error::Busy);
         }
         let payload = [stream.to_be_bytes().as_slice(), chunk].concat();

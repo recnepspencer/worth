@@ -71,11 +71,16 @@ impl PurchaseDesk {
             .sso()
             .identity()
             .authenticator(TokenPolicy::HybridPqOnly, &audience);
+        let defaults = HttpLimits::default();
+        let limits = HttpLimits {
+            max_body_bytes: defaults.max_body_bytes.max(routes.required_body_bytes()),
+            ..defaults
+        };
         Ok(WorthHttpServer::new(
             self.home().clone(),
             routes,
             tokens,
-            HttpLimits::default(),
+            limits,
         )?)
     }
 }

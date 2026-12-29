@@ -1,5 +1,5 @@
 mod peer;
-use crate::{lease, projection::Routes, ConnectionId, Error, Identity, Progress};
+use crate::{lease, projection::Routes, ConnectionId, Error, Identity, NetPolicy, Progress};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use peer::Peer;
 use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
@@ -28,6 +28,7 @@ struct Service<P> {
     channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
     site: Option<worth_query_host::ReplicaSite>,
     capacity: usize,
+    policy: NetPolicy,
     draining: bool,
 }
 
@@ -87,6 +88,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             channels: BTreeMap::new(),
             site: None,
             capacity,
+            policy: NetPolicy::default(),
             draining: false,
         };
         Ok(Self {
@@ -94,6 +96,19 @@ impl<P: WorthProgram> WorthNetServer<P> {
             core: SlabReactor::new()?,
         })
     }
+    /// Configure the server before admitting peers or starting the daemon.
+    pub fn with_policy(mut self, policy: NetPolicy) -> Result<Self, Error> {
+        policy.validate()?;
+        if !self.core.is_empty() {
+            return Err(Error::Configuration);
+        }
+        self.service.policy = policy;
+        Ok(self)
+    }
+    pub(crate) fn policy(&self) -> NetPolicy {
+        self.service.policy
+    }
+
     /// Asks `stands` whether an admitted caller's login still stands, as
     /// `HttpAuthenticator::is_session_active` does for HTTP: before each
     /// command and write, so answer from memory. A caller it refuses has
@@ -170,7 +185,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             return Err(Error::Draining);
         }
         let peer = self.core.get_mut(id)?;
-        peer.blob(stream, data)?;
+        peer.blob(stream, data, self.service.policy.blob_chunks)?;
         self.core.waker().wake().map_err(|_| Error::Transport)
     }
     /// One readiness event. With no writable edge, retain plaintext so

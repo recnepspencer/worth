@@ -2,8 +2,6 @@
 use std::time::Duration;
 use worth_query_host::Timestamp;
 
-const KEEPALIVE: Duration = Duration::from_secs(30);
-
 #[derive(Clone, Copy)]
 pub(super) struct ConnDeadlines {
     /// The peer must finish sending what it started, or send a request.
@@ -59,8 +57,8 @@ impl ConnDeadlines {
         self.read = None;
     }
 
-    pub fn restart_keepalive(&mut self, now: Timestamp) {
-        self.keepalive = Some(now.saturating_add_duration(KEEPALIVE));
+    pub fn restart_keepalive(&mut self, now: Timestamp, limit: Duration) {
+        self.keepalive = Some(now.saturating_add_duration(limit));
     }
 
     /// The connection only has to write out what it holds.
