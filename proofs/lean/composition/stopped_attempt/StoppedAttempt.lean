@@ -49,8 +49,7 @@ Unmodeled Rust paths
   disclosure and the other reasons a demand is not kept. Speculative
   settlement, whose charges
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/charges.rs
-  compares with a serial run. Refusals of pieces beside a demand, which may
-  keep it from being saved but never the reverse.
+  compares with a serial run. Parallel sibling isolation, covered by the Rust memo witness.
 
 Rust witnesses:
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
@@ -140,7 +139,7 @@ and children refused from a charge its callback made elsewhere. -/
 def remembers (reader : Reader) (heard : Bool) (stop : Stop) : Bool :=
   match reader with
   | .rule => stop != .nested
-  | .demand typed => heard && (typed || ends stop)
+  | .demand typed => (heard && typed) || ends stop
   | .job => false
 
 /-- A rule keeps its first refusal. A demand lets the request's own stop
@@ -315,7 +314,8 @@ hears it, what it did to the work, and the demands under it that were
 refused nothing. -/
 structure Trace where
   told : List (Bool × Stop)
-  clean : Bool
+  refusals : List Stop
+  charges : List Stop
   work : Work
   answer : Answer
   finished : List Answer
@@ -325,39 +325,75 @@ def tell (heard : Bool) (stop : Option Stop) : List (Bool × Stop) :=
 
 /-- What decides a callback told of `told`: for a rule its first refusal that
 is no nested scope's own, for a demand the first stop of the request it
-heard, and for a typed demand else the first refusal it heard. -/
+encountered, and for a typed demand else the first refusal it heard. -/
 def deciding (reader : Reader) (told : List (Bool × Stop)) : Option Stop :=
   match reader with
   | .rule => (told.find? fun t => t.2 != .nested).map (·.2)
   | .demand typed =>
-    ((told.find? fun t => t.1 && ends t.2).or
+    ((told.find? fun t => ends t.2).or
       (if typed then told.find? (·.1) else none)).map (·.2)
   | .job => none
 
+/-- Determine the child response directly from what it encountered. -/
+def response (typed : Bool) (t : Trace) : Except Stop Answer :=
+  match deciding (.demand typed) t.told with
+  | some stop => .error stop
+  | none => match t.answer with
+    | .failed stop => .error stop
+    | answer => .ok answer
+
+/-- A save requires an empty refusal history and an actual answer. -/
+def allowed (refusals : List Stop) (answer : Except Stop Answer) : List Answer :=
+  match refusals, answer with
+  | [], .ok value => [value]
+  | _, _ => []
+
+theorem response_correct (typed : Bool) (t : Trace) :
+    conclude (.demand typed) (deciding (.demand typed) t.told) t.answer = response typed t := by
+  unfold response
+  cases deciding (.demand typed) t.told <;> cases t.answer <;> rfl
+
+theorem save_correct (xs : List Stop) (r : Except Stop Answer) :
+    save xs.isEmpty r = allowed xs r := by
+  cases xs <;> cases r <;> rfl
+
 def trace : Call → Work → Trace
-  | .says answer, w => ⟨[], true, w, answer, []⟩
+  | .says answer, w => ⟨[], [], [], w, answer, []⟩
   | .charge units next, w =>
     let step := w.charge units
     let rest := trace (next step.1) step.2
-    { rest with told := tell false step.1 ++ rest.told, clean := step.1.isNone && rest.clean }
+    { rest with
+      told := tell false step.1 ++ rest.told,
+      refusals := step.1.toList ++ rest.refusals, charges := step.1.toList ++ rest.charges }
   | .read row next, w =>
     let rest := trace (next (w.read row)) w
     { rest with
-      told := tell true (w.read row) ++ rest.told, clean := (w.read row).isNone && rest.clean }
+      told := tell true (w.read row) ++ rest.told,
+      refusals := (w.read row).toList ++ rest.refusals }
   | .within units inner next, w =>
     let piece := trace inner (w.enter units)
     let rest := trace (next piece.answer) { piece.work with scope := w.scope }
     { rest with
-      told := piece.told ++ rest.told, clean := piece.clean && rest.clean
-      finished := piece.finished ++ rest.finished }
+      told := piece.told ++ rest.told, refusals := piece.refusals ++ rest.refusals
+      charges := piece.charges ++ rest.charges, finished := piece.finished ++ rest.finished }
   | .asks typed child next, w =>
     let inner := trace child w
-    let result := conclude (.demand typed) (deciding (.demand typed) inner.told) inner.answer
+    let result := response typed inner
+    let failure := match result with | .error stop => some stop | .ok _ => none
     let rest := trace (next result) inner.work
     { rest with
-      told := tell true (heardFrom result) ++ rest.told
-      clean := inner.clean && (heardFrom result).isNone && rest.clean
-      finished := inner.finished ++ save inner.clean result ++ rest.finished }
+      told := tell true failure ++ rest.told
+      refusals := inner.refusals ++ failure.toList ++ rest.refusals
+      charges := inner.charges ++ rest.charges
+      finished := inner.finished ++ allowed inner.refusals result ++ rest.finished }
+
+theorem empty_append (xs ys : List Stop) : (xs ++ ys).isEmpty = (xs.isEmpty && ys.isEmpty) := by
+  cases xs <;> rfl
+
+theorem empty_events (s : Option Stop) : s.toList.isEmpty = s.isNone := by cases s <;> rfl
+
+theorem heard_response (r : Except Stop Answer) :
+    heardFrom r = (match r with | .error stop => some stop | .ok _ => none) := by cases r <;> rfl
 
 def noted (reader : Reader) (kept : Option Stop) (told : List (Bool × Stop)) : Option Stop :=
   told.foldl (fun kept t => note reader t.1 kept (some t.2)) kept
@@ -382,7 +418,7 @@ theorem rule_notes (told : List (Bool × Stop)) : ∀ kept,
 theorem demand_notes (typed : Bool) (told : List (Bool × Stop)) : ∀ kept,
     noted (.demand typed) kept told =
       if kept.any ends then kept
-      else ((told.find? fun t => t.1 && ends t.2).map (·.2)).or
+      else ((told.find? fun t => ends t.2).map (·.2)).or
         (kept.or (if typed then (told.find? (·.1)).map (·.2) else none)) := by
   induction told with
   | nil => intro kept; cases kept <;> simp [noted]
@@ -404,28 +440,38 @@ theorem notes_decide (typed : Bool) (told : List (Bool × Stop)) :
 theorem run_follows_trace (lookups : Bool) (c : Call) : ∀ (reader : Reader) (w : Work)
     (kept : Option Stop),
     run lookups reader c w kept =
-      ⟨noted reader kept (trace c w).told, (trace c w).clean, (trace c w).work,
+      ⟨noted reader kept (trace c w).told, (trace c w).refusals.isEmpty, (trace c w).work,
         (trace c w).answer, (trace c w).finished⟩ := by
   induction c with
   | says answer => intro reader w kept; simp [run, trace, noted]
-  | charge units next ih => intro reader w kept; simp only [run, trace, meter, ih, noted_tell]
-  | read row next ih => intro reader w kept; simp only [run, trace, ih, noted_tell]
+  | charge units next ih => intro reader w kept; simp only [run, trace, meter, ih, noted_tell, empty_append, empty_events]
+  | read row next ih => intro reader w kept; simp only [run, trace, ih, noted_tell, empty_append, empty_events]
   | within units inner next ihInner ih =>
     intro reader w kept
-    simp only [run, trace, ihInner, ih, noted, List.foldl_append]
+    simp only [run, trace, ihInner, ih, noted, List.foldl_append, empty_append]
   | asks typed child next ihChild ih =>
     intro reader w kept
-    simp only [run, trace, ihChild, ih, noted_tell, notes_decide]
+    simp only [run, trace, ihChild, ih, noted_tell, notes_decide, response_correct, save_correct,
+      empty_append, empty_events, Bool.and_assoc, heard_response]
 
-/-- What a rule, gate or producer that left the trace `t` comes to. -/
-def verdict (t : Trace) : Produced :=
-  output (conclude .rule (deciding .rule t.told) t.answer)
+/-- The first raw refusal other than a local ceiling. Neither the
+callback answer nor its encoding can change this observation. -/
+def Trace.interrupted (t : Trace) : Option Stop :=
+  (t.told.find? fun event => event.2 != .nested).map (·.2)
 
 theorem rule_follows_trace (lookups : Bool) (c : Call) (w : Work) :
     output (conclude .rule (run lookups .rule c w none).kept (run lookups .rule c w none).answer) =
-      verdict (trace c w) ∧ (run lookups .rule c w none).work = (trace c w).work := by
+      (match (trace c w).interrupted with
+       | some stop => .stopped stop
+       | none => match (trace c w).answer with
+         | .yes value => .value value
+         | .no reason => .refused reason
+         | .failed _ => .refused 0) ∧
+      (run lookups .rule c w none).work = (trace c w).work := by
   rw [run_follows_trace, rule_notes]
-  exact ⟨rfl, rfl⟩
+  unfold Trace.interrupted deciding
+  cases (trace c w).told.find? (fun event => event.2 != .nested) <;>
+    cases (trace c w).answer <;> exact ⟨rfl, rfl⟩
 
 theorem unencoded (outputs : List Produced) :
     ∀ stop, .stopped stop ∈ outputs → capture outputs = [] := by
@@ -445,20 +491,22 @@ def settling : List Call → Work → Option Stop × Bool × Work
   | [], w => (none, false, w)
   | producer :: rest, w =>
     let t := trace producer w
-    match verdict t with
-    | .stopped stop => (some stop, false, t.work)
-    | .refused _ => let later := settling rest t.work; (later.1, true, later.2.2)
-    | .value _ => settling rest t.work
+    match t.interrupted with
+    | some stop => (some stop, false, t.work)
+    | none => match t.answer with
+      | .yes _ => settling rest t.work
+      | .no _ | .failed _ => let later := settling rest t.work; (later.1, true, later.2.2)
 
 /-- The refusal that ended deciding `rules`, told from their traces alone. -/
 def ruling : List (Bool × Call) → Work → Option Stop
   | [], _ => none
   | (_, rule) :: rest, w =>
     let t := trace rule w
-    match verdict t with
-    | .stopped stop => some stop
-    | .refused _ => none
-    | .value _ => ruling rest t.work
+    match t.interrupted with
+    | some stop => some stop
+    | none => match t.answer with
+      | .yes _ => ruling rest t.work
+      | .no _ | .failed _ => none
 
 /-- The stop or unreadable row the attempt's callbacks were told of while it
 ran, if any. -/
@@ -481,7 +529,7 @@ theorem settle_follows_work (cs : List Call) : ∀ w,
     obtain ⟨said, work⟩ := rule_follows_trace true producer w
     have next := ih (trace producer w).work
     simp only [settle, settling, said, work]
-    cases h : verdict (trace producer w) <;>
+    cases h : (trace producer w).interrupted <;> cases a : (trace producer w).answer <;>
       simp_all [List.findSome?_cons, halt, refuse]
 
 theorem decide_follows_work (rules : List (Bool × Call)) : ∀ w stop,
@@ -493,7 +541,7 @@ theorem decide_follows_work (rules : List (Bool × Call)) : ∀ w stop,
     obtain ⟨lookups, call⟩ := rule
     obtain ⟨said, work⟩ := rule_follows_trace lookups call w
     simp only [decideAll, ruling, said, work]
-    cases h : verdict (trace call w) <;> simp_all
+    cases h : (trace call w).interrupted <;> cases a : (trace call w).answer <;> simp_all
 
 /-- If a callback of the attempt was refused by the request's work or could
 not read a row, the attempt answers that. No rule passes, no output is stored
@@ -538,13 +586,39 @@ theorem no_stop_is_invented (request : Request) (w : Work)
   rcases h : settling request.producers w with ⟨_ | first, _ | _, later⟩ <;>
     cases f : (settle request.producers w).outputs.findSome? refuse <;> simp_all
 
+/-- The oracle scans actual charge refusals, including any from child demands.
+A callback's own claimed error is not a charge. -/
+def firstRequest (w : Work) (events : List Stop) : Option Stop :=
+  w.met.or (events.find? fun s => s == .budget || s == .cancelled)
+
+theorem charge_first (w : Work) (units : Nat) :
+    (w.charge units).2.met = firstRequest w (w.charge units).1.toList := by
+  unfold Work.charge firstRequest
+  dsimp only
+  (repeat' split) <;> simp
+
+theorem trace_first (c : Call) : ∀ w, (trace c w).work.met = firstRequest w (trace c w).charges := by
+  induction c with
+  | says answer => intro w; simp [trace, firstRequest]
+  | read row next ih => intro w; exact ih _ _
+  | charge units next ih =>
+    intro w
+    simp only [trace, ih, firstRequest, charge_first, List.find?_append, Option.or_assoc]
+  | within units inner next ihInner ih =>
+    intro w
+    simp only [trace, ih, firstRequest, ihInner, List.find?_append, Option.or_assoc]
+    rfl
+  | asks typed child next ihChild ih =>
+    intro w
+    simp only [trace, ih, firstRequest, ihChild, List.find?_append, Option.or_assoc]
+
 /-- If a job's work stopped, the job answers that stop whatever its callbacks
 made of it, and the demands under it save only what was worked out without a
 refusal. -/
 theorem stopped_job_answers_its_stop (body : Call) (w : Work) (stop : Stop)
-    (met : (trace body w).work.met = some stop) :
+    (met : firstRequest w (trace body w).charges = some stop) :
     job body w = (.error stop, (trace body w).finished) := by
-  simp [job, run_follows_trace, met, conclude]
+  simp [job, run_follows_trace, trace_first, met, conclude]
 
 /-- A demand that heard the request stop answers a stop of the request, typed
 or not, whatever its callback answers. -/
@@ -554,7 +628,7 @@ theorem heard_stop_ends_a_demand (lookups typed : Bool) (c : Call) (w : Work) (s
       conclude (.demand typed) (run lookups (.demand typed) c w none).kept
         (run lookups (.demand typed) c w none).answer = .error first := by
   rw [run_follows_trace, notes_decide]
-  have found : ((trace c w).told.find? fun t => t.1 && ends t.2).isSome := by
+  have found : ((trace c w).told.find? fun t => ends t.2).isSome := by
     rw [List.find?_isSome]; exact ⟨_, heard, by simp [request]⟩
   obtain ⟨first, hfirst⟩ := Option.isSome_iff_exists.mp found
   have holds := List.find?_some hfirst
@@ -650,6 +724,18 @@ def previewObservations : List Nat :=
     let ended := attempt ⟨[hides 1 false, hides 1 false], []⟩ { fuse }
     [code ended.failure, ended.kept.length]
 
+/-- Overrun before observing cancellation, then cancellation at entry. -/
+def competingVector : List Nat := [1, 2]
+def competingObservations : List Nat :=
+  [1, 0].map fun fuse =>
+    let body := Call.charge 6 fun _ => hides 6 false
+    match (job body { bounded with fuse := some fuse }).1 with
+    | .error .budget => 1
+    | .error .cancelled => 2
+    | _ => 0
+
+theorem competing_vector : competingObservations = competingVector := by decide
+
 theorem callback_vector : callbackObservations = callbackVector := by decide
 theorem fault_vector : faultObservations = faultVector := by decide
 theorem memo_vector : memoObservations = memoVector := by decide
@@ -662,7 +748,7 @@ theorem a_hidden_stop_is_reachable :
   decide
 
 /-- So is that of `stopped_job_answers_its_stop`, by a child that hides its
-stop under demands that never hear of it. -/
+stop under enclosing demands. -/
 theorem a_hidden_child_stop_is_reachable :
     (trace (quoted false (hides 6 false)) bounded).work.met = some .budget := by
   decide

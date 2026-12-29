@@ -41,6 +41,10 @@ impl<P> PinnedSnapshot<P> {
         let produced = settlement
             .confine(F::from, || produce(&confined))
             .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
+        let incomplete = refused() != before;
+        if incomplete && let Some(stop) = self.refusals.as_ref().and_then(Refusals::stop) {
+            call.stopped(&Error::from(stop));
+        }
         let produced = match call.refusal.take() {
             Some(error) => Err(error.into()),
             None => produced,
@@ -51,7 +55,7 @@ impl<P> PinnedSnapshot<P> {
         let evidence = call.evidence.get_mut();
         let own = snapshot.pinned()?.answer_views()?;
         // The callback may have hidden a refused charge and answered.
-        evidence.incomplete |= refused() != before;
+        evidence.incomplete |= incomplete;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
         evidence.computed(pinned, own);

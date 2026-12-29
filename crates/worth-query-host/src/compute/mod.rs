@@ -106,8 +106,12 @@ impl<P> JobContext<'_, P> {
     /// Fails when the job was cancelled or passed its budget, even if the
     /// refused charge was ignored: either stop ends the job.
     pub fn check_stop(&self) -> Result<(), Error> {
-        self.work.checkpoint()?;
-        self.work.exceeded().map_or(Ok(()), |stop| Err(stop.into()))
+        // Every charge checkpoints first. A ceiling already reached
+        // therefore precedes any cancellation observed here.
+        if let Some(stop) = self.work.exceeded() {
+            return Err(stop.into());
+        }
+        Ok(self.work.checkpoint()?)
     }
 
     /// Charges `units` of work and `bytes` of memory to the job's budget.

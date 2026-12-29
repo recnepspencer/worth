@@ -299,7 +299,7 @@ impl DerivedState {
             } else {
                 reader.evaluate(&producer, spec)?
             };
-            probes.charged = reads.charged();
+            probes.charges = reads.take_charges();
             Ok((value, probes))
         });
         let compute = bound.clone();

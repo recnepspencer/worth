@@ -127,19 +127,23 @@ fn no_demand_around_a_child_that_hides_its_own_stop_is_kept() {
             let (home, presser) = press();
             let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
             let cancel = job.cancellation();
+            let mut immediate = None;
             let run = job.run(|ctx| {
-                quoted(ctx, typed, || {
+                let answer = quoted(ctx, typed, || {
                     if cancels {
                         cancel.cancel();
                     }
                     drop(ctx.charge(6, 0));
                     Ok(CHILD + 1)
-                })
+                });
+                immediate = answer.as_ref().err().and_then(Error::stop);
+                answer
             });
             let stop = match cancels {
                 true => Some(ExecutionStop::Cancelled),
                 false => Some(ExecutionStop::BudgetExceeded),
             };
+            assert_eq!(immediate, stop);
             assert_eq!(run.unwrap_err().stop(), stop);
             assert_eq!(home.memo_stats().unwrap().resident, 0, "typed: {typed}");
             afterwards(&presser, typed);
@@ -204,4 +208,85 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
         }
     }
     assert_eq!(observed, numbers(definition(lean, "memoVector")));
+}
+
+#[test]
+fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
+    let policy = worth_query_host::ExecutionRequestPolicy::Automatic(2.try_into().unwrap());
+    let home: Home<Press> = open(&RamDisk::new(), config().workers(policy));
+    let presser = session(&home);
+    plates(&presser, 1);
+    let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
+    let sync = std::sync::Barrier::new(2);
+    let first = std::sync::atomic::AtomicBool::new(true);
+    let result = job.run(|ctx| {
+        ctx.snapshot().produce::<Quote>(whole(b"parent"), |parent| {
+            let answers = parent.produce_ordered::<Quote, _>(
+                ctx.work(),
+                &[b"A", b"B"],
+                |key| whole(*key),
+                |child, piece, key| {
+                    if *key == b"A" {
+                        let demand = || {
+                            child.produce::<Weigh, _, _>(whole(b"grandchild"), |_| {
+                                piece.charge(3, ChargedBytes::ZERO)?;
+                                sync.wait();
+                                sync.wait();
+                                Ok(CHILD)
+                            })
+                        };
+                        demand()?;
+                        return demand();
+                    }
+                    // Only the speculative run overlaps A. B's nested
+                    // refusal forces a serial replay after A has finished.
+                    let overlap = first.swap(false, std::sync::atomic::Ordering::SeqCst);
+                    if overlap {
+                        sync.wait();
+                    }
+                    let local: Result<(), Error> = piece.nested(budget(1, 64), |scope| {
+                        scope.charge(2, ChargedBytes::ZERO)?;
+                        Ok(())
+                    });
+                    if overlap {
+                        sync.wait();
+                    }
+                    assert_eq!(
+                        local.unwrap_err().stop(),
+                        Some(ExecutionStop::NestedBudgetExceeded)
+                    );
+                    Ok(0)
+                },
+            )?;
+            Ok(answers.into_iter().sum())
+        })
+    });
+    assert_eq!(result.unwrap().1.work_units(), 3);
+}
+
+#[test]
+fn competing_job_stops_keep_the_first() {
+    let lean =
+        include_str!("../../../../../proofs/lean/composition/stopped_attempt/StoppedAttempt.lean");
+    let mut observed = Vec::new();
+    for cancel_first in [false, true] {
+        let (_home, presser) = press();
+        let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
+        let cancel = job.cancellation();
+        let result = job.run(|ctx| {
+            if cancel_first {
+                cancel.cancel();
+            }
+            drop(ctx.charge(6, 0));
+            cancel.cancel();
+            drop(ctx.charge(6, 0));
+            Ok(())
+        });
+        observed.push(match result.unwrap_err().stop() {
+            Some(ExecutionStop::BudgetExceeded) => 1,
+            Some(ExecutionStop::Cancelled) => 2,
+            other => panic!("unexpected stop {other:?}"),
+        });
+    }
+    assert_eq!(observed, numbers(definition(lean, "competingVector")));
 }

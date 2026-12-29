@@ -141,7 +141,7 @@ impl Work {
                 None => return Ok(()),
             },
         };
-        self.refusals.count();
+        self.refusals.record(Some(stop));
         Err(stop)
     }
 
@@ -169,10 +169,9 @@ impl Work {
         self.refused.get()
     }
 
-    /// What the whole request refused, this work and every other piece of
-    /// it, to be read by an owner that sees no piece's own work.
+    /// Observe the executing piece through a shared request snapshot.
     pub fn refusals(&self) -> Refusals {
-        self.refusals.clone()
+        self.refusals.observe()
     }
 
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
@@ -200,7 +199,8 @@ impl Work {
             },
         };
         self.refused.set(true);
-        self.refusals.count();
+        self.refusals
+            .record((!matches!(refusal, Error::NestedBudgetExceeded(_))).then_some(refusal));
         Err(refusal)
     }
 
@@ -258,6 +258,9 @@ impl Work {
         // child opened. Admit its entire debit against the current balance.
         let held = self.ledger.get();
         let spent = attempt.spent;
+        if attempt.refused || attempt.stopped.is_some() {
+            self.refusals.record(attempt.exceeded.or(attempt.stopped));
+        }
         self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {
@@ -354,7 +357,9 @@ impl Spawner {
         let child = self.clone().child(policy, allowance);
         // Capture inside the child lifetime. An unwound speculative piece
         // cannot be reused, and a reached one still has a ledger to settle.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&child)));
+        let result = self
+            .refusals
+            .attempt(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&child))));
         Attempt {
             result,
             spent: child.ledger.get(),

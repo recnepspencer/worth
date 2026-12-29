@@ -197,7 +197,7 @@ impl DerivedReads<'_, '_> {
         )
         .map_err(|e| {
             if let crate::Error::Store(fault) = e {
-                self.unavailable(std::sync::Arc::new(fault))
+                self.unavailable(fault)
             } else {
                 self.refuse_standing("invalid index region")
             }
