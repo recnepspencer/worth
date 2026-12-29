@@ -318,6 +318,7 @@ impl Home {
                 Err(error) => return Err(error),
             }
         }
+        self.discard_gesture_histories()?;
         let pass = admit::<OpenOp>(&self.shared.admission)?;
         self.publish_home(&pass, LaneSet::none(), |_, _| {
             Ok::<_, Error>(Some((

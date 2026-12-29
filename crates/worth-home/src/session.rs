@@ -124,11 +124,7 @@ impl Submission {
             && let worth_relational::RootDelta::Transaction { ops, writes, .. } = delta
         {
             if let Some(gesture) = self.prepared.adopted() {
-                ops.push(worth_relational::RefOp::CloseRef { branch: gesture });
-                ops.push(worth_relational::RefOp::UpdateGestureLink {
-                    branch: self.branch,
-                    gesture: None,
-                });
+                super::git::close_gesture(root, gesture, ops, writes)?;
             }
             let merge = match &self.check {
                 FenceCheck::Merge { source, edits, .. } => Some((source, edits.as_ref())),
@@ -369,7 +365,11 @@ impl Home {
         if action.prepared.durable() && branches.len() == 1 {
             return self.submit(pass, action);
         }
-        let lanes = match self.lanes(&branches) {
+        let acquired = match action.prepared.adopted() {
+            Some(gesture) => self.gesture_lanes(gesture, &branches),
+            None => self.lanes(&branches),
+        };
+        let lanes = match acquired {
             Ok(lanes) => lanes,
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };

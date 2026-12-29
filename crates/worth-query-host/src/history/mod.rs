@@ -1,5 +1,5 @@
 //! The history tree beneath sessions. Undo and redo move a branch head
-//! through its undo groups, and nothing ever discards an undone future:
+//! through its undo groups, preserving undone futures across edits:
 //! the first undo from a head opens, in its own delta, a line that keeps
 //! that head, so an edit — by this principal or any other, a batch, keyed
 //! run, merge or adopted gesture alike — lands on the branch itself and
@@ -11,7 +11,8 @@
 //! the fork's own delta. `RecentSteps(n)` keeps the `n` newest lines and
 //! deletes older ones with their records, but never a line a session
 //! stands on or a gesture is open over; bookmarks are pinned by branches
-//! of their own and never truncated.
+//! of their own and never truncated. Each gesture has a separate allowance.
+//! Closing it discards its memory-only lines with their records.
 
 mod lines;
 mod redo;
@@ -71,7 +72,7 @@ pub(crate) fn undo(
     let (receipt, line) = core.rel.undo_keeping(from, Some(by))?;
     drop(pending);
     if let Some(line) = line {
-        drop(retain(core, &[line, from.branch()]));
+        drop(retain(core, line, from.branch()));
     }
     Ok(receipt)
 }
@@ -93,23 +94,23 @@ pub(crate) fn fork_line(
     let line = core.rel.fork(source, plan, note)?;
     let target = Standing::on(core, line);
     drop(pending);
-    drop(retain(core, &[line, parent]));
+    drop(retain(core, line, parent));
     Ok(target)
 }
 
 /// Best effort after publication. Cleanup cannot undo a landed move.
-/// Truncates the oldest lines past `RecentSteps(n)`: never one in `keep`,
+/// Truncates the oldest lines past `RecentSteps(n)`: never the new line or its parent,
 /// one a live session stands on, or one a gesture is open over. Each
 /// deletion counts the lines again as it publishes, so passes that overlap
 /// never leave fewer than `n`.
-fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
-    let recorded = lines::lines(core)?;
+fn retain(core: &Core, new: BranchId, parent: BranchId) -> Result<(), Error> {
+    let recorded = core.rel.home_records()?.retention_lines(new)?;
     let steps = core.config.engine.delivery_policy().recent_steps;
     if recorded.len() <= steps {
         return Ok(());
     }
     for line in recorded.iter().map(HistoryLine::line) {
-        if keep.contains(&line) {
+        if line == new || line == parent {
             continue;
         }
         // Held until the deletion has landed: no session can step onto the
@@ -119,7 +120,11 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
         };
         use worth_relational::Error::{Authz, GestureActive};
         match core.rel.retire_history_line(line, steps) {
-            Ok(LineRetirement::Retired | LineRetirement::AlreadyGone) => {}
+            Ok(
+                LineRetirement::Retired
+                | LineRetirement::AlreadyGone
+                | LineRetirement::HasDescendants,
+            ) => {}
             Ok(LineRetirement::WithinRetention) => break,
             // A gesture is open over it, or its protection keeps it.
             Err(GestureActive(_) | Authz(_)) => {}

@@ -4,9 +4,11 @@
 
 use super::{
     publish::{CommitOutcome, Receipt},
-    Home,
+    record_edit::Records,
+    HistoryLine, Home,
 };
 use crate::Error;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
@@ -148,14 +150,11 @@ impl Home {
             .reference(gesture)?
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
-        let lanes = self.lanes(&[gesture, parent])?;
+        let lanes = self.gesture_lanes(gesture, &[gesture, parent])?;
         self.publish(&pass, lanes, |root, _| {
-            let parent = root
-                .reference(gesture)?
-                .gesture_of
-                .ok_or(Error::NotAGesture(gesture))?;
-            let ops = closing(root, gesture, Some(parent));
-            Ok(Some((RootDelta::transaction(ops, Vec::new()), None)))
+            let (mut ops, mut writes) = (Vec::new(), Vec::new());
+            close_gesture(root, gesture, &mut ops, &mut writes)?;
+            Ok(Some((RootDelta::transaction(ops, writes), None)))
         })
         .into_result()
     }
@@ -348,4 +347,94 @@ pub(super) fn closing(root: &DbRoot, branch: BranchId, parent: Option<BranchId>)
         });
     }
     ops
+}
+
+/// A line can itself be edited and undone. Parents precede children in
+/// branch-id order, so one pass attributes the entire memory-only subtree.
+/// A durable fork always starts independent history.
+pub(super) fn gesture_owners(root: &DbRoot, lines: &[HistoryLine]) -> BTreeMap<BranchId, BranchId> {
+    let mut owners = BTreeMap::new();
+    for line in lines {
+        let parent = line.parent();
+        if root
+            .branches
+            .get(&line.line())
+            .is_some_and(|r| r.durability == DurabilityPolicy::MemoryOnly)
+            && let Some(owner) = owners.get(&parent).copied().or_else(|| {
+                root.branches
+                    .get(&parent)
+                    .filter(|r| r.is_gesture())
+                    .map(|_| parent)
+            })
+        {
+            owners.insert(line.line(), owner);
+        }
+    }
+    owners
+}
+
+fn gesture_lines(root: &DbRoot, gesture: BranchId) -> Result<Vec<BranchId>, Error> {
+    let lines = Records::new(root).lines()?;
+    Ok(gesture_owners(root, &lines)
+        .into_iter()
+        .filter_map(|(line, owner)| (owner == gesture).then_some(line))
+        .collect())
+}
+
+/// Forget the records without advancing the published truncation boundary.
+/// The references, planes and gesture link all retire in the same delta.
+pub(super) fn close_gesture(
+    root: &DbRoot,
+    gesture: BranchId,
+    ops: &mut Vec<RefOp>,
+    writes: &mut Vec<LoggedWrite>,
+) -> Result<(), Error> {
+    let parent = root
+        .reference(gesture)?
+        .gesture_of
+        .ok_or(Error::NotAGesture(gesture))?;
+    let mut records = Records::new(root);
+    for branch in gesture_lines(root, gesture)? {
+        records.forget_line(branch, false)?;
+        ops.push(RefOp::CloseRef { branch });
+    }
+    writes.extend(records.settled(Vec::new())?);
+    ops.extend(closing(root, gesture, Some(parent)));
+    Ok(())
+}
+
+impl Home {
+    /// An undo may have opened another line while we waited. Reacquire
+    /// in branch order until every source and its children are held.
+    pub(super) fn gesture_lanes(
+        &self,
+        gesture: BranchId,
+        branches: &[BranchId],
+    ) -> Result<super::lanes::LaneSet, Error> {
+        let mut root = self.root()?;
+        loop {
+            let mut requested = branches.to_vec();
+            requested.extend(gesture_lines(&root, gesture)?);
+            let lanes = self.lanes(&requested)?;
+            let now = self.root()?;
+            if std::sync::Arc::ptr_eq(&root, &now) || lanes.covers(&gesture_lines(&now, gesture)?) {
+                return Ok(lanes);
+            }
+            root = now;
+        }
+    }
+
+    /// After WAL replay, before the incarnation forgets gesture links,
+    /// cancel any gesture with persisted futures through the ordinary cut.
+    pub(super) fn discard_gesture_histories(&self) -> Result<(), Error> {
+        let root = self.root()?;
+        if root.branches.values().any(|r| r.is_gesture()) {
+            let lines = Records::new(&root).lines()?;
+            let gestures: BTreeSet<_> = gesture_owners(&root, &lines).into_values().collect();
+            for gesture in gestures {
+                self.cancel_gesture(gesture)?;
+            }
+        }
+        Ok(())
+    }
 }

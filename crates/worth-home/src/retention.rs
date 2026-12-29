@@ -23,8 +23,24 @@ pub enum LineRetirement {
     Retired,
     /// No record names the line: another pass retired it first.
     AlreadyGone,
-    /// The home holds no more lines than it was asked to retain.
+    /// This line still connects a descendant to its gesture.
+    HasDescendants,
+    /// The retention budget for this line has not been exceeded.
     WithinRetention,
+}
+
+impl super::HomeRecords {
+    /// Candidates sharing the new line's retention budget, oldest first.
+    pub fn retention_lines(&self, line: BranchId) -> Result<Vec<super::HistoryLine>, Error> {
+        let mut lines = self.history_lines()?;
+        // A gesture can close between the undo and this best-effort pass.
+        if !self.root.branches.contains_key(&line) {
+            return Ok(Vec::new());
+        }
+        let owners = super::git::gesture_owners(&self.root, &lines);
+        lines.retain(|item| owners.get(&item.line()) == owners.get(&line));
+        Ok(lines)
+    }
 }
 
 impl Home {
@@ -60,7 +76,7 @@ impl Home {
     }
 
     /// Deletes history line `line` with its record and raises the
-    /// truncation boundary to it, only while the home holds more than
+    /// truncation boundary to it, only while its retention group holds more than
     /// `retain` recorded lines as of the root the deletion publishes onto.
     /// A record whose branch is already gone is forgotten whatever the
     /// count, and counts as no line.
@@ -80,10 +96,21 @@ impl Home {
                 return Ok::<_, Error>(None);
             }
             let held = root.branches.contains_key(&line);
-            recorded.retain(|held| root.branches.contains_key(&held.line()));
+            // Each open gesture has its own retention budget. A temporary
+            // fork must never evict a published line, even at capacity.
+            let owners = super::git::gesture_owners(root, &recorded);
+            recorded.retain(|item| {
+                root.branches.contains_key(&item.line())
+                    && owners.get(&item.line()) == owners.get(&line)
+            });
             if held {
                 if recorded.len() <= retain {
                     answer = LineRetirement::WithinRetention;
+                    return Ok(None);
+                }
+                // A descendant still needs its parent to identify its gesture.
+                if owners.contains_key(&line) && recorded.iter().any(|item| item.parent() == line) {
+                    answer = LineRetirement::HasDescendants;
                     return Ok(None);
                 }
                 deletable(root, line)?;
