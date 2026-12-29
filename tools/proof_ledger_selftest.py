@@ -215,9 +215,13 @@ def run() -> int:
         plants[f"--check after stripping witnesses from {path}"] = (
             {**proofs, path: stripped}, files, [path, "requires a Rust witness"])
     release = "crates/worth-authz/tests/suite/witness_release_vectors.rs"
-    plants["--check with the vector only in a comment"] = (
-        proofs, edited(release, files[release].replace('"disclosureVector"', '/* "disclosureVector" */ "other"')),
-        [DISCLOSURE, "disclosureVector", "reader"])
+    # Both suites replay the same vector. Leave its name only in comments in both.
+    without_vector = files.copy()
+    for path in (FRONTIER, release):
+        assert '"forkVector"' in files[path]
+        without_vector[path] = files[path].replace('"forkVector"', '/* "forkVector" */ "other"')
+    plants["--check with the vector only in comments"] = (
+        proofs, without_vector, [DISCLOSURE, "forkVector", "reader"])
     trace = "crates/worth-query-host/tests/suite/host_quint_trace/fork_schedules.rs"
     plants["--check with a different trace"] = (
         {**proofs, FORK: "// fork_schedules.itf.json\n" + proofs[FORK]},
