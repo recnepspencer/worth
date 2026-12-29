@@ -226,14 +226,14 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// the branch, or its authority there moves; `wake` should only
     /// schedule a poll.
     pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        self.changes.cursor.on_dirty(wake)
+        self.changes.cursor.rouse(wake)
     }
 
     /// When the principal's authority on the branch next moves with no
     /// commit at all: a live query held idle polls then, and evaluates at
     /// once.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        self.changes.cursor.next_posture_boundary()
+        self.changes.cursor.earliest_wake(None)
     }
 
     /// Fence queued output across writes, including a silent readoption

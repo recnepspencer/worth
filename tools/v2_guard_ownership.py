@@ -188,6 +188,19 @@ PAGE_INTERESTS = [
 
 
 def relocate_page_interests(counts):
+    # The record and page paths now share callback registration. Move the
+    # retired cursor declaration to the display facade and the one boundary
+    # lookup to the cursor's minimum of posture and accepted deadline.
+    cursor = _HOST + "cursor.rs"
+    for old, new in [
+        ((cursor, "live::cursor::LiveCursor::on_dirty", "on_dirty"),
+         (_HOST + "display.rs", "live::display::LiveDisplay::on_dirty", "on_dirty")),
+        ((cursor, "live::cursor::LiveCursor::next_posture_boundary", "next_posture_boundary"),
+         (cursor, "live::cursor::LiveCursor::earliest_wake", "next_posture_boundary")),
+    ]:
+        if counts[old]:
+            counts[old] -= 1
+            counts[new] += 1
     # An inventory without the retired signal has already moved.
     if not counts[_HOST + "controller.rs", _STREAMS + "::immediate_pages", "immediate_pages"]:
         return counts

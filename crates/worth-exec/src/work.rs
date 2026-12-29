@@ -128,6 +128,11 @@ impl Work {
         self.ledger.get()
     }
 
+    /// Includes both accepted charges and requests a loan declined locally.
+    pub(crate) fn peak_demand(&self) -> WorkLedger {
+        self.demand.get().peak(self.ledger())
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
@@ -289,7 +294,7 @@ impl Work {
         Attempt {
             result,
             spent: self.ledger.get(),
-            demand: self.demand.get().peak(self.ledger.get()),
+            demand: self.peak_demand(),
             refused: self.refused.get(),
             exceeded: self.exceeded.get(),
             stopped: self.stopped.get(),

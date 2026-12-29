@@ -39,14 +39,14 @@ impl Changes {
     /// the branch, or its authority there moves; `wake` should only
     /// schedule a poll.
     pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        self.cursor.on_dirty(wake)
+        self.cursor.rouse(wake)
     }
 
     /// When the principal's authority on the branch next moves with no
     /// commit at all (a grant window opening or lapsing): a stream held
     /// idle polls then, and resets.
     pub fn next_posture_boundary(&self) -> Result<Option<Timestamp>, Error> {
-        self.cursor.next_posture_boundary()
+        self.cursor.earliest_wake(None)
     }
 
     /// The rows changed since the last poll (`Delta`), `Quiet` when none

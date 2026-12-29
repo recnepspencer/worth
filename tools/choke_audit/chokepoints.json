@@ -5,7 +5,10 @@
       "id": "foreign-meter",
       "workspace": true,
       "match": {"kind": "reference", "names": ["of_meter", "unit_ceiling", "byte_ceiling"], "except_paths": [["worth_query_host", "Work", "byte_ceiling"]]},
-      "allow": [{"dir": "crates/worth-exec/tests"}],
+      "allow": [
+        {"dir": "crates/worth-exec/tests"},
+        {"file": "crates/worth-query-host/tests/suite/ordered_demands/sibling_answers.rs", "fn": "a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit"}
+      ],
       "why": "only the foreign meter adapter may read a loan balance or construct a reading. Phase 20 supplies that adapter"
     },
     {
@@ -353,17 +356,18 @@
       "match": {"kind": "method", "receivers": ["cursor"], "names": ["poll"]},
       "allow": [
         {"file": "crates/worth-query-host/src/live/changes.rs", "fn": "Changes::poll"},
+        {"file": "crates/worth-query-host/src/live/display.rs", "fn": "LiveDisplay::withdrawn"},
         {"file": "crates/worth-query-host/src/live/page.rs", "fn": "Live::drive"},
         {"file": "crates/worth-query-host/src/live/record.rs", "fn": "RecordWatch::changed"}
       ],
-      "why": "drains a live cursor outside the three readers that settle its debt; a new reader must call `LiveCursor::delivered` once it told what the cursor owed, and never before"
+      "why": "drains a live cursor outside the four readers that settle its debt; a new reader must call `LiveCursor::delivered` once it told what the cursor owed, and never before"
     },
     {
       "id": "live-cursor-drain-qualified",
       "crates": ["worth-query-host"],
       "match": {"kind": "path", "paths": [["LiveCursor", "poll"]]},
       "allow": [],
-      "why": "drains a live cursor through a qualified call, past the rule that confines its three readers"
+      "why": "drains a live cursor through a qualified call, past the rule that confines its four readers"
     },
     {
       "id": "host-spine-write-doors",

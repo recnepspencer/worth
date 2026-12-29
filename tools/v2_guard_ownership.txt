@@ -245,8 +245,8 @@ crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
 crates/worth-query-host/src/live/changes.rs live::changes::Changes LiveCursor
-crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty on_dirty
+crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary
+crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty
 crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
@@ -256,8 +256,7 @@ crates/worth-query-host/src/live/controller.rs live::controller::Session::live_s
 crates/worth-query-host/src/live/controller.rs reference LiveCursor LiveStreamController Subscription Watches
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor LiveCursor Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::attached Subscription
-crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::next_posture_boundary next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::on_dirty on_dirty
+crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::earliest_wake next_posture_boundary
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::open subscribe
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveCursor::subscription Subscription
 crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery Subscription
@@ -266,10 +265,11 @@ crates/worth-query-host/src/live/cursor.rs live::cursor::LiveDelivery::posture c
 crates/worth-query-host/src/live/cursor.rs live::cursor::arm Subscription on_dirty
 crates/worth-query-host/src/live/cursor.rs live::cursor::subscribe Subscription subscribe
 crates/worth-query-host/src/live/cursor.rs reference LiveCursor Subscription
+crates/worth-query-host/src/live/display.rs live::display::LiveDisplay::on_dirty on_dirty
 crates/worth-query-host/src/live/mod.rs reference LiveCursor LiveStreamController
 crates/worth-query-host/src/live/page.rs live::page::Live::drive plan_poll
-crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary next_posture_boundary
-crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty on_dirty
+crates/worth-query-host/src/live/page.rs live::page::Live::next_posture_boundary next_posture_boundary
+crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty
 crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
 crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll

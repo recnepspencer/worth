@@ -1,0 +1,17 @@
+name = "shown_snapshot"
+version = "0.1.0"
+defaultTargets = ["ShownSnapshot"]
+
+[[lean_lib]]
+name = "ShownSnapshot"
+
+[[lean_lib]]
+name = "LatestJob"
+
+[[lean_lib]]
+name = "LiveFootprint"
+srcDir = "../../live_footprint"
+
+[[lean_lib]]
+name = "StoppedAttempt"
+srcDir = "../stopped_attempt"

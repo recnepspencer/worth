@@ -2811,6 +2811,10 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
+- **A screen with several sources.** Open `session.live_display()?` and
+  schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
+  Read all siblings from the offered pin, then accept the offer with their
+  earliest deadline. See [Show one bundle from one pin](primitives.md#show-one-bundle-from-one-pin).
 - **Change streams.** `session.changes()?` compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next
