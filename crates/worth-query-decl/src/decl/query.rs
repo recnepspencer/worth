@@ -142,11 +142,14 @@ pub struct QueryDecl {
     authority: Option<QueryAuthority>,
     params: &'static [ParamDecl],
     filter: Option<&'static str>,
+    filter_profile: &'static crate::ExpressionProfile,
     order: &'static [OrderDecl],
     select: &'static [FieldId],
     limit: Option<u32>,
     require_index: bool,
 }
+
+const INTERACTIVE: crate::ExpressionProfile = crate::ExpressionProfile::interactive();
 
 impl QueryDecl {
     pub const fn new(name: &'static str, from: &'static str) -> Self {
@@ -156,6 +159,7 @@ impl QueryDecl {
             authority: None,
             params: &[],
             filter: None,
+            filter_profile: &INTERACTIVE,
             order: &[],
             select: &[],
             limit: None,
@@ -188,6 +192,15 @@ impl QueryDecl {
     pub const fn filter(self, source: &'static str) -> Self {
         Self {
             filter: Some(source),
+            ..self
+        }
+    }
+
+    /// Use this profile for parsing, admission and every disclosed evaluation.
+    /// Defaults to the interactive profile.
+    pub const fn filter_profile(self, profile: &'static crate::ExpressionProfile) -> Self {
+        Self {
+            filter_profile: profile,
             ..self
         }
     }
@@ -275,7 +288,7 @@ impl QueryDecl {
             query: self.name.to_owned(),
             reason,
         };
-        super::expression::admit_over(entity.field_decls(), source)
+        super::expression::admit_over(entity.field_decls(), source, *self.filter_profile)
             .map(Some)
             .map_err(refuse)
     }

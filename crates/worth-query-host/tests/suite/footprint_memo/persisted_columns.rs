@@ -183,3 +183,37 @@ fn an_unlowered_home_identity_forces_recomputation_on_reopen() {
     });
     assert_eq!(result, (1, Memo::Produced));
 }
+
+#[test]
+fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
+    fn comparison_bytes(budget: MemoBudget) -> u64 {
+        let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
+        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+        let ids = parts(&editor, 128);
+        let read = |pin: &PinnedSnapshot<Cad>| {
+            pin.produce::<PartCount>(Reading::whole_tables(b"first"), |reads| {
+                Ok(reads.view(ids[0])?.x as u64)
+            })
+            .unwrap()
+        };
+        assert_eq!(read(&editor.pin().unwrap()), 0);
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                for &id in &ids {
+                    w.set(id, Part::X, 999)?;
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let pin = editor.pin().unwrap();
+        allocation_counter::measure(|| assert_eq!(read(&pin), 999)).bytes_total
+    }
+
+    // Every changed row refutes the whole-table reading. A one-row page
+    // stops before disclosing and buffering the rest of the changed rows.
+    let budget = MemoBudget::default();
+    let full = comparison_bytes(budget);
+    let one = comparison_bytes(budget.diff_page(NonZeroUsize::MIN));
+    assert!(one < full, "one-row page {one} bytes, default {full} bytes");
+}

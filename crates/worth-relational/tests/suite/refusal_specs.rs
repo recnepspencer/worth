@@ -63,6 +63,7 @@ every_variant! {
     Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
     Error::InvalidInitialOwner(_) => Error::InvalidInitialOwner("empty key"),
     Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
+    Error::ClassMoveLimit { .. } => Error::ClassMoveLimit { entity: entity(), limit: 1 },
     Error::Law { .. } => Error::Law { law: GraphBreach::Acyclicity, entity: entity() },
     Error::OneOf { .. } => Error::OneOf { entity: entity() },
     Error::Invariant { .. } => Error::Invariant { name: "positive", entity: entity() },
@@ -171,6 +172,7 @@ fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
     for code in [
         "REL_UNKNOWN_ENTITY",
         "REL_LAW",
+        "REL_CLASS_MOVE_LIMIT",
         "REL_DUPLICATE_BIRTH",
         "REL_DANGLING_REFERENCE",
         "REL_DERIVED_CYCLE",

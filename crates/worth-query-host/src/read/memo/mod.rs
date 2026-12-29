@@ -40,11 +40,6 @@ use crate::disclose::Pinned;
 use crate::memo::{Answers, Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::Error;
 
-/// How many disclosed diffs one page of a comparison buffers. It bounds
-/// memory, never how much may have changed.
-const DIFF_PAGE: usize = 4096;
-const MAX_DEPTH: usize = 16;
-
 /// What a demand inherits from the calls above it. `Sync`, unlike the call
 /// itself, so demands on other workers can descend from one parent.
 #[derive(Clone, Default)]

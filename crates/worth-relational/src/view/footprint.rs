@@ -4,6 +4,7 @@
 //! else.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroUsize;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
@@ -189,6 +190,7 @@ impl ReadView {
         old: &ReadView,
         rows: &BTreeMap<EntityId, BTreeSet<SchemaAspectId>>,
         tables: &BTreeMap<TableId, BTreeSet<SchemaAspectId>>,
+        page: NonZeroUsize,
     ) -> Result<bool, Error> {
         use std::ops::ControlFlow;
         let mut watch = WatchFootprint::new();
@@ -202,7 +204,7 @@ impl ReadView {
             }
         }
         let mut same = true;
-        self.changed_aspect_pages(old, Some(&watch), 4096, |page| {
+        self.changed_aspect_pages(old, Some(&watch), page.get(), |page| {
             for row in page {
                 if rows
                     .get(&row.entity)

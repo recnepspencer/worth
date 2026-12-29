@@ -22,11 +22,19 @@ struct Reviewed {
 impl Reviewed {
     /// A merge that changes a chain, for as many principals to preview.
     fn by(principals: u64) -> Self {
+        Self::with(principals, worth_home::MemoBudget::default())
+    }
+
+    fn with(principals: u64, budget: worth_home::MemoBudget) -> Self {
         let ran = Arc::new(AtomicUsize::new(0));
         let runs = ran.clone();
-        let home = chain_home_on(&RamDisk::new(), move |_| {
+        let schema = chain_schema(move |_| {
             runs.fetch_add(1, Ordering::Relaxed);
         });
+        let config = super::super::fixture::config(&clock()).memo_budget(budget);
+        let home = Home::open(worth_store::RamMedia::new(&RamDisk::new()), schema, config)
+            .unwrap()
+            .0;
         let (_, work) = changed_chain(&home, LINKS);
         for at in 1..=principals {
             may_merge(&home, principal(at), &[MAIN, work]);
@@ -79,4 +87,14 @@ fn a_home_keeps_the_latest_previews_of_a_fixed_number_of_principals() {
         assert!(!merge.works(reader(at)), "principal {at}");
     }
     assert!(merge.works(reader(1)), "the one kept longest went");
+}
+
+#[test]
+fn a_single_merge_rehearsal_slot_evicts_the_previous_principal() {
+    let merge = Reviewed::with(2, worth_home::MemoBudget::default().merge_rehearsals(1));
+    let [first, second] = [1, 2].map(|at| Reader::new(principal(at)));
+    assert!(merge.works(first));
+    assert!(!merge.works(first));
+    assert!(merge.works(second));
+    assert!(merge.works(first));
 }

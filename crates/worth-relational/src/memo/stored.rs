@@ -28,6 +28,12 @@ pub fn memo_row(
     (reads, demanded): (&RecordedReads, bool),
     subject: Option<([u8; 32], (EntityId, usize))>,
 ) -> Result<Vec<Value>, Error> {
+    let units = reads.units()
+        + MemoInput::units(inputs.len())
+        + witnesses.iter().map(MemoWitness::units).sum::<usize>();
+    if units > crate::MAX_READING_UNITS {
+        return Err(corrupt());
+    }
     use Value::{Bytes, Text, UInt};
     // The header already binds the root stamp. Only descendants need
     // independent stamps, including those which recorded no observations.
@@ -127,7 +133,7 @@ pub fn memo_metadata(
     while fields.tagged("witness") {
         let witness = witness(&mut fields).ok_or_else(corrupt)?;
         units += witness.units();
-        if units > 65_536 {
+        if units > crate::MAX_READING_UNITS {
             return Err(corrupt());
         }
         witnesses.insert(witness);
@@ -139,7 +145,7 @@ pub fn memo_metadata(
             return Ok(None);
         };
         units += read.units();
-        if units > 65_536 {
+        if units > crate::MAX_READING_UNITS {
             return Err(corrupt());
         }
         session.observe(read);

@@ -62,6 +62,11 @@ impl AdmittedExpression {
 }
 
 impl CompiledExpression {
+    /// The admission profile, before any per-evaluation narrowing.
+    pub fn profile(&self) -> &ExpressionProfile {
+        &self.0.profile
+    }
+
     pub fn identity(&self) -> &ExpressionProgramIdentity {
         &self.0.identity
     }

@@ -78,13 +78,13 @@ through all levels, including a child's reads before a handled error.
 Resident, shared and durable hits validate those dependencies even after
 child eviction. A commit marks the nodes whose recorded reads it crosses.
 A clean span answers immediately. Otherwise the host compares the crossed
-reads against a previously validated commit in pages of 4,096 disclosed
-changes. If the frontier overflows or branch history is no longer tracked,
+reads against a previously validated commit in pages of disclosed changes
+(4,096 by default). If the frontier overflows or branch history is no longer tracked,
 the host compares all recorded reads. A missing basis costs a rerun.
 
-| Resident graph limit | Bound |
+| Resident graph limit | Default |
 |---|---:|
-| Entries per Home (default) | 4,096 |
+| Entries per Home | 4,096 |
 | Total read units per Home | 524,288 |
 | Read units per reading | 65,536 |
 | Validity spans per node | 16 |
@@ -93,7 +93,19 @@ the host compares all recorded reads. A missing basis costs a rerun.
 | Head positions per branch | 4,096 |
 | Tracked branches | 256 |
 
-When recording exceeds the per-reading bound, the largest category widens
+Pass `MemoBudget` to `HomeConfig::memo_budget`. Set `resident_units` to
+budget concurrent recordings, staged previews and resident readings together.
+`reading_units` sets the admission threshold for one answer, including
+witnesses and nested demands. It returns `None` above the representation
+ceiling of 65,536. Lowering admission leaves previously stored rows readable.
+`graph_retention(branches, positions)` controls the history kept for fast
+comparisons. `diff_page` bounds the comparison buffer. `producer_depth`
+counts the root call and accepts depths from 1 to 16 (default 16).
+`previews` and `merge_rehearsals` retain up to 8 preview roots and the
+latest settlements for up to 16 principals by default. Set either to zero
+to disable that reuse.
+
+When recording exceeds the representation bound, the largest category widens
 to a table, relation, whole index or all coverage partitions. A wider read
 can cause extra comparisons. It still covers the original observations.
 
@@ -197,7 +209,7 @@ commit landed in between, only the producers it reached run again.
 Whatever an adopted answer demanded is adopted with it. `produce_persisted`
 saves all of it, so a home that reopens runs none of it again either.
 
-Until then the answers are in memory only. The home keeps those of up to eight
+Until then the answers are in memory only. By default the home keeps up to eight
 released previews, inside `MemoBudget` and in one order of use with resident
 answers, and `home.storage().reclaim_pages()` lets go of them. A preview nobody
 lands leaves nothing to retire. Reading again runs the producer when

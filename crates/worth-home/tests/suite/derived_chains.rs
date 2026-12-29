@@ -54,12 +54,16 @@ fn chain_home() -> Home {
 
 /// A home of chains telling `ran` each link whose total was worked out.
 fn chain_home_on(disk: &RamDisk, ran: impl Fn(EntityId) + Send + Sync + 'static) -> Home {
+    open(disk, chain_schema(ran), &clock())
+}
+
+fn chain_schema(ran: impl Fn(EntityId) + Send + Sync + 'static) -> Schema {
     let open_field = [FieldPolicy::Open];
     let schema = Schema::builder()
         .table(CHAIN)
         .table(LINKED.owner)
         .policy(LINKED.inherited(RebacPolicy::new()));
-    let schema = LINKED
+    LINKED
         .declare(schema)
         .aspect(AspectDecl::fields(VALUE, CHAIN, &open_field))
         .aspect(AspectDecl::fields(PREVIOUS, CHAIN, &open_field))
@@ -74,8 +78,7 @@ fn chain_home_on(disk: &RamDisk, ran: impl Fn(EntityId) + Send + Sync + 'static)
             Ok(DerivedOutput::Inline(int(value + before)))
         }))
         .build()
-        .expect("the chain schema is valid");
-    open(disk, schema, &clock())
+        .expect("the chain schema is valid")
 }
 
 /// Creates `links` links, each adding 1 and reading the one before.

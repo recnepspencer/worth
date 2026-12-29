@@ -21,7 +21,7 @@ mod lease_expiry;
 mod memo;
 pub(crate) mod memo_inputs;
 pub use memo::MemoQuery;
-pub use memo_inputs::MemoInput;
+pub use memo_inputs::{MemoInput, MAX_READING_UNITS};
 mod read;
 mod read_set;
 mod space;
