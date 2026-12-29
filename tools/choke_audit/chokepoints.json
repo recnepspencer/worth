@@ -5,7 +5,10 @@
       "id": "foreign-meter",
       "workspace": true,
       "match": {"kind": "reference", "names": ["of_meter", "unit_ceiling", "byte_ceiling"], "except_paths": [["worth_query_host", "Work", "byte_ceiling"]]},
-      "allow": [{"dir": "crates/worth-exec/tests"}],
+      "allow": [
+        {"dir": "crates/worth-exec/tests"},
+        {"file": "crates/worth-query-host/tests/suite/ordered_demands/sibling_answers.rs", "fn": "a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit"}
+      ],
       "why": "only the foreign meter adapter may read a loan balance or construct a reading. Phase 20 supplies that adapter"
     },
     {

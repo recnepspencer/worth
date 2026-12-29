@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    ChargedBytes, Confined, Error, ExecutionStop, Home, MemoBudget, RamDisk, RamMedia, Reading,
-    Work,
+    ChargedBytes, Confined, Error, ExecutionStop, Home, MemoBudget, MeterReading, RamDisk,
+    RamMedia, Reading, Usage, Work,
 };
 
 use super::program::{
@@ -368,4 +368,56 @@ fn a_reader_is_charged_for_the_answer_it_was_given_and_not_for_its_replacement()
     assert_eq!(replaced_outcome(2, 1, false), (Ok(1), 1));
     // The third child's run never counted, so its answer is still owed.
     assert_eq!(replaced_outcome(2, 2, true), (Ok(1), 2));
+}
+
+#[test]
+fn a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit() {
+    let run = |count| {
+        let (_home, s) = assembly(workers(count));
+        let published = AtomicBool::new(false);
+        let job = s
+            .compute_job(
+                budget(5, 1 << 20),
+                worth_query_host::CancellationSource::new().token(),
+            )
+            .unwrap();
+        job.run(|ctx| {
+            ctx.snapshot().produce::<Report>(report(), |c| {
+                let answers = c.produce_ordered::<Measure, _>(
+                    ctx.work(),
+                    &[[0u8], [1], [2]],
+                    |key| Reading::for_rows(key, &[]),
+                    |c, work, key| {
+                        if count > 0 && key[0] == 1 {
+                            await_raised(&published);
+                        }
+                        if key[0] == 0 {
+                            charge(work, 2)?;
+                            return Ok(2);
+                        }
+                        let shared = Reading::for_rows(b"shared", &[]);
+                        let answer = c.produce::<Measure, _, _>(shared, |_| {
+                            // The meter declines all four units locally.
+                            let asked = Usage {
+                                units: 4,
+                                bytes: ChargedBytes::ZERO,
+                            };
+                            let reading = MeterReading::of_meter(Usage::default(), asked).unwrap();
+                            Ok(work.lend(|_| (reading, 0))?)
+                        });
+                        if key[0] == 2 {
+                            published.store(true, Ordering::SeqCst);
+                        }
+                        answer
+                    },
+                )?;
+                Ok(answers.iter().sum())
+            })
+        })
+        .map(|(answer, _)| answer)
+        .map_err(|error| error.stop())
+    };
+    let serial = run(0);
+    assert_eq!(serial, Err(Some(ExecutionStop::BudgetExceeded)));
+    assert_eq!(run(3), serial);
 }

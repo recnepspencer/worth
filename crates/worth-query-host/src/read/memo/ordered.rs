@@ -101,7 +101,7 @@ impl<P> PinnedSnapshot<P> {
         });
         // What the request stopped, no snapshot can answer again.
         left.incomplete |= unstopped(work).is_err();
-        slot.run.spent(work.ledger());
+        slot.run.spent(work);
         *slot.left.lock().unwrap_or_else(PoisonError::into_inner) = Some(left);
         answer
     }
