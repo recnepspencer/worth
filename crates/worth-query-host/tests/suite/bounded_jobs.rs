@@ -24,7 +24,7 @@ fn editor_under(max_job: worth_query_host::ExecutionBudget) -> (Home<Cad>, Sessi
 fn ceilings(work: &Work) -> (Option<u64>, Option<u64>) {
     (
         work.work_unit_ceiling(),
-        work.byte_ceiling().map(ChargedBytes::get),
+        worth_query_host::Work::byte_ceiling(work).map(ChargedBytes::get),
     )
 }
 
@@ -35,7 +35,12 @@ fn stop<R: std::fmt::Debug>(run: Result<R, Error>) -> Option<ExecutionStop> {
 #[test]
 fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     let (_home, session) = editor_under(budget(5, 64));
-    let job = session.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let job = session
+        .compute_job(
+            budget(1_000, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let seen = job.run(|ctx| Ok(ceilings(ctx.work()))).unwrap().0;
     assert_eq!(
         seen,
@@ -55,7 +60,12 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     let bytes = job.run(|ctx| ctx.charge(1, 65));
     assert_eq!(stop(bytes), Some(ExecutionStop::BudgetExceeded));
     // A caller budget tighter than the ceiling is kept as it is.
-    let tight = session.compute_job(budget(2, 8)).unwrap();
+    let tight = session
+        .compute_job(
+            budget(2, 8),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     assert_eq!(
         tight.run(|ctx| Ok(ceilings(ctx.work()))).unwrap().0,
         (Some(2), Some(8))
@@ -65,7 +75,12 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
 #[test]
 fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
     let (_home, session) = editor_under(budget(1_000, 1 << 20));
-    let job = session.compute_job(budget(5, 1 << 20)).unwrap();
+    let job = session
+        .compute_job(
+            budget(5, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let direct = job.run(|ctx| {
         let _ignored = ctx.charge(10, 0);
         Ok(42)
@@ -86,12 +101,74 @@ fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
 #[test]
 fn a_run_whose_callback_swallows_a_cancel_still_refuses() {
     let (_home, session) = editor_under(budget(1_000, 1 << 20));
-    let job = session.compute_job(budget(100, 1 << 20)).unwrap();
-    let cancel = job.cancellation();
+    let cancel = worth_query_host::CancellationSource::new();
+    let job = session
+        .compute_job(budget(100, 1 << 20), cancel.token())
+        .unwrap();
     let swallowed = job.run(|ctx| {
         cancel.cancel();
         let _ignored = ctx.check_stop();
         Ok(42)
     });
     assert_eq!(stop(swallowed), Some(ExecutionStop::Cancelled));
+}
+
+#[test]
+fn the_held_pin_survives_a_later_commit() {
+    use super::fixture::{editor_home, part, Edit};
+    use worth_query_host::{CancellationSource, Run};
+    let (_home, session) = editor_home();
+    let shown = session.pin().unwrap();
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("later", 1, 2))
+        })
+        .unwrap();
+    assert_ne!(shown.commit(), session.pin().unwrap().commit());
+    let job = shown
+        .compute_job(budget(100, 1024), CancellationSource::new().token())
+        .unwrap();
+    assert_eq!(
+        job.run(|ctx| Ok(ctx.snapshot().commit())).unwrap().0,
+        shown.commit()
+    );
+}
+
+#[test]
+fn detached_work_settles_and_cannot_hide_a_stop() {
+    use worth_query_host::{detached_compute, CancellationSource, ExecutionRequestPolicy::Serial};
+    let source = CancellationSource::new();
+    let run = |n| {
+        detached_compute(Serial, budget(3, 8), source.token(), |work| {
+            let _ = work.charge(n, ChargedBytes::ZERO);
+            Ok(7)
+        })
+    };
+    assert_eq!(run(3).unwrap().1.work_units(), 3);
+    assert_eq!(stop(run(4)), Some(ExecutionStop::BudgetExceeded));
+    source.time_out();
+    assert_eq!(stop(run(0)), Some(ExecutionStop::TimedOut));
+}
+
+#[test]
+fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
+    use worth_query_host::{LatestJob, Tick};
+    let (_home, session) = editor_under(budget(10, 64));
+    let shown = session.pin().unwrap();
+    let mut jobs = LatestJob::<_, u8>::new();
+    let mut launched = None;
+    jobs.want(Tick::new(0), shown.commit(), |ticket, stop| {
+        launched = Some((ticket, shown.compute_job(budget(5, 64), stop).unwrap()));
+        Ok::<_, worth_query_host::SignalError>(())
+    })
+    .unwrap();
+    let (_, job) = launched.unwrap();
+    let result = job.run(|ctx| {
+        ctx.charge(2, 1)?;
+        jobs.withdraw();
+        assert_eq!(ctx.work().checkpoint(), Err(worth_exec::Error::Cancelled));
+        assert_eq!(ctx.work().ledger().work_units(), 2);
+        Ok(42)
+    });
+    assert_eq!(stop(result), Some(ExecutionStop::Cancelled));
 }

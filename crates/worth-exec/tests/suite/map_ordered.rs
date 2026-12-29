@@ -124,3 +124,44 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn nested_loans_carry_unspent_demand_into_the_serial_reuse_check() {
+    use worth_exec::{Reading, Usage};
+    for policy in policies() {
+        let budget = crate::budget(Some(6), None);
+        let work = issue_root_work(policy, budget, uncancellable_token());
+        let results = work
+            .map_ordered(&[2, 1], |piece, &units| {
+                piece.charge(units, ChargedBytes::ZERO)?;
+                if units == 2 {
+                    return Ok::<_, Error>(true);
+                }
+                // Locally declined with no debit. Four would fit in the original
+                // speculative lane but not after the preceding item and charge.
+                let answer = piece.nested(budget, |scope| {
+                    scope.lend(|_| {
+                        (
+                            Reading::of_meter(
+                                Usage::default(),
+                                Usage {
+                                    units: 4,
+                                    ..Usage::default()
+                                },
+                            )
+                            .unwrap(),
+                            true,
+                        )
+                    })
+                });
+                Ok(answer.is_ok())
+            })
+            .unwrap();
+        assert_eq!(results, [true, false]);
+        assert_eq!(work.ledger().work_units(), 3);
+        assert_eq!(
+            work.exceeded(),
+            Some(Error::WorkCeilingReached { ceiling: 6 })
+        );
+    }
+}

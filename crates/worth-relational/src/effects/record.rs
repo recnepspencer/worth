@@ -92,23 +92,47 @@ pub struct IdempotencyKey {
     pub payload_digest: [u8; 32],
 }
 
+impl crate::EffectInput {
+    /// One canonical commitment to the ordered sources and their versions.
+    pub fn digest(inputs: &[Self]) -> [u8; 32] {
+        let mut hash = Derivation::new(Domain::Effect).fixed(b"worth.effect.inputs\0");
+        for input in inputs {
+            hash = hash
+                .fixed(&input.entity.to_le_bytes())
+                .u64(u64::from(input.aspect.get()))
+                .fixed(&input.blob.to_bytes());
+        }
+        hash.finish()
+    }
+}
+
 /// An effect's payload: inline bytes or a committed blob.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EffectPayload {
     Inline(InlineBytes),
     Blob(BlobRef),
+    /// A typed inline message with ordered, governed source fields.
+    WithInputs(InlineBytes, Vec<crate::EffectInput>),
 }
 
 impl EffectPayload {
+    pub fn inputs(&self) -> &[crate::EffectInput] {
+        match self {
+            Self::WithInputs(_, inputs) => inputs,
+            Self::Inline(_) | Self::Blob(_) => &[],
+        }
+    }
+
     fn cell(&self) -> PayloadCell {
         match self {
-            Self::Inline(bytes) => PayloadCell::Inline(bytes.clone()),
+            Self::Inline(bytes) | Self::WithInputs(bytes, _) => PayloadCell::Inline(bytes.clone()),
             Self::Blob(blob) => PayloadCell::Blob(*blob),
         }
     }
 
-    fn of_cell(cell: PayloadCell) -> Self {
+    fn of_cell(cell: PayloadCell, inputs: Vec<crate::EffectInput>) -> Self {
         match cell {
+            PayloadCell::Inline(bytes) if !inputs.is_empty() => Self::WithInputs(bytes, inputs),
             PayloadCell::Inline(bytes) => Self::Inline(bytes),
             PayloadCell::Blob(blob) => Self::Blob(blob),
         }
@@ -117,14 +141,12 @@ impl EffectPayload {
     /// The payload as its ledger row stores it, so what seals, stages or
     /// traces an effect stores and keeps the blob its row will name.
     pub(crate) fn stored(&self) -> StoredCell {
-        self.cell().stored()
+        self.cell().stored(self.inputs())
     }
 
-    /// The blob the payload keeps alive: a committed blob's, or the one
-    /// its ledger row spills long inline bytes into. Every walk that
-    /// retains, copies or collects blobs asks this.
-    pub fn held_blob(&self) -> Option<BlobRef> {
-        self.stored().held_blobs().next().copied()
+    /// All references needed to replay the enqueue, including inline spill.
+    pub fn held_blobs(&self) -> Vec<BlobRef> {
+        self.stored().held_blobs().copied().collect()
     }
 }
 
@@ -158,6 +180,10 @@ impl EffectIntent {
         let hash = Derivation::new(Domain::Effect);
         let hash = match &self.payload {
             EffectPayload::Inline(bytes) => hash.fixed(b"inline\0").fixed(bytes.as_bytes()),
+            EffectPayload::WithInputs(bytes, inputs) => hash
+                .fixed(b"inputs\0")
+                .fixed(&crate::EffectInput::digest(inputs))
+                .fixed(bytes.as_bytes()),
             EffectPayload::Blob(blob) => hash.fixed(b"blob\0").fixed(&blob.to_bytes()),
         };
         IdempotencyKey {
@@ -185,6 +211,7 @@ pub struct EffectRecord {
     pub(crate) claims: u64,
     pub(crate) progress: crate::rows::EffectProgress,
     pub(crate) dispatchable: bool,
+    pub(crate) released: bool,
 }
 
 /// The ledger cells selected by a bound receipt, on the receipt's own root.
@@ -217,6 +244,14 @@ impl EffectRecord {
                 Ok(record)
             })
             .collect()
+    }
+
+    /// Only live custody can open an object, including after probe resumption.
+    pub fn retained_input(&self, index: usize) -> Option<crate::EffectInput> {
+        if self.released {
+            return None;
+        }
+        self.intent.payload.inputs().get(index).copied()
     }
 
     pub fn generation(&self) -> u64 {
@@ -322,12 +357,15 @@ pub fn encode_effect(record: &EffectRecord) -> StoredCell {
         claims,
         progress,
         dispatchable,
+        released,
     } = record;
     EffectRow {
         id: *id,
         destination: *destination,
         operation: *operation,
         payload: payload.cell(),
+        inputs: payload.inputs().to_vec(),
+        released: *released || state.is_terminal() || progress.disposition.parked(),
         max_sends: *max_sends,
         origin: origin.get(),
         origin_clock: *origin_clock,
@@ -346,6 +384,8 @@ pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
         destination,
         operation,
         payload,
+        inputs,
+        released,
         max_sends,
         origin,
         origin_clock,
@@ -357,10 +397,11 @@ pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
     } = EffectRow::decode(fields)?;
     Ok(EffectRecord {
         id,
+        released,
         intent: EffectIntent {
             destination,
             operation,
-            payload: EffectPayload::of_cell(payload),
+            payload: EffectPayload::of_cell(payload, inputs),
             max_sends,
         },
         origin: BranchId::new(origin),

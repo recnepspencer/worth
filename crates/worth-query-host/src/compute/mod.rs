@@ -2,7 +2,8 @@
 use std::sync::Arc;
 
 use worth_exec::{
-    issue_root_work, CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger,
+    issue_root_work, CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget,
+    ExecutionRequestPolicy, Work, WorkLedger,
 };
 
 use crate::home::Core;
@@ -10,24 +11,13 @@ use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
 
-/// An owned, cancel-only capability for the caller launching a job.
-/// Clones stop the same job, including all its ordered children.
-#[derive(Clone)]
-pub struct CancelHandle(CancellationSource);
-
-impl CancelHandle {
-    pub fn cancel(&self) {
-        self.0.cancel();
-    }
-}
-
 /// A job over one snapshot.
 pub struct ManagedComputeJob<P> {
     core: Arc<Core>,
     snapshot: PinnedSnapshot<P>,
     /// The caller's budget narrowed to the home's operator ceiling.
     budget: ExecutionBudget,
-    cancel: CancellationSource,
+    stop: CancellationToken,
 }
 
 /// A running job reads its snapshot under the work budget it owns.
@@ -39,16 +29,53 @@ pub struct JobContext<'j, P> {
 impl<P> Session<P> {
     /// A job over the session's head now, within the caller's budget
     /// narrowed to the home's [`max_job_budget`](crate::HomeConfig::max_job_budget).
-    pub fn compute_job(&self, budget: ExecutionBudget) -> Result<ManagedComputeJob<P>, Error> {
-        self.core.require_open()?;
-        let snapshot = self.pin()?;
+    pub fn compute_job(
+        &self,
+        budget: ExecutionBudget,
+        stop: CancellationToken,
+    ) -> Result<ManagedComputeJob<P>, Error> {
+        self.pin()?.compute_job(budget, stop)
+    }
+}
+
+impl<P> PinnedSnapshot<P> {
+    /// Run on the commit already held, under the asker's cancellation token.
+    pub fn compute_job(
+        &self,
+        budget: ExecutionBudget,
+        stop: CancellationToken,
+    ) -> Result<ManagedComputeJob<P>, Error> {
+        let core = &self.pinned()?.core;
+        core.require_open()?;
         Ok(ManagedComputeJob {
-            core: self.core.clone(),
-            snapshot,
-            budget: budget.narrow(self.core.config.max_job_budget),
-            cancel: CancellationSource::new(),
+            core: core.clone(),
+            snapshot: self.clone(),
+            budget: budget.narrow(core.config.max_job_budget),
+            stop,
         })
     }
+}
+
+/// Bounded ordered work without a home, reader or snapshot.
+pub fn detached_compute<R>(
+    policy: ExecutionRequestPolicy,
+    budget: ExecutionBudget,
+    stop: CancellationToken,
+    run: impl FnOnce(&Work) -> Result<R, Error>,
+) -> Result<(R, WorkLedger), Error> {
+    let work = issue_root_work(policy, budget, stop);
+    let answer = run(&work);
+    check_stop(&work)?;
+    Ok((answer?, work.ledger()))
+}
+
+fn check_stop(work: &Work) -> Result<(), Error> {
+    // Every charge checkpoints first. A ceiling already reached
+    // therefore precedes any cancellation observed here.
+    if let Some(stop) = work.exceeded() {
+        return Err(stop.into());
+    }
+    Ok(work.checkpoint()?)
 }
 
 impl Core {
@@ -65,11 +92,6 @@ impl Core {
 }
 
 impl<P> ManagedComputeJob<P> {
-    /// Take this handle before launching the job to stop it from any thread.
-    pub fn cancellation(&self) -> CancelHandle {
-        CancelHandle(self.cancel.clone())
-    }
-
     /// A cancelled or over-budget run refuses even if the callback succeeds.
     pub fn run<R>(
         &self,
@@ -79,7 +101,7 @@ impl<P> ManagedComputeJob<P> {
         let work = issue_root_work(
             self.core.config.engine.worker_policy(),
             self.budget,
-            self.cancel.token(),
+            self.stop.clone(),
         )
         .reporting(&self.core.lowered.settlement.helpers);
         let mut context = JobContext {
@@ -106,12 +128,7 @@ impl<P> JobContext<'_, P> {
     /// Fails when the job was cancelled or passed its budget, even if the
     /// refused charge was ignored: either stop ends the job.
     pub fn check_stop(&self) -> Result<(), Error> {
-        // Every charge checkpoints first. A ceiling already reached
-        // therefore precedes any cancellation observed here.
-        if let Some(stop) = self.work.exceeded() {
-            return Err(stop.into());
-        }
-        Ok(self.work.checkpoint()?)
+        check_stop(&self.work)
     }
 
     /// Charges `units` of work and `bytes` of memory to the job's budget.

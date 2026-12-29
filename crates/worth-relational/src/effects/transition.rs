@@ -214,6 +214,8 @@ pub fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
 pub fn reinstate(mut record: EffectRecord) -> Result<EffectRecord, Error> {
     if record.state == EffectState::Cancelled {
         record.bump()?;
+        // The restored history owns the source versions again.
+        record.released = false;
         record.state = EffectState::Pending;
     }
     Ok(record)

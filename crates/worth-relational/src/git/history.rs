@@ -31,6 +31,7 @@ pub struct Snapshot {
     pub rows: RowSpace,
     pub indexes: IndexSet,
     pub derived: Option<DerivedState>,
+    pub(crate) gesture: Option<Arc<crate::derived::Gesture>>,
     pub(crate) derived_meta: Option<Box<(bool, crate::derived::wave::FootprintIndex)>>,
     pub(crate) sealed_changes: Option<Arc<Vec<crate::rows::RowChange>>>,
 }

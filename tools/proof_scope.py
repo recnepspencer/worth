@@ -70,6 +70,8 @@ QUINT_ROOT = "proofs/quint/"
 QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "async": (
         "proofs/quint/AsyncAndTemporalLifecycle.qnt",
+        "proofs/quint/check_models.py",
+        "proofs/quint/conformance/latest_job.itf.json",
         "proofs/quint/conformance/obligation_lifecycle.itf.json",
         "proofs/quint/conformance/serialized_rerun.itf.json",
         "proofs/quint/conformance/debounce_burst.itf.json",

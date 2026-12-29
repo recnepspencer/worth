@@ -82,7 +82,12 @@ fn a_producers_helper_thread_reads_no_outer_snapshot() {
     let four = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).unwrap());
     let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(four));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let job = editor.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let job = editor
+        .compute_job(
+            budget(1_000, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let here = thread::current().id();
     let tried = job.run(|ctx| {
         let pin = ctx.snapshot();
@@ -143,7 +148,12 @@ fn sibling_producers_on_one_pin_run_once_each() {
     let two = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(2).unwrap());
     let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(two));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let job = editor.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let job = editor
+        .compute_job(
+            budget(1_000, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let attempts = [AtomicUsize::new(0), AtomicUsize::new(0)];
     let calls = [AtomicUsize::new(0), AtomicUsize::new(0)];
     let (answers, _) = job

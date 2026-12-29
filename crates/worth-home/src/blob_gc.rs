@@ -118,7 +118,7 @@ impl Reachability {
         }
         // The blob of a payload its ledger row spills, as of a sent one.
         for effect in effects {
-            self.mark(effect.payload.held_blob().as_ref())?;
+            self.mark(&effect.payload.held_blobs())?;
         }
         Ok(())
     }

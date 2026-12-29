@@ -52,7 +52,12 @@ fn press() -> (Home<Press>, Session<Press>) {
 /// What an unhurried request then answers, and that it had to work it out.
 fn afterwards(presser: &Session<Press>, typed: bool) {
     let runs = std::cell::Cell::new(0);
-    let job = presser.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let job = presser
+        .compute_job(
+            budget(1_000, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let weigh = || {
         runs.set(runs.get() + 1);
         Ok(CHILD)
@@ -65,7 +70,12 @@ fn afterwards(presser: &Session<Press>, typed: bool) {
 fn a_childs_budget_stop_ends_every_demand_that_handles_it() {
     for typed in [false, true] {
         let (home, presser) = press();
-        let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
+        let job = presser
+            .compute_job(
+                budget(5, 1 << 20),
+                worth_query_host::CancellationSource::new().token(),
+            )
+            .unwrap();
         let mut answer = None;
         let run = job.run(|ctx| {
             answer = Some(quoted(ctx, typed, || ctx.charge(6, 0).map(|()| CHILD)));
@@ -83,8 +93,10 @@ fn a_childs_budget_stop_ends_every_demand_that_handles_it() {
 fn a_childs_cancel_ends_every_demand_that_handles_it() {
     for typed in [false, true] {
         let (home, presser) = press();
-        let job = presser.compute_job(budget(1_000, 1 << 20)).unwrap();
-        let cancel = job.cancellation();
+        let cancel = worth_query_host::CancellationSource::new();
+        let job = presser
+            .compute_job(budget(1_000, 1 << 20), cancel.token())
+            .unwrap();
         let mut answer = None;
         let run = job.run(|ctx| {
             answer = Some(quoted(ctx, typed, || {
@@ -104,7 +116,12 @@ fn a_childs_cancel_ends_every_demand_that_handles_it() {
 #[test]
 fn a_nested_scopes_stop_in_a_child_leaves_an_untyped_parent_its_fallback() {
     let (home, presser) = press();
-    let job = presser.compute_job(budget(1_000, 1 << 20)).unwrap();
+    let job = presser
+        .compute_job(
+            budget(1_000, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let over = |ctx: &JobContext<'_, Press>| {
         ctx.work().nested(budget(5, 64), |scope| {
             scope.charge(6, ChargedBytes::ZERO)?;
@@ -134,8 +151,10 @@ fn hidden_stop(nested: bool) {
     for typed in [false, true] {
         for cancels in [false, true] {
             let (home, presser) = press();
-            let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
-            let cancel = job.cancellation();
+            let cancel = worth_query_host::CancellationSource::new();
+            let job = presser
+                .compute_job(budget(5, 1 << 20), cancel.token())
+                .unwrap();
             let mut immediate = None;
             let run = job.run(|ctx| {
                 let answer = quoted(ctx, typed, || {
@@ -196,8 +215,10 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
                 Meets::Budget | Meets::HiddenBudget => 5,
                 Meets::Nothing | Meets::Cancel | Meets::NestedScope => 1_000,
             };
-            let job = presser.compute_job(budget(units, 1 << 20)).unwrap();
-            let cancel = job.cancellation();
+            let cancel = worth_query_host::CancellationSource::new();
+            let job = presser
+                .compute_job(budget(units, 1 << 20), cancel.token())
+                .unwrap();
             let weigh = |ctx: &JobContext<'_, Press>| match meets {
                 Meets::Nothing | Meets::Budget => ctx.charge(6, 0).map(|()| CHILD),
                 Meets::Cancel => {
@@ -232,7 +253,12 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
     let home: Home<Press> = open(&RamDisk::new(), config().workers(policy));
     let presser = session(&home);
     plates(&presser, 1);
-    let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
+    let job = presser
+        .compute_job(
+            budget(5, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let sync = std::sync::Barrier::new(2);
     let first = std::sync::atomic::AtomicBool::new(true);
     let result = job.run(|ctx| {
@@ -287,8 +313,10 @@ fn competing_job_stops_keep_the_first() {
     let mut observed = Vec::new();
     for cancel_first in [false, true] {
         let (_home, presser) = press();
-        let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
-        let cancel = job.cancellation();
+        let cancel = worth_query_host::CancellationSource::new();
+        let job = presser
+            .compute_job(budget(5, 1 << 20), cancel.token())
+            .unwrap();
         let result = job.run(|ctx| {
             if cancel_first {
                 cancel.cancel();

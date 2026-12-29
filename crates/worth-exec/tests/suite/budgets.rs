@@ -180,3 +180,53 @@ fn a_discarded_attempt_reports_no_refusal_to_its_parent() {
         assert_eq!(work.exceeded(), None);
     }
 }
+
+#[test]
+fn a_loan_debits_the_prefix_once_even_when_the_piece_fails_or_hides_a_denial() {
+    use worth_exec::{Reading, Usage};
+    let usage = |units, bytes| Usage {
+        units,
+        bytes: ChargedBytes::new(bytes),
+    };
+    for asked in [usage(1, 2), usage(2, 1)] {
+        assert!(matches!(
+            Reading::of_meter(usage(2, 2), asked),
+            Err(Error::InvalidReading)
+        ));
+    }
+    for policy in policies() {
+        let work = issue_root_work(
+            policy,
+            crate::budget(Some(5), Some(ChargedBytes::new(8))),
+            uncancellable_token(),
+        );
+        let failure = work.lend(|_| {
+            (
+                Reading::of_meter(usage(2, 1), usage(2, 1)).unwrap(),
+                Err::<(), _>("domain"),
+            )
+        });
+        assert_eq!(failure, Ok(Err("domain")));
+        let over = work.lend(|loan| {
+            assert_eq!(loan.unit_ceiling(), Some(3));
+            assert_eq!(loan.byte_ceiling(), Some(ChargedBytes::new(7)));
+            (Reading::of_meter(usage(1, 2), usage(4, 2)).unwrap(), 42)
+        });
+        assert_eq!(over, Err(Error::WorkCeilingReached { ceiling: 5 }));
+        assert_eq!(work.ledger().work_units(), 3);
+        assert_eq!(work.ledger().span_units(), 3);
+        assert_eq!(work.ledger().charged_bytes().get(), 3);
+        assert_eq!(work.refusals().seen(), 1);
+        work.lend(|_| (Reading::of_meter(usage(2, 5), usage(2, 5)).unwrap(), ()))
+            .unwrap();
+        work.lend(|loan| {
+            assert_eq!(loan.unit_ceiling(), Some(0));
+            assert_eq!(loan.byte_ceiling(), Some(ChargedBytes::ZERO));
+            (
+                Reading::of_meter(Usage::default(), Usage::default()).unwrap(),
+                (),
+            )
+        })
+        .unwrap();
+    }
+}

@@ -2,6 +2,13 @@
   "about": "Settled WORTH v2 choke points, enforced by `python3 -B tools/choke_audit.py --check`. `confine` rules keep a protected primitive inside the code allowed to write it; every allow entry must still match. `seals` keep a choke point's own visibility at most `max`, so rustc proves no bypass outside that scope.",
   "confine": [
     {
+      "id": "foreign-meter",
+      "workspace": true,
+      "match": {"kind": "reference", "names": ["of_meter", "unit_ceiling", "byte_ceiling"], "except_paths": [["worth_query_host", "Work", "byte_ceiling"]]},
+      "allow": [{"dir": "crates/worth-exec/tests"}],
+      "why": "only the foreign meter adapter may read a loan balance or construct a reading. Phase 20 supplies that adapter"
+    },
+    {
       "id": "retired-export-doors",
       "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-net"],
       "match": {"kind": "ident", "names": ["durable_lsn", "read_durable_range", "replica_transfer"]},

@@ -37,6 +37,13 @@ impl WorkLedger {
         ChargedBytes::new(self.charged_bytes)
     }
 
+    pub(crate) fn peak(self, other: Self) -> Self {
+        Self::default().plus(
+            self.work_units.max(other.work_units),
+            self.charged_bytes().max(other.charged_bytes()),
+        )
+    }
+
     /// This ledger after one more charge, made after everything in it.
     pub(crate) fn plus(self, units: u64, bytes: ChargedBytes) -> Self {
         Self {
