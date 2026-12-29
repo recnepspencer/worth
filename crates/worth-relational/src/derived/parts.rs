@@ -2,7 +2,7 @@
 //! each entry the target's settled state, plus canonical wire codecs for
 //! settled outputs and their recorded reads.
 
-use worth_id::{u32_to_usize, Stamp};
+use worth_id::Stamp;
 use worth_ptree::PTree;
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
@@ -12,7 +12,7 @@ use super::fault::signal;
 use super::footprint::Footprint;
 use super::part::Part;
 use super::persist::{Settled, Settlement};
-use super::read_wire::{get_read, put_reads};
+use super::read_wire::{get_reads, put_reads, Decoded, Literals};
 use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 use crate::regions::RowRegion;
@@ -25,7 +25,7 @@ pub(crate) type PartsTree = PTree<Target, Part, Footprint, PagedTreeStore<Target
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.derived_settled", 6)
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 7)
             .__derived_field("changed", Stamp::FINGERPRINT)
             .__derived_field("emissions", crate::schema::Emissions::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
@@ -34,11 +34,11 @@ impl WorthBinaryValue for Settled {
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        put_settled(out, self)
+        put_settled(out, self, &mut Literals::default())
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
-        get_settled(input)
+        get_settled(input, &mut Decoded::default())
     }
 }
 
@@ -146,37 +146,32 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
     })
 }
 
-fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueError> {
+pub(super) fn put_settled(
+    out: &mut ColumnWriter,
+    settled: &Settled,
+    literals: &mut Literals,
+) -> Result<(), ValueError> {
     put_produced(out, &settled.value)?;
     out.write(&(settled.changed, settled.tolerant))?;
     out.write(&settled.anchor.is_some())?;
     if let Some(anchor) = &settled.anchor {
         put_produced(out, anchor)?;
     }
-    out.write(&wire_count(settled.reads.len(), "derived read count")?)?;
-    put_reads(out, &settled.reads)?;
+    put_reads(out, &settled.reads, literals)?;
     out.write(&settled.child)
 }
 
-/// `len` as the `u32` count the wire carries; a longer list cannot be written.
-fn wire_count(len: usize, what: &'static str) -> Result<u32, ValueError> {
-    u32::try_from(len).map_err(|_| ValueError::OutOfRange { what })
-}
-
-fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
+pub(super) fn get_settled(
+    input: &mut ColumnReader<'_>,
+    decoded: &mut Decoded,
+) -> Result<Settled, ValueError> {
     let value = get_produced(input)?;
     let (changed, tolerant) = input.read()?;
     let anchor = match input.read::<bool>()? {
         true => Some(get_produced(input)?),
         false => None,
     };
-    let count: u32 = input.read()?;
-    let mut reads = Vec::with_capacity(u32_to_usize(count).min(64));
-    for _ in 0..count {
-        let tag = input.read_tag_u8()?;
-        reads.push(get_read(input, tag, reads.last())?);
-    }
-    reads.shrink_to_fit();
+    let reads = get_reads(input, decoded)?;
     let child = input.read()?;
     Ok(Settled(std::sync::Arc::new(Settlement {
         value,

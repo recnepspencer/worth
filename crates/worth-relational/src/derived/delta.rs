@@ -3,7 +3,9 @@
 //! so replay and a rebased writer retain the same undo evidence.
 use super::advance::output;
 use super::heads::BranchDerived;
+use super::parts::{get_settled, put_settled};
 use super::persist::{Settled, Settlement};
+use super::read_wire::{Decoded, Literals};
 use super::recorded::Read;
 use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
@@ -25,7 +27,25 @@ pub(super) type Replacement = (Target, (Option<Entry>, Option<Entry>));
 pub struct DerivedDelta {
     pub(super) changes: Arc<Vec<Replacement>>,
     // Only the original head has proved the compact encoding lossless.
-    compact: bool,
+    journal: Journal,
+}
+
+#[derive(Clone, Default, Debug, Eq, PartialEq)]
+enum Journal {
+    #[default]
+    Explicit,
+    Implicit,
+    Reuse(Arc<BTreeSet<Target>>),
+}
+
+impl Journal {
+    fn reuses(&self, target: &Target) -> bool {
+        match self {
+            Self::Explicit => false,
+            Self::Implicit => true,
+            Self::Reuse(targets) => targets.contains(target),
+        }
+    }
 }
 
 impl PageCodec for DerivedDelta {
@@ -51,11 +71,11 @@ impl DerivedDelta {
     pub(super) fn new(changes: Vec<Replacement>) -> Self {
         Self {
             changes: Arc::new(changes),
-            compact: false,
+            journal: Journal::Explicit,
         }
     }
     pub(crate) fn explicit(&self) -> bool {
-        !self.compact && self.has_changes()
+        self.journal != Journal::Implicit && self.has_changes()
     }
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
@@ -80,19 +100,56 @@ impl DerivedDelta {
         Ok(false)
     }
     pub(crate) fn write(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        out.write_list(&self.changes, |(t, (_, after))| (*t, after.clone()))
-    }
-    pub(crate) fn read(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
-        let changes = input.read_list(
-            |items: Vec<Replacement>| items,
-            |items, (t, after)| items.push((t, (None, after))),
-        )?;
-        if !ordered(&changes) {
-            return Err(ValueError::OutOfRange {
-                what: "derived replacements",
-            });
+        // Admit the ordered targets as one budgeted list. Their bodies
+        // follow in the same order and share one dictionary for this commit.
+        out.write_list(&self.changes, |(target, _)| *target)?;
+        let mut literals = Literals::default();
+        for (target, (_, after)) in self.changes.iter() {
+            if self.journal.reuses(target) {
+                out.write_tag_u8(2);
+            } else if let Some((key, settled)) = after {
+                out.write_tag_u8(1);
+                out.write(key)?;
+                put_settled(out, settled, &mut literals)?;
+            } else {
+                out.write_tag_u8(0);
+            }
         }
-        Ok(Self::new(changes))
+        Ok(())
+    }
+
+    pub(crate) fn read(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        let mut changes = input.read_list(
+            |items: Vec<Replacement>| items,
+            |items, t| items.push((t, (None, None))),
+        )?;
+        let invalid = ValueError::OutOfRange {
+            what: "derived replacements",
+        };
+        if !ordered(&changes) {
+            return Err(invalid);
+        }
+        let mut decoded = Decoded::default();
+        let mut reuse = BTreeSet::new();
+        for (target, (_, after)) in &mut changes {
+            match input.read_tag_u8()? {
+                0 => {}
+                1 => *after = Some((input.read()?, get_settled(input, &mut decoded)?)),
+                2 if !target.is_child() => {
+                    reuse.insert(*target);
+                }
+                _ => return Err(invalid),
+            }
+        }
+        let mut delta = Self::new(changes);
+        if !reuse.is_empty() {
+            delta.journal = Journal::Reuse(Arc::new(reuse));
+        }
+        Ok(delta)
+    }
+
+    pub(super) fn logged(&self, target: &Target) -> bool {
+        !self.journal.reuses(target)
     }
 
     pub(crate) fn capture(
@@ -117,32 +174,10 @@ impl DerivedDelta {
             }
         }
         changes.shrink_to_fit();
-        // Compact only on equality with the decoder, including every
-        // read stamp and the order and multiplicity of edges. Check the
-        // read-shape match first so implicit never re-reads a dropped key.
-        let row_key = |r: &Read| match r {
-            Read::Row { key, .. } => Some(*key),
-            Read::Output { .. } | Read::Range(_) | Read::Region { .. } => None,
-        };
-        let compact = changes.iter().all(|(_, (old, new))| {
-            let Some((k, new)) = new else {
-                return false;
-            };
-            if !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
-                return false;
-            }
-            match old {
-                Some((_, prev)) => prev
-                    .reads
-                    .iter()
-                    .filter_map(row_key)
-                    .eq(new.reads.iter().filter_map(row_key)),
-                None => schema.measured(k.aspect()),
-            }
-        }) && changes == implicit(base, schema, rows, writes, clock)?;
+        let journal = journal(&changes, schema, rows.1, writes, clock)?;
         Ok(Self {
             changes: Arc::new(changes),
-            compact,
+            journal,
         })
     }
 
@@ -159,14 +194,29 @@ impl DerivedDelta {
         }
         let targets = self.changes.iter().map(|(target, _)| *target).collect();
         let mut old = records(base, schema, rows.0, &targets)?;
+        let outputs = matches!(self.journal, Journal::Reuse(_)).then(|| outputs(schema, writes));
         let mut changes = Vec::new();
         for (target, (_, after)) in self.changes.iter() {
-            if let Some((key, _)) = after
+            let prior = old.remove(target);
+            let after = if self.journal.reuses(target) && after.is_none() {
+                let invalid = Error::Corrupt("missing implicit derived replacement");
+                let write = outputs
+                    .as_ref()
+                    .and_then(|outputs| outputs.get(target))
+                    .ok_or(invalid)?;
+                Some(
+                    infer(*target, write, prior.as_ref(), schema, rows.1, clock)?
+                        .ok_or(Error::Corrupt("unknown implicit derived replacement"))?,
+                )
+            } else {
+                after.clone()
+            };
+            if let Some((key, _)) = &after
                 && output(schema, rows.1, *target)? != *key
             {
                 return Err(Error::Corrupt("derived replacement key"));
             }
-            changes.push((*target, (old.remove(target), after.clone())));
+            changes.push((*target, (prior, after)));
         }
         Ok(Self::new(changes))
     }
@@ -180,7 +230,7 @@ impl DerivedDelta {
         derived.apply_replacements(&self.changes, forward, revision)
     }
     pub(crate) fn rebase(&mut self, from: u64, to: u64) {
-        self.compact = false;
+        self.journal = Journal::Explicit;
         let shift = |s: &mut Stamp| {
             if s.seq().get() >> 16 == from {
                 *s = phase_stamp(
@@ -261,6 +311,66 @@ fn records(
     Ok(found)
 }
 
+fn outputs<'a>(schema: &Schema, writes: &'a [LoggedWrite]) -> BTreeMap<Target, &'a LoggedWrite> {
+    let mut targets = BTreeMap::new();
+    for w in writes
+        .iter()
+        .filter(|w| w.phase == OUTPUTS && w.key.bundled())
+    {
+        if let Some((id, _)) = schema.producer(w.key.aspect()) {
+            targets.insert(Target::root(id, w.key.entity()), w);
+        }
+    }
+    targets
+}
+
+// Reuse only records proved identical to replay. Check the read shape
+// before probing any rows so dropped inputs never need to be read again.
+fn journal(
+    changes: &[Replacement],
+    schema: &Schema,
+    rows: &RowSpace,
+    writes: &[LoggedWrite],
+    clock: u64,
+) -> Result<Journal, Error> {
+    let outputs = outputs(schema, writes);
+    let mut reuse = BTreeSet::new();
+    for (t, (old, new)) in changes {
+        let (Some(w), Some((_, settled))) = (outputs.get(t), new) else {
+            continue;
+        };
+        if !settled.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
+            continue;
+        }
+        if let Some((_, prev)) = old
+            && !prev
+                .reads
+                .iter()
+                .filter_map(point)
+                .eq(settled.reads.iter().filter_map(point))
+        {
+            continue;
+        }
+        if infer(*t, w, old.as_ref(), schema, rows, clock)?.as_ref() == new.as_ref() {
+            reuse.insert(*t);
+        }
+    }
+    Ok(if reuse.is_empty() {
+        Journal::Explicit
+    } else if reuse.len() == changes.len() && reuse.len() == outputs.len() {
+        Journal::Implicit
+    } else {
+        Journal::Reuse(Arc::new(reuse))
+    })
+}
+
+fn point(read: &Read) -> Option<RowKey> {
+    match read {
+        Read::Row { key, .. } => Some(*key),
+        Read::Output { .. } | Read::Range(_) | Read::Region { .. } => None,
+    }
+}
+
 // A scalar output written in the first materialization phase can
 // reuse its old point-read shape. A measured projection's shape is
 // completely specified even at birth. Neither calls the producer.
@@ -271,65 +381,59 @@ fn implicit(
     writes: &[LoggedWrite],
     clock: u64,
 ) -> Result<Vec<Replacement>, Error> {
-    let mut targets = BTreeMap::new();
-    for w in writes
-        .iter()
-        .filter(|w| w.phase == OUTPUTS && w.key.bundled())
-    {
-        if let Some((id, _)) = schema.producer(w.key.aspect()) {
-            targets.insert(Target::root(id, w.key.entity()), w);
-        }
-    }
+    let targets = outputs(schema, writes);
     let mut prior = records(base, schema, rows.0, &targets.keys().copied().collect())?;
     let mut changes = Vec::new();
     for (t, w) in targets {
         let old = prior.remove(&t);
-        let keys = if let Some((_, s)) = &old {
-            s.reads
-                .iter()
-                .filter_map(|read| {
-                    if let Read::Row { key, .. } = read {
-                        Some(*key)
-                    } else {
-                        None
-                    }
-                })
-                .collect::<Vec<_>>()
-        } else if schema.measured(w.key.aspect()) {
-            let directory = directory_key(t.1);
-            let placement = rows
-                .1
-                .get(&directory)?
-                .ok_or(Error::Corrupt("missing measured subject"))?;
-            let place = DirectoryRow::decode(placement.cell())?;
-            let sources = schema.aspect(w.key.aspect())?.index_sources();
-            std::iter::once(directory)
-                .chain(sources.iter().map(|a| aspect_key(place, t.1, *a)))
-                .collect()
-        } else {
-            continue;
-        };
-        let mut reads = Vec::new();
-        for key in keys {
-            reads.push(Read::Row {
-                key,
-                seen: rows.1.get(&key)?.map(|a| a.stamp()),
-            });
+        if let Some(new) = infer(t, w, old.as_ref(), schema, rows.1, clock)? {
+            changes.push((t, (old, Some(new))));
         }
-        let value =
-            (w.after.clone()).map_or(StoredDerivedOutput::Absent, StoredDerivedOutput::Inline);
-        let changed = phase_stamp(clock, AUTHORED);
-        let settled = Settled(Arc::new(Settlement {
-            value: Ok((value, Default::default())),
-            changed,
-            tolerant: changed,
-            anchor: None,
-            reads,
-            child: None,
-        }));
-        changes.push((t, (old, Some((w.key, settled)))));
     }
     Ok(changes)
+}
+
+fn infer(
+    t: Target,
+    w: &LoggedWrite,
+    old: Option<&Entry>,
+    schema: &Schema,
+    rows: &RowSpace,
+    clock: u64,
+) -> Result<Option<Entry>, Error> {
+    let keys = if let Some((_, s)) = old {
+        s.reads.iter().filter_map(point).collect::<Vec<_>>()
+    } else if schema.measured(w.key.aspect()) {
+        let directory = directory_key(t.1);
+        let placement = rows
+            .get(&directory)?
+            .ok_or(Error::Corrupt("missing measured subject"))?;
+        let place = DirectoryRow::decode(placement.cell())?;
+        let sources = schema.aspect(w.key.aspect())?.index_sources();
+        std::iter::once(directory)
+            .chain(sources.iter().map(|a| aspect_key(place, t.1, *a)))
+            .collect()
+    } else {
+        return Ok(None);
+    };
+    let mut reads = Vec::new();
+    for key in keys {
+        reads.push(Read::Row {
+            key,
+            seen: rows.get(&key)?.map(|a| a.stamp()),
+        });
+    }
+    let value = (w.after.clone()).map_or(StoredDerivedOutput::Absent, StoredDerivedOutput::Inline);
+    let changed = phase_stamp(clock, AUTHORED);
+    let settled = Settled(Arc::new(Settlement {
+        value: Ok((value, Default::default())),
+        changed,
+        tolerant: changed,
+        anchor: None,
+        reads,
+        child: None,
+    }));
+    Ok(Some((w.key, settled)))
 }
 
 impl BranchDerived {

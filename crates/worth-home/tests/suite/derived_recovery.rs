@@ -382,3 +382,67 @@ fn a_new_upstream_survives_cutoff_crash_and_forked_history() {
 mod first_key_ties;
 mod header;
 mod region_parts;
+
+#[test]
+fn a_range_reader_does_not_force_unchanged_point_shapes_into_the_journal() {
+    use worth_id::HomeId;
+    use worth_relational::{LoggedDelta, RefOp, RootDelta};
+    use worth_store::{Store, StoreConfig};
+    use worth_value::{decode_admitted, encode_column, DecodeBudget};
+
+    let disk = RamDisk::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let schema = schema(&calls);
+    let clock = clock();
+    let home = open(&disk, schema.clone(), &clock);
+    seed(&home, 33);
+    let range = ITEMS.owner_of(32);
+    home.act(MAIN, |tx| {
+        for i in 0..32 {
+            tx.put(ITEMS.owner_of(i), PICK, vec![Value::Bool(true)])?;
+            tx.put(ITEMS.owner_of(i), OTHER, vec![Value::Int(1)])?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    home.checkpoint().unwrap();
+    home.act(MAIN, |tx| {
+        for i in 0..32 {
+            tx.put(ITEMS.owner_of(i), OTHER, vec![Value::Int(2)])?;
+        }
+        tx.put(range, VALUE, vec![Value::Int(19)])
+    })
+    .unwrap();
+    disk.crash();
+    drop(home);
+    {
+        let config = StoreConfig::new(HomeId::from_bytes([9; 16]));
+        let (_store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+        let record = recovery.records().last().unwrap().payload();
+        let logged = decode_admitted::<LoggedDelta>(record, DecodeBudget::STORED).unwrap();
+        assert_eq!(encode_column(&logged).unwrap().as_bytes(), record);
+        let RootDelta::Transaction { ops, .. } = &logged.delta else {
+            panic!("transaction")
+        };
+        let [RefOp::PublishCommit(commit)] = ops.as_slice() else {
+            panic!("one commit")
+        };
+        // One target and tag per point reader, plus the range reader and envelope.
+        let extra = record.len() - commit.column().unwrap().as_bytes().len();
+        assert!(extra < 32 * 40 + 1100, "{extra} bytes of recovery data");
+    }
+    calls.store(0, Ordering::SeqCst);
+    let home = open(&disk, schema, &clock);
+    assert_eq!(total(&home, range), 19);
+    for i in 0..32 {
+        assert_eq!(total(&home, ITEMS.owner_of(i)), 2);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let point = ITEMS.owner_of(7);
+    let (_, changed) = home
+        .act(MAIN, |tx| tx.put(point, OTHER, vec![Value::Int(3)]))
+        .unwrap();
+    assert_eq!(changed.derived().evaluated, 1);
+    assert_eq!(total(&home, point), 3);
+    assert_eq!(total(&home, range), 19);
+}
