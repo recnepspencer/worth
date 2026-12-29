@@ -35,7 +35,8 @@ fn open_document(
 ) -> Home<Document> {
     let builder = Home::<Document>::builder(RamMedia::new(disk), config());
     let builder = match plan {
-        Plan::Serial => builder,
+        // v2-guard: global-footprint use a fully ordered reference for discovery
+        Plan::Serial => builder.footprint(Booking::POSITION, |_| Footprint::All),
         Plan::Independent => {
             builder.footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         }

@@ -241,6 +241,9 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
 fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Timetable>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce::<Early, Booking>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
             let hits = r.probe_earlier::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?;

@@ -140,8 +140,11 @@ fn schema(reads: &Arc<Mutex<Reads>>) -> Schema {
         .declare(tables())
         .policy(CELLS.inherited(RebacPolicy::new()))
         .aspect(rank)
-        .derived(order)
-        .derived(place.ranked(NAMED, POINTS, 0).reads_indexes())
+        .derived(order.footprint(NAMED, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
+        .derived(place.ranked_auto(NAMED, POINTS, &[], &[]).reads_indexes())
         .index(IndexDecl::Ordered {
             aspect: WALKED,
             field: 0,

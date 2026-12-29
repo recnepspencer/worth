@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, stage, footprint, after(..), coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), after(..), coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -77,9 +77,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
+    let earlier = attrs
+        .take("reads_earlier")?
+        .map(|e| e.names())
+        .transpose()?
+        .unwrap_or_default();
     let mut decl = quote! {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
-            .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME),*])
+            .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME,)* #(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])
     };
     let mut linked = attrs.linked(true)?;
     for entry in attrs.take_all("linked_keyed") {
@@ -120,45 +125,43 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         decl.extend(quote!(.required()));
     }
     let ident = &input.ident;
-    let footprint = if let Some(entry) = attrs.take("footprint")? {
-        if !attrs.has("rank") || !attrs.has("owner") {
-            return Err(Error::new(
-                entry.span(),
-                "footprint = Source requires rank and owner",
-            ));
-        }
-        let source = entry.path()?.clone();
-        if source.is_ident(ident) {
-            return Err(Error::new(
-                entry.span(),
-                "a footprint must come from an earlier producer",
-            ));
-        }
-        Some(source)
-    } else {
-        None
-    };
-    match (
-        attrs.take("rank")?,
-        attrs.take("owner")?,
-        attrs.take("stage")?,
-    ) {
-        (None, None, None) => {}
-        (Some(rank), Some(owner), stage) => {
+    let ranked = attrs.has("rank") && attrs.has("owner");
+    match (attrs.take("rank")?, attrs.take("owner")?) {
+        (None, None) if earlier.is_empty() => {}
+        (Some(rank), Some(owner)) => {
             let rank = rank.path()?;
             let owner = owner.path()?;
-            if let Some(stage) = stage {
-                let stage = stage.int::<u16>()?;
-                decl.extend(quote!(.ranked(#rank, #owner, #stage)));
-            } else {
-                decl.extend(quote!(.ranked_auto(#rank, #owner)));
+            decl.extend(quote!(.ranked_auto(#rank, #owner)));
+            if !earlier.is_empty() {
+                decl.extend(quote!(.reads_earlier(&[#(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])));
             }
         }
         _ => {
             return Err(Error::new(
                 attrs.span(),
-                "declare rank = Row::ORDER, owner = Row::OWNER together, optionally with stage",
+                "declare rank = Row::ORDER, owner = Row::OWNER together",
             ))
+        }
+    }
+    let mut footprint = None;
+    if let Some(entry) = attrs.take("footprint")? {
+        if !ranked {
+            return Err(Error::new(
+                entry.span(),
+                "a footprint requires rank and owner",
+            ));
+        }
+        if let crate::attr::Value::GlobalBarrier(reason) = &entry.value {
+            decl.extend(quote!(.global_barrier(#reason)));
+        } else {
+            let source = entry.path()?.clone();
+            if source.is_ident(ident) {
+                return Err(Error::new(
+                    entry.span(),
+                    "a footprint must come from an earlier producer",
+                ));
+            }
+            footprint = Some(source);
         }
     }
     if let Some(entry) = attrs.take("after")? {

@@ -2,11 +2,11 @@ use super::*;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.expand",evaluation=fresh,output=u64,reads(Marker),required,
- emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+ emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Expand;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.compare",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Compare;
 
 worth_program! {
@@ -27,6 +27,9 @@ pub(super) fn pipeline(
 ) -> Home<Pipeline> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Pipeline>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Price, Task>(move |r, id, rows| {
             let value = r.field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);

@@ -30,12 +30,12 @@ pub struct Entry {
 
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 0)]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT)]
 pub struct Posted;
 
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, after(Posted))]
 pub struct Statement;
 
 #[derive(WorthSchema)]
@@ -58,6 +58,9 @@ worth_program! {
 fn open(disk: &RamDisk, workers: usize) -> Home<Ledger> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Ledger>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
+            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+        })
         .produce::<Posted, Entry>(|r, id| {
             let mut amount = r.field(id, Entry::AMOUNT)?;
             if let Some(host) = r.field(id, Entry::CARRY)?
@@ -116,7 +119,7 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
             })
             .collect();
         let report = receipt.derived();
-        assert_eq!(report.phases, 1);
+        assert_eq!(report.max_in_flight, 1);
         steps.push(Step { report, statements });
         home.checkpoint().unwrap();
     };
@@ -339,6 +342,9 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
 #[test]
 fn rank_must_belong_to_the_registered_subject() {
     let opened = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
+            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+        })
         .produce::<Posted, Account>(|_, _| Ok(0))
         .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
         .open();
@@ -348,6 +354,9 @@ fn rank_must_belong_to_the_registered_subject() {
 #[test]
 fn catching_a_same_stage_self_read_cannot_publish_a_default() {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
+            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+        })
         .produce::<Posted, Entry>(|r, id| {
             let _ = r.produced::<Posted, _>(id);
             Ok(0)
@@ -370,6 +379,9 @@ fn catching_a_same_stage_self_read_cannot_publish_a_default() {
 #[test]
 fn authored_peer_fields_obey_the_same_rank_boundary() {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
+            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
+        })
         .produce::<Posted, Entry>(|r, id| {
             let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
             r.field(source, Entry::AMOUNT)

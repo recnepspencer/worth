@@ -11,7 +11,7 @@ const MEASURE: SchemaAspectId = SchemaAspectId::new(26);
 /// of its `N` publications, which makes larger ones slow and proves no more.
 const RANKS: [u64; 2] = [250, 500];
 
-fn undeclared_ranked_schema() -> Schema {
+fn disjoint_ranked_schema() -> Schema {
     let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
     let compute = DerivedDecl::tracked(WINNER, |reads, id| {
         let [Value::Int(x)] = *reads.get(id, SCORE)?.unwrap() else {
@@ -23,11 +23,14 @@ fn undeclared_ranked_schema() -> Schema {
     });
     members()
         .aspect(field)
-        .derived(posting)
+        .derived(posting.footprint(RANK, |cell| {
+            let [Value::UInt(rank)] = cell else { panic!() };
+            Ok(worth_value::Footprint::Keys(vec![*rank]).into())
+        }))
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(compute.ranked(RANK, OWNER, 1).reads_indexes())
+        .derived(compute.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
         .build()
         .unwrap()
 }
@@ -86,10 +89,10 @@ fn chained_schema(chain: Chain, runs: &Runs) -> Schema {
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(MEASURE, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(measure.ranked(RANK, OWNER, 0))
+        .derived(measure.ranked_auto(RANK, OWNER, &[], &[]))
         .derived(
             compute
-                .ranked(RANK, OWNER, 1)
+                .ranked_auto(RANK, OWNER, &[], &[])
                 .footprint(MEASURE, move |score| Ok(key(score).into()))
                 .reads_indexes(),
         )
@@ -126,29 +129,29 @@ fn settle_distinct_ranks(
 }
 
 #[test]
-fn undeclared_ranked_roots_scale_across_distinct_ranks() {
+fn disjoint_ranked_roots_scale_across_distinct_ranks() {
     let serial = settle_distinct_ranks(
-        undeclared_ranked_schema(),
+        disjoint_ranked_schema(),
         200,
         ExecutionRequestPolicy::Serial,
     );
     assert_eq!(serial.evaluated, 400);
     let parallel = settle_distinct_ranks(
-        undeclared_ranked_schema(),
+        disjoint_ranked_schema(),
         200,
         ExecutionRequestPolicy::Automatic(4.try_into().unwrap()),
     );
     assert_eq!(parallel.evaluated, 400);
 }
 
-/// Every node and producer queue the scheduler looks at, in canonical and
-/// speculative decisions alike, stays within a constant of `N log N`.
+/// Visits to nodes and producer queues stay within a constant of `N log N`
+/// for both serial and parallel execution.
 #[test]
 fn scheduler_visits_stay_quasi_linear_in_distinct_ranks() {
     let parallel = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     for policy in [ExecutionRequestPolicy::Serial, parallel] {
         for count in RANKS {
-            let report = settle_distinct_ranks(undeclared_ranked_schema(), count, policy);
+            let report = settle_distinct_ranks(disjoint_ranked_schema(), count, policy);
             assert_eq!(report.evaluated, 2 * count);
             // Each rank enters once: its order is computed once.
             assert!(

@@ -17,7 +17,7 @@ pub struct Order {
 
 #[derive(WorthProducer)]
 #[worth(producer = "ordered.itemize", evaluation = fresh, output = u64, reads(Order), required,
-        emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER, stage = 0)]
+        emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
 pub struct Ranked;
 
 worth_program! {
@@ -37,6 +37,9 @@ pub struct Place {}
 #[test]
 fn authored_reorders_reach_multiple_levels_of_constant_rows() {
     let (home, _) = Home::<Orders>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Order::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Ranked, Order>(|_, _, rows| {
             rows.put(
                 b"x",

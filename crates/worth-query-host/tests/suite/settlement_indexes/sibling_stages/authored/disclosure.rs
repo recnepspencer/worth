@@ -113,9 +113,9 @@ fn withheld_families_leave_visible_bytes_and_execution_order_unchanged() -> Resu
 
 /// Each visible rank runs three stages, and what the first one emits wakes
 /// readers the preview had not loaded. Growing the graph for them must not
-/// let a speculative worker take up the withheld child of the same rank.
+/// let a worker take up the withheld child of the same rank.
 #[test]
-fn speculative_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<(), Error> {
+fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<(), Error> {
     use super::descendants::pipeline;
     use crate::suite::fixture::{grant, OWNER, VIEWER};
     use worth_query_host::{Ability, GrantTarget, ScopeKey};

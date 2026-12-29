@@ -93,7 +93,18 @@ fn identical_boxes_on_different_owners_run_once_in_parallel() {
 #[test]
 fn a_moved_writer_delays_its_woken_reader_but_not_a_later_disjoint_rank() {
     let overlap = Arc::new(Overlap::default());
-    let mut twins = Twins::new(items(Probe::Spatial, overlap.clone()).build().unwrap());
+    let mut twins = Twins::new(
+        projected_items(
+            ranked_with(SCORE, |cell| {
+                let [Value::Int(score)] = cell else { panic!() };
+                worth_value::Footprint::Keys(vec![*score as u64])
+            }),
+            Probe::Spatial,
+            overlap.clone(),
+        )
+        .build()
+        .unwrap(),
+    );
     let [writer, reader, distant] = twins.commit(|tx| {
         let owner = tx
             .create_owner(TEAM, ScopeKey::__from_raw_storage(1))

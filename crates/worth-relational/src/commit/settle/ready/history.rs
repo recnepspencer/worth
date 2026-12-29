@@ -28,7 +28,7 @@ impl DerivedState {
                 self,
                 schema,
                 (rows, indexes, &parents),
-                (work, false, false),
+                (work, false),
                 &mut report,
             )?;
             if settled.is_empty() {

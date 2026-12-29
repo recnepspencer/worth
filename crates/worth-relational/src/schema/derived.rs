@@ -60,7 +60,6 @@ pub struct DerivedDecl {
     pub(super) pairs: Option<Arc<super::PairInputs>>,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
-    pub(super) automatic: bool,
     pub(super) reads: Vec<TableId>,
     pub(super) inputs: Vec<SchemaAspectId>,
     pub(super) footprint: Option<super::stages::Binding>,
@@ -163,7 +162,6 @@ impl DerivedDecl {
             pairs: None,
             partitions: Vec::new(),
             indexed: 0,
-            automatic: false,
             reads: Vec::new(),
             inputs: Vec::new(),
             footprint: None,
@@ -286,11 +284,10 @@ impl Schema {
             || self.derived().iter().any(|d| {
                 d.witnessed
                     || d.footprint.is_some()
-                    || d.automatic
                     || d.terminal.is_some()
                     || d.indexed > 0
                     || d.follows_emissions()
-                    || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
+                    || matches!(d.order, Order::Ranked { .. })
             })
     }
 

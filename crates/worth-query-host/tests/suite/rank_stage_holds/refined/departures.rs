@@ -8,13 +8,20 @@ use std::sync::OnceLock;
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.measure", evaluation = fresh, output = u64,
         reads(Member), required, rank = Member::POSITION,
-        owner = Member::FRAME, stage = 0)]
+        owner = Member::FRAME)]
 pub struct Measure;
+
+// This program publishes only studs. Its layout has no earlier peg input.
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.layout", evaluation = fresh, output = u64,
+        reads(Member), required, emits(Stud), rank = Member::POSITION,
+        owner = Member::FRAME)]
+pub struct Layout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.raise", evaluation = fresh, output = u64,
         reads(Member, Stud), required, rank = Member::POSITION,
-        owner = Member::FRAME, stage = 1, footprint = Layout)]
+        owner = Member::FRAME, footprint = Layout)]
 pub struct Raise;
 
 worth_program! {

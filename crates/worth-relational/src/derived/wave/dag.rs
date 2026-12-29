@@ -10,6 +10,7 @@ pub(crate) use honesty::Discoveries;
 mod publishers;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
 use crate::indexes::{field, rank_of};
+use crate::schema::Binding;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::EntityId;
@@ -33,7 +34,7 @@ pub(crate) type Item = (u64, EntityId);
 
 /// The one projection of a root's scheduling image at `stage`, checked
 /// against the closed-coordinate contract before anything plans or posts
-/// it. A stage without a bound input stays a universal barrier.
+/// it. Only an explicitly global stage orders every rank.
 pub(crate) fn project_root(
     schema: &Schema,
     rows: &RowSpace,
@@ -41,11 +42,12 @@ pub(crate) fn project_root(
     stage: u16,
 ) -> Result<Arc<RankedFootprint>, Error> {
     let posting = match schema.footprint(id.table(), stage) {
-        Some(binding) => {
-            let input = field(rows, id, binding.0)?.map(|c| c.materialize(rows.pages()));
-            (binding.1)(input.transpose()?.as_deref().unwrap_or_default())?
+        Some(Binding::Projection(source, extract, _)) => {
+            let input = field(rows, id, *source)?.map(|c| c.materialize(rows.pages()));
+            extract(input.transpose()?.as_deref().unwrap_or_default())?
         }
-        None => Footprint::All.into(),
+        Some(Binding::GlobalBarrier(_)) => Footprint::All.into(),
+        None => return Err(Error::Schema("unbound ranked footprint")),
     };
     posting.validate().map_err(Error::Schema)?;
     Ok(Arc::new(publishers::resolve(schema, rows, id, posting)?))
@@ -190,14 +192,11 @@ impl FootprintIndex {
         let layer_of = |id: EntityId| stage.or_else(|| schema.prerequisite_stage(id.table()));
         let mut layers = BTreeMap::<_, BTreeMap<_, _>>::new();
         let mut partitions = BTreeMap::<u64, BTreeSet<Item>>::new();
-        // An unbound table cannot supply an authored edge, but its last
-        // pending rank still bounds the clean bridge search in this owner.
         let mut limits = BTreeMap::new();
         for (&item, &cluster) in roots {
             limits.insert(cluster, item.0);
-            if let Some(at) = layer_of(item.1)
-                && sees(item.1)?
-            {
+            let at = layer_of(item.1).ok_or(Error::Schema("unbound ranked footprint"))?;
+            if sees(item.1)? {
                 partitions.entry(cluster).or_default().insert(item);
                 layers.entry(at).or_default().insert(item, cluster);
             }

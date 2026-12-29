@@ -1,0 +1,5 @@
+error: global footprint requires one non-empty reason
+ --> tests/suite/ui/empty_global_reason.rs:3:76
+  |
+3 |         rank = Entry::POSITION, owner = Entry::ACCOUNT, footprint = global(""))]
+  |                                                                            ^^

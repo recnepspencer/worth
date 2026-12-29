@@ -45,7 +45,8 @@ fn nearest(runs: &Arc<AtomicUsize>) -> Schema {
         .relation(RelationDecl::new(PIECE_VIA, PIECE, TEAM).laws(&[one, GraphLaw::SamePartition]))
         .disclosed_with(PIECE, TEAM, PIECE_VIA)
         .aspect(field)
-        .derived(posting)
+        // v2-guard: global-footprint ordered reference for reuse across all prior probes
+        .derived(posting.footprint(RANK, |_| Ok(worth_value::Footprint::All.into())))
         .aspect(open(RANK, MEMBER))
         .aspect(open(WINNER, MEMBER))
         .aspect(open(PIECE_TEAM, PIECE))
@@ -56,8 +57,12 @@ fn nearest(runs: &Arc<AtomicUsize>) -> Schema {
             field: 0,
         })
         .partition_index(PLACED, PIECE_TEAM)
-        .derived(place.ranked(RANK, PIECE_OF, 0))
-        .derived(elect.ranked(RANK, OWNER, 1).reads_indexes())
+        .derived(place.ranked_auto(RANK, PIECE_OF, &[], &[]))
+        .derived(
+            elect
+                .ranked_auto(RANK, OWNER, &[], &[PLACED])
+                .reads_indexes(),
+        )
         .build()
         .unwrap()
 }

@@ -13,7 +13,7 @@ pub struct Rack {
 
 #[derive(WorthProducer)]
 #[worth(producer = "storage.load", evaluation = fresh, output = u64, reads(Rack), required,
-        emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, stage = 0)]
+        emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE)]
 pub struct Load;
 
 #[derive(WorthAction)]
@@ -34,6 +34,9 @@ worth_program! {
 /// A warehouse with one rack on each rank.
 fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>) {
     let (home, _) = Home::<Racks>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Rack::HEIGHT, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Load, Rack>(|r, id, rows| {
             let plan = r.field(id, Rack::PARCELS)?;
             stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)

@@ -64,8 +64,7 @@ impl Target {
     }
 }
 
-/// The targets one commit gathers. Every speculative chain forks the set and
-/// it grows with the commit, so a fork shares it whole.
+/// The targets one commit gathers.
 #[derive(Clone)]
 pub(crate) struct TargetSet(PTree<Target, (), Count, HeapNodeStore>);
 
@@ -85,13 +84,6 @@ impl TargetSet {
         // A target is touched when it wakes and again when it settles.
         if !self.contains(&target) {
             let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Put(target, ())]);
-            self.0 = next;
-        }
-    }
-
-    pub(crate) fn remove(&mut self, target: &Target) {
-        if self.contains(target) {
-            let Ok(next) = std::mem::take(&mut self.0).edit_owned([Edit::Remove(*target)]);
             self.0 = next;
         }
     }

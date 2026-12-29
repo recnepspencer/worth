@@ -20,7 +20,7 @@ pub struct Line {
 
 #[derive(WorthProducer)]
 #[worth(producer = "framing.offset", evaluation = fresh, output = u64, reads(Line), required,
-        rank = Line::POSITION, owner = Line::SHEET, stage = 0)]
+        rank = Line::POSITION, owner = Line::SHEET)]
 pub struct Offset;
 
 #[derive(WorthProducer)]
@@ -58,6 +58,7 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
         .produce::<Trace, Member>(|_, _| Ok(0))
         .produce::<Offset, Line>(|r, id| r.field(id, Line::POSITION))
         .produce::<Dimension, Line>(|r, id| Ok(r.produced::<Offset, _>(id)?.unwrap_or_default()))
+        .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
         .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
         .open()
         .unwrap()

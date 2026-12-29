@@ -37,13 +37,13 @@ pub struct Shavings;
 /// Ranked and scalar: it emits nothing.
 #[derive(WorthProducer)]
 #[worth(producer = "planing.measure", evaluation = fresh, output = u64, reads(Plank),
-        required, rank = Plank::POSITION, owner = Plank::BENCH, stage = 0)]
+        required, rank = Plank::POSITION, owner = Plank::BENCH)]
 pub struct Measure;
 
 #[derive(WorthProducer)]
 #[worth(producer = "planing.plane", evaluation = fresh, output = u64,
         reads(Plank, Shaving), required, emits(Shaving), rank = Plank::POSITION,
-        owner = Plank::BENCH, stage = 1)]
+        owner = Plank::BENCH, after(Measure))]
 pub struct Plane;
 
 #[derive(WorthAction)]
@@ -67,7 +67,7 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
         true => builder.footprint(Plank::GUIDE, |guide: Option<EntityRef<Shaving>>| {
             Footprint::Keys(Vec::new()).referencing(guide.map(|shaving| shaving.id()))
         }),
-        false => builder,
+        false => builder.footprint(Plank::POSITION, |at| Footprint::Keys(vec![at])),
     };
     builder
         .produce::<Measure, Plank>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))

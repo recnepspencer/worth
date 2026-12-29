@@ -6,12 +6,12 @@ pub struct AssignedTo;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.count",evaluation=fresh,output=u64,reads(Inspection,Track),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.allocate",evaluation=fresh,output=u64,reads(Inspection,Track),required,
- emits(AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+ emits(AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, after(Count))]
 pub struct Allocate;
 
 worth_program! {
@@ -28,6 +28,9 @@ worth_program! {
 #[test]
 fn earlier_inspections_supply_assignments_from_a_later_stage() {
     let home = Home::<Assignments>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Split, Booking>(split)
         .produce::<Count, Inspection>(|r, _| {
             let mut count = 0;
@@ -79,6 +82,9 @@ enum Dependency {
 
 fn refused_assignment(dependency: Dependency) {
     let home = Home::<Assignments>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Split, Booking>(split)
         .produce::<Count, Inspection>(move |r, id| {
             if r.field(id, Inspection::TIME)? >= 0 {

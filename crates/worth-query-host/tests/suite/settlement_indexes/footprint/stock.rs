@@ -9,8 +9,8 @@ use super::*;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place",evaluation=fresh,output=SpatialBox<2>,reads(Booking,Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+#[worth(producer="shop.place",evaluation=fresh,output=SpatialBox<2>,reads(Booking), reads_earlier(Span),
+ required,rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Place;
 
 #[derive(WorthProducer)]
@@ -183,10 +183,6 @@ pub(super) fn run(workers: usize, mixed: bool) -> (Snapshots, Vec<u8>) {
     let (s, ids, initial) = start(&home);
     let mut states = vec![];
     let mut record = |s: &Session<Shop>, report: DerivedReport| {
-        assert_eq!(
-            (report.speculated_attempted, report.speculated_rejected),
-            (0, 0)
-        );
         assert_eq!(log.counts.layers.swap(0, SeqCst), 9);
         let mut calls = std::mem::take(&mut *log.counts.calls.lock().unwrap());
         assert_eq!(calls.first(), Some(&0));

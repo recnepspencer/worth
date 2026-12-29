@@ -50,8 +50,8 @@ pub struct Cavities;
 pub struct Strips;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.place", evaluation = fresh, output = SpatialBox<2>, reads(Feature, Cavity),
- required, rank = Feature::POSITION, owner = Feature::PART, stage = 0)]
+#[worth(producer = "plate.place", evaluation = fresh, output = SpatialBox<2>, reads(Feature), reads_earlier(Cavity),
+ required, rank = Feature::POSITION, owner = Feature::PART)]
 pub struct Place;
 #[derive(WorthProducer)]
 #[worth(producer = "plate.machine", evaluation = fresh, output = u64, reads(Feature, Cavity),

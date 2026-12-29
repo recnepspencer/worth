@@ -16,12 +16,12 @@ pub struct Source;
 
 #[derive(WorthProducer)]
 #[worth(producer="calendar.label",evaluation=fresh,output=u64,reads(Marker,Segment),required,
- rank=Booking::POSITION,owner=Booking::TRACK,stage=2)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Label;
 
 #[derive(WorthProducer)]
 #[worth(producer="calendar.boundaries",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span,Marker,Source),rank=Booking::POSITION,owner=Booking::TRACK,stage=1)]
+ emits(Span,Marker,Source),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
@@ -48,6 +48,9 @@ worth_program! {
 fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Calendar> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Calendar>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Boundaries, Booking>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let start = r.field(id, Booking::START)?;

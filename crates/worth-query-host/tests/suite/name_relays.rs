@@ -72,14 +72,14 @@ pub struct Flags;
 /// Writes the runner's flag from the line, or from the previous runner's
 /// name in a relay through the flags, naming nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "relay.signal", evaluation = fresh, output = u64, reads(Line, Runner, Baton),
-        required, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, stage = 0)]
+#[worth(producer = "relay.signal", evaluation = fresh, output = u64, reads(Line, Runner), reads_earlier(Baton),
+        required, emits(Flag), rank = Runner::LEG, owner = Runner::LINE)]
 pub struct Signal;
 
 /// Carries the leg's baton, named while the previous leg's name lives.
 #[derive(WorthProducer)]
 #[worth(producer = "relay.carry", evaluation = fresh, output = u64, reads(Line, Runner, Baton, Flag),
-        required, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, stage = 1)]
+        required, emits(Baton), rank = Runner::LEG, owner = Runner::LINE)]
 pub struct Carry;
 
 #[derive(WorthAction)]
@@ -123,6 +123,9 @@ fn open(names: &Names) -> Home<Relay> {
     let signals = names.clone();
     let names = names.clone();
     Home::<Relay>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Runner::LEG, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Signal, Runner>(move |r, runner, rows| {
             let (line, leg) = (
                 r.field(runner, Runner::LINE)?,

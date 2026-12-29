@@ -32,10 +32,20 @@ fn parallel() -> ExecutionRequestPolicy {
 }
 
 fn ranked() -> SchemaBuilder {
+    ranked_with(RANK, |cell| {
+        let [Value::UInt(rank)] = cell else { panic!() };
+        worth_value::Footprint::Keys(vec![*rank])
+    })
+}
+
+fn ranked_with(
+    source: SchemaAspectId,
+    project: impl Fn(&[Value]) -> worth_value::Footprint + Send + Sync + 'static,
+) -> SchemaBuilder {
     let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
     members()
         .aspect(field)
-        .derived(posting)
+        .derived(posting.footprint(source, move |cell| Ok(project(cell).into())))
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
 }
@@ -102,8 +112,7 @@ impl Twins {
         let (b, right, concurrent, other) = run(1, self.policy);
         assert_eq!(a, b);
         self.reports = [charges.0, other.0];
-        // Every logical counter and commit stage is invariant. Dispatch and
-        // speculation counters describe the individual execution policy.
+        // Every logical counter and commit stage is invariant across worker counts.
         let logical = |d: worth_relational::DerivedReport| {
             (
                 d.loaded_targets,
@@ -245,6 +254,9 @@ fn indexed_items(builder: SchemaBuilder) -> SchemaBuilder {
 }
 
 fn items(probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
+    projected_items(ranked(), probe, overlap)
+}
+fn projected_items(root: SchemaBuilder, probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
     let make = DerivedDecl::tracked(WINNER, move |reads, id| {
         let owner = reads.follow(id, OWNER, 0)?.unwrap();
         let score = reads.get(id, SCORE)?.unwrap();
@@ -304,7 +316,7 @@ fn items(probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
         }
         Ok(DerivedOutput::Inline(vec![Value::UInt(count as u64)]))
     });
-    let (mut builder, mut make) = (ranked().table(ITEM), make);
+    let (mut builder, mut make) = (root.table(ITEM), make);
     if matches!(probe, Probe::History) {
         builder = builder.naming(NamingScheme::new(NAMES));
         for (kind, rule) in [(STRONG, DeleteRule::Block), (WEAK, DeleteRule::Detach)] {
@@ -316,7 +328,7 @@ fn items(probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
     indexed_items(builder).derived(
         make.emits(ITEM)
             .disclosed_emission(ITEM, PARENT)
-            .ranked(RANK, OWNER, 1)
+            .ranked_auto(RANK, OWNER, &[], &[])
             .reads_indexes(),
     )
 }
@@ -343,7 +355,7 @@ fn an_earlier_insertion_retries_only_dependent_probes() {
         assert_eq!(twins.answer(ids[1]), Value::UInt(1));
         // The authored rank projection was already complete before the
         // wave. Only probes of the newly emitted rows need a retry.
-        let reader = if matches!(probe, Probe::Prefix) { 2 } else { 3 };
+        let reader = if matches!(probe, Probe::Prefix) { 2 } else { 4 };
         assert_eq!(count.0.lock().unwrap().calls, [2, reader, 0, 0]);
     }
 }

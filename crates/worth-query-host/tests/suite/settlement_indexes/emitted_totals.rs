@@ -15,12 +15,16 @@ worth_program! {
     entities:[Track,Booking,Span,Marker],
     indexes:[Totals],
     actions:[Edit],
-    producers:[Assign,History],
+    producers:[Early,Assign,History],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
     Ok(Home::<Calendar>::builder(RamMedia::new(disk), config())
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
+        .produce::<Early, Booking>(|_, _| Ok(0))
         .produce_rows::<Assign, Booking>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(

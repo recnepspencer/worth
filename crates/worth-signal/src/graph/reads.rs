@@ -5,7 +5,7 @@
 
 mod region;
 mod replay;
-pub use replay::{OutsidePhase, ReadsClear};
+pub use replay::ReadsClear;
 
 use std::ops::{Deref, RangeInclusive};
 
@@ -14,7 +14,7 @@ use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw, Summary};
 
 use super::recorded::{Recorded, Recording};
-use super::wave::{Lend, Speculation};
+use super::wave::Lend;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::node::NodeId;
@@ -55,7 +55,6 @@ where
     pub(super) inherited_hold: bool,
     deps: Recording<'g, K, G>,
     lend: Option<&'g Lend<'g, K, R>>,
-    speculation: Option<&'g Speculation<K>>,
     /// The piece of work the evaluation runs under.
     work: &'g Work,
     /// The first row read that failed or charge that was refused. Once set,
@@ -73,7 +72,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         (graph, reader): (&'g Graph<K, V, R, N, G>, NodeId),
         previous: &'g Recorded<K, G>,
         external: bool,
-        (lend, speculation): (Option<&'g Lend<'g, K, R>>, Option<&'g Speculation<K>>),
+        lend: Option<&'g Lend<'g, K, R>>,
         work: &'g Work,
     ) -> Self {
         let deps = Recording::new(previous);
@@ -83,7 +82,6 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             external,
             inherited_hold: false,
             lend,
-            speculation,
             work,
             deps,
             failure: None,
@@ -163,7 +161,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     fn observe_index(&mut self, index: usize) -> Result<(), Pending> {
         let graph = self.graph;
         if graph.branch.marks[index] {
-            return Err(self.blocked(index));
+            return Err(Pending(Wait::Blocked(index)));
         }
         self.deps.push(Dep::Node {
             node: index,
@@ -180,8 +178,12 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         match self.source(source)?.producer_of(key) {
             Some((node, _)) => self.get(self.graph.id(node)).map(Some),
             None => {
-                self.graph
-                    .note_unbound(self.speculation, (key, self.reader));
+                if let Some(missing) = &self.graph.branch.scratch.unbound {
+                    missing
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert((key.clone(), self.reader));
+                }
                 Ok(None)
             }
         }
@@ -342,13 +344,6 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     fn fail(&mut self, error: N::Error) -> Pending {
         self.failure.get_or_insert(StoreFault::Storage(error));
         Pending(Wait::SourceRead)
-    }
-
-    fn blocked(&self, index: usize) -> Pending {
-        if let Some(observed) = self.speculation {
-            observed.blocked.get_or_init(|| ());
-        }
-        Pending(Wait::Blocked(index))
     }
 
     /// The revision the reads answer at. This observation is absent from

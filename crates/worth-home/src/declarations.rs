@@ -157,15 +157,19 @@ impl Declarations {
         // outputs or WAL records. Bind the cache separately to both.
         // Scoped box unions use four words per corner in reverse postings.
         let mut digest = Derivation::new(Domain::Declarations)
-            .fixed(b"footprints-v4")
+            .fixed(b"footprints-v5")
             .fixed(&binding.0)
             .fixed(&binding.1);
         let mut present = false;
         for (ordinal, decl) in decl_numbers(outputs) {
-            if let Some((field, version)) = decl.footprint_binding() {
+            if decl.is_global_barrier() {
+                present = true;
+                digest = digest.fixed(&ordinal.to_le_bytes()).fixed(&[0]);
+            } else if let Some((field, version)) = decl.footprint_binding() {
                 present = true;
                 digest = digest
                     .fixed(&ordinal.to_le_bytes())
+                    .fixed(&[1])
                     .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                     .fixed(&field.get().to_le_bytes())
                     .u64(version);

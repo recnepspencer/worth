@@ -10,7 +10,7 @@ const UNITS: u64 = 1 << 20;
 /// A draft of `count` independent members, whose outputs `producer` makes.
 fn drafted(producer: DerivedDecl, count: u64) -> (Tx, Vec<EntityId>) {
     let schema = indexed_items(ranked().table(ITEM))
-        .derived(producer.ranked(RANK, OWNER, 1).reads_indexes());
+        .derived(producer.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes());
     let db = Race::new(schema.build().unwrap());
     let mut tx = db.begin(&db.genesis, 1);
     let team = tx

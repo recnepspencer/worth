@@ -101,7 +101,6 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         .and_then(Acted::executed)
         .unwrap();
     let report = receipt.derived();
-    assert_eq!(report.speculated_attempted, 0);
     let calls = calls.lock().unwrap();
     if first == 0 {
         assert_eq!(calls.first(), Some(&0));
@@ -153,7 +152,7 @@ pub struct Line {
 }
 #[derive(WorthProducer)]
 #[worth(producer="shop.offset",evaluation=fresh,output=u64,reads(Line),required,
- rank=Line::POSITION,owner=Line::SHEET,stage=0)]
+ rank=Line::POSITION,owner=Line::SHEET)]
 pub struct Offset;
 #[derive(WorthProducer)]
 #[worth(producer="shop.dimension",evaluation=fresh,output=u64,reads(Line),required,
@@ -181,6 +180,7 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
             Home::<Workshop>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
                 .produce::<Offset, Line>(|r, id| r.field(id, Line::POSITION))
                 .produce::<Dimension, Line>(|r, id| Ok(r.produced::<Offset, _>(id)?.unwrap()))
+                .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
                 .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
                 .footprint(Booking::START, move |key| {
                     projected.layers.fetch_add(1, SeqCst);

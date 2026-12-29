@@ -63,55 +63,55 @@ pub struct Parts;
 #[derive(WorthProducer)]
 #[worth(producer = "cut.feature", evaluation = fresh, output = u64,
     reads(Contribution), required, emits(FeatureRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 0)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME)]
 pub struct Feature;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.discover", evaluation = fresh, output = u64,
     reads(Contribution), required, emits(Discovery),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 1)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Feature))]
 pub struct Discover;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.influence", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 2)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Discover))]
 pub struct Influence;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.instance", evaluation = fresh, output = u64,
     reads(Contribution), required, emits(Part, PartOf),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 3, footprint = Influence)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence)]
 pub struct Instance;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.evaluate_member", evaluation = fresh, output = u64,
     reads(Part), required, emits(ResultRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 4)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME)]
 pub struct EvaluateMember;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.member_summary", evaluation = fresh, output = u64,
     reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 5)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(EvaluateMember))]
 pub struct MemberSummary;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.project_member_boundary", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 5)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Instance))]
 pub struct ProjectMemberBoundary;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.named_support", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 5)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Instance))]
 pub struct NamedSupport;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.project_boundary", evaluation = fresh, output = u64,
     reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, stage = 6)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, after(MemberSummary))]
 pub struct ProjectBoundary;
 
 #[derive(WorthProducer)]

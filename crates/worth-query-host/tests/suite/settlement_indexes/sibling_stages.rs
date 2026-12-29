@@ -27,7 +27,7 @@ pub struct Times;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.split",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Inspection,Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+ emits(Inspection,Span),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Split;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.inspect",evaluation=fresh,output=u64,reads(Inspection,Span,Segment),required,
@@ -98,6 +98,9 @@ fn schedule(
 ) -> Home<Schedule> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Split, Booking>(split)
         .produce_rows::<Inspect, Inspection>(move |r, id, rows| {
             let track = r.field(id, Inspection::TRACK)?;
@@ -298,7 +301,7 @@ mod links;
 mod prefix;
 
 #[test]
-fn the_commit_reports_reused_rank_chains_through_the_session() {
+fn the_commit_reports_parallel_siblings_through_the_session() {
     let home = schedule(
         &RamDisk::new(),
         8,
@@ -334,11 +337,8 @@ fn the_commit_reports_reused_rank_chains_through_the_session() {
     assert_eq!(split.since(before_split).executions, 2);
     assert_eq!(inspect.since(before_inspect).executions, 4);
     assert_eq!(event.since(before_event).executions, 4);
-    assert_eq!(report.max_in_flight, 2);
-    assert!(report.speculated_accepted >= 4, "{report:?}");
-    assert_eq!(report.speculated_attempted, report.speculated_accepted);
-    assert_eq!(report.speculated_rejected, 0);
-    assert!(report.retained_across_rescan > 0);
-    assert!(report.settlement_waves < report.phases as usize);
+    assert_eq!(report.max_in_flight, 4);
+    assert_eq!(report.dag_waves, 1);
+    assert_eq!(report.dag_nodes_executed, 2);
 }
 mod authored;

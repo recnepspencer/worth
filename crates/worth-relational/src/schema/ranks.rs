@@ -204,12 +204,7 @@ fn inherit(
     parent: Order,
     local: Option<SchemaAspectId>,
 ) -> Result<Order, Error> {
-    let Order::Ranked {
-        field,
-        owner,
-        stage,
-    } = parent
-    else {
+    let Order::Ranked { field, owner, .. } = parent else {
         return match decl.order {
             Order::Unranked => Ok(Order::Unranked),
             Order::Index(_) | Order::Ranked { .. } => Err(Error::Schema(
@@ -217,36 +212,23 @@ fn inherit(
             )),
         };
     };
-    let stage = match decl.order {
+    match decl.order {
         Order::Ranked {
             field: key,
             owner: via,
-            stage: at,
+            ..
         } => {
-            let matches_root = (key, via) == (field, owner);
-            let matches_local = key != field && local == Some(key);
-            if (!decl.automatic && at <= stage) || !(matches_root || matches_local) {
-                return Err(Error::Schema("expected a later stage of the emitting root"));
+            if (key, via) != (field, owner) && !(key != field && local == Some(key)) {
+                return Err(Error::Schema("expected the rank of the emitting root"));
             }
-            at
         }
-        Order::Unranked if decl.keyed() && decl.terminal.is_none() => {
-            decl.automatic = true;
-            let next = stage
-                .checked_add(1)
-                .ok_or(Error::Schema("no stage after emitting writer"))?;
-            decl.order = Order::Ranked {
-                field,
-                owner,
-                stage: next,
-            };
-            next
-        }
+        Order::Unranked if decl.keyed() && decl.terminal.is_none() => {}
         Order::Unranked | Order::Index(_) => return Ok(decl.order),
-    };
-    Ok(Order::Ranked {
+    }
+    decl.order = Order::Ranked {
         field,
         owner,
-        stage,
-    })
+        stage: 0,
+    };
+    Ok(decl.order)
 }

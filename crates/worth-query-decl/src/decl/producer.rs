@@ -82,8 +82,9 @@ pub struct ProducerDecl {
     emission: Option<Emission>,
     memo: Option<MemoFootprint>,
     required: bool,
-    rank: Option<(FieldId, FieldId, u16)>,
-    automatic: bool,
+    rank: Option<(FieldId, FieldId)>,
+    earlier: &'static [&'static str],
+    global: Option<&'static str>,
     footprint: Option<&'static str>,
     upstream: &'static [&'static str],
     coupled: &'static [&'static str],
@@ -110,7 +111,8 @@ impl ProducerDecl {
             required: false,
             rank: None,
             footprint: None,
-            automatic: false,
+            earlier: &[],
+            global: None,
             upstream: &[],
             coupled: &[],
             reproducibility: Reproducibility::Exact,
@@ -210,16 +212,14 @@ impl ProducerDecl {
     /// a rank and `earlier()` excludes that entire rank.
     ///
     /// An emitted subject can name its root's fields directly. Its stage
-    /// must follow its writer. Without an explicit stage a keyed writer
-    /// inherits the next stage by default. Register
+    /// follows its writer and declared inputs automatically. Register
     /// it with `HomeBuilder::produce_terminal_rows` to see all settled ranks
     /// instead. An indexed probe sees earlier stages through the subject's
     /// own rank, and its own stage only for strictly lower ranks.
-    pub const fn ranked<E, C: WorthEntity, O, const R: u16, const P: u16>(
+    pub const fn ranked_auto<E, C: WorthEntity, O, const R: u16, const P: u16>(
         self,
         rank: FieldRef<E, u64, R>,
         owner: FieldRef<C, O, P>,
-        stage: u16,
     ) -> Self
     where
         E: WorthEntity,
@@ -234,35 +234,49 @@ impl ProducerDecl {
             "rank requires a disclosure owner"
         );
         Self {
-            rank: Some((rank.id(), owner.id(), stage)),
-            automatic: false,
+            rank: Some((rank.id(), owner.id())),
             ..self
         }
     }
 
-    /// Derive the stage from the emitting writers and named scalar inputs.
-    pub const fn ranked_auto<
-        E: WorthEntity,
-        C: WorthEntity,
-        O: FieldType,
-        const R: u16,
-        const P: u16,
-    >(
-        self,
-        rank: FieldRef<E, u64, R>,
-        owner: FieldRef<C, O, P>,
-    ) -> Self {
+    /// Tables read only on earlier ranks, included in the full read set for disclosure.
+    pub const fn reads_earlier(self, tables: &'static [&'static str]) -> Self {
+        assert!(self.rank.is_some(), "earlier reads require rank");
         Self {
-            automatic: true,
-            ..self.ranked(rank, owner, 0)
+            earlier: tables,
+            ..self
         }
+    }
+
+    pub const fn earlier_tables(&self) -> &'static [&'static str] {
+        self.earlier
+    }
+
+    /// Explicitly serialize this stage across ranks in its partition.
+    pub const fn global_barrier(self, reason: &'static str) -> Self {
+        assert!(
+            self.rank.is_some() && self.footprint.is_none() && self.global.is_none(),
+            "declare one ranked footprint"
+        );
+        assert!(
+            !reason.trim_ascii().is_empty(),
+            "global footprint requires a non-empty reason"
+        );
+        Self {
+            global: Some(reason),
+            ..self
+        }
+    }
+
+    pub const fn global_reason(&self) -> Option<&'static str> {
+        self.global
     }
 
     /// Project this root's stage from a strictly earlier required output.
     pub const fn footprint_from<S: WorthProducer>(self) -> Self {
         assert!(
-            self.rank.is_some(),
-            "a stage footprint needs a ranked producer"
+            self.rank.is_some() && self.global.is_none() && self.footprint.is_none(),
+            "declare one ranked footprint"
         );
         Self {
             footprint: Some(S::NAME),
@@ -283,12 +297,8 @@ impl ProducerDecl {
         self.upstream
     }
 
-    pub const fn automatic_stage(&self) -> bool {
-        self.automatic
-    }
-
-    /// The authored rank field, owner reference and stage (zero before inference).
-    pub const fn rank(&self) -> Option<(FieldId, FieldId, u16)> {
+    /// The authored rank field and owner reference.
+    pub const fn rank(&self) -> Option<(FieldId, FieldId)> {
         self.rank
     }
 

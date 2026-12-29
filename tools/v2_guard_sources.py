@@ -191,6 +191,66 @@ def check_fns(guard: Findings, rel: str, code: str) -> None:
             guard.error(where, f"pub fn `{fn.name}` has {len(fn.args)} positional args (cap {MAX_PUB_ARGS})")
 
 
+RANKED_ATTRIBUTE = re.compile(r"#\s*\[\s*worth\s*\(")
+PROJECTION = re.compile(r"\b(?:stage_)?footprint(?:_versioned)?\s*(?:::\s*<[^()]*>)?\s*\(")
+BARE_ALL = re.compile(
+    r"(?:return\s+)?(?:Ok\s*\()?\s*(?:\w+\s*::\s*)*Footprint\s*::\s*All"
+    r"(?:\s*\.\s*into\s*\(\s*\))?\s*\)?\s*;?\s*")
+
+
+def unconditional_all(body: str) -> bool:
+    """Recognize a direct return or tail expression, including block closures."""
+    body = body.strip()
+    if body.startswith("{") and body.endswith("}"):
+        body = body[1:-1].strip()
+    # A branch or early exit can narrow the universal extent to one input.
+    if re.search(r"\b(?:if|match|loop|while|for)\b|\?", body):
+        return False
+    return bool(BARE_ALL.fullmatch(body.rstrip(";").rsplit(";", 1)[-1].strip()))
+
+
+@per_file
+def check_ranked_footprints(guard: Findings, rel: str, raw: str) -> None:
+    """Scan declarations and projections, including consumer and court code."""
+    if "stage" not in raw and "Footprint" not in raw:
+        return
+    code = sanitize(raw)
+    for attr in RANKED_ATTRIBUTE.finditer(code):
+        end = matching(code, attr.end() - 1, "(", ")")
+        if any(re.match(r"\s*stage\s*=", arg) for arg in split_top(code[attr.end():end])):
+            if rel != "crates/worth-macros/tests/suite/ui/manual_ranked_stage.rs":
+                guard.error(f"{rel}:{line_of(code, attr.start())}", "manual ranked stage is banned")
+    if "Footprint" not in code or "All" not in code:
+        return
+
+    def check_body(offset: int, body: str) -> None:
+        if not unconditional_all(body):
+            return
+        line = line_of(code, offset)
+        previous = raw.splitlines()[line - 2] if line > 1 else ""
+        if not re.fullmatch(r"\s*//\s*v2-guard: global-footprint\s+\S.*", previous):
+            guard.error(f"{rel}:{line}", "unconditional Footprint::All requires a global-footprint reason")
+
+    named = {"footprint", "stage_footprint", "footprint_versioned"}
+    for call in PROJECTION.finditer(code):
+        end = matching(code, call.end() - 1, "(", ")")
+        args = split_top(code[call.end():end].rstrip().rstrip(","))
+        if not args:
+            continue
+        project = args[-1].strip()
+        closure = re.match(r"(?:move\s*)?\|[^|]*\|\s*(?:->[^{}]+)?", project)
+        if closure:
+            check_body(call.start(), project[closure.end():])
+        elif re.fullmatch(r"(?:\w+::)*\w+", project):
+            named.add(project.split("::")[-1])
+    for m in re.finditer(r"\bfn\s+(?P<name>\w+)\s*(?=\()", code):
+        if m.group("name") in named:
+            fn = Fn(code, m)
+            if fn.body:
+                start, end = fn.body
+                check_body(m.start(), code[start:end + 1])
+
+
 @per_file
 def check_serde_default(guard: Findings, rel: str, raw: str) -> None:
     """Over every file of a package, tests included: attributes are code, so
@@ -226,6 +286,11 @@ def written_files(top: pathlib.Path) -> list[pathlib.Path]:
 
 class SourceChecks(Findings):
     # -- sources -------------------------------------------------------------
+    def check_ranked_contracts(self, member: str) -> None:
+        for path in self.tree.rust(ROOT / member):
+            if "target" not in path.parts:
+                check_ranked_footprints(self, self.rel(path), self.tree.read(path))
+
     def check_crate(self, name: str, crate: pathlib.Path) -> None:
         src_files = self.tree.rust(crate / "src")
         self.loc[name] = sum(self.tree.read(p).count("\n") for p in src_files)

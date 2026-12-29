@@ -20,8 +20,6 @@ type Observes<'a> = &'a dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>;
 
 /// What to do when an evaluation read an output the graph does not hold.
 pub(crate) enum Demand<'a> {
-    /// Leave the graph as it is: a private attempt is given up instead.
-    Refuse,
     /// Start the outputs' targets as `rows` hold them, and run only the
     /// evaluations that asked for them again.
     Extend(&'a RowSpace),
@@ -113,7 +111,6 @@ impl DerivedState {
         expanded.held = std::mem::take(&mut self.held);
         expanded.settled_head = self.settled_head.take();
         expanded.changed_targets = std::mem::take(&mut self.changed_targets);
-        expanded.crossed_targets = std::mem::take(&mut self.crossed_targets);
         expanded.prior_children = std::mem::take(&mut self.prior_children);
         expanded.prior_rows = std::mem::take(&mut self.prior_rows);
         *self = expanded;
@@ -135,7 +132,7 @@ impl DerivedState {
         };
         let (wanted, unfed) = self.demanded(schema, &backing, nodes)?;
         let needed = wanted.iter().any(|target| !backing.holds(target));
-        if !needed || matches!(demand, Demand::Refuse) {
+        if !needed {
             self.graph.track_unbound_producers();
             self.backing = Some(backing);
             return Ok(needed);
@@ -145,7 +142,6 @@ impl DerivedState {
         }
         backing.check(schema)?;
         match demand {
-            Demand::Refuse => {}
             Demand::Extend(rows) => {
                 // The rest of the wave answered from what it read.
                 let (unfed, fed): (Vec<_>, Vec<_>) =

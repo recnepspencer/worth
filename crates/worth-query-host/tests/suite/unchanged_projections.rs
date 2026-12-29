@@ -50,12 +50,12 @@ pub struct Dimension {
 
 #[derive(WorthProducer)]
 #[worth(producer = "drive.project", evaluation = fresh, output = u64, reads(Feature, Settings),
-    required, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, stage = 0)]
+    required, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE)]
 pub struct Project;
 
 #[derive(WorthProducer)]
 #[worth(producer = "drive.shape", evaluation = fresh, output = u64, reads(Feature), required,
-    rank = Feature::POSITION, owner = Feature::MACHINE, stage = 1)]
+    rank = Feature::POSITION, owner = Feature::MACHINE, after(Project))]
 pub struct Shape;
 
 #[derive(WorthProducer)]
@@ -100,6 +100,9 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
     let (project, shape, annotate) = (ran.clone(), ran.clone(), ran.clone());
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Drives>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Feature::POSITION, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
         .produce_rows::<Project, Feature>(move |r, id, rows| {
             let settings = r.field(id, Feature::SETTINGS)?;
             let (width, travel) = (
