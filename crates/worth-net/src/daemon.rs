@@ -157,10 +157,21 @@ impl<P: WorthProgram> WorthNetDaemon<P> {
         let Some(executor) = &mut self.executor else {
             return Ok(());
         };
-        while let Some((_, result)) = executor.drain(self.server.policy().drain_timeout)? {
-            result.ok_or(Error::Transport)??;
+        // One failed turn may have a sibling still using the home.
+        let mut outcome = Ok(());
+        loop {
+            match executor.drain(self.server.policy().drain_timeout) {
+                Ok(Some((_, result))) => {
+                    if outcome.is_ok() {
+                        outcome = result
+                            .ok_or(Error::Transport)
+                            .and_then(|r| r.map_err(Error::Host));
+                    }
+                }
+                Ok(None) => return outcome,
+                Err(error) => return outcome.and(Err(error.into())),
+            }
         }
-        Ok(())
     }
     fn timeout(&self) -> Result<Option<Duration>, Error> {
         let now = self.server.now()?;

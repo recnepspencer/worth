@@ -53,7 +53,7 @@ fn pkce_verifies(verifier: &str, challenge: &[u8]) -> bool {
 }
 
 impl IdentityHome {
-    /// Holds `request` for ten minutes, under an id for the login page.
+    /// Holds `request` for the configured transaction lifetime, under an id for the login page.
     pub(crate) fn begin_authorization(&self, request: &AuthRequest) -> Result<TxId, Error> {
         let tx = TxId::draw()?;
         let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;

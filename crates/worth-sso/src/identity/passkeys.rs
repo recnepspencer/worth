@@ -86,7 +86,7 @@ pub(super) fn assert_passkey(
 
 impl IdentityHome {
     /// Draws a challenge for one ceremony of `kind`, to be answered within
-    /// five minutes by `subject`'s passkey, or by any for a sign-in.
+    /// the configured ceremony lifetime by `subject`'s passkey, or by any for a sign-in.
     pub(crate) fn begin_ceremony(
         &self,
         kind: u8,

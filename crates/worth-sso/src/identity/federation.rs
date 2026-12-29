@@ -111,7 +111,7 @@ impl IdentityHome {
         })
     }
 
-    /// Holds a sign-in at `provider` for ten minutes, under its `state`.
+    /// Holds a sign-in at `provider` for the configured transaction lifetime, under its `state`.
     pub(crate) fn begin_federation(
         &self,
         provider: &str,
