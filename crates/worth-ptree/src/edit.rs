@@ -189,8 +189,14 @@ fn merged<K: Ord, V>(mut entries: Vec<(K, V)>, mut changes: Vec<Change<K, V>>) -
             }
             (Ok(i), None) => {
                 entries.remove(i);
+                entries.shrink_to_fit();
             }
-            (Err(i), Some(value)) => entries.insert(i, (key, value)),
+            (Err(i), Some(value)) => {
+                // A fresh or copied leaf can stay resident with just this posting.
+                // Reuse spare capacity without growing the buffer geometrically.
+                entries.reserve_exact(1);
+                entries.insert(i, (key, value));
+            }
             (Err(_), None) => {}
         }
         return entries;
