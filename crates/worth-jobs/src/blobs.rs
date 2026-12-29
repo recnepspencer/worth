@@ -175,7 +175,11 @@ impl<P: JobProgram> JobHost<P> {
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let job = session.compute_job(ExecutionBudget::bounded(bound, bound))?;
+        let job = session.compute_job(
+            ExecutionBudget::bounded(bound, bound),
+            stop.cloned()
+                .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
+        )?;
         reader
             .seek(SeekFrom::Start(offset))
             .map_err(|_| Error::Corrupt)?;
@@ -184,9 +188,6 @@ impl<P: JobProgram> JobHost<P> {
             ctx.charge(count.div_ceil(65536).max(1), count)?;
             let mut bytes = vec![0; size];
             for chunk in bytes.chunks_mut(65536) {
-                if stop.is_some_and(CancellationToken::is_cancelled) {
-                    return Err(worth_query_host::Error::LeaseChanged);
-                }
                 ctx.check_stop()?;
                 let mut rest = chunk;
                 while !rest.is_empty() {
