@@ -11,7 +11,7 @@ mod matcher;
 mod search;
 
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
-use worth_exec::{issue_root_work, CancellationSource};
+use worth_exec::CancellationSource;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{QueryDecl, QueryParam, WorthQuery};
 use worth_value::encode_column;
@@ -170,9 +170,8 @@ fn page<E>(
             None
         }
     };
-    let work = issue_root_work(
-        pinned.core.config.engine.worker_policy(),
-        pinned.core.config.execution_budget,
+    let work = pinned.core.config.engine.worker_pool().issue_root_work(
+        pinned.core.config.execution.query_budget(),
         CancellationSource::new().token(),
     );
     let found = matcher.page_rows(&paging, after.as_ref(), &work)?;

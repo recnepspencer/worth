@@ -362,7 +362,13 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
 #[test]
 fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([9; 32]));
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([9; 32])).maintenance(
+        worth_query_host::MaintenancePolicy {
+            expired_records: std::num::NonZeroUsize::MIN,
+            continuation: worth_query_host::TickSpan::from_millis(3).unwrap(),
+            ..Default::default()
+        },
+    );
     let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let mut work = home.home_work(|| {}).unwrap();
@@ -373,11 +379,38 @@ fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
     assert!(work.wake_deadline().unwrap() > soon);
     session
         .act::<Begin, _>(Run::Fresh, session.principal(), None, |d| {
-            let challenge = text("login:00");
-            d.write_expiring_record(Ceremony { challenge, kind: 1 }, soon)
+            for name in ["login:00", "login:01", "login:02"] {
+                d.write_expiring_record(
+                    Ceremony {
+                        challenge: text(name),
+                        kind: 1,
+                    },
+                    soon,
+                )?;
+            }
+            Ok(())
         })
         .and_then(Acted::executed)
         .unwrap();
     assert!(work.advance(None, &|e| panic!("{e}")).unwrap().is_empty());
     assert_eq!(work.wake_deadline(), Some(soon));
+    let never = |error: &worth_query_host::Error| panic!("{error}");
+    clock.advance(Duration::from_secs(5)).unwrap();
+    for _ in 0..2 {
+        let (job, run) = work.advance(None, &never).unwrap().pop().unwrap();
+        work.complete(job, run(), &never).unwrap();
+        assert!(work.advance(None, &never).unwrap().is_empty());
+        assert_eq!(
+            work.wake_in(home.clock().unwrap()),
+            Some(Duration::from_millis(3))
+        );
+        clock.advance(Duration::from_millis(3)).unwrap();
+    }
+    assert_eq!(
+        home.storage()
+            .retire_expired_records(10)
+            .unwrap()
+            .rows_retired,
+        1
+    );
 }

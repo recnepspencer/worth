@@ -8,10 +8,10 @@
 
 use std::sync::Arc;
 
-use worth_store::{BlobId, BlobSweep, ReclaimLimits, ReclaimReport};
+use worth_store::{BlobId, BlobSweep, ReclaimLimits};
 use worth_value::Timestamp;
 
-use super::Reachability;
+use super::{BlobReclamation, Reachability};
 use crate::{Error, Home};
 use worth_relational::{admit, CheckpointOp};
 use worth_relational::{DbRoot, RowKey, Scope, StagedBlobId, SystemCluster};
@@ -72,11 +72,11 @@ impl Home {
     /// Retire one batch of expired uploads, then collect against a durable
     /// cut. Recovery must never replay an extractor against a blob already
     /// collected because a later WAL entry removed its last branch.
-    pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
+    pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<BlobReclamation, Error> {
         let pass = admit::<CheckpointOp>(&self.shared.admission)?;
         self.log_incarnation(&pass)?;
         self.store().check_checkpoint(self.store().last_lsn())?;
-        let more_uploads = self.expire_uploads()?;
+        let (uploads_retired, more_uploads) = self.expire_uploads()?;
         // Held to the end: no other checkpoint moves the blobs under a pass.
         let _one = self.checkpoint_guard()?;
         pass.recheck(&self.shared.admission)?;
@@ -152,6 +152,9 @@ impl Home {
                 blobs,
                 expires: cut.expires,
             });
-        Ok(report)
+        Ok(BlobReclamation {
+            report,
+            uploads_retired,
+        })
     }
 }

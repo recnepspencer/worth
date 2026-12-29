@@ -21,9 +21,6 @@ use worth_relational::{posture_key, HomePosture, SchedulePosture, StoredCell};
 use worth_relational::{schedule_key, schedules_range, Definition};
 use worth_relational::{DbRoot, Tx};
 
-/// Bounds one call's catch-up firings of one schedule.
-const MAX_CATCH_UP: usize = 1024;
-
 /// One firing and the commit that recorded it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -159,7 +156,7 @@ impl Home {
                 let tx = self.begin_tx(&pass, tick.branch, None)?;
                 fire(&pass, tx, id, now, run)
             };
-            for _ in 0..MAX_CATCH_UP {
+            for _ in 0..self.shared.config.schedule.catch_up.get() {
                 match attempt() {
                     Ok(Some(receipt)) => fired.push(receipt),
                     Ok(None) => break,

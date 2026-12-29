@@ -2,6 +2,7 @@
 //! execution of one turn is an obligation. A start confers no authority
 //! to send, fire or renew: those checks still run at the durable cut.
 use super::{Error, Home, MAIN};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{sync::Arc, time::Duration};
 use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue, WorkLaneMask};
 use worth_signal::{
@@ -10,14 +11,6 @@ use worth_signal::{
 };
 use worth_value::Timestamp;
 
-const MAINTENANCE: TickSpan = match TickSpan::from_secs(60) {
-    Some(s) => s,
-    None => TickSpan::ONE,
-};
-const RETRY: TickSpan = match TickSpan::from_millis(250) {
-    Some(s) => s,
-    None => TickSpan::ONE,
-};
 type Input = (Option<Tick>, u64);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +24,7 @@ pub enum HomeTask {
 pub struct IssuedWork {
     task: HomeTask,
     token: CompletionToken,
+    more: Option<Arc<AtomicBool>>,
 }
 impl IssuedWork {
     pub fn task(&self) -> HomeTask {
@@ -69,12 +63,16 @@ fn report_failure(error: Error, on_error: &dyn Fn(&Error)) -> Result<(), Error> 
 }
 
 impl Lane {
-    fn declare(graph: &mut EdgeGraph<Input>, at: Option<Tick>) -> Result<Self, Error> {
+    fn declare(
+        graph: &mut EdgeGraph<Input>,
+        at: Option<Tick>,
+        retry: TickSpan,
+    ) -> Result<Self, Error> {
         let input = graph.add_input((at, 0)).map_err(signal)?;
         let policy = AsyncPolicy {
             retry: RetryPolicy {
                 limit: RetryLimit::WhileDemanded,
-                backoff: Backoff::Fixed(RETRY),
+                backoff: Backoff::Fixed(retry),
             },
             ..AsyncPolicy::once()
         };
@@ -121,6 +119,9 @@ pub struct HomeWork<P> {
     lease: Deadline,
     retry: Deadline,
     refresh: bool,
+    // An overdue record already counted by a bounded pass must not
+    // bypass the yield on the next sample.
+    continuing: bool,
 }
 
 impl<P> Home<P> {
@@ -141,11 +142,12 @@ impl<P> HomeWork<P> {
     fn new(home: Home<P>, roots: DeliveryCursor<WorkLaneMask>) -> Result<Self, Error> {
         let now = tick_of(home.clock()?);
         let mut graph = EdgeGraph::new();
-        let at = now.after(MAINTENANCE);
+        let at = now.after(home.core.config.engine.maintenance_policy().cadence);
+        let retry = home.core.config.engine.schedule_policy().retry;
         let lanes = [
-            (HomeTask::Schedules, Lane::declare(&mut graph, None)?),
-            (HomeTask::Effect, Lane::declare(&mut graph, None)?),
-            (HomeTask::Maintenance, Lane::declare(&mut graph, at)?),
+            (HomeTask::Schedules, Lane::declare(&mut graph, None, retry)?),
+            (HomeTask::Effect, Lane::declare(&mut graph, None, retry)?),
+            (HomeTask::Maintenance, Lane::declare(&mut graph, at, retry)?),
         ];
         Ok(HomeWork {
             roots,
@@ -155,6 +157,7 @@ impl<P> HomeWork<P> {
             lanes,
             home,
             refresh: true,
+            continuing: false,
         })
     }
 }
@@ -202,6 +205,7 @@ impl<P: 'static> HomeWork<P> {
         let mut turns: Vec<HomeTurn<'a>> = Vec::new();
         for job in self.plan(driver.is_some(), on_error)? {
             let (home, driver) = (self.home.clone(), driver.clone());
+            let more = job.more.clone();
             let run = move || match job.task {
                 HomeTask::Schedules => {
                     let mut failures = Vec::new();
@@ -215,7 +219,13 @@ impl<P: 'static> HomeWork<P> {
                     .effects()
                     .drive_effects(driver.as_deref().ok_or(Error::LiveClosed)?, 1)
                     .map(drop),
-                HomeTask::Maintenance => home.storage().maintain(),
+                HomeTask::Maintenance => {
+                    let pending = home.storage().maintain()?;
+                    if let Some(more) = more {
+                        more.store(pending, Ordering::Release);
+                    }
+                    Ok(())
+                }
             };
             turns.push((job, Box::new(run)));
         }
@@ -266,7 +276,9 @@ impl<P: 'static> HomeWork<P> {
             }
         }
         batch.set(self.lease.input, (None, 0));
-        let deadline = backoff.then(|| now.after(RETRY)).flatten();
+        let deadline = backoff
+            .then(|| now.after(self.home.core.config.engine.schedule_policy().retry))
+            .flatten();
         batch.set(self.retry.input, (deadline, 0));
         self.commit(batch)?;
         let jobs = self.issue()?;
@@ -304,7 +316,7 @@ impl<P: 'static> HomeWork<P> {
                 batch.set(lane.input, (at.map(|t| overdue(t, now, prior.0)), prior.1));
             }
         }
-        if let Some(t) = exp {
+        if let Some(t) = exp.filter(|t| !self.continuing || *t > now) {
             let prior = self.peek(maint.input)?;
             if prior.0.is_none_or(|old| t < old) {
                 batch.set(maint.input, (Some(overdue(t, now, prior.0)), prior.1));
@@ -331,6 +343,7 @@ impl<P: 'static> HomeWork<P> {
             jobs.push(IssuedWork {
                 task: *task,
                 token: token.clone(),
+                more: (*task == HomeTask::Maintenance).then(Arc::default),
             });
         }
         Ok(jobs)
@@ -357,8 +370,16 @@ impl<P: 'static> HomeWork<P> {
     fn finish(&mut self, job: IssuedWork, backoff: bool) -> Result<(), Error> {
         let now = tick_of(self.home.clock()?);
         let next_maint = if !backoff && job.task == HomeTask::Maintenance {
-            let base = now.after(MAINTENANCE);
+            let policy = self.home.core.config.engine.maintenance_policy();
+            self.continuing = job.more.is_some_and(|more| more.load(Ordering::Acquire));
+            let delay = if self.continuing {
+                policy.continuation.min(policy.cadence)
+            } else {
+                policy.cadence
+            };
+            let base = now.after(delay);
             match self.home.core.rel.next_record_expiry()?.map(tick_of) {
+                Some(t) if t <= now && self.continuing => base,
                 Some(t) if t <= now => Some(now),
                 Some(t) => Some(base.map_or(t, |b| b.min(t))),
                 None => base,
