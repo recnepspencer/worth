@@ -17,9 +17,6 @@ use crate::home::Core;
 use crate::schema::{bounds, ordered_value, EntityLayout, IndexPlan, Predicate};
 use crate::Error;
 
-/// More alternatives than this route by the range around them all.
-const ROUTED_POINTS: usize = 64;
-
 /// The selector routing commits to a live run of `access`; `None` when
 /// nothing bounds the rows it admits.
 pub(super) fn selector(
@@ -32,7 +29,7 @@ pub(super) fn selector(
         Some(QueryBound::Keys { field, ranges }) => {
             let around;
             let ranges = match ranges.as_slice() {
-                [(low, _), .., (_, high)] if ranges.len() > ROUTED_POINTS => {
+                [(low, _), .., (_, high)] if ranges.len() > core.config.query.routed_points => {
                     around = [(low.clone(), high.clone())];
                     &around[..]
                 }

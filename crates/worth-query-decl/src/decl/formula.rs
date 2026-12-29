@@ -270,7 +270,12 @@ fn admit_in(
     expected: &ExpressionType,
 ) -> Result<(AdmittedExpression, ExpressionSchema), FormulaRefusal> {
     let schema = admitted_schema(fields, owner).map_err(FormulaRefusal::whole)?;
-    let admitted = BoundExpression::admit(source, &schema, Some(expected))?;
+    let admitted = BoundExpression::admit(
+        source,
+        &schema,
+        Some(expected),
+        worth_expr::ExpressionProfile::interactive(),
+    )?;
     Ok((admitted, schema))
 }
 

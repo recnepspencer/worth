@@ -122,8 +122,8 @@ pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate
 pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
-    CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
-    WALK_BUDGET,
+    CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, RelationalLimits, SharedCounters,
+    Snapshot,
 };
 pub use indexes::text_policy;
 pub use reader::Reader;
@@ -161,7 +161,8 @@ pub use rows::{
     MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow, RowChange, RowKey,
     RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SpillKind, SpillRef, StoredCell,
     StoredValue, SystemCluster, TagRow, UniqueClaimRow, WorkInput, ALL_DESTINATIONS, AUTHORED,
-    KEYED_RECORD_TABLE, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
+    KEYED_RECORD_TABLE, MAX_DESTINATIONS, MAX_READING_UNITS, NO_ITEM, RESERVED_CLUSTERS,
+    SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{

@@ -145,8 +145,8 @@ impl BoundExpression {
         draft: &worth_expr::ExpressionDraft,
         schema: &ExpressionSchema,
         expected: Option<&ExpressionType>,
+        profile: ExpressionProfile,
     ) -> Result<AdmittedExpression, worth_expr::Error> {
-        let profile = ExpressionProfile::interactive();
         let catalog = worth_expr::ExpressionFunctionCatalog::builder(schema, profile).build();
         match expected {
             Some(ty) => draft.admit_as(schema, &catalog, profile, ty),
@@ -174,7 +174,7 @@ impl BoundExpression {
             inputs = inputs.bind(name, value?).map_err(expression_error)?;
         }
         self.program
-            .evaluate(&inputs.build(), &ExpressionProfile::interactive())
+            .evaluate(&inputs.build(), self.program.profile())
             .into_result()
             .map_err(expression_error)
     }

@@ -4,7 +4,7 @@
 //! One configuration for every [`Media`](worth_store::Media): a RAM home
 //! and a directory home differ only in the media they open on.
 
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 
 use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
@@ -45,9 +45,34 @@ impl std::fmt::Debug for CursorKey {
     }
 }
 
+/// Execution settings for declared queries. Routing and batching change
+/// work only. An explicit query limit always takes precedence.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueryPolicy {
+    /// Route larger membership sets by their inclusive envelope.
+    pub routed_points: usize,
+    /// Stop doubling ordered scans here. The first scan asks for the page
+    /// and one continuation row, even when that is larger.
+    pub batch_growth_limit: NonZeroUsize,
+    /// Page size for queries with no declared limit.
+    pub default_page_size: NonZeroU32,
+}
+
+impl Default for QueryPolicy {
+    fn default() -> Self {
+        Self {
+            routed_points: 64,
+            batch_growth_limit: NonZeroUsize::MIN.saturating_add(1023),
+            default_page_size: NonZeroU32::MIN.saturating_add(99),
+        }
+    }
+}
+
 /// The configuration a [`Home`](crate::Home) opens with.
 #[derive(Clone)]
 pub struct HomeConfig {
+    pub(crate) query: QueryPolicy,
     pub(crate) engine: worth_home::HomeConfig,
     pub(crate) execution: ExecutionProfile,
     pub(crate) routing: ReplicaRoutingPolicy,
@@ -55,7 +80,6 @@ pub struct HomeConfig {
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
     pub(crate) cursor_key: CursorKey,
     pub(crate) transitions: Option<Ability>,
-    pub(crate) memo_budget: MemoBudget,
 }
 
 const MIB: u64 = 1 << 20;
@@ -120,6 +144,7 @@ impl HomeConfig {
     /// available parallelism unless overridden with [`Self::workers`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
+            query: QueryPolicy::default(),
             engine: worth_home::HomeConfig::new(home, clock).delivery(DeliveryPolicy::default()),
             execution: ExecutionProfile::default(),
             routing: ReplicaRoutingPolicy::default(),
@@ -127,7 +152,6 @@ impl HomeConfig {
             actions: Vec::new(),
             cursor_key: cursor,
             transitions: None,
-            memo_budget: MemoBudget::default(),
         }
     }
 
@@ -310,10 +334,24 @@ impl HomeConfig {
         self
     }
 
+    /// Configure live routing, ordered listing and the implicit page size.
+    #[must_use]
+    pub fn query_policy(mut self, policy: QueryPolicy) -> Self {
+        self.query = policy;
+        self
+    }
+
+    /// Bound history walks, approval author evidence and class moves.
+    #[must_use]
+    pub fn relational_limits(mut self, limits: crate::RelationalLimits) -> Self {
+        self.engine = self.engine.relational_limits(limits);
+        self
+    }
+
     /// How many memoized outputs the home keeps, resident and durable.
     #[must_use]
     pub fn memo_budget(mut self, budget: MemoBudget) -> Self {
-        self.memo_budget = budget;
+        self.engine = self.engine.memo_budget(budget);
         self
     }
 

@@ -265,7 +265,7 @@ impl Core {
             observations: observed::Channels::new(program.parts().observed),
             readings: Arc::clone(&readings),
             memo: Arc::new(Mutex::new(MemoStore::new(
-                config.memo_budget,
+                *config.engine.memo_policy(),
                 rel.readings(),
                 readings,
             ))),

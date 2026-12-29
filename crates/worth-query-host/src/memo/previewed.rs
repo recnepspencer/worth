@@ -9,9 +9,6 @@ use worth_relational::{ReadView, ReadingKey};
 
 use super::{Cached, MemoStore, Reservation};
 
-/// Each preview keeps its whole root reachable, whatever its answers weigh.
-const KEPT: usize = 8;
-
 /// One answer of a preview, charged to the resident budget while any
 /// preview keeps it.
 pub(crate) struct Answer {
@@ -46,7 +43,11 @@ impl Previews {
 impl MemoStore {
     /// Keeps the `answers` a released preview computed on `basis`.
     pub(crate) fn keep_preview(&mut self, basis: ReadView, answers: Answers) {
-        if self.previews.0.len() >= KEPT {
+        let limit = self.budget.max_previews();
+        if limit == 0 {
+            return;
+        }
+        if self.previews.0.len() >= limit {
             self.previews.evict(None);
         }
         let used = self.touch();

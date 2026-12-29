@@ -10,7 +10,7 @@ pub struct ReadSession {
 }
 impl ReadSession {
     pub fn observe(&mut self, read: RecordedRead) {
-        if self.units > 65536 {
+        if self.units > crate::MAX_READING_UNITS {
             return;
         }
         if read.category().is_some_and(|c| self.coarse.contains(&c)) {
@@ -64,7 +64,7 @@ impl ReadSession {
         self.recipes.insert(recipe);
     }
     fn reduce(&mut self) {
-        while self.units > 65536 {
+        while self.units > crate::MAX_READING_UNITS {
             let mut sizes = BTreeMap::new();
             for read in &self.reads {
                 if let Some(category) = read.category() {

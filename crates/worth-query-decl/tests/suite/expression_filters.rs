@@ -230,3 +230,39 @@ fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
         })
     );
 }
+
+#[test]
+fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
+    use worth_query_decl::{ProgramDecl, ProgramParts, QueryDecl, WorthEntity, WorthSchema};
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "filter.invoice")]
+    struct Invoice {
+        amount: i64,
+    }
+
+    // 12^4 visits exceed interactive's 16,384, even before the outer loops.
+    const QUERY: QueryDecl = QueryDecl::new("filter.large", "filter.invoice")
+        .public()
+        .filter(concat!(
+            "[1,2,3,4,5,6,7,8,9,10,11,12].all(a, ",
+            "[1,2,3,4,5,6,7,8,9,10,11,12].all(b, ",
+            "[1,2,3,4,5,6,7,8,9,10,11,12].all(c, ",
+            "[1,2,3,4,5,6,7,8,9,10,11,12].all(d, amount >= a+b+c+d))))"
+        ));
+    const BATCH: ExpressionProfile = ExpressionProfile::engineering();
+    let run = |queries: &'static [QueryDecl], amount| {
+        let parts = ProgramParts::new()
+            .entities(&[Invoice::ENTITY])
+            .queries(queries);
+        let program = ProgramDecl::assemble("filter.core", 1, &parts).unwrap();
+        program
+            .query_filter(QUERY.name())
+            .unwrap()
+            .matches(&seen(&[Ability::Read], amount, 0, 0))
+    };
+    assert!(matches!(run(&[QUERY], 48), Err(Error::Expression(_))));
+    const ENGINEERING: &[QueryDecl] = &[QUERY.filter_profile(&BATCH)];
+    assert_eq!(run(ENGINEERING, 48), Ok(true));
+    assert_eq!(run(ENGINEERING, 1), Ok(false));
+}

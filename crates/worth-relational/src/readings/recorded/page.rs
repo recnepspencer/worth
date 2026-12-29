@@ -68,6 +68,7 @@ impl PageRoutes {
         &self,
         old: &crate::ReadView,
         new: &crate::ReadView,
+        page: std::num::NonZeroUsize,
     ) -> Result<bool, crate::Error> {
         use std::ops::ControlFlow;
         let watch = self
@@ -78,7 +79,7 @@ impl PageRoutes {
             });
         let mut same = true;
         new.for_validation()
-            .changed_row_pages(old, &watch, 4096, |_| {
+            .changed_row_pages(old, &watch, page.get(), |_| {
                 same = false;
                 Ok::<_, crate::Error>(ControlFlow::Break(()))
             })?;

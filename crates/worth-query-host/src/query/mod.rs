@@ -28,9 +28,6 @@ use crate::home::Core;
 use crate::schema::EntityLayout;
 use crate::Error;
 
-/// Rows per page when a query declares no limit.
-const DEFAULT_LIMIT: usize = 100;
-
 /// The access path a query ran on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryPlan {
@@ -200,9 +197,11 @@ impl Paging {
         Ok(Self {
             binding: binding(pinned, decl, params, &keys)?,
             order: decl.row_order(),
-            limit: (decl.row_limit())
-                .map_or(DEFAULT_LIMIT, worth_id::u32_to_usize)
-                .max(1),
+            limit: worth_id::u32_to_usize(
+                decl.row_limit()
+                    .unwrap_or(pinned.core.config.query.default_page_size.get()),
+            )
+            .max(1),
         })
     }
 

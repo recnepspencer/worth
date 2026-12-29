@@ -101,3 +101,15 @@ fn a_refused_typed_parent_leaves_none_of_its_children_to_the_landing() {
         assert_eq!(w.read(), (113, ran));
     }
 }
+
+#[test]
+fn preview_retention_can_be_reduced_or_disabled() {
+    for limit in [0, 1] {
+        let w = World::with(config().memo_budget(MemoBudget::default().previews(limit)));
+        w.read();
+        for side in [10, 11] {
+            abandon(&w, side);
+            assert_eq!(w.home.diagnostics().reading_stats().staged, 2 * limit);
+        }
+    }
+}

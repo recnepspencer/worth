@@ -158,8 +158,12 @@ impl EntityDecl {
         item: &str,
         source: &str,
     ) -> Result<crate::ExpressionFilter, Error> {
-        super::expression::admit_over(self.field_decls(), source)
-            .map_err(|reason| Error::invalid(item, reason))
+        super::expression::admit_over(
+            self.field_decls(),
+            source,
+            worth_expr::ExpressionProfile::interactive(),
+        )
+        .map_err(|reason| Error::invalid(item, reason))
     }
 
     /// An entity named `name` whose rows live in `table`, which program

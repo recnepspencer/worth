@@ -92,6 +92,7 @@ pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
     Shown, ViewSlots, WorthRow,
 };
+pub use worth_expr::ExpressionProfile;
 
 pub use worth_authz::{
     Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,

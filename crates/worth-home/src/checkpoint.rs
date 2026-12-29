@@ -140,6 +140,7 @@ pub(super) fn open_manifest(
         return Err(Error::Corrupt("branch catalog"));
     }
     let graph = CommitGraph {
+        limits: Default::default(),
         by_id: take_tree(manifest.commit_ids.take(), &mut incoming)?,
         by_ordinal: take_tree(manifest.commits.take(), &mut incoming)?,
     };
@@ -360,7 +361,10 @@ impl Home {
         let derived = opened.derived.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,
-            graph: opened.graph,
+            graph: CommitGraph {
+                limits: base.graph.limits,
+                ..opened.graph
+            },
             derived,
             _pin: Some(opened.pin.clone()),
             ..base.clone()

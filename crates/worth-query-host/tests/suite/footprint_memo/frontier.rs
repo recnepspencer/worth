@@ -377,3 +377,116 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         assert_eq!(read(fork), (forked, Memo::Reused));
     }
 }
+
+#[test]
+fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
+    use super::*;
+    use worth_query_host::{RamDisk, RamMedia};
+    let disk = RamDisk::new();
+    let max = worth_relational::MAX_READING_UNITS;
+    assert!(MemoBudget::default().reading_units(max + 1).is_none());
+    let budget = MemoBudget::default()
+        .resident_units(9 * max)
+        .reading_units(max)
+        .unwrap();
+    let home = open_on(RamMedia::new(&disk), config().memo_budget(budget));
+    let actor = principal(&home, "editor", EDITOR);
+    let editor = home.session(actor).unwrap();
+    let table = parts(&editor, 1)[0].id().table();
+    let rows: Vec<_> = (10..65546)
+        .map(|slot| worth_query_host::EntityId::new(table, slot, 0))
+        .collect();
+    let pin = editor.pin().unwrap();
+    for key in 0..8 {
+        pin.produce::<PartCount>(Reading::for_rows(&[key], &rows), |_| Ok(u64::from(key)))
+            .unwrap();
+    }
+    let last = Reading::for_rows(b"last", &rows);
+    home.produce_persisted::<PartCount>(&pin, last, |_| Ok(8))
+        .unwrap();
+    assert_eq!(home.diagnostics().reading_stats().read_units, 9 * max);
+    assert_eq!(home.memo_stats().unwrap().evictions, 0);
+    drop((pin, editor));
+    home.close().unwrap();
+    drop(home);
+
+    // A narrower admission setting cannot redefine the durable format.
+    let narrow = budget.reading_units(max - 1).unwrap();
+    let home = open_on(RamMedia::new(&disk), config().memo_budget(narrow));
+    let pin = home.session(actor).unwrap().pin().unwrap();
+    assert_eq!(
+        home.produce_persisted::<PartCount>(&pin, last, |_| panic!("lost durable answer"))
+            .unwrap(),
+        8
+    );
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    let other = Reading::for_rows(b"other", &rows);
+    for value in [9, 10] {
+        assert_eq!(
+            home.produce_persisted::<PartCount>(&pin, other, |_| Ok(value))
+                .unwrap(),
+            value
+        );
+    }
+    assert_eq!(home.diagnostics().reading_stats().read_units, 0);
+}
+
+#[test]
+fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
+    use super::*;
+    use worth_query_host::{RamDisk, RamMedia};
+    let budget = MemoBudget::default().graph_retention(NonZeroUsize::MIN, NonZeroUsize::MIN);
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let ids = parts(&editor, 2);
+    let first = editor.pin().unwrap();
+    assert_eq!(readings(&home, &first, &ids[..1]), [(0, Memo::Produced)]);
+    let change = |n| {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[1], Part::X, n)
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+    };
+    change(3);
+    let old = editor.pin().unwrap();
+    change(4);
+    let diag = home.diagnostics();
+    let before = diag.reading_stats().compared;
+    assert_eq!(readings(&home, &old, &ids[..1]), [(0, Memo::Reused)]);
+    assert_eq!(diag.reading_stats().compared - before, 1);
+    let branch = editor.branches().create("draft").unwrap();
+    let fork = editor.pin_branch(branch).unwrap();
+    assert_eq!(readings(&home, &fork, &ids[..1]), [(0, Memo::Produced)]);
+    assert_eq!(diag.reading_stats().nodes, 1);
+}
+
+#[test]
+fn reopening_with_a_different_implicit_page_size_recomputes_a_persisted_query() {
+    use super::*;
+    use crate::suite::fixture::Costly;
+    use worth_query_host::{QueryPolicy, RamDisk, RamMedia};
+    let disk = RamDisk::new();
+    let home = open_on(RamMedia::new(&disk), config());
+    let actor = principal(&home, "editor", EDITOR);
+    parts(&home.session(actor).unwrap(), 3);
+    let read = |home: &Home<Cad>| {
+        let pin = home.session(actor).unwrap().pin().unwrap();
+        home.produce_persisted::<PartCount>(
+            &pin,
+            Reading::for_rows(b"page", &[]).with_queries(),
+            |reader| Ok(reader.query(Costly { at_least: 0 })?.rows().len() as u64),
+        )
+        .unwrap()
+    };
+    assert_eq!(read(&home), 3);
+    home.close().unwrap();
+    drop(home);
+    let policy = QueryPolicy {
+        default_page_size: std::num::NonZeroU32::MIN,
+        ..Default::default()
+    };
+    let home = open_on(RamMedia::new(&disk), config().query_policy(policy));
+    assert_eq!(read(&home), 1);
+}

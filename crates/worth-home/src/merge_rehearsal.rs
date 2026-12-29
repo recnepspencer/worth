@@ -11,10 +11,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use worth_id::EntityId;
 use worth_relational::{BranchRef, DbRoot, Reader, Rehearsal, Tx};
 
-/// The most settlements one home keeps. Past it the one kept longest goes,
-/// and its principal's next step settles afresh.
-const KEPT: usize = 16;
-
 /// One settlement a principal, the one kept longest first. The trusted
 /// system, which is no principal, is `None`.
 type Kept = Vec<(Option<EntityId>, Rehearsal)>;
@@ -42,14 +38,17 @@ impl RehearsalSlot {
 
     /// Keeps what previewing a merge settled, in place of the last one its
     /// principal previewed.
-    pub(super) fn keep(&self, tx: &Tx) {
+    pub(super) fn keep(&self, tx: &Tx, limit: usize) {
+        if limit == 0 {
+            return;
+        }
         let Some(rehearsal) = tx.rehearsal() else {
             return;
         };
         let principal = rehearsal.reader().map(Reader::principal);
         let mut kept = self.kept();
         kept.retain(|(whose, _)| *whose != principal);
-        if kept.len() >= KEPT {
+        if kept.len() >= limit {
             kept.remove(0);
         }
         kept.push((principal, rehearsal.clone()));

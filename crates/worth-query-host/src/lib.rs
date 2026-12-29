@@ -62,7 +62,7 @@ mod write;
 
 pub use builder::HomeBuilder;
 pub use compute::{detached_compute, JobContext, ManagedComputeJob};
-pub use config::{CursorKey, ExecutionProfile, HomeConfig, ReplicaRoutingPolicy};
+pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy};
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
@@ -83,6 +83,7 @@ pub use home::{
 pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
+pub use worth_relational::RelationalLimits;
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{

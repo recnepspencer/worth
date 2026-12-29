@@ -347,3 +347,24 @@ fn a_released_typed_parent_shares_the_children_it_demanded() {
         assert_eq!(runs.get(), 1, "typed {typed}");
     }
 }
+
+#[test]
+fn the_configured_producer_depth_counts_the_root() {
+    use std::num::NonZeroUsize;
+    let budget = MemoBudget::default();
+    assert!(budget
+        .producer_depth(NonZeroUsize::new(17).unwrap())
+        .is_none());
+    let budget = budget.producer_depth(NonZeroUsize::MIN).unwrap();
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let pin = editor.pin().unwrap();
+    let child = Reading::for_rows(b"child", &[]);
+    let error = pin
+        .produce::<PartCount>(parent(), |p| {
+            p.produce::<PartCount, _, _>(child, |_| panic!("child must not start"))
+        })
+        .unwrap_err();
+    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(pin.produce::<PartCount>(child, |_| Ok(7)).unwrap(), 7);
+}

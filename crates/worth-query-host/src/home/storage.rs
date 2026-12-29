@@ -122,7 +122,10 @@ impl<'h> HomeStorage<'h> {
             let memo = self.core.memo.lock()?;
             (memo.swept(), memo.budget().max_durable_rows())
         };
-        let standing = crate::memo::stored::standing_under(&self.core.program);
+        let standing = crate::memo::stored::standing_under(
+            &self.core.program,
+            self.core.config.query.default_page_size,
+        );
         let (retired, sweep) =
             (self.core.rel).retire_memos(from.last, limits, retained, standing)?;
         let within = retired.excess == 0;

@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
-use super::super::history::WALK_BUDGET;
 use super::super::laws::{count, law_of};
 use super::super::{CommitGraph, CommitKind, CommitNode};
 use crate::rows::{aspect_key, Atom, RowKey, RowSpace};
@@ -59,7 +58,7 @@ impl<'a> History<'a> {
         Self {
             graph,
             fields,
-            remaining: WALK_BUDGET,
+            remaining: graph.limits.history_visits,
         }
     }
 

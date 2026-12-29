@@ -43,6 +43,10 @@ pub struct InStatus {
 #[worth(query = "queue.ranked", from = Task, public, order_by(rank), select(rank), limit = 20)]
 pub struct Ranked;
 
+#[derive(WorthQuery)]
+#[worth(query = "queue.positive", from = Task, public, order_by(rank), select(rank), filter = "status + rank > 0")]
+pub struct Positive;
+
 #[derive(WorthAction)]
 #[worth(action = "queue.edit", writes(Task))]
 pub struct Edit {}
@@ -51,7 +55,7 @@ worth_program! {
     pub struct Queue;
     name: "queue.core",
     entities: [Task],
-    queries: [Waiting, InStatus, Ranked],
+    queries: [Waiting, InStatus, Ranked, Positive],
     indexes: [ByStatus, ByRank],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -167,4 +171,44 @@ fn ten_thousand_matching_rows_page_twenty_at_a_time_reading_only_each_page() {
         page = pin.query_after(Ranked, next).unwrap();
     }
     assert!(ranks.into_iter().eq(0..10_000), "every row once, in order");
+}
+
+#[test]
+fn ordered_batches_stop_growing_without_changing_declared_pages() {
+    use worth_query_host::QueryPolicy;
+    for (growth, projected) in [(2usize, 4), (4, 6)] {
+        let policy = QueryPolicy {
+            default_page_size: 1u32.try_into().unwrap(),
+            batch_growth_limit: growth.try_into().unwrap(),
+            ..QueryPolicy::default()
+        };
+        let home = Home::<Queue>::open(
+            RamMedia::new(&RamDisk::new()),
+            config().query_policy(policy),
+        )
+        .unwrap()
+        .0;
+        let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+        edit(&editor, |d| {
+            for rank in -1..=24 {
+                d.insert(Task { status: 0, rank })?;
+            }
+            Ok(())
+        });
+        let pin = editor.pin().unwrap();
+        let page = pin.query(Positive).unwrap();
+        assert_eq!(
+            page.plan(),
+            QueryPlan::Ordered {
+                index: "queue.by_rank"
+            }
+        );
+        assert_eq!(page.rows().len(), 1);
+        assert_eq!(page.rows()[0].value(Task::RANK).unwrap().present(), Some(1));
+        assert_eq!(pin.rows_projected(), projected);
+        let next = pin.query_after(Positive, page.next().unwrap()).unwrap();
+        assert_eq!(next.rows()[0].value(Task::RANK).unwrap().present(), Some(2));
+        assert_eq!(pin.query(Ranked).unwrap().rows().len(), 20);
+        assert_eq!(pin.query_all(Positive).unwrap().len(), 24);
+    }
 }

@@ -5,6 +5,7 @@
 pub(crate) use worth_relational::MemoInput as Input;
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId};
@@ -62,7 +63,7 @@ pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
 }
 
 pub(crate) fn encode(
-    program: &ProgramDecl,
+    (program, page_size): (&ProgramDecl, NonZeroU32),
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
@@ -70,7 +71,7 @@ pub(crate) fn encode(
 ) -> Result<Vec<Value>, Error> {
     Ok(worth_relational::memo_row(
         (binding.as_bytes(), branch, at),
-        (generation(program, decl), decl.name()),
+        (generation(program, decl, page_size), decl.name()),
         &cached.value,
         (&cached.inputs, &cached.witnesses),
         (&cached.reads, cached.demands.any()),
@@ -138,10 +139,16 @@ pub(crate) fn metadata(
 
 /// The identity every durable row of `decl` under `program` carries. It
 /// also binds the layout, independently of the slot identity.
-pub(crate) fn generation(program: &ProgramDecl, decl: ProducerDecl) -> [u8; 32] {
+pub(crate) fn generation(
+    program: &ProgramDecl,
+    decl: ProducerDecl,
+    page_size: NonZeroU32,
+) -> [u8; 32] {
     let output = decl.output();
     Derivation::new(Domain::Memo)
         .u64(LAYOUT)
+        // A producer or any child may have returned an implicit query page.
+        .u64(u64::from(page_size.get()))
         .framed(program.name().as_bytes())
         .u64(u64::from(program.version()))
         .framed(decl.name().as_bytes())
@@ -153,9 +160,12 @@ pub(crate) fn generation(program: &ProgramDecl, decl: ProducerDecl) -> [u8; 32] 
 }
 
 /// How durable rows stand under `program`.
-pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> MemoStanding + '_ {
+pub(crate) fn standing_under(
+    program: &ProgramDecl,
+    page_size: NonZeroU32,
+) -> impl Fn(&StoredCell) -> MemoStanding + '_ {
     let generations: BTreeSet<_> = (program.parts().producers.iter())
-        .map(|decl| generation(program, *decl))
+        .map(|decl| generation(program, *decl, page_size))
         .collect();
     move |row| {
         worth_relational::memo_standing(

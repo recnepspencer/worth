@@ -110,6 +110,7 @@ pub struct Replica {
     schema: Schema,
     home: HomeId,
     workers: worth_exec::ExecutionRequestPolicy,
+    limits: worth_relational::RelationalLimits,
     declarations: Declarations,
     deployment: [u8; 32],
     binding: ReplicaBinding,
@@ -155,6 +156,7 @@ impl Replica {
             published: RwLock::default(),
             schema,
             home: config.home,
+            limits: config.limits,
             declarations,
             deployment,
             binding,
@@ -202,6 +204,7 @@ impl Replica {
             }
         }
         replay.root.workers = Some(self.workers);
+        replay.root.graph.limits = self.limits;
         Ok(Applied {
             root: Arc::new(replay.root),
             point,
@@ -348,7 +351,10 @@ impl Replica {
                 let opened = checkpoint::open_manifest(&pages, top, declarations, None)?;
                 ready.root = Arc::new(DbRoot {
                     home_rows: opened.home_rows,
-                    graph: opened.graph,
+                    graph: worth_relational::CommitGraph {
+                        limits: self.limits,
+                        ..opened.graph
+                    },
                     derived: opened.derived.into(),
                     pages,
                     _pin: Some(opened.pin),

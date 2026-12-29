@@ -69,14 +69,19 @@ impl MemoStore {
         };
         Ok(self.candidate(id).map(|value| (value, standing)))
     }
-    fn room(&mut self, units: usize, bytes: usize, slot: bool) -> bool {
-        if units > 65536 || bytes > self.budget.max_resident_bytes() {
+    /// Test the whole reading against admission, charging only the units
+    /// that its recording has yet to reserve.
+    fn room(&mut self, units: usize, reserved: usize, bytes: usize, slot: bool) -> bool {
+        if units > self.budget.max_reading_units()
+            || units > self.budget.max_resident_units()
+            || bytes > self.budget.max_resident_bytes()
+        {
             return false;
         }
         loop {
             let meter = lock(&self.meter);
             if (!slot || self.entries.len() + meter.staged < self.budget.max_entries().get())
-                && meter.read_units + units <= 524288
+                && meter.read_units <= self.budget.max_resident_units() - (units - reserved)
                 && meter.answer_bytes <= self.budget.max_resident_bytes() - bytes
             {
                 return true;
@@ -110,7 +115,7 @@ impl MemoStore {
         }
         let units = output.units();
         let bytes = output.answer_bytes();
-        if !self.room(units, bytes, true) {
+        if !self.room(units, 0, bytes, true) {
             lock(&self.meter).not_admitted += 1;
             return;
         }
@@ -161,7 +166,7 @@ impl MemoStore {
         let units = value.units();
         let added = units - recording.units;
         let bytes = value.answer_bytes();
-        if !self.room(added, bytes, true) {
+        if !self.room(units, recording.units, bytes, true) {
             lock(&self.meter).not_admitted += 1;
             return None;
         }
@@ -197,9 +202,6 @@ pub(crate) struct Recording {
 
 impl Recording {
     pub(crate) fn resize(&mut self, memo: &std::sync::Mutex<MemoStore>, total: usize) -> bool {
-        if total > 65536 {
-            return false;
-        }
         if total < self.units {
             if let Some(meter) = &self.meter {
                 lock(meter).read_units -= self.units - total;
@@ -211,7 +213,7 @@ impl Recording {
             return true;
         }
         let mut store = lock(memo);
-        if !store.room(units, 0, false) {
+        if !store.room(total, self.units, 0, false) {
             lock(&store.meter).not_admitted += 1;
             return false;
         }

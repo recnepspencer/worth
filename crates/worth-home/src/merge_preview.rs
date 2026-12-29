@@ -285,7 +285,7 @@ impl Home {
         let decided = (resolutions, merge.blind);
         let merged = self.merged(tx, inputs, decided, planning, merge.work)?;
         if let MergePreviewOutcome::Ready(tx) = &merged {
-            rehearsals.keep(tx);
+            rehearsals.keep(tx, self.shared.config.memo.max_rehearsals);
         }
         Ok(merged)
     }

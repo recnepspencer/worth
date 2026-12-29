@@ -12,6 +12,7 @@ use crate::schema::{IndexPlan, Lowered, Settling};
 use columns::Columns;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
     sync::Arc,
 };
 use worth_id::CommitId;
@@ -162,9 +163,9 @@ pub(super) fn unmoved(
 }
 
 impl Columns {
-    fn unchanged(&self, old: &ReadView, new: &ReadView) -> Result<bool, Error> {
+    fn unchanged(&self, old: &ReadView, new: &ReadView, page: NonZeroUsize) -> Result<bool, Error> {
         if !self.tables.is_empty() {
-            return Ok(new.same_projection(old, &self.rows, &self.tables)?);
+            return Ok(new.same_projection(old, &self.rows, &self.tables, page)?);
         }
         let keys: Vec<_> = self
             .rows
@@ -211,6 +212,7 @@ pub(super) fn compare(
     selection: &ReadsToCompare,
 ) -> Result<bool, Error> {
     let reads = recorded.reads();
+    let page = pinned.core.config.engine.memo_policy().diff_page_size();
     let mut columns = Columns::default();
     let lowered = &pinned.core.lowered;
     let mut predicates = BTreeMap::<Probe<'_>, Vec<&[u8]>>::new();
@@ -316,7 +318,7 @@ pub(super) fn compare(
                         coverage(view, lowered, asked, now).map(|g| g == was)
                     })?
                 } else {
-                    routes.unchanged(old, new)?
+                    routes.unchanged(old, new, page)?
                 };
                 if !same {
                     return Ok(false);
@@ -345,7 +347,7 @@ pub(super) fn compare(
             return Ok(false);
         }
     }
-    Ok(columns.unchanged(old, new)?
+    Ok(columns.unchanged(old, new, page)?
         && super::predicates::valid(pinned, disclosure, old, predicates)?)
 }
 

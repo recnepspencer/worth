@@ -73,7 +73,7 @@ fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>,
 
 /// One call's admission of rows.
 pub(crate) struct Matcher<'p> {
-    core: &'p Core,
+    pub(super) core: &'p Core,
     pub(super) view: Arc<ReadView>,
     pub(crate) posture: crate::home::DisclosureFingerprint,
     pub(crate) decl: &'p QueryDecl,

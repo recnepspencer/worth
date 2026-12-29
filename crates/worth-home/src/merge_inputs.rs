@@ -24,7 +24,7 @@ pub struct MergeOptions<'a> {
 
 use worth_relational::{
     directory_key, DbRoot, Draft, MergeOutcome, Reader, Resolutions, RowKey, RowRead, RowSpace,
-    Scope, SharedCounters, WALK_BUDGET,
+    Scope, SharedCounters,
 };
 
 /// What a merge of `from` into `into` reads: the rows of every base, the source's rows, the keys
@@ -112,7 +112,7 @@ pub(crate) fn verify_retirements(
     let mut node = root.commit(head)?;
     let mut pending = unverified.clone();
     // Unresolved rows still require admission when the budget runs out.
-    for _ in 0..WALK_BUDGET {
+    for _ in 0..root.graph.limits.history_visits {
         let Some(&id) = node.parents.first() else {
             break;
         };
