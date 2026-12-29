@@ -91,8 +91,9 @@ fn partial_archive_acknowledgment_survives_double_crash() {
     home.act(MAIN, |tx| {
         // Each name is the longest a row holds in place: a longer one
         // would leave the record for the blob store.
-        let padding = "w".repeat(worth_relational::SPILL_THRESHOLD_BYTES - 1 - 8);
-        for n in 0..18 * MIB / padding.len() {
+        let width = worth_relational::SPILL_THRESHOLD_BYTES - 1 - 8;
+        for n in 0..18 * MIB / width {
+            let padding = crate::suite::fixture::varied_text(n, width);
             let node = tx.create(NODE, 0, SCOPE)?;
             tx.put(node, LABEL, vec![Value::text(format!("{n:08}{padding}"))])?;
         }

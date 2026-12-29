@@ -161,12 +161,7 @@ impl Reachability {
     }
 
     pub(super) fn logged(bytes: &[u8]) -> Result<LoggedDelta, Error> {
-        // Every decoder a logged change nests accepts canonical bytes only,
-        // so what decodes re-encodes to `bytes`.
-        Ok(worth_value::decode_admitted(
-            bytes,
-            worth_value::DecodeBudget::STORED,
-        )?)
+        Ok(LoggedDelta::from_record(bytes)?)
     }
 
     fn walk(&mut self, root: &DbRoot) -> Result<(), Error> {

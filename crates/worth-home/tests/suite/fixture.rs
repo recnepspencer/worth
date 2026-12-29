@@ -22,6 +22,18 @@ use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Timestamp, Value};
 
+/// Deterministic printable bytes that keep multi-frame WAL fixtures wide
+/// even when repeated text would fit in one packed frame.
+pub(crate) fn varied_text(row: usize, len: usize) -> String {
+    let mut seed = (row as u64).wrapping_add(17);
+    (0..len)
+        .map(|_| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            char::from(b'!' + (seed >> 58) as u8)
+        })
+        .collect()
+}
+
 /// The work of a caller that neither bounds nor cancels its request.
 pub(crate) fn unbounded_work() -> Work {
     issue_root_work(

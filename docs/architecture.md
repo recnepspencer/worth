@@ -1258,10 +1258,16 @@ The archive and the externally witnessed end serve different purposes.
 Store admits the byte stream into private RAM, verifies the checkpoint
 inventory, SHA-256 chunks and blob identities, and follows the original
 `WRTRNGE1` descriptors through its normal strict WAL reader. Relational
-decodes each original `LoggedDelta` with its stock budget and checks the
-canonical encoding and direct blob references. This includes Home changes,
-movements, logged effects, unreachable branches and records with no account. Neither a
-checkpoint nor an export adds a publication.
+opens each original record through `LoggedDelta::from_record`, then checks
+the canonical column with its stock budget and follows direct blob references.
+This includes Home changes, movements, logged effects, unreachable branches
+and records with no account. Neither a checkpoint nor an export adds a publication.
+
+Home admits the full logical size before packing WAL bodies of at least 1 MiB.
+Packing keeps the fingerprint and late-bound clock in place and uses independent
+1 MiB LZ4 blocks, with a second pass only where it shrinks the first. A record
+that would grow stays raw. Physical packing leaves the hashed commit column
+and its identity unchanged.
 
 `WRTEXAM1` uses little-endian version 1 (u16), zero flags (u16) and object
 count (u64). Each object has a u8 tag and u64 byte length. In order come
