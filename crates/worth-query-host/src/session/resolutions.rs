@@ -157,15 +157,21 @@ impl DerivedConflict {
         self.raw.subject()
     }
 
-    /// The directed authored edge that choosing this side would add.
+    /// The two choices offered by this dispute. For shared rows, first
+    /// and second refer to ascending entity ID, independent of the heads.
+    pub fn directions(&self) -> [crate::DerivedChoice; 2] {
+        self.raw.directions()
+    }
+
+    /// The authored edge, if this direction and relation are offered.
     pub fn alternative<R: worth_query_decl::WorthRelation>(
         &self,
-        side: Side,
+        choice: impl Into<crate::DerivedChoice>,
     ) -> Option<(
         worth_query_decl::EntityRef<R::From>,
         worth_query_decl::EntityRef<R::To>,
     )> {
-        let edge = self.raw.alternative(side);
+        let edge = self.raw.alternative(choice.into())?;
         (edge.kind == R::RELATION.kind().get()).then_some((
             worth_query_decl::EntityRef::new(edge.from).ok()?,
             worth_query_decl::EntityRef::new(edge.to).ok()?,

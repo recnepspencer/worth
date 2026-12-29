@@ -161,10 +161,10 @@ pub use worth_relational::{
     LeaseState, ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
-    Birth, ConflictKind, DurabilityPolicy, EdgeDirection, EntityName, ExpectedHeadToken,
-    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
-    MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
-    ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION,
+    Birth, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
+    ExpectedHeadToken, ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire,
+    HolderCensus, MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch,
+    OfEntity, ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION,
     HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{

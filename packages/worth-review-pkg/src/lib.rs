@@ -22,8 +22,8 @@ use std::fmt;
 use worth_query_decl::WorthProgram;
 
 use worth_query_host::{
-    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedConflict, EntityId, MergeResolutions,
-    MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
+    Approval, ApprovalDigest, BranchId, ConflictKind, DerivedChoice, DerivedConflict, EntityId,
+    MergeResolutions, MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
 };
 
 /// Why a review step refused.
@@ -194,7 +194,9 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     }
 
     /// Producer disputes have directed alternatives instead of row kinds.
-    pub fn derived_conflicts(&self) -> Result<Vec<(&DerivedConflict, Option<Side>)>, Error> {
+    pub fn derived_conflicts(
+        &self,
+    ) -> Result<Vec<(&DerivedConflict, Option<DerivedChoice>)>, Error> {
         self.review
             .derived_conflicts()
             .iter()
@@ -202,7 +204,19 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .collect()
     }
 
-    /// Keep one side for every disputed row or direction on this entity. A failed
+    /// Resolve a single precedence pair using its disclosed directions.
+    pub fn resolve_derived(
+        &mut self,
+        dispute: &DerivedConflict,
+        choice: DerivedChoice,
+    ) -> Result<(), Error> {
+        self.review
+            .choose_derived(&mut self.choices, dispute, choice)?;
+        (self.sealed, self.approval) = (None, None);
+        Ok(())
+    }
+
+    /// Keep one side for every disputed row or branch direction on this entity. A failed
     /// choice leaves the previous plan intact.
     pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
         let mut choices = self.choices.clone();
@@ -237,7 +251,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .review
             .derived_conflicts()
             .iter()
-            .filter(|c| c.subject() == entity)
+            .filter(|c| c.subject() == entity && c.directions().contains(&side.into()))
         {
             self.review.choose_derived(&mut choices, dispute, side)?;
             found = true;

@@ -40,7 +40,8 @@ Carry guarantees: carry_installs_approved_outcome and
   counter accounting, and structural expansion of a choice into writes.
   Mutants drop each guard, flip installation or receiver precedence,
   or emit withheld entries. carry_vectors exercises field repair, opposing
-  prerequisite and prior sides, revoked versus absent disputes, and forks
+  prerequisite and prior sides, canonical endpoint choices after either
+  input changes, revoked versus absent disputes, and forks
   before and after the reviewed head with readable or withheld history.
 Modeled Rust paths:
   - crates/worth-query-host/src/session/review/carry.rs (MergeReview::carry)
@@ -53,6 +54,7 @@ Modeled Rust paths:
   - crates/worth-relational/src/git/decision.rs (MergeSides::resolve)
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::only_a_disclosed_descendant_can_carry_identical_questions
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::carried_and_prerequisite_choices_install_the_approved_cells
+  - crates/worth-query-host/tests/suite/derived_disputes/shared.rs::carry_reopens_only_changed_endpoint_inputs
   - crates/worth-query-host/tests/suite/derived_disputes/publication.rs::merge_review_keeps_the_receivers_derived_prerequisite
   - crates/worth-query-host/tests/suite/merge_review_rights.rs::a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
@@ -403,7 +405,8 @@ structure Question where
   deriving DecidableEq
 
 -- Key indexes the subject. Identity additionally includes the conflict
--- descriptor (kind, endpoints, bundle membership). True selects source.
+-- descriptor (kind, endpoint order and basis, bundle membership).
+-- True selects source for rows and the reverse direction for derived pairs.
 abbrev Prior := List (Nat × Question × Bool)
 structure Entry where
   key : Nat
@@ -591,6 +594,24 @@ def replayDerived (v : DerivedCase) : Bool :=
   | [(0,.derived,some b)] => decide (install q b = [expected])
   | _ => false
 
+-- Shared rules A and B start at 0 and 10. Only the combined movements
+-- put them within one unit. Codes 1 and 2 select ascending and descending
+-- endpoint IDs. A change to either input reopens the still-present pair.
+abbrev EndpointCase := Nat × Nat × Nat × Nat
+def endpointCases : List EndpointCase := [
+  (5, 6, 1, 1),
+  (5, 6, 2, 2),
+  (6, 6, 1, 0),
+  (5, 5, 2, 0)]
+
+def replayEndpoint (v : EndpointCase) : Bool :=
+  let (a, b, prior, expected) := v
+  let question := fun x y => Question.mk (1,2) [0] (.derived,1) [(x,1),(10,1)] [(0,1),(y,1)]
+  let s : Reviews := ⟨[(0,question 5 6,prior == 2)], [⟨0,question a b,none⟩], true, false⟩
+  match carry (fun _ => true) s with
+  | [(0,.derived,answer)] => decide (code answer = expected)
+  | _ => false
+
 -- Fork point relative to the reviewed head, branch history authority,
 -- and decision code. Both forks share the same conflict and base.
 abbrev ForkCase := Nat × Nat × Nat
@@ -613,7 +634,7 @@ def replayFork (v : ForkCase) : Bool :=
 
 theorem carry_vectors : forkCases.all replayFork = true ∧
     carryCases.all replayCarry = true ∧ twinCases.all replayTwin = true ∧
-    derivedCases.all replayDerived = true := by
+    derivedCases.all replayDerived = true ∧ endpointCases.all replayEndpoint = true := by
   decide
 
 end MergeCandidate

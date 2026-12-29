@@ -169,7 +169,9 @@ pub(crate) fn seal(
         Some(settlement) => settlement.disputes(&tx, &work)?,
         None => Default::default(),
     };
-    if !tx.unassignable_disputes().is_empty() {
+    // Pairs with no valid direction always refuse. Count outstanding
+    // branch and endpoint choices only after readmission checks disclosure.
+    if !tx.blocked_disputes().is_empty() {
         return Err(Error::ReleaseUnavailable);
     }
     let merge_from = match merge {

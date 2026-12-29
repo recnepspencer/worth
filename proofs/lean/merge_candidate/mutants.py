@@ -28,6 +28,8 @@ CARRY = [
     (f"ignore {field}", f"old.{field} = now.{field}", "True")
     for field in ("branches.1", "bases", "identity", "target", "source")
 ] + [
+    ("reverse carried precedence", "then some side else none",
+     "then some (if now.identity.1 == .derived then !side else side) else none"),
     ("ignore source ancestry", "descends = true", "True"),
     ("leak withheld ancestry", "readable = true", "True"),
     ("require same source", "(readable = true ∧ descends = true)", "False"),

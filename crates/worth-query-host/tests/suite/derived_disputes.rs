@@ -8,8 +8,8 @@ use worth_query_decl::{
     WorthBranch, WorthBranchPolicy, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, Error, Home, MergeResolutions, MergeReview,
-    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Ability, Acted, BranchId, BranchProtection, DerivedChoice, Error, Home, MergeResolutions,
+    MergeReview, RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
@@ -25,6 +25,7 @@ use Action::{Allow, Ambiguous, Deny};
 mod authority;
 mod contributions;
 mod publication;
+mod shared;
 
 #[derive(WorthSchema)]
 #[worth(entity = "policy.key")]
@@ -36,6 +37,7 @@ pub struct Key {
 #[worth(entity = "policy.rule", disclosed_with = Key)]
 pub struct Rule {
     pub key: EntityRef<Key>,
+    pub position: i64,
     #[worth(sensitive)]
     pub action: Action,
 }
@@ -95,13 +97,14 @@ fn open(disk: &RamDisk) -> Home<Policies> {
                     continue;
                 }
                 let action = reads.field(rule, Rule::ACTION)?;
-                for &(other, previous) in &maximal {
-                    if action != previous {
+                let position = reads.field(rule, Rule::POSITION)?;
+                for &(other, previous, at) in &maximal {
+                    if action != previous && position.abs_diff(at) <= 1 {
                         reads.dispute_precedence::<Precedes>(rule, other)?;
                         answer = Some(Ambiguous);
                     }
                 }
-                maximal.push((rule, action));
+                maximal.push((rule, action, position));
                 answer.get_or_insert(action);
             }
             Ok(answer.unwrap_or(Deny))
@@ -121,10 +124,29 @@ fn insert(
     id: &[u8],
     action: Action,
 ) -> RuleId {
+    insert_at(actor, branch, key, id, action, 0)
+}
+
+fn insert_at(
+    actor: &Reviewer,
+    branch: BranchId,
+    key: EntityRef<Key>,
+    id: &[u8],
+    action: Action,
+    position: i64,
+) -> RuleId {
     actor.branches().switch(branch).unwrap();
     let rule = actor
         .act::<Edit, _>(Run::Fresh, key.id(), None, |d| {
-            let rule = d.insert_class_child_keyed(key, id, Rule { key, action })?;
+            let rule = d.insert_class_child_keyed(
+                key,
+                id,
+                Rule {
+                    key,
+                    action,
+                    position,
+                },
+            )?;
             d.relate::<Applies>(rule, key)?;
             Ok(rule)
         })
@@ -201,11 +223,14 @@ impl World {
     }
 }
 
-fn choose(review: &MergeReview<Policies>, side: Side) -> MergeResolutions<Policies> {
+fn choose(
+    review: &MergeReview<Policies>,
+    choice: impl Into<DerivedChoice>,
+) -> MergeResolutions<Policies> {
     let mut choices = review.resolutions();
     assert_eq!(review.derived_conflicts().len(), 1);
     review
-        .choose_derived(&mut choices, &review.derived_conflicts()[0], side)
+        .choose_derived(&mut choices, &review.derived_conflicts()[0], choice)
         .unwrap();
     choices
 }
@@ -232,6 +257,20 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         let choices = choose(&review, side);
         let dispute = &review.derived_conflicts()[0];
         assert_eq!(dispute.subject(), w.reports.id());
+        assert_eq!(
+            dispute.directions(),
+            [
+                DerivedChoice::TargetBeforeSource,
+                DerivedChoice::SourceBeforeTarget
+            ]
+        );
+        assert!(review
+            .choose_derived(
+                &mut review.resolutions(),
+                dispute,
+                DerivedChoice::FirstBeforeSecond
+            )
+            .is_err());
         assert_eq!(dispute.alternative::<Precedes>(side), Some((winner, loser)));
         assert_eq!(
             review

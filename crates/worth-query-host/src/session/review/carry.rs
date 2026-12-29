@@ -92,9 +92,9 @@ impl<P: WorthProgram> MergeReview<P> {
             }
             for dispute in &new.prerequisites.derived {
                 if dispute.visible(&views)?
-                    && let Some(side) = self.base.choices.derived_choice(dispute)
+                    && let Some(choice) = self.base.choices.derived_choice(dispute)
                 {
-                    result.choices.choices.choose_derived(*dispute, side);
+                    result.choices.choices.choose_derived(*dispute, choice)?;
                 }
             }
             let earlier_rows: BTreeMap<_, _> = old.rows().map(|row| (row.row_key(), row)).collect();
@@ -143,11 +143,11 @@ impl<P: WorthProgram> MergeReview<P> {
                     continue;
                 }
                 if let Some([target, source]) = prior
-                    && let Some(side) = choices.choices.derived_choice(dispute)
+                    && let Some(choice) = choices.choices.derived_choice(dispute)
                     && into.same_derived_inputs(target, dispute)?
                     && from.same_derived_inputs(source, dispute)?
                 {
-                    result.choices.choices.choose_derived(*dispute, side);
+                    result.choices.choices.choose_derived(*dispute, choice)?;
                 } else {
                     result.reopened.derived.push(derived.clone());
                 }

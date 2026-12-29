@@ -96,8 +96,8 @@ impl CustodyRow {
     }
 }
 
-/// A private merge review. Each choice names a conflict key and whether
-/// it takes the source. No fields, blobs or references to retained history.
+/// A private merge review. Row choices record whether to take the source.
+/// Derived choices record whether to reverse the dispute's ordered endpoints.
 // v2-guard: plain-data
 pub struct MergeReviewRow {
     pub heads: [CommitId; 2],

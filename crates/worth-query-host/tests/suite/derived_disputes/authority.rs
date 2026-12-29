@@ -250,7 +250,7 @@ fn reapplying_a_reverted_merge_withholds_a_private_policy_dispute() {
 }
 
 #[test]
-fn a_hidden_unassignable_dispute_and_agreement_give_the_same_approval_preview() {
+fn a_hidden_shared_dispute_and_agreement_give_the_same_approval_preview() {
     let observe = |disagree, hide: fn(&World)| {
         let w = World::new(&RamDisk::new(), "initial");
         let fork = contributions::activate_against_edit(&w, disagree);
@@ -279,7 +279,7 @@ fn a_hidden_unassignable_dispute_and_agreement_give_the_same_approval_preview() 
         let result = w.actor.branches().merge_branch(fork, None, None, None);
         if disagree {
             assert!(
-                matches!(result, Err(Error::ReleaseUnavailable)),
+                matches!(&result, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::MergeConflicts { conflicts: 1 })),
                 "{result:?}"
             );
             assert_eq!(w.actor.pin().unwrap().commit(), before);

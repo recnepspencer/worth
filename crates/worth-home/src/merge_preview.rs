@@ -199,6 +199,8 @@ impl Home {
                         }
                         let shown = landing(view, tx, &settled.rows, source)?;
                         snapshot = Some(settled);
+                        // Both branch and endpoint questions withhold the
+                        // projection until their authored edges settle.
                         (derived.is_empty() && !unassignable).then_some(shown)
                     }
                     _ => None,
@@ -302,7 +304,7 @@ impl Home {
         let merged = self
             .merge_on(&mut tx, inputs, decided, planning)
             .and_then(|conflicts| {
-                if conflicts.is_empty() {
+                if conflicts.is_empty() && decided.0.has_derived_choices() {
                     tx.preview_derived_choices(decided.0, work)?;
                 }
                 Ok(conflicts)

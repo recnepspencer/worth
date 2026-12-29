@@ -53,12 +53,37 @@ pub enum Side {
     Source,
 }
 
+/// The two directions of a precedence dispute are either relative to the
+/// contributing heads or relative to ascending endpoint identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DerivedChoice {
+    TargetBeforeSource,
+    SourceBeforeTarget,
+    FirstBeforeSecond,
+    SecondBeforeFirst,
+}
+
+impl From<Side> for DerivedChoice {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::Target => Self::TargetBeforeSource,
+            Side::Source => Self::SourceBeforeTarget,
+        }
+    }
+}
+
+impl DerivedChoice {
+    pub fn reversed(self) -> bool {
+        matches!(self, Self::SourceBeforeTarget | Self::SecondBeforeFirst)
+    }
+}
+
 /// A caller's resolutions of previewed conflicts. Its [`MergePlan`] digest
 /// names the merge it describes.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Resolutions {
     rows: BTreeMap<Vec<u8>, Side>,
-    pub(crate) derived: BTreeMap<DerivedDispute, Side>,
+    pub(crate) derived: BTreeMap<DerivedDispute, DerivedChoice>,
 }
 
 impl Resolutions {
@@ -91,17 +116,25 @@ impl Resolutions {
         for (subject, side) in &more.rows {
             self.rows.entry(subject.clone()).or_insert(*side);
         }
-        for (key, side) in &more.derived {
-            self.derived.entry(*key).or_insert(*side);
+        for (key, choice) in &more.derived {
+            self.derived.entry(*key).or_insert(*choice);
         }
         self
     }
 
-    pub fn choose_derived(&mut self, dispute: DerivedDispute, side: Side) {
-        self.derived.insert(dispute, side);
+    pub fn choose_derived(
+        &mut self,
+        dispute: DerivedDispute,
+        choice: DerivedChoice,
+    ) -> Result<(), Error> {
+        if !dispute.directions().contains(&choice) {
+            return Err(Error::MergePlanChanged);
+        }
+        self.derived.insert(dispute, choice);
+        Ok(())
     }
 
-    pub fn derived_choice(&self, dispute: &DerivedDispute) -> Option<Side> {
+    pub fn derived_choice(&self, dispute: &DerivedDispute) -> Option<DerivedChoice> {
         self.derived.get(dispute).copied()
     }
 
@@ -114,7 +147,7 @@ impl Resolutions {
     pub fn derived_writes(&self) -> impl Iterator<Item = RowKey> + '_ {
         self.derived
             .iter()
-            .flat_map(|(d, side)| d.alternative(*side).keys())
+            .flat_map(|(d, choice)| d.edge(*choice).keys())
     }
 
     /// The worth-merge plan these resolutions make for one merge in
@@ -139,7 +172,7 @@ impl Resolutions {
                 },
             )?;
         }
-        for (dispute, side) in &self.derived {
+        for (dispute, choice) in &self.derived {
             let mut subject = b"worth.relational.merge_plan.derived".to_vec();
             // Even a source-pinned vote must not carry an answer over to
             // a different target's evaluation of the same pair.
@@ -147,9 +180,11 @@ impl Resolutions {
             subject.extend(encode_column(dispute)?.as_bytes());
             plan.resolve(
                 &subject,
-                match side {
-                    Side::Target => b"target",
-                    Side::Source => b"source",
+                match choice {
+                    DerivedChoice::TargetBeforeSource => b"target",
+                    DerivedChoice::SourceBeforeTarget => b"source",
+                    DerivedChoice::FirstBeforeSecond => b"first",
+                    DerivedChoice::SecondBeforeFirst => b"second",
                 },
             )?;
         }

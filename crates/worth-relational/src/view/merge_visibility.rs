@@ -106,7 +106,7 @@ impl DerivedDispute {
             subject: self.subject,
             output: self.output,
             relation: self.relation,
-            rows: [self.target, self.source],
+            rows: self.rows,
         }
         .visible(views)
     }
@@ -129,8 +129,8 @@ impl Tx {
         Ok(())
     }
 
-    /// Only disclosed pairs can affect a review. An unassignable pair
-    /// blocks the landing projection without offering a direction.
+    /// Both kinds of direction require the same output and endpoint disclosure.
+    /// A pair exclusive to one head still blocks projection when visible.
     pub fn preview_disputes(
         &self,
         views: Option<[&ReadView; 2]>,
@@ -146,7 +146,7 @@ impl Tx {
         let Some(views) = views else {
             return Ok((
                 self.derived_conflicts().to_vec(),
-                !self.unassignable_disputes().is_empty(),
+                !self.blocked_disputes().is_empty(),
             ));
         };
         let mut choices = Vec::new();
@@ -155,7 +155,7 @@ impl Tx {
                 choices.push(dispute);
             }
         }
-        for pair in self.unassignable_disputes() {
+        for pair in self.blocked_disputes() {
             if pair.visible(&views)? {
                 return Ok((choices, true));
             }

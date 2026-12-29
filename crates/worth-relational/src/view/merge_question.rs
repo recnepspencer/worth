@@ -54,7 +54,7 @@ impl ReadView {
         if before.get(&directory)? != self.rows().get(&directory)? {
             return Ok(false);
         }
-        for entity in [dispute.target, dispute.source] {
+        for entity in dispute.rows {
             if !same_bundle(before, self.rows(), entity)? {
                 return Ok(false);
             }

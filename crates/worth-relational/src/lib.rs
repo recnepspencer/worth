@@ -61,7 +61,7 @@ pub use effects::{
 };
 pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
 pub use git::{
-    transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
+    transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice, DurabilityPolicy,
     ExpectedHeadToken, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing,
     Side, HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };

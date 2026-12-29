@@ -3296,22 +3296,26 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   One row exclusive to a head is enough to assign the pair if the other
   row is shared or exclusive to the opposite head. For example, an edit
   to a shared rule on the target can conflict with a source insertion.
-  For a disclosed pair with that assignment, `review.derived_conflicts()`
-  gives the reviewer a choice. Inspect `conflict.subject()` and
-  `conflict.alternative::<Precedes>(Side::Source)` to see the producer's
-  subject and the proposed edge from the source row to the target row.
-  `review.choose_derived(&mut choices, conflict, Side::Target)?` selects
-  the reverse edge. Argument order does not decide either direction.
-  The undecided candidate remains readable. Each choice is part of the
-  approval digest and saved draft. WORTH checks the producer's alternatives
-  again, admits the edge as an authored write and settles the result in
-  the merge commit. If both rows are shared or both are exclusive to the
-  same head, WORTH cannot assign directions. A reviewer who can see the
-  pair can still read the candidate with `with_candidate`, but `landed()`
-  returns `None` and there is no choice for that pair. Hidden pairs leave
-  the disclosed preview unchanged. Any outstanding new dispute blocks
-  publication. An unassignable or undisclosed pair returns
-  `ReleaseUnavailable` at publication.
+  When both rows stand on both heads, WORTH orders the pair by ascending
+  entity ID, independent of branch order and producer argument order.
+
+  For each disclosed pair in `review.derived_conflicts()`, inspect
+  `conflict.subject()` and `conflict.directions()`. A branch assignment
+  offers `DerivedChoice::TargetBeforeSource` and `SourceBeforeTarget`.
+  Shared rows offer `DerivedChoice::FirstBeforeSecond` and `SecondBeforeFirst`.
+  Use `conflict.alternative::<Precedes>(direction)` to see the exact edge
+  and `review.choose_derived(&mut choices, conflict, direction)?` to choose
+  it. `Side::Target` and `Side::Source` select branch directions only.
+  `review.chosen_derived(&choices, conflict)?` returns an `Option<DerivedChoice>`.
+
+  The undecided candidate remains readable with `with_candidate`, but a
+  disclosed dispute withholds `landed()` until resolved. A pair exclusive
+  to one head has no directions. Hidden pairs leave the disclosed preview
+  unchanged. Any outstanding new dispute blocks publication. An unassignable
+  or undisclosed pair returns `ReleaseUnavailable` at publication.
+  The approval digest and saved draft bind the endpoint order and direction.
+  WORTH checks the producer's alternatives again, admits the edge as an
+  authored write and settles the result in the merge commit.
 - **Save partial choices.** Preview the choices you have so far with
   `let review = branches.preview_merge(source, Some(&choices))?;` and call
   `branches.save_merge_review_choices(source, &choices, review.digest())?`.
@@ -3327,7 +3331,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   answered questions. Replace the old pair together with `review` and
   `let mut choices = review.resolutions();`. Use `review.chosen(&choices, field)?`,
   `chosen_edge`, `chosen_lifecycle` and `chosen_derived` to distinguish open
-  questions from explicit source or target decisions. Ordinary previews
+  questions from recorded decisions. Ordinary previews
   still list only outstanding conflicts. After editing the choices, preview
   again to get the new digest.
   Pass the matching digest to `merge_branch`.
@@ -3344,7 +3348,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   source head. This requires current branch read access on the target and
   both sources.
   Use the handles in `carried.reopened` with `current` and `&mut carried.choices`.
-  Lifecycle bundles reopen as a unit. If previewing the carried choices
+  Lifecycle bundles reopen as a unit. A producer decision also requires the
+  same subject directory, direction basis and both endpoint bundles on each
+  head. Carry does not compare every input the producer may have read.
+  If previewing the carried choices
   exposes another question, call `carry` on that preview with the same
   earlier review and choices. The preview keeps its prerequisite decisions.
   Carrying does not save the draft.

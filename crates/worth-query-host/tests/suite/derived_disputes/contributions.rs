@@ -93,12 +93,12 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
 }
 
 #[test]
-fn an_unassignable_dispute_keeps_the_candidate_readable_but_cannot_land() {
+fn a_new_dispute_between_shared_rules_requires_a_direction() {
     let w = World::new(&RamDisk::new(), "initial");
     let fork = activate_against_edit(&w, true);
     let branches = w.actor.branches();
     let review = branches.preview_merge(fork, None).unwrap();
-    assert!(review.derived_conflicts().is_empty());
+    assert_eq!(review.derived_conflicts().len(), 1);
     assert!(review.landed().is_none());
     assert!(review.landed_values().is_none());
     assert!(review.landed_edges().is_none());
@@ -112,7 +112,7 @@ fn an_unassignable_dispute_keeps_the_candidate_readable_but_cannot_land() {
     let before = w.actor.pin().unwrap().commit();
     let result = branches.merge_branch(fork, None, None, None);
     assert!(
-        matches!(result, Err(Error::ReleaseUnavailable)),
+        matches!(&result, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::MergeConflicts { conflicts: 1 })),
         "{result:?}"
     );
     assert_eq!(w.actor.pin().unwrap().commit(), before);
