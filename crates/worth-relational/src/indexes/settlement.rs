@@ -12,10 +12,12 @@ use worth_ptree::Aabb;
 use worth_value::Value;
 
 /// Transient work carried with a wave until its result is accepted.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Probes {
     pub(crate) candidates: u64,
     pub(crate) hits: u64,
+    /// Each debit accepted while computing this answer, in order.
+    pub(crate) charges: Vec<u64>,
 }
 
 type Entry = (u64, EntityId, Vec<u8>);

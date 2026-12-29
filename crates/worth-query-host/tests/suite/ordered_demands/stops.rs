@@ -1,6 +1,6 @@
 //! A stopped batch refuses with its stop, and nothing it interrupted is
-//! kept as an answer: not a child that carried on, not a parent that
-//! handled the refusal.
+//! kept or served as an answer: not a child that carried on, not a parent
+//! that handled the refusal.
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use worth_query_host::{Confined, Error, ExecutionStop, JobContext, Reading, Session, Work};
@@ -10,7 +10,7 @@ use crate::suite::fixture::budget;
 
 const KEYS: [[u8; 1]; 4] = [[1], [2], [3], [4]];
 
-/// A parent that answers `None` as 0, however its batch refused.
+/// A parent that answers 0 however its batch refused.
 fn tolerant(
     ctx: &JobContext<'_, Assembly>,
     seen: &mut Option<Error>,
@@ -63,7 +63,8 @@ fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
                 cancel.cancel();
                 Ok(99)
             });
-            assert_eq!(answer.unwrap(), 0, "the parent handled the stop");
+            // The parent answered 0, which the stop overrides.
+            assert_eq!(answer.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
             Ok(())
         });
         assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
@@ -80,15 +81,15 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
         // The first two children fit, the third passes the ceiling.
         let job = s.compute_job(budget(5, 1 << 20)).unwrap();
         let mut seen = None;
+        let stop = Some(ExecutionStop::BudgetExceeded);
         let stopped = job.run(|ctx| {
             let answer = tolerant(ctx, &mut seen, |_, work, key| {
                 let _ignored = work.charge(2, worth_query_host::ChargedBytes::ZERO);
                 Ok(key)
             });
-            assert_eq!(answer.unwrap(), 0);
+            assert_eq!(answer.unwrap_err().stop(), stop);
             Ok(())
         });
-        let stop = Some(ExecutionStop::BudgetExceeded);
         assert_eq!(stopped.unwrap_err().stop(), stop);
         assert_eq!(seen.unwrap().stop(), stop);
         assert_eq!(afterwards(&s).0, 10, "the handled refusal was not kept");

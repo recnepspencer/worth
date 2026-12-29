@@ -10,6 +10,7 @@ use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::excel_derived::{cell, chase, home, int, sheet, Calls, POINTS, VALUE};
+use super::unbounded_work;
 
 /// A sheet with `doomed` and `other` on MAIN and a fork of it.
 fn forked() -> (Home, BranchId, [EntityId; 2]) {
@@ -58,7 +59,7 @@ fn an_aspect_added_against_a_merged_in_delete_is_a_merge_conflict() {
     points(&home, MAIN, cells);
     home.act(fork, |tx| tx.delete(cells[0]).map(drop)).unwrap();
     let preview = home
-        .preview_merge(MAIN, fork, &Resolutions::default())
+        .preview_merge(MAIN, fork, &Resolutions::default(), &unbounded_work())
         .unwrap();
     let [conflict] = preview.conflicts[..] else {
         panic!("one conflict: {:?}", preview.conflicts);

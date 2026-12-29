@@ -9,11 +9,12 @@ pub use replay::{OutsidePhase, ReadsClear};
 
 use std::ops::{Deref, RangeInclusive};
 
+use worth_exec::{ChargedBytes, Work};
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw, Summary};
 
 use super::recorded::{Recorded, Recording};
-use super::wave::Wave;
+use super::wave::{Lend, Speculation};
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::node::NodeId;
@@ -21,6 +22,7 @@ use crate::graph::obligation::Serving;
 use crate::graph::regions::NoRegions;
 use crate::graph::source::{Producer, SourceId, SourceState};
 use crate::graph::Graph;
+use crate::{Error, StoreFault};
 use std::sync::Arc;
 
 /// Why a read could not answer now. Return it with `?`: the graph settles
@@ -52,10 +54,16 @@ where
     external: bool,
     pub(super) inherited_hold: bool,
     deps: Recording<'g, K, G>,
-    wave: Option<&'g Wave<'g, K, R>>,
-    /// The first row read that failed. Once set, every row read fails and
-    /// the evaluation is refused whatever the computation returns.
-    failure: Option<N::Error>,
+    lend: Option<&'g Lend<'g, K, R>>,
+    speculation: Option<&'g Speculation<K>>,
+    /// The piece of work the evaluation runs under.
+    work: &'g Work,
+    /// The first row read that failed or charge that was refused. Once set,
+    /// every row read fails and the evaluation is refused whatever the
+    /// computation returns.
+    failure: Option<StoreFault<N::Error>>,
+    /// Nonzero debits in callback order for serial replay.
+    charges: Vec<u64>,
 }
 
 impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
@@ -65,7 +73,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         (graph, reader): (&'g Graph<K, V, R, N, G>, NodeId),
         previous: &'g Recorded<K, G>,
         external: bool,
-        wave: Option<&'g Wave<'g, K, R>>,
+        (lend, speculation): (Option<&'g Lend<'g, K, R>>, Option<&'g Speculation<K>>),
+        work: &'g Work,
     ) -> Self {
         let deps = Recording::new(previous);
         Self {
@@ -73,9 +82,12 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             reader,
             external,
             inherited_hold: false,
-            wave,
+            lend,
+            speculation,
+            work,
             deps,
             failure: None,
+            charges: Vec::new(),
         }
     }
 
@@ -83,12 +95,34 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         self.deps.retain_suffix(previous)
     }
 
-    /// The recorded reads, or the store error that refuses them.
-    pub(super) fn finish(self) -> Result<Recorded<K, G>, N::Error> {
+    /// The recorded reads, or the store error or stop that refuses them.
+    pub(super) fn finish(self) -> Result<Recorded<K, G>, StoreFault<N::Error>> {
         match self.failure {
             Some(error) => Err(error),
             None => Ok(self.deps.finish()),
         }
+    }
+
+    /// Charges `units` of work to the settlement evaluating this node, or
+    /// refuses with the stop that ends it. A refusal is kept: the settlement
+    /// answers it whatever the computation returns, and the node keeps the
+    /// output it had. Zero units only ask whether the settlement was stopped.
+    pub fn charge(&mut self, units: u64) -> Result<(), worth_exec::Error> {
+        self.work
+            .charge(units, ChargedBytes::ZERO)
+            .inspect_err(|stop| {
+                self.failure
+                    .get_or_insert(StoreFault::Domain(Error::Work(*stop)));
+            })?;
+        if units != 0 {
+            self.charges.push(units);
+        }
+        Ok(())
+    }
+
+    /// Take the accepted debits for replay on the work keeping this answer.
+    pub fn take_charges(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.charges)
     }
 
     /// The exact current output of `node`: any change to it re-evaluates
@@ -146,7 +180,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         match self.source(source)?.producer_of(key) {
             Some((node, _)) => self.get(self.graph.id(node)).map(Some),
             None => {
-                self.graph.note_unbound(self.wave, (key, self.reader));
+                self.graph
+                    .note_unbound(self.speculation, (key, self.reader));
                 Ok(None)
             }
         }
@@ -167,7 +202,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N, G>>, Pending> {
         let state = self.source(source)?;
         let (at, id) = (self.deps.len(), source.index());
-        if let Some((stamp, row)) = self.wave.and_then(|wave| wave.get(at, id, key)) {
+        if let Some((stamp, row)) = self.lend.and_then(|lend| lend(at, source, key, None)) {
             self.deps.point(id, key, Some(stamp));
             return Ok(Some(RowRef::Shared(row)));
         }
@@ -176,8 +211,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         }
         let physical = state.layout.entry(key);
         if let Some((stamp, row)) = self
-            .wave
-            .and_then(|wave| wave.sample(at, id, key, &physical, state))
+            .lend
+            .and_then(|lend| lend(at, source, key, Some(&physical)))
         {
             self.deps.point(id, key, Some(stamp));
             return Ok(Some(RowRef::Shared(row)));
@@ -305,12 +340,12 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
 
     /// Keeps the first store error and refuses the read.
     fn fail(&mut self, error: N::Error) -> Pending {
-        self.failure.get_or_insert(error);
+        self.failure.get_or_insert(StoreFault::Storage(error));
         Pending(Wait::SourceRead)
     }
 
     fn blocked(&self, index: usize) -> Pending {
-        if let Some(observed) = self.wave.and_then(|wave| wave.speculation) {
+        if let Some(observed) = self.speculation {
             observed.blocked.get_or_init(|| ());
         }
         Pending(Wait::Blocked(index))

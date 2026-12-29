@@ -6,15 +6,17 @@
 //! never touches a store.
 
 use super::recorded::Recorded;
-use super::wave::Wave;
+use super::wave::{Lend, Wave};
 use super::Serving;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, Holds};
 use crate::graph::node::{Compute, Timing};
 use crate::graph::reads::{Pending, Reads, Wait};
+use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::time::{Gate, Temporal, TemporalState, Tick};
 use crate::{Error, StoreFault};
+use worth_exec::Work;
 use worth_ptree::RegionLaw;
 
 /// What evaluating a node decided. Applying it is a separate, serial step.
@@ -88,18 +90,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub(super) fn evaluate<'g>(
         &'g self,
         node: usize,
-        wave: Option<&'g Wave<'g, K, R>>,
+        under: (Option<&Wave<'g, K, R>>, &Work),
     ) -> Result<Outcome<K, V, G>, Interrupt<N::Error>> {
-        self.evaluate_with(node, wave, |compute, reads| compute(reads))
+        self.evaluate_with(node, under, |compute, reads| compute(reads))
     }
 
     pub(super) fn evaluate_with<'g>(
         &'g self,
         node: usize,
-        wave: Option<&'g Wave<'g, K, R>>,
+        (wave, work): (Option<&Wave<'g, K, R>>, &Work),
         fresh: impl FnOnce(
             &super::node::FreshFn<K, V, R, N, G>,
-            &mut Reads<'g, K, V, R, N, G>,
+            &mut Reads<'_, K, V, R, N, G>,
         ) -> Result<V, Pending>,
     ) -> Result<Outcome<K, V, G>, Interrupt<N::Error>> {
         let slot = self
@@ -118,11 +120,22 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         };
         // The declaration determines the exact prefix: predicate, then
         // dynamic boundary, then the evaluator's own ordered reads.
+        let lend = wave.map(|wave| {
+            move |at, source: SourceId, key: &K, physical: Option<&K>| {
+                let Some(physical) = physical else {
+                    return wave.get(at, source.index(), key);
+                };
+                let state = self.branch.sources.get(source.index())?;
+                wave.sample(at, source.index(), key, physical, state)
+            }
+        });
+        let lend = lend.as_ref().map(|lend| -> &Lend<'_, K, R> { lend });
         let mut reads = Reads::new(
             (self, self.id(node)),
             &slot.deps,
             derived.asynchronous.is_some(),
-            wave,
+            (lend, wave.and_then(|wave| wave.speculation)),
+            work,
         );
         let predicate = match derived.predicate {
             Some((id, holds)) => operand(&mut reads, id)?.is_some_and(holds),
@@ -139,7 +152,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         if !predicate || (derived.temporal.is_some() && temporal.is_none()) {
             return Ok(Outcome {
                 verdict: Verdict::Held {
-                    deps: Some(reads.finish().map_err(StoreFault::Storage)?),
+                    deps: Some(reads.finish()?),
                     hold: Hold::Closed,
                 },
                 timing: derived.temporal.map(|_| (TemporalState::default(), None)),
@@ -199,10 +212,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     .or_else(|| slot.prior().map(AsRef::as_ref)),
             ),
         };
-        // A failed row read refuses the evaluation, whatever the
-        // computation made of the `Pending` it was handed.
+        // A failed row read or a refused charge refuses the evaluation,
+        // whatever the computation made of it.
         let inherited_hold = reads.inherited_hold;
-        let deps = reads.finish().map_err(StoreFault::Storage)?;
+        let deps = reads.finish()?;
         let value = resolve(result)?;
         let verdict = if deferred {
             Verdict::Held {

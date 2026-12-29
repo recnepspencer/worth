@@ -1,0 +1,6 @@
+name = "stopped_attempt"
+version = "0.1.0"
+defaultTargets = ["StoppedAttempt"]
+
+[[lean_lib]]
+name = "StoppedAttempt"

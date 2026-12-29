@@ -1,6 +1,7 @@
 //! A modify/delete resolution can restore the entire entity from one
 //! branch, overriding earlier choices for individual counter fields.
 
+use super::super::super::fixture::unbounded_work;
 use super::super::{labelled, SCORE};
 use super::{
     fork, histories, merge, merge_with_choice, pick, set, start, total, BranchId, CommitId,
@@ -12,7 +13,9 @@ fn restore_from_note(home: &Home, source: BranchId, row: EntityId, mut choices: 
     home.act(source, |tx| tx.put(row, NOTE, vec![Value::text("keep")]))
         .unwrap();
     home.act(MAIN, |tx| tx.delete(row)).unwrap();
-    let preview = home.preview_merge(MAIN, source, &choices).unwrap();
+    let preview = home
+        .preview_merge(MAIN, source, &choices, &unbounded_work())
+        .unwrap();
     assert!(preview.conflicts.iter().any(|conflict| {
         conflict.entity() == row
             && conflict.aspect() == NOTE

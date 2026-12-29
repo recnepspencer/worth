@@ -4,6 +4,7 @@
 //! follow, or past one hop, is refused closed, and the rows a check is
 //! handed are admitted against what it follows.
 
+use super::no_lookups;
 use worth_query_decl::{
     BoundedString, ChangedKey, ChangedRow, EdgeDirection, EntityId, Error, FieldDecl, Follow,
     RelationDecl, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity,
@@ -168,7 +169,7 @@ fn milestone(slot: u64, reached: bool) -> StoredRow {
 /// `rule` over `row`, the scope chosen from its own key.
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
     let scope = rule.prepare(&ChangedRow::new(row.entity(), SCOPE))?;
-    rule.check(scope, &[row], None)
+    rule.check(scope, &[row], no_lookups())
 }
 
 fn refused(outcome: Result<(), Error>, rule: &str, says: &str) {

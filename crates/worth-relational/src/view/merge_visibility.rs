@@ -113,12 +113,36 @@ impl DerivedDispute {
 }
 
 impl Tx {
+    /// A landing must disclose all disputes, including those whose
+    /// historical answers could not be compared.
+    pub fn require_disclosed_disputes(&self, views: [&ReadView; 2]) -> Result<(), Error> {
+        for (pair, _) in self.unreadable_disputes() {
+            if !pair.visible(&views)? {
+                return Err(Error::ReleaseUnavailable);
+            }
+        }
+        for dispute in self.derived_conflicts() {
+            if !dispute.visible(&views)? {
+                return Err(Error::ReleaseUnavailable);
+            }
+        }
+        Ok(())
+    }
+
     /// Only disclosed pairs can affect a review. An unassignable pair
     /// blocks the landing projection without offering a direction.
     pub fn preview_disputes(
         &self,
         views: Option<[&ReadView; 2]>,
     ) -> Result<(Vec<DerivedDispute>, bool), Error> {
+        for (pair, fault) in self.unreadable_disputes() {
+            if let Some(views) = views
+                && !pair.visible(&views)?
+            {
+                continue;
+            }
+            return Err(Error::Store((**fault).clone()));
+        }
         let Some(views) = views else {
             return Ok((
                 self.derived_conflicts().to_vec(),

@@ -1,8 +1,8 @@
 //! A single decision over the rows and edges changed by a candidate.
 
-use std::cell::Cell;
 use std::collections::BTreeSet;
 
+use super::attempt::Fault;
 use super::{EdgeDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
 use crate::{
     EntityDecl, EntityId, EntityRef, Error, RelationDecl, ScopeKey, WorthEntity, WorthRelation,
@@ -129,6 +129,7 @@ type Images = (Option<StoredRow>, Option<StoredRow>);
 type Edge = (u32, EntityId, EntityId, LinkChange);
 type Lookup<'a> = dyn Fn(EntityId) -> Result<Option<StoredRow>, Error> + 'a;
 type Adjacent<'a> = dyn Fn(u32, EdgeDirection, EntityId) -> Result<Vec<EntityId>, Error> + 'a;
+type Charge<'a> = dyn Fn(u64) -> Result<(), Error> + 'a;
 
 /// The net changes from the base to this candidate. Reconciliation
 /// supplies every standing watched row and edge as a creation or addition.
@@ -142,18 +143,21 @@ pub struct RuleChanges<'a> {
     edges: &'a [Edge],
     lookup: &'a Lookup<'a>,
     adjacent: &'a Adjacent<'a>,
-    denied: Cell<Option<&'static str>>,
+    charge: &'a Charge<'a>,
+    fault: Fault,
 }
 
 impl RuleCheck {
-    /// Decide one candidate through the declared typed accessors. Even
-    /// a callback that discards an undeclared read's error cannot admit it.
+    /// Decide one candidate through the declared typed accessors. The first
+    /// refused charge, failed read or undeclared input is the answer, even
+    /// when the callback discards its error or names a violation instead.
     pub fn check_changes(
         &self,
         rows: &[Images],
         edges: &[Edge],
         lookup: &Lookup<'_>,
         adjacent: &Adjacent<'_>,
+        charge: &Charge<'_>,
     ) -> Result<(), Error> {
         let rule = self.rule();
         let (watch, reads, declared) = match rule.input() {
@@ -176,73 +180,75 @@ impl RuleCheck {
             edges,
             lookup,
             adjacent,
-            denied: Cell::new(None),
+            charge,
+            fault: Fault::default(),
         };
-        let result = match (declared, self.bound_changes()) {
+        let answer = match (declared, self.bound_changes()) {
             (Some(check), _) => check(&changes),
             (None, Some(check)) => check(&changes),
             (None, None) => return Err(super::bound::unbound(rule.name())),
         };
-        if let Some(name) = changes.denied.get() {
-            return Err(undeclared(name));
-        }
-        result.map_err(|violation: Violation| Error::RuleViolated {
-            rule: rule.name(),
-            message: violation.described(),
-        })
+        changes.fault.conclude(rule.name(), answer)
     }
 }
 
-fn undeclared(name: &'static str) -> Error {
-    Error::invalid(name, "undeclared changed-row rule input")
+/// The edit of one watched row, or `None` for a row of another table.
+fn delta_of<E: WorthEntity>(
+    before: Option<&StoredRow>,
+    after: Option<&StoredRow>,
+) -> Result<Option<Delta<E>>, Error> {
+    let Some(row) = after.or(before) else {
+        return Err(Error::invalid(E::ROW_NAME, "missing both row images"));
+    };
+    if row.entity().table() != E::ENTITY.table() {
+        return Ok(None);
+    }
+    Ok(Some(Delta {
+        id: EntityRef::new(row.entity())?,
+        before: before.map(|r| E::from_slots(r.values())).transpose()?,
+        before_scope: before.map(StoredRow::scope_key),
+        after: after.map(|r| E::from_slots(r.values())).transpose()?,
+        after_scope: after.map(StoredRow::scope_key),
+    }))
 }
 
 impl RuleChanges<'_> {
     fn require(&self, allowed: bool, name: &'static str) -> Result<(), Error> {
-        if !allowed {
-            self.denied.set(Some(name));
-            return Err(undeclared(name));
-        }
-        Ok(())
+        let reason = "undeclared changed-row rule input";
+        let admitted = allowed.then_some(());
+        self.fault
+            .keep(admitted.ok_or_else(|| Error::invalid(name, reason)))
+    }
+
+    /// Charges `units` of work to the commit or preview deciding this
+    /// candidate. A refusal ends that request with its own stop, even if the
+    /// rule then passes or names a violation. Zero units only ask whether
+    /// the request was stopped.
+    pub fn charge(&self, units: u64) -> Result<(), Violation> {
+        Ok(self.fault.keep((self.charge)(units))?)
     }
 
     /// Each watched row changed, in id order, once even for multi-field edits.
     pub fn changed<E: WorthEntity>(&self) -> Result<Vec<Delta<E>>, Error> {
         self.require(self.watch.contains(&Watch::rows::<E>()), E::ROW_NAME)?;
-        let mut deltas = Vec::new();
-        for (before, after) in self.rows {
-            let (before, after) = (before.as_ref(), after.as_ref());
-            let Some(row) = after.or(before) else {
-                return Err(Error::invalid(E::ROW_NAME, "missing both row images"));
-            };
-            if row.entity().table() == E::ENTITY.table() {
-                deltas.push(Delta {
-                    id: EntityRef::new(row.entity())?,
-                    before: before.map(|r| E::from_slots(r.values())).transpose()?,
-                    before_scope: before.map(StoredRow::scope_key),
-                    after: after.map(|r| E::from_slots(r.values())).transpose()?,
-                    after_scope: after.map(StoredRow::scope_key),
-                });
-            }
-        }
-        Ok(deltas)
+        let deltas = (self.rows.iter())
+            .filter_map(|(before, after)| delta_of(before.as_ref(), after.as_ref()).transpose());
+        self.fault.keep(deltas.collect())
     }
 
     /// Each added or removed watched edge, in source then target order.
     pub fn links<R: WorthRelation>(&self) -> Result<Vec<LinkDelta<R>>, Error> {
         self.require(self.watch.contains(&Watch::links::<R>()), R::ROW_NAME)?;
         let kind = R::RELATION.kind().get();
-        self.edges
-            .iter()
-            .filter(|edge| edge.0 == kind)
-            .map(|&(_, from, to, change)| {
-                Ok(LinkDelta {
-                    from: EntityRef::new(from)?,
-                    to: EntityRef::new(to)?,
-                    change,
-                })
+        let edges = self.edges.iter().filter(|edge| edge.0 == kind);
+        let links = edges.map(|&(_, from, to, change)| {
+            Ok(LinkDelta {
+                from: EntityRef::new(from)?,
+                to: EntityRef::new(to)?,
+                change,
             })
-            .collect()
+        });
+        self.fault.keep(links.collect())
     }
 
     /// Union of changed ids and both ends of changed links of this type.
@@ -259,18 +265,17 @@ impl RuleChanges<'_> {
             .iter()
             .filter_map(|(a, b)| a.as_ref().or(b.as_ref()).map(StoredRow::entity));
         let ends = self.edges.iter().flat_map(|&(_, from, to, _)| [from, to]);
-        rows.chain(ends)
-            .filter(|id| id.table() == E::ENTITY.table())
-            .map(EntityRef::new)
-            .collect()
+        let ids = rows.chain(ends);
+        let seeds = ids.filter(|id| id.table() == E::ENTITY.table());
+        self.fault.keep(seeds.map(EntityRef::new).collect())
     }
 
     /// A tracked point read, including absence. List `E::ENTITY` in the rule's reads.
     pub fn candidate<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         self.require(self.reads.contains(&E::ENTITY), E::ROW_NAME)?;
-        (self.lookup)(id.id())?
-            .map(|row| E::from_slots(row.values()))
-            .transpose()
+        let row = (self.lookup)(id.id());
+        self.fault
+            .keep(row.and_then(|row| row.map(|row| E::from_slots(row.values())).transpose()))
     }
 
     /// Current targets of a watched relation, in id order.
@@ -295,9 +300,8 @@ impl RuleChanges<'_> {
         direction: EdgeDirection,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.require(self.watch.contains(&Watch::links::<R>()), R::ROW_NAME)?;
-        (self.adjacent)(R::RELATION.kind().get(), direction, id)?
-            .into_iter()
-            .map(EntityRef::new)
-            .collect()
+        let ends = (self.adjacent)(R::RELATION.kind().get(), direction, id);
+        self.fault
+            .keep(ends.and_then(|ends| ends.into_iter().map(EntityRef::new).collect()))
     }
 }

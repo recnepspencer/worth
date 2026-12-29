@@ -70,12 +70,12 @@ pub use field::{
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
-    BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, Delta, EdgeDirection, Follow,
-    FollowDecl, FollowHop, FollowPath, GateReads, IndexProbe, InvariantScope, Landing, LinkChange,
-    LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, RefMove, Row, RowsAreReadInCheck,
-    RuleBinding, RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows, StoredRow,
-    Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate,
-    WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
+    BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
+    Follow, FollowDecl, FollowHop, FollowPath, GateReads, IndexProbe, InvariantScope, Landing,
+    LinkChange, LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, RefMove, Row,
+    RowsAreReadInCheck, RuleBinding, RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows,
+    StoredRow, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy,
+    WorthGate, WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};

@@ -63,7 +63,7 @@ impl World {
 
     pub(super) fn settled(&self, nonce: u64) -> Tx {
         let mut tx = self.edit(nonce);
-        settle_unsealed(&mut tx, ExecutionRequestPolicy::Serial).unwrap();
+        settle_unsealed(&mut tx, &unbounded(ExecutionRequestPolicy::Serial)).unwrap();
         tx
     }
 
@@ -160,7 +160,7 @@ fn a_draft_that_turns_to_another_operation_gives_up_what_it_was_offered() {
     let earlier = here.db.genesis.reference(MAIN).unwrap().head;
     let mut first = here.edit(2);
     first.set_advance(merging(source)).unwrap();
-    settle_unsealed(&mut first, ExecutionRequestPolicy::Serial).unwrap();
+    settle_unsealed(&mut first, &unbounded(ExecutionRequestPolicy::Serial)).unwrap();
     let offered = || {
         let mut tx = here.edit(3);
         tx.set_advance(merging(source)).unwrap();
@@ -169,7 +169,7 @@ fn a_draft_that_turns_to_another_operation_gives_up_what_it_was_offered() {
         tx
     };
     let settle = |tx: &mut Tx| {
-        settle_unsealed(tx, ExecutionRequestPolicy::Serial).unwrap();
+        settle_unsealed(tx, &unbounded(ExecutionRequestPolicy::Serial)).unwrap();
         runs.load(Ordering::Relaxed)
     };
 

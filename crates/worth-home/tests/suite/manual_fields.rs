@@ -12,6 +12,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, SCOPE};
 use super::governed::{fork, grant, home, item, schema, ALICE, NAME, POLICY, PRICE, PRICING};
 
@@ -46,7 +47,7 @@ fn price(home: &Home, node: EntityId) -> Option<Vec<Value>> {
 
 fn conflicts(home: &Home) -> Vec<ConflictKind> {
     let preview = home
-        .preview_merge(MAIN, FEATURE, &Resolutions::new())
+        .preview_merge(MAIN, FEATURE, &Resolutions::new(), &unbounded_work())
         .unwrap();
     preview.conflicts.iter().map(|c| c.kind()).collect()
 }
@@ -54,7 +55,7 @@ fn conflicts(home: &Home) -> Vec<ConflictKind> {
 /// Merging as Alice, choosing `side` of every previewed conflict.
 fn merge_choosing(home: &Home, side: Side) -> Result<(), Error> {
     let preview = home
-        .preview_merge(MAIN, FEATURE, &Resolutions::new())
+        .preview_merge(MAIN, FEATURE, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let mut resolutions = Resolutions::new();
     for conflict in &preview.conflicts {
@@ -101,7 +102,7 @@ fn a_manual_escalation_resolved_to_the_target_keeps_the_target_value() {
 fn a_merge_carrying_a_manual_field_lands_as_a_commit_never_a_fast_forward() {
     let (home, _) = repriced(ManualField::new(), 12);
     let preview = home
-        .preview_merge(MAIN, FEATURE, &Resolutions::new())
+        .preview_merge(MAIN, FEATURE, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(!preview.fast_forward);
 }

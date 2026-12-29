@@ -39,10 +39,7 @@ impl Work {
             nested: Some(left),
             ..allowance
         };
-        let attempt = self
-            .spawner()
-            .within(ceilings)
-            .attempt(self.policy(), scoped, piece);
+        let attempt = self.nested_child(ceilings, scoped).run_piece(piece);
         self.adopt(attempt, &mut 0, None)
     }
 

@@ -1,18 +1,21 @@
 //! Changed-row checks consume the same net edits as scoped invariants.
 //! Only reconciliation supplies a complete directory and outgoing edges.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 
+use worth_exec::Work;
 use worth_id::EntityId;
 
 use super::followed::{read_row, row_image};
 use crate::rows::{sources, targets, Draft, Edge};
-use crate::schema::{ChangeCheck, ChangeInputs, EdgeDirection, InvariantChanges, ScopedRow};
+use crate::schema::{
+    Attempt, ChangeCheck, ChangeInputs, EdgeDirection, InvariantChanges, ScopedRow,
+};
 use crate::Error;
 
 pub(super) fn decide(
     (rule, inputs, check): (&'static str, &ChangeInputs, &ChangeCheck),
-    draft: &mut Draft,
+    (draft, work): (&mut Draft, &Work),
     entities: impl Iterator<Item = EntityId>,
     edges: impl Iterator<Item = (Edge, bool)>,
     reconcile: bool,
@@ -46,18 +49,18 @@ pub(super) fn decide(
     let changes = InvariantChanges {
         inputs,
         draft: RefCell::new(draft),
-        failure: Cell::new(None),
+        attempt: Attempt::begin(work)?,
         rows,
         links,
     };
-    let result = check(&changes);
-    if let Some(error) = changes.failure.take() {
-        return Err(error);
-    }
-    result.map_err(|refusal| Error::RuleViolated {
-        rule,
-        message: refusal.0,
-    })
+    let answer = check(&changes);
+    changes
+        .attempt
+        .conclude(answer)?
+        .map_err(|refusal| Error::RuleViolated {
+            rule,
+            message: refusal.0,
+        })
 }
 
 impl InvariantChanges<'_> {
@@ -96,14 +99,7 @@ impl InvariantChanges<'_> {
         })
     }
 
-    // Preserve the original storage failure across the callback, even
-    // when it handles the error and returns a verdict.
     fn tracked<T>(&self, read: impl FnOnce(&mut Draft) -> Result<T, Error>) -> Result<T, Error> {
-        if let Some(error) = self.failure.take() {
-            self.failure.set(Some(error.clone()));
-            return Err(error);
-        }
-        read(&mut self.draft.borrow_mut())
-            .inspect_err(|error| self.failure.set(Some(error.clone())))
+        self.attempt.step(|| read(&mut self.draft.borrow_mut()))
     }
 }

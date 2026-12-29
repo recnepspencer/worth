@@ -3,6 +3,7 @@ use super::classes::Class;
 use super::co_disclosure_world::{
     int, tables, CELL, CELLS, LOOSE, PEEK, POINTS, SHEET, TITLE, VALUE,
 };
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, SCOPE};
 use worth_authz::RebacPolicy;
 use worth_id::TableId;
@@ -67,7 +68,7 @@ fn loose_rows_share_the_cluster_exclusion_check_on_a_cold_head() {
         tx.create(LOOSE, 9, SCOPE).unwrap();
     }
     let before = home.tree_loads().unwrap();
-    tx.check(None).unwrap();
+    tx.check(&unbounded_work()).unwrap();
     let loads = home.tree_loads().unwrap() - before;
     // Allow ample room for changes in page layout while ruling out a
     // separate pair of boundary walks per sparse table per new row.

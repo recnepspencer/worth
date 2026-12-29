@@ -20,13 +20,12 @@ use worth_relational::DbRoot;
 use worth_relational::Draft;
 use worth_relational::InvariantSetDigest;
 use worth_relational::{admit, ReconcileBranchOp};
-use worth_relational::{reconcile_by_law, FloorCheck, Schema, Transition};
+use worth_relational::{reconcile_by_law, review_by_law, FloorCheck, Schema, Transition};
 use worth_relational::{BranchRef, CommitKind};
 
 /// Runs the whole-branch check a fast-forward to `from` on `root` owes
 /// rows carrying the rule-set stamp `carried`, over the selected commit's
-/// own rows and the root's, and answers whether it ran. A fast-forward and
-/// the trusted preview of one share it, so neither judges less.
+/// own rows and the root's, and answers whether it ran.
 pub(super) fn fast_forward_reconciled(
     schema: &Schema,
     root: &DbRoot,
@@ -40,6 +39,25 @@ pub(super) fn fast_forward_reconciled(
     );
     let floors = FloorCheck::Selected(&selected.snapshot.indexes);
     reconcile_by_law(Transition::FastForward, carried, schema, drafts, floors)
+}
+
+/// The same check for the trusted preview of a fast-forward, judging no
+/// less. Its rules charge the preview's `work` and stop with it.
+pub(super) fn fast_forward_reviewed(
+    schema: &Schema,
+    root: &DbRoot,
+    from: worth_id::CommitId,
+    carried: InvariantSetDigest,
+    work: &worth_exec::Work,
+) -> Result<(), Error> {
+    let selected = root.commit(from)?;
+    let drafts = (
+        &mut Draft::new(selected.snapshot.rows.clone()),
+        &mut Draft::new(root.home_rows.clone()),
+    );
+    let floors = FloorCheck::Selected(&selected.snapshot.indexes);
+    let movement = (Transition::FastForward, carried);
+    review_by_law(movement, schema, drafts, floors, work).map(drop)
 }
 
 /// Where a home's branches stand against its program's rule set.

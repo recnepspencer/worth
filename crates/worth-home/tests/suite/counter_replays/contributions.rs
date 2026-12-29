@@ -2,6 +2,7 @@
 //! Repeat each history with its decisive operation reading resident rows,
 //! the recovered log, and cold commit pages.
 
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{clock, open, schema, NOTE};
 use super::{
     fork, merge, set, start, BranchId, CommitId, EntityId, Home, MergeOptions, Resolutions, Value,
@@ -62,7 +63,9 @@ fn total(home: &Home, row: EntityId) -> i64 {
 }
 
 fn merge_with_choice(home: &Home, source: BranchId, choices: Resolutions) {
-    let preview = home.preview_merge(MAIN, source, &choices).unwrap();
+    let preview = home
+        .preview_merge(MAIN, source, &choices, &unbounded_work())
+        .unwrap();
     assert!(preview.conflicts.is_empty(), "{preview:?}");
     let options = MergeOptions {
         resolutions: choices,
@@ -238,11 +241,15 @@ fn resolving_a_range_conflict_can_keep_either_side_back_at_the_base() {
             set(&home, a, row, source);
             let home = reopen(home);
             let mut choices = Resolutions::new();
-            let preview = home.preview_merge(MAIN, a, &choices).unwrap();
+            let preview = home
+                .preview_merge(MAIN, a, &choices, &unbounded_work())
+                .unwrap();
             assert_eq!(preview.conflicts.len(), 1);
             assert_eq!(preview.conflicts[0].kind(), ConflictKind::CounterOutOfRange);
             choices.choose(&preview.conflicts[0], side);
-            let review = home.preview_merge(MAIN, a, &choices).unwrap();
+            let review = home
+                .preview_merge(MAIN, a, &choices, &unbounded_work())
+                .unwrap();
             assert!(review.conflicts.is_empty());
             let options = MergeOptions {
                 resolutions: choices,

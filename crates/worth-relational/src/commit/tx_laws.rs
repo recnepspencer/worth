@@ -3,11 +3,11 @@
 //! passes through, and the whole-branch reconcile that row may demand.
 
 use super::{tx::Tx, FieldReader};
-use crate::constraints::{check_stage, reconcile_by_law, FloorCheck, RuleRead};
+use crate::constraints::{check_stage, review_by_law, standing_work, FloorCheck, RuleRead};
 use crate::lifecycle::Transition;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
-use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
+use worth_exec::Work;
 
 impl Tx {
     /// The transition this transaction makes.
@@ -22,20 +22,8 @@ impl Tx {
     }
 
     /// Rebuild from the current authored prefix on every checked stage.
-    /// Sealing shares the settlement ledger. Standalone checks run serially.
-    pub fn check(&mut self, work: Option<&Work>) -> Result<(), Error> {
-        let serial;
-        let work = match work {
-            Some(work) => work,
-            None => {
-                serial = issue_root_work(
-                    ExecutionRequestPolicy::Serial,
-                    self.budget,
-                    uncancellable_token(),
-                );
-                &serial
-            }
-        };
+    /// Every rule charges `work`, the ledger the settlement before it spent.
+    pub fn check(&mut self, work: &Work) -> Result<(), Error> {
         self.follow_written_edges()?;
         let changes = self.rows.changes()?;
         let edits = self.floor_edits()?;
@@ -120,6 +108,12 @@ impl Tx {
     /// of rows carrying the rule-set stamp `carried` (a merge's source, or
     /// the branch's own), and stamps the commit reconciled when it ran.
     pub fn reconcile(&mut self, carried: InvariantSetDigest) -> Result<(), Error> {
+        self.review(carried, &standing_work())
+    }
+
+    /// [`reconcile`](Self::reconcile) for a preview: the rules charge `work`
+    /// and stop with it.
+    pub fn review(&mut self, carried: InvariantSetDigest, work: &Work) -> Result<(), Error> {
         let schema = self.schema.clone();
         if !self
             .transition
@@ -137,7 +131,7 @@ impl Tx {
             preview: None,
         };
         let rows = (&mut self.rows, &mut self.home);
-        if reconcile_by_law(self.transition, carried, &schema, rows, floors)? {
+        if review_by_law((self.transition, carried), &schema, rows, floors, work)? {
             self.reconciles = true;
         }
         Ok(())

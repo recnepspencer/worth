@@ -43,9 +43,14 @@ pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFail
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
+    /// The request was stopped or passed its budget while the producer ran.
+    /// The graph refuses the evaluation with the same stop, so no node ever
+    /// holds this and nothing stores it.
+    Stopped(worth_exec::Error),
     Undisclosed,
     Order(&'static str),
     Refused(String),
+    /// An unreadable input. Keep the failure on its output until disclosure.
     Store(Arc<worth_store::Error>),
 }
 
@@ -70,6 +75,7 @@ pub struct Unproduced(Fault);
 
 #[derive(Debug)]
 enum Fault {
+    Stopped(worth_exec::Error),
     Pending(Pending),
     Refused(String),
 }
@@ -83,6 +89,7 @@ impl Unproduced {
     /// The graph resolves pending reads and records refusals as outputs.
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
+            Fault::Stopped(stop) => Ok(Err(ProducerFailure::Stopped(stop))),
             Fault::Pending(pending) => Err(pending),
             Fault::Refused(reason) => Ok(Err(ProducerFailure::Refused(reason))),
         }
@@ -129,6 +136,8 @@ pub struct DerivedReads<'r, 'g> {
     probe: Option<&'r mut Probe<'r>>,
     emitted: emission::Building,
     emission_failed: bool,
+    /// The first stop or storage fault survives even a callback that catches it.
+    failure: Option<ProducerFailure>,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
     /// A refusal the callback cannot catch: the output refuses with it.
@@ -136,7 +145,6 @@ pub struct DerivedReads<'r, 'g> {
     standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
-    fault: Option<Arc<worth_store::Error>>,
 }
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
@@ -164,12 +172,12 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             probe: None,
             emitted: emission::Building::default(),
             emission_failed: false,
+            failure: None,
             children_own_rows: false,
             undisclosed: false,
             standing: None,
             pending: None,
             deferred,
-            fault: None,
         }
     }
 
@@ -187,14 +195,14 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     ) -> Result<Produced, Pending> {
         self.children_own_rows = child.is_none() && decl.has_children();
         let result = self.produce(decl, child);
+        if let Some(failure) = self.failure {
+            return Ok(Err(failure));
+        }
         if self.undisclosed {
             return Ok(Err(ProducerFailure::Undisclosed));
         }
         if let Some(wait) = self.pending {
             return Err(wait);
-        }
-        if let Some(fault) = self.fault {
-            return Ok(Err(ProducerFailure::Store(fault)));
         }
         if let Some(reason) = self.standing {
             return Ok(Err(ProducerFailure::Order(reason)));
@@ -218,6 +226,23 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             self.pending.get_or_insert(wait);
             wait.into()
         })
+    }
+
+    /// Charges `units` of work to the commit or preview settling this
+    /// output. A refusal ends that settlement with the stop, whatever the
+    /// producer answers. Zero units only ask whether it was stopped.
+    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
+        // A later debit must not latch a graph-wide stop ahead of a failed input.
+        if matches!(self.failure, Some(ProducerFailure::Store(_))) {
+            return Err(Unproduced::refused("a producer input could not be loaded"));
+        }
+        let charged = self.reads.charge(units);
+        charged.map_err(|stop| self.stop(stop))
+    }
+
+    fn stop(&mut self, stop: worth_exec::Error) -> Unproduced {
+        self.failure.get_or_insert(ProducerFailure::Stopped(stop));
+        Unproduced(Fault::Stopped(stop))
     }
 
     /// Whether `entity` exists on the branch.
@@ -260,21 +285,23 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         match self.record(read)? {
             Some(Ok((StoredDerivedOutput::Absent, _))) => Ok(None),
             Some(Ok((StoredDerivedOutput::Inline(fields), _))) => self.values(fields).map(Some),
+            Some(&Err(ProducerFailure::Stopped(stop))) => Err(self.stop(stop)),
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
-            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
+            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable((**fault).clone())),
             // A live producer always takes precedence over the reopen
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
-                Some(fault) => Err(self.unavailable(Arc::new(fault))),
+                Some(fault) => Err(self.unavailable(fault)),
                 None => Err(unproduced()),
             },
         }
     }
 
-    fn unavailable(&mut self, fault: Arc<worth_store::Error>) -> Unproduced {
-        self.fault.get_or_insert(fault);
+    fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
+        self.failure
+            .get_or_insert_with(|| ProducerFailure::Store(Arc::new(fault)));
         Unproduced::refused("a producer input could not be loaded")
     }
 

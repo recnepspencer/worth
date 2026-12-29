@@ -96,7 +96,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             let wave = (ready.len() > 1).then(super::wave::Wave::new);
             let outcomes = work.map_ordered(ready, |piece, node| {
                 piece.charge(1, ChargedBytes::ZERO)?;
-                match self.evaluate(*node, wave.as_ref()) {
+                match self.evaluate(*node, (wave.as_ref(), piece)) {
                     Ok(outcome) => Ok(Ok(outcome)),
                     Err(Interrupt::Blocked(upstream)) => Ok(Err(upstream)),
                     Err(Interrupt::Failed(error)) => Err(error),

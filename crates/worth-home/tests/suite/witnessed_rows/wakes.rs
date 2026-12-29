@@ -9,6 +9,7 @@ use worth_relational::{
 };
 use worth_value::{GraphLaw, KeyRange};
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use crate::suite::fixture::{lifecycle, told};
 
@@ -148,7 +149,13 @@ fn forked(world: &World) -> BranchId {
 fn reviewed(world: &World, source: BranchId) -> Vec<LandedRow> {
     let review = (world.home)
         .ref_transaction(MAIN, READER.into())
-        .review_merge(source, &Resolutions::new(), READER, &Default::default());
+        .review_merge(
+            source,
+            &Resolutions::new(),
+            READER,
+            &Default::default(),
+            &unbounded_work(),
+        );
     let landing = review.unwrap().0;
     assert!(!landing.preview.fast_forward);
     landing.landed.unwrap().rows

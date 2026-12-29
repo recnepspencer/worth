@@ -6,6 +6,7 @@ use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, MAIN}
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, home, labelled, open, schema, SCORE};
 
 fn fork(home: &Home, branch: BranchId) -> BranchId {
@@ -29,7 +30,7 @@ fn start(home: &Home, value: i64) -> (EntityId, BranchId) {
 
 fn merge(home: &Home, target: BranchId, source: BranchId, row: EntityId, expected: i64) {
     let preview = home
-        .preview_merge(target, source, &Resolutions::new())
+        .preview_merge(target, source, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert!(preview.conflicts.is_empty(), "{preview:?}");
     let options = MergeOptions {
@@ -114,7 +115,7 @@ fn a_shared_delta_cannot_mask_a_real_range_conflict() {
         set(&home, source, row, head);
         set(&home, MAIN, row, head);
         let preview = home
-            .preview_merge(MAIN, source, &Resolutions::new())
+            .preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work())
             .unwrap();
         assert_eq!(preview.conflicts.len(), 1);
         assert_eq!(preview.conflicts[0].kind(), ConflictKind::CounterOutOfRange);

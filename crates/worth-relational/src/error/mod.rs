@@ -386,6 +386,9 @@ impl Error {
     /// a cancelled, timed-out or over-budget derived settlement is a stop,
     /// never [`Error::Producer`].
     pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+        if let Self::Stage { cause, .. } = self {
+            return cause.stop();
+        }
         let Self::Exec(error) = self else {
             return None;
         };

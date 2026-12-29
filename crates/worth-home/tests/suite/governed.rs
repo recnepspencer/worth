@@ -20,6 +20,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, principal, NODE, SCOPE};
 
 /// `[name: Text]`.
@@ -88,7 +89,7 @@ fn refuse_bad(
     _: &worth_relational::GateLanding,
     _: InvariantScope,
     rows: &[worth_relational::ScopedRow],
-    _: Option<worth_relational::GateReads<'_>>,
+    _: worth_relational::CheckReads<'_>,
 ) -> Result<(), worth_relational::GateRefusal> {
     let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {
@@ -264,7 +265,7 @@ pub(crate) fn plan(
     target: BranchId,
     source: BranchId,
 ) -> worth_home::ApprovalProposal {
-    home.preview_merge(target, source, &Resolutions::new())
+    home.preview_merge(target, source, &Resolutions::new(), &unbounded_work())
         .unwrap()
         .proposal
 }

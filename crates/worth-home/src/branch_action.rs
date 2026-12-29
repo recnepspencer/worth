@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{ApprovalProposal, ApprovalReadiness, BranchIntent, Error, Home, MergeOptions};
 use worth_authz::{Ability, ApprovalSubject, Audience, FreshAuthProof};
+use worth_exec::Work;
 use worth_id::BranchMergePair;
 use worth_relational::{admit, authors_of, ActionPlan, PreviewMergeOp, Reader, Tx};
 impl Home {
@@ -15,6 +16,7 @@ impl Home {
         reader: Reader,
         action: ActionPlan,
         terms: &BranchIntent,
+        work: &Work,
     ) -> Result<(ApprovalProposal, ApprovalReadiness), Error> {
         let publication = Publication::new(terms, None, crate::proposal::Route::Direct(action));
         let (landing, readiness) = self.review_merge(
@@ -22,18 +24,22 @@ impl Home {
             &Default::default(),
             (reader, reader.principal()),
             &publication,
+            work,
         )?;
         if !landing.preview.conflicts.is_empty() {
             return Err(Error::MergePlanChanged);
         }
         Ok((landing.preview.proposal, readiness))
     }
+    /// Reviews the contribution again under `work`, then spends the approval
+    /// in the action's own transaction.
     pub fn spend_approval(
         &self,
         tx: &mut Tx,
         plan: &ApprovalProposal,
         proof: Option<&FreshAuthProof>,
         declared: Option<worth_authz::FreshAuthAdmission>,
+        work: &Work,
     ) -> Result<(), Error> {
         if plan.subject().target() != tx.branch() {
             return Err(Error::StalePlan);
@@ -96,7 +102,7 @@ impl Home {
         })??;
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let review = self.reviewed(
-            &pass,
+            (&pass, work),
             &root,
             BranchMergePair { target, source },
             (&Default::default(), publication),

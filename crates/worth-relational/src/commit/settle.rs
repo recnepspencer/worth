@@ -15,7 +15,7 @@ mod wakes;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
+use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
@@ -39,15 +39,6 @@ pub(super) struct Settlement {
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>),
     pub(super) opening: Opening,
-}
-
-/// Serial work sharing `parent`'s remaining budget for a speculative worker.
-pub(super) fn scratch_work(parent: &Work) -> Work {
-    issue_root_work(
-        ExecutionRequestPolicy::Serial,
-        budget_of(parent),
-        uncancellable_token(),
-    )
 }
 
 /// Settle derived outputs privately. Return `None` for an empty schema
@@ -389,12 +380,13 @@ impl Stages<'_> {
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move. `tx` keeps what it worked out as its
-/// [rehearsal](Tx::rehearsal).
-pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
+/// [rehearsal](Tx::rehearsal). It spends `work`, the request's own, and
+/// refuses with the stop that ends it.
+pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
+    work.checkpoint()?;
     tx.retire_unwitnessed()?;
-    let work = issue_root_work(workers, tx.budget, uncancellable_token());
-    if let Some(settlement) = settle(tx, &work, false)? {
-        tx.rehearsed(settlement, &work)?;
+    if let Some(settlement) = settle(tx, work, false)? {
+        tx.rehearsed(settlement, work)?;
     }
     Ok(())
 }

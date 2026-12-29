@@ -119,10 +119,10 @@ fn gate_holds(
                 draft,
                 (&moved.before, rows),
                 access,
-                |reads| gate.check(landing, scope, rows, Some(reads)),
+                |reads| gate.check(landing, scope, rows, reads),
             )
         } else {
-            Ok(gate.check(landing, scope, rows, None))
+            gate_verdict(gate, landing, (scope, rows), indexes.work)
         }
     };
     let decided = if over_budget {
@@ -167,6 +167,17 @@ fn gate_holds(
                 failure.reason.is_some() && visible.iter().any(|row| row.entity == id)
             })
     })))
+}
+
+/// What `gate` answers over the `rows` of a `scope` it reads nothing beyond,
+/// decided under `work`. A stop the gate met is the error, never its verdict.
+pub fn gate_verdict(
+    gate: &GateDecl,
+    landing: &GateLanding,
+    (scope, rows): (InvariantScope, &[ScopedRow]),
+    work: &worth_exec::Work,
+) -> Result<Result<(), GateRefusal>, Error> {
+    super::gate_reads::decide_rows(work, |reads| gate.check(landing, scope, rows, reads))
 }
 
 fn paths(gate: &GateDecl) -> Paths<'_> {

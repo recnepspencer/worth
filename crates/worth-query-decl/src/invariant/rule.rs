@@ -3,6 +3,7 @@
 use std::any::TypeId;
 use std::fmt;
 
+use super::attempt::Attempt;
 use super::bound::{WorthBoundChangeRule, WorthBoundInvariant};
 use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
@@ -158,7 +159,7 @@ pub enum RuleInput {
     Rows {
         follows: fn() -> Vec<FollowDecl>,
         prepare: fn(&ChangedRow) -> Result<InvariantScope, Error>,
-        check: fn(InvariantScope, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>,
+        check: fn(InvariantScope, &[StoredRow], super::CheckReads<'_>) -> Result<(), Error>,
     },
     BoundRows {
         follows: fn() -> Vec<FollowDecl>,
@@ -352,7 +353,7 @@ impl RuleDecl {
         &self,
         scope: InvariantScope,
         rows: &[StoredRow],
-        reads: Option<super::GateReads<'_>>,
+        reads: super::CheckReads<'_>,
     ) -> Result<(), Error> {
         match self.input {
             RuleInput::Rows { check, .. } => check(scope, rows, reads),
@@ -381,20 +382,16 @@ fn prepare<E: WorthEntity>(
 }
 
 /// Admits one scope's rows as rows of `E` following `follows`, and
-/// decides them by `check`: a violation refuses as rule `name`.
+/// decides them by `check`: a violation refuses as rule `name`, unless a
+/// charge or lookup failed first.
 pub(super) fn decide<E: WorthEntity>(
     name: &'static str,
     follows: &'static [Follow<E>],
-    (scope, rows, reads): (InvariantScope, &[StoredRow], Option<super::GateReads<'_>>),
+    (scope, rows, reads): (InvariantScope, &[StoredRow], super::CheckReads<'_>),
     check: impl FnOnce(&Scope<E>, ScopeRows<'_, E>) -> Result<(), Violation>,
 ) -> Result<(), Error> {
     let scope = Scope::admit(scope)?;
-    let mut rows = ScopeRows::admit(rows, follows)?;
-    if scope.select() == InvariantScope::Changed {
-        rows.reads = reads;
-    }
-    check(&scope, rows).map_err(|violation| Error::RuleViolated {
-        rule: name,
-        message: violation.described(),
-    })
+    let attempt = Attempt::new(reads.within(scope.select()));
+    let answer = check(&scope, ScopeRows::admit(rows, follows, &attempt)?);
+    attempt.into_fault().conclude(name, answer)
 }

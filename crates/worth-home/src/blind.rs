@@ -22,6 +22,8 @@ pub(super) enum MergePreviewOutcome {
 /// One three-way merge to work out on one root.
 pub(super) struct Merge<'m> {
     pub(super) pass: &'m GatePass<PreviewMergeOp>,
+    /// The request's own work, which every settlement of the preview spends.
+    pub(super) work: &'m worth_exec::Work,
     pub(super) root: &'m Arc<DbRoot>,
     /// The target branch and the source head merged into it.
     pub(super) target: (BranchId, CommitId),
@@ -97,7 +99,7 @@ impl Home {
         source: BranchId,
         revision: Option<CommitId>,
     ) -> Result<(), Error> {
-        if tx.derived_conflicts().is_empty() {
+        if !tx.has_disputes() {
             return Ok(());
         }
         let pair = BranchMergePair {
@@ -114,12 +116,7 @@ impl Home {
                 Some(commit),
             )?;
         }
-        for dispute in tx.derived_conflicts() {
-            if !dispute.visible(&[&target, &incoming])? {
-                return Err(Error::ReleaseUnavailable);
-            }
-        }
-        Ok(())
+        tx.require_disclosed_disputes([&target, &incoming])
     }
 
     /// The audience's views of `target` and `source` on `root`.

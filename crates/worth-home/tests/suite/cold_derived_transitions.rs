@@ -17,6 +17,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{InlineBytes, Value};
 
+use super::fixture::unbounded_work;
 use super::{
     classes::Class,
     fixture::{admit, clock, open, principal, SCOPE},
@@ -317,7 +318,13 @@ fn a_cold_disclosed_merge_preview_expanding_dynamic_inputs_hides_withheld_rank_c
 
         let (review, _) = home
             .ref_transaction(MAIN, reader_p.into())
-            .review_merge(feature, &Resolutions::new(), reader_p, &Default::default())
+            .review_merge(
+                feature,
+                &Resolutions::new(),
+                reader_p,
+                &Default::default(),
+                &unbounded_work(),
+            )
             .expect("disclosed cold preview must not leak withheld rank collision");
         review.preview.conflicts.len()
     };

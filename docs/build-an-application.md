@@ -1049,6 +1049,7 @@ For compute outside a request, run a managed job:
 `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
+The same ceiling bounds each merge preview, review and readiness.
 Applications never build a root `Work`, a never-cancelled token or a
 worker pool of their own.
 

@@ -22,6 +22,7 @@ mod histories;
 mod maintenance;
 mod open_readers;
 mod overlapping_steps;
+mod stopped_children;
 
 #[derive(Clone, Debug, PartialEq, WorthSchema)]
 #[worth(entity = "press.plate")]

@@ -1,6 +1,7 @@
 //! Invariants name a scope from typed keys alone and check its rows;
 //! malformed keys or rows are refused before a rule sees them.
 
+use super::no_lookups;
 use worth_query_decl::{
     BoundedString, ChangedKey, ChangedRow, EntityId, EntityRef, Error, InvariantScope, RuleDecl,
     Scope, ScopeKey, ScopeRows, StoredRow, Value, ValueError, Violation, WorthEntity,
@@ -103,7 +104,7 @@ fn invariant_changes_name_the_scope_they_affect() {
         InvariantScope::ChildrenOf(bay(2))
     );
     let scope = rule.prepare(&child).expect("an owned key");
-    rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)], None)
+    rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)], no_lookups())
         .expect("the bay carries 10 units");
 }
 
@@ -112,7 +113,7 @@ fn invariant_violations_name_the_rule_and_its_message() {
     let rule = RuleDecl::of::<BayLoad>();
     let change = ChangedRow::new(slot(1), PARTITION).with_parent(bay(1));
     let scope = rule.prepare(&change).expect("an owned key");
-    match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)], None) {
+    match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)], no_lookups()) {
         Err(Error::RuleViolated { rule, message }) => {
             assert_eq!(rule, "yard.bay_load");
             assert_eq!(message, "bay carries 14 units; the limit is 10");
@@ -130,7 +131,7 @@ fn invariant_violations_name_the_rule_and_its_message() {
         .expect("an unowned key");
     assert_eq!(scope, InvariantScope::Partition(PARTITION));
     assert!(matches!(
-        rule.check(scope, &duplicate, None),
+        rule.check(scope, &duplicate, no_lookups()),
         Err(Error::RuleViolated {
             rule: "yard.distinct_codes",
             ..
@@ -170,7 +171,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
     let scope = InvariantScope::ChildrenOf(bay(1));
     let foreign = [StoredRow::new(bay(1), PARTITION, vec![None, None])];
     assert!(matches!(
-        rule.check(scope, &foreign, None),
+        rule.check(scope, &foreign, no_lookups()),
         Err(Error::WrongTable { .. })
     ));
     let short = [StoredRow::new(
@@ -179,7 +180,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
         vec![Some(Value::UInt(1))],
     )];
     assert!(matches!(
-        rule.check(scope, &short, None),
+        rule.check(scope, &short, no_lookups()),
         Err(Error::Value(ValueError::SchemaMismatch { .. }))
     ));
     let mistyped = [StoredRow::new(
@@ -187,7 +188,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
         PARTITION,
         vec![Some(Value::UInt(1)), Some(Value::Bool(true))],
     )];
-    match rule.check(scope, &mistyped, None) {
+    match rule.check(scope, &mistyped, no_lookups()) {
         Err(Error::RuleViolated { message, .. }) => {
             assert!(message.contains("`load`"), "{message}")
         }
@@ -200,20 +201,23 @@ fn invariant_checks_refuse_scopes_outside_the_rules_entity() {
     let rule = RuleDecl::of::<BayLoad>();
     let rows = [slot_row(1, 2)];
     assert!(matches!(
-        rule.check(InvariantScope::Row(bay(1)), &rows, None),
+        rule.check(InvariantScope::Row(bay(1)), &rows, no_lookups()),
         Err(Error::WrongTable { .. })
     ));
-    let foreign_parent = rule.check(InvariantScope::ChildrenOf(slot(2)), &rows, None);
+    let foreign_parent = rule.check(InvariantScope::ChildrenOf(slot(2)), &rows, no_lookups());
     assert!(
         matches!(foreign_parent, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.slot")
     );
-    let unowned =
-        RuleDecl::of::<DistinctCodes>().check(InvariantScope::ChildrenOf(bay(1)), &[], None);
+    let unowned = RuleDecl::of::<DistinctCodes>().check(
+        InvariantScope::ChildrenOf(bay(1)),
+        &[],
+        no_lookups(),
+    );
     assert!(matches!(unowned, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.bay"));
     assert!(rule
-        .check(InvariantScope::Row(slot(1)), &rows, None)
+        .check(InvariantScope::Row(slot(1)), &rows, no_lookups())
         .is_ok());
     assert!(rule
-        .check(InvariantScope::ChildrenOf(bay(1)), &rows, None)
+        .check(InvariantScope::ChildrenOf(bay(1)), &rows, no_lookups())
         .is_ok());
 }

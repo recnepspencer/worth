@@ -37,7 +37,7 @@ pub use authority::validate_authority;
 pub use derived::{DerivedOutput, Order};
 pub use disclosure::{ActionSubject, CoDisclosed, CoDisclosure};
 pub use error::Error;
-pub use gate::{GateDecl, GateLanding, GateReads, GateRefusal, RefMove};
+pub use gate::{CheckReads, GateDecl, GateLanding, GateReads, GateRefusal, RefMove};
 pub use group::{contribution, install_group, GroupProjection};
 pub use index::{validate_indexes, IndexDecl};
 pub use invariant::{

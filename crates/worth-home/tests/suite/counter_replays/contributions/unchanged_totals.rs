@@ -1,5 +1,6 @@
 //! Equal row values can carry different sets of counter changes.
 
+use super::super::super::fixture::unbounded_work;
 use super::super::super::fixture::{NODE, SCOPE};
 use super::super::{labelled, SCORE};
 use super::{
@@ -102,7 +103,9 @@ fn a_choice_for_a_vanished_conflict_does_not_replace_the_incoming_origin() {
         let plus = set(&home, source, row, 15);
         set(&home, MAIN, row, 100);
         let mut choices = Resolutions::new();
-        let preview = home.preview_merge(MAIN, source, &choices).unwrap();
+        let preview = home
+            .preview_merge(MAIN, source, &choices, &unbounded_work())
+            .unwrap();
         assert_eq!(preview.conflicts.len(), 1);
         choices.choose(&preview.conflicts[0], Side::Target);
         set(&home, MAIN, row, 10);
@@ -228,7 +231,9 @@ fn restoring_a_deleted_counter_from_source_keeps_its_increment() {
         let plus = set(&home, source, row, 15);
         home.act(MAIN, |tx| tx.remove(row, SCORE)).unwrap();
         let mut choices = Resolutions::new();
-        let preview = home.preview_merge(MAIN, source, &choices).unwrap();
+        let preview = home
+            .preview_merge(MAIN, source, &choices, &unbounded_work())
+            .unwrap();
         assert_eq!(preview.conflicts.len(), 1);
         choices.choose(&preview.conflicts[0], Side::Source);
         merge_with_choice(&home, source, choices);

@@ -30,9 +30,9 @@ pub struct ManagedComputeJob<P> {
     cancel: CancellationSource,
 }
 
-/// A running job borrows its snapshot and owns its work budget.
+/// A running job reads its snapshot under the work budget it owns.
 pub struct JobContext<'j, P> {
-    job: &'j ManagedComputeJob<P>,
+    snapshot: &'j PinnedSnapshot<P>,
     work: Work,
 }
 
@@ -48,6 +48,19 @@ impl<P> Session<P> {
             budget: budget.narrow(self.core.config.max_job_budget),
             cancel: CancellationSource::new(),
         })
+    }
+}
+
+impl Core {
+    /// The work of one merge review. No caller holds a job to charge it to,
+    /// so the home's operator ceiling bounds it as it bounds a job.
+    pub(crate) fn review_work(&self) -> Work {
+        issue_root_work(
+            self.config.engine.worker_policy(),
+            self.config.max_job_budget,
+            CancellationSource::new().token(),
+        )
+        .reporting(&self.lowered.settlement.helpers)
     }
 }
 
@@ -69,7 +82,10 @@ impl<P> ManagedComputeJob<P> {
             self.cancel.token(),
         )
         .reporting(&self.core.lowered.settlement.helpers);
-        let mut context = JobContext { job: self, work };
+        let mut context = JobContext {
+            snapshot: &self.snapshot.read_under(&work),
+            work,
+        };
         let answer = job(&mut context);
         context.check_stop()?;
         Ok((answer?, context.work.ledger()))
@@ -84,14 +100,18 @@ impl<P> JobContext<'_, P> {
 
     /// The snapshot the job reads; it never moves under the job.
     pub fn snapshot(&self) -> &PinnedSnapshot<P> {
-        &self.job.snapshot
+        self.snapshot
     }
 
     /// Fails when the job was cancelled or passed its budget, even if the
     /// refused charge was ignored: either stop ends the job.
     pub fn check_stop(&self) -> Result<(), Error> {
-        self.work.checkpoint()?;
-        self.work.exceeded().map_or(Ok(()), |stop| Err(stop.into()))
+        // Every charge checkpoints first. A ceiling already reached
+        // therefore precedes any cancellation observed here.
+        if let Some(stop) = self.work.exceeded() {
+            return Err(stop.into());
+        }
+        Ok(self.work.checkpoint()?)
     }
 
     /// Charges `units` of work and `bytes` of memory to the job's budget.

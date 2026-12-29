@@ -14,6 +14,7 @@ use worth_store::RamDisk;
 use worth_value::Value;
 
 use super::field_merge_vectors::{cell, code, lean_vector};
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, LINK, NAMES, NODE, SCOPE};
 
 const CRISS_CROSS: &str = include_str!("../../../../proofs/lean/relational/CrissCross.lean");
@@ -126,7 +127,7 @@ fn fork(home: &Home, from: BranchId) -> BranchId {
 /// whether there was one.
 fn merge(home: &Home, into: BranchId, from: BranchId, side: Side) -> bool {
     let conflicts = home
-        .preview_merge(into, from, &Resolutions::new())
+        .preview_merge(into, from, &Resolutions::new(), &unbounded_work())
         .unwrap()
         .conflicts;
     let mut options = MergeOptions::default();

@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use super::unbounded_work;
 use cad_graph_court::{body, clock, config, face_box, reader, schema, Body, BOUNDS, TAG};
 use worth_exec::ExecutionRequestPolicy;
 use worth_home::{ForkNote, Home, MergeOptions};
@@ -104,7 +105,12 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
     home.merge_branch(MAIN, branches[1], &MergeOptions::default(), None)
         .unwrap();
     let preview = home
-        .preview_merge(MAIN, branches[FORKS], &Resolutions::new())
+        .preview_merge(
+            MAIN,
+            branches[FORKS],
+            &Resolutions::new(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert!(matches!(
         home.merge_branch(MAIN, branches[FORKS], &MergeOptions::default(), None),

@@ -12,6 +12,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, config, label, LABEL, NODE};
 
 /// `LABEL` rows `[name, rank]`; `capped` adds the rule "rank below ten".
@@ -79,7 +80,7 @@ fn a_preview_of_a_pending_source_is_refused_by_a_row_outside_its_diff_as_its_mer
         }
         let merged = home.merge_branch(MAIN, source, &MergeOptions::default(), None);
         assert!(broken(&merged), "{merged:?}");
-        let previewed = home.preview_merge(MAIN, source, &Resolutions::new());
+        let previewed = home.preview_merge(MAIN, source, &Resolutions::new(), &unbounded_work());
         assert!(broken(&previewed), "{previewed:?}");
     }
 }

@@ -16,6 +16,7 @@ use worth_relational::{
 use worth_store::{Media, RamDisk, RamMedia};
 use worth_value::{InlineBytes, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{admit, clock, lifecycle, open, principal, told, NODE, SCOPE};
 
 const SEGMENTS: &str = "blobs/segments";
@@ -173,7 +174,13 @@ fn answers(twin: &Twin) -> Vec<String> {
         let review = twin
             .home
             .ref_transaction(pair.0, reader.into())
-            .review_merge(pair.1, &plan, reader, &Default::default());
+            .review_merge(
+                pair.1,
+                &plan,
+                reader,
+                &Default::default(),
+                &unbounded_work(),
+            );
         let (landing, readiness) = review.unwrap();
         let preview = landing.preview;
         seen.push(format!(

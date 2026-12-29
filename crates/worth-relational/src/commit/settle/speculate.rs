@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use worth_exec::Work;
+use worth_exec::{scratch_work, Work};
 
 use self::stage::{
     accept_stage, capture_stage, next_private_stage, stage_conflicts, translate_stage, wave_writes,
@@ -14,7 +14,7 @@ use self::stage::{
 };
 use super::publish::{staged, Publication};
 use super::ready::OrderedReady;
-use super::{scratch_work, Stages};
+use super::Stages;
 use crate::constraints::preview_sees;
 use crate::derived::wave::{OrderKey, Visible};
 use crate::derived::{DerivedReport, DerivedState};
@@ -267,6 +267,19 @@ impl Publication<'_> {
     }
 }
 
+/// `None` where a guess passed the scratch budget: it proves nothing about the
+/// request, whose own settlement then runs the producer and pays for it. A
+/// cancelled request still ends here.
+fn within_scratch<T>(scratch: &Work, guess: Result<T, Error>) -> Result<Option<T>, Error> {
+    match guess {
+        Err(Error::Exec(_)) if scratch.exceeded().is_some() => {
+            scratch.checkpoint()?;
+            Ok(None)
+        }
+        guess => guess.map(Some),
+    }
+}
+
 fn evaluate_chain(
     piece: &Work,
     base: &WaveState,
@@ -336,20 +349,28 @@ fn evaluate_chain(
         piece.checkpoint()?;
         let roots = (&stages.materialized.1, staged(&stages.indexes)?);
         let published_nodes = if order.0 == 0 {
-            stages
-                .state
-                .settle_bucket(&nodes, roots, &local, publication.report, false, None)?
-                .0
+            let settled = (stages.state).settle_bucket(
+                &nodes,
+                roots,
+                &local,
+                publication.report,
+                false,
+                None,
+            );
+            let Some((accepted, _)) = within_scratch(&local, settled)? else {
+                break;
+            };
+            accepted
         } else {
             ctx.attempted.fetch_add(1, Ordering::Relaxed);
-            let Some(spec) = capture_stage(
+            let captured = capture_stage(
                 &mut stages.state,
                 (order, &nodes),
                 roots,
                 (&base.derived, base.phases.len(), &stages.materialized.0),
                 &local,
-            )?
-            else {
+            );
+            let Some(spec) = within_scratch(&local, captured)?.flatten() else {
                 break;
             };
             chain.stages.push(spec);

@@ -365,7 +365,7 @@ impl DerivedReads<'_, '_> {
                 let read = self.reads.region(self.source, region);
                 self.record(read)
             }
-            Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),
+            Err(crate::Error::Store(e)) => Err(self.unavailable(e)),
             Err(crate::Error::Ptree(worth_ptree::Error::MixedEncoding)) => {
                 Err(self.refuse_standing(MIXED_GRID))
             }
