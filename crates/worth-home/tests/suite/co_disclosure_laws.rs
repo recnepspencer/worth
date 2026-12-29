@@ -9,6 +9,7 @@ use worth_relational::{Error, Tx, MAIN};
 use worth_value::GraphBreach;
 
 use super::co_disclosure_world::{cell, World, CELLS, HIDDEN, LOOSE};
+use super::fixture::unbounded_work;
 use super::fixture::SCOPE;
 
 const READER: EntityId = EntityId::new(TableId::new(95), 1, 0);
@@ -166,12 +167,15 @@ fn repeated_checks_still_validate_the_last_child_and_the_final_cluster() {
     let mut tx = world.home.begin(MAIN, None).unwrap();
     cell(&mut tx, last, SCOPE, 1).unwrap();
     let child = cell(&mut tx, last, SCOPE, 2).unwrap();
-    tx.check(None).unwrap();
+    tx.check(&unbounded_work()).unwrap();
     let owner = CELLS.owner_of(last);
     tx.unrelate(CELLS.via, child, owner).unwrap();
-    assert_eq!(breach(tx.check(None)), Some(GraphBreach::Cardinality));
+    assert_eq!(
+        breach(tx.check(&unbounded_work())),
+        Some(GraphBreach::Cardinality)
+    );
     tx.relate(CELLS.via, child, owner).unwrap();
-    tx.check(None).unwrap();
+    tx.check(&unbounded_work()).unwrap();
     // The other writer fills an empty exclusion range after it was checked.
     world.act(|other| other.create(LOOSE, last, SCOPE));
     assert!(matches!(

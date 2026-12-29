@@ -13,6 +13,7 @@ use worth_relational::{
 };
 
 use super::part_graph::{blank, Parts, PARTS};
+use super::unbounded_work;
 
 fn spec(occurrence: &str) -> NameSpec {
     NameSpec::new(PARTS, occurrence.as_bytes())
@@ -35,7 +36,7 @@ fn name(tx: &mut Tx, holder: EntityId, key: &str) -> Result<(), worth_relational
 fn merge_preferring(parts: &Parts, fork: BranchId, side: Side) -> Vec<ConflictKind> {
     let preview = parts
         .home
-        .preview_merge(MAIN, fork, &Resolutions::new())
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
         .unwrap();
     let mut resolutions = Resolutions::new();
     for conflict in &preview.conflicts {

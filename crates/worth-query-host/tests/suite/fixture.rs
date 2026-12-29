@@ -33,7 +33,7 @@ pub use grants::{
 };
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
-pub use parked_reads::ParkedReads;
+pub use parked_reads::{FailingReads, ParkedReads};
 pub use plan::{
     edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,
     Part as PlanPart, Plan, PlanEdit, Task, GATED,

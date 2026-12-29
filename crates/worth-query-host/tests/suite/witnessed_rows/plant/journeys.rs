@@ -1,5 +1,7 @@
 //! The skid as it is built, reviewed, changed on a branch and reopened.
-use worth_query_host::{Frame, Pace};
+mod swallowed_stops;
+
+use worth_query_host::{BranchId, Frame, Pace};
 
 use super::*;
 
@@ -69,6 +71,33 @@ fn stand(
 }
 
 impl Skid {
+    /// A branch on which the second station stands next to the first.
+    fn closer_stations(&self, layout: &Layout) -> (BranchId, Layout) {
+        let session = &self.integrator;
+        let fork = session.branches().create("closer stations").unwrap();
+        let every = [
+            Ability::Enter,
+            Ability::Read,
+            Ability::Write,
+            Ability::Commit,
+            Ability::Merge,
+        ];
+        allow(
+            &self.home,
+            session.principal(),
+            &every,
+            GrantTarget::Branch(fork),
+        );
+        session.branches().switch(fork).unwrap();
+        let moved = Layout {
+            stations: [[0, 0, 0], [3, 0, 0]],
+            ..*layout
+        };
+        edit(session, |d| stand(d, self.stations[1], moved.stations[1]));
+        session.branches().switch(MAIN).unwrap();
+        (fork, moved)
+    }
+
     fn build(disk: &RamDisk, layout: &Layout) -> Self {
         let runs = Arc::new(AtomicUsize::new(0));
         let home = open(disk, &runs);
@@ -275,26 +304,8 @@ fn a_station_moved_on_a_branch_clashes_once_merged_and_after_a_reopen() {
     let mut layout = APART;
     let skid = Skid::build(&disk, &layout);
     let session = &skid.integrator;
-    let fork = session.branches().create("closer stations").unwrap();
-    let every = [
-        Ability::Enter,
-        Ability::Read,
-        Ability::Write,
-        Ability::Commit,
-        Ability::Merge,
-    ];
-    allow(
-        &skid.home,
-        session.principal(),
-        &every,
-        GrantTarget::Branch(fork),
-    );
+    let (fork, moved) = skid.closer_stations(&layout);
     session.branches().switch(fork).unwrap();
-    let moved = Layout {
-        stations: [[0, 0, 0], [3, 0, 0]],
-        ..layout
-    };
-    edit(session, |d| stand(d, skid.stations[1], moved.stations[1]));
     assert_eq!(skid.told(session), moved.told(&EVERYONE));
     session.branches().switch(MAIN).unwrap();
     assert_eq!(skid.told(session), layout.told(&EVERYONE));

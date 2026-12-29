@@ -160,7 +160,8 @@ impl HomeConfig {
 
     /// The operator ceiling on every managed compute job, 50 million work
     /// units and 256 MiB of charged bytes by default. A job's own budget is
-    /// narrowed to it, ceiling by ceiling, so no caller spends past it.
+    /// narrowed to it, ceiling by ceiling, so no caller spends past it. Each
+    /// merge preview, review and readiness spends at most this too.
     #[must_use]
     pub fn max_job_budget(mut self, budget: ExecutionBudget) -> Self {
         self.max_job_budget = budget;

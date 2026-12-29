@@ -11,6 +11,7 @@ mod suite {
     mod feature_jobs;
     mod formal_vectors;
     mod http;
+    mod input_blobs;
     mod lifecycle;
     mod outbound_webhook;
     mod plugin_features;

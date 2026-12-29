@@ -4,6 +4,7 @@
 use worth_home::{ForkNote, MergeLanding};
 use worth_relational::{DurabilityPolicy, Resolutions, RowDiff, WatchFootprint};
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use crate::suite::fixture::{lifecycle, told};
 
@@ -71,7 +72,13 @@ fn review(twin: bool, bits: usize) -> MergeLanding {
     world.home.act(source, settle).unwrap();
     (world.home)
         .ref_transaction(MAIN, READER.into())
-        .review_merge(source, &Resolutions::new(), READER, &Default::default())
+        .review_merge(
+            source,
+            &Resolutions::new(),
+            READER,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap()
         .0
 }

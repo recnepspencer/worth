@@ -4,6 +4,7 @@ use crate::{
     Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
     Receipt, RefOrigin, Sharing, Stamp,
 };
+use worth_exec::Work;
 use worth_id::BranchMergePair;
 use worth_query_decl::{Declares, Entity, EntityRef, Permanent, Record, WorthEntity, WorthRecord};
 
@@ -116,7 +117,8 @@ impl<P> RefTransaction<'_, P> {
     ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
         self.door.require_review(self.target, self.target)?;
         self.enter()?;
-        Ok(self.refs.preview_publication(&self.door.intent)?)
+        let work = self.door.core().review_work();
+        Ok(self.refs.preview_publication(&self.door.intent, &work)?)
     }
     pub fn publish(self, expected: Option<ApprovalDigest>) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Enter)?;
@@ -132,6 +134,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         &self,
         source: BranchId,
         choices: &MergeResolutions<P>,
+        work: &Work,
     ) -> Result<(CommitId, CommitId), Error> {
         let heads = choices.check(
             self.door.core().rel.home_id(),
@@ -141,8 +144,8 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
                 source,
             },
         )?;
-        self.refs
-            .check_review(&choices.binding.proposal, &self.door.intent, heads)?;
+        let proposal = &choices.binding.proposal;
+        (self.refs).check_review(proposal, &self.door.intent, heads, work)?;
         Ok(heads)
     }
     /// Review the exact edits this builder will submit, on one disclosed root.
@@ -161,12 +164,15 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     ) -> Result<crate::MergeReview<P>, Error> {
         self.door.require_review(self.target, source)?;
         self.enter()?;
-        let heads = choices.map(|c| self.validate(source, c)).transpose()?;
+        let work = self.door.core().review_work();
+        let heads = choices
+            .map(|c| self.validate(source, c, &work))
+            .transpose()?;
         let empty = Default::default();
         let submitted = choices.map_or(&empty, |c| &c.choices);
-        let reviewed = self
-            .refs
-            .review_merge(source, submitted, lander, &self.door.intent)?;
+        let reviewed =
+            self.refs
+                .review_merge(source, submitted, lander, &self.door.intent, &work)?;
         if let Some((into, from)) = heads
             && (reviewed.0.target_head != into
                 || !matches!(reviewed.0.preview.proposal.subject(),
@@ -195,7 +201,10 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         self.door.require(self.target, Ability::Merge)?;
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
-        let heads = resolutions.map(|c| self.validate(source, c)).transpose()?;
+        let work = self.door.core().review_work();
+        let heads = resolutions
+            .map(|c| self.validate(source, c, &work))
+            .transpose()?;
         let choices = resolutions.map(|r| r.choices.clone()).unwrap_or_default();
         super::merges::land(
             self.refs,

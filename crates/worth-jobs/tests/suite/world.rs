@@ -54,17 +54,18 @@ pub struct Request {}
 #[derive(WorthAction)]
 #[worth(
     action = "desk.attach",
-    writes(Rendering, Artifact, Worker, Published, JobRun)
+    writes(Rendering, Artifact, Restricted, Worker, Published, JobRun)
 )]
 pub struct Attach {}
 
 use super::attempt_custody::{Published, Worker};
+use super::input_blobs::Restricted;
 use super::worker_control::{Artifact, Export};
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering,Artifact,Worker,Published],
+    entities: [Rendering,Artifact,Restricted,Worker,Published],
     records: [JobRun],
     queries: [Renderings],
     actions: [Request, Attach],
@@ -91,6 +92,10 @@ pub struct RenderOutput {
 pub struct Render;
 
 impl WorthJob for Render {
+    const MAX_INPUT_BLOBS: usize = 2;
+    const MAX_INPUT_BLOB_BYTES: u64 = 100_000;
+    const MAX_INPUT_BYTES: u64 = 120_000;
+    const MAX_DOWNLOAD_CHUNK_BYTES: usize = 65_537;
     const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
@@ -340,7 +345,7 @@ impl World {
 /// Ana and the robot hold rights on the scope's rows; the bot holds them
 /// only through Ana's delegable grant. Each also holds `MAIN` itself, to
 /// enter it, commit to it and keep job records there.
-fn enroll(home: &Home<Desk>) -> Test<People> {
+pub(super) fn enroll(home: &Home<Desk>) -> Test<People> {
     let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,

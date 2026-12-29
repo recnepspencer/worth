@@ -61,7 +61,7 @@ mod session;
 mod write;
 
 pub use builder::HomeBuilder;
-pub use compute::{CancelHandle, JobContext, ManagedComputeJob};
+pub use compute::{detached_compute, JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
@@ -84,9 +84,10 @@ pub use worth_home::{HomeRecord, RecordKey, RecordPage};
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 pub use live::{
-    Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
-    GroupFrame, Grouped, Live, LiveDelivery, LiveSettled, LiveStats, LiveStreamController, Pace,
-    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
+    Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
+    FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
+    LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
+    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Shown, Unfolded, ViewKey,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
@@ -112,8 +113,8 @@ pub use session::{
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, PreparedPreview, Run, RunKey,
-    SecretSlot, StagedPreview, Transition,
+    action_intent, Acted, Committed, Draft, EditStage, EditView, EffectField, PreparedPreview, Run,
+    RunKey, SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{
@@ -124,8 +125,8 @@ pub use worth_authz::{
     PurposeId, RefOrigin, Rights, RuleId, MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
-    CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
-    ExecutionStop, Work, WorkLedger,
+    CancellationSource, CancellationToken, ChargedBytes, Error as ExecError, ExecutionBudget,
+    ExecutionRequestPolicy, ExecutionStop, Loan, Reading as MeterReading, Usage, Work, WorkLedger,
 };
 pub use worth_home::EffectPin;
 pub use worth_home::{
@@ -164,16 +165,16 @@ pub use worth_relational::{
     HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
-    EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
-    SchedulePosture,
+    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
+    EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound,
+    ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
-    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, MissedTicks, NodeId,
-    Obligation, ObligationPool, ObligationTicket, RetryLimit, RetryPolicy, Serving, SharedWindow,
-    Signal, Temporal, Tick, TickSpan, Wakes,
+    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, JobEnd, JobStanding,
+    JobTicket, LatestJob, MissedTicks, NodeId, Obligation, ObligationPool, ObligationTicket,
+    RetryLimit, RetryPolicy, Serving, SharedWindow, Signal, Temporal, Tick, TickSpan, Wakes,
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,

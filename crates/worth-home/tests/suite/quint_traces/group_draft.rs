@@ -1,5 +1,6 @@
 //! A real losing attempt and a successful retry. Preparation here means
 //! the end of the action's writes. Home::commit seals and fences together.
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{admit, principal, SCOPE};
 use super::super::group_summary::{insert, setup, total, PRICE, SUM};
 use super::{int, itf, same_as_committed, string};
@@ -73,7 +74,11 @@ fn group_draft_replays_the_prefix_seen_before_losing_and_retrying() {
                 assert!(home.commit(tx).is_committed());
             }
             "prepare" => {
-                pending.as_mut().unwrap().stage(|_| Ok(())).unwrap();
+                pending
+                    .as_mut()
+                    .unwrap()
+                    .stage(&unbounded_work(), |_| Ok(()))
+                    .unwrap();
                 phase = "prepared";
             }
             "publish" => {

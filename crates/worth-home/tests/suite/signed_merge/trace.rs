@@ -1,5 +1,6 @@
 //! Map the two WAL barriers and the independently visible reader root.
 //! The action nonce is observed by attempting its normal second spend.
+use super::super::fixture::unbounded_work;
 use super::super::quint_traces::{int, itf, same_as_committed, string};
 use super::*;
 
@@ -92,7 +93,7 @@ fn submitted_synced_and_visible_are_separate_observations() {
             .unwrap();
         votes = w
             .home
-            .branch_readiness(p.proposal(), WHO.into())
+            .branch_readiness(p.proposal(), WHO.into(), &unbounded_work())
             .unwrap()
             .approvals[0]
             .1

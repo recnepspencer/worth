@@ -1044,11 +1044,15 @@ draft.edit_ordered(
 )?;
 ```
 
-For compute outside a request, run a managed job:
-`session.compute_job(ExecutionBudget::bounded(units, bytes))?` and
-`job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
+For work on a displayed commit, use `shown.compute_job(budget, stop)?` on
+its held pin. Use `session.compute_job(budget, stop)?` for the current head.
+Pass the token from `LatestJob::want` so replacing the question stops its work.
+Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
+The same ceiling bounds each merge preview, review and readiness.
+For work with no snapshot use `detached_compute(policy, budget, stop, run)`.
+Only the foreign meter adapter uses `Work::lend` to settle arithmetic.
 Applications never build a root `Work`, a never-cancelled token or a
 worker pool of their own.
 
@@ -2807,6 +2811,10 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
+- **A screen with several sources.** Open `session.live_display()?` and
+  schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
+  Read all siblings from the offered pin, then accept the offer with their
+  earliest deadline. See [Show one bundle from one pin](primitives.md#show-one-bundle-from-one-pin).
 - **Change streams.** `session.changes()?` compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next
@@ -3369,6 +3377,37 @@ a new lease. A replacement branch with the same name has a new identity.
 When `MAIN` already forbids direct writes, fork a feature first. Enqueue
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
+
+### Give a worker a version of a blob field
+
+Set `WorthJob::MAX_INPUT_BLOBS` to enable input attachments (default zero,
+maximum 64). Bound each object with `MAX_INPUT_BLOB_BYTES` and their sum
+with `MAX_INPUT_BYTES` (both default to 64 MiB). Set
+`MAX_DOWNLOAD_CHUNK_BYTES` for one read (default 1 MiB, maximum 64 MiB).
+
+```rust,ignore
+let source = worth_query_host::EffectField::new(document, Document::DATA);
+let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
+```
+
+Keep the returned job ID. It commits to the ordered fields and their content
+digests. Replacing an attachment changes the ID for a new request. Retries
+of the original job keep the original bytes. Enqueue requires the requester
+and the agent acting for the job's purpose to see the source. Clearing the
+field leaves the original bytes available to the job. Deleting the source
+row or withdrawing access stops subsequent reads.
+
+The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
+to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
+a work ledger. For HTTP, mount the same completion routes described below
+and POST an encoded `JobDownload` column to `/jobs/input` with the signed
+lease, input handle, byte offset and positive length. A 200 response carries
+raw bytes. Resume at the first byte still needed. A short response, including
+an empty response at the end, means EOF. Use the latest lease after renewal.
+A handle alone grants no access.
+
+The ledger releases the input references when the job ends. Branch history,
+snapshots and other live owners can still retain those objects.
 
 ### Renew a worker lease and publish a large result
 

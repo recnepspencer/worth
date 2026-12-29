@@ -1,4 +1,6 @@
 //! A hidden earlier gate and lower ids must not select the explanation.
+mod swallowed_stops;
+
 use super::fixture::{config, grant, principal, seeded, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,

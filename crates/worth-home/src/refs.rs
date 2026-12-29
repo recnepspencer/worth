@@ -5,6 +5,7 @@ mod compose;
 use super::proposal::{Edits, Publication, Route};
 use crate::{CommitNote, Error, Home, MergeOptions, Receipt};
 use worth_authz::{BranchProtection, PublicationEdit, RefOrigin};
+use worth_exec::Work;
 use worth_id::{BranchId, BranchMergePair, CommitId, EntityId, Stamp};
 use worth_relational::{admit, Reader, RootDelta, Sharing, WriteRecordsOp};
 
@@ -40,6 +41,7 @@ impl RefTransaction<'_> {
         proposal: &crate::ApprovalProposal,
         intent: &crate::BranchIntent,
         heads: (CommitId, CommitId),
+        work: &Work,
     ) -> Result<(), Error> {
         let (pair, _) = proposal.merge_source()?;
         let super::proposal::Operation::Branch(_, issued) = &proposal.operation else {
@@ -53,6 +55,7 @@ impl RefTransaction<'_> {
                 issued,
                 (self.asked.reader, self.asked.reader.principal()),
                 &current,
+                work,
             )?;
             landing.preview.proposal.digest()
         } else {
@@ -72,6 +75,7 @@ impl RefTransaction<'_> {
         choices: &worth_relational::Resolutions,
         lander: worth_id::EntityId,
         intent: &crate::BranchIntent,
+        work: &Work,
     ) -> Result<(crate::MergeLanding, crate::ApprovalReadiness), Error> {
         let publication = Publication::new(intent, Some(&self.asked), Route::Merge(None));
         self.home.review_merge(
@@ -82,6 +86,7 @@ impl RefTransaction<'_> {
             choices,
             (self.asked.reader, lander),
             &publication,
+            work,
         )
     }
 
@@ -161,6 +166,7 @@ impl RefTransaction<'_> {
     pub fn preview_publication(
         &self,
         intent: &crate::BranchIntent,
+        work: &Work,
     ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
         let publication = Publication::new(intent, Some(&self.asked), Route::Refs);
         let (landing, readiness) = self.home.review_merge(
@@ -171,6 +177,7 @@ impl RefTransaction<'_> {
             &Default::default(),
             (self.asked.reader, self.asked.reader.principal()),
             &publication,
+            work,
         )?;
         Ok((landing.preview.proposal, readiness))
     }

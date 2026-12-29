@@ -1,6 +1,7 @@
 //! A producer may read the name a merge keeps. A landing gives that name
 //! only once the rows have settled, and the producer then runs once more.
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use std::sync::{Arc, OnceLock};
 use worth_authz::{RebacPolicy, RelationKind};
@@ -228,7 +229,9 @@ fn a_merged_branch_settles_once_whoever_reads_the_name_it_kept() {
         w.draft(fork, states);
         w.diverge(moved);
         let options = MergeOptions::default();
-        let preview = w.home.preview_merge(MAIN, fork, &options.resolutions);
+        let preview = w
+            .home
+            .preview_merge(MAIN, fork, &options.resolutions, &unbounded_work());
         assert!(preview.unwrap().conflicts.is_empty());
         let landed = w.home.merge_branch(MAIN, fork, &options, None);
         landed.unwrap();

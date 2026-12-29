@@ -83,6 +83,13 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.inputs.declared.get(&E::ENTITY.table()) == Some(&E::ENTITY)
     }
 
+    /// Charges `units` of work to the commit or preview settling this
+    /// output. A refusal ends that request with its own stop, whatever the
+    /// producer answers. Zero units only ask whether it was stopped.
+    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
+        self.reads.charge(units)
+    }
+
     /// Whether row `id` exists on the branch: the subject, or a row
     /// disclosed with the subject's owner.
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {

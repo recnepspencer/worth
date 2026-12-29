@@ -2,11 +2,12 @@
 //! closure a home binds decides it, and only for the declaration it was
 //! made for. Its refusals read exactly as a declared rule's do.
 
+use super::no_lookups;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, ChangedRow, EntityId, Error, InvariantScope,
-    ProgramDecl, RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value,
-    Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant,
-    WorthRule, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, ChangedRow, CheckReads, EntityId, Error,
+    InvariantScope, ProgramDecl, RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows,
+    StoredRow, Value, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity,
+    WorthInvariant, WorthRule, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -234,8 +235,8 @@ fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
     let scope = InvariantScope::ChildrenOf(bay(2));
     let heavy = [slot(1, 6), slot(2, 6)];
     let strict = bound.decided_by(Some(loads(10))).unwrap();
-    let refused = strict.check(scope, &heavy, None);
-    assert_eq!(refused, declared.check(scope, &heavy, None));
+    let refused = strict.check(scope, &heavy, no_lookups());
+    assert_eq!(refused, declared.check(scope, &heavy, no_lookups()));
     assert_eq!(
         refused,
         Err(Error::RuleViolated {
@@ -244,21 +245,21 @@ fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
         })
     );
     let lenient = bound.decided_by(Some(loads(20))).unwrap();
-    assert_eq!(lenient.check(scope, &heavy, None), Ok(()));
+    assert_eq!(lenient.check(scope, &heavy, no_lookups()), Ok(()));
     // Rows are admitted before the binding sees them, as for a declared rule.
     let foreign = [StoredRow::new(bay(9), PARTITION, vec![None])];
     assert_eq!(
-        lenient.check(scope, &foreign, None),
-        declared.check(scope, &foreign, None)
+        lenient.check(scope, &foreign, no_lookups()),
+        declared.check(scope, &foreign, no_lookups())
     );
-    assert!(lenient.check(scope, &foreign, None).is_err());
+    assert!(lenient.check(scope, &foreign, no_lookups()).is_err());
 }
 
 #[test]
 fn a_host_bound_rule_never_decides_without_its_binding() {
     let bound = RuleDecl::of::<BoundLoad>();
     let scope = InvariantScope::ChildrenOf(bay(2));
-    binding_refused(bound.check(scope, &[slot(1, 1)], None), "dock.load");
+    binding_refused(bound.check(scope, &[slot(1, 1)], no_lookups()), "dock.load");
     binding_refused(bound.decided_by(None), "dock.load");
     binding_refused(RuleDecl::of::<BoundSlots>().decided_by(None), "dock.slots");
 }
@@ -319,11 +320,11 @@ fn a_bound_changed_row_rule_decides_net_edits_through_declared_reads_only() {
     let adjacent = |_, _, _| Ok(Vec::new());
     let edit = |load| [(None, Some(slot(1, load)))];
     assert_eq!(
-        check.check_changes(&edit(3), &[], &lookup, &adjacent),
+        check.check_changes(&edit(3), &[], &lookup, &adjacent, &|_| Ok(())),
         Ok(())
     );
     assert_eq!(
-        check.check_changes(&edit(6), &[], &lookup, &adjacent),
+        check.check_changes(&edit(6), &[], &lookup, &adjacent, &|_| Ok(())),
         Err(Error::RuleViolated {
             rule: "dock.slots",
             message: "slot too heavy".into(),
@@ -336,9 +337,75 @@ fn a_bound_changed_row_rule_decides_net_edits_through_declared_reads_only() {
     });
     let check = rule.decided_by(Some(sneaky)).unwrap();
     assert!(matches!(
-        check.check_changes(&edit(1), &[], &lookup, &adjacent),
+        check.check_changes(&edit(1), &[], &lookup, &adjacent, &|_| Ok(())),
         Err(Error::InvalidDeclaration { item, .. }) if item == "dock.bay"
     ));
+}
+
+fn interrupted(item: &'static str) -> Error {
+    Error::Interrupted { item }
+}
+
+/// Charges twice, hiding both refusals, then passes or names a violation.
+fn hiding(violates: bool, charge: impl Fn(u64) -> Result<(), Violation>) -> Result<(), Violation> {
+    drop(charge(1));
+    drop(charge(2));
+    match violates {
+        true => Err(Violation::new(LIMIT)),
+        false => Ok(()),
+    }
+}
+
+#[test]
+fn the_first_refused_charge_decides_over_a_pass_and_over_a_violation() {
+    let refuse = |units| Err(interrupted(if units == 1 { "first" } else { "second" }));
+    for violates in [false, true] {
+        let edits = RuleBinding::changes::<BoundSlots>(move |changes| {
+            hiding(violates, |units| changes.charge(units))
+        });
+        let check = RuleDecl::of::<BoundSlots>()
+            .decided_by(Some(edits))
+            .unwrap();
+        let (lookup, adjacent) = (|_| Ok(None), |_, _, _| Ok(Vec::new()));
+        assert_eq!(
+            check.check_changes(&[], &[], &lookup, &adjacent, &refuse),
+            Err(interrupted("first"))
+        );
+        let load = RuleBinding::invariant::<BoundLoad>(move |_, rows| {
+            hiding(violates, |units| rows.charge(units))
+        });
+        let check = RuleDecl::of::<BoundLoad>().decided_by(Some(load)).unwrap();
+        let reads = CheckReads {
+            charge: &refuse,
+            lookups: None,
+        };
+        assert_eq!(
+            check.check(InvariantScope::ChildrenOf(bay(2)), &[], reads),
+            Err(interrupted("first"))
+        );
+    }
+}
+
+/// A row the store holds in a shape its declaration cannot read is a fault
+/// of the read, not a violation the rule found.
+#[test]
+fn an_unreadable_edit_decides_over_a_rule_that_hides_it() {
+    let hides = RuleBinding::changes::<BoundSlots>(|changes| {
+        drop(changes.changed::<Slot>());
+        Ok(())
+    });
+    let check = RuleDecl::of::<BoundSlots>()
+        .decided_by(Some(hides))
+        .unwrap();
+    let torn = StoredRow::new(slot(1, 1).entity(), PARTITION, vec![Some(Value::UInt(1))]);
+    let decided = check.check_changes(
+        &[(None, Some(torn))],
+        &[],
+        &|_| Ok(None),
+        &|_, _, _| Ok(Vec::new()),
+        &|_| Ok(()),
+    );
+    assert!(matches!(decided, Err(Error::Value(_))), "{decided:?}");
 }
 
 #[test]

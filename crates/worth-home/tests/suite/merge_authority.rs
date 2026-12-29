@@ -12,6 +12,7 @@ use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{Error, Resolutions, Side, MAIN};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{
     as_actor, home, labelled, lifecycle, on, principal, shared_main_with_fork, text, ACTOR, LABEL,
     LINK, NODE, OWNS, SCOPE,
@@ -146,7 +147,9 @@ fn a_merge_settling_away_a_deleted_entitys_edge_needs_write_on_its_far_end() {
     // may not write; taking the source's side removes the edge, both ends.
     home.act(MAIN, |tx| tx.relate(LINK, inside, owner)).unwrap();
     home.act(fork, |tx| tx.delete(inside).map(drop)).unwrap();
-    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    let preview = home
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
+        .unwrap();
     let mut resolutions = Resolutions::new();
     for conflict in &preview.conflicts {
         resolutions.choose(conflict, Side::Source);

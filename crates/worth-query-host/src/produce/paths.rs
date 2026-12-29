@@ -183,6 +183,13 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
     fn denied<T>(&mut self) -> Result<T, Unproduced> {
         fetch::denied(self.read)
     }
+
+    /// Charges `units` of work, as
+    /// [`ProducerReads::charge`](crate::ProducerReads::charge) does.
+    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
+        fetch::charge(self.read, units)
+    }
+
     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         witness: EntityRef<E>,
@@ -254,6 +261,10 @@ fn direct_path(reads: &mut DerivedReads<'_, '_>, op: ReadOp) -> Result<Vec<Value
             .into_iter()
             .map(Value::Entity)
             .collect(),
+        ReadOp::Charge(units) => {
+            reads.charge(units)?;
+            Vec::new()
+        }
         ReadOp::Denied => return Err(reads.undisclosed_link()),
     })
 }

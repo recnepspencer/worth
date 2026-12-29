@@ -1,6 +1,7 @@
 //! Merge and approval must agree on the source change even when the
 //! target branch has already removed some or all references.
 
+use super::super::fixture::unbounded_work;
 use super::super::fixture::{
     admit, as_actor, clock, open, principal, text, ACTOR, LABEL, NODE, OTHER, SCOPE,
 };
@@ -91,7 +92,13 @@ fn delete_part(home: &Home, part: EntityId) -> BranchId {
 fn approval_count(home: &Home, source: BranchId) -> usize {
     let actor = principal(ACTOR);
     home.ref_transaction(MAIN, actor.into())
-        .review_merge(source, &Resolutions::new(), actor, &Default::default())
+        .review_merge(
+            source,
+            &Resolutions::new(),
+            actor,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap()
         .1
         .approvals
@@ -133,7 +140,13 @@ fn concurrent(delete: bool, approve: bool) {
             let actor = principal(ACTOR);
             let (_, readiness) = home
                 .ref_transaction(MAIN, actor.into())
-                .review_merge(source, &Resolutions::new(), actor, &Default::default())
+                .review_merge(
+                    source,
+                    &Resolutions::new(),
+                    actor,
+                    &Default::default(),
+                    &unbounded_work(),
+                )
                 .unwrap();
             assert_eq!(
                 readiness.approvals[0].1.verdict,

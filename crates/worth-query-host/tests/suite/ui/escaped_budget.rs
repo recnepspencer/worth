@@ -19,9 +19,9 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-// An action's work is platform-owned and unbounded: neither its budget nor
-// the door that reads one may reach a caller, who would pass it on as both
-// the operator ceiling and a job's budget.
+// An action's work is platform-owned and unbounded: its budget may not reach
+// a caller, who would pass it on as both the operator ceiling and a job's
+// budget.
 pub fn escape(
     draft: &mut Draft<'_, Records, Change>,
     config: HomeConfig,
@@ -36,18 +36,9 @@ pub fn escape(
             Ok(())
         },
     )?;
-    let mut door = None;
-    draft.edit_ordered(
-        &[()],
-        |view, _| Ok::<ExecutionBudget, Error>(worth_query_host::budget_of(view.work())),
-        |_, budget| {
-            door = Some(budget);
-            Ok(())
-        },
-    )?;
-    if let Some(unbounded) = escaped.or(door) {
+    if let Some(unbounded) = escaped {
         let _config = config.max_job_budget(unbounded);
-        let _job = session.compute_job(unbounded)?;
+        let _job = session.compute_job(unbounded, worth_query_host::CancellationSource::new().token())?;
     }
     Ok(())
 }

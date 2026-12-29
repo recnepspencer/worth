@@ -122,3 +122,38 @@ fn a_readers_disclosed_row_count_is_alike_however_many_rows_it_may_not_see() {
     assert!(alone > 0, "the index disclosed the part it found");
     assert_eq!(rows_disclosed_with(4), alone);
 }
+
+#[test]
+fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
+    use super::live_frames::install;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use worth_query_host::DisplayFrame;
+    let world = |hidden| {
+        let (home, s) = editor_home();
+        let reader = home.session(principal(&home, "supplier", VIEWER)).unwrap();
+        let mut d = reader.live_display().unwrap();
+        let wakes = Arc::new(AtomicUsize::default());
+        let n = wakes.clone();
+        d.on_dirty(move || {
+            n.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+        install(&mut d);
+        if hidden {
+            s.act::<Edit, _>(Run::Fresh, s.principal(), None, |w| {
+                w.in_scope(EDITED_ELSEWHERE[0])
+                    .insert(part("private", 1, 1))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        }
+        let quiet = matches!(d.poll().unwrap(), DisplayFrame::Quiet);
+        (quiet, wakes.load(Ordering::Relaxed), d.next_wake().unwrap())
+    };
+    let empty = world(false);
+    assert_eq!(empty, (true, 0, None));
+    assert_eq!(world(true), empty);
+}

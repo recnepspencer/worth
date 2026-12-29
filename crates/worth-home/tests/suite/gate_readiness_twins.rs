@@ -13,6 +13,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{principal, NODE, SCOPE};
 use super::governed::{
     as_principal, fork, govern, grant, home, item, item_in, schema, ALICE, BOB, HIDDEN, NAME,
@@ -27,7 +28,7 @@ fn none_was_bad() -> GateDecl {
     let check = |_: &GateLanding,
                  _: InvariantScope,
                  rows: &[ScopedRow],
-                 _: Option<worth_relational::GateReads<'_>>| {
+                 _: worth_relational::CheckReads<'_>| {
         let was_bad = |row: &ScopedRow| match &row.before {
             Some(RowBefore::Stood { aspects, .. }) => {
                 matches!(aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad")
@@ -100,6 +101,7 @@ fn readiness(shown: &str, brought: Brought) -> (Vec<(GateId, GateReadiness)>, bo
             &Resolutions::new(),
             reviewer.1,
             &Default::default(),
+            &unbounded_work(),
         )
         .unwrap();
     // Landed by Bob, who reads and writes both partitions: only the gate

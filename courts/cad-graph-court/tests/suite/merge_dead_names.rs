@@ -14,6 +14,7 @@ use worth_relational::{
 
 use super::merge_deleted_entity_ties::{delete, fork, merge_resolving, on};
 use super::part_graph::{blank, Parts, ADMIN, LINK, PARTS};
+use super::unbounded_work;
 
 fn spec(occurrence: &str) -> NameSpec {
     NameSpec::new(PARTS, occurrence.as_bytes())
@@ -144,7 +145,7 @@ fn an_edge_added_and_named_against_a_deleted_endpoint_shows_both_conflicts_at_on
     delete(&parts, side, doomed);
     let preview = parts
         .home
-        .preview_merge(MAIN, side, &Resolutions::new())
+        .preview_merge(MAIN, side, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert_eq!(preview.conflicts.len(), 2, "{:?}", preview.conflicts);
     let mut resolutions = Resolutions::new();

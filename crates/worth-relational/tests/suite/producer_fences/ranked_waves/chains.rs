@@ -315,11 +315,11 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
     let first = insert(&mut tx, team, 1, 1);
     insert(&mut tx, team, 2, 1);
     let area = Aabb::quantize([0.0; 3], [3.0; 3]).unwrap();
-    worth_relational::settle_unsealed(&mut tx, parallel()).unwrap();
+    worth_relational::settle_unsealed(&mut tx, &unbounded(parallel())).unwrap();
     let original = tx.spatial(GRID, &area).unwrap();
     assert_eq!(original.len(), 2);
     tx.put(first, SCORE, vec![Value::Int(2)]).unwrap();
-    worth_relational::settle_unsealed(&mut tx, parallel()).unwrap();
+    worth_relational::settle_unsealed(&mut tx, &unbounded(parallel())).unwrap();
     let expanded = tx.spatial(GRID, &area).unwrap();
     assert_eq!(expanded.len(), 3);
     for id in original {

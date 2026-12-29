@@ -108,7 +108,8 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         self.door.require(self.target, Ability::Merge)?;
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
-        self.validate(source, &choices)?;
+        let work = session.core.review_work();
+        self.validate(source, &choices, &work)?;
         if reviewed.up_to_date() {
             return Err(Error::NoMergeContribution);
         }
@@ -119,6 +120,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
             &self.door.intent,
             action,
             ticket,
+            &work,
             |tx, view| -> Result<(), Error> {
                 if let Some(right) = decl.required_ability() {
                     if !tx.permits(right, subject)? {

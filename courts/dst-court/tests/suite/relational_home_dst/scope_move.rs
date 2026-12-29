@@ -10,6 +10,7 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{ConflictKind, DurabilityPolicy, Error, Resolutions, Sharing};
 use worth_value::Value;
 
+use super::super::unbounded_work;
 use super::edits::{apply, apply_model, Act};
 use super::model::{Branch, Key, Rows, DIR};
 use super::{commit_of, recovery, Sim, DOC, GUEST, MAIN, PRIVATE, PUBLIC, TEXT};
@@ -108,7 +109,7 @@ pub(super) fn concurrent(sim: &mut Sim, trace: &mut Trace) {
     sim.tally.note("cold scope twins");
     let preview = sim
         .home()
-        .preview_merge(MAIN, fork, &Resolutions::new())
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
         .expect("merge preview");
     let merged = sim
         .home()

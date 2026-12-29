@@ -370,3 +370,22 @@ fn refiling_reports_the_head_only_when_the_document_remains_readable() {
         );
     }
 }
+
+#[test]
+fn refiling_into_a_readable_folder_reports_the_arrival_head() {
+    use super::super::posture_isolation::{drive, refile};
+    let (_home, editor, reader, (first, second, doc)) = drive();
+    refile(&editor, doc, (first, second));
+    assert!(!reader.pin().unwrap().exists(doc).unwrap());
+    let (send, notices) = mpsc::channel();
+    let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
+    refile(&editor, doc, (second, first));
+    assert!(reader.pin().unwrap().exists(doc).unwrap());
+    assert_eq!(
+        notices.try_iter().collect::<Vec<_>>(),
+        [CommitNotice {
+            branch: MAIN,
+            head: editor.pin().unwrap().commit(),
+        }]
+    );
+}

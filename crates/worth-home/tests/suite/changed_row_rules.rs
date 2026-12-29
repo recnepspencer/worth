@@ -14,6 +14,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{GraphLaw, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, config, SCOPE};
 
 const FOLDER: TableId = TableId::new(11);
@@ -70,7 +71,9 @@ fn both_a_missing_candidate_and_its_fields_fence_a_stale_writer() {
             .unwrap();
         }
         let mut stale = home.begin(MAIN, None).unwrap();
-        stale.stage(|tx| tx.insert(FIRST, 0, SCOPE)).unwrap();
+        stale
+            .stage(&unbounded_work(), |tx| tx.insert(FIRST, 0, SCOPE))
+            .unwrap();
         home.act(MAIN, |tx| {
             if missing {
                 tx.insert(ROOT, 0, SCOPE)?;
@@ -206,7 +209,9 @@ fn an_empty_adjacency_fences_just_the_folder_read_by_the_rule() {
         })
         .unwrap();
         let mut stale = home.begin(MAIN, None).unwrap();
-        stale.stage(|tx| tx.insert(FIRST, 0, SCOPE)).unwrap();
+        stale
+            .stage(&unbounded_work(), |tx| tx.insert(FIRST, 0, SCOPE))
+            .unwrap();
         home.act(MAIN, |tx| tx.relate(CONTAINS, folder, sibling))
             .unwrap();
         let outcome = home.commit(stale);

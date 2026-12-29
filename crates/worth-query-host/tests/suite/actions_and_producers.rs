@@ -4,6 +4,8 @@
 //! a producer's memo is reused only by a reader of the same disclosure;
 //! and a branch named by a branch rule is protected from its creation.
 
+mod swallowed_stops;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{action_intent, Acted, Error, GrantTarget, Reading, Run, Session};
 

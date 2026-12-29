@@ -1,5 +1,6 @@
 //! Compare the same sealed value and entity identity across two branches.
 //! The only extra fact in one world is an edge on the hidden side.
+use super::super::super::fixture::unbounded_work;
 use super::super::super::fixture::OWNS;
 use super::*;
 use worth_authz::DisclosedField;
@@ -77,7 +78,13 @@ fn movement(entering: bool, diverge: bool) {
         let plan = Default::default();
         let (review, readiness) = home
             .ref_transaction(target, reader.into())
-            .review_merge(source, &plan, reader, &Default::default())
+            .review_merge(
+                source,
+                &plan,
+                reader,
+                &Default::default(),
+                &unbounded_work(),
+            )
             .unwrap();
         assert_eq!(review.preview.fast_forward, !diverge);
         assert!(review.preview.conflicts.is_empty());
@@ -149,7 +156,13 @@ fn a_new_entity_has_no_comparable_secret_but_publication_still_refuses() {
     let plan = Default::default();
     let (review, _) = home
         .ref_transaction(target, reader.into())
-        .review_merge(source, &plan, reader, &Default::default())
+        .review_merge(
+            source,
+            &plan,
+            reader,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert!(review
         .landed
@@ -158,7 +171,7 @@ fn a_new_entity_has_no_comparable_secret_but_publication_still_refuses() {
         .iter()
         .any(|row| row.aspect == PRIVATE && row.before.is_none() && row.after.is_some()));
     assert!(matches!(
-        home.preview_merge(target, source, &plan),
+        home.preview_merge(target, source, &plan, &unbounded_work()),
         Err(Error::EffectPosture { .. })
     ));
     assert!(matches!(

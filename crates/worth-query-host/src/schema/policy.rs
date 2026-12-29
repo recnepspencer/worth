@@ -74,14 +74,14 @@ fn lower_gate(
         true,
     )?;
     let gate = Arc::new(gate);
-    let checked = Arc::clone(&gate);
+    let (name, checked) = (decl.name(), Arc::clone(&gate));
     let lowered = GateDecl::new(
         (decl.id(), layout.table),
         &reads,
         move |landing| prepare(&gate, landing),
         move |landing, scope, scoped, reads| {
             check(
-                &checked,
+                (name, &checked),
                 &reading,
                 (landing, scope),
                 scoped,
@@ -123,12 +123,12 @@ fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, Invar
 }
 
 fn check(
-    gate: &LoweredGate,
+    (name, gate): (&'static str, &LoweredGate),
     reading: &Reading,
     (at, scope): (&GateLanding, InvariantScope),
     scoped: &[ScopedRow],
     lookups: &Lookups,
-    reads: Option<worth_relational::GateReads<'_>>,
+    reads: worth_relational::CheckReads<'_>,
 ) -> Result<(), GateRefusal> {
     let rows = (scoped.iter())
         .map(|row| reading.subject(row))
@@ -136,7 +136,7 @@ fn check(
         .map_err(|_| GateRefusal::default())?;
     let select = scope;
     lookups
-        .decide(&reading.layout, reads, |readers| {
+        .decide((name, &reading.layout), reads, |readers| {
             gate.check(&landing(at), select, &rows, readers)
         })
         .ok_or(GateRefusal::default())?

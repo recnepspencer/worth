@@ -41,7 +41,8 @@ impl<P> Home<P> {
         let mut changes = watcher.changes()?;
         let record = record_of(&self.core, R::ROW_NAME, key)?;
         let footprint = WatchFootprint::new().home_record(record);
-        changes.cursor.listen_to(footprint, wake)?;
+        changes.cursor.narrow(footprint)?;
+        changes.cursor.rouse(wake)?;
         Ok(RecordWatch { changes })
     }
 }

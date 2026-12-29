@@ -119,7 +119,7 @@ impl World {
             assert!(tx.offer(earlier.rehearsal().unwrap().clone()));
         }
         self.runs.store(0, Ordering::Relaxed);
-        settle_unsealed(&mut tx, self.workers).unwrap();
+        settle_unsealed(&mut tx, &unbounded(self.workers)).unwrap();
         (tx, self.runs.load(Ordering::Relaxed))
     }
 

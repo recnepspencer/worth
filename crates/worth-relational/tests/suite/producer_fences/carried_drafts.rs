@@ -37,7 +37,7 @@ impl World {
 }
 
 fn settle(tx: &mut Tx) {
-    settle_unsealed(tx, ExecutionRequestPolicy::Serial).unwrap();
+    settle_unsealed(tx, &unbounded(ExecutionRequestPolicy::Serial)).unwrap();
 }
 
 #[test]

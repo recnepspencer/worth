@@ -1,5 +1,6 @@
 //! Typed callback failures share the host's memo and release protocol.
 use super::{Call, Confined, Error, PinnedSnapshot, Reading};
+use worth_exec::ExecutionStop;
 use worth_id::RefusalKind;
 use worth_query_decl::{Declares, Producer, WorthProducer};
 
@@ -34,6 +35,17 @@ fn passing(error: &Error) -> bool {
         || matches!(error, Error::CyclicProducerDependency)
 }
 
+/// Whether the request itself stopped, so no enclosing demand can answer. A
+/// nested scope's stop is local: the work around the scope may go on.
+fn ends_request(error: &Error) -> bool {
+    match error.stop() {
+        Some(
+            ExecutionStop::BudgetExceeded | ExecutionStop::Cancelled | ExecutionStop::TimedOut,
+        ) => true,
+        Some(ExecutionStop::WorkerPanicked | ExecutionStop::NestedBudgetExceeded) | None => false,
+    }
+}
+
 impl Call {
     pub(super) fn read<T>(&self, read: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         read().inspect_err(|error| self.refused(error))
@@ -43,7 +55,19 @@ impl Call {
         if passing(error) {
             self.evidence.borrow_mut().incomplete = true;
         }
+        if ends_request(error) {
+            return self.stopped(error);
+        }
         self.settled(error);
+    }
+
+    /// Records the stop that ends this demand, typed or not, over any
+    /// refusal the callback already handled.
+    pub(super) fn stopped(&self, error: &Error) {
+        let mut refusal = self.refusal.borrow_mut();
+        if !refusal.as_ref().is_some_and(ends_request) {
+            *refusal = Some(error.clone());
+        }
     }
 
     /// Records a refusal every run on this snapshot repeats.

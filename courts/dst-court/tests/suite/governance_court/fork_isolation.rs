@@ -21,6 +21,7 @@ use worth_store::{RamDisk, RamMedia};
 use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
 
 use super::super::matrix_run::run_matrix;
+use super::super::unbounded_work;
 
 const NOTE: TableId = TableId::new(75);
 const TEXT: SchemaAspectId = SchemaAspectId::new(75);
@@ -212,7 +213,7 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
         .environment_fork(Arc::new(RamMedia::new(&RamDisk::new())), config(SANDBOX))
         .expect("forks");
     let sealed = fork
-        .preview_merge(MAIN, feature, &Resolutions::new())
+        .preview_merge(MAIN, feature, &Resolutions::new(), &unbounded_work())
         .expect("previews")
         .proposal
         .digest();

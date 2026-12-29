@@ -6,6 +6,7 @@ use worth_store::RamDisk;
 use worth_value::Value;
 use worth_value::{GraphBreach, GraphLaw};
 
+use super::fixture::unbounded_work;
 use super::fixture::{
     clock, home, label, labelled, open, text, GUARDS, LABEL, LINK, NODE, OTHER, OWNS, ROUND, SCOPE,
     SQUARE,
@@ -40,10 +41,14 @@ fn a_cycle_through_an_acyclic_relation_is_refused() {
         label(&mut tx, "b", 1),
         label(&mut tx, "c", 1),
     );
-    tx.stage(|tx| tx.relate(OWNS, a, b)).unwrap();
-    tx.stage(|tx| tx.relate(OWNS, b, c)).unwrap();
+    tx.stage(&unbounded_work(), |tx| tx.relate(OWNS, a, b))
+        .unwrap();
+    tx.stage(&unbounded_work(), |tx| tx.relate(OWNS, b, c))
+        .unwrap();
     assert_eq!(
-        law(tx.stage(|tx| tx.relate(OWNS, c, a)).unwrap_err()),
+        law(tx
+            .stage(&unbounded_work(), |tx| tx.relate(OWNS, c, a))
+            .unwrap_err()),
         GraphBreach::Acyclicity
     );
 }
@@ -60,7 +65,9 @@ fn a_self_edge_is_a_cycle_an_acyclic_relation_refuses_though_it_admits_self_edge
     let mut tx = home.begin(MAIN, None).unwrap();
     let a = tx.create(NODE, 0, SCOPE).unwrap();
     assert_eq!(
-        law(tx.stage(|tx| tx.relate(PRECEDES, a, a)).unwrap_err()),
+        law(tx
+            .stage(&unbounded_work(), |tx| tx.relate(PRECEDES, a, a))
+            .unwrap_err()),
         GraphBreach::Acyclicity
     );
 }
@@ -76,12 +83,12 @@ fn a_row_of_a_reachable_from_relation_hangs_from_a_live_root_by_one_edge() {
         .unwrap();
     let home = open(&RamDisk::new(), schema, &clock());
     let mut tx = home.begin(MAIN, None).unwrap();
-    tx.stage(|tx| {
+    tx.stage(&unbounded_work(), |tx| {
         let (root, held) = (tx.create(OTHER, 0, SCOPE)?, tx.create(NODE, 0, SCOPE)?);
         tx.relate(HOLDS, root, held)
     })
     .unwrap();
-    let loose = tx.stage(|tx| tx.create(NODE, 0, SCOPE).map(drop));
+    let loose = tx.stage(&unbounded_work(), |tx| tx.create(NODE, 0, SCOPE).map(drop));
     assert_eq!(law(loose.unwrap_err()), GraphBreach::MinReachability);
 }
 
@@ -94,9 +101,12 @@ fn a_second_owner_exceeds_the_incoming_cardinality() {
         label(&mut tx, "b", 1),
         label(&mut tx, "c", 1),
     );
-    tx.stage(|tx| tx.relate(OWNS, a, c)).unwrap();
+    tx.stage(&unbounded_work(), |tx| tx.relate(OWNS, a, c))
+        .unwrap();
     assert_eq!(
-        law(tx.stage(|tx| tx.relate(OWNS, b, c)).unwrap_err()),
+        law(tx
+            .stage(&unbounded_work(), |tx| tx.relate(OWNS, b, c))
+            .unwrap_err()),
         GraphBreach::Cardinality
     );
 }
@@ -107,7 +117,9 @@ fn self_edges_are_refused_unless_declared() {
     let mut tx = home.begin(MAIN, None).unwrap();
     let a = label(&mut tx, "a", 1);
     assert_eq!(
-        law(tx.stage(|tx| tx.relate(LINK, a, a)).unwrap_err()),
+        law(tx
+            .stage(&unbounded_work(), |tx| tx.relate(LINK, a, a))
+            .unwrap_err()),
         GraphBreach::SelfEdge
     );
 }
@@ -117,7 +129,8 @@ fn a_symmetric_relation_is_walkable_from_both_ends() {
     let home = home();
     let mut tx = home.begin(MAIN, None).unwrap();
     let (a, b) = (label(&mut tx, "a", 1), label(&mut tx, "b", 1));
-    tx.stage(|tx| tx.relate(LINK, a, b)).unwrap();
+    tx.stage(&unbounded_work(), |tx| tx.relate(LINK, a, b))
+        .unwrap();
     assert_eq!(tx.targets(LINK, b).unwrap(), vec![a]);
 }
 
@@ -151,7 +164,7 @@ fn exclusive_aspects_cannot_both_be_present() {
     tx.put(node, ROUND, vec![Value::Int(1)]).unwrap();
     tx.put(node, SQUARE, vec![Value::Int(1)]).unwrap();
     assert!(
-        matches!(tx.stage(|_| Ok(())).unwrap_err(), Error::Stage { cause, .. } if matches!(*cause, Error::OneOf { .. }))
+        matches!(tx.stage(&unbounded_work(), |_| Ok(())).unwrap_err(), Error::Stage { cause, .. } if matches!(*cause, Error::OneOf { .. }))
     );
 }
 
@@ -218,13 +231,13 @@ fn a_refused_stage_names_its_index_and_commits_nothing() {
     let home = home();
     let before = home.branch(MAIN).unwrap().head();
     let mut tx = home.begin(MAIN, None).unwrap();
-    tx.stage(|tx| {
+    tx.stage(&unbounded_work(), |tx| {
         label(tx, "first", 1);
         Ok(())
     })
     .unwrap();
     let refused = tx
-        .stage(|tx| {
+        .stage(&unbounded_work(), |tx| {
             let node = tx.create(NODE, 0, SCOPE)?;
             tx.put(node, LABEL, vec![text("x"), Value::Int(-5)])
         })

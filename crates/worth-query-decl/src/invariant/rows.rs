@@ -3,6 +3,7 @@
 use worth_id::{EntityId, ScopeKey};
 use worth_value::Value;
 
+use super::attempt::Attempt;
 use super::follow::{Follow, FollowDecl};
 use crate::field::FieldType;
 use crate::{EntityRef, Error, FieldRef, WorthEntity};
@@ -106,6 +107,7 @@ pub struct Row<'a, E> {
     follows: &'a [Follow<E>],
     /// The rows it reaches are public projections, not whole rows.
     projecting: bool,
+    attempt: &'a Attempt<'a>,
 }
 
 impl<'a, E: WorthEntity> Row<'a, E> {
@@ -162,12 +164,14 @@ impl<'a, E: WorthEntity> Row<'a, E> {
                 row: self.row,
                 follows: &[],
                 projecting: self.projecting,
+                attempt: self.attempt,
             })),
             Prior::Absent => Ok(None),
             Prior::Stood(row) => Ok(Some(Row {
                 row,
                 follows: &[],
                 projecting: self.projecting,
+                attempt: self.attempt,
             })),
         }
     }
@@ -206,7 +210,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
             rows,
             follows: &[],
             projecting: false,
-            reads: None,
+            attempt: self.attempt,
         })
     }
 }
@@ -214,7 +218,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
 /// The rows of `E` in one rule scope, each read once; or the rows one row
 /// reaches at the end of a followed path, read as following nothing.
 pub struct ScopeRows<'a, E> {
-    pub(super) reads: Option<super::GateReads<'a>>,
+    pub(super) attempt: &'a Attempt<'a>,
     rows: &'a [StoredRow],
     follows: &'a [Follow<E>],
     projecting: bool,
@@ -226,7 +230,11 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
     /// it carries that, and one list of reached rows per followed path,
     /// each from the path's end table at its arity: the rows a path
     /// reaches are its end rows alone, whatever its length.
-    pub(crate) fn admit(rows: &'a [StoredRow], follows: &'a [Follow<E>]) -> Result<Self, Error> {
+    pub(super) fn admit(
+        rows: &'a [StoredRow],
+        follows: &'a [Follow<E>],
+        attempt: &'a Attempt<'a>,
+    ) -> Result<Self, Error> {
         let mismatch = |field: &str, reason| {
             Error::Value(worth_value::Error::SchemaMismatch {
                 field: field.to_owned(),
@@ -278,7 +286,7 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
             rows,
             follows,
             projecting: false,
-            reads: None,
+            attempt,
         })
     }
 
@@ -314,11 +322,12 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Row<'a, E>> + 'a {
-        let (follows, projecting) = (self.follows, self.projecting);
+        let (follows, projecting, attempt) = (self.follows, self.projecting, self.attempt);
         self.rows.iter().map(move |row| Row {
             row,
             follows,
             projecting,
+            attempt,
         })
     }
 }

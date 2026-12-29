@@ -20,6 +20,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 use worth_value::{Timestamp, Value};
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, open, principal, NODE, SCOPE};
 use super::governed::{
     builder, govern, grant, home, item, newest, schema, ALICE, NAME, NO_BAD, OVERRIDE, POLICY,
@@ -37,7 +38,7 @@ fn recording(scope: InvariantScope, seen: &Seen) -> GateDecl {
     let check = move |landing: &GateLanding,
                       _: InvariantScope,
                       rows: &[ScopedRow],
-                      _: Option<worth_relational::GateReads<'_>>| {
+                      _: worth_relational::CheckReads<'_>| {
         let decided = (rows.iter())
             .map(|row| {
                 let after = row.aspects.first().cloned().flatten();
@@ -190,7 +191,7 @@ fn concurrent_rename_lands(scope: InvariantScope) -> Result<(), ConflictReason> 
     let (home, _, items) = world(scope);
     let mut tx = home.begin(MAIN, Some(principal(ALICE).into())).unwrap();
     tx.put(items[0], NAME, vec![Value::text("mine")]).unwrap();
-    tx.stage(|_| Ok(())).unwrap();
+    tx.stage(&unbounded_work(), |_| Ok(())).unwrap();
     rename(&home, items[1], "theirs").unwrap();
     match home.commit(tx) {
         CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => Err(reason),
@@ -255,7 +256,7 @@ fn refusing(seen: &Seen) -> GateDecl {
     let check = move |landing: &GateLanding,
                       _: InvariantScope,
                       _: &[ScopedRow],
-                      _: Option<worth_relational::GateReads<'_>>| {
+                      _: worth_relational::CheckReads<'_>| {
         seen.lock().unwrap().push((landing.clone(), Vec::new()));
         Err(worth_relational::GateRefusal::default())
     };

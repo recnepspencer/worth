@@ -1,6 +1,7 @@
 //! A disclosed review has the same answer in worlds that differ only in
 //! hidden protected data. The actual movement still checks all changes.
 mod placement;
+use super::super::fixture::unbounded_work;
 use super::super::{
     fixture::{PRIVATE, SCOPE},
     schedule_firing::spec,
@@ -65,6 +66,7 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, ApprovalReadiness) {
             &plan,
             reader,
             &Default::default(),
+            &unbounded_work(),
         )
     };
     let (answer, readiness) = disclosed().unwrap();
@@ -102,10 +104,10 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, ApprovalReadiness) {
         })
         .unwrap();
         home.ref_transaction(target, reader.into())
-            .review_merge(MAIN, &plan, reader, &Default::default())
+            .review_merge(MAIN, &plan, reader, &Default::default(), &unbounded_work())
             .unwrap();
     }
-    let trusted = home.preview_merge(target, source, &plan);
+    let trusted = home.preview_merge(target, source, &plan, &unbounded_work());
     let publish = home.merge_branch(target, source, &Default::default(), None);
     match edit {
         Edit::Ordinary => {
@@ -205,12 +207,20 @@ fn ownership(gain: bool, inherit_read: bool, diverge: bool, production: bool) {
     })
     .unwrap();
     let plan = Default::default();
-    let trusted = home.preview_merge(target, source, &plan).unwrap();
+    let trusted = home
+        .preview_merge(target, source, &plan, &unbounded_work())
+        .unwrap();
     assert_eq!(trusted.fast_forward, !diverge);
     assert!(trusted.conflicts.is_empty());
     let (review, _) = home
         .ref_transaction(target, reader.into())
-        .review_merge(source, &plan, reader, &Default::default())
+        .review_merge(
+            source,
+            &plan,
+            reader,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert_eq!(review.preview.fast_forward, trusted.fast_forward);
     let landing = review.landed.unwrap();

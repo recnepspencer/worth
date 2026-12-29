@@ -86,6 +86,7 @@ impl RefTransaction<'_> {
         intent: &BranchIntent,
         action: ActionPlan,
         ticket: [u8; 32],
+        work: &worth_exec::Work,
         draft: impl FnOnce(&mut Tx, &ReadView) -> Result<(), E>,
     ) -> Result<SignedPlan, E> {
         let (BranchMergePair { target, source }, from) = shown.merge_source()?;
@@ -116,7 +117,7 @@ impl RefTransaction<'_> {
             if from != head || advance == worth_merge::MergeAdvance::UpToDate {
                 return Err(Error::MergePlanChanged.into());
             }
-            self.check_review(shown, intent, (into, from))?;
+            self.check_review(shown, intent, (into, from), work)?;
             let inputs = merge_inputs(&root, (into, from), &bases)?;
             let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             tx.set_advance(crate::merging::merge_advancing(from))?;
@@ -126,6 +127,7 @@ impl RefTransaction<'_> {
                 (&inputs, root.reference(source)?.reconciled),
                 (choices, &BTreeSet::new()),
                 Planning::Compute,
+                work,
             )?
             else {
                 return Err(Error::MergePlanChanged.into());
@@ -179,8 +181,8 @@ impl RefTransaction<'_> {
             let mut trial = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             trial.resume_merge(&tx)?;
             follow_identified_edges(&mut trial)?;
-            settle_unsealed(&mut trial, home.shared.config.workers)?;
-            trial.check(None)?;
+            settle_unsealed(&mut trial, work)?;
+            trial.check(work)?;
             let settlement = commitment(&trial)?;
             // Preparing settles these same rows again, on this same nonce.
             if let Some(rehearsal) = trial.rehearsal() {

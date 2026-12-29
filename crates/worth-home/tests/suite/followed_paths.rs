@@ -20,6 +20,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
+use super::fixture::unbounded_work;
 use super::fixture::{clock, config, SCOPE};
 
 const TASK: TableId = TableId::new(41);
@@ -234,7 +235,7 @@ fn a_commit_relying_on_a_second_hop_moved_meanwhile_is_refused_to_run_again() {
         });
         let mut activate = world.0.begin(MAIN, None).unwrap();
         set(&mut activate, (task, ACTIVE), true).unwrap();
-        activate.stage(|_| Ok(())).unwrap();
+        activate.stage(&unbounded_work(), |_| Ok(())).unwrap();
         // Lawful on the head it lands on, where the task is idle.
         setup(&world, |tx| match relink {
             false => set(tx, (project, ARCHIVED), true),

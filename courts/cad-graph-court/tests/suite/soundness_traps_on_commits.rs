@@ -12,6 +12,7 @@ use worth_relational::{ConflictReason, DurabilityPolicy, Error, Resolutions, Sid
 use worth_value::Value;
 
 use super::court_home::{conflict, person, Court};
+use super::unbounded_work;
 
 #[test]
 fn a_commit_built_on_a_stale_read_is_refused() {
@@ -184,7 +185,7 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
     assert!(court.home.commit(on_main).is_committed() && court.home.commit(on_fork).is_committed());
     let preview = court
         .home
-        .preview_merge(MAIN, fork, &Resolutions::new())
+        .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
         .unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     assert_eq!(
@@ -212,7 +213,7 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
     let expected = Some(
         court
             .home
-            .preview_merge(MAIN, fork, &resolutions)
+            .preview_merge(MAIN, fork, &resolutions, &unbounded_work())
             .unwrap()
             .proposal
             .digest(),

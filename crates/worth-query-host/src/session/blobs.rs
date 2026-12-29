@@ -1,5 +1,6 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
+use worth_authz::DisclosedOptional;
 use worth_home::BlobUpload;
 use worth_query_decl::{BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow};
 use worth_relational::StagedBlobId;
@@ -8,6 +9,41 @@ use worth_value::Value;
 
 use super::Session;
 use crate::{Error, PinnedSnapshot};
+
+impl<P> crate::Home<P> {
+    /// Trusted driver read. The ledger supplies both the source slot and
+    /// the pinned object. The current field never substitutes its new bytes.
+    pub fn open_effect_input(
+        &self,
+        effect: u64,
+        index: usize,
+        agent: crate::PrincipalId,
+        purpose: crate::PurposeId,
+    ) -> Result<BlobReader, Error> {
+        let record = self.effects().effect(effect)?;
+        let input = record.retained_input(index).ok_or(Error::LeaseChanged)?;
+        let session = self.session(agent)?.with_purpose(Some(purpose));
+        let snapshot = session.pin_branch(record.origin())?;
+        let pinned = snapshot.pinned()?;
+        let (entity, aspect) = input.source();
+        pinned.read(|view| {
+            let (_, fields) = view.fields(entity, &[aspect])?.ok_or(Error::LeaseChanged)?;
+            // Current disclosure grants access. The ledger supplies the bytes.
+            let [DisclosedOptional::Present(_) | DisclosedOptional::Absent] = fields.as_slice()
+            else {
+                return Err(Error::LeaseChanged);
+            };
+            let blob = input.blob();
+            let reader = pinned
+                .blobs()
+                .reader(BlobId::from_bytes(blob.chunk_root()))?;
+            if reader.content_digest() != blob.content_digest() || reader.len() != blob.length() {
+                return Err(crate::home::corrupt("effect input"));
+            }
+            Ok(reader)
+        })
+    }
+}
 
 /// The session's blob plane.
 pub struct SessionBlobs<'s, P> {

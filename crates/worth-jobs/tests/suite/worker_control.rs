@@ -37,7 +37,11 @@ impl WorthJob for Export {
     type Admit = Attach;
 }
 
-fn post(server: &WorthHttpServer<Desk>, path: &str, body: &[u8]) -> Test<(u16, Vec<u8>)> {
+pub(super) fn post(
+    server: &WorthHttpServer<Desk>,
+    path: &str,
+    body: &[u8],
+) -> Test<(u16, Vec<u8>)> {
     let mut bytes=format!("POST {path} HTTP/1.1\r\nHost: jobs.example.com\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",body.len()).into_bytes();
     bytes.extend_from_slice(body);
     exchange(server, &bytes)

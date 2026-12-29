@@ -34,7 +34,7 @@ use moved::Moved;
 /// All that each terminal producer's answer rests on outside the graph: what
 /// its last run read of the opening head, even if nothing. A target absent
 /// here has an answer that nothing proves.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Opening(BTreeMap<Target, ReadSet>);
 
 impl Opening {
@@ -355,5 +355,56 @@ impl DerivedState {
             }
             Some(part.value.clone())
         }
+    }
+}
+
+/// Only the proof missing from a gesture's paged derived head. The answers
+/// themselves live in that head, including those settled on earlier frames.
+#[derive(Clone)]
+pub(crate) struct Gesture {
+    pub(crate) base: (worth_id::CommitId, u64),
+    pub(crate) program: Option<crate::schema::Schema>,
+    pub(crate) posture: Option<[[u8; 32]; 2]>,
+    targets: super::target::TargetSet,
+    opening: Opening,
+}
+
+impl Gesture {
+    pub(crate) fn opened(head: worth_id::CommitId, generation: u64) -> Self {
+        Self {
+            base: (head, generation),
+            program: None,
+            posture: None,
+            targets: Default::default(),
+            opening: Opening::default(),
+        }
+    }
+
+    pub(crate) fn record_frame(&mut self, state: &DerivedState, opening: &Opening) {
+        for target in state.changed_targets.iter() {
+            self.targets.insert(target);
+            self.opening.0.remove(&target);
+        }
+        self.opening.0.extend(opening.0.clone());
+    }
+}
+
+impl super::BranchDerived {
+    /// Hydrate only the gesture's work, with its final dependencies, and
+    /// submit it to the same read-by-read proof as an unpublished draft.
+    pub(crate) fn offer_gesture(
+        &self,
+        proof: &Gesture,
+        rows: &RowSpace,
+        state: &mut DerivedState,
+        now: &RowSpace,
+    ) -> Result<(), Error> {
+        let targets = proof.targets.iter().collect::<Vec<_>>();
+        let prior = self.open_for_changes(&state.schema, (rows, rows), &[], &targets)?;
+        if !prior.has_deferred() {
+            let prior = Rehearsed::new(prior, rows.clone(), proof.opening.clone());
+            state.offer(Arc::new(prior), now)?;
+        }
+        Ok(())
     }
 }

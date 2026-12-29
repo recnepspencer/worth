@@ -31,7 +31,7 @@ use crate::Error;
 pub use derived::{decl_numbers, DerivedDecl, PathInputs};
 pub(crate) use index::IndexDispatch;
 pub use index::{ExtractInput, Extractor};
-pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
+pub(crate) use invariant::{Attempt, ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
@@ -44,10 +44,11 @@ pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs, ChangedRow,
-    DerivedOutput, EdgeDirection, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal,
-    IndexDecl, IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
-    ManualField, ManualSides, MergeLaw, NamingScheme, Order, OwnerEdge, RefMove, RelationDecl,
-    RolloutPosture, RowBefore, ScopedRow, SplitLabel, UniqueDecl, MAX_FOLLOW_NODES,
+    CheckReads, DerivedOutput, EdgeDirection, FollowHop, GateDecl, GateLanding, GateReads,
+    GateRefusal, IndexDecl, IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope,
+    InvariantSetDigest, ManualField, ManualSides, MergeLaw, NamingScheme, Order, OwnerEdge,
+    RefMove, RelationDecl, RolloutPosture, RowBefore, ScopedRow, SplitLabel, UniqueDecl,
+    MAX_FOLLOW_NODES,
 };
 
 /// A validated, shareable schema.

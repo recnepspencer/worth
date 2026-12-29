@@ -90,6 +90,7 @@ impl<P> Session<P> {
             self.reader(),
             bound,
             intent,
+            &self.core.review_work(),
         )?;
         Ok(ActionPlan {
             subject,
@@ -127,7 +128,8 @@ impl<P> Session<P> {
         match proposal.subject() {
             ApprovalSubject::BranchSource { target, source, .. } => {
                 self.branches().require_review(target, source)?;
-                Ok(self.core.rel.branch_readiness(proposal, self.reader())?)
+                let work = self.core.review_work();
+                Ok((self.core.rel).branch_readiness(proposal, self.reader(), &work)?)
             }
             ApprovalSubject::Entity { branch, .. } => {
                 let view = self.core.open_view(branch, self.reader(), None)?.view;

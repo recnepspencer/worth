@@ -1,5 +1,6 @@
 //! A receipt is emitted by a line whose order may be hidden on one head.
 
+use super::super::fixture::unbounded_work;
 use super::*;
 use crate::suite::fixture::lifecycle;
 use worth_authz::{Grant, GrantTarget, Rights};
@@ -103,14 +104,20 @@ fn review(
         .unwrap();
     assert_eq!(receipts.len(), if standing { 2 } else { 1 });
     let choices = Resolutions::new();
-    let trusted = home.preview_merge(MAIN, source, &choices);
+    let trusted = home.preview_merge(MAIN, source, &choices, &unbounded_work());
     match price {
         0 => assert!(matches!(trusted, Err(Error::Producer(_)))),
         1 => assert_eq!(trusted.unwrap().conflicts.len(), 1),
         _ => assert!(trusted.unwrap().conflicts.is_empty()),
     }
     home.ref_transaction(MAIN, reader.into())
-        .review_merge(source, &choices, reader, &Default::default())
+        .review_merge(
+            source,
+            &choices,
+            reader,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap()
 }
 
@@ -222,14 +229,14 @@ fn a_hidden_identified_row_cannot_block_a_visible_line_retraction_in_review() {
     .unwrap();
     let choices = Resolutions::new();
     assert!(matches!(
-        home.preview_merge(MAIN, b, &choices),
+        home.preview_merge(MAIN, b, &choices, &unbounded_work()),
         Err(Error::Schema(
             "retraction would erase an identified relation"
         ))
     ));
     let (review, _) = home
         .ref_transaction(MAIN, reader.into())
-        .review_merge(b, &choices, reader, &Default::default())
+        .review_merge(b, &choices, reader, &Default::default(), &unbounded_work())
         .unwrap();
     assert!(review.preview.conflicts.is_empty());
     assert!(review.landed.is_some());
@@ -265,7 +272,13 @@ fn a_reader_sees_competing_names_for_a_standing_line() {
     .unwrap();
     let (review, _) = home
         .ref_transaction(MAIN, reader.into())
-        .review_merge(source, &Resolutions::new(), reader, &Default::default())
+        .review_merge(
+            source,
+            &Resolutions::new(),
+            reader,
+            &Default::default(),
+            &unbounded_work(),
+        )
         .unwrap();
     assert_eq!(review.preview.conflicts.len(), 1);
     let conflict = review.preview.conflicts[0];

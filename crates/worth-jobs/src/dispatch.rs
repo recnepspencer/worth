@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use worth_query_decl::{Declares, Effect, Record, WorthAction, Writes};
-use worth_query_host::{BranchId, Draft, PrincipalId, WorthEffect};
+use worth_query_host::{BranchId, Draft, EffectField, EffectInput, PrincipalId, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
@@ -64,8 +64,11 @@ pub trait EnqueuesJob<J: WorthJob> {
     #[doc(hidden)]
     fn origin(&self) -> (BranchId, u64, PrincipalId);
     #[doc(hidden)]
+    fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error>;
+    #[doc(hidden)]
     fn stage(
         &mut self,
+        inputs: Vec<EffectInput>,
         run: JobRun,
         dispatch: &JobDispatch<J>,
         max_attempts: u32,
@@ -78,12 +81,17 @@ where
     P: Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
     A: WorthAction + Writes<JobRun>,
 {
+    fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error> {
+        self.effect_input(field, agent, J::PURPOSE)
+            .map_err(|_| Error::LeaseRefused)
+    }
     fn origin(&self) -> (BranchId, u64, PrincipalId) {
         let (branch, ordinal) = self.effect_origin();
         (branch, ordinal, self.principal())
     }
     fn stage(
         &mut self,
+        inputs: Vec<EffectInput>,
         run: JobRun,
         dispatch: &JobDispatch<J>,
         max_attempts: u32,
@@ -93,7 +101,7 @@ where
             return Err(Error::JobExists);
         }
         self.put_record(run)?;
-        Ok(self.send_with_limit(dispatch, max_attempts)?)
+        Ok(self.send_with_inputs(dispatch, max_attempts, inputs)?)
     }
 }
 
@@ -106,17 +114,48 @@ pub fn enqueue<J: WorthJob>(
     input: &J::Input,
     options: JobOptions,
 ) -> Result<JobId, Error> {
+    enqueue_with_inputs::<J>(draft, input, options, &[])
+}
+
+/// Enqueue ordered source fields. Each slot is resolved under the requester
+/// and the job audience in this commit. Workers receive job-scoped handles.
+pub fn enqueue_with_inputs<J: WorthJob>(
+    draft: &mut impl EnqueuesJob<J>,
+    input: &J::Input,
+    options: JobOptions,
+    fields: &[EffectField],
+) -> Result<JobId, Error> {
     J::ADMISSION.staging()?;
+    if J::MAX_INPUT_BLOBS > EffectInput::LIMIT
+        || J::MAX_DOWNLOAD_CHUNK_BYTES > crate::MAX_UPLOAD_BYTES
+        || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
+    {
+        return Err(Error::InvalidConfig);
+    }
+    if fields.len() > J::MAX_INPUT_BLOBS {
+        return Err(Error::BodyTooLarge);
+    }
+    let mut inputs = Vec::with_capacity(fields.len());
+    let mut total = 0_u64;
+    for &field in fields {
+        let source = draft.resolve(field, options.authority.agent())?;
+        let size = source.blob().length();
+        total = total.checked_add(size).ok_or(Error::BodyTooLarge)?;
+        if size > J::MAX_INPUT_BLOB_BYTES || total > J::MAX_INPUT_BYTES {
+            return Err(Error::BodyTooLarge);
+        }
+        inputs.push(source);
+    }
     let lease = options.lease_micros()?;
     let encoded = worth_value::encode_column(input)?;
     let origin = draft.origin();
-    let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes());
+    let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes()).bind(&inputs);
     let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, lease)?;
     let dispatch = JobDispatch {
         job: job.to_bytes(),
         input: input.clone(),
         kind: PhantomData,
     };
-    draft.stage(run, &dispatch, options.max_attempts)?;
+    draft.stage(inputs, run, &dispatch, options.max_attempts)?;
     Ok(job)
 }

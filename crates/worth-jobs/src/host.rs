@@ -207,6 +207,14 @@ impl<P: JobProgram> Inner<P> {
             let mut run = before.clone();
             let now = d.now()?;
             let answer = change(d, &mut run, now)?;
+            if run.is_ended() && !before.is_ended() {
+                let id = if before.effect() == 0 {
+                    d.record_effect_id::<JobRun>(&key, before.ordinal())?
+                } else {
+                    before.effect()
+                };
+                d.release_effect_inputs(id)?;
+            }
             if run.releases_uploads(&before) {
                 run.release_uploads(d)?;
             }

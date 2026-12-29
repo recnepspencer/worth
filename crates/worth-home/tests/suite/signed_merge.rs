@@ -6,6 +6,7 @@ mod boundaries;
 mod purposed_votes;
 mod row_visibility;
 mod trace;
+use super::fixture::unbounded_work;
 use super::governed::{act_as, distinct, fork, grant, review};
 use super::reviewed_revert::{schema, seed, WHO};
 use worth_authz::{Ability, BranchProtection, GrantTarget, RefOrigin::LandedCommit};
@@ -90,7 +91,13 @@ impl World {
                 ),
             );
         let (landing, _) = refs
-            .review_merge(self.source, &Default::default(), WHO, &terms)
+            .review_merge(
+                self.source,
+                &Default::default(),
+                WHO,
+                &terms,
+                &unbounded_work(),
+            )
             .unwrap();
         let action = ActionPlan::new("register", 1, self.row, &[7], review(distinct(2)));
         refs.plan_signed(
@@ -98,6 +105,7 @@ impl World {
             &terms,
             action,
             [k; 32],
+            &unbounded_work(),
             |tx, _| write(tx),
         )
         .unwrap()

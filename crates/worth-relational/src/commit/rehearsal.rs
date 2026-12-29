@@ -1,13 +1,12 @@
-//! The settlement of a draft that did not commit, kept for the next draft
-//! of the same operation over the same head: a merge is previewed,
-//! inspected and then landed. It decides nothing. The later draft settles,
+//! A draft can reuse the work of a merge preview or a gesture settled
+//! over the same parent. The earlier settlement decides nothing. The later draft settles,
 //! is checked and is fenced as if this one never ran, and only skips a
 //! producer whose reads all hold.
 use std::sync::Arc;
 
 use super::settle::Settlement;
 use super::{Advancing, SnapshotPins, Tx};
-use crate::derived::Rehearsed;
+use crate::derived::{BranchDerived, DerivedState, Gesture, Rehearsed};
 use crate::git::BranchRef;
 use crate::lifecycle::Transition;
 use crate::rows::RowSpace;
@@ -266,5 +265,90 @@ impl Tx {
 
     pub(super) fn nonce(&self) -> u64 {
         self.rehearsing.nonce()
+    }
+}
+
+impl Tx {
+    /// Bind the first frame to its program and audience. Every later frame
+    /// and the adoption must still have the same parent (even across undo),
+    /// program and disclosure posture. Losing the proof ends reuse for this
+    /// gesture, since the final head may include answers from any frame.
+    fn gesture_head(
+        &self,
+        parent: &BranchRef,
+        gesture: &BranchRef,
+    ) -> Result<Option<(&BranchDerived, Arc<Gesture>)>, Error> {
+        if parent.gesture != Some(gesture.id)
+            || gesture.gesture_of != Some(parent.id)
+            || self.previewer.is_some()
+            || self.rehearsing.bound.is_some()
+        {
+            return Ok(None);
+        }
+        let Some(head) = self
+            .base
+            .derived
+            .entry(gesture.id)
+            .filter(|head| head.head() == gesture.head && !head.deferred)
+        else {
+            return Ok(None);
+        };
+        let Some(mut proof) = head.gesture.clone() else {
+            return Ok(None);
+        };
+        if proof.base != (parent.head, parent.movement_generation) {
+            return Ok(None);
+        }
+        let posture = self.gesture_posture(parent.id, gesture.id)?;
+        match &proof.program {
+            Some(program) if program.is(&self.schema) && proof.posture == posture => {}
+            None if self.transition == Transition::Commit => {
+                let first = Arc::make_mut(&mut proof);
+                first.program = Some(self.schema.clone());
+                first.posture = posture;
+            }
+            Some(_) | None => return Ok(None),
+        }
+        Ok(Some((head, proof)))
+    }
+
+    pub(super) fn gesture_evidence(
+        &self,
+        settled: Option<&Settlement>,
+    ) -> Result<Option<Arc<Gesture>>, Error> {
+        let Some(parent) = self.reference.gesture_of else {
+            return Ok(None);
+        };
+        if self.transition != Transition::Commit {
+            return Ok(None);
+        }
+        let Some((_, mut proof)) =
+            self.gesture_head(self.base.reference(parent)?, &self.reference)?
+        else {
+            return Ok(None);
+        };
+        if let Some(settled) = settled {
+            Arc::make_mut(&mut proof).record_frame(&settled.state, &settled.opening);
+        }
+        Ok(Some(proof))
+    }
+
+    pub(super) fn offer_gesture(
+        &self,
+        state: &mut DerivedState,
+        now: &RowSpace,
+    ) -> Result<(), Error> {
+        let Some((gesture, from)) = self.advancing.adopts else {
+            return Ok(());
+        };
+        let source = self.base.reference(gesture)?;
+        if self.transition == Transition::AdoptGesture
+            && source.head == from
+            && let Some((head, proof)) = self.gesture_head(&self.reference, source)?
+        {
+            let rows = &self.base.graph.get(from)?.snapshot.rows;
+            head.offer_gesture(&proof, rows, state, now)?;
+        }
+        Ok(())
     }
 }

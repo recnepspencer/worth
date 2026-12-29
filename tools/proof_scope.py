@@ -16,8 +16,8 @@ Prints GitHub step outputs on stdout:
          part of a track QUINT_PARTS splits across parallel jobs>
 
 A proof runs when a file it reads changes, and only then:
-- a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads only its
-  own directory and `tools/lean/`; Lean never reads Rust;
+- a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
+  own directory, composition source directories and `tools/lean/`; Lean never reads Rust;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`; Quint never reads Rust;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
@@ -52,6 +52,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 import proof_ledger
 
@@ -70,6 +71,8 @@ QUINT_ROOT = "proofs/quint/"
 QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "async": (
         "proofs/quint/AsyncAndTemporalLifecycle.qnt",
+        "proofs/quint/check_models.py",
+        "proofs/quint/conformance/latest_job.itf.json",
         "proofs/quint/conformance/obligation_lifecycle.itf.json",
         "proofs/quint/conformance/serialized_rerun.itf.json",
         "proofs/quint/conformance/debounce_burst.itf.json",
@@ -290,6 +293,16 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
+    # Compositions compile sibling libraries directly from their source trees.
+    for project in projects:
+        if project.startswith("composition/") and project not in lean:
+            root = ROOT / LEAN_ROOT / project
+            libs = tomllib.loads((root / "lakefile.toml").read_text())["lean_lib"]
+            sources = [(root / lib["srcDir"]).resolve().relative_to(ROOT).as_posix() + "/"
+                       for lib in libs if "srcDir" in lib]
+            if touches(changed, sources):
+                lean.append(project)
+    lean.sort()
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items() if every_kernel or touches(changed, read)]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}

@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `JobTicket` in the current scope
+ --> tests/suite/ui/job_ticket_clone.rs:4:38
+  |
+4 |     jobs.finish(Tick::new(0), ticket.clone(), JobEnd::Answered(1)).unwrap();
+  |                                      ^^^^^ method not found in `JobTicket`

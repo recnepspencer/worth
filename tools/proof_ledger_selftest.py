@@ -30,6 +30,7 @@ FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
 HOST_MANIFEST = "crates/worth-query-host/Cargo.toml"
 FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
 FORK = "proofs/quint/host/ForkSchedules.qnt"
+MEMO_EVIDENCE = "crates/worth-query-host/src/read/memo/evidence.rs"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -165,6 +166,13 @@ def run() -> int:
     for label, (rust, cargo) in alternatives.items():
         code, said = check(proofs, rust, cargo)
         expect("PASS", label, code == 0, said)
+    for source in ("live_footprint", "composition/stopped_attempt"):
+        selected, _, _ = proof_scope.select([f"proofs/lean/{source}/lakefile.toml"])
+        expect("PASS", f"select shown_snapshot after changing {source}",
+               "composition/shown_snapshot" in selected, selected)
+    renamed = files.copy()
+    for path in (MEMO, MEMO_EVIDENCE):
+        renamed[path] = re.sub(r"\bkey(?=\()", "renamed_key", files[path])
     plants = {
         f"--check after deleting `{MEMO}`":
             (proofs, {path: text for path, text in files.items() if path != MEMO},
@@ -172,6 +180,8 @@ def run() -> int:
         f"--check after renaming `compare` in `{MEMO_READS}`":
             (proofs, edited(MEMO_READS, re.sub(r"\bcompare\b", "renamed_compare", files[MEMO_READS])),
              [SYSTEM, "`compare`", MEMO_READS]),
+        f"--check after renaming `MemoDisclosure::key` in `{MEMO_EVIDENCE}` and its caller":
+            (proofs, renamed, [SYSTEM, "`MemoDisclosure::key`", MEMO_EVIDENCE]),
         f"--check after dropping the ledger title of `{SYSTEM}`":
             ({**proofs, SYSTEM: proofs[SYSTEM].replace(proof_ledger.TITLE, "Notes")}, files,
              [f"`{SYSTEM}` has no `{proof_ledger.TITLE}` ledger"]),

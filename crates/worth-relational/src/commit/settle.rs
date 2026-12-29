@@ -15,7 +15,7 @@ mod wakes;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
+use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
@@ -39,15 +39,6 @@ pub(super) struct Settlement {
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>),
     pub(super) opening: Opening,
-}
-
-/// Serial work sharing `parent`'s remaining budget for a speculative worker.
-pub(super) fn scratch_work(parent: &Work) -> Work {
-    issue_root_work(
-        ExecutionRequestPolicy::Serial,
-        budget_of(parent),
-        uncancellable_token(),
-    )
 }
 
 /// Settle derived outputs privately. Return `None` for an empty schema
@@ -86,7 +77,19 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
     let writers = Incoming::writers(incoming.as_ref(), &schema);
-    let mut state = tx.base.derived.scratch(tx.branch).for_changes(
+    let mut scratch = heads.scratch(tx.branch);
+    // A first adoption has no persisted parent graph. Its opening is
+    // exactly empty, so it can check offers like any other paged head.
+    if tx.advancing.adopts.is_some() && tx.reference.clock == 0 {
+        scratch.put(
+            tx.branch,
+            Some(crate::derived::BranchDerived::empty(
+                tx.reference.head,
+                &tx.base.pages,
+            )),
+        );
+    }
+    let mut state = scratch.for_changes(
         &schema,
         tx.branch,
         tx.reference.head,
@@ -97,6 +100,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     if let Some(earlier) = &earlier {
         earlier.offer(&mut state, &authored)?;
     }
+    tx.offer_gesture(&mut state, &authored)?;
     let mut opening = Opening::default();
     state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();
@@ -389,12 +393,13 @@ impl Stages<'_> {
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move. `tx` keeps what it worked out as its
-/// [rehearsal](Tx::rehearsal).
-pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
+/// [rehearsal](Tx::rehearsal). It spends `work`, the request's own, and
+/// refuses with the stop that ends it.
+pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
+    work.checkpoint()?;
     tx.retire_unwitnessed()?;
-    let work = issue_root_work(workers, tx.budget, uncancellable_token());
-    if let Some(settlement) = settle(tx, &work, false)? {
-        tx.rehearsed(settlement, &work)?;
+    if let Some(settlement) = settle(tx, work, false)? {
+        tx.rehearsed(settlement, work)?;
     }
     Ok(())
 }

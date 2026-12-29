@@ -49,7 +49,7 @@ pub(crate) use cascade::deletion_set;
 pub(crate) use disclosure::owner_of;
 pub use disclosure::{check_class_grants, class_grant};
 pub(crate) use gates::{enforce_gates, refused_gates, unreadable};
-pub use gates::{gate_scope, require_gates, GateDisclosure};
+pub use gates::{gate_scope, gate_verdict, require_gates, GateDisclosure};
 pub use genesis::Genesis;
 pub use genesis::InitialOwner;
 pub use grant_rows::grant_named;
@@ -63,6 +63,7 @@ pub(crate) use noncanonical::sync_noncanonical;
 pub(crate) use references::check_unreferenced;
 pub use rules::check_shape;
 pub(crate) use rules::sync_isolated_refs;
+pub(crate) use scoped::standing_work;
 pub(crate) use unique::{move_claims, reclaim, Held};
 pub use unique::{preview_sees, reclaim_merged, Observation, Observes};
 
@@ -210,12 +211,25 @@ pub fn reconcile_by_law(
     (rows, home): (&mut Draft, &mut Draft),
     floors: FloorCheck<'_>,
 ) -> Result<bool, Error> {
+    let work = standing_work();
+    review_by_law((transition, carried), schema, (rows, home), floors, &work)
+}
+
+/// [`reconcile_by_law`] for a preview, whose rules charge the `work` of the
+/// request asking for it and stop with it.
+pub fn review_by_law(
+    (transition, carried): (Transition, InvariantSetDigest),
+    schema: &Schema,
+    (rows, home): (&mut Draft, &mut Draft),
+    floors: FloorCheck<'_>,
+    work: &worth_exec::Work,
+) -> Result<bool, Error> {
     let spine = transition.laws();
     let checks = spine
         .reconcile
         .required(carried.covers(schema.invariant_digest()));
     if checks {
-        check_all(schema, rows, spine, floors)?;
+        check_all(schema, rows, spine, (floors, work))?;
         if spine.co_disclosure.enforced() {
             check_class_grants(schema, home)?;
         }
@@ -230,7 +244,7 @@ fn check_all(
     schema: &Schema,
     draft: &mut Draft,
     spine: TransitionLaws,
-    floors: FloorCheck<'_>,
+    (floors, work): (FloorCheck<'_>, &worth_exec::Work),
 ) -> Result<(), Error> {
     let mut entities = Vec::new();
     let directory = crate::rows::RowKey::cluster_range(
@@ -272,7 +286,7 @@ fn check_all(
         rules::check_every_isolated(schema, draft)?;
     }
     match invariants {
-        true => scoped::check_every_scope(schema, draft, floors, &entities, &edges),
+        true => scoped::check_every_scope(schema, draft, floors, (&entities, &edges), work),
         false => Ok(()),
     }
 }

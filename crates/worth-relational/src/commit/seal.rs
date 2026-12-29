@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy};
+use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
@@ -113,6 +113,12 @@ fn unchanged_keys(tx: &Tx, snapshot: &[Restamp]) -> Result<BTreeSet<RowKey>, Err
     Ok(unchanged)
 }
 
+/// The root work of one durable commit: `tx`'s own budget, and no token. A
+/// commit whose caller gives up either lands whole or refuses by itself.
+pub(super) fn durable_work(tx: &Tx, policy: ExecutionRequestPolicy) -> Work {
+    issue_root_work(policy, tx.budget, uncancellable_token())
+}
+
 pub(crate) fn seal(
     mut tx: Tx,
     mut merge: Option<MergeSeal<'_>>,
@@ -128,7 +134,7 @@ pub(crate) fn seal(
             None => false,
         };
     }
-    let work = issue_root_work(policy, tx.budget, uncancellable_token());
+    let work = durable_work(&tx, policy);
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
@@ -152,7 +158,7 @@ pub(crate) fn seal(
     let settled = settle_derived(&mut tx, &work)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
-    tx.check(Some(&work))?;
+    tx.check(&work)?;
     settle_postures(&tx.postures, &mut tx.rows)?;
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;
@@ -177,7 +183,7 @@ pub(crate) fn seal(
             Some(source)
         }
         Some(MergeSeal::Direct { disclose, .. }) => {
-            if !tx.derived_conflicts().is_empty()
+            if tx.has_disputes()
                 && let Some(from) = tx.advancing.merge_source
                 && tx.authority.disclosure_audience().is_some()
             {
@@ -185,13 +191,14 @@ pub(crate) fn seal(
             }
             None
         }
-        None if !tx.derived_conflicts().is_empty()
-            && tx.authority.disclosure_audience().is_some() =>
-        {
+        None if tx.has_disputes() && tx.authority.disclosure_audience().is_some() => {
             return Err(Error::ReleaseUnavailable);
         }
         None => None,
     };
+    if let Some((_, fault)) = tx.unreadable_disputes().first() {
+        return Err(Error::Store((**fault).clone()));
+    }
     if !tx.derived_conflicts().is_empty() {
         return Err(Error::MergeConflicts {
             conflicts: tx.derived_conflicts().len(),
@@ -206,6 +213,7 @@ pub(crate) fn seal(
         return Err(Error::EffectPosture { branch: tx.branch });
     }
     tx.retain_references(blobs, &writes, &home)?;
+    let gesture = tx.gesture_evidence(settled.as_ref())?;
     let (state, report, settled, materialized) = match settled {
         Some(result) => (
             Some(result.state),
@@ -236,6 +244,7 @@ pub(crate) fn seal(
     let mut snapshot = if governed || tx.audits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
+        snapshot.gesture = gesture;
         if governed {
             tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
         }
