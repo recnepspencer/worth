@@ -26,6 +26,7 @@ impl Opened {
     pub(super) fn stage(
         &self,
         base: &DbRoot,
+        schema: &crate::schema::Schema,
         staged: &mut Staged,
         next: &mut u64,
     ) -> Result<(), Error> {
@@ -94,8 +95,28 @@ impl Opened {
                 })
                 .unwrap_or_else(|| base.derived.entry(self.from)),
         };
-        if let Some(entry) = derived.filter(|entry| entry.head() == source.head) {
-            (staged.steps).push(Step::Derived(self.branch, Some(entry.clone())));
+        // Genesis has no catalog entry yet, but its empty graph is known.
+        let fork = match derived {
+            Some(entry) if entry.head() == source.head => Some(entry.clone()),
+            None if self.gesture_of.is_some()
+                && source.clock == 0
+                && !schema.derived().is_empty() =>
+            {
+                Some(crate::derived::BranchDerived::empty(
+                    source.head,
+                    &base.pages,
+                ))
+            }
+            _ => None,
+        };
+        if let Some(mut fork) = fork {
+            fork.gesture = self.gesture_of.map(|_| {
+                std::sync::Arc::new(crate::derived::Gesture::opened(
+                    source.head,
+                    source.movement_generation,
+                ))
+            });
+            staged.steps.push(Step::Derived(self.branch, Some(fork)));
         }
         Ok(())
     }

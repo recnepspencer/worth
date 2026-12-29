@@ -343,6 +343,7 @@ fn apply_home(
     let mut changes = changes_of(&root.home_rows, &writes)?;
     for (id, intent) in ids.iter().zip(effects) {
         let record = crate::EffectRecord {
+            released: false,
             progress: crate::rows::EffectProgress::default(),
             id: *id,
             intent: intent.clone(),

@@ -213,6 +213,7 @@ pub(crate) fn seal(
         return Err(Error::EffectPosture { branch: tx.branch });
     }
     tx.retain_references(blobs, &writes, &home)?;
+    let gesture = tx.gesture_evidence(settled.as_ref())?;
     let (state, report, settled, materialized) = match settled {
         Some(result) => (
             Some(result.state),
@@ -243,6 +244,7 @@ pub(crate) fn seal(
     let mut snapshot = if governed || tx.audits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
+        snapshot.gesture = gesture;
         if governed {
             tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
         }

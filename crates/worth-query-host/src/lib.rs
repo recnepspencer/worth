@@ -112,8 +112,8 @@ pub use session::{
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, PreparedPreview, Run, RunKey,
-    SecretSlot, StagedPreview, Transition,
+    action_intent, Acted, Committed, Draft, EditStage, EditView, EffectField, PreparedPreview, Run,
+    RunKey, SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{
@@ -164,9 +164,9 @@ pub use worth_relational::{
     HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
-    EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
-    SchedulePosture,
+    DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
+    EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound,
+    ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{

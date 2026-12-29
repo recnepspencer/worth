@@ -47,6 +47,7 @@ macro_rules! staged_kind {
         pub struct $kind;
 
         impl WorthJob for $kind {
+            const MAX_INPUT_BLOBS: usize = 1;
             const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
             const DESTINATION: u64 = $destination;
             const OPERATION: u64 = 1;

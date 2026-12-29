@@ -361,6 +361,7 @@ impl Tx {
             rows,
             indexes,
             derived: None,
+            gesture: None,
             derived_meta: None,
             sealed_changes: Some(changes),
         })

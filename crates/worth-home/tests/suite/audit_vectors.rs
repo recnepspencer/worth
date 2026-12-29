@@ -195,7 +195,7 @@ fn account_code(account: &RecordedAccount) -> u64 {
 fn effect_code(effect: &AuditEffect) -> u64 {
     match effect {
         AuditEffect::Outbound(intent) => match &intent.payload {
-            EffectPayload::Inline(_) => 1,
+            EffectPayload::Inline(_) | EffectPayload::WithInputs(_, _) => 1,
             EffectPayload::Blob(_) => 2,
         },
         AuditEffect::Elevated(_) => 3,

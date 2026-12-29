@@ -39,6 +39,7 @@ mod reader;
 mod readings;
 mod regions;
 mod rows;
+pub use rows::EffectInput;
 mod schedule;
 mod schema;
 mod tags;

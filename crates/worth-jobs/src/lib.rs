@@ -64,13 +64,14 @@ mod webhook;
 mod wire;
 
 pub use admit::JobAdmission;
+pub use blobs::JobInput;
 pub use control::Heartbeat;
-pub use dispatch::{enqueue, EnqueuesJob, JobDispatch};
+pub use dispatch::{enqueue, enqueue_with_inputs, EnqueuesJob, JobDispatch};
 pub use error::Error;
 pub use host::{JobHost, JobProgram};
 pub use http::{
-    JobCompletion, JobCompletionReceipt, JobCompletions, JobHeartbeat, COMPLETE_PATH,
-    HEARTBEAT_PATH, UPLOAD_PATH,
+    JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,
+    DOWNLOAD_PATH, HEARTBEAT_PATH, UPLOAD_PATH,
 };
 pub use inbox::{
     AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,

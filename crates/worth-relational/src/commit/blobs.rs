@@ -101,11 +101,52 @@ type Target = (EntityId, SchemaAspectId);
 pub(super) struct Attachments {
     pub(super) pending: Vec<(Target, StagedBlobId, BlobRef)>,
     pub(super) outputs: Vec<BlobPin>,
+    pub(super) inputs: Vec<crate::EffectInput>,
     /// The spilled fields this commit has already stored.
     spilled: std::collections::BTreeSet<BlobRef>,
 }
 
 impl Tx {
+    /// Capture an existing attachment through both audiences on this draft.
+    /// A copied reference from a different attempt cannot authorize a send.
+    pub fn effect_input(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        agent: EntityId,
+        purpose: worth_authz::PurposeId,
+    ) -> Result<crate::EffectInput, Error> {
+        let actor = self.audience()?;
+        let worker =
+            worth_authz::Audience::new(agent, self.branch, actor.at()).with_purpose(Some(purpose));
+        self.require_principal_active(agent)?;
+        self.fence_group_access(worker)?;
+        for ability in [worth_authz::Ability::Enter, worth_authz::Ability::Read] {
+            self.require_branch_access(worker, self.branch, ability)?;
+        }
+        for audience in [actor, worker] {
+            let mut reader = self.field_reader()?;
+            // Newly minted rows are visible to their creator by construction.
+            // That shortcut must never grant the worker access.
+            reader.committed = true;
+            reader.audience = audience;
+            if reader.disclosed_aspects(entity, &[aspect])?.as_deref() != Some(&[true]) {
+                return Err(unavailable());
+            }
+        }
+        let fields = self.get(entity, aspect)?.ok_or_else(unavailable)?;
+        let [Value::Blob(blob)] = fields.as_slice() else {
+            return Err(unavailable());
+        };
+        let input = crate::EffectInput {
+            entity,
+            aspect,
+            blob: **blob,
+        };
+        self.blobs.inputs.push(input);
+        Ok(input)
+    }
+
     /// Writes `aspect` of `entity`.
     pub fn put(
         &mut self,
@@ -262,6 +303,16 @@ impl Tx {
                 && self.authority.disclosure_audience().is_some()
             {
                 return Err(unavailable());
+            }
+            if let EffectPayload::WithInputs(_, inputs) = &effect.payload {
+                if inputs.is_empty() || inputs.len() > crate::EffectInput::LIMIT {
+                    return Err(unavailable());
+                }
+                for input in inputs {
+                    if !self.blobs.inputs.contains(input) {
+                        return Err(unavailable());
+                    }
+                }
             }
             self.blobs.hold(store, &effect.payload.stored())?;
         }

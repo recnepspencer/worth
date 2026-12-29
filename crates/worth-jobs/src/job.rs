@@ -39,6 +39,11 @@ pub trait WorthJob: 'static {
     const ADMISSION: AdmissionMode;
     /// Total time per attempt, including renewals. Never more than a day.
     const MAX_RUNTIME: Duration = Duration::from_secs(12 * 3600);
+    /// Input attachments are opt-in. The ledger accepts at most 64.
+    const MAX_INPUT_BLOBS: usize = 0;
+    const MAX_INPUT_BLOB_BYTES: u64 = 64 << 20;
+    const MAX_INPUT_BYTES: u64 = 64 << 20;
+    const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
     /// Per-upload limit. Zero disables uploads.
     const MAX_BLOB_CHUNK_BYTES: usize = 0;
     /// Attempt-wide ticket budget, including in-flight uploads. At most 256.
@@ -46,7 +51,7 @@ pub trait WorthJob: 'static {
     /// Attempt-wide payload budget, including in-flight uploads.
     const MAX_STAGED_BYTES: u64 = 64 * 1024 * 1024;
     /// What the worker is given. It identifies the job: two jobs of one
-    /// kind on one branch with equal inputs are the same job.
+    /// kind on one branch with equal inputs and attachment versions are the same job.
     type Input: WorthBinaryValue + Clone + Send + 'static;
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;

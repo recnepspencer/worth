@@ -88,7 +88,7 @@ pub(super) fn prepare(
                             pinned: *pinned,
                             ceiling: *ceiling,
                         }
-                        .stage(base, &mut staged, &mut next)?;
+                        .stage(base, schema, &mut staged, &mut next)?;
                     }
                     RefOp::CloseRef { branch } => {
                         staged.current(base, *branch)?;
@@ -219,7 +219,7 @@ fn stage_move(
     staged.steps.push(Step::Ref(*branch, Some(moved)));
     staged.changes = before.move_changes(&after.snapshot.rows)?;
     if moved.head != reference.head && !schema.derived().is_empty() {
-        let entry = match movement {
+        let mut entry = match movement {
             Move::FastForward { source, .. } => base
                 .derived
                 .entry(*source)
@@ -233,6 +233,10 @@ fn stage_move(
                 |node| staged.steps.push(Step::Graph(Node::Retain(node))),
             )?,
         };
+        // A ref move carries the graph, never a gesture's settlement proof.
+        if let Some(head) = &mut entry {
+            head.gesture = None;
+        }
         staged.steps.push(Step::Derived(*branch, entry));
     }
     // Graph reads observe stamps even when a value changed back.
@@ -298,6 +302,7 @@ fn stage_commit(
                 rows,
                 indexes,
                 derived: None,
+                gesture: None,
                 derived_meta: None,
                 sealed_changes: None,
             }
@@ -328,7 +333,7 @@ fn stage_commit(
         if previous.is_some() || head.clock == 0 {
             snapshot.release_derived();
         }
-        let entry = match snapshot.derived.take() {
+        let mut entry = match snapshot.derived.take() {
             Some(state) => Some(BranchDerived::from_state(
                 id,
                 &state,
@@ -359,6 +364,9 @@ fn stage_commit(
                 Some(derived)
             }
         };
+        if let Some(head) = &mut entry {
+            head.gesture = snapshot.gesture.take();
+        }
         derived_delta = delta.retain(before, &commit.writes)?;
         staged.steps.push(Step::Derived(commit.branch, entry));
     }
