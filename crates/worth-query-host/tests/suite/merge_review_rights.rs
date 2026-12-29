@@ -316,6 +316,17 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
                 .unwrap()
         });
         let later = (own == 1).then(|| branches.preview_merge(source, Some(&choices)).unwrap());
+        branches.switch(source).unwrap();
+        let draft = branches.create("draft").unwrap();
+        branches.switch(MAIN).unwrap();
+        let fork = branches.preview_merge(draft, None).unwrap();
+        let mut settled = choices.clone();
+        let x = old
+            .field_conflicts()
+            .iter()
+            .find(|c| c.is(Part::X) == Some(bolt))
+            .unwrap();
+        old.choose(&mut settled, x, Side::Target).unwrap();
         let gov = home.governance();
         gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
             .unwrap();
@@ -325,6 +336,24 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
             &[Ability::Read],
             GrantTarget::Scope(SCOPE),
         );
+        // The fork preview may still hold the revoked handle. Only x can
+        // carry, exactly as in the world without a cost dispute.
+        let carried = fork.carry(&old, &settled).unwrap();
+        assert!(carried.reopened.fields.is_empty());
+        let current_x = fork
+            .field_conflicts()
+            .iter()
+            .find(|c| c.is(Part::X) == Some(bolt))
+            .unwrap();
+        let mut only_x = fork.resolutions();
+        fork.choose(&mut only_x, current_x, Side::Target).unwrap();
+        let digest = |choices| {
+            branches
+                .preview_merge(draft, Some(choices))
+                .unwrap()
+                .digest()
+        };
+        assert_eq!(digest(&carried.choices), digest(&only_x));
         let now = branches.preview_merge(source, None).unwrap();
         for receiver in [&old, &now]
             .into_iter()

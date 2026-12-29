@@ -190,7 +190,7 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &DerivedConflict,
     ) -> Result<Option<Side>, Error> {
         self.disputes().derived(conflict)?;
-        self.with_views(choices, |views| {
+        self.with_views(choices, None, |views, _| {
             Ok(if conflict.raw.visible(&views)? {
                 choices.choices.derived_choice(&conflict.raw)
             } else {
@@ -204,7 +204,7 @@ impl<P: WorthProgram> MergeReview<P> {
         choices: &MergeResolutions<P>,
         rows: &[&RawConflict],
     ) -> Result<Option<Side>, Error> {
-        self.with_views(choices, |views| {
+        self.with_views(choices, None, |views, _| {
             if !visible(&views, rows)? {
                 return Ok(None);
             }
@@ -218,7 +218,7 @@ impl<P: WorthProgram> MergeReview<P> {
         rows: &[&RawConflict],
         derived: Option<&DerivedConflict>,
     ) -> Result<(), Error> {
-        self.with_views(resolutions, |[into, from]| {
+        self.with_views(resolutions, None, |[into, from], _| {
             into.require_on_branch(Ability::Merge)?;
             Ok(into.admit_merge_choices(from, rows, derived.map(|d| &d.raw))?)
         })
@@ -227,7 +227,8 @@ impl<P: WorthProgram> MergeReview<P> {
     fn with_views<T>(
         &self,
         choices: &MergeResolutions<P>,
-        read: impl FnOnce([&ReadView; 2]) -> Result<T, Error>,
+        earlier_source: Option<worth_id::BranchId>,
+        read: impl FnOnce([&ReadView; 2], Option<&ReadView>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let core = self.bound(choices)?;
         let binding = &self.base.binding;
@@ -238,12 +239,24 @@ impl<P: WorthProgram> MergeReview<P> {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
         let views = [&into, &from];
-        core.release_after(ReleaseFence::Views(&views), None, || {
+        // A fork decision also depends on current access to the original
+        // source. Judge all contributing branches at one release boundary.
+        let earlier = match earlier_source {
+            Some(branch) => {
+                crate::Unknown::Branch.absent(into.answer_on(branch).map_err(Error::from))?
+            }
+            None => None,
+        };
+        let fence: &[&ReadView] = match &earlier {
+            Some(view) => &[&into, &from, view],
+            None => &views,
+        };
+        core.release_after(ReleaseFence::Views(fence), None, || {
             from.require_on_branch(Ability::Enter)?;
             if !into.allows_on_branch(Ability::Merge)? {
                 into.require_on_branch(Ability::Approve)?;
             }
-            read(views)
+            read(views, earlier.as_ref())
         })
     }
     /// Binds the heads, bases and every resolution.
