@@ -25,7 +25,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 75] = [
+const CHECK_ONLY_UI_FILES: [&str; 76] = [
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
@@ -51,6 +51,7 @@ const CHECK_ONLY_UI_FILES: [&str; 75] = [
     "component_undeclared_alias.rs",
     "cross_listed_kind.rs",
     "derived_field_directly_written.rs",
+    "standing_directly_written.rs",
     "detail_not_supplied.rs",
     "draft_group_denied.rs",
     "edit_ordered.rs",

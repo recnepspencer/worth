@@ -16,7 +16,7 @@ macro_rules! direct_field {
     ($($ty:ty => $variant:ident($make:path), $shape:expr;)*) => {$(
         impl __DerivedFieldMarker for $ty {}
         impl FieldType for $ty {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
+            const REFERENCE_CONTENT: crate::References = <$ty as WorthBinaryValue>::REFERENCES;
             const SHAPE: FieldShape = $shape;
             const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
@@ -152,5 +152,46 @@ impl FieldType for SecretEnvelope {
             return Err(kind_mismatch(ValueKind::Secret, value));
         };
         Ok(SecretEnvelope::clone(envelope))
+    }
+}
+
+/// The commit's stored answer for an exact entity name in the use's
+/// disclosure scope. An undisclosed piece makes the entire answer opaque.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NameStanding {
+    /// Exactly one live descendant.
+    Live,
+    /// Several live descendants. The use needs a choice.
+    Choose,
+    /// The disclosed lineage has no live descendant.
+    Retired,
+    /// No complete, disclosed answer is available.
+    /// Deleted authored children and deleted emitters give the same answer as withheld pieces.
+    Unresolved,
+}
+
+impl __DerivedFieldMarker for NameStanding {}
+impl FieldType for NameStanding {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::UInt);
+    const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.name_standing", 1);
+
+    fn to_value(self) -> Result<Value, Error> {
+        Ok(Value::UInt(match self {
+            Self::Unresolved => 0,
+            Self::Live => 1,
+            Self::Choose => 2,
+            Self::Retired => 3,
+        }))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        match u64::from_value(value)? {
+            0 => Ok(Self::Unresolved),
+            1 => Ok(Self::Live),
+            2 => Ok(Self::Choose),
+            3 => Ok(Self::Retired),
+            _ => Err(Error::invalid("name standing", "unknown standing")),
+        }
     }
 }

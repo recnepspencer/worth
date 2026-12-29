@@ -21,6 +21,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let version = attrs.version()?;
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
+        pair_names(&mut fields)?;
         let new = new_entity(ident, &input.vis, &fields, &mut attrs)?;
         let row = emit_row(ident, &name, version, &mut fields, false)?;
         let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
@@ -61,6 +62,50 @@ fn generated_name(ident: &Ident, attrs: &mut Attrs, key: &str, default: Ident) -
     Ok(Ident::new(&name, entry.span()))
 }
 
+/// Resolve both ends before generating the authored input or write handles.
+fn pair_names(fields: &mut [Field]) -> Result<()> {
+    for index in 0..fields.len() {
+        let Some(field) = fields.get_mut(index) else {
+            continue;
+        };
+        let Some(entry) = field.attrs.take("named")? else {
+            continue;
+        };
+        let syntax = "named(standing = field)";
+        let [standing] = entry.list(syntax)? else {
+            return Err(Error::new(entry.span(), syntax));
+        };
+        if standing.key() != "standing"
+            || field.standing_for.is_some()
+            || field.attrs.has("derived")
+        {
+            return Err(Error::new(
+                entry.span(),
+                "expected named(standing = field) on an authored name",
+            ));
+        }
+        let target = usize::from(position(fields, standing.path()?)?);
+        let slot = fields
+            .get_mut(target)
+            .ok_or_else(|| Error::new(entry.span(), syntax))?;
+        if target == index
+            || slot.standing_for.is_some()
+            || slot.named.is_some()
+            || slot.attrs.has("derived")
+        {
+            return Err(Error::new(
+                standing.span(),
+                "each named field needs a distinct NameStanding field",
+            ));
+        }
+        slot.standing_for = Some(index);
+        if let Some(field) = fields.get_mut(index) {
+            field.named = Some(target);
+        }
+    }
+    Ok(())
+}
+
 /// Only entities with computed slots need a separate input literal.
 fn new_entity(
     ident: &Ident,
@@ -68,7 +113,10 @@ fn new_entity(
     fields: &[Field],
     attrs: &mut Attrs,
 ) -> Result<TokenStream> {
-    if !fields.iter().any(|field| field.attrs.has("derived")) {
+    if !fields
+        .iter()
+        .any(|field| field.attrs.has("derived") || field.standing_for.is_some())
+    {
         if let Some(entry) = attrs.take("new")? {
             return Err(Error::new(
                 entry.span(),
@@ -82,7 +130,7 @@ fn new_entity(
     let mut values = Vec::new();
     for field in fields {
         let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
-        if field.attrs.has("derived") {
+        if field.attrs.has("derived") || field.standing_for.is_some() {
             values.push(
                 quote!(#name: <#ty as ::worth_query_decl::FieldType>::derived_placeholder()?),
             );

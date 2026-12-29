@@ -193,9 +193,9 @@ impl EntityLayout {
                     .is_some_and(|set| set.member() == ValueKind::Entity);
             let isolated = isolated && refers && !field.is_cross_partition();
             // A derived field's aspect is the commit's output, not a write's.
-            let lowered = match field.derivation() {
-                Some(_) => AspectDecl::fields(aspect, table, &[field.shape().policy()]),
-                None => field_aspect(program.manual_condition(name, index), table, aspect, field),
+            let lowered = match field.is_derived() {
+                true => AspectDecl::fields(aspect, table, &[field.shape().policy()]),
+                false => field_aspect(program.manual_condition(name, index), table, aspect, field),
             };
             aspects.push(if isolated {
                 lowered.isolated()

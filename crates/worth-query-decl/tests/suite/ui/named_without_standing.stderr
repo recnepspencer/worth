@@ -1,0 +1,5 @@
+error: write `named(standing = field)`
+ --> tests/suite/ui/named_without_standing.rs:6:13
+  |
+6 |     #[worth(named)]
+  |             ^^^^^

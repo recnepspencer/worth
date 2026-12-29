@@ -283,7 +283,7 @@ pub(super) fn lower_indexes(
             layout
                 .fields
                 .get(usize::from(f))
-                .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
+                .is_some_and(|d| d.is_derived() || d.formula().is_some())
         };
         let derived_input = match index.kind() {
             IndexKind::Ordered { fields } => fields.iter().copied().any(derived),

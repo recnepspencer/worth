@@ -19,6 +19,8 @@ pub(crate) enum Posture {
     Inferred,
     Weak(&'static str),
     NoRefs,
+    Named(usize, Option<&'static crate::NamingSchemeDecl>),
+    Standing(usize),
     Link(&'static str, std::any::TypeId, std::any::TypeId),
 }
 
@@ -66,6 +68,50 @@ impl FieldDecl {
             "a reference has one posture"
         );
         Self { posture, ..self }
+    }
+
+    #[doc(hidden)]
+    pub const fn standing_for(self, source: usize) -> Self {
+        self.classified(Posture::Standing(source))
+    }
+
+    #[doc(hidden)]
+    pub const fn check_name(self) -> Self {
+        assert!(
+            !matches!(self.shape.kind(), ValueKind::Name)
+                || matches!(self.posture, Posture::Named(..))
+                || matches!(self.posture, Posture::Weak(reason) if !reason.is_empty()),
+            "a persistent name requires named(standing = field) or weak_ref = \"reason\""
+        );
+        assert!(
+            (self.identity.identity_tag() == crate::NameStanding::IDENTITY.identity_tag())
+                == matches!(self.posture, Posture::Standing(_)),
+            "a standing field must be a NameStanding paired with a named field"
+        );
+        self
+    }
+
+    /// The source field whose exact resolution this standing stores.
+    pub const fn standing_source(&self) -> Option<usize> {
+        if let Posture::Standing(index) = self.posture {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    /// The scheme to verify for a typed name.
+    pub const fn name_scheme(&self) -> Option<&'static crate::NamingSchemeDecl> {
+        if let Posture::Named(_, scheme) = self.posture {
+            scheme
+        } else {
+            None
+        }
+    }
+
+    /// Only settlement writes this slot.
+    pub const fn is_derived(&self) -> bool {
+        self.derived.is_some() || self.standing_source().is_some()
     }
 
     pub const fn weak_ref(self, reason: &'static str) -> Self {

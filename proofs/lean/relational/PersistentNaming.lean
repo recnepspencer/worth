@@ -48,7 +48,31 @@ Modeled Rust paths:
   crates/worth-relational/src/naming/ops.rs,
   crates/worth-relational/src/kernel/mint_order.rs, `Tx::name`.
 
-Unmodeled Rust paths: name resolution and precedence
+Standing guarantees: standing_matches_resolution, standing_after_merge_equals_cold,
+  hidden_piece_standing_is_uniform and whole_table. The candidate fold
+  models exact resolution after the walk deduplicates successor names in
+  crates/worth-relational/src/naming/resolve.rs (`descendants`).
+  A4 The tracked gate and lineage reads in
+  crates/worth-relational/src/derived/naming.rs (`Complete`, `DerivedReads::resolve_complete`)
+  determine the frontier. A missing root gate or scheme mismatch gives
+  none. Missing successor gates cut off private subtrees, even retired ones.
+  A5 Each accepted overlay reports all changed authored picks and affected
+  frontiers through the dependencies recorded by
+  crates/worth-query-host/src/schema/naming.rs (`lower_standings`).
+  The proof quantifies over arbitrary resulting target sets and orders,
+  not conflict resolution itself. Stops and faults precede publication.
+  A6 The release gate selects every use, in id order, as in the release
+  witness below. The standing mutants drop target wakes, ignore unchanged
+  rows, erase a withheld piece, or publish retirement on failure.
+  Reachability: standing_reachable and standingVector exercise a split,
+  unrelated commit, reunion, retirement and old gate failure. The
+  standingHistoryVector replays both merge directions. Undo and redo
+  select a previously settled head. Revert applies the inverse change.
+  Recovery reads the selected head's stored output. These selection and
+  persistence properties are assumptions exercised by the history witness.
+
+Unmodeled Rust paths: graph traversal order, gate placement, scheduling,
+  storage and the source of failures, non-exact selection and precedence
   (crates/worth-relational/src/naming/resolve.rs,
   crates/worth-relational/src/naming/precedence.rs), naming groups and posture
   (crates/worth-relational/src/naming/groups.rs,
@@ -56,6 +80,14 @@ Unmodeled Rust paths: name resolution and precedence
   (crates/worth-relational/src/naming/record.rs), the digest function itself.
 
 Rust witnesses:
+  crates/worth-query-host/tests/suite/graph_and_names.rs::target_changes_refresh_an_unchanged_datum
+  crates/worth-query-host/tests/suite/graph_and_names/resolution_failures.rs
+    (`cancellation_and_exhaustion_inside_resolution_abort_the_preview`,
+     `a_cold_gate_read_fault_aborts_the_commit_without_a_standing`)
+  crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/stored.rs::graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement
+  crates/worth-query-host/tests/suite/typed_splits.rs::stored_standing_matches_cold_resolution_across_history_and_both_merge_directions
+  crates/worth-query-host/tests/suite/disclosure_twins.rs::a_withheld_piece_has_uniform_standing_and_gate_answer
+  crates/worth-query-host/tests/suite/publication_gates.rs::release_checks_every_datum_even_after_an_unrelated_commit
   crates/worth-home/tests/suite/formal_vectors.rs::naming_lineage_matches_the_lean_persistent_naming_vector
 -/
 
@@ -329,5 +361,233 @@ theorem shuffled_order_mints_the_same_names :
     eval sample shuffled none' = eval sample written none' :=
   order_independent (valid_of_check (by decide) (by decide)) (valid_of_check (by decide) (by decide))
     (List.isPerm_iff.mp (by decide))
+
+/- The exact resolver visits each successor at most once. Its frontier
+   here is the list of distinct observations after that walk. A missing
+   gate cuts off a whole subtree. The hidden bit is ghost state only. -/
+inductive Piece where
+  | live | retired | hidden (privateLive : Bool)
+  deriving DecidableEq
+
+inductive Standing where
+  | unresolved | live | choose | retired
+  deriving DecidableEq
+
+inductive Failure where
+  | cancelled | budget | store
+  deriving DecidableEq
+
+abbrev Frontier := Option (List Piece)
+
+def disclosed : Piece → Bool
+  | .hidden _ => false
+  | .live | .retired => true
+
+def classify : Nat → Standing
+  | 0 => .retired
+  | 1 => .live
+  | _ + 2 => .choose
+
+-- Specification based on the whole candidate set, independent of the fold.
+def cold : Frontier → Standing
+  | none => .unresolved
+  | some xs => if xs.all disclosed then classify ((xs.filter (· == .live)).length) else .unresolved
+
+def scan : List Piece → Option Nat
+  | [] => some 0
+  | .live :: xs => (scan xs).map Nat.succ
+  | .retired :: xs => scan xs
+  | .hidden _ :: _ => none
+
+def compute (f : Frontier) : Standing :=
+  ((f.bind scan).map classify).getD .unresolved
+
+theorem scan_counts (xs : List Piece) :
+    scan xs = if xs.all disclosed then some ((xs.filter (· == .live)).length) else none := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | hidden _ => rfl
+    | retired => exact ih
+    | live =>
+      change (scan xs).map Nat.succ =
+        if xs.all disclosed then some ((xs.filter (· == .live)).length + 1) else none
+      rw [ih]
+      cases h : xs.all disclosed <;> rfl
+
+inductive Attempt where
+  | done (frontier : Frontier)
+  | failed (cause : Failure)
+  deriving DecidableEq
+
+inductive Answer where
+  | stored (s : Standing)
+  | stopped (cause : Failure)
+  deriving DecidableEq
+
+def settle : Attempt → Answer
+  | .done f => .stored (compute f)
+  | .failed e => .stopped e
+
+theorem standing_matches_resolution (f : Frontier) (e : Failure) :
+    settle (.done f) = .stored (cold f) ∧ settle (.failed e) = .stopped e := by
+  constructor
+  · cases f with
+    | none => rfl
+    | some xs =>
+      change Answer.stored (((scan xs).map classify).getD .unresolved) =
+        Answer.stored (if xs.all disclosed then classify (xs.filter (· == .live)).length else .unresolved)
+      rw [scan_counts]
+      cases h : xs.all disclosed <;> rfl
+  · rfl
+
+-- Each accepted merge supplies a partial overlay of authored choices
+-- and changed target facts. Unmentioned keys retain the target head's value.
+structure World where
+  pick : Nat → Nat
+  facts : Nat → Frontier
+
+structure Merge where
+  choices : Nat → Option Nat
+  targets : Nat → Option Frontier
+
+def overlay (w : World) (m : Merge) : World :=
+  ⟨fun i => (m.choices i).getD (w.pick i), fun n => (m.targets n).getD (w.facts n)⟩
+
+abbrev Cache := Nat → Standing
+
+def fresh (w : World) : Cache := fun i => cold (w.facts (w.pick i))
+
+def advance (state : World × Cache) (m : Merge) : World × Cache :=
+  let w := state.1
+  let next := overlay w m
+  (next, fun i =>
+    if (m.choices i).isSome || (m.targets (w.pick i)).isSome then
+      compute (next.facts (next.pick i))
+    else state.2 i)
+
+theorem advance_correct (w : World) (cache : Cache) (m : Merge) (i : Nat)
+    (prior : cache i = fresh w i) :
+    (advance (w, cache) m).2 i = fresh (overlay w m) i := by
+  have correct (f : Frontier) : compute f = cold f :=
+    Answer.stored.inj (standing_matches_resolution f .store).1
+  change (if (m.choices i).isSome ||
+    (m.targets (w.pick i)).isSome then
+    compute ((overlay w m).facts ((overlay w m).pick i)) else cache i) = _
+  cases hc : m.choices i with
+  | some n => exact correct _
+  | none =>
+    cases ht : m.targets (w.pick i) with
+    | some f => exact correct _
+    | none =>
+      unfold fresh overlay
+      dsimp only
+      rw [hc]
+      change cache i = cold ((m.targets (w.pick i)).getD (w.facts (w.pick i)))
+      rw [ht]
+      exact prior
+
+theorem standing_after_merge_equals_cold (w : World) (order : List Merge) (i : Nat)
+    (cache : Cache) (prior : cache i = fresh w i) :
+    (order.foldl advance (w, cache)).2 i = fresh (order.foldl overlay w) i := by
+  induction order generalizing w cache with
+  | nil => exact prior
+  | cons m rest ih => exact ih (overlay w m) (advance (w, cache) m).2 (advance_correct w cache m i prior)
+
+-- Rows in id order, paired with whether they changed in the landing.
+abbrev Use := Nat × Bool × Standing
+
+def gate (rows : List Use) : Option (Nat × Standing) :=
+  (rows.find? (fun r => r.2.2 != .live)).map fun r => (r.1, r.2.2)
+
+theorem whole_table (rows : List Use) :
+    gate rows = none ↔ ∀ r ∈ rows, r.2.2 = .live := by
+  induction rows with
+  | nil => exact ⟨fun _ r mem => (by cases mem), fun _ => rfl⟩
+  | cons row rows ih =>
+    obtain ⟨id, changed, standing⟩ := row
+    constructor
+    · intro ok r mem
+      cases standing with
+      | live =>
+        cases mem with
+        | head => rfl
+        | tail _ rest => exact ih.mp ok r rest
+      | unresolved | choose | retired => contradiction
+    · intro allLive
+      have live : standing = .live := allLive _ (.head _)
+      subst standing
+      exact ih.mpr (fun r mem => allLive r (.tail _ mem))
+
+theorem hidden_opaque (pre rest : List Piece) (a : Bool) :
+    scan (pre ++ .hidden a :: rest) = none := by
+  induction pre with
+  | nil => rfl
+  | cons p pre ih =>
+    cases p with
+    | hidden _ => rfl
+    | retired => exact ih
+    | live => exact congrArg (Option.map Nat.succ) ih
+
+theorem hidden_piece_standing_is_uniform (pre left right : List Piece) (a b : Bool)
+    (before after : List Use) (id : Nat) (changed : Bool) :
+    let x := compute (some (pre ++ .hidden a :: left))
+    let y := compute (some (pre ++ .hidden b :: right))
+    x = .unresolved ∧ y = .unresolved ∧
+      gate (before ++ (id, changed, x) :: after) = gate (before ++ (id, changed, y) :: after) := by
+  have opaqueAnswer (tail : List Piece) (bit : Bool) :
+      compute (some (pre ++ .hidden bit :: tail)) = .unresolved :=
+    congrArg (fun count => ((count : Option Nat).map classify).getD .unresolved)
+      (hidden_opaque pre tail bit)
+  dsimp only
+  rw [opaqueAnswer, opaqueAnswer]
+  exact ⟨rfl, rfl, rfl⟩
+
+def code : Standing → Nat
+  | .unresolved => 0
+  | .live => 1
+  | .choose => 2
+  | .retired => 3
+
+def initial : World := ⟨fun _ => 0, fun _ => some [.live]⟩
+def changeTarget (xs : List Piece) : Merge :=
+  ⟨fun _ => none, fun n => if n == 0 then some (some xs) else none⟩
+
+def standingTrace : List Nat :=
+  let start := (initial, fresh initial)
+  let split := advance start (changeTarget [.live, .live])
+  let untouched := advance split ⟨fun _ => none, fun _ => none⟩
+  let one := advance untouched (changeTarget [.retired, .retired, .live])
+  let gone := advance one (changeTarget [.retired, .retired, .retired])
+  [start, split, untouched, one, gone].map fun s => code (s.2 0)
+
+def standingVector : List Nat := [1, 2, 2, 1, 3]
+
+theorem standing_reachable : standingTrace = standingVector ∧
+    gate [(0, true, .live), (1, false, .choose)] = some (1, .choose) ∧
+    gate [(1, true, .live)] = none ∧
+    compute (some [.live, .hidden true]) = .unresolved ∧
+    settle (.failed .budget) = .stopped .budget ∧
+    settle (.failed .cancelled) = .stopped .cancelled ∧
+    settle (.failed .store) = .stopped .store := by decide
+
+-- Two divergent heads. The other changes a fact outside the use's
+-- dependency set. Merge the split into it and merge it into the split.
+def historyTrace (reverse : Bool) : List Nat :=
+  let start := (initial, fresh initial)
+  let split := changeTarget [.live, .live]
+  let unrelated : Merge := ⟨fun _ => none, fun n => if n == 9 then some none else none⟩
+  let fork := advance start split
+  let reverted := advance fork (changeTarget [.live])
+  let merged := if reverse then advance (advance reverted split) unrelated
+                else advance (advance start unrelated) split
+  let reopened := merged.2
+  [fork.2, start.2, fork.2, reverted.2, merged.2, reopened].map fun cache => code (cache 0)
+
+def standingHistoryVector : List Nat := [2, 1, 2, 1, 2, 2]
+
+theorem standing_history_conforms :
+    historyTrace false = standingHistoryVector ∧ historyTrace true = standingHistoryVector := by decide
 
 end PersistentNaming

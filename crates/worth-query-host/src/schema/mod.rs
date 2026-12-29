@@ -226,6 +226,7 @@ impl Lowered {
             schemes.insert(name, (lowered.id(), *scheme));
             builder = builder.naming(lowered);
         }
+        builder = naming::lower_standings(&layouts, &schemes, builder)?;
         let schema = builder.build()?;
         for layout in layouts.values_mut() {
             if schema.disclosure_owner_table(layout.table) {

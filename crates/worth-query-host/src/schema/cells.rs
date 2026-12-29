@@ -105,7 +105,7 @@ impl EntityLayout {
             .enumerate();
         for (index, (((slot, field), old), new)) in slots {
             // A derived field is the commit's output: a write never stores it.
-            if (old != new || moved.contains(&index)) && field.derivation().is_none() {
+            if (old != new || moved.contains(&index)) && !field.is_derived() {
                 let cell = new.as_ref().map(|value| slot.cell(value)).transpose()?;
                 writes.push((slot.aspect, Some(cell.unwrap_or_default())));
             }

@@ -1591,6 +1591,43 @@ complete `encode_column` result, including its wire tag, must fit in 4096
 bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
+**Storing a pick.** Use a checked reference on a branch entity when the
+application needs to know whether a saved name still resolves. The entity
+must own a disclosure class or be a member of one. Here the datum and the
+parcels it follows share a disclosure owner.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "lot.datum", disclosed_with = Plan)]
+pub struct Datum {
+    pub plan: EntityRef<Plan>,
+    #[worth(named(standing = state))]
+    pub target: NamedRef<Names>,
+    pub state: NameStanding,
+}
+
+let datum = draft.insert(NewDatum {
+    plan,
+    target: NamedRef::new(parent.id()),
+}.build()?)?;
+```
+
+Register the scheme in `naming`. A field accepting names from several
+schemes can use `PersistentNameId` with the same attribute. Keep historical
+ids with `#[worth(weak_ref = "original pick at import")]`. A bare id is a
+compile error, including an optional id.
+
+Settlement writes `state` and tracks the target through `NamePlan` changes.
+Read it with `pin.view(datum)?.state`. One live holder gives `Live`, several
+give `Choose`, and a fully disclosed retirement gives `Retired`. A missing
+birth, a scheme mismatch or any withheld piece gives `Unresolved`. Deleting
+an authored child can remove its disclosure edge and withhold its name.
+An ordinary split commits even when a pick needs repair. On a branch whose
+entire table is released together, use a `WorthGate` with `Scope::table()`
+and check `row.get(Datum::STATE)?` for every existing row. Return
+`Violation::with_subject` with a declared reason and the failing row's id.
+To repair the pick, write `Datum::TARGET` with the chosen child's name.
+
 On a pinned snapshot,
 `pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`
 selects a direct child of `parent`, then follows only that child's lineage.

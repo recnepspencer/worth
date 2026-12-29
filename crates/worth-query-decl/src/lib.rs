@@ -53,19 +53,18 @@ pub use decl::{
     CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation,
     Expiring, ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
     IdentifiableRelation, IndexDecl, IndexKind, LinkedInput, ManualCondition, MemoFootprint,
-    NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
+    NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
     Permanent, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads, RecordAccess,
-    RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
-    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitsWith,
+    StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
+    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
+    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
     __DerivedFieldMarker, decode_atomic, encode_atomic, BlobField, BlobSlot, BoundedString,
     Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField, InlineBytes,
-    MultikeyField, SetField, SetMembers, SpatialBox, Summand,
+    MultikeyField, NameStanding, SetField, SetMembers, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
@@ -78,7 +77,7 @@ pub use invariant::{
     WorthGate, WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
-pub use naming::{WorthNameDiscriminator, WorthNameRole};
+pub use naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
     Action, Behind, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction, Effect,

@@ -8,6 +8,7 @@ mod collections;
 mod delta;
 mod formula;
 mod scalars;
+pub use scalars::NameStanding;
 mod spatial;
 
 pub use blob::{BlobField, BlobSlot};

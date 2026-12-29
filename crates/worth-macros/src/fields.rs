@@ -21,6 +21,8 @@ pub(crate) struct Field {
     /// Declared sensitive or gated by a capability: a reader may be
     /// refused it.
     pub(crate) gated: bool,
+    pub(crate) standing_for: Option<usize>,
+    pub(crate) named: Option<usize>,
 }
 
 /// The named fields of a struct (none for a unit struct), refusing enums,
@@ -62,6 +64,8 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 vis: field.vis.clone(),
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
+                standing_for: None,
+                named: None,
             })
         })
         .collect()
@@ -244,9 +248,16 @@ pub(crate) fn emit_row(
     let mut reads = Vec::new();
     let mut writable = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
+        let field_ty = &field.ty;
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
         let mut merging = manual(&mut field.attrs, &field.ty)?;
+        if let Some(standing) = field.named {
+            merging.extend(quote!(.named::<#field_ty>(#standing)));
+        }
+        if let Some(source) = field.standing_for {
+            merging.extend(quote!(.standing_for(#source)));
+        }
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
@@ -275,7 +286,7 @@ pub(crate) fn emit_row(
         attrs.finish(
             "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, no_refs, public_projection, derived = \"expression\"",
         )?;
-        let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
+        let field_name = persisted(&field.ident);
         let disclosure = match (sensitive, capability) {
             (true, Some(entry)) => {
                 return Err(syn::Error::new(
@@ -292,7 +303,7 @@ pub(crate) fn emit_row(
         };
         field.gated = disclosure.is_some();
         decls.push(quote_spanned! {field_ty.span()=>
-            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging
+            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging .check_name()
         });
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let declared = declared_index(index, field.ident.span())?;
@@ -303,12 +314,13 @@ pub(crate) fn emit_row(
                 ::worth_query_decl::FieldRef::new(#declared);
         });
         // A derived field is the commit's to compute: no write names it.
-        if !settled && derived.is_none() {
+        if !settled && derived.is_none() && field.standing_for.is_none() {
             writable.push(quote!(impl ::worth_query_decl::WritableField<#declared> for #ty {}));
         }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     Ok(quote! {
+        const _: () = { let _ = <#ty as ::worth_query_decl::WorthRow>::FIELDS; };
         impl ::worth_query_decl::WorthRow for #ty {
             type Kind = #kind;
             const ROW_NAME: &'static str = #name;
