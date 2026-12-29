@@ -253,7 +253,12 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
     let home: Home<Press> = open(&RamDisk::new(), config().workers(policy));
     let presser = session(&home);
     plates(&presser, 1);
-    let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
+    let job = presser
+        .compute_job(
+            budget(5, 1 << 20),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
     let sync = std::sync::Barrier::new(2);
     let first = std::sync::atomic::AtomicBool::new(true);
     let result = job.run(|ctx| {
@@ -308,8 +313,10 @@ fn competing_job_stops_keep_the_first() {
     let mut observed = Vec::new();
     for cancel_first in [false, true] {
         let (_home, presser) = press();
-        let job = presser.compute_job(budget(5, 1 << 20)).unwrap();
-        let cancel = job.cancellation();
+        let cancel = worth_query_host::CancellationSource::new();
+        let job = presser
+            .compute_job(budget(5, 1 << 20), cancel.token())
+            .unwrap();
         let result = job.run(|ctx| {
             if cancel_first {
                 cancel.cancel();
