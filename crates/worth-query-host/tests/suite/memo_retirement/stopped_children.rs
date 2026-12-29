@@ -122,6 +122,15 @@ fn a_nested_scopes_stop_in_a_child_leaves_an_untyped_parent_its_fallback() {
 /// Another request with the budget for it must work it out again.
 #[test]
 fn no_demand_around_a_child_that_hides_its_own_stop_is_kept() {
+    hidden_stop(false);
+}
+
+#[test]
+fn a_nested_callback_cannot_hide_a_stop_on_the_outer_work() {
+    hidden_stop(true);
+}
+
+fn hidden_stop(nested: bool) {
     for typed in [false, true] {
         for cancels in [false, true] {
             let (home, presser) = press();
@@ -130,11 +139,18 @@ fn no_demand_around_a_child_that_hides_its_own_stop_is_kept() {
             let mut immediate = None;
             let run = job.run(|ctx| {
                 let answer = quoted(ctx, typed, || {
-                    if cancels {
-                        cancel.cancel();
+                    let charge_outer = || {
+                        if cancels {
+                            cancel.cancel();
+                        }
+                        drop(ctx.charge(6, 0));
+                        Ok(CHILD + 1)
+                    };
+                    if nested {
+                        ctx.work().nested(budget(1, 64), |_| charge_outer())
+                    } else {
+                        charge_outer()
                     }
-                    drop(ctx.charge(6, 0));
-                    Ok(CHILD + 1)
                 });
                 immediate = answer.as_ref().err().and_then(Error::stop);
                 answer

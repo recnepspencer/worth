@@ -55,6 +55,7 @@ Rust witnesses:
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
   crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::a_childs_refusal_replays_the_proved_memo_vector
+  crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::competing_job_stops_keep_the_first
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/charges.rs::a_cancelled_preview_settlement_replays_the_proved_vector
 -/
 namespace StoppedAttempt

@@ -40,8 +40,10 @@ impl From<worth_exec::Error> for Refused {
 
 /// A callback that carried on past its stop has no answer to keep.
 fn unstopped(work: &Work) -> Result<(), Error> {
-    work.checkpoint()?;
-    work.exceeded().map_or(Ok(()), |stop| Err(stop.into()))
+    if let Some(stop) = work.exceeded() {
+        return Err(stop.into());
+    }
+    Ok(work.checkpoint()?)
 }
 
 /// What the last run of one demand left its parent, and what it computed.

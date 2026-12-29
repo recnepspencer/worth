@@ -1,6 +1,6 @@
 //! A job snapshot follows the piece currently running its callback.
-//! A helper can run nested pieces on the same thread. Only adoption reports
-//! a child's refusals to the enclosing piece, so discarded attempts vanish.
+//! Ordered pieces report refusals only on adoption, so discarded attempts
+//! vanish. Synchronous nested scopes share their enclosing piece's observations.
 
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, ThreadId};
