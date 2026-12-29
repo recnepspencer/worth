@@ -44,6 +44,9 @@ Unmodeled Rust paths: claims decoding, expiry and audience checks after the
   signature (crates/worth-sso/src/claims.rs), key rotation and retirement
   in the ring (crates/worth-sso/src/ring.rs), token framing
   (crates/worth-sso/src/framing.rs) and the algorithms themselves.
+
+Rust witnesses:
+  crates/worth-sso/tests/suite/algorithms.rs::each_policy_lets_through_the_algorithms_the_lean_model_does
 -/
 
 namespace HybridSig

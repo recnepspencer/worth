@@ -91,6 +91,9 @@ Unmodeled Rust paths: phases within a commit (one commit is one stamp
   here), counter and CRDT kernels (Verus-proved in worth-merge; here any
   law), disclosure, undo and redo, branch deletion and refs. CrissCross.lean
   models several merge bases and derived outputs.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/field_merge_vectors.rs::every_commit_fork_and_merge_takes_the_lean_models_clock
 -/
 
 namespace FieldMergeClock

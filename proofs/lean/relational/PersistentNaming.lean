@@ -54,6 +54,9 @@ Unmodeled Rust paths: name resolution and precedence
   (crates/worth-relational/src/naming/groups.rs,
   crates/worth-relational/src/naming/posture.rs), persistence of naming records
   (crates/worth-relational/src/naming/record.rs), the digest function itself.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors.rs::naming_lineage_matches_the_lean_persistent_naming_vector
 -/
 
 namespace PersistentNaming

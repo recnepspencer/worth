@@ -79,6 +79,10 @@ Unmodeled Rust paths: range and index reads of a derivation
   (relational/CrissCross.lean), conflicts, which land nothing, and the rows a
   move publishes to live queries. Courts over a real home:
   courts/dst-court/tests/suite/derived_completeness_dst.rs.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/route_vectors.rs::every_commit_route_leaves_the_outputs_the_lean_model_records
+  courts/dst-court/tests/suite/derived_completeness_dst.rs::derived_completeness_dst
 -/
 
 namespace RouteWriteSets

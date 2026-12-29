@@ -93,6 +93,14 @@ Conformance: crates/worth-home/tests/suite/blob_live_set.rs replays
   show. crates/worth-value/tests/suite/shared_values.rs replays `kindVector`.
   crates/worth-home/tests/suite/blob_retention.rs holds a publication open
   across the cut.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/blob_live_set.rs::collection_keeps_long_fields_and_settled_outputs_until_their_branch_is_deleted
+  crates/worth-home/tests/suite/blob_live_set.rs::collection_leaves_the_blobs_the_lean_model_says_are_held
+  crates/worth-relational/tests/suite/stored_value_conformance.rs::a_stored_field_holds_a_blob_only_as_a_blob_or_as_a_long_field
+  crates/worth-home/tests/suite/blob_live_set/readable_versions.rs::every_version_a_home_can_show_still_reads_after_collection
+  crates/worth-value/tests/suite/shared_values.rs::only_a_blob_value_keeps_a_blob_alive
+  crates/worth-home/tests/suite/blob_retention.rs::a_write_after_the_checkpoint_cut_preserves_new_references_without_stalling_collection
 -/
 
 namespace BlobLiveSet

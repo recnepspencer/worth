@@ -11,6 +11,11 @@ fixture identities, including both sides of a retained read. The split shape
 is one possible reduction, independent of the physical page boundaries.
 Unmodeled Rust paths: actual disk frames, fault cuts, generation changes and
 release races. See the group_summary media tests and GroupPin.qnt.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::signed_group_cancellation_preserves_zero_members_and_wide_intermediates
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::retained_group_reads_need_the_older_edge_and_current_scope
+  crates/worth-home/tests/suite/formal_vectors/groups.rs::cold_group_replay_replaces_the_old_bucket_and_price_once
 -/
 import GroupPin
 

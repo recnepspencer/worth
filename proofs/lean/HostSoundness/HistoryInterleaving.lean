@@ -134,6 +134,11 @@ Conformance: `historyVector` lists events with the refusal, main's head and
   a step the model follows with a truncation is compared after both; its one
   thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/retention_races.rs::a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
+  crates/worth-query-host/tests/suite/retention_races.rs::a_session_racing_retention_for_a_line_always_stands_on_a_live_branch
+  crates/worth-query-host/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
 -/
 
 /-!

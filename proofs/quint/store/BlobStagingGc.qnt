@@ -107,6 +107,12 @@
 //     partial (short) last chunks, concurrent writers racing one object record,
 //     and media faults during staging
 //     (crates/worth-store/tests/suite/blob_staging.rs)
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/quint_traces.rs::blob_gc_trace_matches_the_committed_model_trace
+//   crates/worth-home/tests/suite/quint_traces/column_spill.rs::a_long_field_and_a_long_settled_output_are_kept_until_nothing_reads_them
+//   crates/worth-store/tests/suite/blob_staging.rs::an_abort_racing_an_identical_upload_leaves_the_other_blob_bit_exact
+//   crates/worth-store/tests/suite/blob_staging.rs::a_lease_aborted_while_its_batch_syncs_is_not_written_back
 module BlobStagingGc {
   // Whether an abort deletes the lease's chunks as well as the lease.
   const ABORT_DELETES_CHUNKS: bool

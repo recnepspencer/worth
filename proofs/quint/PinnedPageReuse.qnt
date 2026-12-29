@@ -85,6 +85,13 @@
 // exercised by
 // courts/dst-court/tests/suite/pinned_pages_dst.rs.
 // Ghosts: saw, sawLeaf, crashes.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/quint_traces/pinned_pages.rs::pinned_readers_and_a_snapshot_outlive_slot_reuse_in_the_recorded_page_trace
+//   crates/worth-store/tests/suite/snapshot_readers.rs::a_checkpoint_published_during_the_rebuild_neither_restarts_nor_disturbs_it
+//   crates/worth-store/tests/suite/snapshot_readers.rs::a_reopened_writer_keeps_the_pages_older_snapshots_hold
+//   crates/worth-store/tests/suite/snapshot_readers.rs::slots_cut_from_the_tail_are_neither_truncated_nor_rewritten_under_a_snapshot
+//   courts/dst-court/tests/suite/pinned_pages_dst.rs::pinned_pages_dst
 module PageEvents {
   // `slot` is the page an event names, or -1 for a version with a new leaf.
   type Event = { op: str, slot: int, reader: int }

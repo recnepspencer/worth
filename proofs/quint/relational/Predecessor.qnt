@@ -11,11 +11,14 @@
 //   crates/worth-relational/src/regions.rs in_reach and crosses
 //   restrict hits and wakes to root 2 (BothArms, WakeSibling). Both images
 //   of its closed span must be tested (LoseArrival, LoseDeparture).
-// * crates/worth-query-host/tests/suite/branching_document.rs records the
+// * crates/worth-query-host/tests/suite/branching_document/conformance.rs records the
 //   visible results, whether the join ran and the refusal. Input operations
 //   select transitions. Witnesses cover overlap, retraction, return and refusal.
 // Unmodeled Rust paths. Physical indexes, name lineage, grants, IO, order
 // inside settlement and merge. Each step is one atomic candidate.
+//
+// Rust witnesses:
+//   crates/worth-query-host/tests/suite/branching_document/conformance.rs::scoped_wakes_and_refusal_match_quint_trace
 module Predecessor {
   const defect: str
   type St = { op: int, a: int, b: int, result: int, last: int, ran: int, refused: int }

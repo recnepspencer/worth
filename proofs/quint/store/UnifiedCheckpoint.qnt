@@ -69,6 +69,10 @@
 //   (DoubleCrashRecovery.qnt); deletion failures after publication (left as
 //   stale files for the next recovery); the WAL tail budget and in-memory
 //   tail spills.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/quint_traces.rs::blob_gc_trace_matches_the_committed_model_trace
+//   crates/worth-store/tests/suite/quint_traces/checkpoint.rs::checkpoint_trace_matches_the_committed_model_trace
 module UnifiedCheckpoint {
   // The checkpoint's stages, in the order they run.
   const ORDER: List[str]

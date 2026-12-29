@@ -15,6 +15,9 @@
 // one granted class, no aggregate rule. Branch selection and release: GroupPin.
 // Omitted: page internals, wire/arithmetic bounds, writer races, effects. Ghost
 // expected is the last admitted source image. No tree feeds it.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/groups.rs::group_sum_observes_only_committed_images_including_after_crash
 module GroupSum {
   const defect: str
 

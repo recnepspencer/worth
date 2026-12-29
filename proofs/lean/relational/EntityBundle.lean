@@ -63,6 +63,9 @@ Unmodeled Rust paths: whether `aspects` is shared with the old bundle (an
   allocation choice, pinned by courts/cad-graph-court); binary search in
   `get` (a lookup on strictly ascending aspects); the row tree around the
   bundle (TreeDiff.lean); the compact `u64` stamp encoding.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors.rs::bundled_aspects_read_diff_and_stamp_as_the_lean_entity_bundle_vector
 -/
 
 namespace EntityBundle

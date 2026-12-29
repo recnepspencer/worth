@@ -15,6 +15,9 @@ Assumptions & Code-Path Map
 * Outside this model: grids of integer boxes, which refuse a quantized
   probe, Morton layout (never a
   rejection predicate), tree traversal, source disclosure and refinement.
+
+Rust witnesses:
+  crates/worth-ptree/tests/suite/spatial.rs::binary64_bins_match_the_lean_vector
 -/
 namespace SpatialGrid
 

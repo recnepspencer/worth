@@ -136,6 +136,32 @@
 //   the ledger closes the attempt or ends the job, which also seals the
 //   recorded one again. StagedAdmission models one attempt per request:
 //   crates/worth-jobs/tests/suite/staging_recovery.rs.
+//
+// Rust witnesses:
+//   crates/worth-jobs/tests/suite/epochs.rs::a_lease_not_signed_by_this_host_is_refused_alike
+//   crates/worth-jobs/tests/suite/epochs.rs::a_lease_expiring_before_its_admission_seals_lands_nothing
+//   crates/worth-jobs/tests/suite/epochs.rs::a_fence_landing_while_an_admission_is_drafted_refuses_that_admission
+//   crates/worth-jobs/tests/suite/epochs.rs::a_dispatch_settled_while_its_admission_is_drafted_lands_nothing
+//   crates/worth-jobs/tests/suite/worker_control.rs::remote_blob_spends_only_its_attempt_ticket_and_survives_reopen
+//   crates/worth-jobs/tests/suite/lifecycle.rs::the_same_result_landing_while_its_admission_is_drafted_is_answered_landed
+//   crates/worth-jobs/tests/suite/lifecycle.rs::another_result_landing_while_an_admission_is_drafted_ends_that_admission
+//   crates/worth-jobs/tests/suite/authority.rs::revoking_the_delegation_while_its_admission_is_drafted_lands_nothing
+//   crates/worth-jobs/tests/suite/authority.rs::deactivating_the_grantor_while_its_admission_is_drafted_lands_nothing
+//   crates/worth-jobs/tests/suite/authority.rs::a_delegation_lapsing_while_its_admission_is_drafted_lands_nothing
+//   crates/worth-jobs/tests/suite/admission_trace.rs::a_real_jobs_host_follows_the_external_admission_model
+//   crates/worth-jobs/tests/suite/http.rs::a_remote_completion_lands_once_and_each_refusal_answers_its_status
+//   crates/worth-jobs/tests/suite/sealed_surface.rs::leases_and_admissions_offer_no_way_around_their_seals
+//   crates/worth-jobs/tests/suite/webhook_ingress.rs::a_one_bit_tamper_of_the_signature_body_or_headers_appends_nothing
+//   crates/worth-jobs/tests/suite/webhook_ingress.rs::a_secret_rotated_mid_stream_drops_no_delivery
+//   crates/worth-jobs/tests/suite/webhook_ingress.rs::a_send_time_beyond_the_replay_window_either_way_is_refused
+//   crates/worth-jobs/tests/suite/webhook_races.rs::a_higher_sequence_landing_mid_admission_supersedes_the_lower_one
+//   crates/worth-jobs/tests/suite/webhook_races.rs::the_same_delivery_replayed_and_admitted_mid_admission_lands_once
+//   crates/worth-jobs/tests/suite/staging_recovery.rs::a_crash_anywhere_in_a_staged_completion_leaves_one_intake_and_one_result
+//   crates/worth-jobs/tests/suite/staging_recovery.rs::a_crashed_last_attempts_orphan_is_retired_as_the_job_dead_letters
+//   crates/worth-jobs/tests/suite/staging_jobs.rs::a_staged_result_lands_on_its_own_intake_and_main_stays_untouched
+//   crates/worth-jobs/tests/suite/staging_jobs.rs::a_rejected_intake_is_deleted_and_main_never_sees_it
+//   crates/worth-jobs/tests/suite/staging_races.rs::two_results_racing_for_one_attempt_land_one_and_retire_the_other
+//   crates/worth-jobs/tests/suite/staging_webhooks.rs::a_crash_anywhere_in_a_staged_admission_leaves_one_intake_and_one_payment
 module ExternalAdmission {
   // "none", or the one production rule this instance breaks.
   const defect: str

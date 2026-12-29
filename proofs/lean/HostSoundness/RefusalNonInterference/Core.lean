@@ -101,6 +101,18 @@ crates/worth-query-host/tests/suite/refusal_rulings.rs,
 crates/worth-merge/tests/suite/refusal_rulings.rs and
 crates/worth-store/tests/suite/refusal_specs.rs, and the codes HTTP served in
 crates/worth-http/tests/suite/refusal_twins.rs are ruled a principal's.
+
+Rust witnesses:
+  crates/worth-http/tests/suite/refusal_twins.rs::every_answer_is_alike_whatever_stands_in_rows_the_caller_may_not_read
+  crates/worth-http/tests/suite/refusal_twins.rs::a_code_told_over_http_is_ruled_a_principals
+  crates/worth-home/tests/suite/refusal_twins.rs::a_revert_answers_as_the_refusal_model_says
+  crates/worth-home/tests/suite/refusal_twins.rs::retiring_a_name_answers_as_the_refusal_model_says
+  crates/worth-home/tests/suite/refusal_twins/names.rs::minting_a_name_answers_as_the_refusal_model_says
+  crates/worth-relational/tests/suite/refusal_specs.rs::a_gate_refusal_is_safe_only_under_a_declared_public_reason
+  crates/worth-relational/tests/suite/refusal_specs.rs::every_safe_code_is_ruled_on
+  crates/worth-query-host/tests/suite/refusal_rulings.rs::every_safe_code_of_the_front_door_is_ruled_on
+  crates/worth-merge/tests/suite/refusal_rulings.rs::every_merge_refusal_is_safe_and_ruled_on
+  crates/worth-store/tests/suite/refusal_specs.rs::every_storage_refusal_is_s8_safe_and_ruled_on
 -/
 
 namespace RefusalNonInterference

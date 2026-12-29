@@ -63,6 +63,11 @@ Unmodeled Rust paths: torn frames and checksums
   (crates/worth-store/src/recovery/scan.rs, crates/worth-store/src/wal/frame.rs),
   segment rolls and checkpoints (Quint UnifiedCheckpoint.qnt), barrier and
   checkpoint-sync tiers, concurrency of group commit.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors.rs::commit_and_reopen_stamps_match_the_sealed_receipt_trace
+  crates/worth-store/tests/suite/formal_vectors/chunked.rs::chunked_commits_and_cut_sequences_match_the_sealed_receipt_trace
+  crates/worth-store/tests/suite/quint_traces/chunked.rs::chunked_wal_trace_matches_the_committed_model_trace
 -/
 
 namespace SealedWalReceipt

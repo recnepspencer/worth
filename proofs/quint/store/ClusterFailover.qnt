@@ -32,6 +32,9 @@
 // terms, three voters, one contested first slot, five macro-steps. Break initial
 // symmetry (A campaigns with B). A win may immediately append its barrier.
 // Registration may immediately queue a send.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/voter_recovery/conformance.rs::superseded_append_and_compaction_follow_the_quint_trace
 module ClusterFailover {
   const bug: str
   type Log = { first: int, tip: int, snap: int }

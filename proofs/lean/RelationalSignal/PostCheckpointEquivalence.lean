@@ -31,6 +31,9 @@ Assumptions:
      whenever the persisted binding matches the schema binding
      (crates/worth-relational/src/derived/wave/dag/index/wire.rs `FootprintIndex`,
      crates/worth-value/src/footprint/directory.rs `FootprintWire`).
+
+Rust witnesses:
+  courts/cad-graph-court/tests/suite/post_checkpoint_equivalence/lean_vector.rs::post_checkpoint_equivalence_matches_lean_vector
 -/
 
 namespace PostCheckpointEquivalence

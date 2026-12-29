@@ -88,6 +88,14 @@ this file and replays the scripts through a keyed `Session::act`, a keyed
 on a real home;
 `crates/worth-query-host/tests/suite/keyed_idempotency.rs` drives the same
 behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_retired_windowed_key_is_unknown_and_never_runs_twice
+  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_fresh_windowed_key_at_or_past_the_watermark_runs
+  crates/worth-query-host/tests/suite/keyed_idempotency.rs::an_unbounded_key_survives_every_retirement
+  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects
+  crates/worth-query-host/tests/suite/lean_vectors/keyed.rs::the_reuse_script_matches_reuse_vector_at_every_door
+  crates/worth-query-host/tests/suite/lean_vectors/keyed.rs::the_keyed_script_matches_keyed_vector_at_every_door
 -/
 
 namespace WatermarkIdempotency

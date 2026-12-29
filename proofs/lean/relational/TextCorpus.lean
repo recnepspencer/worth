@@ -38,6 +38,9 @@ Modeled Rust paths: crates/worth-authz/src/ranking/corpus.rs
 Unmodeled Rust paths: flushing and reopening the four roots
   (crates/worth-authz/src/ranking/store.rs), exercised by
   courts/dst-court/tests/suite/index_corpus_dst.rs.
+
+Rust witnesses:
+  courts/dst-court/tests/suite/index_corpus_dst.rs::index_corpus_dst
 -/
 
 namespace TextCorpus

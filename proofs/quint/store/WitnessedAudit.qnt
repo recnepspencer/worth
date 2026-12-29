@@ -13,6 +13,9 @@
 // (TrustsPackage drops that comparison). Signatures and digests abstracted as ids.
 // Unmodeled Rust paths: frame and blob codecs, key rotation, physical custody,
 // crash recovery, and multiple ranges (see ContinuousArchive).
+//
+// Rust witnesses:
+//   crates/worth-devtools/tests/suite/audit.rs::audit_retry_and_rollover
 module WitnessedAudit {
   const trustsPackage: bool
   type State = { archived: int, retired: int, pending: bool, failed: bool,

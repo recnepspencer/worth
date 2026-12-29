@@ -85,6 +85,17 @@ Conformance: crates/worth-home/tests/suite/replay_vectors.rs replays
 `authorityVector`, `inheritedVector`, `lookupVector` and `passageVector` through
 production homes, running each cell of the first that withholds something from
 the actor in two homes that differ there.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/named_edge_authority.rs::named_edges_preserve_link_and_detach_authority
+  crates/worth-home/tests/suite/named_edge_authority.rs::continuation_after_source_deletion_needs_only_the_declared_target_ability
+  crates/worth-home/tests/suite/relation_target_abilities.rs::cherry_pick_detaches_hidden_endpoints
+  crates/worth-home/tests/suite/relation_target_abilities.rs::reverting_a_delete_cannot_reattach_hidden_links
+  crates/worth-home/tests/suite/replay_fencing.rs::a_commit_racing_a_cherry_pick_on_a_row_it_left_alone_refuses_it
+  crates/worth-home/tests/suite/replay_fencing.rs::a_commit_racing_a_revert_on_a_row_it_left_alone_refuses_it
+  crates/worth-home/tests/suite/replay_vectors.rs::only_a_commit_its_source_holds_is_replayed_and_only_after_entry
+  crates/worth-home/tests/suite/replay_vectors.rs::every_movement_asks_of_its_actor_what_the_lean_model_says
+  crates/worth-home/tests/suite/replay_vectors.rs::a_replay_reads_by_what_its_source_relates_now
 -/
 
 namespace ReplayAuthority

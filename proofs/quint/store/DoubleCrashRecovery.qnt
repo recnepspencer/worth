@@ -42,6 +42,11 @@
 // crates/worth-store/src/recovery/mod.rs::reserve cuts the torn tail at that end, never below the synced prefix
 // (TruncateBelowDurableFloor). ChunkedWalTrace replays chunked_wal.itf.json
 // from crates/worth-store/tests/suite/quint_traces/chunked.rs.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/formal_vectors.rs::the_recorded_recovery_trace_is_what_the_store_produces
+//   crates/worth-store/tests/suite/quint_traces/chunked.rs::chunked_wal_trace_matches_the_committed_model_trace
+//   crates/worth-store/tests/suite/formal_vectors/deferred.rs::a_deferred_writer_never_reissues_a_lost_stamp
 module DoubleCrashRecovery {
   // How recovery reserves its epoch: "durable" (the manifest is replaced
   // before the tail is touched), "volatile" (kept in memory only) or "none"

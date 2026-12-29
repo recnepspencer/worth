@@ -21,6 +21,9 @@
 // crates/worth-store/src/archive/verify.rs), OS rename and flush outcomes
 // (FsMedia::atomic_replace in crates/worth-store/src/media/fs_media.rs), and
 // inspect_checkpoint in crates/worth-home/src/backup.rs.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/backup.rs::only_a_successful_confirmation_makes_the_visible_replacement_durable
 module CheckpointBackup {
   const HOLD: bool
   const SYNC_FIRST: bool

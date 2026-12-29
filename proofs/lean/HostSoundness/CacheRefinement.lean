@@ -106,6 +106,12 @@ answer, each memo hit and each refresh's touched rows with `cache_vector`, which
 `sheet_admitted` puts inside `cache_refinement`'s hypotheses. The vector's policy
 reads no relation; crates/worth-query-host/tests/suite/posture_isolation.rs
 drives a relation move through the memo and the fold by hand.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/footprint_memo/predicates.rs::disclosed_predicate_changes_match_the_proved_vector_across_reopen
+  crates/worth-query-host/tests/suite/ordered_demands/footprints.rs::the_recorded_footprint_is_byte_identical_to_a_serial_loop_on_any_schedule
+  crates/worth-query-host/tests/suite/cache_refinement_vectors.rs::the_memo_and_the_live_fold_observe_what_cache_vector_proves
+  crates/worth-query-host/tests/suite/posture_isolation.rs::moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_fold
 -/
 
 namespace CacheRefinement

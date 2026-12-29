@@ -74,6 +74,22 @@
 // - concurrent rotations, which the home serializes by rerunning an
 //   attempt whose reads changed: eight race in
 //   crates/worth-sso/tests/suite/refresh.rs.
+//
+// Rust witnesses:
+//   crates/worth-sso/tests/suite/token_lifecycle_trace.rs::a_real_identity_home_follows_the_token_lifecycle_model
+//   crates/worth-sso/tests/suite/refresh.rs::an_access_token_admits_until_the_microsecond_it_expires
+//   crates/worth-sso/tests/suite/refresh.rs::racing_rotations_of_one_token_rotate_it_at_most_once_and_end_its_family
+//   crates/worth-sso/tests/suite/auth_codes.rs::a_code_begins_the_session_it_was_issued_for
+//   crates/worth-sso/tests/suite/admission.rs::a_token_for_another_audience_is_refused_though_it_verifies_there
+//   crates/worth-sso/tests/suite/admission.rs::a_token_serves_requests_and_its_stream_until_the_tick_before_it_expires
+//   crates/worth-sso/tests/suite/rotation.rs::a_rotated_out_key_verifies_until_it_is_retired_and_signs_nothing_more
+//   crates/worth-sso/tests/suite/restore.rs::a_restore_applying_later_revocations_keeps_every_family_that_ended_after_its_point
+//   crates/worth-sso/tests/suite/sign_out.rs::ending_one_login_closes_its_stream_and_leaves_the_other_device_signed_in
+//   crates/worth-sso/tests/suite/federation.rs::a_tampered_rolled_back_or_stale_delta_is_refused_and_refreshes_nothing
+//   crates/worth-sso/tests/suite/federation.rs::a_delegated_workload_token_ends_with_its_users_sign_out_but_its_own_does_not
+//   crates/worth-sso/tests/suite/federation.rs::admission_fails_closed_at_the_instant_the_cache_goes_stale
+//   crates/worth-sso/tests/suite/federation_trace.rs::a_real_identity_home_and_app_home_follow_the_revocation_federation_model
+//   crates/worth-sso/tests/suite/workload_mtls.rs::a_service_workload_follows_the_signed_watermark_over_pq_mtls
 module TokenLifecycle {
   // "none", or the one production rule this instance breaks.
   const defect: str

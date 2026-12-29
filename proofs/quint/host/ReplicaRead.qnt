@@ -30,6 +30,9 @@
 // Conformance: crates/worth-net/tests/suite/replica.rs counts the follower's
 // executions and the source's releases over a real connection and requires
 // its trace to equal `replica.itf.json`, which `ReplicaReadTrace` replays.
+//
+// Rust witnesses:
+//   crates/worth-net/tests/suite/replica.rs::replicated_row_executes_remotely_and_rechecks_standing
 module ReaderProtocol {
   const stale: bool
   type State = { active: bool, current: bool, live: bool, phase: int,

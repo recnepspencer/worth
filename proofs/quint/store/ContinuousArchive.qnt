@@ -32,6 +32,9 @@
 // incarnation frames. Fold publication and acknowledgment on successful step.
 // Unmodeled Rust paths: WAL byte checks, source epoch repair, cap accounting,
 // OS flush implementation, concurrent readers and release compatibility.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/blob_retention/archive.rs::partial_archive_acknowledgment_survives_double_crash
 module ContinuousArchive {
   const defect: str
   type Frame = { lsn: int, chunk: int }

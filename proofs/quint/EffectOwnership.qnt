@@ -59,6 +59,9 @@
 // several keys, environment forks and restored children, which never drive.
 // Merging moves no ledger row, so a preview row is deleted or stays held.
 // Ghosts: undone, issued, reused, spentAt, disputedAt.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/effect_custody.rs::one_key_keeps_one_owner_through_crash_undo_redo_preview_and_false_closure
 module EffectEvents {
   type Event = { op: str, row: int, also: int, gen: int }
   pure def on(op: str, row: int): Event = { op: op, row: row, also: 0, gen: 0 }

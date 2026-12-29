@@ -62,6 +62,12 @@
 // one-time use of a step-up. A commit that read rows is also refused when a
 // window opened or closed since it began, which refuses more than here.
 // Ghosts: last.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/authority_expiry.rs::a_request_lands_only_on_a_right_in_force_when_it_is_published
+//   crates/worth-home/tests/suite/authority_instants.rs::a_right_lapsing_at_any_clock_reading_of_an_operation_lands_nothing
+//   crates/worth-home/tests/suite/bookmark_rights.rs::a_bookmark_of_a_deleted_line_answers_to_commit_on_its_pin
+//   crates/worth-home/tests/suite/bookmark_rights.rs::a_line_from_a_pin_continues_the_line_it_was_taken_on
 module ExpiryEvents {
   // `kind` is what the principal asks for, and `proof` the instant a commit's
   // proof ages out, or NEVER.

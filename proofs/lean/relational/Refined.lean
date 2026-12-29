@@ -44,6 +44,13 @@ Modeled Rust paths under crates/worth-relational/src
   and abstracts the spatial index to closed intervals on its varying axis.
 Unmodeled Rust paths. Page encoding, disclosure, row encoding, version
 selection by application code and recovery from physical media faults.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement.rs::resizing_only_the_origin_replans_both_unchanged_offsets
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
+  crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
 -/
 import FootprintDag
 namespace Refined

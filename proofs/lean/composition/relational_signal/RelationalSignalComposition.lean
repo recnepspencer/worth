@@ -22,7 +22,8 @@ file and replay through the production graph
 (`crates/worth-signal/tests/suite/composition_vectors.rs`) and through the
 composed relational stack: a signal graph over a paged tree in a
 `worth-store` store, and derived settlement and forks of a home on real
-media (`courts/cad-graph-court/tests/suite/relational_signal_vectors.rs`).
+media (`courts/cad-graph-court/tests/suite/relational_signal_vectors/home_settlement.rs`
+and `courts/cad-graph-court/tests/suite/relational_signal_vectors/paged_range_checks.rs`).
 -/
 
 /- Assumptions & Code-Path Map
@@ -37,8 +38,7 @@ Assumptions:
   A3 A write copies a page the other branch still names, as `Arc::make_mut`
      does (worth-ptree copy-on-write nodes).
   Reachability: each law ends in a conformance vector replayed by
-  crates/worth-signal/tests/suite/composition_vectors.rs and
-  courts/cad-graph-court/tests/suite/relational_signal_vectors.rs.
+  crates/worth-signal/tests/suite/composition_vectors.rs and the two courts above.
 
 Modeled Rust paths: crates/worth-signal/src/graph/apply.rs (settlement),
   crates/worth-relational/src/commit/ (stamping), worth-ptree copy-on-write.
@@ -46,6 +46,14 @@ Modeled Rust paths: crates/worth-signal/src/graph/apply.rs (settlement),
 Unmodeled Rust paths: merges of forked branches (Quint
   relational/SemanticGitVerify.qnt), async obligations, recovery of a
   settlement across a crash.
+
+Rust witnesses:
+  crates/worth-signal/tests/suite/composition_vectors.rs::fork_vector_replays_as_isolated_branches
+  crates/worth-signal/tests/suite/composition_vectors.rs::range_vector_replays_through_scans_of_the_shared_tree
+  crates/worth-signal/tests/suite/composition_vectors.rs::fault_vector_replays_as_fail_closed_settlements
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/home_settlement.rs::fault_vector_replays_as_fail_closed_derived_settlements_on_damaged_pages
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/home_settlement.rs::fork_vector_replays_as_isolated_branches_of_one_home
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/paged_range_checks.rs::range_vector_replays_through_a_signal_graph_over_store_pages
 -/
 
 namespace RelationalSignalComposition

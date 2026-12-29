@@ -2,7 +2,7 @@
 
 `tools/proof_scope.py` runs `ledger_drift` before any selection, so the
 `Proof scope` CI job fails on every pull request that deletes, moves or
-renames Rust a proof says it models. A proof must satisfy four rules:
+renames Rust a proof says it models. A proof must satisfy five rules:
 
 1. It opens with an `Assumptions & Code-Path Map` ledger, before its first
    declaration, and the ledger cites at least one Rust file. Only a `.qnt`
@@ -25,11 +25,18 @@ renames Rust a proof says it models. A proof must satisfy four rules:
 4. Every `Type::item` it names, beside a path or not, is one some Rust file
    declares, whenever the tree declares `Type` or no longer knows the word;
    and a `snake_case` name in backticks is one the Rust or a proof still uses.
+5. Every cited file under a package's `tests/` is a witness. A test target
+   must mount it through `mod` declarations, and the same proof must name at
+   least one `#[test]` function that file itself declares, as in `P::a`. An
+   item bound after the path is always a test, never a helper. The rule reads
+   names and mounts only: it does not judge what a test asserts, and a `cfg`
+   gate on a module or an `#[ignore]` on a test does not count against it.
 """
 from __future__ import annotations
 
 import functools
 import pathlib
+import posixpath
 import re
 from collections.abc import Callable
 
@@ -38,12 +45,18 @@ from v2_guard_syntax import line_of, matching, sanitize
 TITLE = "Assumptions & Code-Path Map"
 RUST_ROOTS = ("crates", "courts", "packages")
 PATH = re.compile(r"(?<![\w./{}*-])(?P<path>[\w./{},*-]*[\w}*]\.rs)(?![\w/])(?::(?P<first>\d+)(?:-(?P<last>\d+))?)?`?")
+TEST_FILE = re.compile(rf"(?:{'|'.join(RUST_ROOTS)})/[^/]+/tests/.+")
+TEST_TARGET = re.compile(r"[^/]+/[^/]+/tests/(?:[^/]+|[^/]+/main)\.rs")
 DIRECTORY = re.compile(r"(?<![\w./-])(?P<path>(?:crates|courts|packages)/[\w./-]+)")
 NAME = r"[A-Za-z_]\w*"
 # `::` may wrap onto the next line; a `.` must touch both names, or it ends a sentence or names a file.
 ITEM = rf"{NAME}(?:(?:::\s*|\.(?!(?:py|md|qnt|lean|json|toml|rs)\b)){NAME})*\b(?!\.(?:py|md|qnt|lean|json|toml|rs)\b)"
 SCOPED = re.compile(rf"(?<![\w:]){NAME}(?:::\s*{NAME})+\b")
 TICKED = re.compile(rf"`({ITEM})(?:\([^`]*\))?`")
+ATTRIBUTE = r"#\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*"
+TEST_FN = re.compile(rf"#\s*\[\s*test\s*\]\s*(?:{ATTRIBUTE})*(?:pub(?:\s*\([^)]*\))?\s+)?fn\s+({NAME})")
+MODULE = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})*)(?:pub(?:\s*\([^)]*\))?\s+)?\bmod\s+(?:r#)?(?P<name>{NAME})\s*(?P<opens>[;{{])")
+MODULE_PATH = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"')
 CODE_LIKE = re.compile(r"::|_|\w\.\w|[a-z][A-Z]")
 DECLARES = {
     ".lean": re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial)\s+)*"
@@ -61,6 +74,31 @@ def segments(item: str) -> list[str]:
     return re.split(r"::|\.", re.sub(r"\s", "", item))
 
 
+@functools.cache
+def module_files(path: str, text: str, own_directory: bool) -> list[tuple[str, bool]]:
+    """Where rustc looks for each `mod name;` of a file, and whether that file's own modules sit beside it."""
+    here = posixpath.dirname(path)
+    base = here if own_directory else path.removesuffix(".rs")
+    found: list[tuple[str, bool]] = []
+    code = sanitize(text)
+    inline: list[tuple[int, str]] = []  # the inline modules around the scan: end and directory
+    for module in MODULE.finditer(code):
+        while inline and inline[-1][0] < module.start():
+            inline.pop()
+        directory = inline[-1][1] if inline else base
+        # Attributes are matched on sanitized code, whose offsets are the source's; the path literal is read there.
+        moved = MODULE_PATH.search(text[module.start("attributes"):module.end("attributes")])
+        if module.group("opens") == "{":
+            inner = posixpath.join(directory, moved.group(1) if moved else module.group("name"))
+            inline.append((matching(code, module.end() - 1), inner))
+        elif moved:
+            found.append((posixpath.normpath(posixpath.join(directory if inline else here, moved.group(1))), True))
+        else:
+            child = posixpath.join(directory, module.group("name"))
+            found += [(f"{child}.rs", False), (f"{child}/mod.rs", True)]
+    return found
+
+
 class RustFile:
     """The items one Rust file declares, read from its code alone."""
 
@@ -69,6 +107,7 @@ class RustFile:
         self.lines = text.count("\n") + 1
         self.words = set(re.findall(NAME, code))
         self.items = set(re.findall(rf"\b(?:fn|struct|enum|union|trait|type|const(?!\s+fn\b)|static|mod|macro_rules!)\s+(?:r#)?({NAME})", code))
+        self.tests = set(TEST_FN.findall(code))
         self.types = set(re.findall(rf"\b(?:struct|enum|union|trait)\s+({NAME})", code))
         self.members: set[tuple[str, str]] = set()
         for found in re.finditer(r"\b(impl|trait|enum|struct|union)\b([^;{}()]*(?:\([^;{}]*)?)\{", code):
@@ -101,6 +140,12 @@ class RustFile:
         return self.declares(item) or self.words.issuperset(segments(item))
 
 
+@functools.cache
+def rust_file(text: str) -> RustFile:
+    """Parsed once per content, so trees that differ in one file share the rest."""
+    return RustFile(text)
+
+
 class Tree:
     """The Rust sources a proof may cite, by repository-relative path (case-sensitive everywhere)."""
 
@@ -113,9 +158,8 @@ class Tree:
                     for top in RUST_ROOTS for path in (root / top).rglob("*.rs")
                     if "target" not in path.relative_to(root).parts})
 
-    @functools.cache
     def parsed(self, path: str) -> RustFile:
-        return RustFile(self.files[path])
+        return rust_file(self.files[path])
 
     @functools.cached_property
     def directories(self) -> set[str]:
@@ -132,6 +176,18 @@ class Tree:
     @functools.cached_property
     def members(self) -> set[tuple[str, str]]:
         return set().union(*(self.parsed(path).members for path in self.files))
+
+    @functools.cached_property
+    def mounted(self) -> set[str]:
+        """Every file a test target compiles: the targets Cargo finds under `tests/` and the modules they reach."""
+        reached: set[str] = set()
+        pending = [(path, True) for path in self.files if TEST_TARGET.fullmatch(path)]
+        while pending:
+            path, own_directory = pending.pop()
+            if path in self.files and path not in reached:
+                reached.add(path)
+                pending += module_files(path, self.files[path], own_directory)
+        return reached
 
     def lacks(self, owner: str, name: str) -> bool:
         """Whether `owner::name` names nothing: standard and macro-made types, which no file declares, pass."""
@@ -198,6 +254,7 @@ def items_before(text: str, start: int) -> set[str]:
 def citation_errors(name: str, text: str, tree: Tree, modelled: set[str]) -> list[str]:
     """Every Rust path or item `text` cites that the tree does not have. `modelled`: names the proofs use in code."""
     problems, flow = [], flowing(text)
+    witnesses: dict[str, tuple[int, set[str]]] = {}  # each cited test file: its first citation, the items bound to it
 
     def report(offset: int, message: str) -> None:
         problems.append(f"`{name}:{line_of(text, offset)}` {message}")
@@ -215,6 +272,14 @@ def citation_errors(name: str, text: str, tree: Tree, modelled: set[str]) -> lis
         if not int(cited.group("first") or 1) <= last <= tree.parsed(path).lines:
             report(cited.start(), f"cites lines of `{path}` past its end ({tree.parsed(path).lines} lines)")
         declared, named = items_after(flow, cited.end()), items_before(flow, cited.start())
+        if TEST_FILE.fullmatch(path):
+            if path not in tree.mounted:
+                report(cited.start(), f"cites `{path}`, which no test target mounts")
+                continue
+            witnesses.setdefault(path, (cited.start(), set()))[1].update(declared | named)
+            for item in sorted(declared - tree.parsed(path).tests):
+                report(cited.start(), f"cites `{item}`, which is not a `#[test]` function of `{path}`")
+            declared = set()
         for item in sorted({re.sub(r"\s", "", item) for item in declared | named}):
             strict = any(item == re.sub(r"\s", "", other) for other in declared)
             if tree.holds(path, lambda file: file.declares(item) if strict else file.mentions(item)):
@@ -222,6 +287,9 @@ def citation_errors(name: str, text: str, tree: Tree, modelled: set[str]) -> lis
             homes = tree.homes(item)
             report(cited.start(), f"cites `{item}`, which `{path}` does not {'declare' if strict else 'mention'}; "
                    + (f"it is declared in {', '.join(homes[:3])}" if homes else "no Rust file declares it"))
+    for path, (offset, bound) in witnesses.items():
+        if not bound & tree.parsed(path).tests:
+            report(offset, f"cites `{path}` without naming a `#[test]` it declares; write `{path}::<test>`")
     own = set(re.findall(rf"\b(?:module|as|namespace)\s+({NAME})", text))  # the proof's own modules and their aliases
     for cited in SCOPED.finditer(flow):
         *_, owner, item = segments(cited.group())

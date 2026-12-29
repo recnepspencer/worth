@@ -57,6 +57,10 @@ Unmodeled Rust paths
   The model uses natural work units and one ceiling. Error codes represent deterministic refusals. Rust
   tests in crates/worth-exec/tests/suite/exec_vectors.rs replay this file through
   both APIs.
+
+Rust witnesses:
+  crates/worth-exec/tests/suite/exec_vectors.rs::ordered_maps_and_conflicting_waves_replay_the_proved_vectors
+  crates/worth-query-host/tests/suite/edit_ordered/conformance.rs::lean_field_vector_observes_landed_writes_and_the_caught_read_fence
 -/
 namespace ExecDeterminism
 

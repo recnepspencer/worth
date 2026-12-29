@@ -12,6 +12,9 @@ mutated. The Bank conformance test binds both optional account suffixes
 inside the commit operation (before the publication writes and effects) and
 the linked digests of the complete original payloads at 29 and 30.
 Unmodeled: SHA-256, Ed25519, deployment custody, semantic replay and I/O.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors/audit.rs::audit_links_bind_optional_metadata_and_framed_original_bytes
 -/
 namespace AuditSequence
 

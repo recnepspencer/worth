@@ -90,6 +90,9 @@ Unmodeled Rust paths: the aspect laws other than ThreeWay (counters,
   law), manual-field escalation, phases within a commit and disclosure.
   CrissCross.lean models several merge bases, edges, lineage rows and
   derived outputs.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/field_merge_vectors.rs::every_field_merges_as_the_lean_model_records
 -/
 
 namespace FieldMerge

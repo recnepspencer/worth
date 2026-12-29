@@ -105,6 +105,13 @@ Unmodeled Rust paths: the aspect laws other than ThreeWay, whose agreement
   (crates/worth-relational/src/git/holders.rs); deletes that cascade;
   cherry-picks, reverts and adoptions, which have one base; disclosure and
   manual approval.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/criss_cross_vectors.rs::fields_edges_and_names_merge_across_a_criss_cross_as_the_lean_model_records
+  crates/worth-home/tests/suite/criss_cross_laws.rs::equal_counts_over_bases_that_differ_on_the_counter_refuse_on_disagreement
+  crates/worth-home/tests/suite/criss_cross_laws.rs::an_additive_set_one_side_kept_merges_to_the_other_across_a_criss_cross
+  crates/worth-home/tests/suite/criss_cross_names.rs::a_name_both_branches_retired_stays_retired_across_a_criss_cross
+  crates/worth-home/tests/suite/criss_cross_names.rs::a_name_follows_the_scope_chosen_for_its_holder_across_a_criss_cross
 -/
 
 namespace CrissCross

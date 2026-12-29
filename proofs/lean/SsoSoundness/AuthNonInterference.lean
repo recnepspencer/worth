@@ -40,6 +40,9 @@ Modeled Rust paths: crates/worth-sso/src/http/mod.rs,
 Unmodeled Rust paths: the responses of accepted requests, the cookie a
   sign-in sets, the redirects of `/oauth/authorize`
   (crates/worth-sso/src/http/oauth_routes.rs), and how long a refusal takes.
+
+Rust witnesses:
+  crates/worth-sso/tests/suite/formal_vectors.rs::each_route_class_refuses_with_the_lean_models_response
 -/
 
 namespace AuthNonInterference

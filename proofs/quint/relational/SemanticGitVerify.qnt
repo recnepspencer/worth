@@ -64,6 +64,11 @@
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/semantic_git.itf.json`; `run_quint.py trace` replays that
 // file through `SemanticGitTrace`.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces.rs::semantic_git_history_matches_the_quint_trace
+//   crates/worth-home/tests/suite/quint_traces/scope_move.rs::the_scope_move_trace_matches_both_cluster_placements_and_merge_outcomes
+//   crates/worth-home/tests/suite/reviewed_revert/trace.rs::both_media_match_every_review_transition
 module SemanticGitVerify {
   const CHECK_READS: bool
   const CHECK_REWINDS: bool

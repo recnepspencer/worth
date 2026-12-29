@@ -12,9 +12,12 @@ Modeled Rust paths and assumptions.
 * crates/worth-relational/src/regions.rs crosses uses both images. The environment reports all changed keys and
   the graph independently tracks fields, placement and edge edits. Arrival
   and departure mutants remove one image. Vectors exercise those changes in
-  crates/worth-query-host/tests/suite/branching_document.rs.
+  crates/worth-query-host/tests/suite/branching_document/conformance.rs.
 Unmodeled Rust paths. Page encodings, lineage, index internals, graph
 reachability for unused edges, merge and scheduling.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/branching_document/conformance.rs::scoped_membership_matches_lean_vectors
 -/
 import Std
 namespace Predecessor

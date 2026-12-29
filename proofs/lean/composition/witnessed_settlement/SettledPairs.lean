@@ -50,6 +50,14 @@ crates/worth-query-host/tests/suite/witnessed_rows/pairs/details.rs, and
 and `releasedVector` by crates/worth-relational/tests/suite/joined_reads.rs.
 `receiptVector` is replayed through the write door by
 crates/worth-query-host/tests/suite/witnessed_rows/pairs/receipts.rs.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/witnessed_rows/pairs/work.rs::every_size_settles_the_pairs_of_an_all_pairs_loop
+  crates/worth-query-host/tests/suite/witnessed_rows/pairs/details.rs::every_reader_is_told_exactly_what_lean_tells_it
+  crates/worth-relational/tests/suite/joined_reads.rs::a_decision_reads_exactly_what_a_stand_in_keeps
+  crates/worth-query-host/tests/suite/witnessed_rows/pairs/receipts.rs::every_receipt_says_exactly_what_lean_says
+  crates/worth-authz/tests/suite/witnessed_rows.rs::a_row_of_three_witnesses_is_seen_by_readers_of_all_three
+  crates/worth-home/tests/suite/formal_vectors.rs::only_readers_of_every_witness_observe_a_birth_and_wake
 -/
 
 namespace Pairs

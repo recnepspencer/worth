@@ -20,6 +20,9 @@ Assumptions & Code-Path Map
   enough regions that the index has more than one level.
 * Unmodeled: predecessor subtrees (they only narrow holds), the tie at a
   first key's winner (RegionCrossing), and tree balancing.
+
+Rust witnesses:
+  crates/worth-relational/tests/suite/producer_fences/region_covers.rs::a_moved_row_runs_exactly_the_producers_the_model_crosses
 -/
 namespace RegionCover
 

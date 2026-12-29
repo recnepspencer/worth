@@ -2,8 +2,10 @@
 
 1. `--check` passes on the tree, then exits 1 naming the proof and the broken
    citation when, in memory, a cited Rust file is deleted, a cited item is
-   renamed, or a ledger title is dropped.
-2. Each wording the guard binds (`tools/proof_ledger.py`, rules 2 to 4) is
+   renamed, or a ledger title is dropped; when a conformance witness is
+   deleted, replaced by an unrelated test, stripped of `#[test]` or
+   unmounted; and when a ledger stops naming it.
+2. Each wording the guard binds (`tools/proof_ledger.py`, rules 2 to 5) is
    reported when its target is gone, and each wording of plain prose is not.
 
 Prints PASS/KILLED lines and `survivors: N`.
@@ -19,7 +21,11 @@ import proof_ledger
 import proof_scope
 
 MEMO = "crates/worth-query-host/src/read/memo/mod.rs"
-MEMO_KEYS = "crates/worth-query-host/src/read/memo/keys.rs"
+MEMO_READS = "crates/worth-query-host/src/read/memo/dependencies.rs"
+DISCLOSURE = "proofs/lean/HostSoundness/ReadingDisclosure.lean"
+FRONTIER = "crates/worth-query-host/tests/suite/footprint_memo/frontier.rs"
+FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
+FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -30,8 +36,25 @@ pub enum Phase { Open, Closed(u64) }
 pub trait Driver { fn dispatch(&self); }
 fn admit_tx() { let text = "gone_item"; ledger_row(text) }
 """
+WITNESSES = """fn replay_helper() {}
+#[test]
+#[should_panic(expected = "a [bracketed] cause")]
+fn vector_replays() { replay_helper() }
+// #[test]
+fn commented_out() {}
+"""
 FILES = {"crates/worth-x/src/home.rs": RUST, "crates/worth-x/src/live/mod.rs": "mod page;\n",
-         "crates/worth-x/src/live/page.rs": "pub fn poll_page() {}\n"}
+         "crates/worth-x/src/live/page.rs": "pub fn poll_page() {}\n",
+         "crates/worth-x/tests/suite.rs": "mod suite {\n    mod replays;\n    mod paged;\n    // mod orphan;\n"
+                                          "    #[path = \"../moved/elsewhere.rs\"]\n    mod renamed;\n}\n",
+         "crates/worth-x/tests/suite/replays.rs": "mod nested;\n" + WITNESSES,
+         "crates/worth-x/tests/suite/replays/nested.rs": WITNESSES,
+         "crates/worth-x/tests/suite/paged/mod.rs": "mod reopened;\n",
+         "crates/worth-x/tests/suite/paged/reopened.rs": WITNESSES,
+         "crates/worth-x/tests/suite/helpers.rs": WITNESSES,
+         "crates/worth-x/tests/suite/orphan.rs": WITNESSES,
+         "crates/worth-x/tests/moved/elsewhere.rs": WITNESSES}
+SUITE = "crates/worth-x/tests/suite"
 HOME = "crates/worth-x/src/home.rs"
 HOLDS = {
     "a list in parentheses": f"{HOME} (`Home::undo`, `admit_tx`)",
@@ -43,6 +66,11 @@ HOLDS = {
     "a wrapped comment": f"`Home::undo`\n// ({HOME}) keeps it",
     "a line range": f"{HOME}:2-5",
     "a submodule of mod.rs": "crates/worth-x/src/live/mod.rs (`poll_page`)",
+    "a mounted witness": f"{SUITE}/replays.rs::vector_replays",
+    "a witness in a nested module": f"{SUITE}/replays/nested.rs::vector_replays",
+    "a witness under a mod.rs": f"{SUITE}/paged/reopened.rs::vector_replays",
+    "a witness mounted by a path attribute": "crates/worth-x/tests/moved/elsewhere.rs::vector_replays",
+    "a witness named beside one of its citations": f"{SUITE}/replays.rs replays it (`vector_replays` in {SUITE}/replays.rs)",
     "a cited directory": "crates/worth-x/src/live",
     "an explanation after a colon": f"{HOME}: the writer admits each change, in order",
     "prose after a sentence": f"the door lives in {HOME}. Undo is whole, never partial.",
@@ -55,6 +83,14 @@ DRIFTS = {
     "a brace list": ("crates/worth-x/src/{home,gone}.rs", "not an explicit path"),
     "a line past the end": (f"{HOME}:400", "past its end"),
     "a missing directory": ("crates/worth-x/src/gone", "missing directory `crates/worth-x/src/gone`"),
+    "a missing witness file": (f"{SUITE}/gone.rs::vector_replays", f"missing Rust file `{SUITE}/gone.rs`"),
+    "a missing witness function": (f"{SUITE}/replays.rs::vector_vanished", "`vector_vanished`"),
+    "an unmounted witness module": (f"{SUITE}/helpers.rs::vector_replays", "which no test target mounts"),
+    "a witness module only a comment mounts": (f"{SUITE}/orphan.rs::vector_replays", "which no test target mounts"),
+    "a helper named as a witness": (f"{SUITE}/replays.rs::replay_helper", "not a `#[test]` function"),
+    "a commented-out test attribute": (f"{SUITE}/replays.rs::commented_out", "not a `#[test]` function"),
+    "a test file cited without its witness": (f"replayed by {SUITE}/replays.rs", "without naming a `#[test]`"),
+    "a mod.rs cited for its child's witness": (f"{SUITE}/paged/mod.rs::vector_replays", "`vector_replays`"),
     "an item only a comment or string names": (f"{HOME} (`gone_item`)", "`gone_item`"),
     "a listed item": (f"{HOME}: Home::undo, Home::redo", "`Home::redo`"),
     "a scoped item": (f"{HOME}::redo_tx", "`redo_tx`"),
@@ -94,19 +130,34 @@ def run() -> int:
     proofs, files = proof_scope.proof_texts(), proof_ledger.Tree.read(proof_scope.ROOT).files
     code, said = check(proofs, files)
     expect("PASS", "--check holds on the tree", code == 0, said)
-    # A mod.rs citation covers both the call and the submodule declaration.
-    renamed = files.copy()
-    for path in (MEMO, MEMO_KEYS):
-        renamed[path] = re.sub(r"\bmemo_key\b", "renamed_key", files[path])
+    witness = files[FRONTIER].index(f"#[test]\nfn {FORK_WITNESS}(")
+
+    def edited(path: str, text: str) -> dict[str, str]:
+        assert text != files[path], f"the plant leaves {path} as it was"
+        return {**files, path: text}
+
     plants = {
         f"--check after deleting `{MEMO}`":
             (proofs, {path: text for path, text in files.items() if path != MEMO},
              [SYSTEM, f"missing Rust file `{MEMO}`"]),
-        f"--check after renaming `memo_key` in `{MEMO_KEYS}` and its caller":
-            (proofs, renamed, [SYSTEM, "`memo_key`", MEMO]),
+        f"--check after renaming `compare` in `{MEMO_READS}`":
+            (proofs, edited(MEMO_READS, re.sub(r"\bcompare\b", "renamed_compare", files[MEMO_READS])),
+             [SYSTEM, "`compare`", MEMO_READS]),
         f"--check after dropping the ledger title of `{SYSTEM}`":
             ({**proofs, SYSTEM: proofs[SYSTEM].replace(proof_ledger.TITLE, "Notes")}, files,
              [f"`{SYSTEM}` has no `{proof_ledger.TITLE}` ledger"]),
+        f"--check after replacing `{FORK_WITNESS}` with an unrelated empty test":
+            (proofs, edited(FRONTIER, files[FRONTIER][:witness] + "#[test]\nfn unrelated() {}\n"),
+             [DISCLOSURE, f"`{FORK_WITNESS}`", FRONTIER]),
+        f"--check after dropping `#[test]` from `{FORK_WITNESS}`":
+            (proofs, edited(FRONTIER, files[FRONTIER][:witness] + files[FRONTIER][witness:].removeprefix("#[test]\n")),
+             [DISCLOSURE, f"`{FORK_WITNESS}`", "not a `#[test]` function"]),
+        f"--check after unmounting `{FRONTIER}`":
+            (proofs, edited(FOOTPRINT_MEMO, files[FOOTPRINT_MEMO].replace("mod frontier;", "")),
+             [DISCLOSURE, FRONTIER, "which no test target mounts"]),
+        f"--check after the ledger names an unrelated function for `{FORK_WITNESS}`":
+            ({**proofs, DISCLOSURE: proofs[DISCLOSURE].replace(f"::{FORK_WITNESS}", "::unrelated")}, files,
+             [DISCLOSURE, "`unrelated`", FRONTIER]),
     }
     for label, (texts, rust, named) in plants.items():
         code, said = check(texts, rust)

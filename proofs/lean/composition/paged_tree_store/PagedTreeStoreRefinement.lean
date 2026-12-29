@@ -67,6 +67,9 @@ Modeled Rust paths: crates/worth-ptree/src/flush.rs, crates/worth-ptree/src/tree
 Unmodeled Rust paths: balancing and node splitting, frame cache eviction
   (crates/worth-store/src/cache/**), page slot reuse after retirement,
   concurrent readers during a checkpoint.
+
+Rust witnesses:
+  courts/cad-graph-court/tests/suite/paged_checkpoints.rs::real_paged_trees_measure_as_the_refinement_model_does
 -/
 
 namespace PagedTreeStoreRefinement

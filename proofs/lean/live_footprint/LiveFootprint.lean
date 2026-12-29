@@ -151,6 +151,19 @@ Unmodeled Rust paths: a cursor's encoding and authentication
   rebuilds; `fold_matches_scratch` holds for any changed set covering
   them); counters (a `Counter` folds its total like an integer); the
   concurrency of wake delivery.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
+  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_page_frames_exactly_as_the_patch_model_proves
+  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_wakes_exactly_as_the_footprint_model_proves
+  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave
+  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_group_frames_exactly_as_the_fold_model_proves
+  crates/worth-query-host/tests/suite/live_footprints/predicates.rs::a_display_edit_and_a_key_move_follow_the_disclosed_routing_vector
+  crates/worth-query-host/tests/suite/live_footprints/predicates.rs::births_edits_moves_and_deletes_follow_the_proved_wake_vector
+  crates/worth-query-host/tests/suite/live_footprints/placements.rs::a_principal_moving_across_the_read_boundary_leaves_and_reenters_its_page
+  crates/worth-home/tests/suite/live_and_naming.rs::a_narrowed_in_range_edit_wakes_for_resync_when_the_clock_fails
+  crates/worth-query-host/tests/suite/live_footprints/sharing.rs::overlapping_destinations_follow_the_proved_callback_order
+  crates/worth-home/tests/suite/formal_vectors.rs::disclosed_keys_follow_the_same_routing_vector_as_live_pages
 -/
 
 namespace LiveFootprint

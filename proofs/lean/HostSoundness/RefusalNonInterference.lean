@@ -4,6 +4,9 @@ import RefusalNonInterference.Checks
 The safe codes in crates/worth-store/src/error.rs are checked against adjudicated
 by crates/worth-store/tests/suite/refusal_specs.rs. The table rules on disclosure,
 not on whether a durable artifact actually has the format its marker claims.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/refusal_specs.rs::every_storage_refusal_is_s8_safe_and_ruled_on
 -/
 
 namespace RefusalNonInterference
