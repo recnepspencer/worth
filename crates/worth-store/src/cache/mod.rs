@@ -8,7 +8,7 @@ mod shard;
 
 pub use budget::{StorageBudgetEnvelope, StorageRequest, StorageUsage};
 pub use decoded::DecodedCache;
-pub use pool::{CacheStats, SharedCachePool, CACHE_SHARDS};
+pub use pool::{CacheStats, SharedCachePool};
 
 pub(crate) use decoded::Evicted;
 pub(crate) use entry::{identity, FrameKey, NewFrame};

@@ -53,6 +53,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "h prev (frame p)", "h 0 (frame p)"),
     ("audit: drop length", "AuditSequence.lean",
      "p.length :: p", "p"),
+    ("budget: fixed shard count", "StoreBudgetEnvelope.lean",
+     "min 64 (max 4 (cache / 4194304))", "16"),
     ("budget: admission allows one byte over the limit", "StoreBudgetEnvelope.lean",
      "held + more ≤ limit)", "held + more ≤ limit + 1)"),
     ("budget: decoded nodes are admitted beside a full cache", "StoreBudgetEnvelope.lean",

@@ -127,7 +127,7 @@ fn checkpointed_roots_survive_reopen_and_read_back_from_the_media() {
 /// the read is served whether or not its frame stays resident.
 #[test]
 fn a_cold_read_into_a_shard_held_by_a_dirty_frame_is_served() {
-    let envelope = StorageBudgetEnvelope::new(64 << 10, 0, 60 << 10, 64 << 10).unwrap();
+    let envelope = StorageBudgetEnvelope::new(64 << 10, 0, 64 << 10, 64 << 10).unwrap();
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1).with_envelope(envelope));
     let cold = store.pages().write(&[7; 3000], &[]).unwrap();
@@ -136,11 +136,14 @@ fn a_cold_read_into_a_shard_held_by_a_dirty_frame_is_served() {
     let (store, _) = open_ram(&disk, config(1).with_envelope(envelope));
     let pages = store.pages();
     let shard = pages.cache_pool().shard_of(home(1), cold.slot());
-    while pages
-        .cache_pool()
-        .shard_of(home(1), pages.write(&[9; 3000], &[]).unwrap().slot())
-        != shard
-    {}
+    // Four 4,000-byte dirty frames leave no room for the cold frame.
+    for _ in 0..4 {
+        while pages
+            .cache_pool()
+            .shard_of(home(1), pages.write(&[9; 4000], &[]).unwrap().slot())
+            != shard
+        {}
+    }
     assert_eq!(&*pages.read(cold).unwrap(), &[7; 3000][..]);
     let stats = pages.cache_pool().stats();
     assert!(stats.resident_bytes <= envelope.cache_bytes());

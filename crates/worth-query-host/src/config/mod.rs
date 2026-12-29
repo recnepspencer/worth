@@ -12,7 +12,7 @@ use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
-use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, TailFence};
+use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, StoreConfig, TailFence};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
 use crate::memo::MemoBudget;
@@ -74,7 +74,6 @@ pub struct HomeConfig {
     pub(crate) engine: worth_home::HomeConfig,
     pub(crate) execution_budget: ExecutionBudget,
     pub(crate) max_job_budget: ExecutionBudget,
-    pub(crate) budget: StorageBudgetEnvelope,
     pub(crate) change_bytes: u64,
     pub(crate) recent_steps: usize,
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
@@ -97,12 +96,16 @@ impl HomeConfig {
     /// pagination cursor it issues with `cursor`. Requests use the host's
     /// available parallelism unless overridden with [`Self::workers`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
+        Self::from_store(StoreConfig::new(home), clock, cursor)
+    }
+
+    /// Open with the store's identity and complete storage policy.
+    pub fn from_store(storage: StoreConfig, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
             query: QueryPolicy::default(),
-            engine: worth_home::HomeConfig::new(home, clock).live_capacity(LIVE_CAPACITY),
+            engine: worth_home::HomeConfig::from_store(storage, clock).live_capacity(LIVE_CAPACITY),
             execution_budget: unbounded_budget(),
             max_job_budget: MAX_JOB_BUDGET,
-            budget: StorageBudgetEnvelope::default(),
             change_bytes: MIB,
             recent_steps: 256,
             actions: Vec::new(),
@@ -188,10 +191,10 @@ impl HomeConfig {
         self
     }
 
-    /// The page-cache ceiling; pages are cached lazily up to it.
+    /// Select a private cache and WAL budget, replacing any shared pool.
     #[must_use]
     pub fn storage_budget(mut self, budget: StorageBudgetEnvelope) -> Self {
-        self.budget = budget;
+        self.engine = self.engine.storage_budget(budget);
         self
     }
 
@@ -330,6 +333,6 @@ impl HomeConfig {
     }
 
     pub(crate) fn relational(&self) -> worth_home::HomeConfig {
-        self.engine.clone().default_cache(self.budget)
+        self.engine.clone()
     }
 }

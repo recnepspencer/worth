@@ -8,7 +8,7 @@ use crate::{
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
 use worth_relational::{splice, DbRoot, LogPosition, Staged};
-use worth_store::{AppendFailure, Error as StoreError, Store};
+use worth_store::{AppendFailure, BatchingPolicy, Error as StoreError};
 
 pub(super) enum Failure {
     Rejected(Error),
@@ -117,10 +117,11 @@ impl Batch {
         self.steps.len().saturating_sub(usize::from(self.opening))
     }
     /// The deferred incarnation is one more WAL record and one more change.
-    pub(super) fn full(&self, bytes: usize, changes: usize) -> bool {
+    pub(super) fn full(&self, policy: BatchingPolicy, bytes: usize, changes: usize) -> bool {
         let changes = changes + usize::from(self.opening);
         self.records() > 0
-            && (self.bytes + bytes > Store::MAX_BATCH_BYTES || changes > Store::MAX_BATCH_RECORDS)
+            && (self.bytes.saturating_add(bytes) > policy.max_batch_bytes()
+                || changes > policy.max_batch_records())
     }
     pub(super) fn add(
         &mut self,

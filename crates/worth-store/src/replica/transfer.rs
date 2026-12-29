@@ -63,10 +63,15 @@ impl ExportCursor {
     pub fn base_part<E: From<Error>>(
         store: &Store,
         binding: ReplicaBinding,
-        request: crate::BackupRequest,
+        deployment: [u8; 32],
         export: impl FnOnce(&mut BackupArchive, crate::BackupRequest) -> Result<crate::BackupReceipt, E>,
     ) -> Result<(Self, ReplicaTransfer), E> {
         let mut archive = BackupArchive::scratch_in(Scratch::Media(&store.media, EXPORT_DIR))?;
+        let request = crate::BackupRequest {
+            deployment,
+            attempt: binding.channel,
+            limits: store.replica_config.recovery_limits(),
+        };
         let receipt = export(&mut archive, request)?;
         Ok(Self::base_from(store, binding, archive, receipt)?)
     }
@@ -83,12 +88,9 @@ impl ExportCursor {
         {
             return Err(Error::ReplicaRole);
         }
-        let mut packer = Packer::new(store.media.clone());
-        let open = archive.pack_base(
-            receipt,
-            &mut |bytes| packer.write(bytes),
-            ReplicaTransfer::limits(),
-        )?;
+        let limits = store.replica_config.recovery_limits();
+        let mut packer = Packer::new(store.media.clone(), limits.max_bytes);
+        let open = archive.pack_base(receipt, &mut |bytes| packer.write(bytes), limits)?;
         drop(archive);
         let packed = packer.finish()?;
         let mut cursor = Self {
@@ -294,9 +296,9 @@ impl CoveredRange<'_> {
                 .ok_or(Error::OutsideCoverage)?;
             let packed =
                 store.pack_extension_needed(neg.after, neg.point, bytes, &neg.offer, need)?;
+            let pkt = cursor.offer(EXTENSION, neg.point, Some(neg.after), packed)?;
             cursor.negotiating = None;
             cursor.negotiated_digest = Some(neg.offer_digest);
-            let pkt = cursor.offer(EXTENSION, neg.point, Some(neg.after), packed)?;
             return Ok(NextExtension::Ready(Some(pkt)));
         }
         if let Some(parts) = cursor.stream.as_ref().map(|stream| stream.parts()) {
@@ -337,7 +339,13 @@ impl CoveredRange<'_> {
         } = next;
         drop(record);
         if refs.is_empty() {
-            let packed = self.store().pack_extension_empty(after, point, bytes)?;
+            let packed = self.store().pack_extension_needed(
+                after,
+                point,
+                bytes,
+                &crate::BlobTransferOffer::default(),
+                &crate::BlobTransferNeed::default(),
+            )?;
             return cursor.offer(EXTENSION, point, Some(after), packed);
         }
         let neg = self.store().prepare_extension_offer(after, point, &refs)?;

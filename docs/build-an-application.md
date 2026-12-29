@@ -782,6 +782,15 @@ Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
 `memo_budget`, `query_policy`, `relational_limits`, `rollout`.
 
+Use `HomeConfig::from_store(storage, clock, cursor)` to carry a complete
+`StoreConfig` into a home, including segment sizes, blob batching,
+compaction and staging leases. The last call to `storage_budget` or
+`cache_pool` selects the budget for both pages and WAL. Use
+`StoreConfig::with_batching` with `BatchingPolicy::with_admission` for
+publication and `with_cohort` for WAL group commit. To replicate a large
+checkpoint, set `ReplicaConfig::with_recovery_limits` on both peers.
+The arguments bound inventory entries, physical bytes and logical bytes.
+
 Use [`MemoBudget`](memoization.md) for resident and durable readings,
 preview retention and producer nesting. `HomeConfig::query_policy` takes
 a `QueryPolicy`. Live routing keeps up to 64 point ranges by default, then

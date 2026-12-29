@@ -2,11 +2,8 @@
 
 use worth_id::usize_to_u64;
 
-use crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
 use crate::little_endian::{LeReader, LeWriter};
-use crate::{Error, RecoveryLimits, ReplicaPoint};
-
-const MAX_PARTS: u64 = 32768;
+use crate::{Error, ReplicaPoint};
 
 pub struct ReplicaTransfer {
     point: ReplicaPoint,
@@ -17,16 +14,6 @@ pub struct ReplicaTransfer {
 impl ReplicaTransfer {
     /// The largest packet; a larger stream travels in parts.
     pub const MAX_BYTES: usize = 32 << 20;
-
-    /// Bounds a whole base or extension stream, however many parts carry it.
-    pub fn limits() -> RecoveryLimits {
-        RecoveryLimits {
-            max_parts: MAX_PARTS,
-            max_bytes: MAX_PROTOCOL_COMMIT_BYTES,
-            max_logical_bytes: MAX_PROTOCOL_COMMIT_BYTES,
-            ..RecoveryLimits::default()
-        }
-    }
 
     pub fn point(&self) -> ReplicaPoint {
         self.point
@@ -42,11 +29,6 @@ impl ReplicaTransfer {
     /// for a prefix, so a partial receipt can never pass as whole confirmation.
     pub fn completes(&self) -> bool {
         self.completes
-    }
-
-    /// The largest stream one offer packs, however many parts carry it.
-    pub fn max_stream_bytes() -> u64 {
-        super::parts::max_stream_bytes()
     }
 
     pub(super) fn finish(

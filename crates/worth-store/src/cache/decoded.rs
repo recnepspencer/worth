@@ -102,7 +102,7 @@ impl<T> DecodedCache<T> {
             bytes,
             owner: self.owner.clone(),
         };
-        let envelope = self.pool.envelope().for_shard();
+        let envelope = self.pool.shard_envelope();
         if shard.charge(&envelope, charge, &mut evicted).is_ok() {
             let kept = Kept {
                 node: node.clone(),

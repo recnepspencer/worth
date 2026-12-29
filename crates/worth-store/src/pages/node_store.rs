@@ -212,7 +212,7 @@ impl PagedNodeStore {
         self.inner
             .state()
             .table
-            .retain(media, self.inner.home, shared)
+            .retain(media, self.inner.home, shared, self.inner.pool.envelope())
     }
 
     /// The checkpoint's manifest was not published: every planned slot stays live.

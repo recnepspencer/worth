@@ -34,3 +34,56 @@ fn a_reveal_policy_trusting_no_issuer_refuses_the_open() {
         })
     ));
 }
+
+#[test]
+fn store_settings_are_validated_before_a_host_creates_media() {
+    use super::fixture::Drive;
+    use worth_query_host::{Media, StoreConfig, StoreError};
+    for invalid in [
+        StoreConfig::new(HOME).with_segment_bytes(4095),
+        StoreConfig::new(HOME).with_blob_segment_bytes(127 << 10),
+        StoreConfig::new(HOME).with_blob_batch_bytes(63 << 10),
+        StoreConfig::new(HOME).with_blob_compaction_dead_percent(101),
+    ] {
+        let disk = RamDisk::new();
+        let cfg = HomeConfig::from_store(invalid, clock(), CursorKey::new([7; 32]));
+        assert!(matches!(Home::<Drive>::open(RamMedia::new(&disk), cfg),
+            Err(Error::Store(error)) if matches!(*error, StoreError::InvalidConfig { .. })));
+        assert!(RamMedia::new(&disk).list("").unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_private_budget_replaces_a_shared_pool_and_preserves_store_policy_on_reopen() {
+    use super::fixture::{issuer, principal, Invoice, EDITOR};
+    use worth_query_host::{BatchingPolicy, SharedCachePool, StorageBudgetEnvelope, StoreConfig};
+
+    let disk = RamDisk::new();
+    let pool = SharedCachePool::new(StorageBudgetEnvelope::default());
+    let budget = StorageBudgetEnvelope::new(8 << 20, 1 << 20, 2 << 20, 1 << 20).unwrap();
+    let policy = BatchingPolicy::default().with_admission(1, 1).unwrap();
+    let storage = StoreConfig::new(HOME)
+        .with_batching(policy)
+        .with_blob_batch_bytes(64 << 10);
+    let cfg = HomeConfig::from_store(storage, clock(), CursorKey::new([7; 32]))
+        .action_issuer::<Invoice, _>(issuer())
+        .cache_pool(pool.clone())
+        .storage_budget(budget);
+    {
+        let (home, _) = Home::<Cad>::open(RamMedia::new(&disk), cfg.clone()).unwrap();
+        assert_eq!(home.storage().storage_budget(), budget);
+        let editor = principal(&home, "editor", EDITOR);
+        let session = home.session(editor).unwrap();
+        let mut upload = session.blobs().writer().unwrap();
+        upload.push(&vec![9; 64 << 10]).unwrap();
+        assert_eq!(upload.durable_len(), 64 << 10);
+        upload.abort().unwrap();
+        drop(session);
+        home.close().unwrap();
+    }
+    // A single-record batch cannot combine the incarnation with an action.
+    let (home, report) =
+        Home::<Cad>::open(RamMedia::new(&disk), cfg.cache_pool(pool.clone())).unwrap();
+    assert!(report.writer_active);
+    assert_eq!(home.storage().storage_budget(), pool.envelope());
+}

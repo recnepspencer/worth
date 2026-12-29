@@ -227,6 +227,7 @@ pub(crate) fn inspect(
     home: HomeId,
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
+    envelope: crate::StorageBudgetEnvelope,
 ) -> Result<(PendingRecovery, PageTable), Error> {
     let (previous, tail) = admitted_manifest(media, home, floor, mode)?;
     let scan = scan::scan(media, &previous)?;
@@ -240,7 +241,7 @@ pub(crate) fn inspect(
             name: "committed home".into(),
         });
     }
-    let table = load_pages(media, &previous)?;
+    let table = load_pages(media, &previous, envelope)?;
     let arena = table.arena();
     let epoch = RecoveryEpoch::new(previous.epoch).next()?;
     Ok((
@@ -331,7 +332,11 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
 
 /// Open the published index lazily before reserving the epoch. A broken
 /// index header or root table must not advance the manifest or discard other indexes.
-pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
+pub(crate) fn load_pages(
+    media: &dyn Media,
+    manifest: &Manifest,
+    envelope: crate::StorageBudgetEnvelope,
+) -> Result<PageTable, Error> {
     if manifest.page_index == 0 {
         return Ok(PageTable::default());
     }
@@ -342,5 +347,6 @@ pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageT
         manifest.home,
         manifest.page_index,
         &manifest.roots,
+        envelope,
     )
 }

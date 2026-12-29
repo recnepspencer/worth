@@ -1066,6 +1066,13 @@ read once in passing leaves the working set in place. Room for a decoded
 node is made only from clean, unpinned entries. When there is none, the
 reader keeps the node it decoded and the cache does not.
 
+A store selects a private envelope or a shared pool. The last selection
+determines the envelope for both pages and the WAL. A pool uses one shard
+per 4 MiB of cache, clamped to 4–64 shards. The per-open index metadata
+cache uses one leaf block and one internal block per 4 MiB, clamped to
+1–64 pairs, plus four child lists and 128 child references per pair.
+These metadata entries are separate from the frame and decoded-node budget.
+
 ### Exact offline checkpoint backup
 
 `HomeStorage::backup` admits a pinned snapshot for the entire operation.
@@ -1872,8 +1879,14 @@ another try. An extension that loses a race for the archive manifest is
 therefore offered again at the next publication or ping at the latest, ten
 seconds on. The stream shares the mio reactor with ordinary
 subscriptions and never installs a projection or a permanent retention hold.
-The bounded Store transfer accepts at most 32 MiB and 32,768 parts, including
-the checkpoint or a single frame with its dependencies.
+Each Store packet carries at most 32 MiB. Larger checkpoints and extensions
+travel in 16 MiB parts. Each peer applies its own replica recovery limits
+to a checkpoint or a record's dependencies. The defaults are 32,768
+inventory entries, 1 GiB of physical bytes and 1 GiB of logical bytes.
+The WAL protocol separately bounds each commit at 1 GiB. A receiver replies
+to a blob inventory in bitmap windows of up to 4 KiB each, bound to the
+same point and inventory digest. Only the complete transfer advances the
+durable point.
 
 ### Binary projections
 

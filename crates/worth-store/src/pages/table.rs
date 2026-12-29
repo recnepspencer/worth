@@ -86,9 +86,10 @@ impl PageTable {
         home: HomeId,
         index_id: u64,
         expected_roots: &[PageRef],
+        envelope: crate::StorageBudgetEnvelope,
     ) -> Result<Self, Error> {
         let ctx = IndexContext::new(home, index_id);
-        let (disk, free_hints) = DiskIndex::open(media, name, ctx, expected_roots)?;
+        let (disk, free_hints) = DiskIndex::open(media, name, ctx, expected_roots, envelope)?;
         let (slot_count, min_new_generation) = (disk.slot_count(), disk.min_new_generation());
         let has_unscanned_disk_free = disk.free_count() > worth_id::usize_to_u64(free_hints.len());
         let mut free = BTreeMap::new();
@@ -131,15 +132,12 @@ impl PageTable {
         self.disk.as_ref().map(|disk| disk.meta.ctx)
     }
 
-    pub(super) fn disk_caches(&self) -> (BlockCache, InternalCache, ChildrenCache) {
+    pub(super) fn disk_caches(
+        &self,
+        envelope: crate::StorageBudgetEnvelope,
+    ) -> (BlockCache, InternalCache, ChildrenCache) {
         self.disk.as_ref().map_or_else(
-            || {
-                (
-                    BlockCache::default(),
-                    InternalCache::default(),
-                    ChildrenCache::default(),
-                )
-            },
+            || super::index_cache::empty(envelope),
             DiskIndex::snapshot_caches,
         )
     }

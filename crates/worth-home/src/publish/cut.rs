@@ -337,7 +337,11 @@ impl Home {
                 };
                 let cost = if let Decided::Ready(prepared) = &decided {
                     let cost = changes(&prepared.staged);
-                    if cut.batch.full(prepared.log.bytes().len(), used + cost) {
+                    if cut.batch.full(
+                        self.store().batching(),
+                        prepared.log.bytes().len(),
+                        used + cost,
+                    ) {
                         break;
                     }
                     cost

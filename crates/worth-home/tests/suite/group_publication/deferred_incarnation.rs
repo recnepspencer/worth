@@ -5,7 +5,7 @@ use crate::suite::fixture::NODE;
 use worth_home::HomeConfig;
 use worth_id::HomeId;
 use worth_relational::Schema;
-use worth_store::Store;
+use worth_store::BatchingPolicy;
 use worth_value::{ManualClock, MonotonicInstant};
 
 /// Parks the first wall sample after arming.
@@ -58,10 +58,13 @@ fn a_full_group_behind_a_refused_first_action_logs_with_the_deferred_incarnation
     let owner = home.clone();
     let lead = spawn(move || owner.commit(leader));
     source.gate.await_parked();
-    let workers: Vec<_> = (0..Store::MAX_BATCH_RECORDS)
+    let workers: Vec<_> = (0..BatchingPolicy::default().max_batch_records())
         .map(|_| enqueue(&home, created(&home)))
         .collect();
-    assert_eq!(home.queued_commits(), Store::MAX_BATCH_RECORDS);
+    assert_eq!(
+        home.queued_commits(),
+        BatchingPolicy::default().max_batch_records()
+    );
     // The observation expires before the leader's sample: it logs nothing.
     source.time.advance(Duration::from_secs(5)).unwrap();
     source.gate.release();

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_store::{
-    BackupCut, BackupRequest, Durability, Error, ExportCursor, Media, MediaOp, PageRef, RamDisk,
-    RamMedia, RecoveryLimits, ReplicaBinding, ReplicaConfig, ReplicaStore, Store, StoreSource,
+    BackupCut, Durability, Error, ExportCursor, Media, MediaOp, PageRef, RamDisk, RamMedia,
+    ReplicaBinding, ReplicaConfig, ReplicaStore, Store, StoreSource,
 };
 
 use super::lean_vector;
@@ -222,12 +222,7 @@ fn replica_checkpoint_and_single_manifest_import_matches_the_lean_vector() {
         channel: [4; 32],
         authority: [5; 32],
     };
-    let req = BackupRequest {
-        attempt: binding.channel,
-        deployment: [9; 32],
-        limits: RecoveryLimits::default(),
-    };
-    let (mut cursor, base) = ExportCursor::base_part(&primary, binding, req, |dst, r| {
+    let (mut cursor, base) = ExportCursor::base_part(&primary, binding, [9; 32], |dst, r| {
         let mut parts = dst.begin(r)?;
         let top = parts.page(b"base-10", &[])?;
         parts.finish(

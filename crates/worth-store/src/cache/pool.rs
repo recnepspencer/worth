@@ -4,17 +4,14 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use worth_id::{usize_to_u64, HomeId};
+use worth_id::{usize_to_u64, HomeId, NonEmpty};
 
 use crate::cache::decoded::Evicted;
 use crate::cache::entry::{FrameKey, NewFrame};
 use crate::cache::shard::Shard;
 use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
 
-/// How many independently locked shards the cache has.
-pub const CACHE_SHARDS: usize = 16;
-
-/// The cache: 16 independently locked two-tier CLOCK shards holding page
+/// A cache of independently locked two-tier CLOCK shards holding page
 /// frames keyed by `(HomeId, page slot)`, and beside them the nodes each
 /// [`crate::DecodedCache`] decoded from those pages. Frames and nodes share
 /// one ceiling, `cache_bytes`, and one eviction policy.
@@ -35,7 +32,8 @@ pub struct SharedCachePool {
 
 struct PoolInner {
     envelope: StorageBudgetEnvelope,
-    shards: [Mutex<Shard>; CACHE_SHARDS],
+    slice: StorageBudgetEnvelope,
+    shards: NonEmpty<Mutex<Shard>>,
     pinned: Mutex<u64>,
     decoded_caches: AtomicU64,
 }
@@ -64,10 +62,16 @@ pub struct CacheStats {
 
 impl SharedCachePool {
     pub fn new(envelope: StorageBudgetEnvelope) -> Self {
-        let shards = std::array::from_fn(|id| Mutex::new(Shard::new(id)));
+        let shards = NonEmpty::new(
+            Mutex::new(Shard::new(0)),
+            (1..envelope.shard_count())
+                .map(|id| Mutex::new(Shard::new(id)))
+                .collect(),
+        );
         Self {
             inner: Arc::new(PoolInner {
                 envelope,
+                slice: envelope.for_shard(),
                 shards,
                 pinned: Mutex::new(0),
                 decoded_caches: AtomicU64::new(0),
@@ -79,11 +83,19 @@ impl SharedCachePool {
         self.inner.envelope
     }
 
+    pub fn shard_count(&self) -> usize {
+        self.inner.shards.len()
+    }
+
+    pub(super) fn shard_envelope(&self) -> StorageBudgetEnvelope {
+        self.inner.slice
+    }
+
     /// The shard a home's page slot lives in: a fixed FNV-1a mix of the
     /// home and slot, so the placement never depends on process or thread
     /// state.
     pub fn shard_of(&self, home: HomeId, slot: u64) -> usize {
-        shard_index(home, slot)
+        shard_index(home, slot, self.shard_count())
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -122,11 +134,14 @@ impl SharedCachePool {
 
     /// The shard a page slot's frame and decoded nodes live in.
     pub(super) fn shard_for(&self, home: HomeId, slot: u64) -> MutexGuard<'_, Shard> {
-        let shards = &self.inner.shards;
-        let [first, ..] = shards;
-        // `shard_index` is a residue modulo `CACHE_SHARDS`, so it always
-        // names one of the shards and the first is never substituted.
-        lock(shards.get(shard_index(home, slot)).unwrap_or(first))
+        let (first, rest) = self.inner.shards.split_first();
+        let index = self.shard_of(home, slot);
+        lock(
+            index
+                .checked_sub(1)
+                .and_then(|i| rest.get(i))
+                .unwrap_or(first),
+        )
     }
 
     pub(crate) fn lookup(&self, key: FrameKey, generation: u64) -> Option<Arc<[u8]>> {
@@ -136,7 +151,7 @@ impl SharedCachePool {
     /// Admits a frame. The caller drops `evicted` once it holds no lock a
     /// decoded node's drop could take: its page table's above all.
     pub(crate) fn insert(&self, frame: NewFrame, evicted: &mut Evicted) -> Result<(), Error> {
-        let envelope = self.inner.envelope.for_shard();
+        let envelope = self.shard_envelope();
         self.shard(frame.key).insert(&envelope, frame, evicted)
     }
 
@@ -215,11 +230,11 @@ pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn shard_index(home: HomeId, slot: u64) -> usize {
+fn shard_index(home: HomeId, slot: u64, count: usize) -> usize {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in home.to_bytes().into_iter().chain(slot.to_le_bytes()) {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    // A residue modulo `CACHE_SHARDS` always fits `usize`.
-    usize::try_from(hash % usize_to_u64(CACHE_SHARDS)).unwrap_or(0)
+    // A residue modulo the shard count always fits `usize`.
+    usize::try_from(hash % usize_to_u64(count)).unwrap_or(0)
 }

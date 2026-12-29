@@ -52,19 +52,21 @@ mod media;
 mod page_ref;
 mod pages;
 mod recovery;
+mod recovery_limits;
+pub use recovery_limits::RecoveryLimits;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
 pub use replica::{
     BlobNeedResume, ExportCursor, HeldParts, ReplicaPageWriter, ReplicaResume, ReplicaStore,
-    ReplicaTransfer, ReseedReason, REPLICA_PART_BYTES,
+    ReplicaTransfer, ReseedReason,
 };
 mod store;
 mod wal;
 
 pub use archive::{
     AnchorRequest, ArchivePlan, AuditInterval, AuditPackage, AuditSigner, BackupArchive, BackupCut,
-    BackupParts, BackupReceipt, BackupRequest, RecoveryLimits, RecoveryPoint, SignedAnchor,
-    VerifiedBase, VerifiedChain, VerifiedCheckpoint,
+    BackupParts, BackupReceipt, BackupRequest, RecoveryPoint, SignedAnchor, VerifiedBase,
+    VerifiedChain, VerifiedCheckpoint,
 };
 pub use backup_id::BackupId;
 pub use blob::{
@@ -74,7 +76,6 @@ pub use blob::{
 };
 pub use cache::{
     CacheStats, DecodedCache, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage,
-    CACHE_SHARDS,
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use cluster::{
@@ -83,7 +84,7 @@ pub use cluster::{
 };
 pub use config::{
     ReplicaConfig, StoreConfig, DEFAULT_MAX_COMMIT_BYTES, DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
-    MAX_PROTOCOL_COMMIT_BYTES,
+    MAX_PROTOCOL_COMMIT_BYTES, REPLICA_PART_BYTES,
 };
 pub use crc32c::crc32c;
 pub use durability::{
@@ -105,6 +106,6 @@ pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{
     ArchiveControl, CoveredRange, DurableRange, SnapshotDirectory, Store, StoreSource,
 };
-pub use wal::{AdmissionClass, WalGroupCommitPolicy, WAL_DIR};
+pub use wal::{AdmissionClass, BatchingPolicy, WAL_DIR};
 pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
 pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

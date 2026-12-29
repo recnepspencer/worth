@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use worth_store::{
     Durability, Error, MediaOp, PageRef, RamDisk, RamMedia, SharedCachePool, StorageBudgetEnvelope,
-    Store, CACHE_SHARDS,
+    Store,
 };
 
 use crate::{config, home, open_ram, Landing, ScriptedMedia};
 
-/// 64 KiB of frames: 4 KiB per shard.
+/// 64 KiB of frames: 16 KiB per shard.
 fn tight() -> StorageBudgetEnvelope {
     StorageBudgetEnvelope::new(64 << 10, 32 << 10, 16 << 10, 64 << 10).unwrap()
 }
@@ -35,7 +35,7 @@ fn a_shard_full_of_pinned_frames_refuses_within_two_clock_laps() {
         }
         assert!(
             pins.len() < 64,
-            "a 4 KiB shard cannot hold 64 frames of 300 bytes"
+            "a 16 KiB shard cannot hold 64 frames of 300 bytes"
         );
     };
     let stats = pages.cache_pool().stats();
@@ -96,7 +96,7 @@ fn stores_sharing_one_pool_never_read_each_others_frames() {
     assert_eq!(&*a.pages().read(page_a).unwrap(), b"from a");
     assert_eq!(&*b.pages().read(page_b).unwrap(), b"from b");
     assert_eq!(pool.stats().frames, 2);
-    assert_eq!(CACHE_SHARDS, 16);
+    assert_eq!(pool.shard_count(), 16);
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn a_write_whose_saturated_write_back_fails_admits_nothing_and_fuses_the_store()
         }
         Ok(())
     });
-    let roomy_dirty = StorageBudgetEnvelope::new(64 << 10, 4 << 10, 60 << 10, 64 << 10).unwrap();
+    let roomy_dirty = StorageBudgetEnvelope::new(64 << 10, 0, 64 << 10, 64 << 10).unwrap();
     let (store, _) = Store::open(media, config(1).with_envelope(roomy_dirty)).unwrap();
     let pages = store.pages();
     failing.store(true, Ordering::SeqCst);
@@ -233,7 +233,7 @@ fn a_write_whose_saturated_write_back_fails_admits_nothing_and_fuses_the_store()
             Ok(page) => written.push(page),
             Err(error) => break error,
         }
-        assert!(written.len() <= CACHE_SHARDS, "two frames share a shard");
+        assert!(written.len() <= 20, "five frames fill a 16 KiB shard");
     };
     assert!(matches!(refused, Error::Crashed), "{refused:?}");
     assert_eq!(
@@ -267,7 +267,7 @@ fn a_reopened_home_reclaims_the_frames_its_crashed_open_left_dirty() {
     let mut shards = Vec::new();
     let lost = loop {
         let page = store.pages().write(&[7; 3000], &[]).unwrap();
-        if shards.contains(&shard(page)) {
+        if shards.iter().filter(|&&id| id == shard(page)).count() == 4 {
             break page;
         }
         shards.push(shard(page));
@@ -287,4 +287,62 @@ fn a_reopened_home_reclaims_the_frames_its_crashed_open_left_dirty() {
         < lost.slot()
     {}
     assert!(pool.stats().resident_bytes <= pool.envelope().cache_bytes());
+}
+
+#[test]
+fn last_cache_selection_binds_frames_and_wal_spill_together() {
+    let private = StorageBudgetEnvelope::new(1 << 20, 0, 64 << 10, 0).unwrap();
+    let pool = SharedCachePool::new(StorageBudgetEnvelope::default());
+    for shared in [false, true] {
+        let cfg = if shared {
+            config(1)
+                .with_envelope(private)
+                .with_cache_pool(pool.clone())
+        } else {
+            config(1)
+                .with_cache_pool(pool.clone())
+                .with_envelope(private)
+        };
+        let (store, _) = open_ram(&RamDisk::new(), cfg);
+        store.pages().write(b"one", &[]).unwrap();
+        assert_eq!(pool.stats().frames, usize::from(shared));
+        let before = store.media_counters();
+        drop(
+            store
+                .commit(b"pending", Durability::MemoryOnly, ())
+                .unwrap(),
+        );
+        assert_eq!(
+            store.media_counters().since(&before).writes,
+            u64::from(!shared)
+        );
+    }
+}
+
+#[test]
+fn index_blocks_and_child_lists_scale_with_the_open_envelope() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let child = store.pages().write(b"child", &[]).unwrap();
+    let parent = store.pages().write(b"parent", &[child; 129]).unwrap();
+    let mut other = parent;
+    for _ in 0..128 {
+        other = store.pages().write(b"next group", &[]).unwrap();
+    }
+    let root = store.pages().write(b"root", &[parent, other]).unwrap();
+    store.checkpoint(&[root], store.last_lsn()).unwrap();
+    drop(store);
+
+    for (budget, misses) in [(tight(), true), (StorageBudgetEnvelope::default(), false)] {
+        let (store, _) = open_ram(&disk, config(1).with_envelope(budget));
+        let pages = store.pages();
+        assert_eq!(pages.children(parent).unwrap(), [child; 129]);
+        let before = store.media_counters();
+        assert_eq!(pages.children(parent).unwrap(), [child; 129]);
+        assert_eq!(store.media_counters().since(&before).reads > 0, misses);
+        assert!(pages.children(other).unwrap().is_empty());
+        let before = store.media_counters();
+        assert!(pages.children(child).unwrap().is_empty());
+        assert_eq!(store.media_counters().since(&before).reads > 0, misses);
+    }
 }

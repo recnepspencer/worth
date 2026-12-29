@@ -195,15 +195,30 @@ pub(super) fn replay_prefix(
 /// memory-only branch). Claims of the previous process stay fenced: every cut decides on the new
 /// incarnation, and deadline reads and the census already count it. Only references are read, so
 /// a cold root loads nothing.
-fn deferrable(store: &Store, root: &DbRoot) -> Result<bool, Error> {
+fn deferrable(
+    store: &Store,
+    root: &DbRoot,
+    declarations: &Declarations,
+    incarnation: u64,
+) -> Result<bool, Error> {
     if store.epoch_reserved() || !root.reference(MAIN)?.is_live() {
         return Ok(false);
     }
-    Ok(!root.branches.values().any(|reference| {
-        reference.gesture.is_some()
-            || reference.gesture_of.is_some()
-            || reference.durability == worth_relational::DurabilityPolicy::MemoryOnly
-    }))
+    // The deferred incarnation must fit ahead of the first action.
+    let policy = store.batching();
+    if policy.max_batch_records() < 2 {
+        return Ok(false);
+    }
+    let first = crate::publish::record(
+        declarations.incarnation(incarnation, None),
+        store.max_commit_bytes(),
+    )?;
+    Ok(first.bytes().len() <= policy.max_batch_bytes()
+        && !root.branches.values().any(|reference| {
+            reference.gesture.is_some()
+                || reference.gesture_of.is_some()
+                || reference.durability == worth_relational::DurabilityPolicy::MemoryOnly
+        }))
 }
 impl Home {
     pub fn open(
@@ -245,9 +260,9 @@ impl Home {
             .map(|request| Genesis::enroll(&schema, request))
             .transpose()?;
         let (store, recovered) =
-            Store::open_admitted(source, config.store(), |reader, roots, records| {
+            Store::open_admitted(source, config.storage.clone(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, &declarations, config.home)
+                rebuild(reader, roots, records, &schema, &declarations, config.id())
             })?;
         let Rebuilt {
             root,
@@ -262,7 +277,9 @@ impl Home {
         for (lsn, refs) in charges {
             store.recover_archive_blobs(lsn, refs)?;
         }
-        let deferred = !checkpoint_before_open && bootstrap.is_none() && deferrable(&store, &root)?;
+        let deferred = !checkpoint_before_open
+            && bootstrap.is_none()
+            && deferrable(&store, &root, &declarations, incarnation)?;
         let home = Self::assemble(
             store,
             schema,

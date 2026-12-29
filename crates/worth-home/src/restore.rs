@@ -21,7 +21,7 @@ fn isolation(
     config: &HomeConfig,
     (parent, deployment, release): Identity,
 ) -> Result<[u8; 32], Error> {
-    if config.home == parent {
+    if config.id() == parent {
         return Err(Error::EnvironmentForkSharesHome { home: parent });
     }
     config.check_release(deployment, release)?;
@@ -29,7 +29,7 @@ fn isolation(
         .framed(b"isolated")
         .fixed(&crate::inventory::recovery_lineage(parent, deployment))
         .fixed(&release)
-        .fixed(&config.home.to_bytes())
+        .fixed(&config.id().to_bytes())
         .finish())
 }
 
@@ -132,7 +132,7 @@ impl Home {
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
         effects::prepare_child(&mut root, &config, floor, changes)?;
         let declarations = Declarations::installed(&schema)?;
-        let (store, _) = Store::open_above(destination, config.store(), floor)?;
+        let (store, _) = Store::open_above(destination, config.storage.clone(), floor)?;
         let top = checkpoint::seed(
             &store,
             Some(binding),
@@ -143,7 +143,7 @@ impl Home {
         let (root, clock) = load(
             store.checkpoint_reader()?,
             &[top],
-            config.home,
+            config.id(),
             &declarations,
             binding,
         )?;
@@ -171,11 +171,11 @@ impl Home {
             return Err(Error::Schema("isolated reopen requires existing media"));
         }
         let (store, (root, clock)) =
-            Store::open_admitted(source, config.store(), |reader, roots, records| {
+            Store::open_admitted(source, config.storage.clone(), |reader, roots, records| {
                 if !records.is_empty() || reader.archive_after().is_some() {
                     return Err(Error::Corrupt("unexpected isolated journal"));
                 }
-                load(reader, roots, config.home, &declarations, binding)
+                load(reader, roots, config.id(), &declarations, binding)
             })?;
         let incarnation = root.incarnation.get();
         Self::assemble(

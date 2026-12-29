@@ -20,7 +20,6 @@ use crate::{
 };
 pub use checkpoint::ReplicaPageWriter;
 pub use packet::ReplicaTransfer;
-pub use parts::REPLICA_PART_BYTES;
 pub use resume::{BlobNeedResume, HeldParts, ReplicaResume};
 use std::sync::Arc;
 pub use transfer::ExportCursor;
@@ -55,9 +54,7 @@ impl ReplicaStore {
         let home = config.home;
         let replica_config = config.replica();
         let mut config = config;
-        if let Some(pool) = config.pool.take() {
-            config.envelope = pool.envelope();
-        }
+        config.isolate_cache();
         let crate::store::Opening {
             media,
             pending: (manifest, state),
@@ -65,8 +62,8 @@ impl ReplicaStore {
             blobs,
             repairs,
             open_wal,
-        } = Store::recovered(source, &config, |media, mode| {
-            Self::enroll(media, mode, home, binding)
+        } = Store::recovered(source, &config, |media, mode, envelope| {
+            Self::enroll(media, mode, home, binding, envelope)
         })?;
         for repair in repairs {
             repair.apply(media.as_ref())?;
@@ -99,6 +96,7 @@ impl ReplicaStore {
         mode: Option<DirectoryMode>,
         home: worth_id::HomeId,
         binding: ReplicaBinding,
+        envelope: crate::StorageBudgetEnvelope,
     ) -> Result<
         (
             (Manifest, ReplicaEnrollment),
@@ -132,7 +130,7 @@ impl ReplicaStore {
             .replica
             .filter(|s| s.binding == binding && manifest.home == home)
             .ok_or(Error::ReplicaRole)?;
-        let table = load_pages(media, &manifest)?;
+        let table = load_pages(media, &manifest, envelope)?;
         let epoch = crate::store::OpenEpoch::Standalone(manifest.epoch);
         Ok(((manifest, state), table, epoch))
     }
@@ -185,6 +183,10 @@ impl ReplicaStore {
         }
         Ok(())
     }
+    pub fn recovery_limits(&self) -> crate::RecoveryLimits {
+        self.replica_config.recovery_limits()
+    }
+
     pub fn point(&self) -> Option<ReplicaPoint> {
         (self.state.role != Role::InstallingReplica).then_some(self.state.durable)
     }
@@ -253,9 +255,9 @@ impl ReplicaStore {
         if !matches!(kind, 1 | parts::BASE_PART) || self.reseed().is_some() {
             return Err(Error::ReplicaRole);
         }
-        let limits = ReplicaTransfer::limits();
+        let limits = self.recovery_limits();
         let (verified, claimed) = if kind == parts::BASE_PART {
-            let part = parts::Part::read(kind, input)?;
+            let part = parts::Part::read(kind, input, self.replica_config)?;
             if self.point().is_some() {
                 self.classify_redelivered_base(part.point)?;
                 return Ok(None);
@@ -274,6 +276,13 @@ impl ReplicaStore {
             )?;
             (verified, Some(part.point))
         } else {
+            let total = worth_id::usize_to_u64(input.rest().len());
+            if total > limits.max_bytes {
+                return Err(Error::TooLarge {
+                    bytes: total,
+                    limit: limits.max_bytes,
+                });
+            }
             let target = (self.state.role == Role::InstallingReplica).then_some(&self.blobs);
             let verified = crate::BackupArchive::unpack_replica_base(
                 &mut input.rest(),
@@ -319,7 +328,7 @@ impl ReplicaStore {
         }
         let _pins = self.blobs.pin_charges(base.blobs())?;
         self.blobs.persist_index()?;
-        let top = base.rehydrate(&self.pages, ReplicaTransfer::limits())?;
+        let top = base.rehydrate(&self.pages, self.recovery_limits())?;
         let ckpt = self.pages.checkpoint(&[top], 1)?;
         self.manifest.roots = vec![top];
         self.manifest.page_index = 1;

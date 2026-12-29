@@ -17,7 +17,7 @@ use worth_id::usize_to_u64;
 use crate::blob::copy::held_matches;
 use crate::blob::object::ObjectRecord;
 use crate::blob::{BlobId, BlobPin, BlobStore, ChunkId};
-use crate::{BlobCharges, Error};
+use crate::{BlobCharges, Error, RecoveryLimits};
 pub(crate) use session::reject_overlay;
 use session::{check_limit, read_chunk_frame, read_u32, IngestSession};
 
@@ -44,6 +44,23 @@ pub struct BlobTransferNeed {
 }
 
 impl BlobTransferOffer {
+    /// The same inventory bounds apply at negotiation, packing and ingest.
+    pub(crate) fn admit_direct(
+        &self,
+        limits: RecoveryLimits,
+        encoded_bytes: usize,
+    ) -> Result<BTreeSet<ChunkId>, Error> {
+        check_limit(
+            usize_to_u64(DIRECT_MAGIC.len() + 8 + encoded_bytes),
+            limits.max_bytes,
+        )?;
+        check_limit(self.total_logical_bytes(), limits.max_logical_bytes)?;
+        let unique = self.unique_chunks();
+        let parts = usize_to_u64(self.blobs.len()).saturating_add(usize_to_u64(unique.len()));
+        check_limit(parts, limits.max_parts)?;
+        Ok(unique)
+    }
+
     pub fn blob_count(&self) -> usize {
         self.blobs.len()
     }
@@ -189,17 +206,13 @@ impl BlobStore {
         offer: &BlobTransferOffer,
         need: &BlobTransferNeed,
         out: &mut (dyn FnMut(&[u8]) -> Result<(), Error> + '_),
-        (max_parts, max_bytes, max_logical_bytes): (u64, u64, u64),
+        limits: RecoveryLimits,
     ) -> Result<(), Error> {
-        check_limit(offer.total_logical_bytes(), max_logical_bytes)?;
-        let allowed = offer.unique_chunks();
-        let parts = usize_to_u64(offer.blobs.len()).saturating_add(usize_to_u64(allowed.len()));
-        check_limit(parts, max_parts)?;
         let offer_bytes = offer.to_bytes()?;
+        let allowed = offer.admit_direct(limits, offer_bytes.len())?;
         let offer_len = u32::try_from(offer_bytes.len()).map_err(|_| Error::Exhausted)?;
         let chunk_count = u32::try_from(need.chunks.len()).map_err(|_| Error::Exhausted)?;
         let mut sent = usize_to_u64(DIRECT_MAGIC.len() + 4 + offer_bytes.len() + 4);
-        check_limit(sent, max_bytes)?;
         out(DIRECT_MAGIC)?;
         out(&offer_len.to_le_bytes())?;
         out(&offer_bytes)?;
@@ -213,7 +226,7 @@ impl BlobStore {
             sent = sent
                 .checked_add(CHUNK_FRAME_OVERHEAD + u64::from(len))
                 .ok_or(Error::Exhausted)?;
-            check_limit(sent, max_bytes)?;
+            check_limit(sent, limits.max_bytes)?;
             out(chunk_id)?;
             out(&len.to_le_bytes())?;
             out(&bytes)?;
@@ -221,24 +234,12 @@ impl BlobStore {
         Ok(())
     }
 
-    /// Packs an empty blob closure (`0` blobs, `0` chunks) in one pass.
-    pub(crate) fn pack_empty_direct(
-        out: &mut (dyn FnMut(&[u8]) -> Result<(), Error> + '_),
-    ) -> Result<(), Error> {
-        let offer_bytes = BlobTransferOffer::default().to_bytes()?;
-        let offer_len = u32::try_from(offer_bytes.len()).map_err(|_| Error::Exhausted)?;
-        out(DIRECT_MAGIC)?;
-        out(&offer_len.to_le_bytes())?;
-        out(&offer_bytes)?;
-        out(&0u32.to_le_bytes())
-    }
-
     /// Streams a single-pass direct wire closure (carrying all or only the
     /// receiver-needed subset of chunks) into this store under a staging lease.
     pub(crate) fn ingest_direct(
         &self,
         input: &mut dyn Read,
-        (max_parts, max_bytes, max_logical_bytes): (u64, u64, u64),
+        limits: RecoveryLimits,
     ) -> Result<(BlobCharges, Vec<BlobPin>), Error> {
         reject_overlay(self)?;
         let mut magic = [0u8; 8];
@@ -257,7 +258,7 @@ impl BlobStore {
             .checked_add(offer_len)
             .and_then(|n| n.checked_add(4))
             .ok_or(Error::Exhausted)?;
-        check_limit(read_bytes, max_bytes)?;
+        check_limit(read_bytes, limits.max_bytes)?;
         let mut offer_buf = Vec::new();
         input
             .take(offer_len)
@@ -267,10 +268,7 @@ impl BlobStore {
             return Err(Error::corrupt("blob stream", 0, "short blob offer"));
         }
         let offer = BlobTransferOffer::from_bytes(&offer_buf)?;
-        check_limit(offer.total_logical_bytes(), max_logical_bytes)?;
-        let unique = offer.unique_chunks();
-        let parts = usize_to_u64(offer.blobs.len()).saturating_add(usize_to_u64(unique.len()));
-        check_limit(parts, max_parts)?;
+        let unique = offer.admit_direct(limits, offer_buf.len())?;
         let chunk_count = read_u32(input, "blob stream")?;
         if usize::try_from(chunk_count).map_or(true, |n| n > unique.len()) {
             return Err(Error::corrupt("blob stream", 0, "chunk count mismatch"));
@@ -284,7 +282,7 @@ impl BlobStore {
                 read_bytes = read_bytes
                     .checked_add(CHUNK_FRAME_OVERHEAD + usize_to_u64(bytes.len()))
                     .ok_or(Error::Exhausted)?;
-                check_limit(read_bytes, max_bytes)?;
+                check_limit(read_bytes, limits.max_bytes)?;
                 if !unique.contains(&id) || !seen.insert(id) {
                     return Err(Error::corrupt(
                         "blob stream",
