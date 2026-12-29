@@ -2,8 +2,8 @@
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    Direction, EntityId, EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, Watch,
-    WorthBinaryValue, WorthEntity, WorthRelation, WorthSchema,
+    Direction, EntityId, EntityRef, FieldDecl, NameStanding, PersistentNameId, ProgramDecl,
+    ProgramParts, References, Watch, WorthBinaryValue, WorthEntity, WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -203,9 +203,43 @@ fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule
     }
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "plan.drawing")]
+pub struct Drawing {
+    #[worth(named(standing = state))]
+    pub pick: PersistentNameId,
+    pub state: NameStanding,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.datum", disclosed_with = Drawing)]
+pub struct Datum {
+    pub drawing: EntityRef<Drawing>,
+    #[worth(named(standing = state))]
+    pub target: PersistentNameId,
+    pub state: NameStanding,
+}
+
+#[test]
+fn a_classless_named_reference_is_refused_at_assembly() {
+    let parts = ProgramParts::new().entities(&[Drawing::ENTITY]);
+    let error = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("pick"), "{message}");
+    assert!(
+        message.contains("named reference requires a disclosure class"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_disclosure_class_owner_and_member_can_both_store_checked_names() {
+    let parts = ProgramParts::new().entities(&[Drawing::ENTITY, Datum::ENTITY]);
+    ProgramDecl::assemble("plan", 1, &parts).unwrap();
+}
+
 #[test]
 fn a_name_needs_a_disclosure_safe_standing_or_a_historical_reason() {
-    use worth_query_decl::{NameStanding, PersistentNameId};
     const NAME: FieldDecl = FieldDecl::of::<PersistentNameId>("pick");
     const CHECKED: FieldDecl = NAME.named::<PersistentNameId>(1);
     const ORPHAN: FieldDecl = FieldDecl::of::<NameStanding>("state");
@@ -217,8 +251,8 @@ fn a_name_needs_a_disclosure_safe_standing_or_a_historical_reason() {
     assert_eq!(Option::<PersistentNameId>::REFERENCES, References::Present);
     assert!(admit(const { &[Task::ENTITY.fields(&[NAME])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[ORPHAN])] }).is_err());
-    assert!(admit(const { &[Task::ENTITY.fields(&[CHECKED])] }).is_err());
-    assert!(admit(const { &[Task::ENTITY.fields(&[PRIVATE, STATE])] }).is_err());
-    admit(const { &[Task::ENTITY.fields(&[PRIVATE, HIDDEN])] }).unwrap();
+    assert!(admit(const { &[Drawing::ENTITY.fields(&[CHECKED]), Datum::ENTITY] }).is_err());
+    assert!(admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, STATE]), Datum::ENTITY] }).is_err());
+    admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, HIDDEN]), Datum::ENTITY] }).unwrap();
     admit(const { &[Task::ENTITY.fields(&[HISTORICAL])] }).unwrap();
 }

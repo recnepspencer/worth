@@ -21,13 +21,17 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 
 /// A persistent entity name expected to belong to scheme `S`. The id
 /// carries no authority. Settlement verifies the birth and scheme.
+/// The referencing entity must own a disclosure class or belong to one.
 ///
 /// ```
-/// use worth_query_decl::{NamedRef, NameStanding, PersistentNameId, WorthNameRole,
+/// use worth_query_decl::{EntityRef, NamedRef, NameStanding, PersistentNameId, WorthNameRole,
 ///     WorthNamingScheme, WorthSchema};
 /// #[derive(WorthSchema)]
-/// #[worth(entity = "drawing.face")]
-/// pub struct Face { pub area: u64 }
+/// #[worth(entity = "drawing.model")]
+/// pub struct Model { pub revision: u64 }
+/// #[derive(WorthSchema)]
+/// #[worth(entity = "drawing.face", disclosed_with = Model)]
+/// pub struct Face { pub model: EntityRef<Model>, pub area: u64 }
 /// #[derive(Clone, Copy, Eq, PartialEq, WorthNameRole)]
 /// #[worth(namespace = "drawing.roles")]
 /// #[repr(u16)]
@@ -36,15 +40,21 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// #[worth(scheme = "drawing.faces", entity = Face, role = Role)]
 /// pub struct Faces;
 /// #[derive(WorthSchema)]
-/// #[worth(entity = "drawing.datum")]
+/// #[worth(entity = "drawing.datum", disclosed_with = Model)]
 /// pub struct Datum {
+///     pub model: EntityRef<Model>,
 ///     #[worth(named(standing = state))]
 ///     pub target: NamedRef<Faces>,
 ///     pub state: NameStanding,
 /// }
-/// fn pick(id: PersistentNameId) -> NewDatum {
-///     NewDatum { target: NamedRef::new(id) }
+/// fn pick(model: EntityRef<Model>, id: PersistentNameId) -> NewDatum {
+///     NewDatum { model, target: NamedRef::new(id) }
 /// }
+/// # use worth_query_decl::{ProgramDecl, ProgramParts, WorthEntity};
+/// # let parts = ProgramParts::new()
+/// #     .entities(&[Model::ENTITY, Face::ENTITY, Datum::ENTITY])
+/// #     .naming(&[Faces::SCHEME]);
+/// # ProgramDecl::assemble("drawing", 1, &parts).unwrap();
 /// ```
 pub struct NamedRef<S: WorthNamingScheme> {
     id: PersistentNameId,

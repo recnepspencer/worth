@@ -37,6 +37,9 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         && field.identity() != <crate::NameStanding as crate::FieldType>::IDENTITY
                 }
                 (false, Posture::Named(standing, scheme)) => {
+                    if !entity.is_some_and(|e| catalog.in_disclosure_class(e)) {
+                        return Err(invalid("named reference requires a disclosure class"));
+                    }
                     let output = fields
                         .get(standing)
                         .ok_or_else(|| invalid("missing standing"))?;

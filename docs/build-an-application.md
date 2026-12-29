@@ -1583,8 +1583,9 @@ bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
 **Storing a pick.** Use a checked reference on a branch entity when the
-application needs to know whether a saved name still resolves. A datum and
-the parcels it follows share a disclosure owner in this example.
+application needs to know whether a saved name still resolves. The entity
+must own a disclosure class or be a member of one. Here the datum and the
+parcels it follows share a disclosure owner.
 
 ```rust
 #[derive(WorthSchema)]

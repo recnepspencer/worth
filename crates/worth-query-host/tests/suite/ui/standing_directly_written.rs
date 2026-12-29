@@ -5,8 +5,15 @@ use worth_query_decl::{
 use worth_query_host::{Draft, Error};
 
 #[derive(WorthSchema)]
-#[worth(entity = "pick.datum")]
+#[worth(entity = "pick.model")]
+pub struct Model {
+    pub revision: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "pick.datum", disclosed_with = Model)]
 pub struct Datum {
+    pub model: EntityRef<Model>,
     #[worth(named(standing = state))]
     pub target: PersistentNameId,
     pub state: NameStanding,
@@ -18,7 +25,7 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Picks;
-    name: "pick", entities: [Datum], actions: [Edit],
+    name: "pick", entities: [Model, Datum], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

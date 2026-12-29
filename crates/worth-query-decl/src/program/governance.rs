@@ -98,12 +98,7 @@ fn check_target_ability(
     require_declared(relation.name(), declared, Rights::NONE.with(ability))?;
     let classed = |name: &'static str| {
         let entity = catalog.entity(relation.name(), name)?;
-        let owner = |child: &crate::EntityDecl| {
-            (child.disclosure_owner()).is_some_and(|class| class.owner() == name)
-        };
-        Ok::<_, Error>(
-            entity.disclosure_owner().is_some() || catalog.parts.entities.iter().any(owner),
-        )
+        Ok::<_, Error>(catalog.in_disclosure_class(entity))
     };
     let refused = if relation.has(GraphLaw::Symmetric) {
         "a symmetric relation writes both ends' halves; target_ability links one way"

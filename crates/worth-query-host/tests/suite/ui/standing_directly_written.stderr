@@ -1,15 +1,26 @@
-error[E0308]: mismatched types
-  --> tests/suite/ui/standing_directly_written.rs:26:19
+error[E0277]: field 2 of `Datum` is derived: the commit computes it, and no write sets it
+  --> tests/suite/ui/standing_directly_written.rs:33:11
    |
-26 |     draft.set(id, Datum::STATE, NameStanding::Live)
-   |           ---     ^^^^^^^^^^^^ expected `0`, found `1`
-   |           |
-   |           arguments to this method are incorrect
+33 |     draft.set(id, Datum::STATE, NameStanding::Live)
+   |           ^^^ this field is derived
    |
-   = note: expected struct `FieldRef<Datum, NameStanding, 0>`
-              found struct `FieldRef<Datum, NameStanding, 1>`
-note: method defined here
+help: the trait `WritableField<2>` is not implemented for `Datum`
+  --> tests/suite/ui/standing_directly_written.rs:15:1
+   |
+15 | pub struct Datum {
+   | ^^^^^^^^^^^^^^^^
+   = note: write the fields its `#[worth(derived = "...")]` expression reads instead
+help: `Datum` implements trait `WritableField<F>`
+  --> tests/suite/ui/standing_directly_written.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^
+   |          |
+   |          `WritableField<0>`
+   |          `WritableField<1>`
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
   --> src/write/rows.rs
    |
    |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-   |            ^^^
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
