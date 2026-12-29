@@ -18,7 +18,7 @@ pub struct JobProgress {
 
 /// Hard ceiling on a single binary request, before the lease envelope.
 pub const MAX_UPLOAD_BYTES: usize = 64 << 20;
-/// Maximum completion descriptor and HTTP completion body.
+/// Hard ceiling for the encoded output alone, before HTTP framing.
 pub const MAX_COMPLETION_BYTES: usize = 1 << 20;
 
 /// Maximum time from issue or a heartbeat to the next expiry.
@@ -37,8 +37,8 @@ pub trait WorthJob: 'static {
     const OPERATION: u64;
     const PURPOSE: PurposeId;
     const ADMISSION: AdmissionMode;
-    /// Total time per attempt, including renewals. Never more than a day.
-    const MAX_RUNTIME: Duration = Duration::from_secs(12 * 3600);
+    /// Limits for this kind's attempts, shared by local and remote workers.
+    const LIMITS: JobLimits = JobLimits::DEFAULT;
     /// Input attachments are opt-in. The ledger accepts at most 64.
     const MAX_INPUT_BLOBS: usize = 0;
     const MAX_INPUT_BLOB_BYTES: u64 = 64 << 20;
@@ -46,10 +46,6 @@ pub trait WorthJob: 'static {
     const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
     /// Per-upload limit. Zero disables uploads.
     const MAX_BLOB_CHUNK_BYTES: usize = 0;
-    /// Attempt-wide ticket budget, including in-flight uploads. At most 256.
-    const MAX_STAGED_BLOBS: usize = 16;
-    /// Attempt-wide payload budget, including in-flight uploads.
-    const MAX_STAGED_BYTES: u64 = 64 * 1024 * 1024;
     /// What the worker is given. It identifies the job: two jobs of one
     /// kind on one branch with equal inputs and attachment versions are the same job.
     type Input: WorthBinaryValue + Clone + Send + 'static;
@@ -59,24 +55,58 @@ pub trait WorthJob: 'static {
     type Admit: WorthAction;
 }
 
-/// Host bounds apply equally to enqueue, local uploads and mounted lanes.
-#[derive(Clone, Copy)]
-pub(crate) struct UploadLimits {
-    pub chunk: usize,
-    pub count: u64,
-    pub bytes: u64,
+/// Attempt budgets including in-flight uploads and lease renewals.
+/// Uploads still require the kind to opt in with `MAX_BLOB_CHUNK_BYTES`.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug)]
+pub struct JobLimits {
+    pub max_runtime: Duration,
+    pub max_timeout: Duration,
+    pub max_completion_bytes: usize,
+    pub max_staged_blobs: u64,
+    pub max_staged_bytes: u64,
 }
 
-impl UploadLimits {
-    pub(crate) fn of<J: WorthJob>() -> Result<Self, Error> {
-        if J::MAX_STAGED_BLOBS > 256 || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES {
+impl JobLimits {
+    pub const DEFAULT: Self = Self {
+        max_runtime: Duration::from_secs(12 * 3600),
+        max_timeout: MAX_JOB_TIMEOUT,
+        max_completion_bytes: MAX_COMPLETION_BYTES,
+        max_staged_blobs: 16,
+        max_staged_bytes: 64 << 20,
+    };
+
+    pub fn of<J: WorthJob>() -> Result<Self, Error> {
+        let limits = J::LIMITS;
+        if J::MAX_INPUT_BLOBS > worth_query_host::EffectInput::LIMIT
+            || J::MAX_DOWNLOAD_CHUNK_BYTES > MAX_UPLOAD_BYTES
+            || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
+            || limits.max_staged_blobs > 256
+            || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES
+            || !(1..=MAX_COMPLETION_BYTES).contains(&limits.max_completion_bytes)
+            || limits.max_timeout > MAX_JOB_TIMEOUT
+            || limits.max_runtime > Duration::from_secs(24 * 3600)
+            || [limits.max_runtime, limits.max_timeout]
+                .into_iter()
+                .any(|d| !matches!(Timestamp::whole_micros(d), Ok(1..)))
+        {
             return Err(Error::InvalidConfig);
         }
-        Ok(Self {
-            chunk: J::MAX_BLOB_CHUNK_BYTES,
-            count: u64::try_from(J::MAX_STAGED_BLOBS).map_err(|_| Error::InvalidConfig)?,
-            bytes: J::MAX_STAGED_BYTES,
-        })
+        Ok(limits)
+    }
+
+    pub(crate) fn attempt(self, options: JobOptions) -> Result<(u64, u64), Error> {
+        let micros = |d| Timestamp::whole_micros(d).map_err(|_| Error::InvalidConfig);
+        let lease = micros(options.timeout)?;
+        let runtime = micros(self.max_runtime)?;
+        if lease == 0
+            || options.timeout > self.max_timeout
+            || lease > runtime
+            || options.max_attempts == 0
+        {
+            return Err(Error::InvalidConfig);
+        }
+        Ok((lease, runtime))
     }
 }
 
@@ -152,15 +182,4 @@ pub struct JobOptions {
     pub timeout: Duration,
     /// How many attempts may be issued before the job is dead-lettered.
     pub max_attempts: u32,
-}
-
-impl JobOptions {
-    /// The lease in microseconds, once the options are in range.
-    pub(crate) fn lease_micros(&self) -> Result<u64, Error> {
-        let micros = Timestamp::whole_micros(self.timeout).map_err(|_| Error::InvalidConfig)?;
-        if micros == 0 || self.timeout > MAX_JOB_TIMEOUT || self.max_attempts == 0 {
-            return Err(Error::InvalidConfig);
-        }
-        Ok(micros)
-    }
 }

@@ -50,6 +50,7 @@ fn insert_blob(home: &Home, branch: BranchId, id: BlobId) -> (EntityId, CommitId
 fn sweep(home: &Home) -> u64 {
     home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
         .unwrap()
+        .report
         .objects_removed
 }
 

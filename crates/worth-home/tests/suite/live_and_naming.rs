@@ -276,3 +276,33 @@ fn denied_entry_suppresses_both_the_branch_notice_and_its_wake() {
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     assert_eq!(told(&subscription), (vec![], 0));
 }
+
+#[test]
+fn transaction_and_live_windows_report_independent_gaps() {
+    use super::fixture::{clock, config};
+    let policy = worth_home::DeliveryPolicy {
+        live_capacity: 2.try_into().unwrap(),
+        transactions: std::num::NonZeroUsize::MIN,
+        ..Default::default()
+    };
+    let (home, _) = Home::open(
+        RamMedia::new(&RamDisk::new()),
+        schema(),
+        config(&clock()).delivery(policy),
+    )
+    .unwrap();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let watch = home.subscribe(MAIN, reader).unwrap();
+    let events = home.subscribe_transactions().unwrap();
+    for name in ["one", "two", "three"] {
+        labelled(&home, name, 1);
+    }
+    let (changes, lost) = told(&watch);
+    let (transactions, missed) = events.poll().unwrap();
+    assert_eq!((changes.len(), lost), (0, 1));
+    assert_eq!((transactions.len(), missed), (0, 2));
+    let (transactions, missed) = events.poll().unwrap();
+    assert_eq!((transactions.len(), missed), (1, 0));
+    assert_eq!(transactions[0].lsn, home.last_lsn().get());
+}

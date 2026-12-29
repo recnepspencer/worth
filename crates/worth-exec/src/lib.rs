@@ -56,6 +56,7 @@ pub use density::DensityAdaptive;
 pub use dues::{BatchRun, Due, Dues};
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
 pub use helping::HelperThreads;
+pub use lease::SharedWorkers;
 pub use ledger::{ChargedBytes, WorkLedger};
 pub use pool::ExecPool;
 pub use refusals::Refusals;

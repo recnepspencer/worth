@@ -13,16 +13,23 @@ fn span(micros: u64) -> TickSpan {
     TickSpan::new(micros).unwrap_or(TickSpan::ONE)
 }
 
-fn flight() -> SingleFlight<&'static str, &'static str> {
-    SingleFlight::new(FlightPolicy {
-        retry: RetryPolicy {
-            limit: RetryLimit::Attempts(NonZeroU32::MIN.saturating_add(1)),
-            backoff: Backoff::Fixed(span(5)),
+fn flight_with_wait(wait: std::time::Duration) -> SingleFlight<&'static str, &'static str> {
+    SingleFlight::new(
+        FlightPolicy {
+            retry: RetryPolicy {
+                limit: RetryLimit::Attempts(NonZeroU32::MIN.saturating_add(1)),
+                backoff: Backoff::Fixed(span(5)),
+            },
+            max_age: span(1_000),
+            stale: span(1_000),
+            cooldown: span(20),
         },
-        max_age: span(1_000),
-        stale: span(1_000),
-        cooldown: span(20),
-    })
+        wait,
+    )
+}
+
+fn flight() -> SingleFlight<&'static str, &'static str> {
+    flight_with_wait(std::time::Duration::from_secs(5))
 }
 
 fn at(micros: i64) -> Timestamp {
@@ -192,6 +199,37 @@ fn cancelled_waiter_wakes_before_the_refresh_finishes() -> Test {
         release.send(())?;
         assert_eq!(leader.join().map_err(|_| "leader panicked")?, Ok("new"));
         assert_eq!(answer?, Err(Unserved::Unavailable));
+        Ok(())
+    })
+}
+
+#[test]
+fn a_waiter_times_out_without_cancelling_the_leader() -> Test {
+    let flight = flight_with_wait(std::time::Duration::from_millis(1));
+    let (started, leading) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let flight = &flight;
+    std::thread::scope(|scope| -> Test {
+        let leader = scope.spawn(move || {
+            flight.get(
+                &"issuer",
+                at(0),
+                |_| true,
+                &never(),
+                || {
+                    started.send(()).map_err(drop)?;
+                    released
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .map_err(drop)?;
+                    Ok::<_, ()>("keys")
+                },
+            )
+        });
+        leading.recv()?;
+        let result = flight.get(&"issuer", at(1), |_| true, &never(), || Err(()));
+        release.send(())?;
+        assert_eq!(result, Err(Unserved::Unavailable));
+        assert_eq!(leader.join().map_err(|_| "leader panicked")?, Ok("keys"));
         Ok(())
     })
 }

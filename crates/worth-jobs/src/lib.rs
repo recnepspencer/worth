@@ -71,7 +71,7 @@ pub use error::Error;
 pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,
-    DOWNLOAD_PATH, HEARTBEAT_PATH, UPLOAD_PATH,
+    DOWNLOAD_PATH, HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
 pub use inbox::{
     AppendWebhook, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,
@@ -81,7 +81,7 @@ pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
 };
 pub use job::{
-    AdmissionMode, JobAuthority, JobOptions, JobProgress, StagingPolicy, WorthJob,
+    AdmissionMode, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy, WorthJob,
     MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
 };
 pub use lease::{JobLeaseToken, SignedJobLease};

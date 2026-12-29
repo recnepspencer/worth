@@ -45,6 +45,8 @@ impl ReplicaConfig {
 
     /// Bound inventory objects, physical transfer bytes and logical blob
     /// bytes independently. Multipart positions must remain encodable.
+    /// An extension's dependency inventory must fit one 32 MiB packet
+    /// (roughly one million chunk references before blob metadata).
     pub fn with_recovery_limits(
         mut self,
         max_parts: u64,

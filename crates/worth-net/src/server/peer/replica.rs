@@ -14,9 +14,6 @@ use worth_query_host::{
     PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource, Timestamp,
 };
 
-/// How long a base the store could not cut yet waits to be asked for again.
-const BASE_RETRY: Duration = Duration::from_millis(250);
-
 fn next_ping(now: Timestamp) -> Timestamp {
     now.saturating_add_duration(lease::LIFETIME / 3)
 }
@@ -111,6 +108,7 @@ impl Shipping {
         &mut self,
         source: ReplicaSource<'_, P>,
         now: Timestamp,
+        retry: Duration,
     ) -> Result<Option<Vec<u8>>, Error> {
         self.retry = None;
         let Some(resume) = &self.resume else {
@@ -145,7 +143,7 @@ impl Shipping {
                     if *error == worth_query_host::StoreError::OutsideCoverage =>
                 {
                     if resume.is_empty() {
-                        self.retry = Some(now.saturating_add_duration(BASE_RETRY));
+                        self.retry = Some(now.saturating_add_duration(retry));
                         return Ok(None);
                     }
                     self.resume = None;
@@ -239,7 +237,7 @@ impl Peer {
                 return Ok(());
             }
             let source = service.home.replica_source(shipping.site.clone())?;
-            if let Some(bytes) = shipping.send(source, now)? {
+            if let Some(bytes) = shipping.send(source, now, service.policy.replica_retry)? {
                 self.queue.get_or_insert_default().reply(bytes)?;
                 shipping.owed = true;
             }

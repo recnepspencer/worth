@@ -60,7 +60,7 @@ pub struct Attach {}
 
 use super::attempt_custody::{Published, Worker};
 use super::input_blobs::Restricted;
-use super::worker_control::{Artifact, Export};
+use super::worker_control::{Archive, Artifact, Export};
 worth_program! {
     pub struct Desk;
     name: "desk",
@@ -70,7 +70,7 @@ worth_program! {
     queries: [Renderings],
     actions: [Request, Attach],
     effects: [
-        JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
+        JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

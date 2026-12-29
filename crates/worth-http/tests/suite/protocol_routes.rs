@@ -126,8 +126,17 @@ fn a_handler_reads_the_exact_message_and_the_homes_time_without_credentials() ->
 }
 
 #[test]
-fn a_body_over_the_smaller_limit_is_refused_before_any_of_it_is_read() -> Test {
-    for (max_body_bytes, cap) in [(CAP - 1, CAP - 1), (CAP, CAP), (1 << 20, CAP)] {
+fn a_route_must_fit_at_startup_and_excess_bytes_are_refused_before_reading() -> Test {
+    assert!(
+        matches!(hooked(HttpLimits { max_body_bytes: CAP - 1, ..Default::default() }), Err(e) if matches!(e.downcast_ref::<Error>(), Some(Error::Configuration)))
+    );
+    let mut bodyless = WorthHttpRouter::<Bank>::new();
+    bodyless.protocol_route(Method::GET, "/status", CAP, |_, body, _| {
+        Ok(Response::new(body))
+    })?;
+    assert_eq!(bodyless.required_body_bytes(), 0);
+    for max_body_bytes in [CAP, 1 << 20] {
+        let cap = CAP;
         let limits = HttpLimits {
             max_body_bytes,
             ..HttpLimits::default()

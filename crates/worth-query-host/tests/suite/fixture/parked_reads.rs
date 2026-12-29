@@ -17,6 +17,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub struct ParkedReads<F> {
     disk: RamMedia,
     parks: F,
+    page_write: Arc<AtomicBool>,
     parked: SyncSender<()>,
     resume: Mutex<Receiver<()>>,
     failing: FailingReads,
@@ -25,11 +26,17 @@ pub struct ParkedReads<F> {
 /// The test's end of a [`ParkedReads`].
 pub struct Parked {
     arrived: Receiver<()>,
+    page_write: Arc<AtomicBool>,
     release: SyncSender<()>,
 }
 
 impl Parked {
-    /// Waits until a read is parked.
+    /// Pause a checkpoint during its flush, outside the Home writer.
+    pub fn park_next_page_write(&self) {
+        self.page_write.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits until an operation is parked.
     pub fn arrived(&self) {
         self.arrived.recv_timeout(PATIENCE).unwrap();
     }
@@ -85,14 +92,28 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> ParkedReads<F> {
     pub fn of(disk: &RamDisk, parks: F) -> (Self, Parked) {
         let (parked, arrived) = sync_channel(1);
         let (release, resume) = sync_channel(1);
+        let page_write = Arc::new(AtomicBool::new(false));
         let media = Self {
+            page_write: page_write.clone(),
             disk: RamMedia::new(disk),
             parks,
             parked,
             resume: Mutex::new(resume),
             failing: FailingReads::default(),
         };
-        (media, Parked { arrived, release })
+        (
+            media,
+            Parked {
+                arrived,
+                release,
+                page_write,
+            },
+        )
+    }
+
+    fn park(&self) {
+        self.parked.send(()).unwrap();
+        self.resume.lock().unwrap().recv_timeout(PATIENCE).unwrap();
     }
 }
 
@@ -104,9 +125,7 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> Media for ParkedReads<F> {
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.failing.check(name)?;
         if (self.parks)(name, offset) {
-            self.parked.send(()).unwrap();
-            let resume = self.resume.lock().unwrap();
-            resume.recv_timeout(PATIENCE).unwrap();
+            self.park();
         }
         self.disk.read_range(name, offset, len)
     }
@@ -120,6 +139,9 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> Media for ParkedReads<F> {
         self.disk.lock()
     }
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        if name.starts_with("pages/") && self.page_write.swap(false, Ordering::SeqCst) {
+            self.park();
+        }
         self.disk.write_at(name, offset, bytes)
     }
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {

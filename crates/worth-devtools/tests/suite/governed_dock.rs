@@ -384,3 +384,42 @@ fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::
     assert!(!dock.render_html().contains("private history"));
     Ok(())
 }
+
+#[test]
+fn dock_retention_bounds_each_view_independently_of_the_tap(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::num::NonZeroUsize;
+    let home = ram_home();
+    let owner = owner(&home);
+    let policy = worth_devtools::DockPolicy {
+        history_depth: NonZeroUsize::MIN,
+        changes: 2.try_into()?,
+        inspected_rows: NonZeroUsize::MIN,
+        ..Default::default()
+    };
+    let mut dock = DevToolsDock::attach(&home, policy, || {})?;
+    dock.refresh(&owner)?;
+    for name in ["first", "second", "third"] {
+        let row = insert_in(&owner, PUBLIC, name, task(name, 1));
+        dock.refresh(&owner)?;
+        dock.inspect(row_view(&owner, row));
+    }
+    let view = dock.model().view.as_ref().ok_or("missing dock view")?;
+    assert_eq!(view.history.len(), 1);
+    assert_eq!(
+        view.history
+            .first()
+            .ok_or("missing commit")?
+            .summary
+            .display(),
+        "third"
+    );
+    assert_eq!(view.changes.len(), 2);
+    assert_eq!(view.rows.len(), 1);
+    assert_eq!(
+        view.rows.first().ok_or("missing row")?.entity(),
+        view.changes.last().ok_or("missing change")?.entity
+    );
+    assert_eq!(view.transactions.len(), 3);
+    Ok(())
+}

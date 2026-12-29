@@ -30,9 +30,6 @@ use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
 use worth_query_host::{GovernanceTx, PrincipalId, PrincipalStatus};
 
-/// How long a sign-in waits at its provider, in microseconds.
-const TX_TTL: u64 = 600_000_000;
-
 /// A provider this home accepts sign-ins from.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
@@ -114,7 +111,7 @@ impl IdentityHome {
         })
     }
 
-    /// Holds a sign-in at `provider` for ten minutes, under its `state`.
+    /// Holds a sign-in at `provider` for the configured transaction lifetime, under its `state`.
     pub(crate) fn begin_federation(
         &self,
         provider: &str,
@@ -124,7 +121,7 @@ impl IdentityHome {
             nonce: secret()?,
             verifier: secret()?,
         };
-        let expires_at = after(self.now()?, TX_TTL)?;
+        let expires_at = after(self.now()?, self.0.lifetimes.transaction.get())?;
         let row = FederatedTx {
             state: bytes(&state.digest())?,
             provider: text(provider)?,

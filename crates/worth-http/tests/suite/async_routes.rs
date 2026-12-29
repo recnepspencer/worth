@@ -103,6 +103,31 @@ fn board(r: &mut Reactor<'_, Bank>) -> Test<String> {
 }
 
 #[test]
+fn five_handlers_run_together_and_the_sixth_waits_for_a_slot() -> Test {
+    let (w, held) = held(HttpLimits {
+        protocol_handlers: 5,
+        ..Default::default()
+    })?;
+    let mut r = w.server.reactor()?;
+    let mut running = Vec::new();
+    for _ in 0..5 {
+        running.push(ask(&mut r, &held, "held")?.1);
+    }
+    let id = r.connect(None)?;
+    step(&mut r, id, &slow("queued"))?;
+    assert!(matches!(
+        held.recv_timeout(QUIET),
+        Err(RecvTimeoutError::Timeout)
+    ));
+    running.pop().ok_or("no handler")?.release()?;
+    held.recv_timeout(PATIENCE)?.release()?;
+    for call in running {
+        call.release()?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_blocked_handler_delays_no_other_connection() -> Test {
     let (w, held) = held(HttpLimits::default())?;
     let mut r = w.server.reactor()?;
@@ -397,4 +422,21 @@ fn a_listener_serves_around_a_blocked_handler_and_notices_its_peer_leave() -> Te
         server.join().map_err(|_| "listener failed")??;
         result
     })
+}
+
+#[test]
+fn configured_keepalive_rearms_after_each_ping() -> Test {
+    let interval = Duration::from_secs(7);
+    let (w, _) = held(HttpLimits {
+        keepalive_timeout: interval,
+        ..Default::default()
+    })?;
+    let mut r = w.server.reactor()?;
+    let (id, _) = ws(&mut r)?;
+    for _ in 0..2 {
+        assert_eq!(r.next_timeout()?, Some(interval));
+        w.clock.advance(interval)?;
+        assert_eq!(step(&mut r, id, &[])?, [0x89, 0]);
+    }
+    Ok(())
 }

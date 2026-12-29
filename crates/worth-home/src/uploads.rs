@@ -3,15 +3,13 @@
 
 use worth_id::EntityId;
 use worth_store::{BlobStore, BlobWriter, LeaseId};
-use worth_value::{BlobRef, Timestamp};
+use worth_value::BlobRef;
 
 use super::Home;
 use crate::Error;
 use worth_relational::{admit, StageBlobOp, WriteRecordsOp};
 use worth_relational::{unavailable, RootDelta, StagedBlobId};
 use worth_relational::{CustodyRow, LoggedWrite, RowKey, Scope, SystemCluster};
-
-const DAY_MICROS: i64 = 86_400_000_000;
 
 /// One active writer. Dropping it parks its whole chunks for resume.
 pub struct BlobUpload {
@@ -90,12 +88,13 @@ enum Change {
 
 impl Home {
     pub fn begin_upload(&self, owner: EntityId) -> Result<BlobUpload, Error> {
-        let now = self.now()?.unix_micros();
+        let now = self.now()?;
+        let custody = self.shared.config.maintenance.upload_custody;
         let writer = self.stage_blob()?;
         let id = StagedBlobId::new(
             self.store().home(),
             writer.lease(),
-            Timestamp::from_unix_micros(now.saturating_add(DAY_MICROS)),
+            now.saturating_add_duration(std::time::Duration::from_micros(custody.get())),
         );
         if let Err(error) = self.change_upload(id, owner, Change::Start) {
             drop(writer.abort());
@@ -207,10 +206,11 @@ impl Home {
 
     /// Retire at most one batch per maintenance pass. A crashed finish
     /// can leave custody without a log, so log removal is idempotent.
-    pub(super) fn expire_uploads(&self) -> Result<bool, Error> {
-        const BATCH: usize = 64;
+    pub(super) fn expire_uploads(&self) -> Result<(usize, bool), Error> {
+        let batch = self.shared.config.maintenance.expired_uploads.get();
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let lanes = self.lanes(&[])?;
+        let mut retired = 0;
         let mut more = false;
         self.publish_home(&pass, lanes, |root, _| {
             let low = *RowKey::cluster_range(Scope::Home, SystemCluster::BlobCustody.id()).start();
@@ -221,13 +221,14 @@ impl Home {
                 low..=high,
                 |_| !full.get(),
                 |key, _| {
-                    if writes.len() < BATCH {
+                    if writes.len() < batch {
                         writes.push(LoggedWrite::authored(*key, None));
                     } else {
                         full.set(true);
                     }
                 },
             )?;
+            retired = writes.len();
             more = full.get();
             if writes.is_empty() {
                 return Ok::<_, Error>(None);
@@ -238,6 +239,6 @@ impl Home {
             Ok(Some((RootDelta::transaction(Vec::new(), writes), None)))
         })?
         .into_result()?;
-        Ok(more)
+        Ok((retired, more))
     }
 }

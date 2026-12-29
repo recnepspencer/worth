@@ -30,12 +30,6 @@ pub struct ExpiredRecordRetirement {
     pub more_remaining: bool,
 }
 
-/// What one maintenance turn does: a step of the memo rows, expired records,
-/// then blobs, those of the retired rows among them.
-const MEMO_STEP: MemoSweepLimits = MemoSweepLimits::new(1024, 4096);
-const EXPIRY_STEP: usize = 256;
-const BLOB_STEP: ReclaimLimits = ReclaimLimits::new(64, 4 * 1024 * 1024);
-
 /// Storage maintenance of one home.
 pub struct HomeStorage<'h> {
     core: &'h Core,
@@ -162,12 +156,14 @@ impl<'h> HomeStorage<'h> {
     /// cannot be read does not hold up the blobs. Each part runs only when
     /// something moved or expired since it last finished, so an idle home's
     /// turn reads no media and publishes no checkpoint.
-    pub(super) fn maintain(&self) -> Result<(), Error> {
+    pub(super) fn maintain(&self) -> Result<bool, Error> {
+        let policy = self.core.config.engine.maintenance_policy();
         let end = self.core.rel.last_lsn().get();
         let memos = if self.core.memo.lock()?.swept().owed(end) {
-            self.retire_memos_within_budget(MEMO_STEP).map(drop)
+            self.retire_memos_within_budget(policy.memos)
+                .map(|step| step.more_remaining)
         } else {
-            Ok(())
+            Ok(false)
         };
         let expiries = if self
             .core
@@ -175,14 +171,26 @@ impl<'h> HomeStorage<'h> {
             .next_record_expiry()?
             .is_some_and(|at| at <= self.core.now().unwrap_or(worth_value::Timestamp::MIN))
         {
-            self.retire_expired_records(EXPIRY_STEP).map(drop)
+            self.retire_expired_records(policy.expired_records.get())
+                .map(|step| step.more_remaining)
         } else {
-            Ok(())
+            Ok(false)
         };
-        if self.core.rel.blob_reclaim_due()? {
-            self.reclaim_within_budget(BLOB_STEP)?;
-        }
-        memos.and(expiries)
+        let blobs = if self.core.rel.blob_reclaim_due()? {
+            // Count only this pass. Foreground commits can advance the
+            // log while the collector is blocked by an oversized artifact.
+            let worth_home::BlobReclamation {
+                report,
+                uploads_retired,
+            } = self.core.rel.reclaim_blobs(policy.blobs)?;
+            report.more_remaining
+                && (report.objects_removed != 0
+                    || report.chunks_removed != 0
+                    || uploads_retired != 0)
+        } else {
+            false
+        };
+        Ok(memos? | expiries? | blobs)
     }
 
     /// Frames, bytes, hits, misses and evictions of the page cache.
@@ -206,7 +214,7 @@ impl<'h> HomeStorage<'h> {
     /// Collects objects outside retained history, snapshots, home records,
     /// staging and active readers. Limits apply to object and chunk deletion.
     pub fn reclaim_within_budget(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
-        Ok(self.core.rel.reclaim_blobs(limits)?)
+        Ok(self.core.rel.reclaim_blobs(limits)?.report)
     }
 
     /// Verifies up to `max_chunks` blob chunks, resuming where the last

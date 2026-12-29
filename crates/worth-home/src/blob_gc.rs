@@ -23,6 +23,15 @@ use worth_relational::{admit, PinSnapshotOp, Role};
 use worth_relational::{CustodyRow, RowKey, StoredCell, SystemCluster, TagRow};
 use worth_relational::{DbRoot, LoggedDelta, RootDelta, Staged, Step};
 
+/// One Home collection pass, including the custody rows it retired.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BlobReclamation {
+    /// Deletions and whether either collection or upload expiry has more work.
+    pub report: worth_store::ReclaimReport,
+    pub uploads_retired: usize,
+}
+
 /// One visited set for the root and any additional commits needed by GC.
 #[derive(Default)]
 pub(super) struct Reachability {

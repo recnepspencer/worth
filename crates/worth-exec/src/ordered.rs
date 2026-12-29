@@ -170,6 +170,11 @@ impl Work {
         R: Send,
         E: From<Error> + Send,
     {
+        let _caller = if !self.in_ordered_batch && !items.is_empty() {
+            self.enter_batch()
+        } else {
+            None
+        };
         if !items.is_empty() {
             self.checkpoint()?;
         }

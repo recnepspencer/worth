@@ -84,7 +84,8 @@ impl Changes {
         // Refused once the reader may no longer enter the branch. Opened at
         // the head, so a row whose witness has just left is not told.
         let fenced = core.open_view(branch, reader, None)?;
-        let bytes = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX);
+        let bytes = usize::try_from(core.config.engine.delivery_policy().change_window_bytes)
+            .unwrap_or(usize::MAX);
         let Some(from) = core.reopen(seen, reader)? else {
             return self.resync(branch, moved.commits);
         };

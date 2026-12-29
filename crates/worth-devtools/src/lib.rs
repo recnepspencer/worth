@@ -68,7 +68,8 @@ mod tap;
 
 pub use catalog::{FieldEntry, NamedEntry, RelationEntry, SchemaCatalog, TableEntry};
 pub use dock::{
-    BranchView, CommitView, DevToolsDock, DockModel, HealthView, InspectorView, LineView,
+    BranchView, CommitView, DevToolsDock, DockModel, DockPolicy, HealthView, InspectorView,
+    LineView,
 };
 pub use error::Error;
 pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};

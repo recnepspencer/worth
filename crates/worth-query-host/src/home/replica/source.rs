@@ -1,5 +1,6 @@
-//! One source slot per open. Disconnect drops placement, while eviction,
-//! reset and reopen also lose the evidence for extending a history.
+//! One export cursor per open, independent of read capacity. Disconnect
+//! drops placement. Eviction, reset and reopen also lose the evidence
+//! for extending a history.
 use super::{read::Route, PrincipalId, ReplicaBinding, ReplicaPoint, ReplicaSource};
 use crate::Error;
 use std::sync::{Arc, Weak};
@@ -23,6 +24,9 @@ impl Routes {
             .generation
             .checked_add(1)
             .ok_or(worth_store::Error::ReplicaRole)?;
+        if let Some(route) = self.connection.upgrade() {
+            route.clear()?;
+        }
         self.busy = false;
         Ok(())
     }
@@ -112,9 +116,7 @@ impl<P> ReplicaSource<'_, P> {
                 // A reset supersedes even an in-flight offer. Its generation
                 // can no longer publish a packet or restore old placement.
                 routes.reset()?;
-                if let Some(route) = via {
-                    route.clear()?;
-                } else {
+                if via.is_none() {
                     routes.connection = Weak::new();
                 }
             }
