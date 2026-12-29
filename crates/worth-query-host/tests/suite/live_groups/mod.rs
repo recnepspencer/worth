@@ -84,16 +84,28 @@ pub struct FirstAccounts;
 #[worth(query = "desk.orders", from = Order, public, order_by(color), select(color))]
 pub struct Orders;
 
+#[derive(WorthSchema)]
+#[worth(entity = "desk.line")]
+pub struct Line {
+    pub quantity: i64,
+    #[worth(derived = "quantity + 1")]
+    pub band: i8,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "desk.lines", from = Line, public, order_by(quantity), select(quantity))]
+pub struct Lines;
+
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Account, Customer, Order))]
+#[worth(action = "desk.edit", writes(Account, Customer, Order, Line))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Desk;
     name: "desk.core",
     version: 1,
-    entities: [Account, Customer, Order],
-    queries: [Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders],
+    entities: [Account, Customer, Order, Line],
+    queries: [Labels, OpenLabels, OpenAccounts, FirstAccounts, Orders, Lines],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

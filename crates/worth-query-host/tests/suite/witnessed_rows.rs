@@ -8,7 +8,7 @@ mod live_pages;
 mod memos;
 mod neighbours;
 mod pairs;
-mod paths;
+pub(super) mod paths;
 mod plant;
 mod release_vectors;
 mod scoped_memos;
