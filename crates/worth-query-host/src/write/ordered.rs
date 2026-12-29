@@ -1,7 +1,7 @@
 //! An ordered batch inside the enclosing action attempt.
 use std::marker::PhantomData;
 
-use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token, Work};
+use worth_exec::{unbounded_budget, uncancellable_token, Work};
 use worth_id::ScopeKey;
 use worth_query_decl::{
     Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
@@ -102,12 +102,11 @@ impl<'a, P, A> EditStage<'a, P, A> {
 
 // Ordinary actions have a home worker policy and no caller budget or token.
 fn action_work(core: &Core) -> Work {
-    issue_root_work(
-        core.config.engine.worker_policy(),
-        unbounded_budget(),
-        uncancellable_token(),
-    )
-    .reporting(&core.lowered.settlement.helpers)
+    core.config
+        .engine
+        .worker_pool()
+        .issue_root_work(unbounded_budget(), uncancellable_token())
+        .reporting(&core.lowered.settlement.helpers)
 }
 
 struct Refused<E>(E);

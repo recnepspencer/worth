@@ -396,3 +396,26 @@ fn a_missing_handler_preserves_receipts_on_both_sides_of_the_failure() {
     assert!(fired.iter().all(|f| f.receipt.commit().is_some()));
     assert_eq!(home.fire_due(MAIN), Err(Error::UnknownAction(99)));
 }
+
+#[test]
+fn configured_catch_up_resumes_after_each_bounded_turn() {
+    let clock = clock();
+    let config = super::fixture::config(&clock).schedule(worth_home::SchedulePolicy {
+        catch_up: 2.try_into().unwrap(),
+        ..Default::default()
+    });
+    let (home, _) = worth_home::Home::open(
+        worth_store::RamMedia::new(&RamDisk::new()),
+        schema(),
+        config,
+    )
+    .unwrap();
+    ready(&home);
+    home.act(MAIN, |tx| tx.define_schedule(spec())).unwrap();
+    assert!(home.fire_due(MAIN).unwrap().is_empty());
+    clock.advance(Duration::from_secs(5)).unwrap();
+    for expected in [vec![1, 2], vec![3, 4], vec![5]] {
+        let fired = home.fire_due(MAIN).unwrap();
+        assert!(fired.iter().map(|f| f.occurrence.ordinal()).eq(expected));
+    }
+}

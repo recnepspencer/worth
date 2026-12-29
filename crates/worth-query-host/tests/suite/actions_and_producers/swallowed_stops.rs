@@ -69,7 +69,10 @@ fn put(session: &Session<Stock>, bay: EntityRef<Bay>, pallets: u64) {
 fn world() -> World {
     let script = Script::default();
     let told = script.clone();
-    let config = config().max_job_budget(budget(CEILING, 1 << 30));
+    let config = config().execution(worth_query_host::ExecutionProfile {
+        merge_reviews: budget(CEILING, 1 << 30),
+        ..Default::default()
+    });
     let (home, _) = Home::<Stock>::builder(RamMedia::new(&RamDisk::new()), config)
         .produce::<Count, Bay>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);

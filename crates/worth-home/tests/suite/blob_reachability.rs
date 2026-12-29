@@ -55,6 +55,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
         parent
             .reclaim_blobs(ReclaimLimits::UNBOUNDED)
             .unwrap()
+            .report
             .objects_removed,
         1
     );
@@ -68,6 +69,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
         parent
             .reclaim_blobs(ReclaimLimits::UNBOUNDED)
             .unwrap()
+            .report
             .objects_removed,
         1
     );
@@ -75,6 +77,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
         assert_eq!(
             home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
                 .unwrap()
+                .report
                 .objects_removed,
             0
         );
@@ -133,6 +136,7 @@ fn cold_forks_and_deletions_share_content_without_visiting_each_blob_row() {
         assert_eq!(
             home.reclaim_blobs(ReclaimLimits::UNBOUNDED)
                 .unwrap()
+                .report
                 .objects_removed,
             0
         );

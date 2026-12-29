@@ -21,14 +21,40 @@ use crate::error::Error;
 use crate::field::{FieldCell, RowView};
 use crate::tap::{TransactionTap, TransactionTapConfig, Watcher};
 
-/// How far back the dock walks the branch journal.
-const HISTORY_DEPTH: usize = 32;
-/// How many row changes and inspected rows the dock keeps.
-const KEPT: usize = 256;
+/// Diagnostics retained by a dock, independently of engine history.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DockPolicy {
+    pub tap: TransactionTapConfig,
+    pub history_depth: NonZeroUsize,
+    pub changes: NonZeroUsize,
+    pub inspected_rows: NonZeroUsize,
+}
+
+impl Default for DockPolicy {
+    fn default() -> Self {
+        Self {
+            tap: TransactionTapConfig::default(),
+            history_depth: NonZeroUsize::MIN.saturating_add(31),
+            changes: NonZeroUsize::MIN.saturating_add(255),
+            inspected_rows: NonZeroUsize::MIN.saturating_add(255),
+        }
+    }
+}
+
+impl From<TransactionTapConfig> for DockPolicy {
+    fn from(tap: TransactionTapConfig) -> Self {
+        Self {
+            tap,
+            ..Self::default()
+        }
+    }
+}
 
 /// A docked inspector over one home, following one session at a time.
 pub struct DevToolsDock<P> {
     home: Home<P>,
+    policy: DockPolicy,
     tap: TransactionTap<P>,
     input: Arc<SharedWindow<()>>,
     refreshes: DeliveryCursor<()>,
@@ -53,15 +79,17 @@ impl<P> DevToolsDock<P> {
     /// [`Self::refresh`].
     pub fn attach(
         home: &Home<P>,
-        config: TransactionTapConfig,
+        config: impl Into<DockPolicy>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, Error> {
+        let policy = config.into();
         let input = Arc::new(SharedWindow::new(NonZeroUsize::MIN));
         let refreshes = input.cursor();
         refreshes.listen(wake).map_err(|_| Error::Poisoned)?;
         Ok(Self {
             home: home.clone(),
-            tap: TransactionTap::open(home, config)?,
+            policy,
+            tap: TransactionTap::open(home, policy.tap)?,
             input,
             refreshes,
             reload: AtomicBool::new(false),
@@ -194,7 +222,9 @@ impl<P> DevToolsDock<P> {
     /// later change to the row marks it stale, and a new principal or
     /// branch drops it.
     pub fn inspect(&mut self, row: RowView) {
-        if self.rows.len() >= KEPT && !self.rows.contains_key(&row.entity()) {
+        if self.rows.len() >= self.policy.inspected_rows.get()
+            && !self.rows.contains_key(&row.entity())
+        {
             self.rows.pop_first();
         }
         self.rows.insert(row.entity(), row);
@@ -269,7 +299,7 @@ impl<P> DevToolsDock<P> {
                 }
             }
         }
-        if self.changes.len() >= KEPT {
+        if self.changes.len() >= self.policy.changes.get() {
             self.changes.pop_front();
         }
         self.changes.push_back(change);
@@ -311,7 +341,7 @@ impl<P> DevToolsDock<P> {
         self.model.view = Some(InspectorView {
             principal,
             branch,
-            history: walk(session, basis.head)?,
+            history: walk(session, basis.head, self.policy.history_depth.get())?,
             branches,
             lines,
             bookmarks,
@@ -334,11 +364,11 @@ impl<P> DevToolsDock<P> {
 
 /// The journaled history of the session's branch from `head`, newest
 /// first, following first parents until the journal discloses no more.
-fn walk<P>(session: &Session<P>, head: CommitId) -> Result<Vec<CommitView>, Error> {
+fn walk<P>(session: &Session<P>, head: CommitId, depth: usize) -> Result<Vec<CommitView>, Error> {
     let mut history = Vec::new();
     let mut next = Some(head);
     while let Some(commit) = next.take()
-        && history.len() < HISTORY_DEPTH
+        && history.len() < depth
     {
         let Some(record) = session.commit_info(commit)? else {
             break;

@@ -196,7 +196,7 @@ impl Subscription {
         let original = watch.interest(self.interest)?;
         let mut delivery = Interest::new(
             original.range.clone(),
-            Listener::changes(self.home.shared.config.live_capacity),
+            Listener::changes(self.home.shared.config.delivery.live_capacity),
         );
         delivery.footprint = Some(Arc::default());
         let routes = delivery.routes(&self.home.shared.schema, watch.reader);

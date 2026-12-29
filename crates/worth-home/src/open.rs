@@ -319,8 +319,9 @@ impl Home {
         (mut root, incarnation): (DbRoot, u64),
         clock: i64,
     ) -> Result<Self, Error> {
-        root.workers = Some(config.workers);
+        root.workers = Some(config.worker_pool().policy());
         root.graph.limits = config.limits;
+        let delivery = config.delivery;
         let pages = root.pages.clone();
         pages.activate(&store)?;
         let memo = config.memo;
@@ -344,18 +345,10 @@ impl Home {
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
             reclaimed: Mutex::new(None),
-            reconciliation: worth_signal::SharedWindow::new(
-                std::num::NonZeroUsize::MIN.saturating_add(15),
-            ),
-            posture: worth_signal::SharedWindow::new(
-                std::num::NonZeroUsize::MIN.saturating_add(63),
-            ),
-            transactions: worth_signal::SharedWindow::new(
-                std::num::NonZeroUsize::MIN.saturating_add(1023),
-            ),
-            revisions: worth_signal::SharedWindow::new(
-                std::num::NonZeroUsize::MIN.saturating_add(15),
-            ),
+            reconciliation: worth_signal::SharedWindow::new(delivery.reconciliation),
+            posture: worth_signal::SharedWindow::new(delivery.posture),
+            transactions: worth_signal::SharedWindow::new(delivery.transactions),
+            revisions: worth_signal::SharedWindow::new(delivery.revisions),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             readings: Arc::new(Mutex::new(worth_relational::Readings::new(
