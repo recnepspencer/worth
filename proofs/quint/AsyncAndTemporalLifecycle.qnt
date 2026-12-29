@@ -79,6 +79,9 @@
 // as a commit (a new request, a reader starting or stopping to read it,
 // an attempt ending, the clock moving) and a settlement.
 //
+// ITF trace debounce_burst.itf.json
+// ITF trace obligation_lifecycle.itf.json
+// ITF trace serialized_rerun.itf.json
 // Rust witnesses:
 //   crates/worth-signal/tests/suite/quint_traces.rs::obligation_lifecycle_trace_matches_the_committed_model_trace
 //   crates/worth-signal/tests/suite/quint_traces.rs::debounce_burst_trace_matches_the_committed_model_trace

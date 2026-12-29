@@ -17,6 +17,7 @@
 // a frame, hidden rows, branch policies, action execution, clocks and financial
 // operations.
 //
+// ITF trace initial_owner.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/directory_open/owner_recovery.rs::interruptions_inside_open_preserve_only_complete_enrollment
 module InitialOwner {

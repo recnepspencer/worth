@@ -31,6 +31,7 @@
 // Unmodeled: encoding, disclosure, multiple writers and storage failure.
 // The ghost op and wave count allow replay of the public host observations.
 //
+// ITF trace refined.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
 //   crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published

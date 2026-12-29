@@ -25,6 +25,8 @@
 //
 // Unmodeled Rust paths: those HostSessionLifecycle.qnt lists.
 //
+// ITF trace drive_session.itf.json
+// ITF trace ops_session.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/host_quint_trace/drive.rs::a_relation_bound_home_replays_through_the_host_model
 //   crates/worth-query-host/tests/suite/host_quint_trace/ops.rs::a_plain_home_replays_through_the_host_model

@@ -17,6 +17,7 @@
 // Unmodeled Rust paths. Physical indexes, name lineage, grants, IO, order
 // inside settlement and merge. Each step is one atomic candidate.
 //
+// ITF trace predecessor.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/branching_document/conformance.rs::scoped_wakes_and_refusal_match_quint_trace
 module Predecessor {

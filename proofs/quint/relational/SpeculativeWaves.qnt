@@ -22,6 +22,7 @@
 // Trace inputs choose independent disjoint/intersecting commits on fresh stock.
 // All outputs including counts are checked against the same transitions.
 //
+// ITF trace speculative_waves.itf.json
 // Rust witnesses:
 //   crates/worth-relational/tests/suite/producer_fences/ranked_waves/chains/formal_vectors.rs::published_boundaries_and_retained_work_match_the_verified_runs
 module SpeculativeWaves {

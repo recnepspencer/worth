@@ -65,6 +65,8 @@
 // `conformance/semantic_git.itf.json`; `run_quint.py trace` replays that
 // file through `SemanticGitTrace`.
 //
+// ITF trace reviewed_revert.itf.json
+// ITF trace scope_move.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces.rs::semantic_git_history_matches_the_quint_trace
 //   crates/worth-home/tests/suite/quint_traces/scope_move.rs::the_scope_move_trace_matches_both_cluster_placements_and_merge_outcomes

@@ -34,6 +34,8 @@ renames Rust a proof says it models. A proof must satisfy six rules:
    without ignore and be mounted without optional gates (test and unix
    are supported). This source check does not judge assertions.
 6. Lean theorems and vectors and declaring Quint models require witnesses.
+   Every ITF fixture must be named by a Quint model. Shared filenames
+   require repository-relative paths in the model and reader.
    Each named ITF trace or Lean *Vector(s) constant needs a reader in the
    cited files. A reader may use the theorem proving the vector's value.
 """
@@ -44,6 +46,7 @@ import pathlib
 import posixpath
 import re
 import tomllib
+from collections import Counter
 from collections.abc import Callable
 
 from v2_guard_syntax import line_of, matching, sanitize
@@ -64,7 +67,7 @@ TEST_FN = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})+)(?:pub(?:\s*\([^)]*\))?\
 TEST = re.compile(r"#\s*\[\s*test\s*\]")
 INACTIVE = re.compile(r"#\s*!?\s*\[\s*(?:ignore\b|cfg\s*\((?!\s*(?:test|unix)\s*\))|cfg_attr\s*\([^]]*\b(?:cfg|ignore)\b)")
 VECTOR = re.compile(r"(?m)^\s*def\s+(\w*[Vv]ectors?)\s*(?=:)")
-TRACE = re.compile(r"[\w-]+\.itf\.json\b")
+TRACE = re.compile(r"(?:proofs/quint/(?:[\w-]+/)*)?[\w-]+\.itf\.json\b")
 MODULE = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})*)(?:pub(?:\s*\([^)]*\))?\s+)?\bmod\s+(?:r#)?(?P<name>{NAME})\s*(?P<opens>[;{{])")
 MODULE_PATH = re.compile(r"#\s*\[\s*path\s*=\s*")
 PATH_LITERAL = re.compile(r'''r(?P<hashes>#*)"(?P<raw>.*?)"(?P=hashes)|"(?P<plain>[^"\\]*)"''', re.S)
@@ -135,6 +138,8 @@ def reader_names(text: str) -> set[str]:
             names.add(definition[1])
         elif re.fullmatch(NAME, value) or TRACE.fullmatch(posixpath.basename(value)):
             names.add(posixpath.basename(value))
+            if path := TRACE.search(value):
+                names.add(path[0])
     return names
 
 
@@ -423,8 +428,15 @@ def header_errors(name: str, text: str) -> list[str]:
     return []
 
 
-def ledger_drift(proofs: dict[str, str], tree: Tree) -> list[str]:
+def ledger_drift(proofs: dict[str, str], tree: Tree, traces: list[str]) -> list[str]:
     """Every missing ledger and broken Rust citation in `proofs` (path -> text)."""
     modelled = {word for text in proofs.values() for word in re.findall(NAME, re.sub(r"`[^`\n]*`", " ", text))}
-    return [problem for name, text in sorted(proofs.items())
-            for problem in header_errors(name, text) + citation_errors(name, text, tree, modelled)]
+    named = {trace for name, text in proofs.items() if name.endswith(".qnt") for trace in TRACE.findall(text)}
+    counts = Counter(map(posixpath.basename, traces))
+    missing = []
+    for path in traces:
+        filename = posixpath.basename(path)
+        if path not in named and (counts[filename] > 1 or filename not in named):
+            missing.append(f"`{path}` has no Quint model naming it")
+    return missing + [problem for name, text in sorted(proofs.items())
+                      for problem in header_errors(name, text) + citation_errors(name, text, tree, modelled)]

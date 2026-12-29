@@ -222,7 +222,10 @@ def drift() -> list[str]:
                 problems.append(f"Quint track `{track}` names missing `{claim}`")
         for path in track_files(claims):
             claimed.setdefault(path, []).append(track)
+    traces = []
     for path in sorted((ROOT / QUINT_ROOT).rglob("*")):
+        if path.name.endswith(".itf.json"):
+            traces.append(path.relative_to(ROOT).as_posix())
         if path.suffix == ".qnt" or path.name.endswith(".itf.json"):
             owners = claimed.get(path, [])
             if len(owners) != 1:
@@ -270,7 +273,7 @@ def drift() -> list[str]:
     for crate in sorted(named_crates(proof_files)):
         if not (ROOT / crate).is_dir():
             problems.append(f"a proof names `{crate}`, which is not a crate in the tree")
-    return problems + proof_ledger.ledger_drift(proof_texts(), proof_ledger.Tree.read(ROOT))
+    return problems + proof_ledger.ledger_drift(proof_texts(), proof_ledger.Tree.read(ROOT), traces)
 
 
 def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]) -> bool:

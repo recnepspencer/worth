@@ -265,6 +265,7 @@
 // the gesture slot, parent and fork through both flush paths. The remaining
 // composed protocols (including reveal ordering) are outside this trace.
 //
+// ITF trace gesture_recovery.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces.rs::gesture_recovery_preserves_the_durable_heads_across_repeated_crashes
 module WholeSystemLifecycle {

@@ -114,7 +114,7 @@ def synthetic(wording: str) -> list[str]:
     text = (f"// {proof_ledger.TITLE}\n// Modeled: {HOME}.\n"
             f"// Rust witnesses: {SUITE}/replays/nested.rs::vector_replays\n// {wording}\n"
             "module M {\n  val twin_worlds_agree = true\n}\n")
-    return proof_ledger.ledger_drift({"proofs/quint/M.qnt": text}, proof_ledger.Tree(FILES, MANIFESTS))
+    return proof_ledger.ledger_drift({"proofs/quint/M.qnt": text}, proof_ledger.Tree(FILES, MANIFESTS), [])
 
 
 def check(proofs: dict[str, str], files: dict[str, str], manifests: dict[str, str]) -> tuple[int, str]:
@@ -224,9 +224,17 @@ def run() -> int:
         proofs, without_vector, [DISCLOSURE, "forkVector", "reader"])
     trace = "crates/worth-query-host/tests/suite/host_quint_trace/fork_schedules.rs"
     plants["--check with a different trace"] = (
-        {**proofs, FORK: "// fork_schedules.itf.json\n" + proofs[FORK]},
+        proofs,
         edited(trace, files[trace].replace("fork_schedules.itf.json", "different.itf.json")),
         [FORK, "fork_schedules.itf.json", "reader"])
+    plants["--check after removing the model trace name"] = (
+        {**proofs, FORK: proofs[FORK].replace("fork_schedules.itf.json", "")}, files,
+        ["fork_schedules.itf.json", "no Quint model"])
+    replica = "crates/worth-net/tests/suite/replica.rs"
+    host_trace = "proofs/quint/host/replica.itf.json"
+    plants["--check when both replica readers use the store trace"] = (
+        proofs, edited(replica, files[replica].replace(host_trace, "proofs/quint/store/replica.itf.json")),
+        ["ReplicaRead.qnt", host_trace, "reader"])
     unbuilt = {
         "--check after `autotests = false` leaves the witness without a target": manifest("autotests = false"),
         "--check after the witness's target sets `harness = false`":

@@ -19,6 +19,7 @@
 // Unmodeled Rust paths include spatial encoding, schema binding, row
 // identities, disclosure, cancellation and storage codecs.
 //
+// ITF trace footprint_dag.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs::recorded_frontier_matches_the_verified_serial_result
 module FootprintDag {

@@ -33,6 +33,7 @@
 // symmetry (A campaigns with B). A win may immediately append its barrier.
 // Registration may immediately queue a send.
 //
+// ITF trace cluster.itf.json
 // Rust witnesses:
 //   crates/worth-store/tests/suite/voter_recovery/conformance.rs::superseded_append_and_compaction_follow_the_quint_trace
 module ClusterFailover {

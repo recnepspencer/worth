@@ -76,5 +76,9 @@ fn deferred_attempts_match_the_prefix_trace() {
         let count = |rank| calls.iter().filter(|&&r| r == rank).count() as u64;
         (answer, count(2), count(3))
     });
-    check_trace("refusal", ["answer", "writerRuns", "readerRuns"], trace);
+    check_trace(
+        "refusal.itf.json",
+        ["answer", "writerRuns", "readerRuns"],
+        trace,
+    );
 }

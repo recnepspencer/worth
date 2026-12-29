@@ -15,6 +15,7 @@
 // Unmodeled: caller authentication, concurrent publications within a turn,
 // delay magnitude, budgets, distributed terms and storage internals.
 //
+// ITF trace effects.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces/effects.rs::effects_trace_checks_renewal_lost_closure_and_a_delayed_packet
 module Effects {

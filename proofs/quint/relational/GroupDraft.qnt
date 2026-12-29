@@ -14,6 +14,7 @@
 // At most two L reads per attempt. Ghost before/effectsBefore capture the
 // pre-publication state. Reads retain their actual prefix through rollback.
 //
+// ITF trace group_draft.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces/group_draft.rs::group_draft_replays_the_prefix_seen_before_losing_and_retrying
 module GroupDraft {

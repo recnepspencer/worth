@@ -6,6 +6,7 @@
 // after the viewer's grant returns. The projection and unmodeled paths are
 // specified by WatchDelivery.
 //
+// ITF trace delivery.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/host_quint_trace/delivery.rs::overflow_rearms_and_revocation_during_delivery_owes_one_more_pass
 module WatchDeliveryTrace {

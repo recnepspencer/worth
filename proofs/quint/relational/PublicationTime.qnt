@@ -15,6 +15,7 @@
 // straddle one exclusive lease/grant end. Abstract away row payloads, queue
 // scheduling and WAL framing, checked by their own models and Rust traces.
 //
+// ITF trace publication_time.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces/publication_time.rs::publication_time_tracks_only_covered_samples_across_crashes
 module PublicationTime {

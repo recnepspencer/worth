@@ -16,6 +16,7 @@
 // Omitted: page internals, wire/arithmetic bounds, writer races, effects. Ghost
 // expected is the last admitted source image. No tree feeds it.
 //
+// ITF trace group_sum.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces/groups.rs::group_sum_observes_only_committed_images_including_after_crash
 module GroupSum {

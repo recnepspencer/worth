@@ -12,6 +12,7 @@
 // Abstract away grants, page layout, genealogy and failures within one record.
 // The ITF observes a blind race, refusal and exact-zero repair via Home::commit.
 //
+// ITF trace group_floor.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/quint_traces/group_floor.rs::pocket_floor_blind_probe_and_recovery
 module GroupFloor {

@@ -33,6 +33,7 @@
 // Unmodeled Rust paths: WAL byte checks, source epoch repair, cap accounting,
 // OS flush implementation, concurrent readers and release compatibility.
 //
+// ITF trace archive.itf.json
 // Rust witnesses:
 //   crates/worth-home/tests/suite/blob_retention/archive.rs::partial_archive_acknowledgment_survives_double_crash
 module ContinuousArchive {
