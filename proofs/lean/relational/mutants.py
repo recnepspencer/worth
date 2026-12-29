@@ -21,6 +21,13 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("rank: densify sparse order", "TopologicalRank.lean", "then sorted xs o else", "then List.range xs.length else"),
+    ("rank: reuse collisions", "TopologicalRank.lean", "else List.range xs.length", "else sorted xs o"),
+    ("rank: accept missing", "TopologicalRank.lean", "xs.all fun v => (o v).isSome", "true"),
+    ("rank: accept collision", "TopologicalRank.lean", "decide (u ≠ v → hint o u ≠ hint o v)", "true"),
+    ("rank: non-strict precedence", "TopologicalRank.lean", "es → hint o u < hint o v", "es → hint o u ≤ hint o v"),
+    ("rank: accept stalled graph", "TopologicalRank.lean", "| none => none", "| none => some (hint o)"),
+    ("rank: reverse tie", "TopologicalRank.lean", "∧ a ≤ b", "∧ a ≥ b"),
     ("grid: lose negative order", "SpatialGrid.lean", "rank / 2048", "Int.ofNat rank.natAbs / 2048"),
     ("grid: collapse precision", "SpatialGrid.lean", "rank / 2048", "rank / 4096"),
     ("grid: shrink high bin", "SpatialGrid.lean", "≤ cell (hi i)", "≤ cell (hi i) - 1"),

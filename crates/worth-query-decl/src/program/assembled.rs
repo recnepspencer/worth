@@ -88,6 +88,7 @@ impl ProgramDecl {
         super::paths::check(&catalog)?;
         super::pairs::check(&catalog)?;
         check_classes(&catalog)?;
+        super::assemble::check_topological_ranks(&catalog)?;
         super::references::check(&catalog)?;
         let mut expressions = Expressions::default();
         check_formulas(&catalog, &mut expressions)?;
@@ -117,6 +118,7 @@ impl ProgramDecl {
             pair_producers: _,
             records,
             relations,
+            topological_ranks: _,
             actions,
             // Checked above; they read and write the schemas below.
             queries: _,

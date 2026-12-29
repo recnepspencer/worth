@@ -53,6 +53,7 @@ FOUND_BY = (
     "review-astra",
     "review-neon",
     "review-claude",
+    "review-opus",
     "review-codex",
     "ci-dst",
     "ci-tests",

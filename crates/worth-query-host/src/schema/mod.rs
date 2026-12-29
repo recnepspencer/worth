@@ -153,6 +153,7 @@ impl Lowered {
             pair_producers: _,
             records,
             relations,
+            topological_ranks,
             naming,
             observed: _, // Volatile channels have no stored schema.
             effects: _,  // Sent, never stored in a schema.
@@ -225,6 +226,22 @@ impl Lowered {
                     .fold(builder.table(table), |b, a| b.aspect(a));
                 layouts.insert(table, layout);
             }
+        }
+        for rule in topological_ranks {
+            let field = rule.rank_field();
+            let name = field.row();
+            let table = program
+                .entity(name)
+                .ok_or(Error::Undeclared { name })?
+                .table();
+            let layout = layouts.get(&table).ok_or(Error::Undeclared { name })?;
+            let edges: Vec<_> = rule.edges().iter().map(|r| r.kind().get()).collect();
+            builder = builder.topological_rank(
+                table,
+                layout.aspect_of(field.index())?,
+                rule.owner().kind().get(),
+                &edges,
+            );
         }
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;

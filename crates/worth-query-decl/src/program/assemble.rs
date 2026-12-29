@@ -36,6 +36,7 @@ impl<'a> Catalog<'a> {
             pair_producers,
             records,
             relations,
+            topological_ranks: _,
             actions,
             queries,
             producers,
@@ -370,6 +371,59 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
             relation.name(),
             "min_reachability exceeds max_in, so no graph satisfies both",
         ));
+    }
+    Ok(())
+}
+
+pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error> {
+    let parts = catalog.parts;
+    let mut seen = BTreeSet::new();
+    for rule in parts.topological_ranks {
+        let field = rule.rank_field();
+        let name = field.row();
+        let entity = catalog.entity(name, name)?;
+        if !seen.insert(name) {
+            return Err(Error::invalid(name, "only one topological rank per table"));
+        }
+        if !entity.field_decls().get(field.index()).is_some_and(|f| {
+            f.identity() == <u64 as crate::FieldType>::IDENTITY
+                && !f.is_derived()
+                && f.formula().is_none()
+        }) || !parts
+            .producers
+            .iter()
+            .any(|p| p.rank().is_some_and(|(rank, _)| rank == field))
+        {
+            return Err(Error::invalid(
+                name,
+                "topological order requires the ranked producer's authored u64 field",
+            ));
+        }
+        let owner = rule.owner();
+        if !parts.relations.contains(owner)
+            || owner.from() != name
+            || entity
+                .disclosure_owner()
+                .is_none_or(|o| o.owner() != owner.to())
+        {
+            return Err(Error::invalid(
+                name,
+                "topological owner must link the ranked table to its disclosure owner",
+            ));
+        }
+        if rule.edges().is_empty()
+            || rule.edges().iter().any(|edge| {
+                !parts.relations.contains(edge)
+                    || edge.from() != name
+                    || edge.to() != name
+                    || edge.has(GraphLaw::Symmetric)
+            })
+        {
+            return Err(Error::invalid(
+                name,
+                "topological edges must be declared directed relations on the ranked table",
+            ));
+        }
     }
     Ok(())
 }

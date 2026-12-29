@@ -7,13 +7,14 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 17] = [
+const LISTS: [&str; 18] = [
     "settled",
     "path_producers",
     "pair_producers",
     "entities",
     "records",
     "relations",
+    "topological_ranks",
     "actions",
     "queries",
     "producers",
@@ -28,7 +29,7 @@ const LISTS: [&str; 17] = [
 ];
 
 /// Lists that belong to the whole program: a public face shows none.
-const UNLISTED: [&str; 3] = ["abilities", "branches", "policies"];
+const UNLISTED: [&str; 4] = ["abilities", "branches", "policies", "topological_ranks"];
 
 /// How many entries each level of the type-level list holds, as
 /// `worth_query_decl::Place` counts them.
@@ -63,6 +64,7 @@ impl Parse for Rule {
 
 pub(crate) struct Program {
     rules: Vec<Rule>,
+    topological_ranks: TokenStream,
     vis: Visibility,
     ident: Ident,
     name: Option<LitStr>,
@@ -83,6 +85,7 @@ impl Parse for Program {
         input.parse::<Token![;]>()?;
         let mut program = Self {
             rules: Vec::new(),
+            topological_ranks: TokenStream::new(),
             vis,
             ident,
             name: None,
@@ -110,7 +113,10 @@ impl Parse for Program {
                     }
                     let content;
                     bracketed!(content in input);
-                    let types = if key == "rules" {
+                    let types = if key == "topological_ranks" {
+                        program.topological_ranks = content.parse()?;
+                        Vec::new()
+                    } else if key == "rules" {
                         program.rules = Punctuated::<Rule, Token![,]>::parse_terminated(&content)?
                             .into_iter()
                             .collect();
@@ -221,6 +227,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         version,
         lists,
         rules: declarations,
+        topological_ranks,
         authorization,
         face_of,
         span,
@@ -324,6 +331,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .pair_producers(&[#(<#pair_producers as ::worth_query_decl::WorthPairProducer>::PAIRS),*])
                 .entities(&[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*])
                 .records(&[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*])
+                .topological_ranks(&[#topological_ranks])
                 .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
                 .actions(&[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*])
                 .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])

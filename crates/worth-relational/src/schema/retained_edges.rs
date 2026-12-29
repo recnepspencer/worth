@@ -22,7 +22,7 @@ impl Schema {
             .collect()
     }
 
-    /// Bind checkpoints and WALs to the exact linked field laws.
+    /// Bind checkpoints and WALs to the exact linked field and rank laws.
     pub fn bind_links(&self, mut hash: Derivation) -> Derivation {
         for relation in self.relations() {
             if let Some((field, optional)) = relation.linked_field() {
@@ -40,6 +40,17 @@ impl Schema {
                         ),
                         u8::from(relation.on_delete() == worth_value::DeleteRule::Cascade),
                     ]);
+            }
+        }
+        for rule in self.0.topological.values() {
+            hash = hash
+                .framed(b"topological-rank")
+                .fixed(&rule.table.get().to_le_bytes())
+                .fixed(&rule.field.get().to_le_bytes())
+                .fixed(&rule.owner.to_le_bytes())
+                .u64(worth_id::usize_to_u64(rule.edges.len()));
+            for edge in &rule.edges {
+                hash = hash.fixed(&edge.to_le_bytes());
             }
         }
         hash

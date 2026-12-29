@@ -10,7 +10,6 @@ use worth_store::BlobStore;
 use worth_value::BlobRef;
 
 use super::authorized::{authorize, Restamp};
-use super::identified::follow_identified_edges;
 use super::probes::IndexProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::settle::settle_derived;
@@ -138,8 +137,7 @@ pub(crate) fn seal(
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
-    follow_identified_edges(&mut tx)?;
-    tx.retire_unwitnessed()?;
+    super::settle::settle_graph(&mut tx)?;
     let track = tx.authority.write_actor().is_some() || merge.is_some();
     let gate_source = merge.as_ref().and_then(MergeSeal::gate_source);
     let restamped = match &mut merge {

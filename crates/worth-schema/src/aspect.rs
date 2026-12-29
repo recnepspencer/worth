@@ -132,6 +132,9 @@ impl AspectDecl {
     /// The aspect merged by `merge`.
     #[must_use]
     pub fn merged(mut self, merge: MergeLaw) -> Self {
+        if merge != MergeLaw::Manual {
+            self.manual = None;
+        }
         self.merge = merge;
         self.bounds = None;
         self

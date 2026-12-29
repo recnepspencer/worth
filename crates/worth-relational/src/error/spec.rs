@@ -128,6 +128,7 @@ impl Error {
             Self::InvalidMergeKeeper { .. } => ErrorSpec::new("REL_INVALID_MERGE_KEEPER", Validation, FINAL, SAFE, 422, "Keep one of the names being merged."),
             Self::UnknownName(_) => ErrorSpec::new("REL_UNKNOWN_NAME", NotFound, FINAL, SAFE, 404, "Name a persistent name born on this branch."),
             Self::DanglingReference { .. } => ErrorSpec::new("REL_DANGLING_REFERENCE", GraphLaw, FINAL, ORACLE, 422, "Keep every referenced entity, edge and name holder in the commit."),
+            Self::TopologicalRankCycle { .. } => ErrorSpec::new("REL_TOPOLOGICAL_RANK_CYCLE", GraphLaw, FINAL, ORACLE, 409, "Remove a cyclic precedence within the rank owner."),
             Self::IdentifiedEdge { .. } => ErrorSpec::new("REL_IDENTIFIED_EDGE", GraphLaw, FINAL, ORACLE, 409, "Write an identified edge through its row, one row per pair of endpoints."),
             Self::Corrupt(_) => ErrorSpec::new("REL_CORRUPT", Internal, FINAL, SAFE, 500, "Restore the home from a replica."),
             Self::Producer(_) => ErrorSpec::new("REL_PRODUCER", Validation, FINAL, ORACLE, 500, "Fix the derived output producer that refused."),

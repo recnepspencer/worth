@@ -16,9 +16,9 @@ use worth_exec::Work;
 use worth_id::{BranchId, BranchMergePair, CommitId};
 use worth_merge::MergeAdvance;
 use worth_relational::{
-    admit, directory_key, follow_identified_edges, settle_unsealed, ConflictKind, DbRoot, Draft,
-    FloorCheck, GatePass, InvariantSetDigest, Landing, MergeConflict, Observation, PreviewMergeOp,
-    ReadView, Reader, RefMove, Resolutions, RowKey, Transition, Tx, AUTHORED, PRESENCE,
+    admit, directory_key, settle_unsealed, ConflictKind, DbRoot, Draft, FloorCheck, GatePass,
+    InvariantSetDigest, Landing, MergeConflict, Observation, PreviewMergeOp, ReadView, Reader,
+    RefMove, Resolutions, RowKey, Transition, Tx, AUTHORED, PRESENCE,
 };
 
 /// What merging would do now and, when it would land, what it would land
@@ -337,9 +337,7 @@ impl Home {
         // The identified edges follow the merged rows, and the derived outputs (unique keys and
         // index projections among them) settle from them with the claims they move, before the
         // laws judge them, exactly as sealing the merge commit will.
-        let checked = follow_identified_edges(&mut tx)
-            .and_then(|()| settle_unsealed(&mut tx, work))
-            .and_then(|()| tx.check(work));
+        let checked = settle_unsealed(&mut tx, work).and_then(|()| tx.check(work));
         let broken = law_conflicts(checked)?;
         let Some(conflict) = broken.first() else {
             return Ok(MergePreviewOutcome::Ready(tx));
@@ -399,6 +397,7 @@ fn law_conflicts(checked: Result<(), Error>) -> Result<Vec<MergeConflict>, Error
             Error::Law { entity, .. }
             | Error::OneOf { entity }
             | Error::Invariant { entity, .. }
+            | Error::TopologicalRankCycle { owner: entity }
             | Error::IdentifiedEdge { entity, .. },
         ) => entity,
         Err(other) => return Err(other),

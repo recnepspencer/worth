@@ -370,6 +370,14 @@ impl Stages<'_> {
     }
 }
 
+/// Normalize authored inputs before either a rehearsal or a durable settlement.
+/// Witness cleanup can remove a member or an edge from a touched scope.
+pub(super) fn settle_graph(tx: &mut Tx) -> Result<(), Error> {
+    super::identified::follow_identified_edges(tx)?;
+    tx.retire_unwitnessed()?;
+    super::topological::settle_topological_ranks(tx)
+}
+
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move. `tx` keeps what it worked out as its
@@ -377,7 +385,7 @@ impl Stages<'_> {
 /// refuses with the stop that ends it.
 pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
     work.checkpoint()?;
-    tx.retire_unwitnessed()?;
+    settle_graph(tx)?;
     if let Some(settlement) = settle(tx, work, false)? {
         tx.rehearsed(settlement, work)?;
     }

@@ -56,9 +56,10 @@ pub use decl::{
     NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
     Permanent, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads, RecordAccess,
     RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitsWith,
-    StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
-    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    StageFootprint, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
+    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{

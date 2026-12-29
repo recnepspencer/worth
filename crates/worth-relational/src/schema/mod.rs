@@ -79,6 +79,7 @@ struct Catalog {
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
     ranks: BTreeMap<TableId, SchemaAspectId>,
+    topological: BTreeMap<TableId, TopologicalRank>,
     rank_parents: BTreeMap<TableId, SchemaAspectId>,
     footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
@@ -101,7 +102,8 @@ struct Catalog {
 
 /// Collects declarations; [`SchemaBuilder::build`] validates them together.
 #[derive(Default)]
-pub struct SchemaBuilder(Catalog);
+pub struct SchemaBuilder(Catalog, Vec<TopologicalRank>);
+pub(crate) use ranks::TopologicalRank;
 
 impl Schema {
     pub fn builder() -> SchemaBuilder {
@@ -314,6 +316,7 @@ impl SchemaBuilder {
         group::bind_floors(&mut catalog)?;
         emissions::bind_emissions(&mut catalog)?;
         ranks::bind(&mut catalog)?;
+        ranks::bind_topological(&mut catalog, self.1)?;
         stages::bind(&mut catalog)?;
         linked::bind(&mut catalog)?;
         validate(&catalog)?;

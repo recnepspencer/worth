@@ -189,6 +189,7 @@ mod suite {
     mod steward_fences;
     mod steward_governance;
     mod tier_one_producers;
+    mod topological_ranks;
     mod transition_gates;
     mod transparent_spillover;
     mod typed_batches;

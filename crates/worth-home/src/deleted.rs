@@ -136,6 +136,7 @@ impl Deletions<'_> {
                     self.holder(rows, NameHolder::Relation(relation), &mut found)?;
                 } else if key.aspect() == PRESENCE
                     || self.derived.contains(&key.aspect())
+                    || self.schema.is_topological_rank(&key)
                     || self.removable(&key, &mut found)?
                 {
                     rows.delete(key)?;

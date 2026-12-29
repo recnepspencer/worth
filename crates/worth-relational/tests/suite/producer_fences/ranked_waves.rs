@@ -359,3 +359,94 @@ fn an_earlier_insertion_retries_only_dependent_probes() {
         assert_eq!(count.0.lock().unwrap().calls, [2, reader, 0, 0]);
     }
 }
+
+#[test]
+fn topological_ranks_fill_missing_positions_and_write_only_changed_members() {
+    const BEFORE: u32 = 78;
+    let builder = || ranked().relation(RelationDecl::new(BEFORE, MEMBER, MEMBER));
+    assert!(builder()
+        .topological_rank(MEMBER, SCORE, VIA, &[BEFORE])
+        .build()
+        .is_err());
+    assert!(builder()
+        .topological_rank(MEMBER, RANK, VIA, &[VIA])
+        .build()
+        .is_err());
+    assert!(builder()
+        .topological_rank(MEMBER, RANK, VIA, &[BEFORE])
+        .topological_rank(MEMBER, RANK, VIA, &[BEFORE])
+        .build()
+        .is_err());
+    let schema = builder()
+        .topological_rank(MEMBER, RANK, VIA, &[BEFORE])
+        .build()
+        .unwrap();
+    let db = Race::new(schema);
+    let mut tx = db.begin(&db.genesis, 1);
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
+    let first = insert(&mut tx, team, 0, 1);
+    let last = insert(&mut tx, team, 1, 2);
+    let missing = insert(&mut tx, team, 2, 3);
+    tx.remove(missing, RANK).unwrap();
+    tx.relate(BEFORE, first, missing).unwrap();
+    tx.relate(BEFORE, missing, last).unwrap();
+    let other = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
+    let unrelated = insert(&mut tx, other, 100, 4);
+    let work = unbounded(ExecutionRequestPolicy::Serial);
+    tx.edit_draft().begin_stage();
+    tx.stage(&work, |_| Ok(())).unwrap();
+    let changed = tx.edit_draft().end_stage();
+    let mut ranks: Vec<_> = changed
+        .keys()
+        .filter(|k| k.bundled() && k.aspect() == RANK)
+        .map(|k| k.entity())
+        .collect();
+    ranks.sort();
+    let mut expected = [missing, last];
+    expected.sort();
+    assert_eq!(ranks, expected);
+    for (id, rank) in [(first, 0), (missing, 1), (last, 2), (unrelated, 100)] {
+        assert_eq!(tx.get(id, RANK).unwrap(), Some(vec![Value::UInt(rank)]));
+    }
+    tx.edit_draft().begin_stage();
+    tx.stage(&work, |_| Ok(())).unwrap();
+    assert!(tx
+        .edit_draft()
+        .end_stage()
+        .keys()
+        .all(|k| !k.bundled() || k.aspect() != RANK));
+}
+
+#[test]
+fn topological_rank_crossing_rewrites_only_the_displaced_sparse_pair() {
+    const BEFORE: u32 = 78;
+    let schema = ranked()
+        .relation(RelationDecl::new(BEFORE, MEMBER, MEMBER))
+        .topological_rank(MEMBER, RANK, VIA, &[BEFORE])
+        .build()
+        .unwrap();
+    let db = Race::new(schema);
+    let mut tx = db.begin(&db.genesis, 1);
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
+    let ids @ [_, _, _, c, d] = [0, 10, 20, 30, 40].map(|rank| insert(&mut tx, team, rank, 1));
+    tx.relate(BEFORE, d, c).unwrap();
+    tx.edit_draft().begin_stage();
+    tx.stage(&unbounded(ExecutionRequestPolicy::Serial), |_| Ok(()))
+        .unwrap();
+    let changed = tx.edit_draft().end_stage();
+    let writes: std::collections::BTreeSet<_> = changed
+        .keys()
+        .filter(|k| k.bundled() && k.aspect() == RANK)
+        .map(|k| k.entity())
+        .collect();
+    assert_eq!(writes, [c, d].into());
+    for (id, rank) in ids.into_iter().zip([0, 10, 20, 40, 30]) {
+        assert_eq!(tx.get(id, RANK).unwrap(), Some(vec![Value::UInt(rank)]));
+    }
+}

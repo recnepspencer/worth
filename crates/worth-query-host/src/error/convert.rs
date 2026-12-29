@@ -88,6 +88,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::InvalidMergeKeeper { .. }
             | Rel::UnknownName(_)
             | Rel::DanglingReference { .. }
+            | Rel::TopologicalRankCycle { .. }
             | Rel::IdentifiedEdge { .. }
             | Rel::Corrupt(_)
             | Rel::ExpectationFailed { .. }

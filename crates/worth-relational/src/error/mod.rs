@@ -219,6 +219,10 @@ pub enum Error {
         entity: EntityId,
         what: &'static str,
     },
+    /// The union of the declared precedences has a cycle within this owner.
+    TopologicalRankCycle {
+        owner: EntityId,
+    },
     /// A durable image failed to decode.
     Corrupt(&'static str),
     /// A derived output producer refused.
@@ -363,6 +367,7 @@ impl fmt::Display for Error {
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
             Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),
             Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
+            Self::TopologicalRankCycle { owner } => write!(f, "cyclic rank constraints within owner {owner}"),
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
