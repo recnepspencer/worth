@@ -17,7 +17,7 @@ use worth_query_host::{
     InlineBytes, RamMedia, ReclaimLimits, Run, MAIN,
 };
 use worth_store::Media;
-use worth_value::encode_column;
+use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 fn attach(
     w: &World,
@@ -104,6 +104,93 @@ fn remote(
 
 fn first(leased: &LeasedJob<Render>) -> Test<JobInput> {
     Ok(*leased.blobs.first().ok_or("missing input")?)
+}
+
+#[test]
+fn job_id_is_exactly_one_fixed_width_digest() -> Test {
+    let bytes = *b"0123456789abcdef0123456789ABCDEF";
+    let job = JobId::from_bytes(bytes);
+    assert_eq!(job.to_bytes(), bytes);
+    let mut column = encode_column(&job)?.into_vec();
+    assert_eq!(column.get(8..), Some(bytes.as_slice()));
+    assert_eq!(
+        decode_admitted::<JobId>(&column, DecodeBudget::STORED)?,
+        job
+    );
+    column.push(0);
+    assert!(matches!(
+        decode_admitted::<JobId>(&column, DecodeBudget::STORED),
+        Err(worth_value::Error::TrailingBytes { extra: 1 })
+    ));
+    column.truncate(8 + 31);
+    assert!(matches!(
+        decode_admitted::<JobId>(&column, DecodeBudget::STORED),
+        Err(worth_value::Error::Truncated { .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn persisted_input_jobs_can_be_watched_and_cancelled_after_cold_reopen() -> Test {
+    let s = Staging::new()?;
+    let w = &s.w;
+    let row = attach(w, MAIN, None, b"solver input")?;
+    let direct = request::<Render>(w, MAIN, &[row], w.workload(), 3)?.to_bytes();
+    let staged = encode_column(&request::<Import>(
+        w,
+        MAIN,
+        &[row],
+        JobAuthority::Workload(s.importer),
+        3,
+    )?)?;
+
+    let w = s.reopen()?.w;
+    let watcher = w.home.session(w.people.ana)?;
+    let jobs = [
+        JobId::from_bytes(direct),
+        decode_admitted::<JobId>(staged.as_bytes(), DecodeBudget::STORED)?,
+    ];
+    for job in jobs {
+        assert_eq!(w.jobs.status(job)?, JobStatus::Pending);
+        let mut watch = w.jobs.watch(job, &watcher, || {})?;
+        assert!(!watch.changed()?);
+        let cancelled = JobStatus::Cancelled { attempt: 0 };
+        assert_eq!(w.jobs.cancel(w.people.ana, job)?, cancelled);
+        assert!(watch.changed()?);
+        assert_eq!(w.jobs.status(job)?, cancelled);
+    }
+    Ok(())
+}
+
+#[test]
+fn unknown_ids_and_foreign_requests_are_refused_without_a_watch() -> Test {
+    let w = World::new()?;
+    let missing = JobId::from_bytes([0xa5; 32]);
+    let owner = w.home.session(w.people.ana)?;
+    assert!(matches!(w.jobs.status(missing), Err(Error::UnknownJob)));
+    assert!(matches!(
+        w.jobs.watch(missing, &owner, || {}),
+        Err(Error::UnknownJob)
+    ));
+    assert!(matches!(
+        w.jobs.cancel(w.people.ana, missing),
+        Err(Error::UnknownJob)
+    ));
+
+    let known = w.request(1, w.workload())?;
+    let other = w.home.session(w.people.reader)?;
+    for job in [missing, JobId::from_bytes(known.to_bytes())] {
+        assert!(matches!(
+            w.jobs.watch(job, &other, || {}),
+            Err(Error::UnknownJob)
+        ));
+        assert!(matches!(
+            w.jobs.cancel(w.people.reader, job),
+            Err(Error::UnknownJob)
+        ));
+    }
+    assert_eq!(w.jobs.status(known)?, JobStatus::Pending);
+    Ok(())
 }
 
 #[test]

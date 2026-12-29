@@ -3309,7 +3309,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Carry choices after repair.** Keep the earlier review and its choices.
   Get `let current = branches.preview_merge(source, None)?;` and call
   `let mut carried = current.carry(&earlier, &choices)?;`. Only disclosed
-  decisions with unchanged subjects, sides, direction and bases transfer.
+  decisions with unchanged subjects, sides, target branch and bases transfer.
+  The source may change to a draft fork whose history includes the earlier
+  source head. This requires current branch read access on the target and
+  both sources.
   Use the handles in `carried.reopened` with `current` and `&mut carried.choices`.
   Lifecycle bundles reopen as a unit. If previewing the carried choices
   exposes another question, call `carry` on that preview with the same

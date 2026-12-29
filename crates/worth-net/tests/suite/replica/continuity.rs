@@ -226,6 +226,12 @@ fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
 
 #[test]
 fn replaced_route_discards_a_valid_reply_and_reopens_the_local_view() -> Test {
+    // Exercise replacement alone as well as a move since the grant.
+    replace_during_read(None)?;
+    replace_during_read(Some(99))
+}
+
+fn replace_during_read(update: Option<i64>) -> Test {
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
@@ -247,10 +253,18 @@ fn replaced_route_discards_a_valid_reply_and_reopens_the_local_view() -> Test {
         let read = scope.spawn(|| clerk.replicated_row(w.row));
         wait.recv_timeout(Duration::from_secs(1))?;
         let answer = r.respond(&route.take_request()?.ok_or("missing request")?)?;
+        // Replacement cancels the waiter immediately. Publish before that
+        // wake so a local reopen must already see the new balance.
+        if let Some(balance) = update {
+            w.balance(balance)?;
+        }
         let _replacement = source.connect(w.reader, [3; 32], || {})?;
-        w.balance(99)?;
+        assert!(!route.current()?);
         route.answer(&answer)?;
-        assert_eq!(read.join().map_err(|_| "reader panicked")??.balance, 99);
+        assert_eq!(
+            read.join().map_err(|_| "reader panicked")??.balance,
+            update.unwrap_or(50)
+        );
         assert_eq!(source.released_rows(), 0);
         Ok(())
     })

@@ -192,10 +192,16 @@ fn two_thousand_revocations_and_five_thousand_abandoned_ceremonies_stay_healthy_
     w.clock.advance(Duration::from_secs(301))?;
     let mut worker = w.sso.identity().worker()?;
     let mut steps = 0usize;
+    let continuation = Duration::from_millis(1);
     for _ in 0..64 {
         let ran = worker.step()?;
         if ran == 0 {
-            break;
+            // A bounded pass yields before the next batch. Drive only
+            // that wake, never a later periodic maintenance cycle.
+            if worker.wake_in(w.app.clock()?) != Some(continuation) {
+                break;
+            }
+            w.clock.advance(continuation)?;
         }
         steps += ran;
     }
@@ -204,6 +210,9 @@ fn two_thousand_revocations_and_five_thousand_abandoned_ceremonies_stay_healthy_
         "Maintenance lane must sweep 5,000 ceremonies across bounded batches (ran {steps} steps)"
     );
     let after_sweep = w.app.clock()?;
+    assert!(worker
+        .wake_in(after_sweep)
+        .is_some_and(|delay| delay > continuation));
     assert!(
         worker.wake_deadline().is_some_and(|at| at > after_sweep),
         "no expired ceremonies remain after Maintenance sweep"

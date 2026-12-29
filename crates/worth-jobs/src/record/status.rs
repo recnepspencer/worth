@@ -1,11 +1,13 @@
 //! Where a job and any staged intake stand, and a job's content-derived identity.
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{BranchId, CommitId, Derivation, Domain, Value};
 
 use crate::{Error, WorthJob};
 
 /// A job's identity: the digest of its branch, kind and its encoded input, as an
 /// effect's idempotency key digests its payload.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {
@@ -41,11 +43,14 @@ impl JobId {
         )
     }
 
-    pub fn to_bytes(self) -> [u8; 32] {
+    /// Persist these bytes to recover the same job, including its input bindings.
+    pub const fn to_bytes(self) -> [u8; 32] {
         self.0
     }
 
-    pub(crate) fn from_bytes(bytes: [u8; 32]) -> Self {
+    /// Restores an identifier from [`Self::to_bytes`]. This grants no authority
+    /// and does not establish that the job exists in a particular home.
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
 

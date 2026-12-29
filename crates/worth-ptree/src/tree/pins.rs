@@ -1,5 +1,5 @@
 //! Short-lived pins for an evictable page. A single reference count suffices
-//! until two readers overlap. Then workers spread across independent counts
+//! until distinct readers overlap. Then workers spread across independent counts
 //! pointing at exactly the same node. Only the first use of a
 //! slot and the one-time eviction need the owners lock.
 use std::ops::Deref;
@@ -66,6 +66,7 @@ type Slot<T> = OnceLock<Weak<Pin<T>>>;
 
 pub(super) struct Pins<T> {
     first: Weak<Pin<T>>,
+    first_reader: AtomicUsize,
     slots: OnceLock<Box<[Slot<T>]>>,
     owners: Mutex<Vec<Arc<Pin<T>>>>,
 }
@@ -75,20 +76,27 @@ impl<T: Clone> Pins<T> {
         let first = Arc::new(Pin(value));
         Self {
             first: Arc::downgrade(&first),
+            first_reader: AtomicUsize::new(SLOTS),
             slots: OnceLock::new(),
             owners: Mutex::new(vec![first]),
         }
     }
 
     pub(super) fn acquire(&self) -> Option<Arc<Pin<T>>> {
+        // Other thread-local destructors can still read after Reader drops.
+        let index = READER.try_with(|reader| reader.0).unwrap_or_default();
+        // Nested lookups under a cursor share its pin. The index is only
+        // a placement hint, so racing readers can safely share it too.
+        if self.first_reader.load(Ordering::Relaxed) == index {
+            return self.first.upgrade();
+        }
         if self.slots.get().is_none() && self.first.strong_count() <= 1 {
+            self.first_reader.store(index, Ordering::Relaxed);
             return self.first.upgrade();
         }
         let slots = self
             .slots
             .get_or_init(|| (0..SLOTS).map(|_| Slot::new()).collect());
-        // Other thread-local destructors can still read after Reader drops.
-        let index = READER.try_with(|reader| reader.0).unwrap_or_default();
         let Some(slot) = slots.get(index) else {
             return self.first.upgrade();
         };
