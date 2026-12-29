@@ -165,7 +165,7 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
         let row = insert("undone");
         actor
             .history()
-            .undo(&actor.expected_head().unwrap())
+            .undo(&actor.expected_head().expect("main head before undo"))
             .expect("undo");
         assert_eq!(actor.pin().expect("main").commit(), ancestor);
         row

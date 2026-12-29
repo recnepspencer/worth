@@ -320,6 +320,7 @@ def main(argv: list[str]) -> int:
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
+        "HistoryHeadsTrace": [(3, "dstGen", "0"), (5, "dst", "0")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }
