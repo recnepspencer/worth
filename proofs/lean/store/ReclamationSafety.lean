@@ -45,6 +45,9 @@ Modeled Rust paths: crates/worth-store/src/blob/gc.rs
 
 Unmodeled Rust paths: staging, abort, resume and crashes (BlobStagingGc.qnt),
   scrubbing (crates/worth-store/src/blob/scrub.rs), media errors mid-pass.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors.rs::blob_collection_matches_the_reclamation_safety_scenarios
 -/
 
 namespace ReclamationSafety

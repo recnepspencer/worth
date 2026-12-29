@@ -53,6 +53,14 @@ Modeled Rust paths: crates/worth-jobs/src/admit.rs,
 Unmodeled Rust paths: intake capacity, quorum approval and landing an
   intake on `MAIN` (crates/worth-jobs/tests/suite/staging_recovery.rs and
   the dst-court `job_admission_dst` simulator).
+
+Rust witnesses:
+  crates/worth-jobs/tests/suite/formal_vectors.rs::a_one_entry_manifest_is_judged_as_the_lean_model_judges_it
+  crates/worth-jobs/tests/suite/feature_jobs.rs::only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there
+  crates/worth-jobs/tests/suite/feature_jobs.rs::an_intake_can_land_only_on_its_recorded_feature_under_current_protection
+  crates/worth-jobs/tests/suite/staging_races.rs::a_protected_target_only_receives_the_recorded_result_by_reviewed_merge
+  crates/worth-jobs/tests/suite/staging_recovery.rs::a_crash_anywhere_in_a_staged_completion_leaves_one_intake_and_one_result
+  crates/worth-jobs/tests/suite/staging_recovery.rs::a_crashed_attempts_orphan_never_holds_the_only_slot_against_the_next
 -/
 
 namespace StagingQuarantine

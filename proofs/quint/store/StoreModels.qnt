@@ -38,6 +38,9 @@
 // `witnessPartialDoubleCrash` and `witnessTornChunk` on the production modules. It also witnesses
 // `witnessRolloverPending` and replays audit.itf.json in WitnessedAuditTrace.
 // Modeled and unmodeled Rust paths: as listed in each model's header.
+//
+// Rust witnesses:
+//   crates/worth-devtools/tests/suite/audit.rs::audit_retry_and_rollover
 module Recovers {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"

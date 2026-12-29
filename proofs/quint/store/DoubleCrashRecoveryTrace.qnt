@@ -27,6 +27,13 @@
 // Unmodeled Rust paths: crashes in the middle of recovery (covered by the
 // model, not the recorded trace), torn frames, barrier tiers, checkpoint retirement
 // (checkpoint.itf.json replays those through UnifiedCheckpointTrace).
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/quint_traces/checkpoint.rs::checkpoint_trace_matches_the_committed_model_trace
+//   crates/worth-store/tests/suite/formal_vectors.rs::the_recorded_recovery_trace_is_what_the_store_produces
+//   crates/worth-store/tests/suite/quint_traces/chunked.rs::chunked_wal_trace_matches_the_committed_model_trace
+//   crates/worth-store/tests/suite/formal_vectors/chunked.rs::chunked_commits_and_cut_sequences_match_the_sealed_receipt_trace
+//   crates/worth-store/tests/suite/formal_vectors/deferred.rs::a_deferred_writer_never_reissues_a_lost_stamp
 module DoubleCrashRecoveryTrace {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
     from "./DoubleCrashRecovery"

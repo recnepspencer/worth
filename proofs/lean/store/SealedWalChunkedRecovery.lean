@@ -22,6 +22,10 @@ Assumptions, stated as hypotheses of the theorems:
 
 Modeled Rust paths: crates/worth-store/src/recovery/mod.rs (`reserve`, then
 `repair_tail` cutting the unfinished sequence), crates/worth-store/src/recovery/scan.rs.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/chunked_wal/crashes.rs::a_process_exit_at_any_chunk_append_recovers_exactly_the_prior_records
+  crates/worth-store/tests/suite/chunked_wal/crashes.rs::power_loss_inside_a_chunked_record_keeps_every_earlier_record
 -/
 
 namespace SealedWalReceipt

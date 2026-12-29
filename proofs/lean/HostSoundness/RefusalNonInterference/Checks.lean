@@ -4,6 +4,10 @@ import RefusalNonInterference.Core
 Replay checks custody after reads in crates/worth-home/src/replay.rs. Naming
 checks disclosure in crates/worth-relational/src/naming/visibility.rs. The replay
 and naming theorems rely on the assumptions and counterexamples mapped in Core.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/refusal_twins.rs::retiring_a_name_answers_as_the_refusal_model_says
+  crates/worth-home/tests/suite/refusal_twins/names.rs::minting_a_name_answers_as_the_refusal_model_says
 -/
 
 namespace RefusalNonInterference

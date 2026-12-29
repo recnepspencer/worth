@@ -109,6 +109,13 @@ Unmodeled Rust paths: async obligations and temporal gates (Quint
   read (crates/worth-signal/src/graph/schedule.rs `visit`), and the sweep clears an
   unreached lazy mark only above an eager node it clears (`sweep`), so the dirty
   cone stays closed under readers.
+
+Rust witnesses:
+  crates/worth-signal/tests/suite/lean_vectors.rs::branch_switch_replay_matches_the_lean_model_vector
+  crates/worth-signal/tests/suite/lean_scheduler_vectors.rs::mutually_producing_nodes_refuse_at_the_lean_cycle_vector_node
+  crates/worth-signal/tests/suite/lean_scheduler_vectors.rs::pulling_the_last_produced_link_settles_the_lean_chain_vector
+  crates/worth-signal/tests/suite/lean_scheduler_vectors.rs::recreated_edge_replay_matches_the_lean_resubscribe_vector
+  crates/worth-signal/tests/suite/lean_scheduler_vectors.rs::early_cutoff_evaluates_exactly_the_nodes_the_lean_frontier_reaches
 -/
 
 namespace SignalEquiv

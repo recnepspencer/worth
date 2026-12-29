@@ -48,8 +48,9 @@
 //   LSN 0 whose retired segments are deleted) is witnessed by
 //   `run_quint.py witness`. Conformance: `UnifiedCheckpointTrace` replays
 //   `checkpoint.itf.json`, recorded by
-//   crates/worth-store/tests/suite/quint_traces.rs from a real store, including
-//   crashes injected just before the manifest publication and just after it.
+//   crates/worth-store/tests/suite/quint_traces/checkpoint.rs from a real
+//   store, including crashes injected just before the manifest publication and
+//   just after it.
 //
 // Modeled Rust paths:
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint
@@ -69,6 +70,10 @@
 //   (DoubleCrashRecovery.qnt); deletion failures after publication (left as
 //   stale files for the next recovery); the WAL tail budget and in-memory
 //   tail spills.
+//
+// Rust witnesses:
+//   crates/worth-store/tests/suite/quint_traces.rs::blob_gc_trace_matches_the_committed_model_trace
+//   crates/worth-store/tests/suite/quint_traces/checkpoint.rs::checkpoint_trace_matches_the_committed_model_trace
 module UnifiedCheckpoint {
   // The checkpoint's stages, in the order they run.
   const ORDER: List[str]

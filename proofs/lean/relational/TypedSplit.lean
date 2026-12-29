@@ -60,6 +60,15 @@ Unmodeled Rust paths: authorization, holder availability, commit fencing,
 selection of merge bases, per-key conflicts, coalescing nested disputes,
 external holder collisions, proof that stored rows implement paths,
 recovery and SHA-256 itself.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/typed_splits/identity.rs::full_column_and_parent_match_the_lean_child_preimage
+  crates/worth-query-host/tests/suite/typed_splits/identity.rs::a_different_split_is_a_conflict_and_cannot_publish_mixed_children
+  crates/worth-query-host/tests/suite/typed_splits/identity.rs::an_authored_label_selects_a_sibling_before_following_its_lineage
+  crates/worth-query-host/tests/suite/typed_splits/identity.rs::overlapping_splits_are_one_choice_on_the_parent_holder
+  crates/worth-query-host/tests/suite/typed_splits/identity/repeat.rs::a_changed_rejected_child_reopens_the_enclosing_split
+  crates/worth-query-host/tests/suite/typed_splits/movements.rs::split_only_undo_and_redo_need_write_on_the_hidden_child
+  crates/worth-query-host/tests/suite/typed_splits/movements/retirement.rs::cherry_picked_split_retires_once_at_the_target_clock
 -/
 
 namespace TypedSplit

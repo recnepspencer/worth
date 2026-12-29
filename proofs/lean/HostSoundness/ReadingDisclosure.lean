@@ -12,6 +12,13 @@ crates/worth-query-host/src/disclose/pinned/kept.rs release_kept, and
 crates/worth-query-host/src/memo/store.rs MemoStats.
 Unmodeled Rust paths: grant evaluation, IO failures, waiting, which preview
 the budget lets go of first, and witnesses, which WitnessProjection models.
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/witness_release_vectors.rs::crossing_hidden_rows_never_confers_their_read_rights
+  crates/worth-authz/tests/suite/witness_release_vectors.rs::fork_equivalence_uses_each_views_own_grant
+  crates/worth-query-host/tests/suite/adopted_previews/mismatches.rs::adoption_follows_the_modelled_release_reads_and_posture
+  crates/worth-query-host/tests/suite/footprint_memo/frontier.rs::fork_vector_compares_each_branches_own_disclosure
+  crates/worth-query-host/tests/suite/footprint_memo/predicates/hidden.rs::crossing_the_frontier_limit_changes_work_only_for_the_operator
 -/
 namespace ReadingDisclosure
 

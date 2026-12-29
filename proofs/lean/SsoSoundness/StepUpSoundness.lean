@@ -50,6 +50,9 @@ Unmodeled Rust paths: the WebAuthn checks of origin, relying party, flags
   and counter (crates/worth-sso/src/webauthn/ceremony.rs), and the proof's
   consumption by a reveal: its age, coverage and single spend
   (crates/worth-relational/src/commit/fresh_auth.rs).
+
+Rust witnesses:
+  crates/worth-sso/tests/suite/formal_vectors.rs::the_step_up_challenge_hashes_the_lean_preimage
 -/
 
 namespace StepUpSoundness

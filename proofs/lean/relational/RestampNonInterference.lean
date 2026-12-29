@@ -97,6 +97,9 @@ Conformance: `restampVector` lists single-key landings with what each must
   three authors, and charges an undo and a redo of each landing to all three.
   The last column, what an overcharging door would answer, is the model's
   alone.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/restamp_vectors.rs::every_landing_stores_and_charges_what_the_lean_model_records
 -/
 
 import FieldMergeClock

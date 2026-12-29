@@ -199,10 +199,10 @@ fn check_conformance(trace: [(u64, u64, u64); 4]) {
         .map(|n| n.trim().parse::<u64>().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(vector, [trace[0].0, trace[2].0, trace[3].0, trace[3].1]);
-    check_trace("discovery", ["answer", "runs", "stale"], trace);
+    check_trace("discovery.itf.json", ["answer", "runs", "stale"], trace);
 }
 
-fn check_trace(name: &str, labels: [&str; 3], trace: [(u64, u64, u64); 4]) {
+fn check_trace(filename: &str, labels: [&str; 3], trace: [(u64, u64, u64); 4]) {
     let states = trace
         .into_iter()
         .enumerate()
@@ -229,7 +229,8 @@ fn check_trace(name: &str, labels: [&str; 3], trace: [(u64, u64, u64); 4]) {
 "##
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../proofs/quint/relational/{name}.itf.json"));
+        .join("../../proofs/quint/relational")
+        .join(filename);
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
         std::fs::write(&path, &produced).unwrap();
     }

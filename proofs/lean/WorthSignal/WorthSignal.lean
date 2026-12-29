@@ -44,6 +44,12 @@ Assumptions:
      leaving unchanged `(key, payload)` children untouched and retiring dropped
      children recursively
      (crates/worth-relational/src/derived/children.rs `DerivedState`).
+
+Rust witnesses:
+  crates/worth-relational/tests/suite/producer_fences/paged_ranges.rs::a_shrunk_or_dropped_range_wakes_only_the_readers_the_model_keeps
+  courts/cad-graph-court/tests/suite/supplier_settled_pairs/cutoff_vectors.rs::each_edit_runs_the_callbacks_the_lean_vector_allows_and_replays_no_sibling
+  crates/worth-signal/tests/suite/paged_edge_vectors.rs::paged_edge_store_forward_cone_matches_lean_vector
+  crates/worth-signal/tests/suite/paged_edge_vectors.rs::range_replacement_matches_lean_vector
 -/
 
 namespace WorthSignal

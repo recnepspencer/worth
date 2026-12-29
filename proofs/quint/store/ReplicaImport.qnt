@@ -42,7 +42,11 @@
 //
 // Conformance: crates/worth-net/tests/suite/replica.rs crashes a real replica
 // between receive and apply, reopens it and requires its trace to equal
-// `replica.itf.json`, which `ReplicaImportTrace` replays.
+// `proofs/quint/store/replica.itf.json`, which `ReplicaImportTrace` replays.
+//
+// Rust witnesses:
+//   crates/worth-net/tests/suite/replica.rs::replica_durable_before_apply_survives_crash_without_writer_open
+//   crates/worth-store/tests/suite/backup/archive/replica/multi_part.rs::multi_part_transfer_follows_the_replica_parts_trace
 module ImportProtocol {
   const defect: str
   // `staged`: parts of the next extension held in staging; `complete`: its

@@ -38,6 +38,10 @@ Modeled Rust paths: crates/worth-store/src/cache/budget.rs.
 Unmodeled Rust paths: how usage is measured and released by the frame cache
   (crates/worth-store/src/cache/**), shared cache pools across stores,
   eviction policy.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors.rs::envelope_validity_matches_the_lean_vector
+  crates/worth-store/tests/suite/formal_vectors.rs::envelope_admission_matches_the_lean_vector
 -/
 
 namespace StoreBudgetEnvelope

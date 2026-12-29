@@ -47,6 +47,9 @@ Modeled Rust paths: crates/worth-authz/src/ranking/score.rs (`rank`,
 
 Unmodeled Rust paths: BM25's arithmetic, which the tests recompute; the time
   a ranking takes, which grows with hidden scopes; refusing a limit of zero.
+
+Rust witnesses:
+  courts/dst-court/tests/suite/index_corpus_dst.rs::index_corpus_dst
 -/
 
 namespace TextRanking

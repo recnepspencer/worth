@@ -45,6 +45,9 @@ Unmodeled Rust paths: grant expiry windows, conflict-of-interest rules,
   partition and branch targets (crates/worth-authz/src/rebac/access.rs tally
   paths), the inherited memo (crates/worth-authz/src/rebac/inherited.rs), and
   traversal budgets (crates/worth-authz/src/rebac/traversal.rs).
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/lean_conformance.rs::production_early_exit_matches_the_lean_exit_vectors
 -/
 
 namespace RebacEarlyExit

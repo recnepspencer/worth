@@ -48,6 +48,10 @@ Unmodeled Rust paths: signature verification and the two-stage inbox in
   crates/worth-jobs/src/ingress.rs; the certification kit's
   `OutOfOrderWebhookMonotonic` check runs the real platform
   (courts/dst-court/tests/suite/plugin_certification.rs).
+
+Rust witnesses:
+  crates/worth-jobs/tests/suite/formal_vectors.rs::a_mount_admits_the_lean_models_trace_as_it_does
+  courts/dst-court/tests/suite/plugin_certification.rs::the_honest_mirror_plugin_passes_all_thirteen_checks
 -/
 
 namespace MonotonicIngress

@@ -20,6 +20,10 @@
 // from GroupPublication, fixed owner/branch identity until removal, one
 // current grant with expiry folded into posture. No writer or media faults.
 // Ghost continuous and raced track history independently of stamps.
+//
+// ITF trace group_pin.itf.json
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/groups.rs::group_pin_observes_a_deleted_older_edge_and_revocation
 module GroupPin {
   const defect: str
   // Finite personal history. 0 empty, 1 A7, 2 A8, 3 merged A8 at 70,

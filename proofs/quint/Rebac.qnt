@@ -61,6 +61,13 @@
 //
 // `RebacStaleRevocation` drops the rederivation (only the removed pair is
 // forgotten, as a naive index would do); `quint verify` must refute it.
+//
+// Rust witnesses:
+//   crates/worth-authz/tests/suite/quint_traces.rs::rebac_closure_trace_matches_the_committed_model_trace
+//   crates/worth-authz/tests/suite/closure_maintenance.rs::an_over_budget_delta_rebuilds_to_the_same_closure_as_rederiving
+//   crates/worth-authz/tests/suite/closure_maintenance.rs::a_parallel_edge_keeps_reach_until_its_last_occurrence_goes
+//   crates/worth-authz/tests/suite/closure_maintenance.rs::removing_an_absent_edge_refuses_the_whole_delta_unchanged
+//   crates/worth-authz/tests/suite/closure_stress.rs::a_single_delta_revoking_99_9_percent_matches_a_fresh_rebuild
 module RebacCore {
   const STALE_REVOCATION: bool
 

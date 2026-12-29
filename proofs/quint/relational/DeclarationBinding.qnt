@@ -16,6 +16,10 @@
 // incarnation and foreign later incarnation model malformed input.
 // Out of scope: producer code, page and wire decoding, slot contents, clocks,
 // atomicity inside the store. The original installation is unnamed with (1, 2, 1).
+//
+// ITF trace declaration_binding.itf.json
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces/declaration_binding.rs::each_recovery_prefix_binds_the_program_slots_and_producer_ordinals
 module DeclarationBinding {
   const defect: str
   type St = { top: bool, wal: bool, suffix: bool, rows: int, accepted: bool, correct: bool, last: str }

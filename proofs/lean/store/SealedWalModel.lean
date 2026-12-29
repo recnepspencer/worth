@@ -11,6 +11,10 @@ Code paths the step relation stands for: recovery repairs the tail
 admits an End only after every chunk (crates/worth-store/src/kernel/chunk_reassembly.rs
 `chunk_step`). SealedWalReceipt.lean, which imports this file, states the
 assumptions A1 to A3, the full map and the conformance vectors.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/formal_vectors.rs::commit_and_reopen_stamps_match_the_sealed_receipt_trace
+  crates/worth-store/tests/suite/formal_vectors/chunked.rs::chunked_commits_and_cut_sequences_match_the_sealed_receipt_trace
 -/
 
 namespace SealedWalReceipt

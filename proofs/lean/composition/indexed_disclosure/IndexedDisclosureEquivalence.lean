@@ -69,6 +69,10 @@ Unmodeled Rust paths: how a spatial or interval tree finds what meets a probe
   text ranking (proofs/lean/relational/TextRanking.lean); multi-field predicates, the
   count of projected rows on the open narrowed path (stated as observable), and
   ordering.
+
+Rust witnesses:
+  courts/cad-graph-court/tests/suite/indexed_disclosure.rs::the_models_queries_answer_and_project_as_it_proves
+  courts/dst-court/tests/suite/index_corpus_dst.rs::index_corpus_dst
 -/
 
 namespace IndexedDisclosureEquivalence

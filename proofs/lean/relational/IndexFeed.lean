@@ -52,6 +52,9 @@ Unmodeled Rust paths: how a spatial or interval tree finds the entries that
   arena; indexes over bundled rows, which follow the owner's row; a probe's
   disclosure, which is
   proofs/lean/composition/indexed_disclosure/IndexedDisclosureEquivalence.lean.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/index_vectors.rs::indexes_and_rankings_follow_each_commit_as_the_lean_model_records
 -/
 
 namespace IndexFeed

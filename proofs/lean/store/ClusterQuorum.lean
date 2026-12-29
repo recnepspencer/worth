@@ -23,6 +23,9 @@ and index identify a single leader's payload. Standalone and replica opens
 cannot vote. Excludes byte corruption, interleaved transfer fragments,
 transport, provider actions and clock validation. Quint checks delayed
 messages. Rust voter_recovery/conformance exercises the guards below.
+
+Rust witnesses:
+  crates/worth-store/tests/suite/voter_recovery/conformance.rs::vote_replay_conflict_and_snapshot_decisions_match_lean
 -/
 namespace ClusterQuorum
 

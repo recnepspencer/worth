@@ -32,6 +32,14 @@ Assumptions & Code-Path Map
   a home by courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs.
 * Unmodeled: rank limits and boxes (SpatialPartition, RegionCover), the
   readers of a reader, disclosure, and the order of one wave.
+
+Rust witnesses:
+  crates/worth-signal/tests/suite/composition_vectors/regions.rs::twin_vector_replays_between_forks_at_one_stamp
+  crates/worth-signal/tests/suite/composition_vectors/regions.rs::proposal_vector_replays_against_every_outside_phase
+  crates/worth-signal/tests/suite/composition_vectors/regions.rs::settle_vector_replays_through_commits_and_reopened_graphs
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::twin_vector_replays_on_two_branches_that_moved_alike
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::settle_vector_replays_through_producers_transactions_and_reopened_homes
+  courts/cad-graph-court/tests/suite/relational_signal_vectors/region_reads.rs::proposal_vector_replays_as_transactions_other_commits_overtake
 -/
 namespace RegionCrossing
 

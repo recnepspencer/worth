@@ -16,6 +16,10 @@
 // DoubleCrashRecovery for prefix loss, stamps and corruption. No byte codec,
 // concurrency, GC or relational replay here. Witnesses exercise distinct cuts and
 // failed cleanup.
+//
+// ITF trace recursive.itf.json
+// Rust witnesses:
+//   crates/worth-store/tests/suite/recursive_recovery.rs::recursive_recovery_trace_keeps_its_obligations_across_failed_cleanup
 module RecursiveRecovery {
   const defect: str
   type State = {

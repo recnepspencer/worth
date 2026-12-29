@@ -59,6 +59,9 @@ Modeled Rust paths: crates/worth-relational/src/kernel/admission.rs
 Unmodeled Rust paths: rewind fencing after undo/redo (Quint
   relational/SemanticGitVerify.qnt), derived and index maintenance on commit,
   merges, persistence and recovery of the stamp clock.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/formal_vectors.rs::the_writer_fence_matches_the_lean_commit_exactness_vector
 -/
 
 import GroupSum

@@ -53,6 +53,9 @@ Unmodeled Rust paths: which differing subtree is opened (any choice is
   bound (pinned by courts/cad-graph-court row_layout_costs and the
   worth-ptree tree_diff suite); worth-relational's expansion of entity
   bundles into aspect changes (EntityBundle.lean).
+
+Rust witnesses:
+  crates/worth-ptree/tests/suite/tree_diff.rs::the_structural_diff_matches_the_lean_tree_diff_vector
 -/
 
 namespace TreeDiff

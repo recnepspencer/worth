@@ -30,7 +30,10 @@ fn audit_links_bind_optional_metadata_and_framed_original_bytes() {
         let suffix = if lsn == 29 {
             vec![0; 6]
         } else {
-            bytes("suffixVector")
+            let suffix = bytes("suffixVector");
+            let metadata = bytes("metaVector");
+            assert_eq!(suffix.get(1..1 + metadata.len()), Some(metadata.as_slice()));
+            suffix
         };
         // The optional account closes the commit operation. The ref
         // transaction then appends its publication writes and effects.

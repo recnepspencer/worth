@@ -11,6 +11,10 @@ fork (otherwise a new local grant may add rights), persistent handle sharing
 is replayed in crates/worth-home/tests/suite/inert_rollout.rs.
 Unmodeled Rust paths: catalog indexing, authorizer membership, denial,
 expiry, media, derived cache handles and provider operations.
+
+Rust witnesses:
+  crates/worth-home/tests/suite/inert_rollout.rs::checkpoint_links_match_the_nested_fork_trace
+  crates/worth-home/tests/suite/inert_rollout.rs::nested_grants_keep_their_ceiling_through_replacement_revocation_and_reopen
 -/
 namespace Environment
 

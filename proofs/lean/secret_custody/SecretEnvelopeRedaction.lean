@@ -35,6 +35,9 @@ Modeled Rust paths: crates/worth-value/src/secrets/custody.rs.
 Unmodeled Rust paths: key derivation, rotation and storage of keys, the
   cipher itself, redaction of secrets in logs and errors, and disclosure of
   secrets to audiences (authz/FieldDisclosureNonInterference.lean).
+
+Rust witnesses:
+  crates/worth-value/tests/suite/secrets.rs::associated_data_matches_the_lean_conformance_vector
 -/
 
 namespace SecretEnvelopeRedaction

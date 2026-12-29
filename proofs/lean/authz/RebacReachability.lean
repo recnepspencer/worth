@@ -55,6 +55,12 @@ Unmodeled Rust paths: the rebuild branch over the rederive budget
   crates/worth-authz/tests/suite/closure_maintenance.rs), traversal without a
   closure (crates/worth-authz/src/rebac/traversal.rs), inheritance closures over
   resource hierarchies.
+
+Rust witnesses:
+  crates/worth-authz/tests/suite/lean_conformance.rs::closure_after_the_lean_delta_matches_closure_vector
+  crates/worth-authz/tests/suite/closure_maintenance.rs::an_over_budget_delta_rebuilds_to_the_same_closure_as_rederiving
+  crates/worth-authz/tests/suite/closure_maintenance.rs::a_parallel_edge_keeps_reach_until_its_last_occurrence_goes
+  crates/worth-authz/tests/suite/closure_maintenance.rs::removing_an_absent_edge_refuses_the_whole_delta_unchanged
 -/
 
 namespace RebacReachability

@@ -14,6 +14,9 @@ posture (posture mutant). Reopening history under today's rights cannot
 recover yesterday's rights. We exclude authority epoch changes from hidden
 data churn, as well as eviction, admission failures and release races.
 dynamic_vector exercises all four seams through crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs.
+
+Rust witnesses:
+  crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs::disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens
 -/
 namespace DynamicReads
 

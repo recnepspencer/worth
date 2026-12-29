@@ -57,6 +57,9 @@
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/workspace_undo.itf.json`; `run_quint.py trace` replays that
 // file through `WorkspaceUndoTrace`.
+//
+// Rust witnesses:
+//   crates/worth-home/tests/suite/quint_traces.rs::workspace_undo_matches_the_quint_trace
 module WorkspaceUndo {
   const WHOLE_GROUP: bool
   const REFUSE_SENT: bool

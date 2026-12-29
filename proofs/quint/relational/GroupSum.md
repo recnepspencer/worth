@@ -1,7 +1,7 @@
 # Group totals on a retained pin
 
 The two models check complementary projections of a history.
-`crates/worth-relational/tests/suite/quint_traces/groups.rs` records the
+`crates/worth-home/tests/suite/quint_traces/groups.rs` records the
 publication and pin observations against the production Rust implementation.
 Each replay checks one finite history. It does not prove composition or
 unbounded arithmetic.
@@ -39,7 +39,7 @@ inherited rights. `deleted_edge_counterexample` gives the older-deletion
 case below. The Quint checks exercise the surrounding branch and release
 protocol.
 
-The [Rust suite](../../../crates/worth-relational/tests/suite/formal_vectors/groups.rs)
+The [Rust suite](../../../crates/worth-home/tests/suite/formal_vectors/groups.rs)
 reads [the proved lists](../../lean/relational/GroupVectors.lean) directly.
 It compares signed results through the public home, including a sum of
 2^63 before cancellation, checkpoint and WAL replay, and stale or hidden
@@ -128,7 +128,7 @@ their existing checks. Their coverage remains distinct from the two aggregate tr
 
 ## Binding the Rust implementation
 
-1. `crates/worth-relational/tests/suite/quint_traces/groups.rs` uses the
+1. `crates/worth-home/tests/suite/quint_traces/groups.rs` uses the
    suite's `itf` and `same_as_committed` helpers. Use real operations and independently
    read rows, both ranges, public denial outcomes, ref choices and recovered
    media. The first ITF state marks setup and the runner skips it. Each
