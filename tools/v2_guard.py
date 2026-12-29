@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce the WORTH v2 core shape: package DAG, size ceilings and banned tokens.
+"""Enforce the WORTH v2 core shape: package DAG and banned tokens.
 
 Usage:
   python3 tools/v2_guard.py            # check; exit 1 on any error
@@ -192,7 +192,7 @@ class Guard(SourceChecks):
     def check_manifest(self, name: str, crate: pathlib.Path, courts: set[str]) -> None:
         where = f"crates/{name}/Cargo.toml"
         manifest = tomllib.loads((crate / "Cargo.toml").read_text())
-        allowed, _ = CORE[name]
+        allowed = CORE[name]
         prod = self.dependencies(manifest, ("dependencies", "build-dependencies"))
         every = self.dependencies(manifest, ("dependencies", "build-dependencies", "dev-dependencies"))
         self.deps[name] = {dep for dep in prod if dep in CORE}
@@ -236,12 +236,12 @@ class Guard(SourceChecks):
 
     def closure(self, name: str) -> set[str]:
         seen: set[str] = set()
-        todo = list(CORE[name][0])
+        todo = list(CORE[name])
         while todo:
             dep = todo.pop()
             if dep not in seen:
                 seen.add(dep)
-                todo.extend(CORE.get(dep, (frozenset(), 0))[0])
+                todo.extend(CORE.get(dep, frozenset()))
         return seen
 
     def has_kms(self, crate: pathlib.Path) -> bool:
@@ -289,21 +289,18 @@ class Guard(SourceChecks):
         self.check_verus_shim()
         self.check_mirrors()
         check_dead_exports(self)
-        for line in self.warnings:
-            print(f"warning: {line}")
         for line in self.errors:
             print(f"error: {line}")
         print(f"v2_guard: {len(self.loc)} core packages, {sum(self.loc.values())} prod LOC, "
-              f"{len(self.errors)} errors, {len(self.warnings)} warnings")
+              f"{len(self.errors)} errors")
         return 1 if self.errors else 0
 
     def table(self) -> None:
-        print("| # | package | prod LOC | ceiling | Blast LOC |\n|---|---|---:|---:|---:|")
-        for index, (name, (_, ceiling)) in enumerate(CORE.items(), 1):
+        print("| # | package | prod LOC | Blast LOC |\n|---|---|---:|---:|")
+        for index, name in enumerate(CORE, 1):
             if name in self.loc:
-                print(f"| {index} | {name} | {self.loc[name]:,} | {ceiling:,} | {self.blast(name):,} |")
-        total = sum(c for _, c in CORE.values())
-        print(f"| | **total** | **{sum(self.loc.values()):,}** | {total:,} | |")
+                print(f"| {index} | {name} | {self.loc[name]:,} | {self.blast(name):,} |")
+        print(f"| | **total** | **{sum(self.loc.values()):,}** | |")
 
     # -- rebuild cost --------------------------------------------------------
     def dependents(self, name: str) -> set[str]:

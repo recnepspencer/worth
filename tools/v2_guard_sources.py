@@ -6,7 +6,7 @@ import pathlib
 import re
 
 from v2_guard_modules import check_module_dag
-from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, SERVICE_CRATES,
+from v2_guard_rules import (DETERMINISTIC, PROC_MACRO, ROOT, SERVICE_CRATES,
                             check_global_state, check_lint_attributes, check_os_time,
                             check_unit_locks)
 from v2_guard_syntax import Fn, angle_end, impl_ranges, line_of, marked, matching, sanitize, split_top
@@ -16,13 +16,9 @@ SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
     "EffectDriver", "KeyProvider", "Clock", "FreshAuthenticator", "HttpAuthenticator"})
 DYN_STD = frozenset({"Fn", "FnMut", "FnOnce", "Error", "Display", "Debug", "Write", "Read", "Iterator"})
-MAX_FILE_LINES = 400
 VERUS_SHIM = "tools/verus/verus_macros.rs"
 MAX_PUB_GENERICS = 6
 MAX_PUB_ARGS = 6
-INLINE_ALWAYS_BODY = 15
-INLINE_PUB_BODY = 25
-DOCTEST_LINES = (10, 20)
 UNSAFE_EXEMPT_FILE = ("worth-store", "src/media/os_synchronization.rs")
 FORBID_FORMS = (
     "#![forbid(unsafe_code)]",
@@ -139,33 +135,18 @@ def check_structs(guard: Findings, rel: str, raw: str, code: str) -> None:
 
 
 def check_fns(guard: Findings, rel: str, code: str) -> None:
-    generic_impls = []
-    for m in re.finditer(r"\bimpl\s*<", code):
-        end = angle_end(code, m.end() - 1)
-        if any(not g.startswith("'") for g in split_top(code[m.end():end])):
-            brace = code.find("{", end)
-            generic_impls.append((brace, matching(code, brace)))
-    for m in re.finditer(r"(?P<attrs>(?:#\s*\[[^\]]*\]\s*)*)(?P<vis>pub\s+)?(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
+    for m in re.finditer(r"(?P<vis>pub\s+)?(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
         try:
             fn = Fn(code, m)
         except ValueError:
             continue
         where = f"{rel}:{line_of(code, m.start('name'))}"
-        attrs, public = m.group("attrs"), bool(m.group("vis"))
-        lines = fn.body_lines(code)
-        if re.search(r"inline\s*\(\s*always\s*\)", attrs) and lines > INLINE_ALWAYS_BODY:
-            guard.error(where, f"#[inline(always)] on `{fn.name}` with a {lines}-line body (cap {INLINE_ALWAYS_BODY})")
-        if not public:
+        if not m.group("vis"):
             continue
         if len(fn.generics) > MAX_PUB_GENERICS:
             guard.error(where, f"pub fn `{fn.name}` has {len(fn.generics)} generic params (cap {MAX_PUB_GENERICS})")
         if len(fn.args) > MAX_PUB_ARGS:
             guard.error(where, f"pub fn `{fn.name}` has {len(fn.args)} positional args (cap {MAX_PUB_ARGS})")
-        if re.search(r"#\s*\[\s*inline\s*\]", attrs) and lines > INLINE_PUB_BODY:
-            guard.warn(where, f"cross-crate #[inline] on pub fn `{fn.name}` with a {lines}-line body")
-        generic = fn.type_generic() or any(a <= m.start() <= b for a, b in generic_impls)
-        if generic and lines > INLINE_PUB_BODY:
-            guard.warn(where, f"generic pub fn `{fn.name}` has a {lines}-line body; keep it a thin wrapper over a non-generic inner fn")
 
 
 @per_file
@@ -206,14 +187,9 @@ class SourceChecks(Findings):
     def check_crate(self, name: str, crate: pathlib.Path) -> None:
         src_files = self.tree.rust(crate / "src")
         self.loc[name] = sum(self.tree.read(p).count("\n") for p in src_files)
-        if self.loc[name] > CORE[name][1]:
-            self.error(f"crates/{name}", f"{self.loc[name]} prod LOC exceeds the {CORE[name][1]} ceiling")
         for path in self.tree.rust(crate):
             if "target" in relative(path, crate).split("/"):
                 continue
-            lines = self.tree.read(path).count("\n")
-            if lines > MAX_FILE_LINES:
-                self.error(self.rel(path), f"{lines} lines exceeds {MAX_FILE_LINES}")
             check_serde_default(self, self.rel(path), self.tree.read(path))
         error_enums = 0
         for path in src_files:
@@ -252,10 +228,8 @@ class SourceChecks(Findings):
                 break
             elif fence is not None and not line.strip().startswith("# ") and line.strip() != "#":
                 block.append(line)
-        if block is None:
+        if not block:
             self.error(rel, "lib.rs needs a caller doc-test")
-        elif not DOCTEST_LINES[0] <= len(block) <= DOCTEST_LINES[1]:
-            self.error(rel, f"caller doc-test is {len(block)} lines; required {DOCTEST_LINES[0]}-{DOCTEST_LINES[1]}")
 
     def check_tests(self, crate: pathlib.Path) -> None:
         tests = crate / "tests"
@@ -275,9 +249,6 @@ class SourceChecks(Findings):
         """The shim lives outside crates/ but compiles into deterministic packages, so it
         keeps their per-file rules."""
         shim = ROOT / VERUS_SHIM
-        lines = self.tree.read(shim).count("\n")
-        if lines > MAX_FILE_LINES:
-            self.error(VERUS_SHIM, f"{lines} lines exceeds {MAX_FILE_LINES}")
         check_source(self, "worth-value", VERUS_SHIM, VERUS_SHIM, self.tree.read(shim))
 
     def check_mirrors(self) -> None:

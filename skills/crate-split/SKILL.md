@@ -45,7 +45,7 @@ Rust has no `pub(workspace)` or friend-crate visibility, so splitting a crate cr
 - **Migrate EVERY source-policy & trust guard — zero silent escapes:**
   - Grep `scripts/guard/rules.toml`, `scripts/check_worth_trust.py`, `scripts/check_studio_ui_kit.py`, and `scripts/math_catalog.py` for the **old crate name and path prefix** (`crates/worth-app-*`, `crates/worth-drafting/src`, `worth-fluid`, `worth-build*`, etc.).
   - Every rule that protected the moved code (`receipt-mint-authority`, `radical-recipe-owner`, `authored-angle-type`, drafting display/filesystem isolation, Studio UI kit scans, float/JSON/unsafe bans) MUST cover the new crate in the same PR. Prefer shared owner groups over brittle per-crate path lists.
-  - Ensure `#![forbid(unsafe_code)]` (or workspace lint inheritance), `<= 400`-line file caps, zero raw kernel floats, zero `HashMap`/`HashSet`, and zero internal `serde_json`.
+  - Ensure `#![forbid(unsafe_code)]` (or workspace lint inheritance), zero raw kernel floats, zero `HashMap`/`HashSet`, and zero internal `serde_json`.
 
 ### Lens 5 — Zero Silent False-Greens in Proofs, Mutants & Tests
 - **Grep ALL moved file paths and symbols** across `proofs/lean/`, `proofs/quint/`, `scripts/proof_bindings/`, `mutants/*.json`, `*_conformance.py`, `*_mutants.py`, and `build/courts.toml`.
@@ -72,4 +72,4 @@ When reviewing any crate split PR (R1 or R2+), inspect and explicitly report on 
 3. **Live transitive payoff:** `Cargo.lock` / manifest check confirming the cut actually removed the target heavy crate across normal/build (and dev where claimed).
 4. **Guards & ratchets:** Bidirectional `normal + build + root-dev` boundary rules + unit tests + `scripts/guard/rules.toml` / `check_worth_trust.py` / `check_studio_ui_kit.py` / `build/*.toml` updated.
 5. **Proofs, mutants & tests:** Zero stale paths in `proofs/lean/`, `scripts/proof_bindings/`, `*_mutants*`, `*_conformance*`, or `build/courts.toml`; zero-test rejection intact; test/assertion counts preserved.
-6. **Seam quality:** Acyclic modules, typed errors, `<= 400`-line files, `#![forbid(unsafe_code)]`, zero raw floats / `HashMap` / internal `serde_json`.
+6. **Seam quality:** Acyclic modules, typed errors, `#![forbid(unsafe_code)]`, zero raw floats / `HashMap` / internal `serde_json`.

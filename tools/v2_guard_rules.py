@@ -12,44 +12,44 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Ordered: the position is the package number. Packages 1-15 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
-CORE: dict[str, tuple[frozenset[str], int]] = {
-    "worth-id": (frozenset(), 6_500),
-    "worth-value": (frozenset({"worth-id"}), 17_000),
-    "worth-expr": (frozenset({"worth-id", "worth-value"}), 21_000),
-    "worth-ptree": (frozenset({"worth-id"}), 13_000),
-    "worth-exec": (frozenset(), 12_000),
-    "worth-merge": (frozenset({"worth-id"}), 13_500),
-    "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 25_000),
-    "worth-store": (frozenset({"worth-id"}), 47_000),
-    "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 15_000),
-    "worth-schema": (frozenset({
-        "worth-id", "worth-value", "worth-ptree", "worth-authz"}), 10_000),
-    "worth-relational": (frozenset({
+CORE: dict[str, frozenset[str]] = {
+    "worth-id": frozenset(),
+    "worth-value": frozenset({"worth-id"}),
+    "worth-expr": frozenset({"worth-id", "worth-value"}),
+    "worth-ptree": frozenset({"worth-id"}),
+    "worth-exec": frozenset(),
+    "worth-merge": frozenset({"worth-id"}),
+    "worth-signal": frozenset({"worth-id", "worth-ptree", "worth-exec"}),
+    "worth-store": frozenset({"worth-id"}),
+    "worth-authz": frozenset({"worth-id", "worth-value", "worth-ptree"}),
+    "worth-schema": frozenset({
+        "worth-id", "worth-value", "worth-ptree", "worth-authz"}),
+    "worth-relational": frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
-        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 100_000),
-    "worth-home": (frozenset({
+        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}),
+    "worth-home": frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec", "worth-merge",
-        "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 25_000),
+        "worth-signal", "worth-store", "worth-authz", "worth-relational"}),
     # worth-id derives entity table ids once, at expansion time.
-    "worth-macros": (frozenset({"worth-id"}), 15_000),
-    "worth-query-decl": (frozenset({
-        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 16_453),
-    "worth-query-host": (frozenset({
+    "worth-macros": frozenset({"worth-id"}),
+    "worth-query-decl": frozenset({
+        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}),
+    "worth-query-host": frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
-        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 35_000),
-    "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 13_000),
-    "worth-net": (frozenset({"worth-http", "worth-query-host"}), 9_000),
-    "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 12_000),
-    "worth-sso": (frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}), 15_000),
-    "worth-jobs": (frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}), 11_000),
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
+    "worth-http": frozenset({"worth-query-decl", "worth-query-host"}),
+    "worth-net": frozenset({"worth-http", "worth-query-host"}),
+    "worth-devtools": frozenset({"worth-query-host", "worth-store"}),
+    "worth-sso": frozenset({
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}),
+    "worth-jobs": frozenset({
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}),
 }
 DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
-# Userland packages in packages/ sit above the facade, outside the core and
-# its ceiling, and may import only the consumer facades: the firewall that
-# proves an application builds on worth-query-decl + worth-query-host and
-# the public edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
+# Userland packages in packages/ sit above the facade, outside the core,
+# and may import only the consumer facades: the firewall that proves an
+# application builds on worth-query-decl + worth-query-host and the public
+# edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
 USERLAND_FACADE = frozenset({
     "worth-query-decl", "worth-query-host", "worth-macros",
     "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})

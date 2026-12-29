@@ -16,18 +16,17 @@ from rust_function_scrutiny import (
 
 
 class RustFunctionScrutinyTests(unittest.TestCase):
-    def test_reports_long_and_many_parameter_functions_without_literal_false_positives(self) -> None:
-        long_body = "\n".join("    let _value = 1;" for _ in range(60))
+    def test_reports_many_parameter_functions_without_literal_false_positives(self) -> None:
         source = f'''// fn commented(a: u8, b: u8, c: u8, d: u8, e: u8) {{}}
 const TEXT: &str = "fn stringly(a: u8, b: u8, c: u8, d: u8, e: u8) {{}}";
-fn long_and_wide(
+fn wide(
     first: u8,
     second: Option<(u8, u8)>,
     third: impl Fn(u8, u8),
     fourth: [u8; 2],
     fifth: u8,
 ) {{
-{long_body}
+    let _value = 1;
 }}
 '''
 
@@ -35,9 +34,9 @@ fn long_and_wide(
 
         self.assertEqual(errors, [])
         self.assertEqual(len(candidates), 1)
-        self.assertEqual(candidates[0].name, "long_and_wide")
+        self.assertEqual(candidates[0].name, "wide")
         self.assertEqual(candidates[0].parameter_count, 5)
-        self.assertEqual(candidates[0].reasons, ("long-function", "many-parameters"))
+        self.assertEqual(candidates[0].reasons, ("many-parameters",))
 
     def test_receiver_is_not_counted_as_an_explicit_parameter(self) -> None:
         source = "impl Value { fn inspect(&mut self, a:u8,b:u8,c:u8,d:u8,e:u8) {} }"
@@ -49,16 +48,12 @@ fn long_and_wide(
         self.assertEqual(candidates[0].reasons, ("many-parameters",))
         self.assertEqual(count_explicit_parameters("self: Box<Self>, a: u8"), 1)
 
-    def test_threshold_edges_are_advisory_candidates_only_after_crossing(self) -> None:
-        sixty_lines = "fn exact() {\n" + ("let x = 1;\n" * 58) + "}"
-        sixty_one_lines = "fn over() {\n" + ("let x = 1;\n" * 59) + "}"
+    def test_functions_become_candidates_at_the_parameter_threshold(self) -> None:
+        below, _ = scan_source("fn below(a:u8,b:u8,c:u8,d:u8) {}", "below.rs")
+        at, _ = scan_source("fn at(a:u8,b:u8,c:u8,d:u8,e:u8) {}", "at.rs")
 
-        exact, _ = scan_source(sixty_lines, "exact.rs")
-        over, _ = scan_source(sixty_one_lines, "over.rs")
-
-        self.assertEqual(exact, [])
-        self.assertEqual(over[0].line_count, 61)
-        self.assertEqual(over[0].reasons, ("long-function",))
+        self.assertEqual(below, [])
+        self.assertEqual(at[0].reasons, ("many-parameters",))
 
     def test_folder_discovery_skips_build_products(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

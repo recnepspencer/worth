@@ -71,7 +71,7 @@ Use them this way:
 The phase-done loop and structural code-quality loop are mandatory gates.
 `review` may send the phase to `repair`, and `repair` returns to `review`.
 `code_quality_review` sends the phase to `code_quality_repair` when it finds
-concrete composition-law, domain-structure-law, file-size, directory-topology,
+concrete composition-law, domain-structure-law, directory-topology,
 public-facade, `mod.rs` business-logic, helper-placement, missed-abstraction, or
 ownership-boundary violations. Vague perfection concerns do not loop, but
 concrete structural-law violations are phase defects and must not be recorded as
@@ -84,7 +84,7 @@ The runner sends exactly the turn named by `current`. Available turns: {turns}
 
 Use focused verification by default: `cargo check`, `cargo test --no-run`,
 touched module tests, touched integration targets, targeted compile-fail tests,
-and focused line-cap/diff checks. Run broad workspace suites only when the phase
+and focused diff checks. Run broad workspace suites only when the phase
 acceptance explicitly requires them.
 
 Advance like this:

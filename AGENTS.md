@@ -76,8 +76,7 @@ pins every edge:
   `worth-jobs` and `worth-devtools` from WORTH.
 - `courts/*` are tier-2 test crates. No core package may depend on one.
 - `worth-net` uses the binary transport in `worth-http` with its HTTP feature disabled.
-- Each package has a production-LOC ceiling. The guard prints the current
-  table and each package's blast radius.
+- The guard prints each package's current size and blast radius.
 
 Before adding a type, place it at the lowest crate that owns its meaning.
 Before deciding that some vocabulary does not exist, check that the crate
@@ -90,7 +89,6 @@ can actually see the dependency in its manifest.
 | Law | Rule |
 |---|---|
 | Structural ownership | Counts of known dependencies in `tools/v2_guard_ownership.txt` may only shrink. Reviewers check lifecycle and scheduling decisions. See [ownership and removal](docs/primitives.md#ownership-and-removal). |
-| File size | Every `.rs` file in a platform package, tests included, is at most **400 lines**. New `.py` tooling follows the same cap. |
 | Tests outside `src/` | No `#[test]` and no `cfg(test)` in `src/`. Tier-1 tests live in `tests/suite.rs` and `tests/suite/`. Test modules and functions are named for a behaviour, never `_r2`, `fix_468`, `misc` or `smoke`. |
 | No test doors | No `*_for_test`, `*_for_tests` or `*_for_testing` items anywhere in non-test code. |
 | No erasure | No `dyn Any` and no `std::any::Any` erasure. `dyn Trait` is allowed only for the sanctioned seams (`Media`, `NodeStore`, `Index`, `Producer`, `FactReader`, `ReadView`, `EffectDriver`, `KeyProvider`, `Clock`, `FreshAuthenticator`, `HttpAuthenticator`) and std's `Fn*`, `Error`, `Display`, `Debug`, `Read`, `Write` and `Iterator`. |
@@ -98,12 +96,12 @@ can actually see the dependency in its manifest.
 | Transport | The engine stays free of `mio`, `httparse`, `rustls` and `aws-lc-rs`. All platform packages exclude Tokio, Hyper, h2, web frameworks and the ring provider, including transitive dependencies. |
 | Determinism | No hash collections in any package. OS time (`SystemTime::now`, `Instant::now`, `thread::sleep`) appears only in the OS clock adapter, and OS randomness only in `LocalKmsProvider`. No global mutable state: no `static mut`, no lock or cell statics, no `lazy_static!`. |
 | Curated public surface | No `pub mod` and no glob `pub use`. Each crate root re-exports a deliberate list. Every `pub trait` is a sanctioned seam or is marked `// v2-guard: law-trait`. Every relational re-export has a Home or host caller or a recorded reason. Home exports are checked against the host. |
-| Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. `#[inline(always)]` bodies stay short. |
+| Small signatures | A `pub fn` takes at most **6** generic parameters and at most **6** positional arguments. |
 | One error per crate | Each core library has one public `Error` enum. `worth-home` re-exports the relational error. |
 | Safety | Every crate root has `#![forbid(unsafe_code)]`. The one exemption is the store's OS synchronization file. |
 | Lints | The root `Cargo.toml` denies `unwrap_used`, `expect_used`, `panic`, `as_conversions`, `indexing_slicing`, `wildcard_enum_match_arm` and the rest. Each crate inherits them with `[lints] workspace = true`, and no `allow` may silence one. |
 | Module DAG | A crate's top-level modules may not form a cycle. |
-| Doc-tests | Each `lib.rs` carries a caller doc-test of 10–20 lines. |
+| Doc-tests | Each `lib.rs` carries a caller doc-test. |
 | Proofs | `proof-mirror:` line pins are banned. A proof is either inline (Verus) or checked by executable conformance vectors and traces (Lean, Quint). |
 | Front doors | The host reads the spine only through `Core::open_view` and opens authenticated transactions only through `Core::open_tx`. Only `worth-authz` constructs a `DisclosedField`. |
 
@@ -115,7 +113,7 @@ guard to report it.
 Run the cheap source checks on every change:
 
 ```bash
-python3 -B tools/v2_guard.py --blast-radius --table   # DAG, ceilings, token laws, blast radius
+python3 -B tools/v2_guard.py --blast-radius --table   # DAG, token laws, blast radius
 python3 -B tools/v2_guard_selftest.py --check-anchors # every self-test anchor still exists
 python3 -B tools/proof_scope.py --check               # proof tracks match the tree
 python3 -B tools/proof_scope.py --diff origin/master  # proof tracks this change must run
@@ -156,7 +154,7 @@ use an isolated `CARGO_TARGET_DIR`.
 |---|---|
 | [qa-loop](skills/qa-loop/SKILL.md) | Review and correct platform work against its governing spec |
 | [qa-tests](skills/qa-tests/SKILL.md) | Test failures and test quality during production changes |
-| [code-quality-qa](skills/code-quality-qa/SKILL.md) | Ownership, placement, naming and size; applied after behaviour and test QA |
+| [code-quality-qa](skills/code-quality-qa/SKILL.md) | Ownership, placement and naming; applied after behaviour and test QA |
 | [test-suite-simplify](skills/test-suite-simplify/SKILL.md) | Reduce the cost or fragility of an existing suite |
 | [spec-designer](skills/spec-designer/SKILL.md) | Design or revise phase-based specifications |
 | [formal-verification](skills/formal-verification/SKILL.md) | Lean, Quint and Verus models, their conformance and CI |

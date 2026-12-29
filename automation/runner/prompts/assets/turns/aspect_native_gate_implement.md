@@ -28,8 +28,6 @@ Implementation rules:
 - Make invalid states unrepresentable where the codebase gives you a
   reasonable way to do that.
 - Keep directories and files shaped to the explicit skeleton from the plan.
-- Keep touched code and test files under the workspace line cap unless an
-  explicit exemption already exists.
 - Verify enough to know whether this phase is ready for the required
   phase-done loop.
 

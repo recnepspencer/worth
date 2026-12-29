@@ -18,7 +18,7 @@ Review only. Do not fix yet.
 
 This is an enforced structural gate. Phase completion is not honest until this
 turn passes. Concrete violations of `composition_laws.md`,
-`domain_structure_laws.md`, file-size discipline, directory topology, ownership
+`domain_structure_laws.md`, directory topology, ownership
 boundaries, or public-surface shape must fail this turn and send the phase back
 to repair. Do not treat code-quality QA as advisory commentary.
 
@@ -51,13 +51,13 @@ Look aggressively for:
   order and next valid capability
 - production authority and test/certification authority living in the same
   structural space
-- file length and directory shape problems
+- directory shape problems
 - weak ownership boundaries
 - places where the implementation works but teaches the wrong architecture
 
 This turn reopens the phase loop when concrete structural defects exist.
 Structural defects are phase defects. Do not pass the phase while recording
-known topology, abstraction, facade, `mod.rs`, file-size, directory-size, or
+known topology, abstraction, facade, `mod.rs`, directory-size, or
 ownership-boundary violations as "remaining" work.
 
 Keep the gate concrete. Fail on real ownership, topology, file-shape, or

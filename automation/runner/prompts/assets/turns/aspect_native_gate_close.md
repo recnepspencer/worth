@@ -24,7 +24,7 @@ Run this sequence in chat:
    follows our arch laws, and respects current APIs.
 4. Go implement that plan.
 5. [$code-quality-qa](C:\Users\Esther\.codex\skills\code-quality-qa\SKILL.md)
-   double check directories, file lengths, responsibility boundaries, names,
+   double check directories, responsibility boundaries, names,
    and module topology for this phase.
 6. Ask what is left before this phase can honestly be called gate-closed.
 7. Create another in-chat plan to implement the reasonable phase-relevant

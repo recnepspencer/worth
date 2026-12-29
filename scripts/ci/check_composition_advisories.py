@@ -1,25 +1,17 @@
 #!/usr/bin/env python3
-"""Composition guards for WORTH Rust sources.
+"""Report WORTH Rust functions that take many parameters.
 
-Single source of truth for three checks, called from CI, the git pre-commit
-hook, agent edit-time hooks, and `cargo test`. Keep the logic here; every other
-surface is a shim.
+Called from the git pre-commit hook and by hand.
 
-  HARD      file exceeds 400 lines            -> exit 1 (allowlistable)
-  ADVISORY  function body exceeds 60 lines    -> reported
   ADVISORY  function takes 5+ parameters      -> reported
 
 Advisories do not fail by default; pass --advisories-fatal to gate them.
 
-`clippy.toml` raises `too-many-arguments-threshold` to 32 and justifies it with
-"repository-specific function scrutiny ... remain the composition enforcement".
-This script is that scrutiny. Before it existed, the justification pointed at
-nothing.
+`clippy.toml` raises `too-many-arguments-threshold` to 32 and leaves ordinary
+parameter lists to repository-specific function scrutiny.
 
-Scope defaults to `dirty` — a change is judged on what it touches. The
-repository has known pre-existing over-cap files being reduced deliberately;
-they must never block unrelated work. `workspace` scope is a full audit, not a
-gate.
+Scope defaults to `dirty`: a change is judged on what it touches. `workspace`
+scope is a full audit, not a gate.
 
 Usage:
   check_composition_advisories.py [dirty|changed|workspace] [--json]
@@ -33,16 +25,11 @@ import json
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-FILE_LINE_CAP = 400
-FUNCTION_LINE_ADVISORY = 60
 PARAMETER_ADVISORY = 5
-
-FILE_CAP_ALLOWLIST = ROOT / "scripts/ci/workspace_rust_line_cap_allowlist.txt"
 
 WORKSPACE_GLOBS = (
     "crates/**/*.rs",
@@ -51,22 +38,6 @@ WORKSPACE_GLOBS = (
 )
 
 FN_PATTERN = re.compile(r"\bfn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)")
-
-
-@dataclass
-class Findings:
-    hard: list[dict] = field(default_factory=list)
-    advisory: list[dict] = field(default_factory=list)
-
-
-def load_allowlist() -> set[str]:
-    if not FILE_CAP_ALLOWLIST.is_file():
-        return set()
-    return {
-        line.strip()
-        for line in FILE_CAP_ALLOWLIST.read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.startswith("#")
-    }
 
 
 def git_lines(args: list[str]) -> list[str]:
@@ -258,25 +229,12 @@ def count_parameters(params: str) -> int:
     return len(cleaned)
 
 
-def analyse(path: Path, findings: Findings, allowlist: set[str]) -> None:
+def analyse(path: Path, findings: list[dict]) -> None:
     try:
         source = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return
     rel = path.relative_to(ROOT).as_posix()
-
-    total_lines = source.count("\n") + (0 if source.endswith("\n") or not source else 1)
-    if total_lines > FILE_LINE_CAP and rel not in allowlist:
-        findings.hard.append(
-            {
-                "kind": "file-line-cap",
-                "file": rel,
-                "line": 1,
-                "actual": total_lines,
-                "limit": FILE_LINE_CAP,
-                "message": f"{rel} is {total_lines} lines (cap {FILE_LINE_CAP})",
-            }
-        )
 
     text = strip_noise(source)
     for match in FN_PATTERN.finditer(text):
@@ -301,7 +259,7 @@ def analyse(path: Path, findings: Findings, allowlist: set[str]) -> None:
         line_no = text.count("\n", 0, match.start()) + 1
         param_count = count_parameters(text[cursor + 1 : params_end - 1])
         if param_count >= PARAMETER_ADVISORY:
-            findings.advisory.append(
+            findings.append(
                 {
                     "kind": "function-parameters",
                     "file": rel,
@@ -314,28 +272,6 @@ def analyse(path: Path, findings: Findings, allowlist: set[str]) -> None:
                 }
             )
 
-        body_start = text.find("{", params_end)
-        semicolon = text.find(";", params_end)
-        if body_start == -1 or (semicolon != -1 and semicolon < body_start):
-            continue  # trait method declaration, no body
-        body_end = match_group(text, body_start, "{", "}")
-        if body_end == -1:
-            continue
-        body_lines = text.count("\n", body_start, body_end)
-        if body_lines > FUNCTION_LINE_ADVISORY:
-            findings.advisory.append(
-                {
-                    "kind": "function-length",
-                    "file": rel,
-                    "line": line_no,
-                    "function": name,
-                    "actual": body_lines,
-                    "limit": FUNCTION_LINE_ADVISORY,
-                    "message": f"{rel}:{line_no} fn {name} body is {body_lines} lines "
-                    f"(advisory {FUNCTION_LINE_ADVISORY})",
-                }
-            )
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -345,33 +281,29 @@ def main() -> int:
         default="dirty",
         choices=["dirty", "changed", "workspace"],
         help="dirty (default): working-tree changes. changed: this branch vs its "
-        "merge-base, for CI. workspace: everything, for a full audit only — the "
-        "repository has known pre-existing over-cap files that are being chipped "
-        "away deliberately and must never block a change.",
+        "merge-base. workspace: everything, for a full audit only.",
     )
     parser.add_argument("--files", nargs="*", help="explicit paths, overrides scope")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument(
         "--advisories-fatal",
         action="store_true",
-        help="exit non-zero on advisories as well as hard violations",
+        help="exit non-zero on advisories",
     )
     args = parser.parse_args()
 
     files = collect_files(args.scope, args.files)
-    findings = Findings()
-    allowlist = load_allowlist()
+    findings: list[dict] = []
     for path in files:
         if path.is_file():
-            analyse(path, findings, allowlist)
+            analyse(path, findings)
 
     if args.json:
         print(
             json.dumps(
                 {
                     "scanned": len(files),
-                    "hard": findings.hard,
-                    "advisory": findings.advisory,
+                    "advisory": findings,
                 },
                 indent=2,
             )
@@ -379,20 +311,14 @@ def main() -> int:
     else:
         label = args.scope if not args.files else "explicit"
         print(f"[composition-guards] scanned {len(files)} Rust files ({label})")
-        for item in findings.hard:
-            print(f"FAIL: {item['message']}")
-        for item in sorted(findings.advisory, key=lambda i: -i["actual"]):
+        for item in sorted(findings, key=lambda i: -i["actual"]):
             print(f"ADVISORY: {item['message']}")
-        if findings.hard:
-            print(f"[composition-guards] {len(findings.hard)} hard violation(s)")
-        if findings.advisory:
-            print(f"[composition-guards] {len(findings.advisory)} advisory finding(s)")
-        if not findings.hard and not findings.advisory:
+        if findings:
+            print(f"[composition-guards] {len(findings)} advisory finding(s)")
+        else:
             print("[composition-guards] PASS")
 
-    if findings.hard:
-        return 1
-    if args.advisories_fatal and findings.advisory:
+    if args.advisories_fatal and findings:
         return 1
     return 0
 

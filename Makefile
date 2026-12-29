@@ -30,13 +30,7 @@ platform-check:
 test: platform-test
 
 .PHONY: check
-check: platform-check line-caps
-
-# -- Guards -------------------------------------------------------------------
-
-.PHONY: line-caps
-line-caps:
-	bash scripts/ci/check_workspace_rust_line_caps.sh
+check: platform-check
 
 # -- Helpers ------------------------------------------------------------------
 

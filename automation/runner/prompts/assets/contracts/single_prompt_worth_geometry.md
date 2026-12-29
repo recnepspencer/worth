@@ -71,5 +71,5 @@ cursor.
 
 Use focused verification by default: `cargo check`, `cargo test --no-run`,
 touched module tests, touched integration targets, targeted compile-fail tests,
-and focused line-cap/diff checks. Broad workspace suites are closeout lanes
+and focused diff checks. Broad workspace suites are closeout lanes
 unless a phase acceptance item explicitly names them.

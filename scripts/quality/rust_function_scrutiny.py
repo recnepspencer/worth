@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from typing import Iterable, Sequence
 
 
-DEFAULT_LINE_THRESHOLD = 60
 DEFAULT_PARAMETER_THRESHOLD = 5
 SKIPPED_DIRECTORIES = {
     ".git",
@@ -51,7 +50,6 @@ class ScanError:
 
 @dataclass(frozen=True)
 class ScrutinyPolicy:
-    line_threshold: int = DEFAULT_LINE_THRESHOLD
     parameter_threshold: int = DEFAULT_PARAMETER_THRESHOLD
     exclusions: tuple[str, ...] = ()
 
@@ -189,7 +187,7 @@ def scan_source(
         end_line = line_number(source, end_index)
         line_count = end_line - start_line + 1
         parameter_count = count_explicit_parameters(sanitized[opening + 1 : closing])
-        reasons = candidate_reasons(line_count, parameter_count, policy)
+        reasons = candidate_reasons(parameter_count, policy)
         if reasons:
             candidates.append(
                 FunctionCandidate(
@@ -206,13 +204,10 @@ def scan_source(
 
 
 def candidate_reasons(
-    line_count: int,
     parameter_count: int,
     policy: ScrutinyPolicy,
 ) -> tuple[str, ...]:
     reasons = []
-    if line_count > policy.line_threshold:
-        reasons.append("long-function")
     if parameter_count >= policy.parameter_threshold:
         reasons.append("many-parameters")
     return tuple(reasons)

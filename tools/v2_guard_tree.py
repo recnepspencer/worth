@@ -43,13 +43,9 @@ def relative(path: pathlib.Path, base: pathlib.Path) -> str:
 class Findings:
     def __init__(self) -> None:
         self.errors: list[str] = []
-        self.warnings: list[str] = []
 
     def error(self, where: str, msg: str) -> None:
         self.errors.append(f"{where}: {msg}")
-
-    def warn(self, where: str, msg: str) -> None:
-        self.warnings.append(f"{where}: {msg}")
 
 
 def per_file(rule):
@@ -64,6 +60,5 @@ def per_file(rule):
     def report(guard: Findings, *args):
         result, found = scan(*args)
         guard.errors += found.errors
-        guard.warnings += found.warnings
         return result
     return report

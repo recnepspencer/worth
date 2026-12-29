@@ -16,7 +16,6 @@ from dataclasses import asdict
 from typing import Sequence
 
 from rust_function_scrutiny import (
-    DEFAULT_LINE_THRESHOLD,
     DEFAULT_PARAMETER_THRESHOLD,
     FunctionCandidate,
     ScanError,
@@ -42,7 +41,6 @@ def parser() -> argparse.ArgumentParser:
         help="scan staged, unstaged, and untracked Rust files in a Git worktree",
     )
     result.add_argument("targets", nargs="*", type=pathlib.Path, help="Rust files or folders")
-    result.add_argument("--line-threshold", type=int, default=DEFAULT_LINE_THRESHOLD)
     result.add_argument(
         "--parameter-threshold", type=int, default=DEFAULT_PARAMETER_THRESHOLD
     )
@@ -84,7 +82,6 @@ def emit(
         print(
             json.dumps(
                 {
-                    "line_threshold": arguments.line_threshold,
                     "parameter_threshold": arguments.parameter_threshold,
                     "scanned_file_count": scanned,
                     "candidate_count": len(candidates),
@@ -114,13 +111,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = argument_parser.parse_args(argv)
     if arguments.targets and (arguments.workspace is not None or arguments.dirty is not None):
         argument_parser.error("targets cannot be combined with --workspace or --dirty")
-    if arguments.line_threshold < 1 or arguments.parameter_threshold < 1:
-        argument_parser.error("thresholds must be positive")
+    if arguments.parameter_threshold < 1:
+        argument_parser.error("threshold must be positive")
     try:
         root, files = resolve_mode(arguments)
         display_root = arguments.relative_to.resolve() if arguments.relative_to else root
         policy = ScrutinyPolicy(
-            line_threshold=arguments.line_threshold,
             parameter_threshold=arguments.parameter_threshold,
             exclusions=tuple(arguments.exclude),
         )

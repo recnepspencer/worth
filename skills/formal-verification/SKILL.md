@@ -127,8 +127,8 @@ a gap to close, not a style nit.
 - Toolchains are pinned: Lean by each project's `lean-toolchain`, Quint by
   `QUINT_VERSION`, Verus by `VERUS_VERSION`. Apalache runs on a JRE found
   through `JAVA_HOME`.
-- Rust trace tests obey the repository laws: suite files stay at or under
-  400 lines, use no `*_for_test` doors, and reach production only through
+- Rust trace tests obey the repository laws: suite files use no
+  `*_for_test` doors, and reach production only through
   its public API.
 
 ## Review checklist
