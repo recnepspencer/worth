@@ -297,6 +297,7 @@ fn the_projection_byte_budget_charges_visible_candidates_only() {
     );
     assert_eq!(page(&outsider).unwrap().rows().len(), 0);
 }
+mod owed;
 mod routing;
 
 #[test]
