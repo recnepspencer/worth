@@ -420,3 +420,33 @@ fn topological_ranks_fill_missing_positions_and_write_only_changed_members() {
         .keys()
         .all(|k| !k.bundled() || k.aspect() != RANK));
 }
+
+#[test]
+fn topological_rank_crossing_rewrites_only_the_displaced_sparse_pair() {
+    const BEFORE: u32 = 78;
+    let schema = ranked()
+        .relation(RelationDecl::new(BEFORE, MEMBER, MEMBER))
+        .topological_rank(MEMBER, RANK, VIA, &[BEFORE])
+        .build()
+        .unwrap();
+    let db = Race::new(schema);
+    let mut tx = db.begin(&db.genesis, 1);
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
+    let ids @ [_, _, _, c, d] = [0, 10, 20, 30, 40].map(|rank| insert(&mut tx, team, rank, 1));
+    tx.relate(BEFORE, d, c).unwrap();
+    tx.edit_draft().begin_stage();
+    tx.stage(&unbounded(ExecutionRequestPolicy::Serial), |_| Ok(()))
+        .unwrap();
+    let changed = tx.edit_draft().end_stage();
+    let writes: std::collections::BTreeSet<_> = changed
+        .keys()
+        .filter(|k| k.bundled() && k.aspect() == RANK)
+        .map(|k| k.entity())
+        .collect();
+    assert_eq!(writes, [c, d].into());
+    for (id, rank) in ids.into_iter().zip([0, 10, 20, 40, 30]) {
+        assert_eq!(tx.get(id, RANK).unwrap(), Some(vec![Value::UInt(rank)]));
+    }
+}

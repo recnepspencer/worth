@@ -25,11 +25,22 @@ pub(super) fn settle_topological_ranks(tx: &mut Tx) -> Result<(), Error> {
             .get(&table)
             .ok_or(Error::UnknownTable(table))?;
         let graph = Graph::load(&mut tx.rows, rule, owner)?;
-        if graph.ordered() {
+        // Reuse sparse positions so only displaced members move. Missing
+        // or duplicate positions require a fresh, dense sequence.
+        let slots: BTreeSet<_> = graph.ranks.values().flatten().copied().collect();
+        let complete = slots.len() == graph.ranks.len();
+        if complete && graph.ordered() {
             continue;
         }
+        let mut slots = slots.into_iter();
         for (position, id) in graph.order(owner)?.into_iter().enumerate() {
-            let rank = usize_to_u64(position);
+            let rank = if complete {
+                slots
+                    .next()
+                    .ok_or(Error::Corrupt("missing rank position"))?
+            } else {
+                usize_to_u64(position)
+            };
             if graph.ranks.get(&id) != Some(&Some(rank)) {
                 tx.put(id, rule.field, vec![Value::UInt(rank)])?;
             }
@@ -118,15 +129,11 @@ impl Graph {
 
     // A strict increase on every edge already rules out cycles.
     fn ordered(&self) -> bool {
-        let mut seen = BTreeSet::new();
-        self.ranks
-            .values()
-            .all(|r| r.is_some_and(|rank| seen.insert(rank)))
-            && self.outgoing.iter().all(|(from, later)| {
-                later
-                    .iter()
-                    .all(|to| self.ranks.get(from) < self.ranks.get(to))
-            })
+        self.outgoing.iter().all(|(from, later)| {
+            later
+                .iter()
+                .all(|to| self.ranks.get(from) < self.ranks.get(to))
+        })
     }
 
     fn order(&self, owner: EntityId) -> Result<Vec<EntityId>, Error> {

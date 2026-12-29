@@ -24,6 +24,7 @@ pub struct Plan {
 pub struct Task {
     pub plan: EntityRef<Plan>,
     pub position: u64,
+    pub effort: u64,
 }
 
 #[derive(WorthSchema)]
@@ -98,7 +99,11 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
     let tasks = edit(&s, |w| {
         let plan = w.insert(Plan { number: 1 })?;
         let mut insert = |position| {
-            let id = w.insert(Task { plan, position })?;
+            let id = w.insert(Task {
+                plan,
+                position,
+                effort: 1,
+            })?;
             w.relate::<Member>(id, plan)?;
             Ok::<_, Error>(id)
         };
@@ -162,17 +167,94 @@ fn crossed_identified_precedence_is_repaired_before_ranked_production() {
 }
 
 #[test]
-fn disjoint_constraints_that_rewrite_the_same_fields_merge_without_choices() {
+fn disjoint_constraints_reuse_sparse_positions_and_merge_without_choices() {
     let home = open(&RamDisk::new(), Arc::default());
     let (s, tasks @ [_, a, b, c, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
     edit(&s, |w| w.relate_identified(d, c, Before { weight: 1 })).unwrap();
-    assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 1, 2, 4, 3]);
+    assert_eq!(vector("sparse"), ranks(&s.pin().unwrap(), tasks));
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap();
-    assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 2, 1, 3, 4]);
-    assert_eq!(merge(&s, side, tasks), [0, 2, 1, 4, 3]);
+    assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 20, 10, 30, 40]);
+    assert_eq!(merge(&s, side, tasks), [0, 20, 10, 40, 30]);
+}
+
+#[test]
+fn concurrent_repairs_of_the_same_position_merge_without_choices() {
+    let home = open(&RamDisk::new(), Arc::default());
+    let (s, tasks @ [_, a, b, _, d]) = seed(&home);
+    let side = s.branches().create("side").unwrap();
+    s.branches().switch(side).unwrap();
+    edit(&s, |w| w.relate::<Precedes>(d, a)).unwrap();
+    assert_eq!(s.pin().unwrap().row(a).unwrap().position, 40);
+    s.branches().switch(MAIN).unwrap();
+    edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap();
+    assert_eq!(s.pin().unwrap().row(a).unwrap().position, 20);
+    let [_, ra, rb, _, rd] = merge(&s, side, tasks);
+    assert!(rb < ra && rd < ra);
+}
+
+fn delete_task(s: &Session<Schedule>, base: EntityRef<Task>, a: EntityRef<Task>) {
+    let plan = s.pin().unwrap().row(a).unwrap().plan;
+    edit(s, |w| {
+        w.unrelate::<Precedes>(base, a)?;
+        w.unrelate::<Member>(a, plan)?;
+        w.delete(a)
+    })
+    .unwrap();
+}
+
+#[test]
+fn deleted_task_stays_deleted_when_an_unrelated_edge_displaces_it() {
+    for delete_on_main in [true, false] {
+        let home = open(&RamDisk::new(), Arc::default());
+        let (s, [base, a, _, c, d]) = seed(&home);
+        // Place a between c and d. Crossing d -> c moves a without
+        // either adding or removing an edge incident to a.
+        edit(&s, |w| w.set(a, Task::POSITION, 35)).unwrap();
+        let side = s.branches().create("side").unwrap();
+        let (repair, delete) = if delete_on_main {
+            (side, MAIN)
+        } else {
+            (MAIN, side)
+        };
+        s.branches().switch(repair).unwrap();
+        edit(&s, |w| w.relate::<Precedes>(d, c)).unwrap();
+        assert_eq!(s.pin().unwrap().row(a).unwrap().position, 30);
+        s.branches().switch(delete).unwrap();
+        delete_task(&s, base, a);
+        s.branches().switch(MAIN).unwrap();
+        let review = s.branches().preview_merge(side, None).unwrap();
+        assert!(review.conflicts().is_empty(), "{review:?}");
+        assert!(review.field_conflicts().is_empty());
+        s.branches()
+            .merge_branch(side, None, Some(review.digest()), None)
+            .unwrap();
+        let pin = s.pin().unwrap();
+        assert!(pin.stamp(a).unwrap().is_none());
+        assert!(pin.row(d).unwrap().position < pin.row(c).unwrap().position);
+    }
+}
+
+#[test]
+fn deleted_task_still_conflicts_with_an_authored_field_edit() {
+    let home = open(&RamDisk::new(), Arc::default());
+    let (s, [base, a, ..]) = seed(&home);
+    let side = s.branches().create("side").unwrap();
+    s.branches().switch(side).unwrap();
+    edit(&s, |w| w.set(a, Task::EFFORT, 2)).unwrap();
+    s.branches().switch(MAIN).unwrap();
+    delete_task(&s, base, a);
+    let review = s.branches().preview_merge(side, None).unwrap();
+    assert_eq!(
+        review
+            .conflicts()
+            .iter()
+            .map(|c| c.kind())
+            .collect::<Vec<_>>(),
+        [ConflictKind::ModifyDelete]
+    );
 }
 
 #[test]
@@ -212,6 +294,7 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
         let e = w.insert(Task {
             plan,
             position: u64::MAX,
+            effort: 1,
         })?;
         w.relate::<Member>(e, plan)?;
         w.relate::<Precedes>(base, e)?;

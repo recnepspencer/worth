@@ -1276,11 +1276,16 @@ Link each participating task through `Member` to its disclosure owner.
 An edge in either listed relation puts its source before its target
 within that owner. Both plain and identifiable relations work. A cycle
 in their union refuses the commit and appears as a law conflict in merge
-review. Rank edits merge provisionally by last writer. Before producers
-run, WORTH keeps complete, distinct positions that satisfy every edge.
-Otherwise it numbers tasks from zero, choosing the ready task with the
-lowest current position, then entity ID. A missing position sorts at
-`u64::MAX`. Only changed positions are written. The
+review. Adding a topological rule changes the home's layout binding.
+Rank edits merge provisionally by last writer. Deleting a task wins over
+a rank change alone. Edits to its other fields still conflict with deletion.
+
+Before producers run, WORTH keeps complete, distinct positions that satisfy
+every edge. To repair a crossing, it assigns the existing positions in
+ascending order, choosing the ready task with the lowest current position,
+then entity ID. A missing position sorts at `u64::MAX`. Only missing or
+duplicate positions cause the whole scope to be numbered from zero. Only
+changed positions are written. The
 [executable example](../crates/worth-query-host/tests/suite/topological_ranks.rs)
 shows branch edits, preview, landing and reopen.
 

@@ -181,6 +181,20 @@ impl MergeSides<'_> {
         if let Some(side) = moves.choice(key) {
             return Ok(manual(ConflictKind::PlacementConflict, Some(side), shared));
         }
+        // A graph repair cannot keep a deleted entity alive. Require a
+        // base rank (not a new insertion) and a missing directory entry
+        // (not a move or the removal of a field on a live entity).
+        if (target.is_none() || source.is_none())
+            && bases.iter().any(Option::is_some)
+            && schema.is_topological_rank(key)
+        {
+            if target.is_none() && self.target.placement(key.entity())?.is_none() {
+                return Ok(finish(Ok(None), MergeDecision::KeptTarget, shared));
+            }
+            if source.is_none() && self.source.placement(key.entity())?.is_none() {
+                return Ok(finish(Ok(Some(None)), MergeDecision::TookSource, shared));
+            }
+        }
         // Disputed typed records share one choice for the whole split.
         // Defer it until settle_splits has collected all conflicts.
         let mut choice = resolutions.choice(key);

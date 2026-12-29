@@ -261,6 +261,15 @@ impl super::SchemaBuilder {
 }
 
 impl super::Schema {
+    /// Whether this application row stores a graph-maintained position.
+    pub fn is_topological_rank(&self, key: &crate::RowKey) -> bool {
+        key.bundled()
+            && self
+                .topological_ranks()
+                .get(&key.entity().table())
+                .is_some_and(|rule| rule.field == key.aspect())
+    }
+
     pub(crate) fn topological_ranks(&self) -> &BTreeMap<TableId, TopologicalRank> {
         &self.0.topological
     }
