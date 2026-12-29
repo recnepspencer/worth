@@ -76,7 +76,7 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
     );
 }
 
-fn hide_reports(w: &World) {
+pub(super) fn hide_reports(w: &World) {
     let g = w.home.governance();
     g.grant(&Grant::deny(
         g.grant_id(b"private"),

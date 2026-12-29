@@ -231,6 +231,22 @@ impl Tx {
                 }
             }
             if pending.len() == before {
+                // Only pending choices have passed disclosure. History may
+                // also be unreadable for an unrelated, hidden pair.
+                for (pair, fault) in probe.unreadable_disputes() {
+                    let [a, b] = pair.rows;
+                    for (target, source) in [(a, b), (b, a)] {
+                        if pending.contains_key(&DerivedDispute {
+                            subject: pair.subject,
+                            output: pair.output,
+                            relation: pair.relation,
+                            target,
+                            source,
+                        }) {
+                            return Err(Error::Store((**fault).clone()));
+                        }
+                    }
+                }
                 return Err(Error::MergePlanChanged);
             }
         }
