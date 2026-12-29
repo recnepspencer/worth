@@ -23,7 +23,7 @@ use worth_query_decl::WorthProgram;
 
 use worth_query_host::{
     Approval, ApprovalDigest, BranchId, ConflictKind, DerivedConflict, EntityId, MergeResolutions,
-    MergeReview, PrincipalId, Receipt, Session, Side,
+    MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
 };
 
 /// Why a review step refused.
@@ -95,10 +95,16 @@ pub struct ReviewCandidate<P: WorthProgram> {
 impl<P: WorthProgram> ReviewCandidate<P> {
     /// Opens a review of the branch `author`'s session is on landing on
     /// `reviewer`'s branch; the author is that session's principal.
+    /// Resumes a current draft or starts fresh if either branch moved.
     pub fn open<A>(reviewer: &Session<P>, author: &Session<A>) -> Result<Self, Error> {
         let source = author.branch()?;
         let branches = reviewer.branches();
-        let review = match branches.resume_merge_review(source)? {
+        let draft = match branches.resume_merge_review(source) {
+            Ok(saved) => saved,
+            Err(error) if error.kind() == RefusalKind::Stale => None,
+            Err(error) => return Err(error.into()),
+        };
+        let review = match draft {
             Some(saved) => saved,
             None => branches.preview_merge(source, None)?,
         };

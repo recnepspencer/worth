@@ -35,8 +35,8 @@ Modeled Rust paths:
   - crates/worth-query-host/src/session/review.rs (visible, decision)
   - crates/worth-relational/src/view/merge_question.rs (ReadView::same_merge_row,
     ReadView::same_derived_inputs)
-  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs
-  - crates/worth-query-host/tests/suite/merge_review_rights.rs
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices
+  - crates/worth-query-host/tests/suite/merge_review_rights.rs::a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
   - crates/worth-home/src/merging.rs (Home::three_way_on)
   - crates/worth-home/src/session.rs (Submission::decide)

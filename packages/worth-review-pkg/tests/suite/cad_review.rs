@@ -7,11 +7,12 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, BranchProtection, ConflictKind, EntityId, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Side, Timestamp, MAIN,
+    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Side, Timestamp, MAIN,
 };
 use worth_review_pkg::{Error, ReviewCandidate};
 
@@ -195,8 +196,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     assert_eq!(landed(c).y, 3, "c keeps the review's edit");
 }
 
-#[test]
-fn a_plan_that_moved_after_its_seal_does_not_land() {
+fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<Part>) {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let (home, _) = Home::<Cad>::open(
         RamMedia::new(&RamDisk::new()),
@@ -228,11 +228,39 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| w.set(a, Part::X, 2))
         .and_then(Acted::executed)
         .unwrap();
+    (home.session(reviewer).unwrap(), main, side, a)
+}
+
+#[test]
+fn a_saved_review_can_be_replaced_after_the_source_moves() {
+    let (_, main, side, a) = conflicting_edits();
+    let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
+    candidate.resolve(a.id(), Side::Source).unwrap();
+    candidate.save(&main).unwrap();
+
+    side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::X, 3))
+        .and_then(Acted::executed)
+        .unwrap();
+    let mut fresh = ReviewCandidate::open(&main, &side).unwrap();
+    assert_eq!(fresh.conflicts().first().unwrap().resolution, None);
+    fresh.resolve(a.id(), Side::Target).unwrap();
+    fresh.save(&main).unwrap();
+    let resumed = ReviewCandidate::open(&main, &side).unwrap();
+    assert_eq!(
+        resumed.conflicts().first().unwrap().resolution,
+        Some(Side::Target)
+    );
+}
+
+#[test]
+fn a_plan_that_moved_after_its_seal_does_not_land() {
+    let (reviewer, main, side, a) = conflicting_edits();
+    let review = side.branch().unwrap();
     let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(candidate.source(), review);
     candidate.resolve(a.id(), Side::Source).unwrap();
     candidate.seal(&main).unwrap();
-    candidate.approve(&home.session(reviewer).unwrap()).unwrap();
+    candidate.approve(&reviewer).unwrap();
     side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::Y, 9))
         .and_then(Acted::executed)
         .unwrap();
