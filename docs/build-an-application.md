@@ -774,7 +774,11 @@ the original voter media and identity together. A backup cannot replace
 lost vote state.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
-production clocks and budgets. Builder methods tune the config further:
+production clocks and budgets. Both presets and `HomeConfig::new` use the
+parallelism available to the process, falling back to one worker if the host
+cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Automatic(n))`
+or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
+Builder methods tune the config further:
 `workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
 `memo_budget`, `rollout`.
 

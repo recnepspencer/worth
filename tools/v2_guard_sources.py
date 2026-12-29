@@ -41,6 +41,47 @@ SERDE_DEFAULT_ALLOW: frozenset[str] = frozenset()
 SERDE_DEFAULT = re.compile(r"#\s*\[\s*serde\s*\([^)]*\bdefault\b")
 
 
+# Only these two functions issue serial work. Each has a single such root.
+SERIAL_ROOTS = {
+    # One speculative chain already occupies an ordered worker. Its isolated
+    # scratch ledger must not acquire a second team outside the parent's lease.
+    "crates/worth-exec/src/work.rs": "scratch_work",
+    # EdgeGraph promises serial settlement of its transient state machine.
+    # It has no Home or request from which to borrow a policy.
+    "crates/worth-signal/src/edge/mod.rs": "serial",
+}
+WORKER_COUNT = re.compile(
+    r"\b(?:\w*(?:worker|thread|parallelism|concurrency|helper|pool_size|cpu)\w*|Automatic)\b", re.I)
+LITERAL_MIN = re.compile(r"\.\s*min\s*\(\s*\d[\d_]*(?:u(?:size|8|16|32|64))?\s*,?\s*\)")
+
+
+def check_workers(guard: Findings, rel: str, code: str) -> None:
+    """Check sanitized production source, including multiline method chains."""
+    if not rel.startswith("crates/"):
+        return
+    allowed = SERIAL_ROOTS.get(rel)
+    body = None
+    if allowed and (m := re.search(r"\bfn\s+(?P<name>" + allowed + r")\b", code)):
+        body = Fn(code, m).body
+    for m in re.finditer(r"\bExecutionRequestPolicy\s*::\s*(?:\{[^}]*?\b)?Serial\b", code):
+        if body and body[0] < m.start() < body[1]:
+            body = None
+            continue
+        guard.error(f"{rel}:{line_of(code, m.start())}",
+                    "forced ExecutionRequestPolicy::Serial; inherit the request or Home policy")
+    # The presets must inherit Home's policy even when a named constant
+    # hides the actual worker count.
+    if rel in ("crates/worth-home/src/config.rs", "crates/worth-query-host/src/config/mod.rs"):
+        for m in re.finditer(r"\bExecutionRequestPolicy\s*::\s*Automatic\b", code):
+            guard.error(f"{rel}:{line_of(code, m.start())}", "Home defaults must inherit host parallelism")
+    for m in LITERAL_MIN.finditer(code):
+        # Consider both the receiver and the binding, e.g. let workers = n.min(8).
+        start = max(code.rfind(c, 0, m.start()) for c in ";{}") + 1
+        if WORKER_COUNT.search(code, start, m.start()):
+            guard.error(f"{rel}:{line_of(code, m.start())}",
+                        "literal worker cap; limit workers by policy and available work")
+
+
 @per_file
 def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> int:
     """Every rule on one source file, at `local` in its package and `rel` in
@@ -73,6 +114,7 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
     kms = impl_ranges(code, "LocalKmsProvider")
     inside = lambda ranges: (lambda offset: any(a <= offset <= b for a, b in ranges))
     check_os_time(guard, rel, code)
+    check_workers(guard, rel, code)
     each(r"\b(?:getrandom|thread_rng|OsRng|from_entropy|from_os_rng)\b|\brand\s*::\s*random\b",
          "OS randomness is read only inside LocalKmsProvider", inside(kms))
     each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",

@@ -294,17 +294,13 @@ pub fn require_gates(
     policy: &BranchPolicyDecl,
     (landing, bypassed): (&GateLanding, &[GateId]),
     (before, after): (&RowSpace, &RowSpace),
-    schema: &crate::schema::Schema,
-    candidate: &crate::indexes::IndexSet,
+    (schema, candidate): (&crate::schema::Schema, &crate::indexes::IndexSet),
     disclose: Option<&GateDisclosure<'_>>,
+    workers: worth_exec::ExecutionRequestPolicy,
 ) -> Result<(), Error> {
     let draft = &mut Draft::new(after.clone());
     let moved = Moved::between(before, after)?;
-    let work = worth_exec::issue_root_work(
-        worth_exec::ExecutionRequestPolicy::Serial,
-        worth_exec::unbounded_budget(),
-        worth_exec::uncancellable_token(),
-    );
+    let work = super::standing_work(workers);
     let indexes = super::RuleIndexes {
         schema,
         candidate,

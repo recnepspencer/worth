@@ -109,6 +109,7 @@ pub struct Replica {
     published: RwLock<Option<Applied>>,
     schema: Schema,
     home: HomeId,
+    workers: worth_exec::ExecutionRequestPolicy,
     declarations: Declarations,
     deployment: [u8; 32],
     binding: ReplicaBinding,
@@ -153,6 +154,7 @@ impl Replica {
             published: RwLock::default(),
             schema,
             home: config.home,
+            workers: config.workers,
             declarations,
             deployment,
             binding,
@@ -181,7 +183,7 @@ impl Replica {
         )?
         .ok_or(Error::Corrupt("missing replica base"))?;
         let mut refs = Reachability::backup(&base.0)?.retained.unwrap_or_default();
-        let replay = replay_prefix(
+        let mut replay = replay_prefix(
             base,
             records,
             &self.schema,
@@ -199,6 +201,7 @@ impl Replica {
                 return Err(Error::Corrupt("replica blob length"));
             }
         }
+        replay.root.workers = Some(self.workers);
         Ok(Applied {
             root: Arc::new(replay.root),
             point,

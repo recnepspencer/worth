@@ -59,14 +59,14 @@ impl HomeConfig {
         self
     }
 
-    /// A home that reads time only from `clock` and runs serially.
+    /// A home that reads time only from `clock` and uses the host's available parallelism.
     pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
         Self {
             home,
             fresh_auth: None,
             archive_program: None,
             clock,
-            workers: ExecutionRequestPolicy::Serial,
+            workers: ExecutionRequestPolicy::host_default(),
             cache: None,
             live_capacity: DEFAULT_LIVE_CAPACITY,
             effect_retry: None,

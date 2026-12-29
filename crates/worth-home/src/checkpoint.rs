@@ -171,6 +171,7 @@ pub(super) fn load(
     let clock = opened.manifest.authority_clock;
     let root = DbRoot {
         home,
+        workers: None,
         home_rows: opened.home_rows,
         membership: MembershipClosure::default(),
         authority: AuthorityLanes::default(),

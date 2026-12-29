@@ -38,7 +38,14 @@ pub(super) fn fast_forward_reconciled(
         &mut Draft::new(root.home_rows.clone()),
     );
     let floors = FloorCheck::Selected(&selected.snapshot.indexes);
-    reconcile_by_law(Transition::FastForward, carried, schema, drafts, floors)
+    reconcile_by_law(
+        Transition::FastForward,
+        carried,
+        schema,
+        drafts,
+        floors,
+        root.worker_policy(),
+    )
 }
 
 /// The same check for the trusted preview of a fast-forward, judging no

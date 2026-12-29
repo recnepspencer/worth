@@ -70,9 +70,9 @@ impl Home {
                 policy,
                 (&landing, &gates.bypassed),
                 (head, &destination.rows),
-                &self.shared.schema,
-                &destination.indexes,
+                (&self.shared.schema, &destination.indexes),
                 disclose,
+                root.worker_policy(),
             )
         })
     }

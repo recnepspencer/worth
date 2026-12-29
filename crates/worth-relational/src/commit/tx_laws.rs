@@ -108,7 +108,7 @@ impl Tx {
     /// of rows carrying the rule-set stamp `carried` (a merge's source, or
     /// the branch's own), and stamps the commit reconciled when it ran.
     pub fn reconcile(&mut self, carried: InvariantSetDigest) -> Result<(), Error> {
-        self.review(carried, &standing_work())
+        self.review(carried, &standing_work(self.base.worker_policy()))
     }
 
     /// [`reconcile`](Self::reconcile) for a preview: the rules charge `work`

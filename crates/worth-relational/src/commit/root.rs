@@ -27,6 +27,9 @@ pub const MAIN: BranchId = BranchId::new(0);
 // v2-guard: plain-data
 pub struct DbRoot {
     pub home: HomeId,
+    /// Runtime policy for operations that open work from a pinned root.
+    /// Attached by the opening Home, never part of a checkpoint or commit.
+    pub workers: Option<worth_exec::ExecutionRequestPolicy>,
     pub home_rows: RowSpace,
     /// Group membership closed transitively over `home_rows`.
     pub membership: MembershipClosure,
@@ -46,6 +49,11 @@ pub struct DbRoot {
 }
 
 impl DbRoot {
+    pub fn worker_policy(&self) -> worth_exec::ExecutionRequestPolicy {
+        self.workers
+            .unwrap_or_else(worth_exec::ExecutionRequestPolicy::host_default)
+    }
+
     /// A home with `main` at its empty root commit.
     pub fn genesis(schema: &Schema, home: HomeId, pages: &Pages) -> Result<Self, Error> {
         let root = commit_id(&[], 0, &[]);
@@ -94,6 +102,7 @@ impl DbRoot {
         };
         Ok(Self {
             home,
+            workers: None,
             home_rows: RowSpace::home(pages, MAIN),
             membership: MembershipClosure::default(),
             authority: AuthorityLanes::default(),

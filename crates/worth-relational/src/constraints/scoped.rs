@@ -85,12 +85,8 @@ pub(super) fn check_scoped(
 
 /// The work of a whole-branch check no request bounds: a reconcile, a
 /// transition or a landing, none of which may be abandoned partway.
-pub(crate) fn standing_work() -> Work {
-    issue_root_work(
-        ExecutionRequestPolicy::Serial,
-        unbounded_budget(),
-        uncancellable_token(),
-    )
+pub(crate) fn standing_work(workers: ExecutionRequestPolicy) -> Work {
+    issue_root_work(workers, unbounded_budget(), uncancellable_token())
 }
 
 /// Decides every scoped invariant over every row of its table, as a
