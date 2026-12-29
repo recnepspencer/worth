@@ -22,20 +22,30 @@ Directed replay: Home::review_revert checks disclosure before plan_replay
   are exercised by reviewed_revert and counter_replays. Protected publication
   and delivered effects are negative witnesses. Mutants swap base and parent,
   copy an unrelated field, change the transition or drop custody.
-Carry guarantees: carry_only_same_question and carry_reveals_no_hidden_conflict.
-  Each Repair is one receiving question paired with the prior answer for
-  its subject, if any. The reader and home are checked by MergeReview::carry.
-  Naturals abstract exact keys, ordered branch IDs, frontier IDs, cells
-  and stamps. Visibility is the result of the live ReadView checks.
-  Mutants weaken subject, base or bundle matching, disclose a withheld
-  question, or omit a family. carry_vectors and changed_question_reopens
-  witness transfer, new and withheld questions and changed inputs.
+Carry guarantees: carry_installs_approved_outcome and
+  carry_noninterference_from_raw_states. Assume successful binding,
+  admission, canonical unique keys and a successful manual landing.
+  Entries are receiving prerequisites (including derived choices) or
+  active disputes, disjoint as in a subsequent preview. Saved reviews
+  expose disputes directly. Prior is the earlier decision index, with
+  incomplete bundles absent. Reader abstracts current authority at a
+  subject on both views. All inputs to one decision form a disclosure
+  unit; changes inside a visible bundle are not hidden edits.
+  Naturals encode complete identifiers, cells and versions. Installation
+  covers manual cell selection, excluding new stamps, producer evaluation,
+  counter accounting, and structural expansion of a choice into writes.
+  Mutants drop each guard, flip installation or receiver precedence,
+  or emit withheld entries. carry_vectors exercises field repair, opposing
+  prerequisite and prior sides, and revoked versus absent disputes.
 Modeled Rust paths:
   - crates/worth-query-host/src/session/review/carry.rs (MergeReview::carry)
   - crates/worth-query-host/src/session/review.rs (visible, decision)
   - crates/worth-relational/src/view/merge_question.rs (ReadView::same_merge_row,
     ReadView::same_derived_inputs)
-  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices
+  - crates/worth-query-host/src/session/resolutions.rs (MergeResolutions::prerequisites)
+  - crates/worth-relational/src/git/decision.rs (MergeSides::resolve)
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::carried_and_prerequisite_choices_install_the_approved_cells
+  - crates/worth-query-host/tests/suite/derived_disputes/publication.rs::merge_review_keeps_the_receivers_derived_prerequisite
   - crates/worth-query-host/tests/suite/merge_review_rights.rs::a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
   - crates/worth-home/src/merging.rs (Home::three_way_on)
@@ -50,7 +60,7 @@ Modeled Rust paths:
 Unmodeled Rust paths:
   Authorization, settlement internals, release races and persistence are
   premises or independent runtime checks. An actual landing can refuse for
-  additional reasons. The Workshop court executes the vectors below.
+  additional reasons. The Workshop court executes the preview vectors.
 -/
 namespace MergeCandidate
 
@@ -366,99 +376,197 @@ inductive Family where
   | field | edge | lifecycle | derived
   deriving DecidableEq
 
+abbrev Rows := List (Nat × Nat)
 structure Question where
-  family : Family
-  entity : Nat
-  coordinate : Nat
   branches : Nat × Nat
   bases : List Nat
-  target : List (Nat × Nat)
-  source : List (Nat × Nat)
+  identity : Family × Nat
+  target : Rows
+  source : Rows
   deriving DecidableEq
 
-structure Repair where
-  current : Question
-  earlier : Option (Question × Bool)
-  visible : Bool
+-- Key indexes the subject. Identity additionally includes the conflict
+-- descriptor (kind, endpoints, bundle membership). True selects source.
+abbrev Prior := List (Nat × Question × Bool)
+structure Entry where
+  key : Nat
+  question : Question
+  prerequisite : Option Bool
+  deriving DecidableEq
 
-def sameQuestion (old now : Question) : Prop :=
-  old.family = now.family ∧ old.entity = now.entity ∧ old.coordinate = now.coordinate ∧
-  old.branches = now.branches ∧ old.bases = now.bases ∧
-  old.target = now.target ∧ old.source = now.source
+structure Reviews where
+  prior : Prior
+  receiving : List Entry
+  deriving DecidableEq
 
-instance (old now : Question) : Decidable (sameQuestion old now) := by
-  unfold sameQuestion
-  infer_instance
+-- Current read authority on both views for each complete decision unit.
+abbrev Reader := Nat → Bool
 
-def transfer (r : Repair) : Option Bool := do
-  let (old, side) ← r.earlier
-  if r.visible ∧ sameQuestion old r.current then some side else none
+def disclose (a : Reader) (s : Reviews) : Reviews :=
+  ⟨s.prior.filter (fun p => a p.1), s.receiving.filter (fun e => a e.key)⟩
 
-theorem carry_only_same_question (r : Repair) (side : Bool)
-    (h : transfer r = some side) :
-    r.visible = true ∧ r.earlier = some (r.current, side) := by
-  rcases r with ⟨now, _ | ⟨old, answer⟩, seen⟩
+def transfer (old now : Question) (side : Bool) : Option Bool :=
+  if old.branches = now.branches ∧ old.bases = now.bases ∧
+     old.identity = now.identity ∧ old.target = now.target ∧ old.source = now.source
+  then some side else none
+
+def resolve (prior : Prior) (e : Entry) : Option Bool :=
+  match e.prerequisite with
+  | some own => some own
+  | none => (prior.lookup e.key).bind fun (old, side) => transfer old e.question side
+
+-- A tagged stream in receiving order. None is a reopened handle, some
+-- is a receiving choice. Withheld questions emit neither.
+abbrev Answer := Nat × Family × Option Bool
+
+def carry (a : Reader) (s : Reviews) : List Answer :=
+  s.receiving.filterMap fun e =>
+    if a e.key then some (e.key, e.question.identity.1, resolve s.prior e) else none
+
+-- A target decision keeps the existing cells. A source decision writes
+-- the incoming cells. New commit stamps are not part of the semantic row.
+def install (q : Question) (side : Bool) : List Nat :=
+  if side then q.source.map Prod.fst else q.target.map Prod.fst
+
+def approved (q : Question) (side : Bool) : List Nat :=
+  (if side then q.source else q.target).map Prod.fst
+
+-- Preserve the scope and both versioned alternatives of the approval,
+-- as well as the actual installed value (even for equal-valued choices).
+theorem carry_installs_approved_outcome (a : Reader) (s : Reviews)
+    (k : Nat) (f : Family) (side : Bool) (h : (k, f, some side) ∈ carry a s) :
+    ∃ e ∈ s.receiving, e.key = k ∧ e.question.identity.1 = f ∧ a k = true ∧
+      match e.prerequisite with
+      | some own => side = own ∧ install e.question side = approved e.question own
+      | none => ∃ old, s.prior.lookup k = some (old, side) ∧
+          old.branches = e.question.branches ∧ old.bases = e.question.bases ∧
+          old.identity = e.question.identity ∧ old.target = e.question.target ∧
+          old.source = e.question.source ∧ install e.question side = approved old side := by
+  obtain ⟨e, mem, hit⟩ := List.mem_filterMap.mp h
+  split at hit
+  · rename_i seen
+    simp only [Option.some.injEq, Prod.mk.injEq] at hit
+    obtain ⟨rfl, rfl, decision⟩ := hit
+    refine ⟨e, mem, rfl, rfl, seen, ?_⟩
+    cases own : e.prerequisite with
+    | some b =>
+      simp [resolve, own] at decision
+      subst side
+      cases b <;> simp [install, approved]
+    | none =>
+      cases prior : s.prior.lookup e.key with
+      | none => simp [resolve, own, prior] at decision
+      | some pair =>
+        obtain ⟨old, b⟩ := pair
+        simp [resolve, own, prior, transfer] at decision
+        refine ⟨old, ?_⟩
+        cases b <;> cases side <;> simp [install, approved] at decision ⊢ <;> grind
   · contradiction
-  · simp [transfer] at h
-    obtain ⟨⟨visible, same⟩, rfl⟩ := h
-    cases old
-    cases now
-    simp [sameQuestion] at same
-    simp [visible, same]
 
-structure Reopened where
-  fields : List Question
-  edges : List Question
-  lifecycle : List Question
-  derived : List Question
-  deriving DecidableEq
+theorem receiver_keeps_prerequisite (a : Reader) (s : Reviews) (e : Entry) (side : Bool)
+    (mem : e ∈ s.receiving) (seen : a e.key = true) (own : e.prerequisite = some side) :
+    (e.key, e.question.identity.1, some side) ∈ carry a s := by
+  exact List.mem_filterMap.mpr ⟨e, mem, by simp [seen, resolve, own]⟩
 
-def reopened (rs : List Repair) : Reopened :=
-  let shown := rs.filter Repair.visible
-  let pending := fun family => (shown.filter fun r =>
-    decide (r.current.family = family) && (transfer r).isNone).map Repair.current
-  ⟨pending .field, pending .edge, pending .lifecycle, pending .derived⟩
+private theorem visible_lookup (a : Reader) (p : Prior) (k : Nat) (seen : a k = true) :
+    (p.filter (fun x => a x.1)).lookup k = p.lookup k := by
+  induction p with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨j, v⟩ := x
+    by_cases eq : k = j
+    · subst j
+      simp [seen]
+    · cases hj : a j <;> simp [hj, List.lookup, beq_eq_false_iff_ne.mpr eq, ih]
 
-theorem carry_reveals_no_hidden_conflict (a b : List Repair)
-    (twins : a.filter Repair.visible = b.filter Repair.visible) :
-    reopened a = reopened b := by
-  unfold reopened
-  rw [twins]
+private theorem carry_projection (a : Reader) (s : Reviews) :
+    carry a s = (disclose a s).receiving.map fun e =>
+      (e.key, e.question.identity.1, resolve (disclose a s).prior e) := by
+  rcases s with ⟨p, entries⟩
+  simp only [carry, disclose]
+  induction entries with
+  | nil => rfl
+  | cons e es ih =>
+    cases seen : a e.key with
+    | false => simp [seen, ih]
+    | true =>
+      simp [seen, ih]
+      simp [resolve, visible_lookup a p e.key seen]
 
-def sample (f : Family) (key : Nat) : Question :=
-  ⟨f, 1, key, (1, 2), [4], [(1, 7), (2, 7)], [(8, 9)]⟩
+theorem carry_noninterference_from_raw_states (a : Reader) (s t : Reviews)
+    (twins : disclose a s = disclose a t) : carry a s = carry a t := by
+  rw [carry_projection a s, carry_projection a t, twins]
 
-def changed (q : Question) : Repair :=
-  ⟨{q with target := [(1, 7), (3, 8)]}, some (q, true), true⟩
+-- Host fixture: cost (key 0) and x (key 1). A changed cell gets a new
+-- stamp. Side codes 0/1/2 mean open/target/source respectively.
+def fieldInput (key left right : Nat) : Question :=
+  ⟨(1,2), [0], (.field,key), [(left, if left = 1 then 1 else 2)],
+    [(right, if right = 2 then 1 else 2)]⟩
 
-def repairCases : List Repair :=
-  let cost := sample .field 1
-  let y := sample .field 2
-  [⟨cost, some (cost, true), true⟩, ⟨y, some (y, false), true⟩, changed (sample .field 3)]
-
-def hiddenCases : List Repair :=
-  [⟨sample .field 1, some (sample .field 1, true), false⟩, ⟨sample .field 3, none, true⟩]
-
-def counts (r : Reopened) := [r.fields.length, r.edges.length, r.lifecycle.length, r.derived.length]
-
--- The host replays these through public reviews. 0 = open, 1 = target, 2 = source.
-def repairVector : List Nat := [2, 1, 0, 1]
-def hiddenVector : List Nat := [1, 0, 0, 0]
-def observedRepair := (repairCases.map fun r =>
-  match transfer r with
+def code : Option Bool → Nat
   | none => 0
   | some false => 1
-  | some true => 2) ++ [(reopened repairCases).fields.length]
+  | some true => 2
 
-theorem carry_vectors : observedRepair = repairVector ∧ counts (reopened hiddenCases) = hiddenVector ∧
-    counts (reopened ([Family.field, .edge, .lifecycle, .derived].map fun f =>
-      changed (sample f 1))) = [1, 1, 1, 1] := by decide
+-- Current x alternatives, receiver cost choice, returned cost and x
+-- decisions, reopened count and landed cost and x (finish open x at source).
+abbrev CarryCase := Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat
+def carryCases : List CarryCase := [
+  (1, 2, 0, 2, 1, 0, 42, 1),
+  (9, 2, 0, 2, 0, 1, 42, 2),
+  (1, 8, 0, 2, 0, 1, 42, 8),
+  (1, 2, 1, 1, 1, 0, 1, 1)]
 
-theorem changed_question_reopens :
-    let q := sample .field 1
-    let edit := fun now => transfer ⟨now, some (q, true), true⟩
-    edit {q with entity := 2} = none ∧ edit {q with bases := [5]} = none ∧
-    edit {q with branches := (2, 1)} = none ∧ edit {q with source := [(8, 10)]} = none ∧
-    transfer (changed (sample .lifecycle 1)) = none := by decide
+def replayCarry (v : CarryCase) : Bool :=
+  let (l, r, own, c, x, pending, costValue, xValue) := v
+  let cost := fieldInput 0 1 42
+  let now := fieldInput 1 l r
+  let state : Reviews := ⟨[(0,cost,true), (1,fieldInput 1 1 2,false)],
+    [⟨0,cost,if own = 1 then some false else none⟩, ⟨1,now,none⟩]⟩
+  match carry (fun _ => true) state with
+  | [(0,.field,some b), (1,.field,d)] =>
+    decide (code (some b) = c ∧ code d = x ∧ (if d.isNone then 1 else 0) = pending ∧
+      install cost b = [costValue] ∧ install now (d.getD true) = [xValue])
+  | _ => false
+
+-- Source cost, prerequisite flag, reopened x count, emitted choices.
+abbrev TwinCase := Nat × Nat × Nat × Nat
+def twinCases : List TwinCase := [
+  (42, 0, 1, 0),
+  (42, 1, 1, 0),
+  (1, 0, 1, 0)]
+
+def twin (cost own : Nat) : Reviews :=
+  let q := fieldInput 0 1 cost
+  let openX : Entry := ⟨1,fieldInput 1 1 2,none⟩
+  if cost = 1 then ⟨[], [openX]⟩ else
+    ⟨[(0,q,true)], [⟨0,q,if own = 1 then some true else none⟩, openX]⟩
+
+def replayTwin (v : TwinCase) : Bool :=
+  let (cost, own, pending, choices) := v
+  let a : Reader := fun k => k == 1
+  let s := twin cost own
+  let out := carry a s
+  decide (disclose a s = disclose a (twin 1 0) ∧ out = [(1,.field,none)] ∧
+    (out.filter fun x => x.2.2.isNone).length = pending ∧
+    (out.filter fun x => x.2.2.isSome).length = choices)
+
+-- Earlier side, receiver prerequisite, winning policy (1 allow, 2 deny).
+abbrev DerivedCase := Nat × Nat × Nat
+def derivedCases : List DerivedCase := [
+  (1, 2, 2),
+  (2, 1, 1)]
+
+def replayDerived (v : DerivedCase) : Bool :=
+  let (prior, own, expected) := v
+  let q : Question := ⟨(1,2), [0], (.derived,0), [(1,1)], [(2,1)]⟩
+  let s : Reviews := ⟨[(0,q,prior == 2)], [⟨0,q,some (own == 2)⟩]⟩
+  match carry (fun _ => true) s with
+  | [(0,.derived,some b)] => decide (install q b = [expected])
+  | _ => false
+
+theorem carry_vectors : carryCases.all replayCarry = true ∧ twinCases.all replayTwin = true ∧
+    derivedCases.all replayDerived = true := by
+  decide
 
 end MergeCandidate

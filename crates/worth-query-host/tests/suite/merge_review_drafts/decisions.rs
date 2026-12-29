@@ -129,7 +129,7 @@ fn a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices()
         });
     }
     observed.push(carried.reopened.fields.len());
-    assert_eq!(observed, super::carry_vector("repairVector"));
+    assert_eq!(observed, [2, 1, 0, 1]);
     let open = &carried.reopened.fields[0];
     assert_eq!(open.is(Part::X), Some(bolt));
     repaired
@@ -334,4 +334,66 @@ fn advancing_only_the_shared_base_reopens_the_same_alternatives() {
     let reopened = &carried.reopened.fields[0];
     assert_eq!(reopened.is(Part::X), Some(bolt));
     assert_eq!(after.chosen(&carried.choices, reopened).unwrap(), None);
+}
+
+#[test]
+fn carried_and_prerequisite_choices_install_the_approved_cells() {
+    for [left, right, own, cost, x, pending, landed_cost, landed_x] in carry_cases("carryCases") {
+        let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
+        let b = actor.branches();
+        let old = b.preview_merge(source, None).unwrap();
+        let mut prior = old.resolutions();
+        for field in old.field_conflicts() {
+            let side = if field.is(Part::COST).is_some() {
+                Side::Source
+            } else {
+                Side::Target
+            };
+            old.choose(&mut prior, field, side).unwrap();
+        }
+        for (branch, before, after) in [(source, 2, right), (MAIN, 1, left)] {
+            b.switch(branch).unwrap();
+            if before != after {
+                edit(&actor, |w| w.set(bolt, Part::X, after)).unwrap();
+            }
+        }
+        let prerequisite = (own == 1).then(|| partial(&actor, source, bolt, Side::Target));
+        let now = b.preview_merge(source, prerequisite.as_ref()).unwrap();
+        let mut result = now.carry(&old, &prior).unwrap();
+        assert_eq!(
+            result.reopened.fields.len(),
+            usize::try_from(pending).unwrap()
+        );
+        // Saving exposes even the prerequisite handles to chosen().
+        let saved = save(&actor, source, &result.choices);
+        assert_eq!(saved.field_conflicts().len(), 2);
+        for field in saved.field_conflicts() {
+            let code = match saved.chosen(&saved.resolutions(), field).unwrap() {
+                None => 0,
+                Some(Side::Target) => 1,
+                Some(Side::Source) => 2,
+            };
+            assert_eq!(
+                code,
+                if field.is(Part::COST).is_some() {
+                    cost
+                } else {
+                    x
+                }
+            );
+        }
+        for field in &result.reopened.fields {
+            assert_eq!(field.is(Part::X), Some(bolt));
+            now.choose(&mut result.choices, field, Side::Source)
+                .unwrap();
+        }
+        let digest = b
+            .preview_merge(source, Some(&result.choices))
+            .unwrap()
+            .digest();
+        b.merge_branch(source, Some(&result.choices), Some(digest), None)
+            .unwrap();
+        let row = actor.pin().unwrap().view(bolt).unwrap();
+        assert_eq!((row.cost.present(), row.x), (Some(landed_cost), landed_x));
+    }
 }

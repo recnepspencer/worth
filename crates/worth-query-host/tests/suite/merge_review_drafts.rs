@@ -405,14 +405,26 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
     assert_eq!(land(false), land(true));
 }
 
-pub(super) fn carry_vector(name: &str) -> Vec<usize> {
-    let prefix = format!("def {name} : List Nat := [");
-    include_str!("../../../../proofs/lean/merge_candidate/MergeCandidate.lean")
-        .lines()
-        .find_map(|line| line.strip_prefix(&prefix))
-        .unwrap()
-        .trim_end_matches(']')
-        .split(", ")
-        .map(|s| s.parse().unwrap())
-        .collect()
+pub(super) fn carry_cases<const N: usize>(name: &str) -> Vec<[i64; N]> {
+    let lean = include_str!("../../../../proofs/lean/merge_candidate/MergeCandidate.lean");
+    let (_, cases) = lean.split_once(&format!("def {name} : List ")).unwrap();
+    let (_, rows) = cases.split_once(":= [").unwrap();
+    let (rows, _) = rows.split_once(']').unwrap();
+    let cases: Vec<_> = rows
+        .trim()
+        .split("),")
+        .map(|row| {
+            row.trim()
+                .strip_prefix('(')
+                .unwrap()
+                .trim_end_matches(')')
+                .split(',')
+                .map(|s| s.trim().parse().unwrap())
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap()
+        })
+        .collect();
+    assert!(!cases.is_empty());
+    cases
 }

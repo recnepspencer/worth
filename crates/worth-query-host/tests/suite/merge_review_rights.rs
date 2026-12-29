@@ -292,10 +292,10 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
 #[test]
 fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
     use super::fixture::{Part, SCOPE};
-    use super::merge_review_drafts::{carry_vector, diverged};
+    use super::merge_review_drafts::{carry_cases, diverged};
     use worth_query_host::Side;
 
-    for cost in [42, 1] {
+    for [cost, own, pending, emitted] in carry_cases("twinCases") {
         let (home, actor, source, bolt) = diverged(&RamDisk::new(), cost);
         let branches = actor.branches();
         let old = branches.preview_merge(source, None).unwrap();
@@ -315,6 +315,7 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
                 .save_merge_review_choices(source, &choices, digest)
                 .unwrap()
         });
+        let later = (own == 1).then(|| branches.preview_merge(source, Some(&choices)).unwrap());
         let gov = home.governance();
         gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
             .unwrap();
@@ -325,7 +326,11 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
             GrantTarget::Scope(SCOPE),
         );
         let now = branches.preview_merge(source, None).unwrap();
-        for receiver in [&old, &now].into_iter().chain(saved.iter()) {
+        for receiver in [&old, &now]
+            .into_iter()
+            .chain(saved.iter())
+            .chain(later.iter())
+        {
             let carried = receiver.carry(&old, &choices).unwrap();
             let open = carried.reopened;
             assert_eq!(
@@ -335,8 +340,14 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
                     open.lifecycle.len(),
                     open.derived.len()
                 ],
-                carry_vector("hiddenVector")
+                [usize::try_from(pending).unwrap(), 0, 0, 0]
             );
+            let selected = receiver
+                .field_conflicts()
+                .iter()
+                .filter(|field| receiver.chosen(&carried.choices, field).unwrap().is_some())
+                .count();
+            assert_eq!(selected, usize::try_from(emitted).unwrap());
             assert_eq!(open.fields[0].is(Part::X), Some(bolt));
             assert_eq!(
                 branches

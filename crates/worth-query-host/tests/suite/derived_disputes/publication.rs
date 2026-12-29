@@ -397,3 +397,43 @@ fn one_draft_keeps_all_four_families_across_review_rounds() {
         digest
     );
 }
+
+#[test]
+fn merge_review_keeps_the_receivers_derived_prerequisite() {
+    use super::super::merge_review_drafts::carry_cases;
+
+    for [prior, own, expected] in carry_cases("derivedCases") {
+        let w = World::new(&RamDisk::new(), "incoming");
+        w.disagree([b"local", b"remote"]);
+        let branches = w.actor.branches();
+        let old = w.review();
+        let side = |code| {
+            if code == 1 {
+                Side::Target
+            } else {
+                Side::Source
+            }
+        };
+        let receiver = branches
+            .preview_merge(w.source, Some(&choose(&old, side(own))))
+            .unwrap();
+        assert!(receiver.derived_conflicts().is_empty());
+        let result = receiver.carry(&old, &choose(&old, side(prior))).unwrap();
+        assert!(result.reopened.derived.is_empty());
+        branches
+            .merge_branch(
+                w.source,
+                Some(&result.choices),
+                Some(receiver.digest()),
+                None,
+            )
+            .unwrap();
+        let action = w
+            .actor
+            .pin()
+            .unwrap()
+            .produced::<EffectivePolicy, _>(w.reports)
+            .unwrap();
+        assert_eq!(action, Some(if expected == 1 { Allow } else { Deny }));
+    }
+}
