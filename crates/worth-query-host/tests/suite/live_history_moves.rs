@@ -173,8 +173,8 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
     insert(&s, "a", 1);
     let mut d = s.live_display().unwrap();
     install(&mut d);
-    s.history().undo().unwrap();
-    s.history().redo().unwrap();
+    s.history().undo(d.shown().unwrap().head()).unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     let offer = offered(&mut d);
     let old = d.shown().unwrap();
     assert_eq!(offer.shown().pin().commit(), old.pin().commit());

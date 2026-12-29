@@ -53,6 +53,15 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
     assert_eq!(refused.kind(), RefusalKind::Authz);
 }
 
+fn commit_hidden_part(editor: &Session<Cad>) {
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 1, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
 #[test]
 fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     use super::live_frames::{install, offered};
@@ -64,12 +73,7 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     let mut d = s.live_display().unwrap();
     install(&mut d);
     let token = *d.shown().unwrap().head();
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.in_scope(EDITED_ELSEWHERE[0]).insert(part("hidden", 1, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+    commit_hidden_part(&editor);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
         s.act_expected::<Edit, _>(token, s.principal(), None, |w| w.insert(part("mine", 2, 2))),
@@ -80,4 +84,32 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     assert_eq!(*next.shown().head(), s.expected_head().unwrap());
     assert_eq!(d.accept(next, None).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}
+
+#[test]
+fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
+    use super::live_frames::{install, offered};
+    use worth_query_host::{Accepted, DisplayFrame, Error};
+    let (home, editor) = editor_home();
+    let writer = home
+        .session(principal(&home, "writer", super::fixture::EDITOR))
+        .unwrap();
+    let mut display = writer.live_display().unwrap();
+    install(&mut display);
+    let shown = *display.shown().unwrap().head();
+    commit_hidden_part(&editor);
+    let moved = editor.expected_head().unwrap();
+    assert_ne!(shown, moved);
+    assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
+    assert!(matches!(
+        writer.history().undo(&shown),
+        Err(Error::HeadMoved { .. })
+    ));
+    assert_eq!(editor.expected_head().unwrap(), moved);
+    assert_eq!(*display.shown().unwrap().head(), shown);
+    display.renew();
+    let next = offered(&mut display);
+    assert_eq!(*next.shown().head(), moved);
+    assert_eq!(display.accept(next, None).unwrap(), Accepted::Shown);
+    assert_eq!(*display.shown().unwrap().head(), moved);
 }
