@@ -116,9 +116,15 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     check("opened", false);
     world.place(rows[0], SEEN[1]);
     check("moved", false);
-    editor.history().undo().unwrap();
+    editor
+        .history()
+        .undo(&editor.expected_head().unwrap())
+        .unwrap();
     check("undone", false);
-    editor.history().redo().unwrap();
+    editor
+        .history()
+        .redo(&editor.expected_head().unwrap())
+        .unwrap();
     check("redone", false);
     editor.branches().switch(side).unwrap();
     world.place(rows[1], SEEN[1]);

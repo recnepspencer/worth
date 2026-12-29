@@ -112,9 +112,11 @@ fn story(home: &Home, lost: u64) -> Vec<Step> {
     .unwrap();
     let first = first.unwrap();
     steps.push(wrote(&[(first, Some(1))]));
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     steps.push(recorded_in(SystemCluster::Effects));
-    home.redo(MAIN, None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     steps.push(wrote(&[]));
     let fifth = home.act(MAIN, |tx| {
         tx.enqueue_effect(stored(home));

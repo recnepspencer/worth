@@ -299,7 +299,7 @@ fn a_reapplied_merge_restamps_a_kept_target_as_the_merge_did() {
     put(&home, MAIN, node, MEMO, vec![int(9)]);
     merge(&home, writer, Resolutions::new());
     let merged = home.branch(MAIN).unwrap().head();
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     home.reapply_undone_merge(MAIN, merged, ReplayActor::System, None)
         .unwrap();
     assert_eq!(read(&home, node, MEMO), Some(vec![int(9)]));

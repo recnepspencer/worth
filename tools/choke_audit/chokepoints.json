@@ -295,6 +295,23 @@
       "why": "projected probes belong to the pinned read path in disclose"
     },
     {
+      "id": "host-history-movements",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "method", "names": ["undo_keeping", "redo"]},
+      "allow": [
+        {"file": "crates/worth-query-host/src/history/mod.rs", "fn": "undo"},
+        {"file": "crates/worth-query-host/src/history/redo.rs", "fn": "RedoOffer::publish"}
+      ],
+      "why": "only the history module may publish a fenced Home undo or redo"
+    },
+    {
+      "id": "host-qualified-history-movements",
+      "crates": ["worth-query-host"],
+      "match": {"kind": "path", "paths": [["Home", "undo_keeping"], ["Home", "redo"]]},
+      "allow": [],
+      "why": "qualified Home calls bypass history offers and movement receipts"
+    },
+    {
       "id": "host-spine-read-door",
       "crates": ["worth-query-host"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},

@@ -131,7 +131,7 @@ fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
         attach(d, &RenderOutput { pages: 5 })
     })?
     .executed()?;
-    ana.history().undo()?;
+    ana.history().undo(&ana.expected_head()?)?;
     assert!(s.pages_on(branch)?.is_empty());
     s.complete::<Render>(&signed, 6)?;
     assert_eq!(s.pages_on(branch)?, [6]);
@@ -251,7 +251,7 @@ fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
     assert_eq!(s.status(job)?, JobStatus::Pending);
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
-    ana.history().undo()?;
+    ana.history().undo(&ana.expected_head()?)?;
     assert_eq!(s.status(job)?, JobStatus::RefusedAuthority { attempt: 0 });
     let (mut worker, rx) = s.worker::<Render>()?;
     worker.drain_due()?;

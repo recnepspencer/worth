@@ -152,9 +152,9 @@ fn an_undo_is_judged_on_the_summary_it_returns_to() {
     resize(&w.s, w.part, Some(1)).unwrap();
     resize(&w.s, w.part, Some(3)).unwrap();
     // Unreleased, main once held it unready; an undo may not return there.
-    w.refuses(|s| s.history().undo());
+    w.refuses(|s| s.history().undo(&s.expected_head().unwrap()));
     resize(&w.s, w.part, Some(5)).unwrap();
-    w.s.history().undo().unwrap();
+    w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
     assert!(meeting(&w.s, 104.0, 0.5).is_empty());
     assert_eq!(placed(&w.s, true), [1]);
 }
@@ -168,7 +168,7 @@ fn a_movement_the_projections_do_not_show_is_not_judged() {
     recipe(8).unwrap();
     // The gate refuses any undo it judges here, and the undo does change the
     // summary's row: only in a field its owner keeps to itself.
-    w.s.history().undo().unwrap();
+    w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
     assert_eq!(w.s.pin().unwrap().commit(), kept);
     w.refuses(|s| {
         edit(s, |d| {

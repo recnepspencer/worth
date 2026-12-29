@@ -43,7 +43,10 @@ fn an_undo_that_restores_the_same_head_content_still_refuses_as_rewound() {
         .home
         .act(MAIN, |tx| tx.put(face, TAG, vec![Value::Int(2)]))
         .unwrap();
-    court.home.undo(MAIN, None).unwrap();
+    court
+        .home
+        .undo(&court.home.expected_head(MAIN).unwrap(), None)
+        .unwrap();
     assert_eq!(court.tag_of(face), Some(1));
     assert_eq!(conflict(court.home.commit(tx)), ConflictReason::Rewound);
 }
@@ -138,7 +141,10 @@ fn derived_outputs_never_lag_their_inputs_across_rebase_and_undo() {
         (area(first), area(second)),
         (Some(vec![Value::Int(12)]), Some(vec![Value::Int(30)]))
     );
-    court.home.undo(MAIN, None).unwrap();
+    court
+        .home
+        .undo(&court.home.expected_head(MAIN).unwrap(), None)
+        .unwrap();
     assert_eq!(area(first), Some(vec![Value::Int(64)]));
 }
 

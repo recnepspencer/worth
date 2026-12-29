@@ -166,6 +166,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
         })
         .and_then(Acted::executed)
         .unwrap();
+    let seen = editor.expected_head().unwrap();
     assert_eq!(home.close().unwrap_err().spec().code, "REL_HOLDERS_REMAIN");
     let closed = |result: Result<(), Error>| {
         assert_eq!(result.unwrap_err().spec().code, "REL_HOME_CLOSED");
@@ -175,7 +176,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
             .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 2))
             .map(|_| ()),
     );
-    closed(editor.history().undo().map(|_| ()));
+    closed(editor.history().undo(&seen).map(|_| ()));
     closed(editor.blobs().writer().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));
     closed(editor.begin_gesture().map(|_| ()));

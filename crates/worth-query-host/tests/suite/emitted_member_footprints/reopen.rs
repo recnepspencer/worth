@@ -16,10 +16,10 @@ fn handed(replay: bool, undo: bool, redo: bool) -> (Vec<u8>, [usize; 2]) {
     w.edit(&[(0, Edit::Plan(""))]).unwrap();
     w.edit(&[(1, Edit::Plan("a:7=s"))]).unwrap();
     if undo {
-        w.s.history().undo().unwrap();
+        w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
     }
     if redo {
-        w.s.history().redo().unwrap();
+        w.s.history().redo(&w.s.expected_head().unwrap()).unwrap();
     }
     let World {
         home,

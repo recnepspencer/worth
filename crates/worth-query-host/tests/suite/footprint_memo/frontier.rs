@@ -268,9 +268,15 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let diag = home.diagnostics();
     let before = diag.reading_stats();
     for _ in 0..3 {
-        editor.history().undo().unwrap();
+        editor
+            .history()
+            .undo(&editor.expected_head().unwrap())
+            .unwrap();
         assert_eq!(read(), [(0, Memo::Reused)]);
-        editor.history().redo().unwrap();
+        editor
+            .history()
+            .redo(&editor.expected_head().unwrap())
+            .unwrap();
         assert_eq!(read(), [(7, Memo::Reused)]);
     }
     assert_eq!(diag.reading_stats().compared, before.compared);

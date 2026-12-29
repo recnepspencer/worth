@@ -167,13 +167,13 @@ fn staged(movement: Movement, [before, after]: [ScopeKey; 2], sealed: Sealed) ->
             let merged = home.merge_branch(MAIN, side, &MergeOptions::default(), None);
             let merged = merged.unwrap().commit().expect("a merge");
             let source = fork(&home);
-            home.undo(MAIN, None).unwrap();
+            home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
             (source, merged)
         }
         Movement::Undo | Movement::Redo => {
             let made = landed(&home, change);
             if movement == Movement::Redo {
-                home.undo(MAIN, None).unwrap();
+                home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
             }
             (MAIN, made)
         }
@@ -213,8 +213,10 @@ fn moved(movement: Movement, stage: &Stage) -> Result<Receipt, Error> {
         Movement::Pick => home.cherry_pick(MAIN, commit, by, None),
         Movement::Revert => home.revert_commit(MAIN, commit, by, None),
         Movement::Reapply => home.reapply_undone_merge(MAIN, commit, by, None),
-        Movement::Undo => home.undo(MAIN, Some(actor)),
-        Movement::Redo => home.redo(MAIN, Some(actor.into())),
+        Movement::Undo => home.undo(&home.expected_head(MAIN).unwrap(), Some(actor)),
+        Movement::Redo => home
+            .expected_head(MAIN)
+            .and_then(|head| home.redo(&head, &head, Some(actor.into()))),
     }
 }
 

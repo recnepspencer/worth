@@ -40,11 +40,17 @@ fn undo_rewinds_a_whole_group_and_redo_replays_it() {
             .unwrap();
         home.commit(tx).into_result().unwrap();
     }
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
-    home.redo(MAIN, None).unwrap();
+    home.expected_head(MAIN)
+        .and_then(|head| home.redo(&head, &head, None))
+        .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(3)));
-    assert!(matches!(home.redo(MAIN, None), Err(Error::NothingToRedo)));
+    assert!(matches!(
+        home.expected_head(MAIN)
+            .and_then(|head| home.redo(&head, &head, None)),
+        Err(Error::NothingToRedo)
+    ));
 }
 
 #[test]
@@ -52,7 +58,7 @@ fn a_new_commit_after_undo_discards_the_redo_tip() {
     let home = home();
     let node = labelled(&home, "n", 1);
     set_rank(&home, MAIN, node, 2);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     set_rank(&home, MAIN, node, 9);
     assert_eq!(home.branch(MAIN).unwrap().redo_tip(), None);
 }
@@ -208,7 +214,7 @@ fn an_undone_merge_can_be_reapplied_as_a_merge() {
     home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     let merge = home.branch(MAIN).unwrap().head();
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
     home.reapply_undone_merge(MAIN, merge, ReplayActor::System, None)
         .unwrap();
@@ -232,7 +238,7 @@ fn an_adopted_gesture_lands_as_one_commit_and_closes() {
         .unwrap();
     assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
     assert!(home.branch(gesture).is_err());
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
 }
 
@@ -290,4 +296,36 @@ fn a_head_token_cannot_fence_a_different_branch_with_the_same_head() {
         Err(Error::HeadMoved { branch }) if branch == fork
     ));
     assert_eq!(home.expected_head(fork).unwrap(), before);
+}
+
+#[test]
+fn undo_and_a_conditional_writer_can_spend_one_observation_only_once() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    set_rank(&home, MAIN, node, 2);
+    let seen = home.expected_head(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    tx.expect_head(&seen).unwrap();
+    tx.put(node, LABEL, vec![text("n"), Value::Int(3)]).unwrap();
+    let start = std::sync::Barrier::new(2);
+    let (undo, commit) = std::thread::scope(|scope| {
+        let undo = scope.spawn(|| {
+            start.wait();
+            home.undo_keeping(&seen, None).map(|(receipt, _)| receipt)
+        });
+        start.wait();
+        let commit = home.commit(tx).into_result();
+        (undo.join().unwrap(), commit)
+    });
+    let (winner, expected) = match (undo, commit) {
+        (Ok(moved), Err(Error::HeadMoved { branch: MAIN })) => (moved, 1),
+        (Err(Error::HeadMoved { branch: MAIN }), Ok(written)) => (written, 3),
+        other => panic!("one winner and one stale writer: {other:?}"),
+    };
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(expected)));
+    assert_eq!(winner.head(), Some(home.expected_head(MAIN).unwrap()));
+    assert_eq!(
+        winner.head().unwrap().movement_generation(),
+        seen.movement_generation() + 1
+    );
 }

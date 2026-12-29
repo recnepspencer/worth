@@ -66,7 +66,10 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         (revision.kind, revision.after),
         (TransactionKind::Merge, Some(5))
     );
-    merger.history().undo().unwrap();
+    merger
+        .history()
+        .undo(&merger.expected_head().unwrap())
+        .unwrap();
     assert_eq!(merger.pin().unwrap().view(bolt).unwrap().x, 0);
     merger.branches().reapply_undone_merge(merge).unwrap();
     let pin = merger.pin().unwrap();

@@ -1,0 +1,31 @@
+use worth_query_host::{
+    Error, ExpectedHeadToken, HeadWire, HistoryStep, RedoOffer, RedoWire, Session,
+};
+
+fn review<P>(session: &Session<P>) -> Result<HistoryStep, Error> {
+    let (head, pin) = session.durable_head_pin()?;
+    let _page = pin.commit_log(None, 10)?;
+    let saved: HeadWire = head.to_wire()?.to_string().parse()?;
+    let history = session.history();
+    let step = history.undo(&ExpectedHeadToken::from_wire(saved))?;
+    let HistoryStep::Moved {
+        head,
+        selected: true,
+        ..
+    } = step
+    else {
+        return Ok(step);
+    };
+    match history.redo(&head)? {
+        HistoryStep::ChoiceRequired(offers) => {
+            let offer = offers.first().unwrap();
+            let saved: RedoWire = offer.to_wire()?.to_string().parse()?;
+            history.redo_to(&RedoOffer::from_wire(saved))
+        }
+        other => Ok(other),
+    }
+}
+
+fn main() {
+    let _ = review::<()>;
+}

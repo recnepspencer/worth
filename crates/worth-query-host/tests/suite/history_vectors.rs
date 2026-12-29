@@ -88,7 +88,7 @@ impl Tree {
         let line = self.branches[if op < 4 || op == 5 { a } else { 0 }];
         if session.branch().unwrap() != line {
             let step = history.checkout_history(line).unwrap();
-            if !matches!(step, HistoryStep::At { .. }) {
+            if !matches!(step, HistoryStep::Selected { .. }) {
                 return refusal(Ok(Some(step)));
             }
         }
@@ -100,17 +100,31 @@ impl Tree {
                 })
                 .and_then(Acted::executed)
                 .map(|_| None),
-            1 => history.undo().map(Some),
-            2 => match history.redo() {
+            1 => history.undo(&session.expected_head().unwrap()).map(Some),
+            2 => match history.redo(&session.expected_head().unwrap()) {
                 // Another line continues from this head too; the step names
                 // the line's own future.
                 Ok(HistoryStep::ChoiceRequired(open)) => {
-                    assert!(open.contains(&line), "row {at}: {open:?} holds {line:?}");
-                    history.redo_to(line).map(Some)
+                    let offer = open.iter().find(|o| o.line() == line).unwrap();
+                    history.redo_to(offer).map(Some)
                 }
                 step => step.map(Some),
             },
-            3 => history.redo_to(self.branches[b]).map(Some),
+            3 => {
+                let target = self.branches[b];
+                // The stranger cannot read main. Supply the watcher's
+                // observation so the acting session still filters the offers.
+                let observer = if line == MAIN { &self.watcher } else { session };
+                let offers = history
+                    .redo_choices(&observer.expected_head().unwrap())
+                    .unwrap();
+                match offers.iter().find(|o| o.line() == target) {
+                    Some(offer) => history.redo_to(offer).map(Some),
+                    // The original vector also exercises a checkout at the same
+                    // commit without any redo group and an unauthorized checkout.
+                    None => history.checkout_history(target).map(Some),
+                }
+            }
             5 => history.bookmark(&name(b)).map(|()| None),
             6 => history.goto_bookmark(&name(a)).map(Some),
             7 => history.remove_bookmark(&name(a)).map(|()| None),
@@ -157,7 +171,11 @@ impl Tree {
     fn head(&self, line: BranchId) -> (usize, bool) {
         let history = self.watcher.history();
         history.checkout_history(line).unwrap();
-        let redoes = history.redo_choices().unwrap().contains(&line);
+        let redoes = history
+            .redo_choices(&self.watcher.expected_head().unwrap())
+            .unwrap()
+            .iter()
+            .any(|o| o.line() == line);
         let head = self.commit(self.watcher.pin().unwrap().commit());
         // A session standing on a line would keep it from retention.
         history.checkout_history(MAIN).unwrap();

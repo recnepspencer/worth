@@ -98,10 +98,10 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
             counts.layers.store(0, SeqCst);
         }
     }
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(observe(&s, &ids), [0, 3, 2]);
     trace.record(3, observe(&s, &ids), 0, false);
-    s.history().redo().unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(observe(&s, &ids), [8, 9, 3]);
     trace.record(4, observe(&s, &ids), 0, false);
     drop(s);

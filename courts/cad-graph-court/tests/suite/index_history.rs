@@ -176,12 +176,12 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
             assert!(!old.exists(next).unwrap());
         }
     }
-    s.history().undo().unwrap();
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
     let undone = s.pin().unwrap();
     assert!(!undone.exists(rows[39].0).unwrap());
     check(&undone, rows[38].0, 38);
     check(&pin, rows[39].0, 39);
-    s.history().redo().unwrap();
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
     check(&s.pin().unwrap(), rows[39].0, 39);
 
     let branches = s.branches();

@@ -52,7 +52,7 @@ fn a_branchs_own_and_redoable_commits_stay_viewable() {
     let earlier = head(&home, MAIN);
     labelled(&home, "undone", 1);
     let undone = head(&home, MAIN);
-    home.undo(MAIN, None).unwrap();
+    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
     for commit in [earlier, undone] {
         assert_eq!(view_at(&home, commit), Ok(()));
         assert_eq!(diff_from(&home, commit), Ok(()));
