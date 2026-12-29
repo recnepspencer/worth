@@ -48,8 +48,9 @@
 //   LSN 0 whose retired segments are deleted) is witnessed by
 //   `run_quint.py witness`. Conformance: `UnifiedCheckpointTrace` replays
 //   `checkpoint.itf.json`, recorded by
-//   crates/worth-store/tests/suite/quint_traces.rs from a real store, including
-//   crashes injected just before the manifest publication and just after it.
+//   crates/worth-store/tests/suite/quint_traces/checkpoint.rs from a real
+//   store, including crashes injected just before the manifest publication and
+//   just after it.
 //
 // Modeled Rust paths:
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint

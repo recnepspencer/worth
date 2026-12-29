@@ -3,8 +3,10 @@
 1. `--check` passes on the tree, then exits 1 naming the proof and the broken
    citation when, in memory, a cited Rust file is deleted, a cited item is
    renamed, or a ledger title is dropped; when a conformance witness is
-   deleted, replaced by an unrelated test, stripped of `#[test]` or
-   unmounted; and when a ledger stops naming it.
+   deleted, replaced by an unrelated test, stripped of `#[test]`, left only
+   in a macro's arguments or unmounted, by its parent module or by the
+   package's `Cargo.toml`; and when a ledger stops naming it. It still passes
+   when the witness is mounted another way.
 2. Each wording the guard binds (`tools/proof_ledger.py`, rules 2 to 5) is
    reported when its target is gone, and each wording of plain prose is not.
 
@@ -25,6 +27,7 @@ MEMO_READS = "crates/worth-query-host/src/read/memo/dependencies.rs"
 DISCLOSURE = "proofs/lean/HostSoundness/ReadingDisclosure.lean"
 FRONTIER = "crates/worth-query-host/tests/suite/footprint_memo/frontier.rs"
 FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
+HOST_MANIFEST = "crates/worth-query-host/Cargo.toml"
 FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
@@ -54,6 +57,7 @@ FILES = {"crates/worth-x/src/home.rs": RUST, "crates/worth-x/src/live/mod.rs": "
          "crates/worth-x/tests/suite/helpers.rs": WITNESSES,
          "crates/worth-x/tests/suite/orphan.rs": WITNESSES,
          "crates/worth-x/tests/moved/elsewhere.rs": WITNESSES}
+MANIFESTS = {"crates/worth-x/Cargo.toml": "[package]\n"}
 SUITE = "crates/worth-x/tests/suite"
 HOME = "crates/worth-x/src/home.rs"
 HOLDS = {
@@ -108,14 +112,14 @@ def synthetic(wording: str) -> list[str]:
     """The drift of a one-line ledger whose only other citation holds."""
     text = (f"// {proof_ledger.TITLE}\n// Modeled: {HOME}.\n//\n// {wording}\n"
             "module M {\n  val twin_worlds_agree = true\n}\n")
-    return proof_ledger.ledger_drift({"proofs/quint/M.qnt": text}, proof_ledger.Tree(FILES))
+    return proof_ledger.ledger_drift({"proofs/quint/M.qnt": text}, proof_ledger.Tree(FILES, MANIFESTS))
 
 
-def check(proofs: dict[str, str], files: dict[str, str]) -> tuple[int, str]:
-    """The exit code and stderr of `proof_scope.py --check` over these proofs and this Rust."""
+def check(proofs: dict[str, str], files: dict[str, str], manifests: dict[str, str]) -> tuple[int, str]:
+    """The exit code and stderr of `proof_scope.py --check` over these proofs, this Rust and these manifests."""
     said = io.StringIO()
     with (mock.patch.object(proof_scope, "proof_texts", lambda: proofs), contextlib.redirect_stderr(said),
-          mock.patch.object(proof_ledger.Tree, "read", lambda root: proof_ledger.Tree(files))):
+          mock.patch.object(proof_ledger.Tree, "read", lambda root: proof_ledger.Tree(files, manifests))):
         return proof_scope.main(["proof_scope.py", "--check"]), said.getvalue()
 
 
@@ -127,8 +131,9 @@ def run() -> int:
         survivors += not ok
         print(f"{verdict if ok else 'SURVIVED'} {label}" + ("" if ok else f"\n    got: {got!r}"[:900]))
 
-    proofs, files = proof_scope.proof_texts(), proof_ledger.Tree.read(proof_scope.ROOT).files
-    code, said = check(proofs, files)
+    proofs, tree = proof_scope.proof_texts(), proof_ledger.Tree.read(proof_scope.ROOT)
+    files, manifests = tree.files, tree.manifests
+    code, said = check(proofs, files, manifests)
     expect("PASS", "--check holds on the tree", code == 0, said)
     witness = files[FRONTIER].index(f"#[test]\nfn {FORK_WITNESS}(")
 
@@ -136,6 +141,26 @@ def run() -> int:
         assert text != files[path], f"the plant leaves {path} as it was"
         return {**files, path: text}
 
+    def mounting(declaration: str) -> dict[str, str]:
+        return edited(FOOTPRINT_MEMO, files[FOOTPRINT_MEMO].replace("mod frontier;", declaration))
+
+    def manifest(setting: str, target: str = "") -> dict[str, str]:
+        text = manifests[HOST_MANIFEST].replace("[package]\n", f"[package]\n{setting}\n", 1)
+        assert text != manifests[HOST_MANIFEST], f"the plant leaves {HOST_MANIFEST} as it was"
+        return {**manifests, HOST_MANIFEST: f"{text}\n{target}"}
+
+    nested = f'[[test]]\nname = "frontier"\npath = "{FRONTIER.removeprefix("crates/worth-query-host/")}"\n'
+    replacement = FRONTIER.replace("frontier.rs", "replacement.rs")
+    unmounted = [DISCLOSURE, FRONTIER, "which no test target mounts"]
+    alternatives = {
+        "--check with the witness file declared as a nested `[[test]]` target":
+            (mounting(""), manifest("", nested)),
+        "--check with a commented-out `#[path]` above the witness module":
+            (mounting('#[allow(dead_code)]\n// #[path = "footprint_memo/replacement.rs"]\nmod frontier;'), manifests),
+    }
+    for label, (rust, cargo) in alternatives.items():
+        code, said = check(proofs, rust, cargo)
+        expect("PASS", label, code == 0, said)
     plants = {
         f"--check after deleting `{MEMO}`":
             (proofs, {path: text for path, text in files.items() if path != MEMO},
@@ -153,14 +178,28 @@ def run() -> int:
             (proofs, edited(FRONTIER, files[FRONTIER][:witness] + files[FRONTIER][witness:].removeprefix("#[test]\n")),
              [DISCLOSURE, f"`{FORK_WITNESS}`", "not a `#[test]` function"]),
         f"--check after unmounting `{FRONTIER}`":
-            (proofs, edited(FOOTPRINT_MEMO, files[FOOTPRINT_MEMO].replace("mod frontier;", "")),
-             [DISCLOSURE, FRONTIER, "which no test target mounts"]),
+            (proofs, mounting(""), unmounted),
+        "--check after a raw-string `#[path]` moves the witness module elsewhere":
+            (proofs, {**mounting('#[path = r"footprint_memo/replacement.rs"] mod frontier;'), replacement: ""}, unmounted),
+        "--check after a `#[path]` that is no string literal":
+            (proofs, mounting('#[path = concat!("footprint_memo/", "replacement.rs")] mod frontier;'), unmounted),
+        f"--check after `{FORK_WITNESS}` survives only as macro arguments":
+            (proofs, edited(FRONTIER, files[FRONTIER][:witness]
+                            + f"const _: &str = stringify!(#[test] fn {FORK_WITNESS}() {{}});\n"),
+             [DISCLOSURE, f"`{FORK_WITNESS}`", "not a `#[test]` function"]),
         f"--check after the ledger names an unrelated function for `{FORK_WITNESS}`":
             ({**proofs, DISCLOSURE: proofs[DISCLOSURE].replace(f"::{FORK_WITNESS}", "::unrelated")}, files,
              [DISCLOSURE, "`unrelated`", FRONTIER]),
     }
-    for label, (texts, rust, named) in plants.items():
-        code, said = check(texts, rust)
+    unbuilt = {
+        "--check after `autotests = false` leaves the witness without a target": manifest("autotests = false"),
+        "--check after the witness's target sets `harness = false`":
+            manifest("", '[[test]]\nname = "suite"\nharness = false\n'),
+    }
+    cases = [(label, *plant, manifests) for label, plant in plants.items()]
+    cases += [(label, proofs, files, unmounted, cargo) for label, cargo in unbuilt.items()]
+    for label, texts, rust, named, cargo in cases:
+        code, said = check(texts, rust, cargo)
         expect("KILLED", label, code == 1 and any(all(n in line for n in named) for line in said.splitlines()), said)
     for label, wording in HOLDS.items():
         expect("PASS", label, not (found := synthetic(wording)), found)

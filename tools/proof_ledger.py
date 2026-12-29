@@ -25,12 +25,14 @@ renames Rust a proof says it models. A proof must satisfy five rules:
 4. Every `Type::item` it names, beside a path or not, is one some Rust file
    declares, whenever the tree declares `Type` or no longer knows the word;
    and a `snake_case` name in backticks is one the Rust or a proof still uses.
-5. Every cited file under a package's `tests/` is a witness. A test target
-   must mount it through `mod` declarations, and the same proof must name at
-   least one `#[test]` function that file itself declares, as in `P::a`. An
-   item bound after the path is always a test, never a helper. The rule reads
-   names and mounts only: it does not judge what a test asserts, and a `cfg`
-   gate on a module or an `#[ignore]` on a test does not count against it.
+5. Every cited file under a package's `tests/` is a witness. A test target of
+   the package's `Cargo.toml` must mount it through `mod` declarations, and the
+   same proof must name at least one `#[test]` function that file itself
+   declares, as in `P::a`. An item bound after the path is always a test, never
+   a helper. What a macro is passed declares nothing, except in `proptest!`,
+   which expands to the tests it holds. The rule reads names and mounts only:
+   it does not judge what a test asserts, and a `cfg` gate on a module or an
+   `#[ignore]` on a test does not count against it.
 """
 from __future__ import annotations
 
@@ -38,6 +40,7 @@ import functools
 import pathlib
 import posixpath
 import re
+import tomllib
 from collections.abc import Callable
 
 from v2_guard_syntax import line_of, matching, sanitize
@@ -46,7 +49,7 @@ TITLE = "Assumptions & Code-Path Map"
 RUST_ROOTS = ("crates", "courts", "packages")
 PATH = re.compile(r"(?<![\w./{}*-])(?P<path>[\w./{},*-]*[\w}*]\.rs)(?![\w/])(?::(?P<first>\d+)(?:-(?P<last>\d+))?)?`?")
 TEST_FILE = re.compile(rf"(?:{'|'.join(RUST_ROOTS)})/[^/]+/tests/.+")
-TEST_TARGET = re.compile(r"[^/]+/[^/]+/tests/(?:[^/]+|[^/]+/main)\.rs")
+TEST_TARGET = re.compile(r"tests/(?P<name>[^/]+?)(?:/main)?\.rs")
 DIRECTORY = re.compile(r"(?<![\w./-])(?P<path>(?:crates|courts|packages)/[\w./-]+)")
 NAME = r"[A-Za-z_]\w*"
 # `::` may wrap onto the next line; a `.` must touch both names, or it ends a sentence or names a file.
@@ -56,7 +59,11 @@ TICKED = re.compile(rf"`({ITEM})(?:\([^`]*\))?`")
 ATTRIBUTE = r"#\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*"
 TEST_FN = re.compile(rf"#\s*\[\s*test\s*\]\s*(?:{ATTRIBUTE})*(?:pub(?:\s*\([^)]*\))?\s+)?fn\s+({NAME})")
 MODULE = re.compile(rf"(?P<attributes>(?:{ATTRIBUTE})*)(?:pub(?:\s*\([^)]*\))?\s+)?\bmod\s+(?:r#)?(?P<name>{NAME})\s*(?P<opens>[;{{])")
-MODULE_PATH = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]*)"')
+MODULE_PATH = re.compile(r"#\s*\[\s*path\s*=\s*")
+PATH_LITERAL = re.compile(r'''r(?P<hashes>#*)"(?P<raw>.*?)"(?P=hashes)|"(?P<plain>[^"\\]*)"''', re.S)
+UNRESOLVED = "\0"  # stands for a `#[path]` value this guard cannot read; no file has this name
+MACRO = re.compile(r"\b(?:macro_rules\s*!\s*(?:r#)?\w+|(?!proptest\b)\w+\s*!)\s*(?P<opens>[(\[{])")
+CLOSES = {"(": ")", "[": "]", "{": "}"}
 CODE_LIKE = re.compile(r"::|_|\w\.\w|[a-z][A-Z]")
 DECLARES = {
     ".lean": re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|partial)\s+)*"
@@ -75,24 +82,59 @@ def segments(item: str) -> list[str]:
 
 
 @functools.cache
+def declaring(text: str) -> str:
+    """Sanitized source with the tokens passed to each macro blanked, offsets kept."""
+    code, kept, done = sanitize(text), [], 0
+    while macro := MACRO.search(code, done):
+        opens = macro.group("opens")
+        end = matching(code, macro.end() - 1, opens, CLOSES[opens])
+        kept += [code[done:macro.end()], re.sub(r"[^\n]", " ", code[macro.end():end])]
+        done = end
+    return "".join([*kept, code[done:]])
+
+
+def moved_to(text: str, code: str, module: re.Match[str]) -> str | None:
+    """The value of a module's `#[path]`: found in `code`, which shares its offsets with `text`, and read there."""
+    attribute = MODULE_PATH.search(code, *module.span("attributes"))
+    if attribute is None:
+        return None
+    literal = PATH_LITERAL.match(text, attribute.end())
+    return (literal.group("raw") or literal.group("plain") or UNRESOLVED) if literal else UNRESOLVED
+
+
+def test_targets(package: str, manifest: str, files: dict[str, str]) -> set[str]:
+    """The root files of the test targets whose `#[test]` functions `cargo test` runs for a package."""
+    cargo = tomllib.loads(manifest)
+    beside = {found.group("name"): path for path in files if path.startswith(f"{package}/")
+              and (found := TEST_TARGET.fullmatch(path, len(package) + 1))}
+    declared = {target["name"]: posixpath.normpath(posixpath.join(package, target["path"])) if "path" in target
+                else beside.get(target["name"], UNRESOLVED) for target in cargo.get("test", [])}
+    idle = {target["name"] for target in cargo.get("test", [])
+            if not (target.get("harness", True) and target.get("test", True))}
+    # As in Cargo, a declared target replaces the discovered one of the same name or path.
+    discovered = {path for name, path in beside.items() if name not in declared} - set(declared.values())
+    return ({path for name, path in declared.items() if name not in idle}
+            | (discovered if cargo["package"].get("autotests", True) else set()))
+
+
+@functools.cache
 def module_files(path: str, text: str, own_directory: bool) -> list[tuple[str, bool]]:
     """Where rustc looks for each `mod name;` of a file, and whether that file's own modules sit beside it."""
     here = posixpath.dirname(path)
     base = here if own_directory else path.removesuffix(".rs")
     found: list[tuple[str, bool]] = []
-    code = sanitize(text)
+    code = declaring(text)
     inline: list[tuple[int, str]] = []  # the inline modules around the scan: end and directory
     for module in MODULE.finditer(code):
         while inline and inline[-1][0] < module.start():
             inline.pop()
         directory = inline[-1][1] if inline else base
-        # Attributes are matched on sanitized code, whose offsets are the source's; the path literal is read there.
-        moved = MODULE_PATH.search(text[module.start("attributes"):module.end("attributes")])
+        moved = moved_to(text, code, module)
         if module.group("opens") == "{":
-            inner = posixpath.join(directory, moved.group(1) if moved else module.group("name"))
+            inner = posixpath.join(directory, moved or module.group("name"))
             inline.append((matching(code, module.end() - 1), inner))
         elif moved:
-            found.append((posixpath.normpath(posixpath.join(directory if inline else here, moved.group(1))), True))
+            found.append((posixpath.normpath(posixpath.join(directory if inline else here, moved)), True))
         else:
             child = posixpath.join(directory, module.group("name"))
             found += [(f"{child}.rs", False), (f"{child}/mod.rs", True)]
@@ -107,7 +149,7 @@ class RustFile:
         self.lines = text.count("\n") + 1
         self.words = set(re.findall(NAME, code))
         self.items = set(re.findall(rf"\b(?:fn|struct|enum|union|trait|type|const(?!\s+fn\b)|static|mod|macro_rules!)\s+(?:r#)?({NAME})", code))
-        self.tests = set(TEST_FN.findall(code))
+        self.tests = set(TEST_FN.findall(declaring(text)))
         self.types = set(re.findall(rf"\b(?:struct|enum|union|trait)\s+({NAME})", code))
         self.members: set[tuple[str, str]] = set()
         for found in re.finditer(r"\b(impl|trait|enum|struct|union)\b([^;{}()]*(?:\([^;{}]*)?)\{", code):
@@ -147,16 +189,20 @@ def rust_file(text: str) -> RustFile:
 
 
 class Tree:
-    """The Rust sources a proof may cite, by repository-relative path (case-sensitive everywhere)."""
+    """The Rust sources a proof may cite and the `Cargo.toml` of each package, by repository-relative path
+    (case-sensitive everywhere)."""
 
-    def __init__(self, files: dict[str, str]):
+    def __init__(self, files: dict[str, str], manifests: dict[str, str]):
         self.files = files
+        self.manifests = manifests
 
     @classmethod
     def read(cls, root: pathlib.Path) -> "Tree":
         return cls({path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
                     for top in RUST_ROOTS for path in (root / top).rglob("*.rs")
-                    if "target" not in path.relative_to(root).parts})
+                    if "target" not in path.relative_to(root).parts},
+                   {path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+                    for top in RUST_ROOTS for path in (root / top).glob("*/Cargo.toml")})
 
     def parsed(self, path: str) -> RustFile:
         return rust_file(self.files[path])
@@ -179,9 +225,10 @@ class Tree:
 
     @functools.cached_property
     def mounted(self) -> set[str]:
-        """Every file a test target compiles: the targets Cargo finds under `tests/` and the modules they reach."""
+        """Every file a test target compiles: the roots Cargo runs and the modules they reach."""
         reached: set[str] = set()
-        pending = [(path, True) for path in self.files if TEST_TARGET.fullmatch(path)]
+        pending = [(path, True) for name, manifest in self.manifests.items()
+                   for path in test_targets(posixpath.dirname(name), manifest, self.files)]
         while pending:
             path, own_directory = pending.pop()
             if path in self.files and path not in reached:
