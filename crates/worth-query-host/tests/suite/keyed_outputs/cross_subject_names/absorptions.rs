@@ -371,20 +371,22 @@ fn live_sibling_disambiguates_split_child_restoration_when_another_subject_share
 }
 
 #[test]
-fn a_remote_sibling_selects_one_life_and_excludes_other_parents_sides() {
+fn remote_siblings_break_only_retired_ties_while_local_siblings_constrain_the_parent() {
     let w = setup(&RamDisk::new(), &["w=first", "w=second", ""]);
     w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#3")]).unwrap();
     let first = w.parcel(0, "a");
+    let third = w.parcel(1, "d");
     let names = w.names();
     w.plan(&[(0, "b<w#2"), (1, "")]).unwrap();
-    // Only the second parent ever had side 3. A unique retired match
-    // must not override the evidence of the surviving first sibling.
-    w.refuse(&[(2, "x<w#3")], "missing prior key");
-    w.plan(&[(2, "x<w#1")]).unwrap();
+    // The local sibling belongs to a parent that never had side 3.
+    w.refuse(&[(0, "b<w#2 x<w#3")], "missing prior key");
+    // On the empty shelf only side 1 needs the remote tie-breaker.
+    w.plan(&[(2, "x<w#1 y<w#3")]).unwrap();
     assert_eq!(w.parcel(2, "x"), first);
     assert_eq!(w.name(2, "x"), names["0/a"]);
+    assert_eq!(w.parcel(2, "y"), third);
+    assert_eq!(w.name(2, "y"), names["1/d"]);
     assert!(w.now(names["1/c"]).is_empty());
-    assert!(w.now(names["1/d"]).is_empty());
 }
 
 #[test]
@@ -409,4 +411,48 @@ fn an_equal_live_side_of_another_parent_is_not_a_sibling() {
     w.plan(&[(2, "x<w#1")]).unwrap();
     assert_eq!(w.parcel(2, "x"), first);
     assert_eq!(w.parcel(1, "c"), other);
+}
+
+#[test]
+fn a_remote_split_cannot_veto_the_only_retired_lives_of_another_subject() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second"]);
+    let split = [(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#2")];
+    w.plan(&split).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    w.plan(&[(1, "")]).unwrap();
+    assert!(w.now(names["1/c"]).is_empty());
+    assert!(w.now(names["1/d"]).is_empty());
+    w.plan(&[split[1]]).unwrap();
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+}
+
+#[test]
+fn competing_remote_parents_cannot_veto_a_unique_retired_side() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second", ""]);
+    w.plan(&[(0, "a<w#1"), (2, "e<w#2")]).unwrap();
+    w.plan(&[(1, "c<w#1 d<w#2")]).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    w.plan(&[(0, "")]).unwrap();
+    assert!(w.now(names["0/a"]).is_empty());
+    w.plan(&[(0, "a<w#1")]).unwrap();
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+}
+
+#[test]
+fn a_remote_tie_requires_exactly_one_supported_retired_parent() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second", "w=third", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#5"), (2, "e<w#3 f<w#4")])
+        .unwrap();
+    let first = w.parcel(0, "a");
+    w.plan(&[(0, "b<w#2"), (1, "d<w#5")]).unwrap();
+    w.refuse(&[(3, "x<w#1")], "ambiguous split parent");
+    w.plan(&[(0, ""), (1, "")]).unwrap();
+    w.refuse(&[(3, "x<w#1")], "ambiguous split parent");
+    w.plan(&[(0, "b<w#2")]).unwrap();
+    w.plan(&[(3, "x<w#1")]).unwrap();
+    assert_eq!(w.parcel(3, "x"), first);
 }
