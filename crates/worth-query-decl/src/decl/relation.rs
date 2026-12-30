@@ -328,3 +328,55 @@ impl TopologicalRank {
         self.edges
     }
 }
+
+/// A bounded walk in the union of one owner's precedence relations.
+// v2-guard: law-trait
+pub trait WorthReach: 'static {
+    type Over: WorthEntity;
+    const REACH: ReachDecl;
+}
+
+/// The exact operator installed by a program's `reaches` list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReachDecl {
+    id: TypeId,
+    name: &'static str,
+    over: &'static super::EntityDecl,
+    along: &'static [RelationDecl],
+    limits: (usize, usize, usize),
+}
+
+impl ReachDecl {
+    pub const fn new<R: WorthReach>(
+        name: &'static str,
+        along: &'static [RelationDecl],
+        depth: usize,
+        rows: usize,
+        edges: usize,
+    ) -> Self {
+        assert!(rows > 0, "a reach must admit its root");
+        Self {
+            id: TypeId::of::<R>(),
+            name,
+            over: &R::Over::ENTITY,
+            along,
+            limits: (depth, rows, edges),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.name
+    }
+    pub const fn over(self) -> super::EntityDecl {
+        *self.over
+    }
+    pub const fn along(self) -> &'static [RelationDecl] {
+        self.along
+    }
+    pub const fn limits(self) -> (usize, usize, usize) {
+        self.limits
+    }
+    pub fn matches<R: WorthReach>(self) -> bool {
+        self.id == TypeId::of::<R>() && self.over() == R::Over::ENTITY
+    }
+}

@@ -95,7 +95,7 @@ fn a_walk_around_a_cycle_visits_each_part_once_in_every_direction() {
 }
 
 #[test]
-fn a_closure_measures_each_part_from_its_nearest_root_and_reaches_follows_direction() {
+fn a_closure_measures_each_part_from_its_nearest_root_along_outgoing_edges() {
     let parts = Parts::new(blank());
     let nodes = parts.parts(5);
     link(&parts, &nodes, &[(0, 1), (1, 2), (2, 3), (4, 3)]);
@@ -110,9 +110,20 @@ fn a_closure_measures_each_part_from_its_nearest_root_and_reaches_follows_direct
         .into_steps();
     let n = |at: usize| nodes[at];
     assert_eq!(closure, levels(&[&[n(4), n(0)], &[n(3), n(1)], &[n(2)]]));
-    assert!(view.reaches(LINK, nodes[0], nodes[3]).unwrap());
-    assert!(!view.reaches(LINK, nodes[3], nodes[0]).unwrap());
-    assert!(!view.reaches(LINK, nodes[4], nodes[1]).unwrap());
+    for (root, expected) in [
+        (n(0), vec![n(0), n(1), n(2), n(3)]),
+        (n(3), vec![n(3)]),
+        (n(4), vec![n(4), n(3)]),
+    ] {
+        let walk = view
+            .walk((LINK, EdgeDirection::Out), &[root], WalkLimit::new(5, 5))
+            .unwrap();
+        assert!(!walk.truncated());
+        assert_eq!(
+            walk.steps().iter().map(|&(_, id)| id).collect::<Vec<_>>(),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -141,7 +152,6 @@ fn a_walk_never_passes_through_a_part_the_reader_may_not_see() {
             .into_steps(),
         vec![(0, nodes[0])]
     );
-    assert!(!reader.reaches(LINK, nodes[0], nodes[2]).unwrap());
     assert!(reader
         .walk(
             (LINK, EdgeDirection::Both),

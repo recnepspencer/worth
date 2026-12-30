@@ -346,6 +346,7 @@ impl Schema {
         if key.cluster() == SystemCluster::Witnesses.id()
             || key.cluster() == SystemCluster::IsolatedRefs.id()
             || key.cluster() == SystemCluster::Noncanonical.id()
+            || key.cluster() == SystemCluster::RankValidity.id()
         {
             return Ok(false);
         }
