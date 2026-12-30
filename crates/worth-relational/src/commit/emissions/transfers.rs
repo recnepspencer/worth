@@ -2,9 +2,9 @@
 //! wave, so readers never see it leave. Its lineage rests on no declared
 //! parent leaving the pool, which a later writer can still disprove.
 use super::boundary::{Boundary, PoolKey};
-use super::names::{Departing, Pool};
-use super::write::Context;
-use super::{erase_unclaimed, Emissions, Error, Local, Owned, Pending, Tx};
+use super::names::{held, Departing, Pool};
+use super::write::{Context, Renewals};
+use super::{erase_unclaimed, previous, Emissions, Error, Local, Owned, Pending, Tx};
 use crate::kernel::{transfer_step, TransferStep};
 use crate::rows::{RowKey, NO_ITEM};
 use crate::schema::PlannedName;
@@ -121,6 +121,18 @@ impl Transfers {
         self.open.retain(|&key, _| boundary.keeps(key));
     }
 
+    /// The parents of each transferred row of `key` that names `parent`.
+    fn beside(&self, key: PoolKey, parent: &Local) -> impl Iterator<Item = Vec<Local>> {
+        let writers = self.parents.get(&(key, parent.clone()));
+        let transfers = (writers.into_iter().flatten())
+            .filter_map(move |&subject| self.writers.get(&(key, subject)));
+        let plans = transfers.flat_map(|transfer| {
+            let held = transfer.holders.keys();
+            held.filter_map(|local| Some(transfer.rows.names.get(local)?.parents(local.0)))
+        });
+        plans.filter(move |parents| parents.contains(parent))
+    }
+
     /// Judges the rows of `key` whose declared parents have left by now.
     fn judge(
         &self,
@@ -161,6 +173,136 @@ impl Pending {
             held.remove(&local);
             self.depart(tx, writer, local, child)?;
         }
+        Ok(())
+    }
+
+    /// Renewable births bind after the pool's lineage has settled. One that
+    /// no plan stops from taking back its departed row has kept its parent
+    /// key, so it binds before anything judges the transfers under that key.
+    pub(super) fn reclaim_renewals(
+        &mut self,
+        tx: &mut Tx,
+        boundary: &Boundary,
+    ) -> Result<(), Error> {
+        let closing = |&key: &PoolKey| boundary.includes(key.0) && !boundary.runs(key);
+        let open = self.transfers.open.keys().copied();
+        for key in open.filter(closing).collect::<Vec<_>>() {
+            let mut subjects = BTreeMap::<_, BTreeSet<Local>>::new();
+            let mut returned = BTreeSet::new();
+            for (local, (child, subject)) in self.returning_renewals(tx, key)? {
+                subjects.entry(subject).or_default().insert(local);
+                returned.insert(child);
+            }
+            for (subject, back) in subjects {
+                self.bind_early(tx, key, subject, &back)?;
+            }
+            if let Some(pool) = self.pools.get_mut(&key) {
+                pool.part(|id| !returned.contains(id));
+            }
+        }
+        Ok(())
+    }
+
+    /// The departed rows of `key` that pending renewable births take back
+    /// under the same key, and the subjects that list them.
+    fn returning_renewals(
+        &self,
+        tx: &mut Tx,
+        key: PoolKey,
+    ) -> Result<BTreeMap<Local, (EntityId, EntityId)>, Error> {
+        let mut returning = BTreeMap::new();
+        let Some(pool) = self.pools.get(&key) else {
+            return Ok(returning);
+        };
+        // A draft's lineage lands later and can still consume these names.
+        if !pool.plans.values().any(|set| set.renewals.is_some())
+            || tx.imported.drafted.pools().any(|drafted| drafted == key)
+        {
+            return Ok(returning);
+        }
+        let mut consumed = BTreeSet::new();
+        let mut lineage = pool.lineage(&self.settled);
+        for (&subject, set) in &pool.plans {
+            set.reserve_inputs(tx, subject, false, &mut lineage, &mut |needs| {
+                consumed.extend(needs.priors);
+                Ok(())
+            })?;
+        }
+        for (&subject, set) in &pool.plans {
+            let Some(waiting) = &set.renewals else {
+                continue;
+            };
+            let context = waiting.context;
+            for (local, plan) in waiting.rows.names.iter() {
+                let PlannedName::Birth(birth) = plan else {
+                    continue;
+                };
+                let slot = (key, local.clone());
+                if !self.transfers.parents.contains_key(&slot)
+                    || !pool.departing.contains_key(local)
+                    || tx.imported.slot(context.writer, local).is_some()
+                {
+                    continue;
+                }
+                let spec = super::birth::spec(tx, key.1, context.at.scope, birth)?;
+                let plan = PlannedName::Birth(spec);
+                let row = self.left(tx, (context.writer, key.1), local, Some(&plan), None)?;
+                if let Some(row) = row
+                    && held(tx, row.id)?.is_some()
+                    && consumed.insert(row.id)
+                {
+                    returning.insert(local.clone(), (row.id, subject));
+                }
+            }
+        }
+        // A transfer that lost any parent is written again and consumes the
+        // others, so those cannot return either.
+        let gone = |(local, rows): (&Local, &BTreeMap<_, _>)| {
+            let back = returning.get(local).map(|&(id, _)| id);
+            let left = rows.values().any(|&id| Some(id) != back);
+            left.then(|| local.clone())
+        };
+        let mut gone: Vec<_> = pool.departing.iter().filter_map(gone).collect();
+        while let Some(parent) = gone.pop() {
+            for other in self.transfers.beside(key, &parent).flatten() {
+                if returning.remove(&other).is_some() {
+                    gone.push(other);
+                }
+            }
+        }
+        Ok(returning)
+    }
+
+    /// Binds the renewable births at `back` ahead of the rest of their set.
+    fn bind_early(
+        &mut self,
+        tx: &mut Tx,
+        key: PoolKey,
+        subject: EntityId,
+        back: &BTreeSet<Local>,
+    ) -> Result<(), Error> {
+        let take = |pool: &mut Pool| pool.plans.remove(&subject);
+        let mut set = (self.pools.get_mut(&key).and_then(take))
+            .ok_or(Error::Corrupt("missing renewal set"))?;
+        let waiting = (set.renewals.take()).ok_or(Error::Corrupt("missing renewals"))?;
+        let context = waiting.context;
+        let (rest, rows) = waiting.rows.split_off(|local| back.contains(local));
+        if rest.rows.is_empty() {
+            if let Some((_, _, waiting)) = self.cohort.links.get_mut(&context.writer) {
+                *waiting = false;
+            }
+        } else {
+            set.renewals = Some(Box::new(Renewals {
+                context,
+                rows: rest,
+            }));
+        }
+        let held = previous(tx, context.writer)?;
+        let (bound, _) = context.write(tx, self, &rows, held, None)?;
+        set.plans.extend(bound.plans);
+        set.rows.extend(bound.rows);
+        let pool = self.pools.entry(key).or_default();
+        pool.plans.insert(subject, set);
         Ok(())
     }
 

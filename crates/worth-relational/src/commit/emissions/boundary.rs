@@ -265,6 +265,7 @@ impl Pending {
         boundary: &Boundary,
     ) -> Result<(), Error> {
         self.part_returned(boundary);
+        self.reclaim_renewals(tx, boundary)?;
         let waiting = self.judge_transfers(tx, boundary)?;
         for ((writer, local), loan) in &self.lent {
             if !boundary.includes(writer.aspect()) {

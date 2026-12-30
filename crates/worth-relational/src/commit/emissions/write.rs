@@ -24,7 +24,7 @@ pub(super) struct Context {
 
 #[derive(Clone)]
 pub(super) struct Renewals {
-    context: Context,
+    pub(super) context: Context,
     pub(super) rows: Emissions,
 }
 

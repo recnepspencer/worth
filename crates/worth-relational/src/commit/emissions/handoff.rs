@@ -272,6 +272,38 @@ impl Pending {
         Ok(None)
     }
 
+    /// Whether a split or merge at an empty slot takes over a named row, by
+    /// the same choice its claim makes. Like a standing row, that one
+    /// carries its lineage and consumes no parent. Only `judge_transfers`
+    /// can still decide otherwise.
+    pub(super) fn keeps(
+        &self,
+        tx: &mut Tx,
+        (writer, owner): (RowKey, EntityId),
+        local: &Local,
+        plan: &PlannedName,
+        lender: Option<EntityId>,
+    ) -> Result<bool, Error> {
+        let plan = match plan {
+            PlannedName::Split(parent, side) => PlannedName::Split(parent.clone(), side.clone()),
+            PlannedName::Merge(keys) => PlannedName::Merge(keys.clone()),
+            PlannedName::Birth(_) | PlannedName::MergeKeeping(..) | PlannedName::Retire => {
+                return Ok(false)
+            }
+        };
+        if tx.imported.slot(writer, local).is_some() {
+            return Ok(false);
+        }
+        let mut kept = self.left(tx, (writer, owner), local, Some(&plan), None)?;
+        if let (None, Some(lender)) = (kept, lender) {
+            kept = self.loan(tx, (writer.aspect(), owner), lender, local, Some(&plan))?;
+        }
+        Ok(match kept {
+            Some(row) => held(tx, row.id)?.is_some(),
+            None => false,
+        })
+    }
+
     /// A superseded writer withdraws its own claims, including any
     /// currently lent to other writers. Re-resolve the whole new plan.
     pub(super) fn withdraw_restored(

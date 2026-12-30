@@ -629,12 +629,13 @@ impl Pending {
             }
         }
         let mut index = 0usize;
+        let mut reserved = BTreeSet::new();
         let mut reserve = |needs: super::names::Inputs| -> Result<(), Error> {
             if index.is_multiple_of(1024) {
                 work.checkpoint()?;
             }
             index += 1;
-            self.cohort.reserved.extend(needs.priors);
+            reserved.extend(needs.priors);
             Ok(())
         };
         for (writer, batch) in batches {
@@ -650,6 +651,10 @@ impl Pending {
                 .or_insert_with(|| (pool, pool.lineage(&self.settled)));
             for (local, plan) in batch.rows.names.iter() {
                 let id = standing.get(&(*writer, local.clone())).copied();
+                let lender = lineage.lenders.get(local).copied();
+                if id.is_none() && self.keeps(tx, (*writer, key.1), local, plan, lender)? {
+                    continue;
+                }
                 reserve(lineage.unbound_inputs(
                     tx,
                     (writer.entity(), local, id),
@@ -672,6 +677,7 @@ impl Pending {
                 )?;
             }
         }
+        self.cohort.reserved = reserved;
         Ok(())
     }
 

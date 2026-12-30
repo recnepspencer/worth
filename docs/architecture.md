@@ -76,9 +76,11 @@ ranks never see it leave. Settlement remembers it and judges its lineage
 once the pool has no writer left to run. If any subject in the pool has
 released a parent under one of those keys by then, the plan consumes that
 life and only the rows that name it move to fresh holders. A parent that
-came back was not released. A name whose row was omitted retires only in the
-pool’s final close. If a reader of that name then releases a declared
-parent, the transaction refuses, as no round is left to rewrite the rows.
+came back was not released, whether to its own subject, to a sibling or as a
+renewable birth that still waits for the close. A name whose row was omitted
+retires only in the pool’s final close. If a reader of that name then
+releases a declared parent, the transaction refuses, as no round is left to
+rewrite the rows.
 
 After the last name wake and claim movement, settlement
 compares the opening and final placements, owners, keys and lives. It

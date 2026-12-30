@@ -10,7 +10,8 @@
 //! for a later member's layout, while a member's raise still waits for its
 //! own layout. Every producer after the first one held waits too: it may
 //! read what that one publishes. A plan lists `key:length=occurrence` births,
-//! `key:length<parent#side` splits, `key:length<a+b` merges and `key:length!` retirements.
+//! `key:length~occurrence` renewable births, `key:length<parent#side` splits,
+//! `key:length<a+b` merges and `key:length!` retirements.
 mod braces;
 mod cross_stage;
 mod departures;
@@ -178,13 +179,15 @@ where
 {
     let mut slots = Vec::new();
     for entry in plan.split_whitespace() {
-        let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
+        let at = entry.find(['=', '~', '<', '!']).unwrap_or(entry.len());
         let (head, origin) = entry.split_at(at);
         let (key, length) = head.split_once(':').unwrap();
         let slot = rows.put(PlanKey::word(key), row(key, length.parse().unwrap()))?;
         slots.push(slot.clone());
         let name = if let Some(occurrence) = origin.strip_prefix('=') {
             NamePlan::birth::<S>(&PlanKey::word(occurrence))
+        } else if let Some(occurrence) = origin.strip_prefix('~') {
+            NamePlan::renewable_birth::<S>(&PlanKey::word(occurrence))
         } else if let Some((parent, side)) =
             origin.strip_prefix('<').and_then(|o| o.split_once('#'))
         {

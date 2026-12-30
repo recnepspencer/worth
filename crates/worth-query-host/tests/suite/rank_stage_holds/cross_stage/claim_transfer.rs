@@ -56,6 +56,16 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+/// Every order of an origin, an arrival and another sibling.
+const RANKS: [[u64; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
 #[test]
 fn an_earlier_raise_can_wake_the_later_holder_to_release_its_key() {
     move_peg(4);
@@ -279,11 +289,21 @@ mod separate_waves {
         required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
     pub struct Mount;
 
+    /// An authored tie to a derived stud. It outlives edits only with it.
+    #[derive(WorthSchema)]
+    #[worth(relation = "assembly.stay", from = Frame, to = Stud, on_delete = detach)]
+    pub struct Stay;
+
+    #[derive(WorthAction)]
+    #[worth(action = "assembly.brace", writes(Stay))]
+    pub struct Brace {}
+
     worth_program! {
         pub struct Mounting;
         name:"assembly.mounting",
         entities:[Frame,Member,Stud],
-        actions:[Edit],
+        relations:[Stay],
+        actions:[Edit,Brace],
         producers:[Mount],
         queries:[Studs],
         naming:[AssemblyNames],
@@ -516,6 +536,250 @@ mod separate_waves {
                 assert!(previous
                     .iter()
                     .all(|&(prior, old)| prior != id && old != name));
+            }
+        }
+    }
+
+    /// A parent's key lives again beside the rows an earlier life supplied.
+    mod reborn_parents {
+        use super::*;
+
+        const SPLIT: (&str, &str) = ("q:3=old", "k:1<q#1 n:2<q#2");
+        const MERGE: (&str, &str) = ("a:3=a b:4=b", "k:1<a+b");
+
+        #[test]
+        fn a_split_moves_to_a_sibling_with_its_parent() {
+            relocate(SPLIT, "q:3=new", false);
+        }
+
+        #[test]
+        fn a_merge_moves_to_a_sibling_with_its_parents() {
+            relocate(MERGE, "a:3=c b:4=d", false);
+        }
+
+        #[test]
+        fn a_split_and_its_parent_move_to_different_siblings() {
+            relocate(SPLIT, "q:3=new", true);
+        }
+
+        #[test]
+        fn a_merge_and_its_parents_move_to_different_siblings() {
+            relocate(MERGE, "a:3=c b:4=d", true);
+        }
+
+        #[test]
+        fn a_split_moves_to_a_sibling_with_its_renewable_parent() {
+            relocate(("q:3~q", SPLIT.1), "q:3~q", false);
+        }
+
+        #[test]
+        fn a_merge_moves_to_a_sibling_with_its_renewable_parents() {
+            relocate(("a:3~a b:4~b", MERGE.1), "a:3~a b:4~b", false);
+        }
+
+        #[test]
+        fn a_split_and_its_renewable_parent_move_to_different_siblings() {
+            relocate(("q:3~q", SPLIT.1), "q:3~q", true);
+        }
+
+        #[test]
+        fn a_merge_and_its_renewable_parents_move_to_different_siblings() {
+            relocate(("a:3~a b:4~b", MERGE.1), "a:3~a b:4~b", true);
+        }
+
+        // The merge must be written again for the parent that left, so it
+        // consumes both and the other starts another life.
+        #[test]
+        fn a_moved_merge_that_loses_one_renewable_parent_consumes_the_other() {
+            rewrite(["a:3~a b:4~b", MERGE.1], ["a:3~a", MERGE.1], 1);
+        }
+
+        // The added side needs the parent, which then supplies every side.
+        #[test]
+        fn a_moved_split_that_gains_a_side_consumes_its_renewable_parent() {
+            rewrite(["q:3~q", SPLIT.1], ["q:3~q", "k:1<q#1 n:2<q#2 x:0<q#3"], 3);
+        }
+
+        /// The arrival lists `last`. Its first `children` rows descend from
+        /// every reborn parent, and none of the earlier rows or names stays.
+        fn rewrite([roots, first]: [&'static str; 2], last: [&'static str; 2], children: usize) {
+            for ranks in RANKS {
+                for together in [false, true] {
+                    let plans = [roots, first, roots];
+                    let stage =
+                        Stage::open((ranks, together), plans, move |[_, arrival, _], who| {
+                            last.map(|plan| if who == arrival { plan } else { "" })
+                        });
+                    let before = stage.settle();
+                    stage.advance(3);
+                    let after = stage.standing();
+                    assert_eq!(after.len(), children + 1);
+                    for (id, name) in &after {
+                        assert!(before.iter().all(|(prior, old)| prior != id && old != name));
+                    }
+                    let mut expected: Vec<_> =
+                        after[..children].iter().map(|(id, _)| id.id()).collect();
+                    expected.sort();
+                    let pin = stage.session.pin().unwrap();
+                    let parents = roots.split_whitespace().count();
+                    for (_, name) in &before[before.len() - parents..] {
+                        let live = pin.resolve_name(*name, NameSelection::AllDescendants);
+                        let mut live = match live.unwrap() {
+                            ResolvedName::Exact(id) => vec![id],
+                            ResolvedName::Plural(ids) => ids,
+                            other @ (ResolvedName::Retired { .. }
+                            | ResolvedName::Ambiguous { .. }) => {
+                                panic!("{name:?} lost its successors: {other:?}")
+                            }
+                        };
+                        live.sort();
+                        assert_eq!(live, expected);
+                    }
+                }
+            }
+        }
+
+        /// The last step moves everything the origin lists to a sibling, or
+        /// the reborn parents to another one if they go `apart`. No row
+        /// leaves, so in every rank order each keeps its identity, name and tie.
+        fn relocate(
+            (roots, children): (&'static str, &'static str),
+            reborn: &'static str,
+            apart: bool,
+        ) {
+            for ranks in RANKS {
+                for together in [false, true] {
+                    let plans = [roots, children, reborn];
+                    let stage =
+                        Stage::open((ranks, together), plans, move |[_, arrival, other], who| {
+                            let keeper = if apart { other } else { arrival };
+                            [(arrival, children), (keeper, reborn)].map(|(at, plan)| {
+                                if at == who {
+                                    plan
+                                } else {
+                                    ""
+                                }
+                            })
+                        });
+                    let before = stage.settle();
+                    stage.advance(3);
+                    let case = format!("{reborn} at {ranks:?}, together {together}");
+                    assert_eq!(stage.standing(), before, "{case}");
+                    let pin = stage.session.pin().unwrap();
+                    let ties = pin.neighbors::<Stay>(stage.frame, 8).unwrap();
+                    let mut ties: Vec<_> = ties.rows().map(|row| row.id().unwrap()).collect();
+                    ties.sort();
+                    let mut held: Vec<_> = before.iter().map(|&(id, _)| id).collect();
+                    held.sort();
+                    assert_eq!(ties, held, "{case}");
+                }
+            }
+        }
+
+        struct Stage {
+            _home: Home<Mounting>,
+            session: Session<Mounting>,
+            who: PrincipalId,
+            frame: EntityRef<Frame>,
+            members: Vec<EntityRef<Member>>,
+        }
+
+        impl Stage {
+            /// The origin turns `roots` into `children`, then lists `reborn`
+            /// beside them. Step 3 lists what `last` gives each rank.
+            fn open(
+                (ranks, together): ([u64; 3], bool),
+                [roots, children, reborn]: [&'static str; 3],
+                last: impl Fn([u64; 3], u64) -> [&'static str; 2] + Send + Sync + 'static,
+            ) -> Self {
+                let home = Home::<Mounting>::builder(RamMedia::new(&RamDisk::new()), config())
+                    .footprint(Member::POSITION, move |rank| {
+                        Footprint::Keys(vec![if together { rank } else { 0 }])
+                    })
+                    .produce_rows::<Mount, Member>(move |r, id, rows| {
+                        let step = r.field(id, Member::BIAS)?;
+                        let who = r.field(id, Member::POSITION)?;
+                        let plans = match step {
+                            0 if who == ranks[0] => [roots, ""],
+                            1 if who == ranks[0] => [children, ""],
+                            2 if who == ranks[0] => [children, reborn],
+                            3 => last(ranks, who),
+                            _ => ["", ""],
+                        };
+                        for plan in plans {
+                            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud {
+                                position,
+                            })?;
+                        }
+                        Ok(step)
+                    })
+                    .open()
+                    .unwrap()
+                    .0;
+                let who = principal(&home, "rigger", OWNER);
+                let session = home.session(who).unwrap();
+                let ((frame, members), _) = session
+                    .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                        let frame = d.insert(Frame { revision: 0 })?;
+                        let mut members = Vec::new();
+                        for position in 0..3 {
+                            members.push(d.insert(Member {
+                                frame,
+                                position,
+                                bias: 0,
+                            })?);
+                        }
+                        Ok((frame, members))
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+                Self {
+                    _home: home,
+                    session,
+                    who,
+                    frame,
+                    members,
+                }
+            }
+
+            fn advance(&self, step: u64) {
+                (self.session)
+                    .act::<Edit, _>(Run::Fresh, self.who, None, |d| {
+                        for &id in &self.members {
+                            d.set(id, Member::BIAS, step)?;
+                        }
+                        Ok(())
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+            }
+
+            /// Every stud in position order, with its name.
+            fn standing(&self) -> Vec<(EntityRef<Stud>, EntityName)> {
+                let pin = self.session.pin().unwrap();
+                let rows = pin.query(Studs).unwrap();
+                let studs = rows.rows().iter().map(|row| {
+                    let id = row.id().unwrap();
+                    (id, pin.name_of(id.id()).unwrap().unwrap())
+                });
+                studs.collect()
+            }
+
+            /// Runs the origin's steps and ties the frame to every stud.
+            fn settle(&self) -> Vec<(EntityRef<Stud>, EntityName)> {
+                self.advance(1);
+                self.advance(2);
+                let studs = self.standing();
+                (self.session)
+                    .act::<Brace, _>(Run::Fresh, self.who, None, |d| {
+                        for &(stud, _) in &studs {
+                            d.relate::<Stay>(self.frame, stud)?;
+                        }
+                        Ok(())
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+                studs
             }
         }
     }
@@ -1367,6 +1631,53 @@ fn returning(arrival: u64, follows: bool, [roots, children, parents]: [&'static 
     let runs = runs.lock().unwrap();
     assert_eq!((runs.first(), runs.last()), (Some(&false), Some(&true)));
     assert_eq!(standing(&s), before);
+}
+
+#[test]
+fn recursive_cuts_keep_a_split_or_merge_that_moves_with_its_reborn_parents() {
+    for ranks in RANKS {
+        moved_with_parents(ranks, ["q:3=old", SIDES, "q:4=new"]);
+        moved_with_parents(ranks, ["a:3=a b:5=b", "k:1<a+b", "a:4=c b:6=d"]);
+    }
+}
+
+/// `origin` lists the reborn parents beside the `children` of their earlier
+/// lives. The children then move to `arrival` and the parents to `other`,
+/// and the last step brings them all back.
+fn moved_with_parents(
+    [origin, arrival, other]: [u64; 3],
+    [roots, children, reborn]: [&'static str; 3],
+) {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let who = r.field(id, Member::POSITION)?;
+            let plan = match step {
+                0 if who == origin => roots,
+                1 if who == origin => children,
+                2 | 4 if who == origin => &format!("{reborn} {children}"),
+                3 if who == arrival => children,
+                3 if who == other => reborn,
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<3>(&s, who);
+    advance(&s, who, &members, 1);
+    advance(&s, who, &members, 2);
+    let before = standing(&s);
+    for step in [3, 4] {
+        advance(&s, who, &members, step);
+        assert_eq!(standing(&s), before);
+    }
 }
 
 #[test]
