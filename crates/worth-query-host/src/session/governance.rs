@@ -23,7 +23,7 @@ pub struct DelegatedGovernance<'s, P> {
     session: &'s Session<P>,
 }
 
-impl<'s, P> DelegatedGovernance<'s, P> {
+impl<'s, P: worth_query_decl::WorthProgram> DelegatedGovernance<'s, P> {
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self { session }
     }
@@ -31,11 +31,11 @@ impl<'s, P> DelegatedGovernance<'s, P> {
     /// Makes `change` as the session's principal on [`MAIN`].
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
         let session = self.session;
-        session.core.require_live(session.branch()?)?;
+        session.inner.core.require_live(session.branch()?)?;
         for _ in 0..crate::DEFAULT_RACE_RETRY_LIMIT {
-            let mut tx = session.core.open_tx(MAIN, session.reader())?;
+            let mut tx = session.inner.core.open_tx(MAIN, session.reader())?;
             tx.govern(change)?;
-            let outcome = session.core.rel.commit(tx);
+            let outcome = session.inner.core.rel.commit(tx);
             if let worth_home::CommitOutcome::ProvenNoEffect(error) = &outcome
                 && error.is_lost_race()
             {

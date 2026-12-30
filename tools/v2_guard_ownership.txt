@@ -247,7 +247,7 @@ crates/worth-query-host/src/live/admitted.rs reference SharedPage
 crates/worth-query-host/src/live/changes.rs live::changes::Changes LiveCursor
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/changes.rs live::changes::Changes::on_dirty on_dirty
-crates/worth-query-host/src/live/changes.rs live::changes::Session::changes LiveCursor
+crates/worth-query-host/src/live/changes.rs live::changes::SessionCore::changes LiveCursor
 crates/worth-query-host/src/live/changes.rs reference LiveCursor
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController LiveStreamController Subscription Watches
 crates/worth-query-host/src/live/controller.rs live::controller::LiveStreamController::cursor LiveCursor LiveCursor
@@ -288,7 +288,7 @@ crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState
-crates/worth-query-host/src/read/memo/mod.rs read::memo::PinnedSnapshot::produce_memo FlightKey acquire
+crates/worth-query-host/src/read/memo/mod.rs read::memo::PinnedCore::resolve FlightKey acquire
 crates/worth-query-host/src/read/memo/mod.rs reference FlightKey
 crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/read/memo/persisted.rs reference FlightKey
@@ -299,11 +299,12 @@ crates/worth-query-host/src/schedule.rs reference SchedulePosture
 crates/worth-query-host/src/schedule.rs schedule::Home::next_wake next_wake
 crates/worth-query-host/src/schedule.rs schedule::Home::schedule_posture SchedulePosture schedule_posture schedule_posture
 crates/worth-query-host/src/schedule.rs schedule::Home::set_schedule_posture SchedulePosture set_schedule_posture set_schedule_posture
-crates/worth-query-host/src/schedule.rs schedule::Home::tick_schedules fire_due tick_schedules
+crates/worth-query-host/src/schedule.rs schedule::Home::tick_schedules tick_schedules
+crates/worth-query-host/src/schedule.rs schedule::ScheduleRegistry::tick fire_due
 crates/worth-query-host/src/session/branches.rs reference EffectPosture
 crates/worth-query-host/src/session/branches.rs session::branches::SessionBranches::effect_posture EffectPosture EffectPosture effect_posture effect_posture
 crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
-crates/worth-query-host/src/session/mod.rs session::Session Watches
+crates/worth-query-host/src/session/mod.rs session::SessionCore Watches
 crates/worth-query-host/src/session/mod.rs session::Session::act_expected act_expected
 crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head
 crates/worth-query-host/src/session/mod.rs session::Session::try_act_expected expect_head
@@ -334,7 +335,7 @@ crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease re
 crates/worth-query-host/src/write/leases.rs write::leases::Home::next_lease_expiry next_lease_expiry next_lease_expiry
 crates/worth-query-host/src/write/mod.rs reference RunKey
 crates/worth-query-host/src/write/observed.rs reference ObservedValue
-crates/worth-query-host/src/write/observed.rs write::observed::Draft::require_fresh ObservedValue ObservedValue ObservedValue
+crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::require_fresh ObservedValue ObservedValue ObservedValue
 crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord RunKey
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed

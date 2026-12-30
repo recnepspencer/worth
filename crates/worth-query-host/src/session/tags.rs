@@ -27,7 +27,10 @@ impl<P> SessionBranches<'_, P> {
 
     /// Atomically creates, moves or deletes a tag. A stale comparison
     /// refuses with `REL_TAG_MOVED` without disclosing the current target.
-    pub fn change_tag(&self, branch: BranchId, slot: u32, change: TagChange) -> Result<(), Error> {
+    pub fn change_tag(&self, branch: BranchId, slot: u32, change: TagChange) -> Result<(), Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         self.require(branch, Ability::Enter)?;
         let (expected, target) = match change {
             TagChange::Create(to) => (None, Some(to)),

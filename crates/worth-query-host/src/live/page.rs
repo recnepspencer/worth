@@ -76,15 +76,16 @@ impl<P> Session<P> {
     /// follows the session onto any branch it later stands on: the first
     /// poll after the move evaluates there at once, and delivers what
     /// differs from the page last delivered.
+    #[inline]
     pub fn live<Q: WorthQuery>(&self, query: Q, pace: Pace) -> Result<Live<P, Q>, Error>
     where
         P: Declares<Query, Q>,
     {
-        self.core.require_open()?;
+        self.inner.core.require_open()?;
         let audience = (self.branch()?, self.reader());
         Live::open(
-            LiveCursor::open(&self.core, audience, self.standing())?,
-            &self.watches,
+            LiveCursor::open(&self.inner.core, audience, self.standing())?,
+            &self.inner.watches,
             query,
             pace,
         )

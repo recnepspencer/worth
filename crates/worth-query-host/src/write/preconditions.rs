@@ -15,14 +15,16 @@ impl<P, A> Draft<'_, P, A> {
     /// through publication. A mismatch returns [`Error::HeadMoved`] without
     /// retrying and prevents publication even if the caller ignores the
     /// error. A keyed replay skips the draft entirely.
+    #[inline]
     pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
-        self.view.require_on_branch(Ability::Enter)?;
-        Ok(self.tx.expect_head(expected)?)
+        self.inner.view.require_on_branch(Ability::Enter)?;
+        Ok(self.inner.tx.expect_head(expected)?)
     }
 
     /// Commits only if row `id`'s newest stamp is still `stamp`. The row
     /// must be visible: a precondition on a row the writer may not see
     /// refuses exactly as one on an absent row ([`Error::NotFound`]).
+    #[inline]
     pub fn expect_stamp<E: WorthEntity>(
         &mut self,
         id: EntityRef<E>,
@@ -31,7 +33,7 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Entity, E>,
     {
-        self.expect_stamp_of(id.id(), stamp)?;
+        self.inner.expect_stamp_of(id.id(), stamp)?;
         Ok(self)
     }
 
@@ -44,6 +46,7 @@ impl<P, A> Draft<'_, P, A> {
     /// the value it reads back as. Nor does a row type that only shares the
     /// entity's name reach it: `field` must name the registered field's own
     /// type ([`Error::Unsupported`]).
+    #[inline]
     pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -63,10 +66,13 @@ impl<P, A> Draft<'_, P, A> {
             Some(value) => value.write_slot()?,
             None => None,
         };
-        self.expect_cell(id.id(), (field.index(), T::IDENTITY), expected)?;
+        self.inner
+            .expect_cell(id.id(), (field.index(), T::IDENTITY), expected)?;
         Ok(self)
     }
+}
 
+impl crate::write::DraftCore<'_> {
     fn expect_stamp_of(&mut self, entity: EntityId, stamp: Option<Stamp>) -> Result<(), Error> {
         self.visible(entity)?;
         self.tx.expect_stamp(entity, stamp);

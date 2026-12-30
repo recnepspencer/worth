@@ -19,7 +19,11 @@ pub struct StandingBinding(Weak<Core>);
 
 impl<P> Home<P> {
     /// Bind a co-hosted identity provider without keeping this home open.
-    pub fn standing_binding(&self) -> StandingBinding {
+    #[inline]
+    pub fn standing_binding(&self) -> StandingBinding
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         StandingBinding(Arc::downgrade(&self.core))
     }
 
@@ -28,7 +32,11 @@ impl<P> Home<P> {
     /// every handle on it. A standing change holds it from its commit to
     /// its publication, and a new binding from its catch-up to joining the
     /// list, so neither misses the other whichever handle made it.
-    pub fn lock_standing_bindings(&self) -> Result<StandingBindings<'_>, Error> {
+    #[inline]
+    pub fn lock_standing_bindings(&self) -> Result<StandingBindings<'_>, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         Ok(StandingBindings {
             owner: &self.core,
             bound: self.core.standing_bindings.lock()?,
@@ -37,6 +45,7 @@ impl<P> Home<P> {
 
     /// Whether `other` is a handle on this same open of the home, whatever
     /// program either declares it with.
+    #[inline]
     pub fn is_same_open<O>(&self, other: &Home<O>) -> bool {
         Arc::ptr_eq(&self.core, &other.core)
     }

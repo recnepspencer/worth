@@ -7,7 +7,7 @@ use worth_query_decl::{
     WorthRow,
 };
 
-use crate::read::PinnedSnapshot;
+use super::super::PinnedCore;
 use crate::Error;
 
 /// One memoized reading: the caller's inputs, the seed of a seeded
@@ -31,7 +31,7 @@ pub struct Reading<'a> {
 }
 
 impl<'a> Reading<'a> {
-    /// Tracks the named rows for both [`PinnedSnapshot::produce`] and
+    /// Tracks the named rows for both [`crate::PinnedSnapshot::produce`] and
     /// [`Home::produce_persisted`](crate::Home::produce_persisted).
     /// Each seed observes presence and disclosure. Its authored fields
     /// become dependencies as the producer reads them. An empty slice
@@ -126,9 +126,15 @@ impl<'a> Reading<'a> {
 /// The reads a memoized producer makes: the snapshot's, refused outside
 /// the reading's footprint.
 pub struct Confined<'s, P> {
-    pub(super) root: &'s PinnedSnapshot<P>,
+    pub(super) inner: ConfinedCore<'s>,
+    pub(super) program: std::marker::PhantomData<fn(P) -> P>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ConfinedCore<'s> {
+    pub(super) root: &'s PinnedCore,
     pub(super) call: &'s super::Call,
-    pub(super) snapshot: &'s PinnedSnapshot<P>,
+    pub(super) snapshot: &'s PinnedCore,
     pub(super) queries: bool,
     pub(super) dynamic: bool,
     pub(super) reading: &'static str,
@@ -141,6 +147,65 @@ pub struct Confined<'s, P> {
 }
 
 impl<P> Confined<'_, P> {
+    /// Optional full row, as in [`crate::PinnedSnapshot::get`].
+    #[inline]
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.get::<E>(id)
+    }
+
+    /// Required full row, as in [`crate::PinnedSnapshot::row`].
+    #[inline]
+    pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.row::<E>(id)
+    }
+
+    /// Disclosed view, as in [`crate::PinnedSnapshot::view`].
+    #[inline]
+    pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.view::<E>(id)
+    }
+
+    #[inline]
+    pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.exists::<E>(id)
+    }
+
+    /// Project the selected fields of a seeded or dynamically discovered row.
+    /// Missing and withheld results have the same meaning as on the pin.
+    #[inline]
+    pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+    where
+        P: Declares<Entity, M::Of>,
+    {
+        self.inner.project::<M>(id)
+    }
+
+    /// Track every requested identity, including those omitted from the result.
+    #[inline]
+    pub fn project_many<M: WorthProjection>(
+        &self,
+        refs: &[EntityRef<M::Of>],
+    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
+    where
+        P: Declares<Entity, M::Of>,
+    {
+        self.inner.project_many::<M>(refs)
+    }
+}
+
+impl super::ConfinedCore<'_> {
     /// Refuses a read of `row` outside the footprint: an entity the
     /// producer does not declare, a row the reading did not name, or a
     /// full row under a field ceiling.
@@ -193,11 +258,7 @@ impl<P> Confined<'_, P> {
         }
     }
 
-    /// Optional full row, as in [`PinnedSnapshot::get`].
-    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         self.call.read(|| {
             self.admit(E::ROW_NAME, id.id())?;
             self.observe_whole(id.id());
@@ -205,11 +266,7 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Required full row, as in [`PinnedSnapshot::row`].
-    pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
         self.call.read(|| {
             self.admit(E::ROW_NAME, id.id())?;
             self.observe_whole(id.id());
@@ -217,11 +274,7 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Disclosed view, as in [`PinnedSnapshot::view`].
-    pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
         self.call.read(|| {
             self.admit(E::ROW_NAME, id.id())?;
             self.observe_whole(id.id());
@@ -229,36 +282,24 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
         self.call.read(|| {
             self.observe_fields(id.id(), &[])?;
             self.snapshot.exists(id)
         })
     }
 
-    /// Project the selected fields of a seeded or dynamically discovered row.
-    /// Missing and withheld results have the same meaning as on the pin.
-    pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
+    fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.call.read(|| {
             self.observe_fields(id.id(), M::FIELDS)?;
             self.snapshot.project::<M>(id)
         })
     }
 
-    /// Track every requested identity, including those omitted from the result.
-    pub fn project_many<M: WorthProjection>(
+    fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
+    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {
         self.call.read(|| {
             self.admit_source(M::Of::ROW_NAME, true)?;
             self.admit_fields(M::Of::ROW_NAME, M::FIELDS)?;

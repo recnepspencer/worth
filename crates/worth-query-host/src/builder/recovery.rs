@@ -24,7 +24,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// The reader owns no writer lease and cannot publish or run handlers.
     pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
         let path = self.snapshot_path()?;
-        self.schedules.admit()?;
+        self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
         let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
         let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;

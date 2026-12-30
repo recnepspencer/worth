@@ -25,6 +25,7 @@ impl<P> Session<P> {
     /// still covers every row and edge it was disclosed, as the settled head
     /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
     /// otherwise).
+    #[inline]
     pub fn preview_act<A: WorthAction, W, R>(
         &self,
         subject: EntityId,
@@ -35,8 +36,8 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.actor);
-        crate::write::preview(&self.core, target, (subject, proof), write, inspect)
+        let target = (self.branch()?, self.inner.actor);
+        crate::write::preview(&self.inner.core, target, (subject, proof), write, inspect)
     }
 
     /// Drafts, settles once, and inspects action `A` as [`Self::preview_act`]
@@ -52,6 +53,7 @@ impl<P> Session<P> {
     /// while the staged preview lives, so any other run of it in this home
     /// meets [`Acted::InFlight`]; a refusal, or dropping the preview, frees
     /// it unused.
+    #[inline]
     pub fn prepare_preview<A: WorthAction, W, R>(
         &self,
         run: Run,
@@ -63,15 +65,22 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        let target = (self.branch()?, self.actor);
-        crate::write::prepare_preview(&self.core, target, (run, subject, proof), write, inspect)
+        let target = (self.branch()?, self.inner.actor);
+        crate::write::prepare_preview(
+            &self.inner.core,
+            target,
+            (run, subject, proof),
+            write,
+            inspect,
+        )
     }
 
     /// Publishes an already-settled [`StagedPreview`] directly without
     /// re-running settlement if `(head, authority, policy)` has not moved,
     /// a keyed run's receipt in the same commit. Returns a typed refusal if
     /// anything moved, leaving the home untouched and the key unused.
+    #[inline]
     pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
-        crate::write::publish_preview(&self.core, self.actor, staged)
+        crate::write::publish_preview(&self.inner.core, self.inner.actor, staged)
     }
 }

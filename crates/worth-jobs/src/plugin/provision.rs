@@ -57,7 +57,7 @@ fn split(spec: &GrantSpec) -> (Rights, Rights) {
 /// The grants plugin `manifest` holds once active: for each entry, its
 /// unbound rights and its rights bound to the plugin's purpose, each under
 /// an id of its own, so a suspension revokes exactly these.
-pub(super) fn grants_of<P>(
+pub(super) fn grants_of<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     manifest: &PluginManifest,
     principal: EntityId,

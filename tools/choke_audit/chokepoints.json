@@ -676,7 +676,7 @@
      "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"},
     {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::initialize_main", "max": "private",
      "why": "a branch takes the protection its program's rules declare only where the front door names it"},
-    {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "Session::admit_home", "max": "private",
+    {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "SessionCore::admit_home", "max": "private",
      "why": "a home-row read or write is admitted only by the records module that performs it"},
     {"id": "host-core", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core", "max": "pub(crate)",
      "why": "the spine handle behind both doors never leaves the front door"},

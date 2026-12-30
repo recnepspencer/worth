@@ -1,0 +1,179 @@
+error[E0277]: `App` does not contain `Other`
+ --> tests/suite/ui/uncontained_part.rs:9:18
+  |
+9 |     let _ = home.part::<Other>();
+  |                  ^^^^ unsatisfied trait bound
+  |
+help: the trait `worth_query_decl::PartAt<Other>` is not implemented for `App`
+ --> tests/suite/ui/parts/mod.rs
+  |
+  | / worth_program! {
+  | |     pub struct App;
+  | |__________________^
+  = note: list `Other` in the program's parts or the part's uses
+help: `App` implements trait `worth_query_decl::PartAt<M>`
+ --> tests/suite/ui/parts/mod.rs
+  |
+  | / worth_program! {
+  | |     pub struct App;
+  | |                  ^
+  | |                  |
+  | |__________________`worth_query_decl::PartAt<Assembly>`
+  |                    `worth_query_decl::PartAt<Model>`
+  = note: required for `App` to implement `worth_query_decl::program::listed::sealed::Has<Other>`
+  = note: required for `App` to implement `Contains<Other>`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+ --> src/home/mod.rs
+  |
+  |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+  |            ---- required by a bound in this associated function
+  |     where
+  |         P: worth_query_decl::Contains<M>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Model` does not contain `Assembly`
+  --> tests/suite/ui/uncontained_part.rs:10:34
+   |
+10 |     let _ = home.part::<Model>().part::<Assembly>();
+   |                                  ^^^^ unsatisfied trait bound
+   |
+help: the trait `worth_query_decl::PartAt<Assembly>` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: list `Assembly` in the program's parts or the part's uses
+help: the trait `worth_query_decl::PartAt<Assembly>` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+   = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Assembly>`
+   = note: required for `Model` to implement `Contains<Assembly>`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> src/home/mod.rs
+   |
+   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Assembly>`
+  --> tests/suite/ui/uncontained_part.rs:10:34
+   |
+10 |     let _ = home.part::<Model>().part::<Assembly>();
+   |                                  ^^^^ expected `Member<Assembly>`, found `Member<Model>`
+   |
+   = note: expected struct `Member<Assembly>`
+              found struct `Member<Model>`
+   = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Assembly>`
+   = note: required for `Model` to implement `Contains<Assembly>`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> src/home/mod.rs
+   |
+   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+
+error[E0277]: the trait bound `App: WorthPart` is not satisfied
+  --> tests/suite/ui/uncontained_part.rs:11:41
+   |
+11 |     let _ = home.part::<Model>().part::<App>();
+   |                                  ----   ^^^ unsatisfied trait bound
+   |                                  |
+   |                                  required by a bound introduced by this call
+   |
+help: the trait `WorthPart` is not implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+help: the following other types implement trait `WorthPart`
+  --> tests/suite/ui/uncontained_part.rs:6:1
+   |
+ 6 | worth_part! { pub struct Other; }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Other`
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
+   | worth_part! { pub struct Assembly; uses: [Model] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> src/home/mod.rs
+   |
+   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   = note: this error originates in the macro `worth_program` which comes from the expansion of the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Model` does not contain `App`
+  --> tests/suite/ui/uncontained_part.rs:11:34
+   |
+11 |     let _ = home.part::<Model>().part::<App>();
+   |                                  ^^^^ unsatisfied trait bound
+   |
+help: the trait `worth_query_decl::PartAt<App>` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: list `App` in the program's parts or the part's uses
+help: the following other types implement trait `worth_query_decl::PartAt<M>`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   |   worth_part! { pub struct Assembly; uses: [Model] }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::PartAt<Model>`
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |                  ^
+   | |                  |
+   | |__________________`App` implements `worth_query_decl::PartAt<Assembly>`
+   |                    `App` implements `worth_query_decl::PartAt<Model>`
+   = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<App>`
+   = note: required for `Model` to implement `Contains<App>`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> src/home/mod.rs
+   |
+   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<App>`
+  --> tests/suite/ui/uncontained_part.rs:11:34
+   |
+11 |     let _ = home.part::<Model>().part::<App>();
+   |                                  ^^^^ expected `Member<App>`, found `Member<Model>`
+   |
+   = note: expected struct `Member<App>`
+              found struct `Member<Model>`
+   = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<App>`
+   = note: required for `Model` to implement `Contains<App>`
+note: required by a bound in `worth_query_host::Home::<P>::part`
+  --> src/home/mod.rs
+   |
+   |     pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+   |            ---- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::Contains<M>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Home::<P>::part`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/uncontained_part.rs:19:5
+   |
+19 |     home
+   |     ^^^^ one type is more general than the other
+   |
+   = note: expected struct `Home<Scope<fn(&u8)>>`
+              found struct `Home<Scope<for<'a> fn(&'a u8)>>`

@@ -32,10 +32,11 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 /// write is refused as closed.
 pub struct MemoWriter<P> {
     core: Weak<Core>,
-    _program: PhantomData<fn() -> P>,
+    _program: PhantomData<fn(P) -> P>,
 }
 
 impl<P> Clone for MemoWriter<P> {
+    #[inline]
     fn clone(&self) -> Self {
         Self {
             core: self.core.clone(),
@@ -47,6 +48,7 @@ impl<P> Clone for MemoWriter<P> {
 impl<P> Home<P> {
     /// This home's memo writer, for a producer host that must not hold the
     /// home itself.
+    #[inline]
     pub fn memo_writer(&self) -> MemoWriter<P> {
         MemoWriter {
             core: Arc::downgrade(&self.core),
@@ -55,6 +57,7 @@ impl<P> Home<P> {
     }
 
     /// [`MemoWriter::produce_persisted`] through this home's own writer.
+    #[inline]
     pub fn produce_persisted<W: WorthProducer>(
         &self,
         snapshot: &PinnedSnapshot<P>,
@@ -69,6 +72,7 @@ impl<P> Home<P> {
     }
 
     /// [`MemoWriter::try_produce_persisted`] through this home's own writer.
+    #[inline]
     pub fn try_produce_persisted<W: WorthProducer, E>(
         &self,
         snapshot: &PinnedSnapshot<P>,
@@ -84,11 +88,24 @@ impl<P> Home<P> {
 }
 
 impl<P> MemoWriter<P> {
+    /// Narrow this writer without extending the home's lifetime.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> MemoWriter<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        MemoWriter {
+            core: self.core.clone(),
+            _program: PhantomData,
+        }
+    }
+
     /// Produces a reusable reading on this home's snapshot, persisting
     /// misses across reopen. Ordinary snapshot reads answer from the same
     /// memos and write none.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
+    #[inline]
     pub fn produce_persisted<W: WorthProducer>(
         &self,
         snapshot: &PinnedSnapshot<P>,
@@ -98,19 +115,16 @@ impl<P> MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_owned::<W, _>(
-            reading,
-            produce,
-            &mut Call {
-                inherited: persisting(),
-                ..Call::default()
-            },
-        )
+        snapshot
+            .inner
+            .persist::<W, _>(&self.core, reading, false, |inner| {
+                produce(&Confined::new(inner))
+            })
     }
 
     /// Persist only successful outputs. Host refusals take precedence
     /// over domain errors, as in [`PinnedSnapshot::try_produce`].
+    #[inline]
     pub fn try_produce_persisted<W: WorthProducer, E>(
         &self,
         snapshot: &PinnedSnapshot<P>,
@@ -120,21 +134,36 @@ impl<P> MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.admit(snapshot, W::PRODUCER)?;
-        snapshot.produce_owned::<W, _>(
+        snapshot
+            .inner
+            .persist::<W, _>(&self.core, reading, true, |inner| {
+                produce(&Confined::new(inner)).map_err(ProduceError::Callback)
+            })
+    }
+}
+
+impl super::PinnedCore {
+    fn persist<W: WorthProducer, F: From<Error>>(
+        &self,
+        home: &Weak<Core>,
+        reading: Reading<'_>,
+        typed: bool,
+        produce: impl FnOnce(super::ConfinedCore<'_>) -> Result<W::Output, F>,
+    ) -> Result<W::Output, F> {
+        let core = home
+            .upgrade()
+            .ok_or_else(|| Error::from(worth_relational::Error::HomeClosed))?;
+        admit(&core, self.pinned()?, W::PRODUCER)?;
+        drop(core);
+        self.produce_owned::<W, _>(
             reading,
-            |r| produce(r).map_err(ProduceError::Callback),
+            produce,
             &mut Call {
                 inherited: persisting(),
-                typed: true,
+                typed,
                 ..Call::default()
             },
         )
-    }
-
-    fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
-        let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        admit(&core, snapshot.pinned()?, decl)
     }
 }
 

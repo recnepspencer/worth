@@ -45,8 +45,8 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     pub fn review_cherry_pick(&self, selected: CommitId) -> Result<CherryPickReview<P>, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Commit)?;
-        let source = self.source_of(target, selected, true)?;
-        let core = &self.session.core;
+        let source = self.session.inner.source_of(target, selected, true)?;
+        let core = &self.session.inner.core;
         let actor = self.session.reader();
         let shown = core.rel.review_cherry_pick(
             target,

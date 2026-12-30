@@ -5,9 +5,9 @@ use super::live_frames::{offered, vector};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Disclosed, EntityRef,
-    RebacPolicy, Timestamp, WorthAction, WorthBranch, WorthBranchPolicy, WorthProducer, WorthQuery,
-    WorthSchema,
+    worth_part, worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Disclosed,
+    EntityRef, RebacPolicy, Timestamp, WorthAction, WorthBranch, WorthBranchPolicy, WorthProducer,
+    WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Ability, Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, ManualClock,
@@ -73,9 +73,14 @@ impl WorthBranchPolicy for Terms {
 #[worth(branch = "main", policy = Terms)]
 pub struct Main;
 
+worth_part! {
+    pub struct Quotes;
+    entities: [Quote],
+}
+
 worth_program! {
     pub struct Orders;
-    name: "orders", entities: [Quote, Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
+    name: "orders", parts: [Quotes], entities: [Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
     branches: [Main], policies: [Terms],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -105,7 +110,8 @@ fn quote(s: &Session<Orders>, price: u64, until: Option<Timestamp>) -> Row {
 
 fn rely(s: &Session<Orders>, row: Row, advance: impl Fn()) -> Result<(), Error> {
     s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
-        d.rely_on_valid(row)?;
+        // A part's reliance must still fence writes through the outer draft.
+        d.part::<Quotes>().rely_on_valid(row)?;
         advance();
         let price = d.row(row)?.price;
         d.set(row, Quote::PRICE, price + 1)

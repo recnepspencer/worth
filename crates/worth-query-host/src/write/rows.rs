@@ -32,30 +32,33 @@ impl EffectField {
     }
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Resolve a governed attachment in this attempt for a typed effect.
+    #[inline]
     pub fn effect_input(
         &mut self,
         field: EffectField,
         agent: PrincipalId,
         purpose: crate::PurposeId,
     ) -> Result<crate::EffectInput, Error> {
-        let layout = self.core.lowered.layout(field.entity.table())?;
-        let aspect = layout.aspect_of(field.index)?;
-        Ok(self.tx.effect_input(field.entity, aspect, agent, purpose)?)
+        self.inner.effect_input(field, agent, purpose)
     }
+}
 
+impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity.
+    #[inline]
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        self.field_stage().insert(row)
+        self.inner.insert::<E>(row)
     }
 
     /// Inserts `row` as the entity `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
+    #[inline]
     pub fn insert_keyed<E: WorthEntity>(
         &mut self,
         key: &[u8],
@@ -65,11 +68,12 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        self.field_stage().insert_keyed(key, row)
+        self.inner.insert_keyed::<E>(key, row)
     }
 
     /// Inserts a keyed row disclosed through the action subject and every
     /// additional witness. The subject, key and canonical set name the row.
+    #[inline]
     pub fn insert_witnessed<E: WorthEntity>(
         &mut self,
         key: &[u8],
@@ -80,11 +84,11 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        let placement = Placement::Witnessed(key, witnesses);
-        self.field_stage().place(row, placement)
+        self.inner.insert_witnessed::<E>(key, row, witnesses)
     }
 
     /// Inserts a child under a semantic key local to this owner occurrence.
+    #[inline]
     pub fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
         &mut self,
         owner: EntityRef<E::Owner>,
@@ -95,6 +99,255 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
+        self.inner.insert_class_child_keyed::<E>(owner, key, row)
+    }
+
+    /// Places registered principal `principal` on the branch as `row` of
+    /// the program's principal entity, under the very id the home
+    /// registered it as, so relations and path rules reach the principal
+    /// itself. Its standing stays the home's: deleting or rewinding the
+    /// row removes only its placement and edges on this branch. A
+    /// principal never registered refuses as absent, and so does one
+    /// already placed where the writer cannot see it.
+    #[inline]
+    pub fn place_principal<E: WorthPrincipal>(
+        &mut self,
+        principal: PrincipalId,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.place_principal::<E>(principal, row)
+    }
+
+    /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
+    /// its owned key is unique under the parent.
+    #[inline]
+    pub fn insert_owned<E: WorthOwned>(
+        &mut self,
+        parent: EntityRef<E::Parent>,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.insert_owned::<E>(parent, row)
+    }
+
+    /// Moves owned row `id` under `parent` in one write: its owner edge
+    /// leaves the old parent for the new one, and its owned key and every
+    /// field move with it (refused when the key is taken under `parent`).
+    /// The spine admits the write on the row and on both parents, so a
+    /// writer refused either parent cannot move it, and keeps an owned row
+    /// in its parent's partition; an ownership cycle among entity types
+    /// does not compile, so no row becomes its own ancestor. Moving a row
+    /// under its current parent changes nothing, but is authorized alike.
+    #[inline]
+    pub fn reparent<E: WorthOwned>(
+        &mut self,
+        id: EntityRef<E>,
+        parent: EntityRef<E::Parent>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.reparent::<E>(id, parent)
+    }
+
+    /// Replaces every field of row `id` with `row`'s.
+    #[inline]
+    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.put::<E>(id, row)
+    }
+
+    /// Attaches this principal's finished upload to exactly one declared
+    /// blob field. Custody is spent only if this attempt publishes.
+    #[inline]
+    pub fn attach_blob<E: WorthEntity + WritableField<I>, F: crate::BlobSlot, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        staged: crate::StagedBlobId,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: WritesField<E, I>,
+    {
+        self.inner.attach_blob::<E, F, I>(id, field, staged)
+    }
+
+    /// Sets one field of row `id`.
+    #[inline]
+    pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+        value: T,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: WritesField<E, I>,
+    {
+        self.inner.set::<E, T, I>(id, field, value)
+    }
+
+    /// Writes formula `source` to formula field `field` of row `id`: refused
+    /// with [`Error::Formula`] when it does not admit over the row, and
+    /// otherwise evaluated in the commit, readable with
+    /// [`PinnedSnapshot::evaluated`](crate::PinnedSnapshot::evaluated).
+    #[inline]
+    pub fn set_formula<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, FormulaField<T>, I>,
+        source: &str,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: WritesField<E, I>,
+    {
+        self.inner.set_formula::<E, T, I>(id, field, source)
+    }
+
+    /// Clears optional field `field` of row `id`: an explicit clear, which a
+    /// merge keeps apart from a field never written. Only an `Option` field
+    /// may be cleared.
+    #[inline]
+    pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, Option<T>, I>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: WritesField<E, I>,
+    {
+        self.inner.clear::<E, T, I>(id, field)
+    }
+
+    /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
+    /// two branches merge by summing.
+    #[inline]
+    pub fn add<E: WorthEntity + WritableField<I>, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, Counter, I>,
+        delta: i64,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: WritesField<E, I>,
+    {
+        self.inner.add::<E, I>(id, field, delta)
+    }
+
+    /// Moves a row and its co-disclosed children under the same identities.
+    /// The writer must see the row and hold Write in both scopes.
+    #[inline]
+    pub fn move_scope<E: WorthEntity>(
+        &mut self,
+        entity: EntityRef<E>,
+        scope: ScopeKey,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.move_scope::<E>(entity, scope)
+    }
+
+    /// Deletes row `id`, applying every relation's delete rule.
+    #[inline]
+    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.delete::<E>(id)
+    }
+
+    /// Adds the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges are written through their rows
+    /// ([`Draft::relate_identified`]).
+    #[inline]
+    pub fn relate<R: UnboundRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Relation, R>,
+        A: Writes<R>,
+    {
+        self.inner.relate::<R>(from, to)
+    }
+
+    /// Removes the `R` edge `from` → `to`.
+    /// Removes the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges leave with their rows
+    /// ([`Draft::unrelate_identified`]).
+    #[inline]
+    pub fn unrelate<R: UnboundRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Relation, R>,
+        A: Writes<R>,
+    {
+        self.inner.unrelate::<R>(from, to)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn effect_input(
+        &mut self,
+        field: EffectField,
+        agent: PrincipalId,
+        purpose: crate::PurposeId,
+    ) -> Result<crate::EffectInput, Error> {
+        let layout = self.core.lowered.layout(field.entity.table())?;
+        let aspect = layout.aspect_of(field.index)?;
+        Ok(self.tx.effect_input(field.entity, aspect, agent, purpose)?)
+    }
+
+    pub(super) fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+        self.field_stage().insert(row)
+    }
+
+    pub(super) fn insert_keyed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error> {
+        self.field_stage().insert_keyed(key, row)
+    }
+
+    pub(super) fn insert_witnessed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+        witnesses: &[EntityId],
+    ) -> Result<EntityRef<E>, Error> {
+        let placement = Placement::Witnessed(key, witnesses);
+        self.field_stage().place(row, placement)
+    }
+
+    pub(super) fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
+        &mut self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let slots = row.into_slots()?;
         let id = owner.id();
@@ -113,22 +366,11 @@ impl<P, A> Draft<'_, P, A> {
         Ok(EntityRef::new(entity)?)
     }
 
-    /// Places registered principal `principal` on the branch as `row` of
-    /// the program's principal entity, under the very id the home
-    /// registered it as, so relations and path rules reach the principal
-    /// itself. Its standing stays the home's: deleting or rewinding the
-    /// row removes only its placement and edges on this branch. A
-    /// principal never registered refuses as absent, and so does one
-    /// already placed where the writer cannot see it.
-    pub fn place_principal<E: WorthPrincipal>(
+    pub(super) fn place_principal<E: WorthPrincipal>(
         &mut self,
         principal: PrincipalId,
         row: E,
-    ) -> Result<EntityRef<E>, Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    ) -> Result<EntityRef<E>, Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let tx = &mut *self.tx;
         if principal.table() != layout.table
@@ -141,37 +383,19 @@ impl<P, A> Draft<'_, P, A> {
         self.field_stage().place(row, placement)
     }
 
-    /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
-    /// its owned key is unique under the parent.
-    pub fn insert_owned<E: WorthOwned>(
+    pub(super) fn insert_owned<E: WorthOwned>(
         &mut self,
         parent: EntityRef<E::Parent>,
         row: E,
-    ) -> Result<EntityRef<E>, Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    ) -> Result<EntityRef<E>, Error> {
         self.field_stage().insert_owned(parent, row)
     }
 
-    /// Moves owned row `id` under `parent` in one write: its owner edge
-    /// leaves the old parent for the new one, and its owned key and every
-    /// field move with it (refused when the key is taken under `parent`).
-    /// The spine admits the write on the row and on both parents, so a
-    /// writer refused either parent cannot move it, and keeps an owned row
-    /// in its parent's partition; an ownership cycle among entity types
-    /// does not compile, so no row becomes its own ancestor. Moving a row
-    /// under its current parent changes nothing, but is authorized alike.
-    pub fn reparent<E: WorthOwned>(
+    pub(super) fn reparent<E: WorthOwned>(
         &mut self,
         id: EntityRef<E>,
         parent: EntityRef<E::Parent>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    ) -> Result<(), Error> {
         self.visible(id.id())?;
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
@@ -215,12 +439,7 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
-    /// Replaces every field of row `id` with `row`'s.
-    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let mut fields = self.field_stage();
@@ -236,18 +455,16 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
-    /// Attaches this principal's finished upload to exactly one declared
-    /// blob field. Custody is spent only if this attempt publishes.
-    pub fn attach_blob<E: WorthEntity + WritableField<I>, F: crate::BlobSlot, const I: u16>(
+    pub(super) fn attach_blob<
+        E: WorthEntity + WritableField<I>,
+        F: crate::BlobSlot,
+        const I: u16,
+    >(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
         staged: crate::StagedBlobId,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
+    ) -> Result<(), Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.visible(id.id())?;
         let aspect = layout.aspect_of(field.index())?;
@@ -260,66 +477,40 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
-    /// Sets one field of row `id`.
-    pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub(super) fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
         value: T,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
+    ) -> Result<(), Error> {
         self.field_stage().set(id, field, value)
     }
 
-    /// Writes formula `source` to formula field `field` of row `id`: refused
-    /// with [`Error::Formula`] when it does not admit over the row, and
-    /// otherwise evaluated in the commit, readable with
-    /// [`PinnedSnapshot::evaluated`](crate::PinnedSnapshot::evaluated).
-    pub fn set_formula<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub(super) fn set_formula<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,
         source: &str,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
+    ) -> Result<(), Error> {
         self.set(id, field, FormulaField::new(source))
     }
 
-    /// Clears optional field `field` of row `id`: an explicit clear, which a
-    /// merge keeps apart from a field never written. Only an `Option` field
-    /// may be cleared.
-    pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+    pub(super) fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Option<T>, I>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
+    ) -> Result<(), Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.field_stage()
             .set_slot(layout, (id.id(), field.index()), None)
     }
 
-    /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
-    /// two branches merge by summing.
-    pub fn add<E: WorthEntity + WritableField<I>, const I: u16>(
+    pub(super) fn add<E: WorthEntity + WritableField<I>, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,
         delta: i64,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
+    ) -> Result<(), Error> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let aspect = layout.aspect_of(field.index())?;
@@ -339,59 +530,33 @@ impl<P, A> Draft<'_, P, A> {
         Ok(())
     }
 
-    /// Moves a row and its co-disclosed children under the same identities.
-    /// The writer must see the row and hold Write in both scopes.
-    pub fn move_scope<E: WorthEntity>(
+    pub(super) fn move_scope<E: WorthEntity>(
         &mut self,
         entity: EntityRef<E>,
         scope: ScopeKey,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    ) -> Result<(), Error> {
         self.tx.move_scope(entity.id(), scope)?;
         self.log.wrote(E::ROW_NAME);
         Ok(())
     }
 
-    /// Deletes row `id`, applying every relation's delete rule.
-    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
         self.field_stage().delete(id)
     }
 
-    /// Adds the `R` edge `from` → `to`. Refused for an identifiable
-    /// relation, whose edges are written through their rows
-    /// ([`Draft::relate_identified`]).
-    pub fn relate<R: UnboundRelation>(
+    pub(super) fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Relation, R>,
-        A: Writes<R>,
-    {
+    ) -> Result<(), Error> {
         self.field_stage().relate::<R>(from, to)
     }
 
-    /// Removes the `R` edge `from` → `to`.
-    /// Removes the `R` edge `from` → `to`. Refused for an identifiable
-    /// relation, whose edges leave with their rows
-    /// ([`Draft::unrelate_identified`]).
-    pub fn unrelate<R: UnboundRelation>(
+    pub(super) fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Relation, R>,
-        A: Writes<R>,
-    {
+    ) -> Result<(), Error> {
         self.field_stage().unrelate::<R>(from, to)
     }
 }

@@ -18,6 +18,11 @@ note: required because it appears within the type `worth_query_host::read::memo:
    | struct Call {
    |        ^^^^
    = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `worth_query_host::read::memo::footprint::ConfinedCore<'_>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub(super) struct ConfinedCore<'s> {
+   |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, Store>`
   --> src/read/memo/footprint.rs
    |
@@ -58,6 +63,11 @@ note: required because it appears within the type `worth_query_host::read::memo:
    | struct Call {
    |        ^^^^
    = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `worth_query_host::read::memo::footprint::ConfinedCore<'_>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub(super) struct ConfinedCore<'s> {
+   |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, Store>`
   --> src/read/memo/footprint.rs
    |
@@ -98,6 +108,11 @@ note: required because it appears within the type `worth_query_host::read::memo:
    | struct Call {
    |        ^^^^
    = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `worth_query_host::read::memo::footprint::ConfinedCore<'_>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub(super) struct ConfinedCore<'s> {
+   |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, Store>`
   --> src/read/memo/footprint.rs
    |

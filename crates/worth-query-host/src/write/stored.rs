@@ -4,11 +4,10 @@
 use worth_id::EntityId;
 use worth_value::Value;
 
-use super::EditStage;
 use crate::schema::{EntityLayout, Written};
 use crate::Error;
 
-impl<P, A> EditStage<'_, P, A> {
+impl crate::write::EditStageCore<'_> {
     pub(super) fn parent_of(
         &mut self,
         layout: &EntityLayout,

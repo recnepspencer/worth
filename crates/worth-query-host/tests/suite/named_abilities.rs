@@ -28,7 +28,7 @@ fn open<P: WorthProgram>(disk: &RamDisk) -> Home<P> {
 
 /// Registers `name` able to enter `MAIN`, holding `Read` and `abilities`
 /// on the shared scope's rows under the grant id `name`.
-fn holder<P>(home: &Home<P>, name: &str, abilities: &[Ability]) -> EntityId {
+fn holder<P: WorthProgram>(home: &Home<P>, name: &str, abilities: &[Ability]) -> EntityId {
     let who = entrant(home, name);
     let mut held = vec![Ability::Read];
     held.extend_from_slice(abilities);

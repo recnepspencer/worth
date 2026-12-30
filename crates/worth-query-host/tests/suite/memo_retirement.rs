@@ -95,7 +95,7 @@ fn cold<P: WorthProgram, Q: WorthProgram>(disk: &RamDisk, home: Home<P>) -> Home
     open(disk, config())
 }
 
-fn session<P>(home: &Home<P>) -> Session<P> {
+fn session<P: WorthProgram>(home: &Home<P>) -> Session<P> {
     home.session(principal(home, "presser", OWNER)).unwrap()
 }
 
@@ -124,7 +124,10 @@ where
     })
 }
 
-fn retire<P>(home: &Home<P>, limits: MemoSweepLimits) -> MemoRetirement {
+fn retire<P: worth_query_decl::WorthProgram>(
+    home: &Home<P>,
+    limits: MemoSweepLimits,
+) -> MemoRetirement {
     home.storage().retire_memos_within_budget(limits).unwrap()
 }
 

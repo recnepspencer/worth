@@ -43,19 +43,20 @@ pub struct GovernanceTx<'a, P, const WRITE: bool = true> {
     program: PhantomData<fn() -> P>,
 }
 
-impl<P> Home<P> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// Reads one governance snapshot exactly once, without a commit or WAL
     /// write. Use [`Self::govern`] for decisions that must still hold at publication.
     ///
     /// ```compile_fail,E0599
     /// use worth_query_host::{Error, Home};
-    /// fn change<P>(home: &Home<P>) -> Result<(), Error> {
+    /// fn change<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Result<(), Error> {
     ///     home.govern_read(|g| {
     ///         g.set_principal(b"reader", true)?;
     ///         Ok(())
     ///     })
     /// }
     /// ```
+    #[inline]
     pub fn govern_read<R, E: From<Error>>(
         &self,
         read: impl FnOnce(&mut GovernanceTx<'_, P, false>) -> Result<R, E>,
@@ -72,6 +73,7 @@ impl<P> Home<P> {
     /// authority: all of it lands or none does. Reads join its read set,
     /// so a commit that moves one runs `write` again on the new rows;
     /// [`Error::Contended`] after repeated losses.
+    #[inline]
     pub fn govern<R, E: From<Error>>(
         &self,
         write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
@@ -80,6 +82,7 @@ impl<P> Home<P> {
     }
 
     /// As [`Self::govern`], returning the durable publication receipt.
+    #[inline]
     pub fn govern_with_receipt<R, E: From<Error>>(
         &self,
         write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
@@ -272,7 +275,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 }
 
-impl<P> GovernanceTx<'_, P> {
+impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
     /// Registers the principal `key` names, active or deactivated.
     pub fn set_principal(&mut self, key: &[u8], active: bool) -> Result<PrincipalId, Error> {
         let principal = self.principal_id(key);

@@ -215,6 +215,7 @@ struct Upgrade;
 impl ProgramScope for Foreign {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
+    type Kind = worth_query_decl::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 
@@ -230,6 +231,7 @@ impl WorthProgram for Foreign {
 impl ProgramScope for Upgrade {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
+    type Kind = worth_query_decl::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 

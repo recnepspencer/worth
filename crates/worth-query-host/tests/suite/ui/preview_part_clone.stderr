@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `PreviewSnapshot<'a, P>` in the current scope
+ --> tests/suite/ui/preview_part_clone.rs:6:37
+  |
+6 |     let _ = preview.part::<Model>().clone();
+  |                                     ^^^^^ method not found in `PreviewSnapshot<'_, Model>`

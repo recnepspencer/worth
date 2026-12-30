@@ -25,10 +25,17 @@ fn decode(row: ReplicaRow, width: usize) -> Option<Option<Slots>> {
 
 impl<P> Session<P> {
     /// One disclosed view. Placement and progress are private to operators.
+    #[inline]
     pub fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<Entity, E>,
     {
+        self.inner.replicated_row::<E>(id)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn replicated_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
         // Secret summaries and reveal capabilities stay at the source.
         if E::FIELDS
             .iter()
@@ -41,6 +48,7 @@ impl<P> Session<P> {
         }
         self.pin()?.view(id)
     }
+
     fn remote_slots(&self, id: crate::EntityId) -> Result<Option<Option<Slots>>, Error> {
         let core = &self.core;
         core.require_open()?;
