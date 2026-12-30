@@ -41,7 +41,7 @@ pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };
 pub(crate) use split_lineage::{
-    missing_side, resolve_split, split_revival, SplitAction, SplitCandidate, SplitEvent,
+    missing_side, resolve_split, split_handoff, split_revival, SplitAction, SplitCandidate,
     SplitResolution, SplitSide,
 };
 

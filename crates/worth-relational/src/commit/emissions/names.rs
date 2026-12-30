@@ -6,10 +6,9 @@
 use super::import::Remap;
 use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
-use crate::kernel::{split_revival, SplitAction, SplitEvent};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
-    NameState, NamingBatch, OfEntity, PersistentName, Record,
+    NamingBatch, OfEntity, PersistentName,
 };
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
@@ -100,27 +99,13 @@ pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
 #[derive(Clone, Default)]
 pub(super) struct Set {
     pub(super) rows: Owned,
-    /// Still retired until this exact set settles. A later wave replaces the set.
-    pub(super) revivals: BTreeMap<Local, (EntityId, Record)>,
+    /// A lender can recover its emitted fields and links if the borrower drops out.
+    pub(super) image: Option<Box<super::Emissions>>,
     pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
     pub(super) renewals: Option<Box<super::write::Renewals>>,
 }
 
 impl Set {
-    /// Publish only reservations still backed by their exact final slot.
-    fn revive_splits(&mut self, tx: &mut Tx) -> Result<(), Error> {
-        for (local, (id, mut record)) in std::mem::take(&mut self.revivals) {
-            let pending = self.rows.get(&local) == Some(&id) && self.plans.contains_key(&local);
-            if split_revival(SplitEvent::Settle, pending) == SplitAction::Revive {
-                record.state = NameState::Live {
-                    holder: NameHolder::Entity(id),
-                };
-                tx.with_naming(|n| n.revive(record))?;
-            }
-        }
-        Ok(())
-    }
-
     /// A delayed birth occupies its slot before it has a holder.
     fn has_slot(&self, local: &Local) -> bool {
         self.rows.contains_key(local)
@@ -168,6 +153,7 @@ impl Set {
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
+    pub(super) reservations: super::reservations::Reservations,
     /// The departing row each subject held under a key.
     pub(super) departing: Departing,
     /// Each subject's rows and their names, as its last wave left them.
@@ -275,8 +261,10 @@ impl Pool {
         landed: &Landed,
         settled: &Settled,
     ) -> Result<(), Error> {
-        for set in self.plans.values_mut() {
-            set.revive_splits(tx)?;
+        for (&subject, set) in &self.plans {
+            for &child in set.rows.values() {
+                self.reservations.settle(tx, child, subject)?;
+            }
         }
         let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());

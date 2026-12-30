@@ -78,6 +78,10 @@ MERGE_REVIEW_INPUTS = (
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
 SPLIT_INPUTS = (
+    "crates/worth-relational/src/naming/gates.rs",
+    "crates/worth-relational/src/commit/tx_naming.rs",
+    "crates/worth-relational/src/commit/emissions.rs",
+    "crates/worth-relational/src/commit/emissions/reservations.rs",
     "crates/worth-relational/src/commit/emissions/names.rs",
     "crates/worth-relational/src/commit/emissions/boundary.rs",
     "crates/worth-relational/src/commit/emissions/landing/frontier.rs",

@@ -4,11 +4,15 @@ use super::*;
 
 /// Gives shelves new plans and the first shelf a crate, in one commit.
 pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
+    crate_on(w, 0, plans)
+}
+
+pub(super) fn crate_on(w: &World, at: usize, plans: &[(usize, &str)]) -> Result<(), Error> {
     w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
         for &(shelf, plan) in plans {
             d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
         }
-        d.set(w.shelves[0], Shelf::CRATES, text("c=box"))
+        d.set(w.shelves[at], Shelf::CRATES, text("c=box"))
     })
     .and_then(Acted::executed)
     .map(drop)
@@ -147,9 +151,67 @@ fn a_pending_split_child_cannot_be_claimed_by_two_subjects() {
     let names = w.names();
     let lives = parcels(&w.s);
     w.plan(&[(0, "")]).unwrap();
-    w.refuse(&[(0, "a<w#1"), (1, "c<w#1")], "missing prior key");
+    w.refuse(
+        &[(0, "a<w#1"), (1, "c<w#1")],
+        "multiple claims on a restored holder",
+    );
     assert!(w.names().is_empty());
     w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
     assert_eq!(w.names(), names);
     assert_eq!(parcels(&w.s), lives);
+}
+
+fn compare_handoff(at: usize, borrow: bool) {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    let other = 1 - at;
+    let (initial, single, waves, next) = if borrow {
+        ("a<w#1 b<w#2 z=zed", "a<w#1", "a<w#1 ~z=zed", "z=zed")
+    } else {
+        ("a<w#1 b<w#2", "other=o", "~a<w#1 ^other=o", "c<w#1")
+    };
+    w.plan(&[(0, initial)]).unwrap();
+    w.plan(&[(0, "")]).unwrap();
+    w.plan(&[(at, single), (other, next)]).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    w.plan(&[(0, ""), (1, "")]).unwrap();
+    w.runs.lock().unwrap().clear();
+    crate_on(&w, at, &[(at, waves), (other, next)]).unwrap();
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[at].id()), Some(&2));
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+}
+
+#[test]
+fn a_pending_split_passes_to_the_second_shelf_after_a_drop() {
+    compare_handoff(0, false);
+}
+
+#[test]
+fn a_pending_split_stays_on_the_first_shelf_after_a_rival_drops() {
+    compare_handoff(1, false);
+}
+
+#[test]
+fn a_pending_split_survives_a_birth_borrowed_by_the_second_shelf() {
+    compare_handoff(0, true);
+}
+
+#[test]
+fn a_pending_split_survives_a_birth_borrowed_by_the_first_shelf() {
+    compare_handoff(1, true);
+}
+
+#[test]
+fn a_pending_split_still_refuses_rivals_after_both_waves() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    w.plan(&[(0, "")]).unwrap();
+    let before = w.s.pin().unwrap().commit();
+    w.runs.lock().unwrap().clear();
+    let result = crated(&w, &[(0, "~a<w#1 ^x<w#1"), (1, "c<w#1")]);
+    assert_eq!(refusal(result), "multiple claims on a restored holder");
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&2));
+    assert_eq!(w.s.pin().unwrap().commit(), before);
+    assert!(w.names().is_empty());
 }

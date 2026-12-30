@@ -1,8 +1,7 @@
 // Assumptions & Code-Path Map
 // System guarantee. Safe combines NoCrossParentMix, NoIdentityTheft,
 // NoLiveAliasing, ReplacementStartsFresh, ExactRestoration, WaveInvariance
-// and NoLiveNameOnErasedRow. A unique
-// history can migrate. Ambiguous histories must leave both shelves alone.
+// NoLiveNameOnErasedRow and FinalClaims. A unique history can migrate. Ambiguous histories must leave both shelves alone.
 // Modeled Rust paths and assumptions
 // - Two subjects share one disclosure owner, output, table, scheme and key w.
 //   Environment supplies two distinct authored births and two typed sides.
@@ -32,16 +31,27 @@
 //   reserves a,b. The second keeps a alone or rebinds both as x,y. The
 //   split_revival decision in crates/worth-relational/src/kernel/split_lineage.rs
 //   checks reservation occupancy at claim, withdrawal and settlement.
-//   crates/worth-relational/src/commit/emissions/handoff.rs::Pending::withdraw_splits
+//   crates/worth-relational/src/commit/emissions/handoff.rs::Pending::withdraw_restored
 //   releases tentative slots. crates/worth-relational/src/commit/emissions/boundary.rs::Pending::settle
 //   selects final plans. crates/worth-relational/src/commit/emissions/names.rs::Pool::apply
-//   alone revives these children. liveTwo records the name resolving to shelf 0
+//   settles these children via Reservations::settle. liveTwo records the name resolving to shelf 0
 //   independently of the final row. EagerWaveReviveMutant publishes both
 //   in wave one, leaking b on drop or hiding both retired names on rename.
 //   witnessWaveDrop and witnessWaveRename exercise the unmutated paths.
+// - rival_drop and borrow_z start after full suppression. The crated shelf
+//   i and shelf 1-i both claim the same retired holder before i drops it.
+//   rival_final keeps both claims. The auxiliary authored births z and other
+//   are distinct from the split. Holder codes 3 and 4 identify their exact
+//   names and entities in the trace. The model abstracts physical loan order.
+//   crates/worth-relational/src/commit/emissions/reservations.rs::Reservations
+//   interns each holder for split_handoff and split_revival. Pending::borrow
+//   moves placement. Pending::return_loans restores a surviving lender's
+//   image. RefuseTentativeRival and WipeOnUnrelatedBorrow lose the survivor
+//   observed by witnessRivalDrop and witnessBorrow. witnessFinalRivals
+//   exercises refusal after both final plans retain the same claim.
 // Unmodeled Rust paths include import, merges, nested splits, consumed
 // descendants, renewable ordinal allocation, disclosure changes, persistence,
-// and competing simultaneous claims and other wave schedules. Reset in replay opens a new Home.
+// more than two claimants and other wave schedules. Reset in replay opens a new Home.
 // ITF trace split_lineage.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/quint_traces.rs::split_lineage_matches_committed_lives
@@ -52,11 +62,11 @@ module SplitLineage {
   type Shelf = { w: int, one: int, two: int }
   type St = { zero: Shelf, other: Shelf, first: bool, second: bool,
     refusal: int, theft: bool, exact: bool, fresh: bool, waveOk: bool,
-    liveTwo: int, renamed: bool, pairedWave: bool, returned: bool, handback: bool, last: str }
+    z: int, extra: int, finalOk: bool, liveTwo: int, renamed: bool, pairedWave: bool, returned: bool, handback: bool, last: str }
   pure val empty: Shelf = { w: 0, one: 0, two: 0 }
   pure val initial: St = { zero: empty, other: empty, first: false, second: false,
     refusal: 0, theft: false, exact: true, fresh: true, waveOk: true,
-    liveTwo: 0, renamed: false, pairedWave: false, returned: false, handback: false, last: "reset" }
+    z: -1, extra: 0, finalOk: true, liveTwo: 0, renamed: false, pairedWave: false, returned: false, handback: false, last: "reset" }
   pure def pair(p: int): Shelf = { w: 0, one: p, two: p }
   pure def at(st: St, i: int): Shelf = if (i == 0) st.zero else st.other
 
@@ -68,6 +78,10 @@ module SplitLineage {
             (if (i == 0) not(st.first) else not(st.second) and away.w != 2)
         else if (op == "replace_parent") i == 0 and st.first and not(st.second)
             and here == empty and away == empty
+        else if (op == "split_with_birth") i == 0 and here.w == 1 and away == empty and st.z == -1
+        else if (op == "rival_drop" or op == "rival_final" or op == "borrow_z")
+          here == empty and away == empty and st.first and not(st.second)
+            and (if (op == "borrow_z") st.z == 0 else st.z == -1)
         else if (op == "split") here.w != 0
         else if (op == "suppress_side") here.one != 0 and here.two != 0
         else if (op == "suppress_all") here.one != 0 or here.two != 0
@@ -88,14 +102,14 @@ module SplitLineage {
 
   // The live set is fixed at the opening of the commit. A wave can move a
   // sibling from held to left, but cannot turn it into a retired candidate.
-  pure def decide(st: St, i: int, op: str): St = {
+  pure def ordinary(st: St, i: int, op: str): St = {
     val here = at(st, i)
     val away = at(st, 1-i)
     val wave = op == "wave_drop_then_restore"
     val drop = op == "wave_restore_then_drop"
     val rename = op == "wave_restore_then_rename"
     val tentative = drop or rename
-    val split = op == "split"
+    val split = op == "split" or op == "split_with_birth"
     val restore = tentative or wave or op == "restore_one" or op == "restore_plan"
     val held = if (wave) empty else here
     val left = if (wave and defect != "ignoreLeft") here else empty
@@ -147,7 +161,9 @@ module SplitLineage {
     // The only history in the tentative-wave fixture is first. A single
     // final plan therefore has these exact lives and no refusal.
     val single = if (drop) { ...empty, one: 1 } else pair(1)
-    { zero: zero, other: other, liveTwo: liveTwo, renamed: rename and accepted,
+    // z = -1 before its birth, 0 when retired, shelf + 1 when placed.
+    val z = if (op == "split_with_birth") 1 else if (st.z == i+1) 0 else st.z
+    { zero: zero, other: other, z: z, extra: 0, finalOk: true, liveTwo: liveTwo, renamed: rename and accepted,
       first: st.first or (split and here.w == 1),
       second: st.second or (split and here.w == 2),
       refusal: refused,
@@ -164,6 +180,39 @@ module SplitLineage {
       last: op }
   }
 
+  // Each entry is the set of writers claiming one retired holder.
+  // The temporary loan of z cannot withdraw a claim on the split child.
+  pure def handoff(st: St, i: int, op: str): St = {
+    val borrow = op == "borrow_z"
+    val rival = op == "rival_final"
+    val both = Set(i, 1-i)
+    val firstWave = if (borrow) Set(i) else both
+    val zWave = if (borrow) both else Set()
+    val early = defect == "earlyRival" and firstWave.size() > 1
+    val lost = defect == "wipe" and zWave.size() > 1 and i == 0
+    val claims = if (lost) Set() else if (rival or borrow) firstWave else firstWave.exclude(Set(i))
+    val zClaims = zWave.exclude(Set(i))
+    val failed = early or claims.size() != 1
+    val refusal = if (early or claims.size() == 0) 1 else if (claims.size() > 1) 3 else 0
+    val child = { ...empty, one: 1 }
+    val zero = if (not(failed) and claims.contains(0)) child else empty
+    val other = if (not(failed) and claims.contains(1)) child else empty
+    val z = if (failed or not(borrow)) st.z else if (zClaims.contains(0)) 1 else 2
+    val extra = if (failed or borrow) 0 else i+1
+    // Independent single-wave oracle for the final published plans.
+    val expected = if (borrow) i else 1-i
+    val valid = if (rival) refusal == 3 and zero == empty and other == empty
+      else refusal == 0 and zero == (if (expected == 0) child else empty)
+        and other == (if (expected == 1) child else empty)
+        and (if (borrow) z == 2-i else extra == i+1)
+    { ...initial, first: st.first, second: st.second, zero: zero, other: other,
+      last: op, refusal: refusal, z: z, extra: extra, finalOk: valid, waveOk: valid }
+  }
+
+  pure def decide(st: St, i: int, op: str): St =
+    if (op == "rival_drop" or op == "rival_final" or op == "borrow_z") handoff(st, i, op)
+    else ordinary(st, i, op)
+
   pure def coherent(h: Shelf): bool = h.one == 0 or h.two == 0 or h.one == h.two
   pure def distinct(x: int, y: int): bool = x == 0 or x != y
   pure def noAlias(t: St): bool = distinct(t.zero.w, t.other.w)
@@ -175,7 +224,8 @@ module SplitLineage {
     nondet i = Set(0, 1).oneOf()
     nondet op = Set("birth", "split", "suppress_side", "suppress_all", "replace_parent",
       "restore_one", "restore_plan", "wave_drop_then_restore",
-      "wave_restore_then_drop", "wave_restore_then_rename").oneOf()
+      "wave_restore_then_drop", "wave_restore_then_rename", "split_with_birth",
+      "rival_drop", "rival_final", "borrow_z").oneOf()
     all { allowed(s, i, op), s' = decide(s, i, op) }
   }
   val NoCrossParentMix = coherent(s.zero) and coherent(s.other)
@@ -187,7 +237,13 @@ module SplitLineage {
   val WaveInvariance = s.waveOk
   val WaveRenameInvariance = s.last != "wave_restore_then_rename" or WaveInvariance
   val WavePairInvariance = not(s.pairedWave) or WaveInvariance
-  val Safe = NoCrossParentMix and NoIdentityTheft and NoLiveAliasing
+  val FinalClaims = s.finalOk
+  val RivalDrop = s.last != "rival_drop" or FinalClaims
+  val BorrowPreservesSplit = s.last != "borrow_z" or FinalClaims
+  val witnessRivalDrop = s.last == "rival_drop" and s.other.one == 1 and s.extra == 1
+  val witnessBorrow = s.last == "borrow_z" and s.zero.one == 1 and s.z == 2
+  val witnessFinalRivals = s.last == "rival_final" and s.refusal == 3
+  val Safe = FinalClaims and NoCrossParentMix and NoIdentityTheft and NoLiveAliasing
     and ReplacementStartsFresh and WaveInvariance and ExactRestoration and NoLiveNameOnErasedRow
   val witnessHandback = s.handback
   val witnessRemoteReturn = s.last == "restore_one" and s.zero == pair(1)
@@ -213,10 +269,13 @@ module IgnoreDepartingLocalSiblingMutant { import SplitLineage(defect = "ignoreL
 
 module EagerWaveReviveMutant { import SplitLineage(defect = "eager").* }
 
+module RefuseTentativeRival { import SplitLineage(defect = "earlyRival").* }
+module WipeOnUnrelatedBorrow { import SplitLineage(defect = "wipe").* }
+
 module SplitTrace {
   import SplitLineage(defect = "").*
   type State = { op: str, shelf: int, p: int, q: int, a: int, b: int, c: int, d: int,
-    x: int, y: int, liveTwo: int, refusal: int, first: bool, second: bool }
+    x: int, y: int, z0: int, z1: int, o0: int, o1: int, liveTwo: int, refusal: int, first: bool, second: bool }
   action start = init
   action replay(o: State): bool = if (o.op == "reset") start
     else all { allowed(s, o.shelf, o.op), s' = decide(s, o.shelf, o.op) }
@@ -224,6 +283,8 @@ module SplitTrace {
     Safe, s.last == o.op, s.refusal == o.refusal,
     s.first == o.first, s.second == o.second,
     s.liveTwo == o.liveTwo,
+    o.z0 == (if (s.z == 1) 3 else 0), o.z1 == (if (s.z == 2) 3 else 0),
+    o.o0 == (if (s.extra == 1) 4 else 0), o.o1 == (if (s.extra == 2) 4 else 0),
     if (s.renamed) o.a == 0 and o.b == 0 and s.zero == { w: o.p, one: o.x, two: o.y }
       else o.x == 0 and o.y == 0 and s.zero == { w: o.p, one: o.a, two: o.b },
     s.other == { w: o.q, one: o.c, two: o.d },

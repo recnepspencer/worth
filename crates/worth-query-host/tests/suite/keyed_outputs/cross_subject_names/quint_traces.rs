@@ -16,6 +16,20 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
         let plans = [(shelf, plan)];
         let result = match op {
             "reset" => Ok(()),
+            "rival_drop" | "borrow_z" => {
+                let next = if op == "borrow_z" {
+                    "z=zed"
+                } else if shelf == 0 {
+                    "c<w#1"
+                } else {
+                    "a<w#1"
+                };
+                w.runs.lock().unwrap().clear();
+                let outcome = waves::crate_on(&w, shelf, &[(shelf, plan), (1 - shelf, next)]);
+                assert_eq!(w.runs.lock().unwrap().get(&w.shelves[shelf].id()), Some(&2));
+                outcome
+            }
+            "rival_final" => w.plan(&[(0, plan), (1, "c<w#1")]).map(drop),
             "wave_drop_then_restore" | "wave_restore_then_drop" | "wave_restore_then_rename" => {
                 w.runs.lock().unwrap().clear();
                 let outcome = waves::crated(&w, &plans);
@@ -31,6 +45,7 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
             match refusal(result) {
                 "missing prior key" => 1,
                 "ambiguous split parent" => 2,
+                "multiple claims on a restored holder" => 3,
                 reason => panic!("unexpected refusal {reason}"),
             }
         };
@@ -46,7 +61,7 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
             let lineage = pin.lineage_of(id).unwrap().unwrap();
             let key = parcel.key.as_str();
             let side = match key {
-                "w" => 0,
+                "w" | "z" | "other" => 0,
                 "a" | "c" | "x" => 1,
                 "b" | "d" | "y" => 2,
                 _ => panic!("unexpected parcel {key}"),
@@ -56,10 +71,19 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
                 [p] if side != 0 => *p,
                 _ => panic!("unexpected lineage for {key}"),
             };
-            let life = roots.iter().position(|&p| parent == p).unwrap() + 1;
+            let life = match key {
+                "z" => 3,
+                "other" => 4,
+                _ => roots.iter().position(|&p| parent == p).unwrap() + 1,
+            };
             let identity = (lineage.name, id.id());
             if !lives.contains_key(&(life, side)) {
-                assert!(matches!(op, "birth" | "replace_parent" | "split"));
+                assert!(
+                    matches!(
+                        op,
+                        "birth" | "replace_parent" | "split" | "split_with_birth"
+                    ) || (op == "rival_drop" && key == "other")
+                );
                 assert!(lives
                     .values()
                     .all(|&(name, entity)| name != identity.0 && entity != identity.1));
@@ -84,6 +108,10 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
             ("d", "1/d"),
             ("x", "0/x"),
             ("y", "0/y"),
+            ("z0", "0/z"),
+            ("z1", "1/z"),
+            ("o0", "0/other"),
+            ("o1", "1/other"),
         ] {
             number(field, slots.remove(slot).unwrap_or(0));
         }
@@ -192,6 +220,28 @@ fn split_lineage_matches_committed_lives() {
                 ("split", 0, FIRST),
                 ("suppress_all", 0, ""),
                 (op, 0, plan),
+            ],
+        );
+    }
+    for (op, shelf, plan) in [
+        ("rival_drop", 0, "~a<w#1 ^other=o"),
+        ("rival_drop", 1, "~c<w#1 ^other=o"),
+        ("borrow_z", 0, "a<w#1 ~z=zed"),
+        ("borrow_z", 1, "c<w#1 ~z=zed"),
+        ("rival_final", 0, "a<w#1"),
+    ] {
+        let split = if op == "borrow_z" {
+            ("split_with_birth", 0, "a<w#1 b<w#2 z=zed")
+        } else {
+            ("split", 0, FIRST)
+        };
+        scenario(
+            &mut states,
+            &[
+                ("birth", 0, "w=first"),
+                split,
+                ("suppress_all", 0, ""),
+                (op, shelf, plan),
             ],
         );
     }

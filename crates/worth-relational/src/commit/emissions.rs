@@ -9,6 +9,7 @@ pub use import::Remap;
 mod landing;
 mod links;
 mod names;
+mod reservations;
 mod split;
 mod write;
 pub(super) use write::materialize;
@@ -166,7 +167,7 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
                 names.unclaimed.insert(child, erase(tx, child)?);
                 deleted.push(child);
             }
-            names.lent.retain(|(writer, _)| *writer != key);
+            names.cancel_loans(key)?;
         }
     }
     // A delayed root can be the entire set. No slot then called depart,
@@ -187,6 +188,7 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
 
 /// Erases the rows the wave left unclaimed, and the rows they emitted.
 pub(super) fn erase_unclaimed(tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
+    names.return_loans(tx)?;
     let mut erased = Vec::new();
     for (&child, stood) in names.unclaimed.iter_mut().filter(|(_, s)| s.is_empty()) {
         *stood = erase(tx, child)?;

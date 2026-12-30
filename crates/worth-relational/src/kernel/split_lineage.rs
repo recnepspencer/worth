@@ -8,11 +8,10 @@ use vstd::prelude::*;
 verus_items! {
     type Life = [u8; 32];
 
-    #[derive(Clone, Copy)]
-    pub(crate) enum SplitEvent { Claim, Withdraw, Settle }
+    type Writer = [u8; 16];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(crate) enum SplitAction { Reserve, Refuse, Release, Revive, Ignore }
+    pub(crate) enum SplitAction { Pending, Discard, Revive(Writer), Refuse }
 
     #[derive(Clone, Copy)]
     pub(crate) struct SplitSide {
@@ -35,26 +34,93 @@ verus_items! {
     }
 }
 
-// One retired holder. Claim sees pool-wide occupancy. Only the writer
-// holding the reservation can withdraw it or settle its final plan.
-verus_fn! {
-    pub(crate) fn split_revival(event: SplitEvent, pending: bool) -> (action: SplitAction);
-    ensures {
-        (action == SplitAction::Revive) <==> (event is Settle && pending),
-        (action == SplitAction::Reserve) <==> (event is Claim && !pending),
-        (action == SplitAction::Refuse) <==> (event is Claim && pending),
-        (action == SplitAction::Release) <==> (event is Withdraw && pending),
-        (action == SplitAction::Ignore) <==> (!(event is Claim) && !pending),
+// The handoff table interns each restored entity at one stable index.
+// A loan moves the physical row, never the lender's claim. Only a new
+// writer plan or retraction withdraws a claim.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(crate) open spec fn handoff_verdict(writers: Seq<Writer>, settling: bool) -> SplitAction {
+        if writers.len() == 0 { SplitAction::Discard }
+        else if !settling { SplitAction::Pending }
+        else if writers.len() == 1 { SplitAction::Revive(writers[0]) }
+        else { SplitAction::Refuse }
     }
-    body {
-        match event {
-            SplitEvent::Claim if pending => SplitAction::Refuse,
-            SplitEvent::Claim => SplitAction::Reserve,
-            SplitEvent::Withdraw if pending => SplitAction::Release,
-            SplitEvent::Settle if pending => SplitAction::Revive,
-            SplitEvent::Withdraw | SplitEvent::Settle => SplitAction::Ignore,
+
+    pub(crate) open spec fn handoff(old_row: Seq<Writer>, writer: Writer, remove: Option<usize>) -> Seq<Writer> {
+        match remove {
+            Some(i) => old_row.remove(i as int),
+            None => old_row.push(writer),
         }
     }
+}
+
+verus_fn! {
+    pub(crate) fn split_revival(writers: &Vec<Writer>, settling: bool) -> (action: SplitAction);
+    ensures { action == handoff_verdict(writers@, settling), }
+    body {
+        match writers.first() {
+            None => SplitAction::Discard,
+            Some(_) if !settling => SplitAction::Pending,
+            Some(_) if writers.len() > 1 => SplitAction::Refuse,
+            Some(writer) => SplitAction::Revive(*writer),
+        }
+    }
+}
+
+verus_fn! {
+    pub(crate) fn split_handoff(pool: &mut Vec<Vec<Writer>>, slot: usize, writer: Writer, remove: Option<usize>) -> (action: SplitAction);
+    requires {
+        slot < old(pool)@.len(),
+        match remove {
+            Some(i) => i < old(pool)@[slot as int]@.len() && old(pool)@[slot as int]@[i as int] == writer,
+            None => true,
+        },
+    }
+    ensures {
+        action == handoff_verdict(final(pool)@[slot as int]@, false),
+        action == SplitAction::Pending || action == SplitAction::Discard,
+        final(pool)@.len() == old(pool)@.len(),
+        final(pool)@[slot as int]@ == handoff(old(pool)@[slot as int]@, writer, remove),
+        forall|j: int| 0 <= j < old(pool)@.len() && j != slot ==>
+            #[trigger] final(pool)@[j] == old(pool)@[j],
+    }
+    body {
+        let Some(writers) = pool.get_mut(slot) else { return SplitAction::Refuse; };
+        match remove {
+            None => writers.push(writer),
+            Some(i) => { writers.remove(i); },
+        }
+        split_revival(writers, false)
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    proof fn unrelated_depart_preserves_reservation(before: Seq<Vec<Writer>>, after: Seq<Vec<Writer>>, a: int, z: int)
+        requires
+            0 <= a < before.len(), a != z, before.len() == after.len(),
+            forall|j: int| 0 <= j < before.len() && j != z ==> #[trigger] after[j] == before[j],
+        ensures handoff_verdict(after[a]@, true) == handoff_verdict(before[a]@, true), after[a]@ == before[a]@
+    {}
+
+    proof fn tentative_rival_then_drop_settles_to_survivor(a: Writer, b: Writer)
+        ensures ({
+            let one = handoff(Seq::empty(), a, None);
+            let both = handoff(one, b, None);
+            &&& handoff_verdict(both, false) == SplitAction::Pending
+            &&& handoff_verdict(handoff(both, a, Some(0)), true) == SplitAction::Revive(b)
+            &&& handoff_verdict(handoff(both, b, Some(1)), true) == SplitAction::Revive(a)
+        })
+    {}
+
+    proof fn two_final_claimants_refuse_at_settlement(writers: Seq<Writer>)
+        requires writers.len() >= 2
+        ensures handoff_verdict(writers, true) == SplitAction::Refuse
+    {}
+
+    proof fn zero_final_claimants_never_revive(a: Writer)
+        ensures handoff_verdict(handoff(seq![a], a, Some(0)), true) == SplitAction::Discard
+    {}
 }
 
 verus_fn! {
