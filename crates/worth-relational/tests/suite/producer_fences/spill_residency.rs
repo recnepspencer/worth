@@ -139,13 +139,13 @@ fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
             .derived(DerivedDecl::tracked(WINNER, move |reads, id| {
                 let changed = reads.get(id, OWNER)?.is_some();
                 if changed && charge_first {
-                    drop(reads.charge(1 << 30));
+                    let _ = reads.charge(1 << 30);
                 }
                 let input = reads.get(id, SCORE);
                 if changed {
                     assert!(input.is_err());
                     if !charge_first {
-                        drop(reads.charge(1 << 30));
+                        let _ = reads.charge(1 << 30);
                     }
                 }
                 Ok(DerivedOutput::Absent)

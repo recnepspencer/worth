@@ -1,6 +1,7 @@
 //! Alternative authored edges are part of the producer answer, including
 //! answers reused from an earlier rehearsal. Reporting never writes an edge.
-use super::{DerivedReads, Unproduced};
+use crate::derived::ProducerDefect;
+use super::{DerivedReads, ProducerStop};
 use worth_id::EntityId;
 
 impl DerivedReads<'_, '_> {
@@ -11,8 +12,8 @@ impl DerivedReads<'_, '_> {
         kind: u32,
         a: EntityId,
         b: EntityId,
-    ) -> Result<(), Unproduced> {
-        let invalid = || Unproduced::refused("invalid precedence alternatives");
+    ) -> Result<(), ProducerStop> {
+        let invalid = || ProducerDefect::InvalidEmission.into();
         if self.emission_failed {
             return Err(invalid());
         }

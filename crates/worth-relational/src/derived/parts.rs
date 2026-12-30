@@ -2,7 +2,7 @@
 //! each entry the target's settled state, plus canonical wire codecs for
 //! settled outputs and their recorded reads.
 
-use worth_id::Stamp;
+use worth_id::{SchemaAspectId, Stamp};
 use worth_ptree::PTree;
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
@@ -17,7 +17,7 @@ use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 use crate::regions::RowRegion;
 use crate::rows::{RowKey, StoredCell};
-use crate::schema::{Produced, ProducerFailure, StoredDerivedOutput};
+use crate::schema::{Author, Fault, Produced, ProducerFailure, Refusal, StoredDerivedOutput};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -25,7 +25,7 @@ pub(crate) type PartsTree = PTree<Target, Part, Footprint, PagedTreeStore<Target
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.derived_settled", 8)
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 9)
             .__derived_field("changed", Stamp::FINGERPRINT)
             .__derived_field("emissions", crate::schema::Emissions::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
@@ -54,19 +54,13 @@ impl PageCodec for Settled {
     }
 }
 
-/// Whether `produced` can be a settled output. A stop, or a failed, denied or
-/// out-of-order read, ends a producer before its later inputs, so what it
-/// recorded is not all it reads.
+/// Whether `produced` can be a settled output. A stop, a defect, or a failed or
+/// denied read ends a producer before its later inputs, so what it recorded
+/// is not all it reads.
 fn settles(produced: &Produced) -> bool {
     match produced {
-        Ok(_) | Err(ProducerFailure::Refused(_)) => true,
-        Err(
-            ProducerFailure::ReachIncomplete(..)
-            | ProducerFailure::Stopped(_)
-            | ProducerFailure::Store(_)
-            | ProducerFailure::Undisclosed
-            | ProducerFailure::Order(_),
-        ) => false,
+        Ok(_) => true,
+        Err(failure) => matches!(failure.fault, Fault::Refused(_)),
     }
 }
 
@@ -93,18 +87,15 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             }
             out.write(fields)
         }
-        Err(
-            ProducerFailure::ReachIncomplete(..)
-            | ProducerFailure::Stopped(_)
-            | ProducerFailure::Store(_)
-            | ProducerFailure::Undisclosed
-            | ProducerFailure::Order(_),
-        ) => Err(ValueError::NonCanonical {
-            reason: "a stop or a failed, denied or out-of-order read is never a settled output",
-        }),
-        Err(ProducerFailure::Refused(reason)) => {
+        Err(ProducerFailure { author, fault }) => {
+            let Fault::Refused(refusal) = fault else {
+                return Err(ValueError::NonCanonical {
+                    reason: "a stop, a defect or a failed or denied read is never a settled output",
+                });
+            };
             out.write_tag_u8(2);
-            out.write(reason)
+            out.write(&(author.subject, author.output.get()))?;
+            out.write(refusal.column())
         }
         Ok((StoredDerivedOutput::Absent, rows)) => {
             if rows.is_empty() {
@@ -133,7 +124,16 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             StoredDerivedOutput::Inline(input.read()?),
             Default::default(),
         )),
-        2 => Err(ProducerFailure::Refused(input.read()?)),
+        2 => {
+            let (subject, output): (_, u32) = input.read()?;
+            Err(ProducerFailure {
+                author: Author {
+                    subject,
+                    output: SchemaAspectId::new(output),
+                },
+                fault: Fault::Refused(Refusal::admit(input.read()?)?),
+            })
+        }
         3 => Ok((StoredDerivedOutput::Absent, Default::default())),
         4 => {
             let rows = read_rows(input)?;

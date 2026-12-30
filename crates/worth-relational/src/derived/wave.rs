@@ -8,10 +8,10 @@ use worth_signal::NodeId;
 
 use super::rehearsal::Parts;
 use super::state::GraphReads;
-use super::{signal, DerivedReport, DerivedState};
+use super::{signal, DerivedReport, DerivedState, ProducerDefect};
 use crate::indexes::{IndexSet, Probes};
-use crate::rows::RowSpace;
-use crate::schema::{Parents, Produced, ProducerFailure, Schema};
+use crate::rows::{RowSpace, NO_ITEM, PRESENCE};
+use crate::schema::{Author, Fault, Parents, Produced, ProducerFailure, Schema};
 use crate::Error;
 
 mod dag;
@@ -82,8 +82,13 @@ impl DerivedState {
                 return Ok((value, None));
             }
             let Some(compute) = ready.get(&node) else {
-                let fault = ProducerFailure::Refused("unknown wave target".into());
-                return Ok((Err(fault), None));
+                // Only a wave's own nodes are evaluated.
+                let author = Author {
+                    subject: NO_ITEM,
+                    output: PRESENCE,
+                };
+                let fault = Fault::Defect(ProducerDefect::Undeclared);
+                return Ok((Err(ProducerFailure { author, fault }), None));
             };
             let (value, probes) = match parents {
                 Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),

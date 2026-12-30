@@ -13,7 +13,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 use worth_id::EntityId;
 use worth_ptree::Aabb;
-use worth_relational::{EmittedEndpoint, LoggedDelta, NamingScheme, Unproduced};
+use worth_relational::{EmittedEndpoint, LoggedDelta, NamingScheme};
 use worth_value::{DeleteRule, InlineBytes};
 const CHILD: SchemaAspectId = SchemaAspectId::new(64);
 const STRONG: u32 = 61;
@@ -267,13 +267,13 @@ fn projected_items(root: SchemaBuilder, probe: Probe, overlap: Arc<Overlap>) -> 
             Probe::Spatial | Probe::NeedsHit | Probe::History | Probe::Child => {
                 let hits = reads.probe_owned(owner, GRID, unit_cube(x).0)?;
                 if matches!(probe, Probe::NeedsHit) && rank > 1 && hits.is_empty() {
-                    return Err(Unproduced::refused("missing predecessor"));
+                    return Err(refused("missing predecessor"));
                 }
                 if matches!(probe, Probe::Child) {
                     for hit in &hits {
                         let child = reads.get(*hit, CHILD)?;
                         if child.as_deref() != Some(&[Value::UInt(1)]) {
-                            return Err(Unproduced::refused("child not settled"));
+                            return Err(refused("child not settled"));
                         }
                     }
                 }

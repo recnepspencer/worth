@@ -2,10 +2,11 @@
 mod point;
 mod predecessor;
 
+use crate::derived::ProducerDefect;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::{DerivedReads, ProbeRows, Unproduced};
+use super::{DerivedReads, ProbeRows, ProducerStop, Unproduced};
 use crate::rows::{RowKey, Scope};
 
 use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, IndexDecl, IndexQuery, Order};
@@ -72,32 +73,30 @@ impl RowKey {
     }
 }
 
-const OUT_OF_ORDER: &str = "a producer read outside its strict predecessor order";
-const MIXED_GRID: &str = "a producer probed a grid in another box encoding";
-
 #[derive(Clone, Copy)]
 pub(super) struct Position {
     rank: u64,
     level: u16,
 }
 
-fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
+fn authored_rank(cell: Option<&[Value]>) -> Result<u64, ProducerDefect> {
     match cell {
         Some([Value::UInt(rank)]) => Ok(*rank),
-        _ => Err(Unproduced::refused("missing or invalid authored rank")),
+        _ => Err(ProducerDefect::MissingRow),
     }
 }
 
 impl DerivedReads<'_, '_> {
-    fn subject_rank(&mut self, field: SchemaAspectId) -> Result<u64, Unproduced> {
+    fn subject_rank(&mut self, field: SchemaAspectId) -> Result<u64, ProducerStop> {
         if self.schema.emitted(self.subject.table()) {
             self.admit_fields(field)?;
             self.inherited_rank(self.subject)?
                 .map(|r| r.rank)
-                .ok_or_else(|| Unproduced::refused("missing inherited rank"))
+                .ok_or_else(|| self.defect(ProducerDefect::MissingRow))
         } else {
             let root = self.authored_root(self.subject)?;
-            authored_rank(self.get(root, field)?.as_deref())
+            let cell = self.get(root, field)?;
+            authored_rank(cell.as_deref()).map_err(|d| self.defect(d))
         }
     }
 
@@ -109,7 +108,7 @@ impl DerivedReads<'_, '_> {
         if let Some((key, payload)) = child {
             return match &decl.child_producer {
                 Some(run) => run(self, self.subject, key, payload),
-                None => Err(Unproduced::refused("missing child producer")),
+                None => Err(self.defect(ProducerDefect::Undeclared).into()),
             };
         }
         if let Order::Ranked { field, .. } = decl.order {
@@ -133,7 +132,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// The writer's authored position, inherited through emitted subjects.
-    pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
+    pub fn rank(&mut self) -> Result<Option<u64>, ProducerStop> {
         if let Some(Position { rank, .. }) = self.position {
             return Ok(Some(rank));
         }
@@ -146,20 +145,20 @@ impl DerivedReads<'_, '_> {
     pub(crate) fn inherited_rank(
         &mut self,
         id: EntityId,
-    ) -> Result<Option<crate::rows::RootRank>, Unproduced> {
+    ) -> Result<Option<crate::rows::RootRank>, ProducerStop> {
         self.tracked(&crate::rows::source_record(id))?
             .as_ref()
             .map(crate::rows::EmissionSource::decode)
             .transpose()
             .map(|rank| rank.and_then(|source| source.rank))
-            .map_err(|_| Unproduced::refused("invalid inherited rank"))
+            .map_err(|_| self.defect(ProducerDefect::Codec))
     }
 
-    pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
+    pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), ProducerStop> {
         let table = self
             .schema
             .aspect(aspect)
-            .map_err(|_| Unproduced::refused("unknown aspect"))?
+            .map_err(|_| self.defect(ProducerDefect::Undeclared))?
             .table();
         let derived = self.schema.produces(aspect);
         if self.position.is_none()
@@ -173,24 +172,17 @@ impl DerivedReads<'_, '_> {
             return self.check_range_writer(derived.then_some(aspect));
         }
         if derived || self.schema.emitted(table) || self.schema.rank_field(table).is_some() {
-            self.standing.get_or_insert(OUT_OF_ORDER);
-            return Err(Unproduced::refused("use earlier to scan ranked subjects"));
+            return Err(self.out_of_order());
         }
         Ok(())
     }
 
     /// Latch a refused host lookup even if a producer catches the error.
-    pub fn out_of_order(&mut self) -> Unproduced {
-        self.refuse_standing(OUT_OF_ORDER)
+    pub fn out_of_order(&mut self) -> ProducerStop {
+        self.defect(ProducerDefect::OutOfOrder)
     }
 
-    /// Refuses the output with `reason` even if the callback catches it.
-    pub fn refuse_standing(&mut self, reason: &'static str) -> Unproduced {
-        self.standing.get_or_insert(reason);
-        Unproduced::refused(reason)
-    }
-
-    fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
+    fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), ProducerStop> {
         if let Some(output) = writer
             && !self.schema.completed_before(output, self.output)
         {
@@ -203,7 +195,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         writer: SchemaAspectId,
         earlier: bool,
-    ) -> Result<Option<u64>, Unproduced> {
+    ) -> Result<Option<u64>, ProducerStop> {
         let Some(position) = self.position else {
             self.check_range_writer(Some(writer))?;
             return Ok(Some(u64::MAX));
@@ -239,7 +231,7 @@ impl DerivedReads<'_, '_> {
         owner: EntityId,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Vec<EntityId>, Unproduced> {
+    ) -> Result<Vec<EntityId>, ProducerStop> {
         let mut ids = Vec::new();
         self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids, None), false)?;
         Ok(ids)
@@ -252,7 +244,7 @@ impl DerivedReads<'_, '_> {
         owner: EntityId,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Vec<EntityId>, Unproduced> {
+    ) -> Result<Vec<EntityId>, ProducerStop> {
         let mut ids = Vec::new();
         self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids, None), true)?;
         Ok(ids)
@@ -264,11 +256,9 @@ impl DerivedReads<'_, '_> {
         owner: EntityId,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         if !matches!(query, IndexQuery::Neighbor { .. }) {
-            return Err(Unproduced::refused(
-                "expected an ordered predecessor or successor",
-            ));
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         let mut first = None;
         self.read_partition(owner, aspect, query, ProbeRows::First(&mut first), false)?;
@@ -282,25 +272,25 @@ impl DerivedReads<'_, '_> {
         query: IndexQuery,
         rows: ProbeRows<'_>,
         earlier: bool,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.admit_fields(aspect)?;
         let index = self
             .schema
             .aspect(aspect)
-            .map_err(|_| Unproduced::refused("unknown index"))?;
+            .map_err(|_| self.defect(ProducerDefect::Undeclared))?;
         let table = index.table();
         if matches!(rows, ProbeRows::All(_, Some(_))) && !self.schema.emitted(table) {
-            return Err(Unproduced::refused("expected an index on emitted rows"));
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         if let Some(rank) = self.schema.rank_field(table) {
             self.admit_fields(rank)?;
         }
         let Some(class) = self.schema.classes().child(table) else {
-            return Err(Unproduced::refused("probe requires a disclosure partition"));
+            return Err(self.defect(ProducerDefect::OutsideClass));
         };
         let partition = self.schema.index_owner(aspect);
         if class.owner != owner.table() || partition.is_none() || partition != class.reference {
-            return Err(Unproduced::refused("incorrect index partition"));
+            return Err(self.defect(ProducerDefect::OutsideClass));
         }
         let mut indexes = self.schema.indexes().iter();
         if !indexes.any(|decl| match (decl, &query) {
@@ -312,7 +302,7 @@ impl DerivedReads<'_, '_> {
             | (IndexDecl::Ordered { .. }, IndexQuery::Neighbor { .. }) => decl.aspect() == aspect,
             (..) => false,
         }) {
-            return Err(Unproduced::refused("probe requires its index"));
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         let mut limit = match self.position {
             Some(Position { .. })
@@ -363,10 +353,9 @@ impl DerivedReads<'_, '_> {
             return Err(self.out_of_order());
         }
         let disclosed = self.subject_discloser()? == Some(owner);
-        let probe = self
-            .probe
-            .as_mut()
-            .ok_or_else(|| Unproduced::refused("index outside settlement"))?;
+        let Some(probe) = self.probe.as_mut() else {
+            return Err(self.out_of_order());
+        };
         // No rank precedes the first, so its own stage shows it nothing.
         let (true, Some(limit)) = (disclosed, limit) else {
             return Ok(());
@@ -377,14 +366,11 @@ impl DerivedReads<'_, '_> {
                 let read = self.reads.region(self.source, region);
                 self.record(read)
             }
-            Err(crate::Error::Store(e)) => Err(self.unavailable(e)),
+            // A grid in another box encoding is a malformed argument.
             Err(crate::Error::Ptree(worth_ptree::Error::MixedEncoding)) => {
-                Err(self.refuse_standing(MIXED_GRID))
+                Err(self.defect(ProducerDefect::Codec))
             }
-            Err(error) => {
-                self.standing.get_or_insert(OUT_OF_ORDER);
-                Err(Unproduced::refused(error.to_string()))
-            }
+            Err(error) => Err(self.fault(error, ProducerDefect::OutOfOrder)),
         }
     }
 }

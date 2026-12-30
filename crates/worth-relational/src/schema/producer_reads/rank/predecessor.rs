@@ -1,22 +1,23 @@
 //! What a ranked reader sees of the ranks before it: the whole prefix, or one
 //! edge to an input, including its absence.
-use super::{DerivedReads, IndexQuery, Position, ProbeRows, Unproduced};
+use crate::derived::ProducerDefect;
+use super::{DerivedReads, IndexQuery, Position, ProbeRows, ProducerStop};
 use crate::rows::RowKey;
 use worth_id::{EntityId, SchemaAspectId};
 
 impl DerivedReads<'_, '_> {
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
-    pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
+    pub fn earlier(&mut self) -> Result<Vec<EntityId>, ProducerStop> {
         let Some(Position { rank, .. }) = self.position else {
-            return Err(Unproduced::refused("earlier requires a ranked producer"));
+            return Err(self.defect(ProducerDefect::Undeclared));
         };
         let Some(last) = rank.checked_sub(1) else {
             return Ok(Vec::new());
         };
         let cluster = self
             .placement(self.subject)?
-            .ok_or_else(|| Unproduced::refused("missing ranked subject"))?
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?
             .cluster;
         if !self.admit_cluster(cluster)? {
             return Ok(Vec::new());
@@ -24,7 +25,7 @@ impl DerivedReads<'_, '_> {
         let field = self
             .schema
             .rank_field(self.subject.table())
-            .ok_or_else(|| Unproduced::refused("missing rank projection"))?;
+            .ok_or_else(|| self.defect(ProducerDefect::Undeclared))?;
         self.admit_fields(field)?;
         let key = |at| RowKey::rank_key(cluster, self.subject.table(), field, at);
         let mut ids = Vec::new();
@@ -32,12 +33,12 @@ impl DerivedReads<'_, '_> {
             ids.extend(crate::rows::named(row));
         })?;
         if worth_id::usize_to_u64(ids.len()) != count {
-            return Err(Unproduced::refused("invalid rank projection"));
+            return Err(self.defect(ProducerDefect::Codec));
         }
         Ok(ids)
     }
 
-    pub(super) fn reader_root(&mut self) -> Result<EntityId, Unproduced> {
+    pub(super) fn reader_root(&mut self) -> Result<EntityId, ProducerStop> {
         if !self.schema.emitted(self.subject.table()) {
             return self.authored_root(self.subject);
         }
@@ -46,7 +47,7 @@ impl DerivedReads<'_, '_> {
             .ok_or_else(|| self.out_of_order())
     }
 
-    pub(crate) fn predecessor(&mut self, kind: u32, id: EntityId) -> Result<bool, Unproduced> {
+    pub(crate) fn predecessor(&mut self, kind: u32, id: EntityId) -> Result<bool, ProducerStop> {
         let Some(position @ Position { .. }) = self.position else {
             return Err(self.out_of_order());
         };
@@ -58,7 +59,7 @@ impl DerivedReads<'_, '_> {
                 && r.to() == id.table()
         }) || self.schema.link_emitter(kind).is_some()
         {
-            return Err(self.refuse_standing("expected an authored acyclic dependency"));
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         if !self.disclosed_with_subject(id)? || !self.has_edge(subject, kind, id)? {
             return Ok(false);
@@ -79,7 +80,7 @@ impl DerivedReads<'_, '_> {
         id: EntityId,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Vec<EntityId>, Unproduced> {
+    ) -> Result<Vec<EntityId>, ProducerStop> {
         let mut ids = Vec::new();
         if self.predecessor(kind, id)? {
             let owner = self.subject_scope()?;

@@ -1,0 +1,255 @@
+//! A callback ends in one of two ways: it refuses in its own domain, or it
+//! stops because the platform could not give it an answer. The evaluation
+//! latches every stop, so catching one never turns it into an output.
+use std::sync::Arc;
+
+use worth_id::{EntityId, SchemaAspectId};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, WorthBinaryValue};
+
+use super::{DerivedReads, Pending};
+use crate::derived::ProducerDefect;
+
+/// Ends a callback without an answer. The evaluation keeps the reason a
+/// read gives, whatever the callback makes of this.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ProducerStop(Cause);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Cause {
+    /// The evaluation already holds why.
+    Latched,
+    /// Work outside the evaluation stopped the callback.
+    Local(worth_exec::Error),
+    Defect(ProducerDefect),
+}
+
+impl From<worth_exec::Error> for ProducerStop {
+    fn from(stop: worth_exec::Error) -> Self {
+        Self(Cause::Local(stop))
+    }
+}
+
+impl From<ProducerDefect> for ProducerStop {
+    fn from(defect: ProducerDefect) -> Self {
+        Self(Cause::Defect(defect))
+    }
+}
+
+/// A producer's domain refusal as the graph holds it: one framed column of
+/// its declared refusal type, opened only once its author is disclosed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Refusal(InlineBytes);
+
+impl Refusal {
+    /// A refusal is evidence, not output.
+    pub const MAXIMUM_BYTES: usize = 4096;
+
+    pub fn encode<R: WorthBinaryValue>(refusal: &R) -> Result<Self, ProducerStop> {
+        let column = encode_column(refusal).map_err(|_| ProducerDefect::Codec)?;
+        let bytes = column.into_vec();
+        if bytes.len() > Self::MAXIMUM_BYTES {
+            return Err(ProducerDefect::RefusalTooLarge { bytes: bytes.len() }.into());
+        }
+        Ok(Self(
+            InlineBytes::try_new(bytes).map_err(|_| ProducerDefect::Codec)?,
+        ))
+    }
+
+    /// Refuses the bytes of any other type or layout.
+    pub fn decode<R: WorthBinaryValue>(&self) -> Result<R, worth_value::Error> {
+        decode_admitted(self.0.as_bytes(), DecodeBudget::STORED)
+    }
+
+    /// The framed column, for a store that keeps it unopened.
+    pub fn column(&self) -> &InlineBytes {
+        &self.0
+    }
+
+    pub(crate) fn admit(column: InlineBytes) -> Result<Self, worth_value::Error> {
+        if column.as_bytes().len() > Self::MAXIMUM_BYTES {
+            return Err(worth_value::Error::OutOfRange {
+                what: "producer refusal bytes",
+            });
+        }
+        Ok(Self(column))
+    }
+}
+
+/// Why a callback gave no output.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Unproduced {
+    Refused(Refusal),
+    Stopped(ProducerStop),
+}
+
+impl From<ProducerStop> for Unproduced {
+    fn from(stop: ProducerStop) -> Self {
+        Self::Stopped(stop)
+    }
+}
+
+impl From<ProducerDefect> for Unproduced {
+    fn from(defect: ProducerDefect) -> Self {
+        Self::Stopped(defect.into())
+    }
+}
+
+/// The output that failed. A reader of a failed output keeps its author.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Author {
+    pub(crate) subject: EntityId,
+    pub(crate) output: SchemaAspectId,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ProducerFailure {
+    pub(crate) author: Author,
+    pub(crate) fault: Fault,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Fault {
+    /// The request was stopped or passed its budget while the producer ran.
+    /// The graph refuses the evaluation with the same stop, so no node ever
+    /// holds this and nothing stores it.
+    Stopped(worth_exec::Error),
+    /// An unreadable input. Keep the failure on its output until disclosure.
+    Store(Arc<worth_store::Error>),
+    ReachIncomplete(&'static str, crate::TraversalLimit),
+    Undisclosed,
+    Defect(ProducerDefect),
+    Refused(Refusal),
+}
+
+impl ProducerFailure {
+    /// Whether other prior slots or a warmer attempt may decide otherwise. An
+    /// illegal order is a fact of the program, and nothing answers a stop.
+    pub(crate) fn revisable(&self) -> bool {
+        match &self.fault {
+            Fault::Refused(_) => true,
+            Fault::Defect(defect) => *defect != ProducerDefect::OutOfOrder,
+            Fault::Stopped(_)
+            | Fault::Store(_)
+            | Fault::ReachIncomplete(..)
+            | Fault::Undisclosed => false,
+        }
+    }
+
+    /// Whether the failure stands even while an input is still pending.
+    fn precedes_waits(&self) -> bool {
+        match &self.fault {
+            Fault::Stopped(_)
+            | Fault::Store(_)
+            | Fault::ReachIncomplete(..)
+            | Fault::Undisclosed => true,
+            Fault::Defect(_) | Fault::Refused(_) => false,
+        }
+    }
+
+    /// An interruption outranks a withheld input, which outranks a refusal.
+    /// The first of a rank stands.
+    fn outranks(&self, held: &Self) -> bool {
+        let rank = |failure: &Self| match &failure.fault {
+            Fault::Stopped(_) | Fault::Store(_) | Fault::ReachIncomplete(..) => 0,
+            Fault::Undisclosed => 1,
+            Fault::Defect(_) | Fault::Refused(_) => 2,
+        };
+        rank(self) < rank(held)
+    }
+}
+
+/// What a callback cannot catch: every failure of its reads, and a wait.
+#[derive(Default)]
+pub(super) struct Latches {
+    failure: Option<ProducerFailure>,
+    pending: Option<Pending>,
+}
+
+impl Latches {
+    pub(super) fn unreadable(&self) -> bool {
+        matches!(&self.failure, Some(held) if matches!(held.fault, Fault::Store(_)))
+    }
+
+    /// Whether another run over other prior slots could still answer.
+    pub(super) fn revisable(&self) -> bool {
+        self.pending.is_none() && (self.failure.as_ref()).is_none_or(ProducerFailure::revisable)
+    }
+
+    pub(super) fn is_refused(&self) -> bool {
+        self.failure.is_some()
+    }
+
+    pub(super) fn settle(self) -> Result<Option<ProducerFailure>, Pending> {
+        match (self.failure, self.pending) {
+            (Some(failure), Some(_)) if failure.precedes_waits() => Ok(Some(failure)),
+            (_, Some(wait)) => Err(wait),
+            (failure, None) => Ok(failure),
+        }
+    }
+}
+
+impl DerivedReads<'_, '_> {
+    pub(super) fn author(&self) -> Author {
+        Author {
+            subject: self.subject,
+            output: self.output,
+        }
+    }
+
+    pub(super) fn latch(&mut self, failure: ProducerFailure) -> ProducerStop {
+        let held = &mut self.latches.failure;
+        if held.as_ref().is_none_or(|held| failure.outranks(held)) {
+            *held = Some(failure);
+        }
+        ProducerStop(Cause::Latched)
+    }
+
+    pub(super) fn fail(&mut self, fault: Fault) -> ProducerStop {
+        let author = self.author();
+        self.latch(ProducerFailure { author, fault })
+    }
+
+    /// Refuses the output for a broken contract, even if the callback
+    /// catches the stop.
+    pub fn defect(&mut self, defect: ProducerDefect) -> ProducerStop {
+        self.fail(Fault::Defect(defect))
+    }
+
+    /// Stops the callback for what the evaluation already holds.
+    pub(super) fn latched(&self) -> ProducerStop {
+        ProducerStop(Cause::Latched)
+    }
+
+    /// An error of the engine under a read: an interruption keeps its kind.
+    pub(super) fn fault(&mut self, error: crate::Error, defect: ProducerDefect) -> ProducerStop {
+        match error {
+            crate::Error::Store(fault) => self.unavailable(fault),
+            crate::Error::Exec(stop) => self.fail(Fault::Stopped(stop)),
+            _ => self.defect(defect),
+        }
+    }
+
+    pub(super) fn unavailable(&mut self, fault: worth_store::Error) -> ProducerStop {
+        self.fail(Fault::Store(Arc::new(fault)))
+    }
+
+    pub(super) fn record<T>(&mut self, read: Result<T, Pending>) -> Result<T, ProducerStop> {
+        read.map_err(|wait| {
+            self.latches.pending.get_or_insert(wait);
+            ProducerStop(Cause::Latched)
+        })
+    }
+
+    /// What `stop` ends this evaluation with, once nothing is latched. A stop
+    /// of other work is the request's own only if that is stopped too.
+    pub(super) fn stopped(&mut self, stop: ProducerStop) -> Fault {
+        match stop.0 {
+            Cause::Defect(defect) => Fault::Defect(defect),
+            Cause::Latched => Fault::Defect(ProducerDefect::LocalStopEscaped),
+            Cause::Local(_) => match self.reads.charge(0) {
+                Err(stop) => Fault::Stopped(stop),
+                Ok(()) => Fault::Defect(ProducerDefect::LocalStopEscaped),
+            },
+        }
+    }
+}

@@ -34,7 +34,6 @@ struct Writer {
     root: EntityId,
     partition: u64,
 }
-const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
     let (rank, root) = if schema.inherits_rank(id.table()) {
@@ -60,6 +59,8 @@ pub(crate) struct Discoveries {
     /// The edges found since the prefix last looked.
     pub(crate) fresh: Vec<(Item, Item)>,
     retry: Vec<Target>,
+    /// The first reader found to rest on a rank that is not strictly earlier.
+    pub(crate) out_of_order: Option<Target>,
 }
 
 impl Discoveries {
@@ -71,7 +72,8 @@ impl Discoveries {
         work: &Work,
     ) -> Result<(), Error> {
         if writer.0 >= reader.0 {
-            return Err(Error::Producer(STRICT_PREFIX.into()));
+            self.out_of_order = self.out_of_order.or(retry);
+            return Ok(());
         }
         if self.edges.insert((writer, reader)) {
             let bytes = std::mem::size_of::<(Item, Item)>();

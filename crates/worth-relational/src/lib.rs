@@ -64,7 +64,7 @@ pub use commit::{
 };
 
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
+pub use derived::{DepartingRow, DerivedReport, ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -79,7 +79,6 @@ pub use git::{
     HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
-pub use kernel::{report_refusal, RefusalReport};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
     HomeStageSpec, ProtectionCheck, SourceRead,
@@ -100,7 +99,7 @@ pub use schema::{
     GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl,
     InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, LinkInputs, LinkedInput,
     LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem,
-    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove, RelationDecl,
+    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, ProducerStop, Reach, RefMove, Refusal, RelationDecl,
     RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
     TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };

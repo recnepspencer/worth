@@ -6,12 +6,13 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProducerStop};
+use crate::derived::ProducerDefect;
 use crate::rows::{decode_witnesses, out_range, witness_list};
 use crate::schema::{IndexQuery, LinkedInput, PairInputs};
 
 impl DerivedReads<'_, '_> {
-    fn pair_inputs(&mut self) -> Result<Arc<PairInputs>, Unproduced> {
+    fn pair_inputs(&mut self) -> Result<Arc<PairInputs>, ProducerStop> {
         let producer = self.schema.producer(self.output);
         match producer.and_then(|(_, decl)| decl.pairs.clone()) {
             Some(pairs) => Ok(pairs),
@@ -24,7 +25,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         end: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         let pairs = self.pair_inputs()?;
         if !pairs.ends.iter().any(|end| end.reads(aspect)) {
             return Err(self.undisclosed_link());
@@ -34,7 +35,7 @@ impl DerivedReads<'_, '_> {
 
     /// Engine only: every entry of the right index that `query` covers,
     /// whoever owns it. No callback, error or statistic may tell of them.
-    pub fn pair_partners(&mut self, query: IndexQuery) -> Result<Vec<EntityId>, Unproduced> {
+    pub fn pair_partners(&mut self, query: IndexQuery) -> Result<Vec<EntityId>, ProducerStop> {
         let pairs = self.pair_inputs()?;
         let [_, right] = &pairs.ends;
         self.region(None, right.index, query)
@@ -47,7 +48,7 @@ impl DerivedReads<'_, '_> {
         partner: EntityId,
         (row, aspect): (EntityId, SchemaAspectId),
         restricted: bool,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         let pairs = self.pair_inputs()?;
         let declared =
             pairs.fields.contains(&aspect) || (restricted && pairs.detail.contains(&aspect));
@@ -64,7 +65,7 @@ impl DerivedReads<'_, '_> {
         partner: EntityId,
         from: EntityId,
         input: LinkedInput,
-    ) -> Result<Option<Value>, Unproduced> {
+    ) -> Result<Option<Value>, ProducerStop> {
         self.pair_inputs()?;
         let of_row = (self.schema.relation(input.relation)).is_ok_and(|r| r.from() == from.table());
         if !self.schema.declares_input(self.output, input)
@@ -82,7 +83,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Whether every witness of `row` is one of the pair's.
-    fn witnesses(&mut self, partner: EntityId, row: EntityId) -> Result<bool, Unproduced> {
+    fn witnesses(&mut self, partner: EntityId, row: EntityId) -> Result<bool, ProducerStop> {
         if row == self.subject || row == partner {
             return Ok(true);
         }
@@ -93,13 +94,13 @@ impl DerivedReads<'_, '_> {
     }
 
     /// The authored rows behind `row`, itself when it is one of them.
-    fn authored(&mut self, row: EntityId) -> Result<BTreeSet<EntityId>, Unproduced> {
+    fn authored(&mut self, row: EntityId) -> Result<BTreeSet<EntityId>, ProducerStop> {
         if !self.schema.witnessed(row.table()) {
             return Ok(BTreeSet::from([row]));
         }
         let list = self.tracked(&witness_list(row))?;
         let list = list.as_ref().map(decode_witnesses).transpose();
-        let list = list.map_err(|error| Unproduced::refused(error.to_string()))?;
+        let list = list.map_err(|_| self.defect(ProducerDefect::Codec))?;
         Ok(list.into_iter().flatten().collect())
     }
 }

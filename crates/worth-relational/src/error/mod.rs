@@ -8,7 +8,7 @@ use worth_value::{GraphBreach, PersistentNameId};
 
 use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
-use prose::{conflict_cause, Census, Holder, Name};
+use prose::{conflict_cause, Census, Holder, Name, Output};
 
 mod convert;
 mod prose;
@@ -259,8 +259,18 @@ pub enum Error {
     },
     /// A durable image failed to decode.
     Corrupt(&'static str),
-    /// A derived output producer refused.
-    Producer(String),
+    /// A derived output refused in its producer's own domain.
+    ProducerRefused(Box<crate::RefusedProducer>),
+    /// A derived output's producer or declaration broke a contract.
+    ProducerDefect {
+        label: crate::ProducerLabel,
+        subject: EntityId,
+        defect: crate::ProducerDefect,
+    },
+    /// An index could not read the field it posts.
+    IndexSource {
+        index: &'static str,
+    },
     /// The derived `output` of `entity` reads itself, through other
     /// outputs or directly: no settlement order exists.
     DerivedCycle {
@@ -406,7 +416,9 @@ impl fmt::Display for Error {
             Self::TopologicalRankCycle { owner } => write!(f, "cyclic rank constraints within owner {owner}"),
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
-            Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
+            Self::ProducerRefused(refused) => write!(f, "derived output {} of {} refused", Output(refused.label), refused.subject),
+            Self::ProducerDefect { label, subject, defect } => write!(f, "derived output {} of {subject} broke its contract: {defect:?}", Output(*label)),
+            Self::IndexSource { index } => write!(f, "index {index} cannot read its source field"),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
@@ -438,7 +450,7 @@ impl std::error::Error for Error {}
 impl Error {
     /// The execution stop this refusal is, apart from any domain refusal:
     /// a cancelled, timed-out or over-budget derived settlement is a stop,
-    /// never [`Error::Producer`].
+    /// never [`Error::ProducerRefused`].
     pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
         if let Self::Stage { cause, .. } = self {
             return cause.stop();

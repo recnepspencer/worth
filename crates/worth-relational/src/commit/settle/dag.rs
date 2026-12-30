@@ -266,9 +266,9 @@ impl Publication<'_> {
             let prefix = prefixes.entry(d.group).or_default();
             let writer = state.item(&schema, &before, upstream)?;
             let reader = state.item(&schema, &before, node)?;
-            prefix
-                .discovered
-                .record(writer, reader, Some(target), work)?;
+            let discovered = &mut prefix.discovered;
+            discovered.record(writer, reader, Some(target), work)?;
+            self.require_order(discovered, work)?;
             prefix.active = None;
             retry = true;
         }
@@ -345,6 +345,7 @@ impl Publication<'_> {
                 &|id| preview_sees(self.tx.previewer.as_ref(), id),
                 (&mut prefix.discovered, work),
             )?;
+            self.require_order(&mut prefix.discovered, work)?;
         }
         for group in wave.ranked {
             let prefix = prefixes.entry(group).or_default();

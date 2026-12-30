@@ -2,7 +2,7 @@
 //! withheld row cannot turn a refusal into an empty answer.
 use super::*;
 use worth_id::EntityId;
-use worth_relational::{DerivedReads, EdgeDirection, EmittedEndpoint, Unproduced};
+use worth_relational::{DerivedReads, EdgeDirection, EmittedEndpoint};
 
 const GUEST: TableId = TableId::new(22);
 const HOST: SchemaAspectId = SchemaAspectId::new(31);
@@ -18,8 +18,8 @@ const FOREIGN: EntityId = EntityId::new(TEAM, 901, 0);
 fn sealed(
     ranked: bool,
     place: FieldPolicy,
-    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), Unproduced> + Send + Sync + 'static,
-) -> Result<(), String> {
+    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), ProducerStop> + Send + Sync + 'static,
+) -> Result<(), ProducerDefect> {
     let (by_rank, ranks) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
     let (by_place, places) = DerivedDecl::rank_index(GUEST, PLACE, place);
     let reader = DerivedDecl::tracked(WINNER, move |reads, subject| {
@@ -91,14 +91,13 @@ fn sealed(
         &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
     ) {
         Ok(_) => Ok(()),
-        Err(Error::Producer(reason)) => Err(reason),
-        Err(other) => panic!("{other:?}"),
+        Err(error) => Err(defect(&error)),
     }
 }
 
 /// Catching the refusal must not let the producer publish either.
 fn out_of_order(
-    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), Unproduced>
+    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), ProducerStop>
         + Copy
         + Send
         + Sync
@@ -113,12 +112,7 @@ fn out_of_order(
                 result
             }
         });
-        assert!(
-            outcome
-                .as_ref()
-                .is_err_and(|r| r.contains("strict predecessor order")),
-            "{outcome:?}"
-        );
+        assert_eq!(outcome, Err(ProducerDefect::OutOfOrder));
     }
 }
 
@@ -149,7 +143,7 @@ fn an_index_refuses_a_question_it_cannot_answer_for_any_partition() {
         })
     };
     for foreign in [false, true] {
-        assert!(refused(foreign).is_err_and(|r| r.contains("probe requires its index")));
+        assert_eq!(refused(foreign), Err(ProducerDefect::Undeclared));
     }
 }
 
@@ -163,7 +157,7 @@ fn an_absent_row_does_not_hide_a_withheld_rank() {
         },
     ] {
         let outcome = sealed(true, FieldPolicy::Sensitive, read);
-        assert!(outcome.is_err_and(|r| r.contains("disclose more widely")));
+        assert_eq!(outcome, Err(ProducerDefect::OutsideClass));
         // The ceiling needs no rank from a row that is not there.
         assert_eq!(sealed(true, FieldPolicy::Open, read), Ok(()));
         // An unranked producer never reads it.
@@ -176,7 +170,7 @@ fn an_absent_row_does_not_supply_a_value_nothing_produces() {
     let outcome = sealed(false, FieldPolicy::Open, |reads, _| {
         reads.produced(ABSENT, HOST).map(drop)
     });
-    assert!(outcome.is_err_and(|r| r.contains("no producer for this row aspect")));
+    assert_eq!(outcome, Err(ProducerDefect::Undeclared));
     let absent = EntityId::new(MEMBER, 900, 0);
     let settled = sealed(false, FieldPolicy::Open, move |reads, _| {
         assert!(reads.produced(absent, LATER)?.is_none());

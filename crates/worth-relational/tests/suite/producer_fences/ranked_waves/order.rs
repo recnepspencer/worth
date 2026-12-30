@@ -67,10 +67,7 @@ fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
         }
     };
     let refuse = DerivedDecl::tracked(WINNER, |reads, _| {
-        Err(Unproduced::refused(format!(
-            "rank {}",
-            reads.rank()?.unwrap()
-        )))
+        Err(refused(&format!("rank {}", reads.rank()?.unwrap())))
     });
     let twins = Twins::new(
         ranked()
@@ -78,7 +75,7 @@ fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
             .build()
             .unwrap(),
     );
-    assert_eq!(twins.refusal(seed), Error::Producer("rank 1".into()));
+    assert_eq!(told(&twins.refusal(seed)).1, "rank 1");
 
     let cycle = DerivedDecl::tracked(TAG, |reads, id| {
         reads.get(id, TAG)?;

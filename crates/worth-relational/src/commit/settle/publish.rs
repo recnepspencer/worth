@@ -6,7 +6,6 @@ use worth_signal::NodeId;
 use super::{fence_reads, materialize, DerivedReport, Error, Pending, Stages, Target, Tx};
 
 use crate::rows::{RowChange, RowSpace};
-use crate::schema::ProducerFailure;
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -41,7 +40,8 @@ impl Publication<'_> {
         // missing a cold binding or a posting from a successful peer.
         if let Some(deferred) = refusals {
             touched.retain(|&node| {
-                if let Ok(Some(Err(ProducerFailure::Refused(_)))) = state.graph.peek(node)
+                if let Ok(Some(Err(failure))) = state.graph.peek(node)
+                    && failure.revisable()
                     && let Some(target) = state.target_of(node)
                 {
                     deferred.push(target);

@@ -7,7 +7,7 @@ use crate::naming::{
     Record,
 };
 use crate::rows::{aspect_key, locate, out_key, ownership, Draft, OwnershipRow};
-use crate::schema::{DerivedReads, Holder, Incoming, Standing, Terminal, Unproduced};
+use crate::schema::{DerivedReads, Holder, Incoming, Standing, Terminal, ProducerStop};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -148,7 +148,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         table: TableId,
         fields: &[SchemaAspectId],
-    ) -> Result<Vec<DepartingRow>, Unproduced> {
+    ) -> Result<Vec<DepartingRow>, ProducerStop> {
         self.with_parent(table, fields, |rows, writer, incoming| {
             let mut prior = match incoming {
                 Some(incoming) => standing(rows, writer, incoming, (table, fields))?,

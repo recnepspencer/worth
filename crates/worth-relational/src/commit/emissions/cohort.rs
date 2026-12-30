@@ -5,10 +5,12 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
-use crate::kernel::{admit_references, contested_claim, ReferenceAdmission};
+use crate::kernel::{
+    admit_references, contested_claim, report_refusal, RefusalReport, ReferenceAdmission,
+};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
-use crate::schema::EmittedEndpoint;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::schema::{Author, EmittedEndpoint, Fault, ProducerFailure};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
@@ -28,7 +30,19 @@ pub(in crate::commit) struct Cohort {
     ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
     pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
-    refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Error>,
+    refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Refused>,
+}
+
+/// What one output refuses the attempt with, unopened until disclosed.
+#[derive(Clone)]
+enum Refused {
+    /// A key or reference law, told of the writer that broke it.
+    Law(Error),
+    Producer {
+        fault: Fault,
+        /// Reached through another output that observes this one.
+        observed_by: Option<Author>,
+    },
 }
 
 impl Cohort {
@@ -135,29 +149,89 @@ impl Cohort {
     ) {
         self.refusals
             .entry((table, subject, output, field))
-            .or_insert(error);
+            .or_insert(Refused::Law(error));
     }
 
-    fn judge(&mut self, tx: &mut Tx) -> Result<(), Error> {
-        let mut hidden = false;
-        for ((_, subject, output, _), error) in std::mem::take(&mut self.refusals) {
-            if let Some(sees) = &tx.previewer {
-                if !sees(subject, Observation::Field(output, Some(&tx.rows)))? {
-                    continue;
-                }
-            } else if let Some(actor) = tx.authority.account_principal()
-                && !crate::commit::settle::observes_output(tx, actor, subject, output)
-                    .unwrap_or(false)
-            {
-                hidden = true;
-                continue;
+    /// Records the failure of `reader`'s output under the author that failed.
+    pub(in crate::commit) fn fail(&mut self, reader: Author, failure: ProducerFailure) {
+        let ProducerFailure { author, fault } = failure;
+        let at = (author.subject.table(), author.subject, author.output, "");
+        let observed_by = (reader != author).then_some(reader);
+        match self.refusals.entry(at) {
+            Entry::Vacant(entry) => {
+                entry.insert(Refused::Producer { fault, observed_by });
             }
-            return Err(error);
+            Entry::Occupied(mut entry) => {
+                if let Refused::Producer { observed_by: held, .. } = entry.get_mut() {
+                    *held = held.or(observed_by);
+                }
+            }
         }
-        if hidden {
-            return Err(crate::constraints::unreadable(tx.branch()));
+    }
+
+    /// Whether the reader of this attempt sees what `author` writes: the
+    /// previewer, or the actor of a commit. A program's own commit has none.
+    fn sees(tx: &mut Tx, author: Author) -> Result<bool, Error> {
+        let Author { subject, output } = author;
+        if let Some(sees) = &tx.previewer {
+            return sees(subject, Observation::Field(output, Some(&tx.rows)));
         }
-        Ok(())
+        let Some(actor) = tx.authority.account_principal() else {
+            return Ok(true);
+        };
+        let seen = crate::commit::settle::observes_output(tx, actor, subject, output);
+        Ok(seen.unwrap_or(false))
+    }
+
+    /// Ends the attempt with its first stop, else with the first refusal in
+    /// publication order whose author the reader sees. A refusal nobody here
+    /// may read says only that nothing is released.
+    pub(in crate::commit) fn judge(
+        &mut self,
+        tx: &mut Tx,
+        work: &Work,
+        latched: Option<worth_exec::Error>,
+    ) -> Result<(), Error> {
+        let mut hidden = None;
+        for ((_, subject, output, _), refused) in std::mem::take(&mut self.refusals) {
+            let author = Author { subject, output };
+            let observed = work.checkpoint().err();
+            let stopped = latched.is_some() || observed.is_some();
+            let seen = !stopped && Self::sees(tx, author)?;
+            let observed_by = match &refused {
+                Refused::Law(_) => None,
+                Refused::Producer { observed_by, .. } => *observed_by,
+            };
+            let (reader, upstream) = match observed_by {
+                Some(reader) => (reader, Some(author)),
+                None => (author, None),
+            };
+            let visible = |of| of == author && seen;
+            match report_refusal(latched, observed, reader, upstream, visible) {
+                RefusalReport::Stopped(stop) => return Err(Error::Exec(stop)),
+                RefusalReport::Decode(author) => {
+                    return Err(match refused {
+                        Refused::Law(error) => error,
+                        Refused::Producer { fault, .. } => {
+                            let declared = tx.schema.producer(author.output);
+                            let (_, decl) = declared.ok_or(Error::Corrupt("missing writer"))?;
+                            decl.failed(author.subject, fault)
+                        }
+                    })
+                }
+                // A previewer is told nothing of an output it does not
+                // observe, unless one it does observe rests on it.
+                RefusalReport::ReleaseUnavailable
+                    if tx.previewer.is_some() && observed_by.is_none() => {}
+                RefusalReport::ReleaseUnavailable => {
+                    hidden.get_or_insert(match refused {
+                        Refused::Law(_) => crate::constraints::unreadable(tx.branch()),
+                        Refused::Producer { .. } => Error::ReleaseUnavailable,
+                    });
+                }
+            }
+        }
+        hidden.map_or(Ok(()), Err)
     }
 
     /// A dirty set replaces its opening claims in full. Evaluate the
@@ -325,7 +399,7 @@ impl Cohort {
                 );
             }
         }
-        self.judge(tx)?;
+        self.judge(tx, work, None)?;
         if decisions == ReferenceAdmission::Wait {
             return Ok(false);
         }
@@ -390,19 +464,21 @@ impl Cohort {
                 let subject = writer.entity();
                 self.refusals
                     .entry((table, subject, writer.aspect(), field))
-                    .or_insert(Error::BrokenReference(crate::BrokenReference {
-                        row,
-                        field,
-                        subject,
-                        breach: crate::ReferenceBreach::Missing,
-                    }));
+                    .or_insert(Refused::Law(Error::BrokenReference(
+                        crate::BrokenReference {
+                            row,
+                            field,
+                            subject,
+                            breach: crate::ReferenceBreach::Missing,
+                        },
+                    )));
             }
             diffs.push(diff);
         }
         // Leave failures from a collecting wave for canonical selection
         // alongside the boundary's address and reference failures.
         if (self.batches.is_empty() && self.ranked.is_empty()) || requests != 0 {
-            self.judge(tx)?;
+            self.judge(tx, work, None)?;
         }
         if admission != ReferenceAdmission::Bind {
             return Err(Error::Corrupt("unresolved reference after admission"));

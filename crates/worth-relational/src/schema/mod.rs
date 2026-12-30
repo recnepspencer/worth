@@ -47,10 +47,10 @@ pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
     row_layout, scalar, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local,
-    Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
+    Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure, Author, Fault,
     RowStore, Standing, StoredDerivedOutput, Terminal,
 };
-pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
+pub use producer_reads::{DerivedReads, EmittedEndpoint, ProducerStop, Refusal, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs, ChangedRow,

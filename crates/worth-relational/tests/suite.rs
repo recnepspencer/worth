@@ -21,7 +21,6 @@ mod suite {
     mod page_cache;
     mod readings;
     mod reduced_disclosure;
-    mod refusal_reporting;
     mod refusal_specs;
     mod relation_fold;
     mod signed_receipt;

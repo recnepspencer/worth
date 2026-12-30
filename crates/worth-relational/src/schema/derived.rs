@@ -7,7 +7,8 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::{DerivedOutput, DerivedReads, LinkedInput, Order, RelationDecl, Schema, Unproduced};
-use super::{Observed, Reach};
+use super::{Fault, Observed, Reach};
+use crate::derived::{ProducerLabel, RefusedProducer};
 use crate::Error;
 
 type Producer = Arc<
@@ -21,7 +22,7 @@ type ChildProducer = Arc<
 type ChildSettled = Arc<dyn Fn(&[u8], bool, u64) + Send + Sync>;
 type RetractHook = Arc<dyn Fn(u64) + Send + Sync>;
 type Fixed =
-    Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
+    Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, Unproduced> + Send + Sync>;
 
 /// Structural path inputs bound to a witnessed writer at open.
 // v2-guard: plain-data
@@ -50,6 +51,7 @@ pub(crate) struct EmissionKey {
 #[derive(Clone)]
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
+    label: ProducerLabel,
     version: u16,
     pub(crate) producer: Producer,
     pub(crate) occupancy: Option<Arc<super::GroupInputs>>,
@@ -92,6 +94,42 @@ impl DerivedDecl {
     /// Deployment version of the computation that materializes this output.
     pub fn version(&self) -> u16 {
         self.version
+    }
+
+    /// Names this output in every refusal it makes.
+    #[must_use]
+    pub fn labelled(mut self, label: ProducerLabel) -> Self {
+        self.label = label;
+        self
+    }
+
+    /// This index projection could not read its fields. It names no row.
+    pub(crate) fn unindexed(&self) -> Error {
+        Error::IndexSource {
+            index: self.label.producer,
+        }
+    }
+
+    /// `fault` of this output for `subject`, to a reader it is disclosed to.
+    pub(crate) fn failed(&self, subject: EntityId, fault: Fault) -> Error {
+        let label = self.label;
+        match fault {
+            Fault::Stopped(stop) => Error::Exec(stop),
+            Fault::Store(fault) => Error::Store(Arc::unwrap_or_clone(fault)),
+            Fault::ReachIncomplete(reach, limit) => Error::ReachIncomplete { reach, limit },
+            Fault::Undisclosed => Error::ReleaseUnavailable,
+            Fault::Defect(defect) => Error::ProducerDefect {
+                label,
+                subject,
+                defect,
+            },
+            Fault::Refused(refusal) => Error::ProducerRefused(Box::new(RefusedProducer {
+                label,
+                version: self.version,
+                subject,
+                refusal,
+            })),
+        }
     }
 
     /// Changing this version makes previously settled outputs incompatible.
@@ -199,7 +237,7 @@ impl DerivedDecl {
     pub fn new(
         output: SchemaAspectId,
         inputs: &[SchemaAspectId],
-        producer: impl Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String>
+        producer: impl Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, Unproduced>
             + Send
             + Sync
             + 'static,
@@ -217,7 +255,7 @@ impl DerivedDecl {
                 .map(|aspect| reads.get(entity, *aspect))
                 .collect::<Result<Vec<_>, _>>()?;
             let views: Vec<Option<&[Value]>> = fields.iter().map(|cell| cell.as_deref()).collect();
-            producer(entity, &views).map_err(Unproduced::refused)
+            producer(entity, &views)
         });
         decl.fixed = Some(fixed);
         decl.observations = observed;
@@ -237,6 +275,7 @@ impl DerivedDecl {
     ) -> Self {
         Self {
             output,
+            label: ProducerLabel::default(),
             version: 1,
             producer: Arc::new(producer),
             occupancy: None,

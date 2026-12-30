@@ -455,8 +455,9 @@ fn a_settled_sibling_does_not_admit_equal_rank_on_a_strict_input() {
         db.store.blobs(),
         &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
     );
-    assert!(
-        matches!(refused, Err(Error::Producer(reason)) if reason.contains("strict predecessor order"))
+    assert_eq!(
+        defect(&refused.map(drop).unwrap_err()),
+        ProducerDefect::OutOfOrder
     );
 }
 
