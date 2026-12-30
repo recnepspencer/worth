@@ -31,6 +31,7 @@ mod front;
 mod gate;
 mod integration;
 mod manifest;
+mod price_landing;
 mod program;
 mod reads;
 
