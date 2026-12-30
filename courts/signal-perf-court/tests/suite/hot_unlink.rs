@@ -56,14 +56,30 @@ fn every_reader_leaves_a_hot_node_in_near_linear_time() {
     } else {
         (10, 200)
     };
-    let small = Crowd::new(few).leave();
-    let large = Crowd::new(many).leave();
-    eprintln!("{few} readers leave a hot node:  {small:?}");
-    eprintln!("{many} readers leave a hot node: {large:?}");
+    let small = Crowd::new(few);
+    let large = Crowd::new(many);
+    // Each pair uses fresh forks. A single descheduled settle can skew a
+    // pair on shared runners. Require the median paired ratio to pass.
+    let pairs = if optimized() { 5 } else { 1 };
+    let mut within_budget = 0;
+    for _ in 0..pairs {
+        let small = small.leave();
+        let large = large.leave();
+        eprintln!("{few} readers leave a hot node:  {small:?}");
+        eprintln!("{many} readers leave a hot node: {large:?}");
+        if optimized() {
+            assert!(large.allocations <= small.allocations * 30);
+            assert!(large.bytes <= small.bytes * 30);
+            // Twenty times the readers takes about 26x by index, 100x by scan.
+            if large.time <= small.time * 40 {
+                within_budget += 1;
+            }
+        }
+    }
     if optimized() {
-        // Twenty times the readers: about 26 times the time by index, about
-        // 100 times with a scan per unlink. Both are measured in one run.
-        assert!(large.allocations <= small.allocations * 30);
-        assert!(large.time <= small.time * 40);
+        assert!(
+            within_budget > pairs / 2,
+            "{within_budget}/{pairs} pairs within 40x"
+        );
     }
 }

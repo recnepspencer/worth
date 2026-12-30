@@ -10,10 +10,9 @@ Usage:
   ... [--summary <file>]                                # append a Markdown table
 
 Prints GitHub step outputs on stdout:
-  lean=all | <comma-separated projects, relative to proofs/lean> | (empty: skip Lean)
+  lean=<JSON list of project batches with HostSoundness mutant shard numbers>
   verus=all | <comma-separated kernels> | (empty: skip Verus)
-  quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
-         part of a track QUINT_PARTS splits across parallel jobs>
+  quint=<JSON list of jobs partitioning each selected track or part>
 
 Proof selection follows proof inputs and settlement contracts:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
@@ -29,7 +28,9 @@ Proof selection follows proof inputs and settlement contracts:
 Rust conformance to the Lean and Quint models (vector and ITF trace replay)
 is Rust tests, which run on every change.
 
-Everything runs when this selector or the proof workflow changes. A changed
+Everything runs when this selector or the proof workflow changes, except
+for strictly additive Quint registrations in a git diff. Those select the
+entire affected track as well as anything selected by the other paths. A changed
 file under `proofs/lean/` no project holds runs every Lean project; one under
 `proofs/quint/` no track claims runs every Quint track.
 
@@ -120,7 +121,7 @@ QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
 
 # Quint track -> the files it checks (a trailing `/` claims a whole directory).
-# The workflow runs one matrix job per track or per part below.
+# Matrix jobs cover whole tracks or the parts below, sharding long batches.
 QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "async": (
         "proofs/quint/AsyncAndTemporalLifecycle.qnt",
@@ -169,7 +170,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "host": ("proofs/quint/host/",),
 }
 
-# Tracks too long for one job, run as one job per part. Each part is a
+# The suite runners partition their tables by model. Each part is a
 # `--part` of the track's own runner, whose `PARTS` must list the same parts
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
@@ -358,7 +359,7 @@ def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]
     return any(path == prefix or path.startswith(prefix) for path in changed for prefix in prefixes)
 
 
-def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
+def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple[list[str], list[str], list[str]]:
     """(Lean projects, Verus kernels, Quint tracks) whose inputs `changed` touches, or every one when None."""
     projects = lean_projects()
     kernels = verus_kernel_inputs()[0]
@@ -397,10 +398,46 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
-             if every_track or touches(changed, claims) or (ranked and track == "relational")]
+             if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")]
     if split and "relational" not in quint:
         quint.append("relational split-lineage")
     return lean, verus, quint
+
+
+def registrations_only(before: str, after: str) -> list[str] | None:
+    """Return affected tracks only for literal additions with identical selector logic."""
+    def split(source):
+        tree = ast.parse(source)
+        tables = {}
+        for node in tree.body:
+            if (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                    and node.target.id in ("QUINT_TRACKS", "QUINT_PARTS")):
+                table = ast.literal_eval(node.value)
+                if (not isinstance(node.value, ast.Dict) or len(table) != len(node.value.keys)
+                        or node.target.id in tables):
+                    raise ValueError
+                tables[node.target.id] = table
+                node.value = ast.Constant(None)
+        return ast.dump(tree), tables
+
+    try:
+        old_logic, old = split(before)
+        new_logic, new = split(after)
+        if old_logic != new_logic or old.keys() != new.keys():
+            return None
+        affected = set()
+        for name, table in new.items():
+            if not old[name].keys() <= table.keys():
+                return None
+            for track, entries in table.items():
+                previous = old[name].get(track, ())
+                if not isinstance(entries, tuple) or entries[:len(previous)] != previous:
+                    return None
+                if entries != previous:
+                    affected.add(track)
+        return sorted(affected) or None
+    except (SyntaxError, TypeError, ValueError):
+        return None
 
 
 def changed_between(base: str, head: str) -> list[str]:
@@ -410,18 +447,69 @@ def changed_between(base: str, head: str) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
+def select_diff(paths: list[str], base: str, head: str):
+    selector = "tools/proof_scope.py"
+    if selector in paths:
+        versions = [subprocess.run(["git", "show", f"{rev}:{selector}"], cwd=ROOT,
+                                   capture_output=True, text=True) for rev in (base, head)]
+        if all(v.returncode == 0 for v in versions):
+            tracks = registrations_only(*(v.stdout for v in versions))
+            if tracks and all(t in QUINT_TRACKS for t in tracks):
+                return select([p for p in paths if p != selector], tuple(tracks))
+    return select(paths)
+
+
+def lean_jobs(projects: list[str]) -> list[dict]:
+    # Keep short projects together to amortize the 759 MB toolchain restore.
+    # The three longest non-host projects each anchor a separate batch.
+    anchors = ("store", "live_footprint", "relational")
+    batches = [[p] if p in projects else [] for p in anchors]
+    others = [p for p in lean_projects() if p not in anchors and p != "HostSoundness"]
+    for i, project in enumerate(others):
+        if project in projects:
+            batches[i % len(batches)].append(project)
+    jobs = [dict(batch=key, projects=",".join(batch), shard=1, shards=1)
+            for key, batch in zip(anchors, batches) if batch]
+    if "HostSoundness" in projects:
+        jobs.extend(dict(batch="host", projects="HostSoundness", shard=i, shards=3) for i in range(1, 4))
+    return jobs
+
+
+# Distribute independent calls. The slowest safety checks get a runner
+# without competing JVMs. The remaining rows are striped across the rest.
+QUINT_SHARDS = {
+    "store recovery": (3, "Recovers"),
+    "store checkpoints-blobs-replica": (4, "Checkpoints"),
+    "store quorum-directory": (2, ""),
+    "relational git-undo": (4, "SemanticGit"),
+    "relational group-publication": (2, ""),
+    "relational publication-time": (2, ""),
+    "host verify": (3, ""),
+    "host mutants-reads": (3, ""),
+    "host mutants-writes": (2, ""),
+    "pinned-page-reuse": (3, ""),
+    "jobs-external-admission": (2, ""),
+    "effect-ownership": (2, ""),
+    "restore-revocation": (2, ""),
+}
+
+
+def quint_jobs(tracks: list[str]) -> list[dict]:
+    jobs = []
+    for track in tracks:
+        for part in QUINT_PARTS.get(track, ("",)):
+            name = f"{track} {part}" if part else track
+            count, solo = QUINT_SHARDS.get(name, (1, ""))
+            for i in range(1, count + 1):
+                jobs.append(dict(track=name, shard=i, shards=count, solo=solo))
+    return jobs
+
+
 def outputs(lean: list[str], verus: list[str], quint: list[str]) -> str:
-    every_project = lean == lean_projects()
     every_kernel = verus == list(verus_kernel_roots())
-    return (f"lean={'all' if every_project else ','.join(lean)}\n"
+    return (f"lean={json.dumps(lean_jobs(lean))}\n"
             f"verus={'all' if every_kernel else ','.join(verus)}\n"
             f"quint={json.dumps(quint_jobs(quint))}\n")
-
-
-def quint_jobs(tracks: list[str]) -> list[str]:
-    """One matrix entry per track, or per part of a track QUINT_PARTS splits."""
-    return [f"{track} {part}" if part else track
-            for track in tracks for part in QUINT_PARTS.get(track, ("",))]
 
 
 def summary(changed: list[str] | None, lean: list[str], verus: list[str], quint: list[str]) -> str:
@@ -458,10 +546,13 @@ def main(argv: list[str]) -> int:
 
     if options.diff and len(options.diff) > 2:
         parser.error("--diff takes <base> [<head>]")
-    changed = (None if options.all
-               else options.paths if options.paths
-               else changed_between(options.diff[0], options.diff[1] if len(options.diff) > 1 else "HEAD"))
-    lean, verus, quint = select(changed)
+    if options.diff:
+        base, head = options.diff[0], options.diff[1] if len(options.diff) > 1 else "HEAD"
+        changed = changed_between(base, head)
+        lean, verus, quint = select_diff(changed, base, head)
+    else:
+        changed = options.paths
+        lean, verus, quint = select(changed)
     sys.stdout.write(outputs(lean, verus, quint))
     report = summary(changed, lean, verus, quint)
     sys.stderr.write(report)

@@ -356,6 +356,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "holders == 0 && running {", "holders == 0 && !running {"),
     ("relational: replace first reference breach", "relational", "reference.rs",
      "ReferenceAdmission::Refuse(_) = prior {\n            prior", "ReferenceAdmission::Refuse(_) = prior {\n            ReferenceAdmission::Refuse(index)"),
+    ("relational: read the absent stored projection for a new preview row", "relational", "index_source.rs",
+     "            IndexSource::Fixed(inputs)\n", "            IndexSource::Direct(aspect)\n"),
     ("relational: equal rank admitted", "relational", "settlement.rs",
      "        input < current ||", "        input <= current ||"),
     ("relational: ignore busy suppliers", "relational", "settlement.rs",

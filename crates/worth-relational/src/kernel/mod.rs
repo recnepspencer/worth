@@ -25,6 +25,7 @@ mod cascade;
 mod cohort_close;
 mod deadline;
 mod idempotency;
+mod index_source;
 mod mint_order;
 mod name_batch;
 mod posture;
@@ -46,6 +47,7 @@ pub(crate) use idempotency::{
     admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,
     UNBOUNDED,
 };
+pub(crate) use index_source::{index_source, IndexSource};
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use name_batch::admit_entity_batch;
 pub(crate) use posture::{reach_step, window, Window};
