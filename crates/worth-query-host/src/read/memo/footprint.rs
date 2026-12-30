@@ -127,9 +127,10 @@ impl<'a> Reading<'a> {
 /// the reading's footprint.
 pub struct Confined<'s, P> {
     pub(super) inner: ConfinedCore<'s>,
-    pub(super) program: std::marker::PhantomData<fn() -> P>,
+    pub(super) program: std::marker::PhantomData<fn(P) -> P>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct ConfinedCore<'s> {
     pub(super) root: &'s PinnedCore,
     pub(super) call: &'s super::Call,

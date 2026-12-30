@@ -296,6 +296,21 @@ those entities from the direct list. Each part sees its own declarations
 and the parts it names in `uses`. The program must list every dependency
 explicitly. Each declaration list follows part order, then direct items.
 The program still owns the name, version and branch authorization.
+Make each part as visible as the declarations it lists.
+
+A domain can export `fn bind(b: PartBuilder<Scheduling>) -> PartBuilder<Scheduling>`
+and register its producers, rules, footprint projections and schedule handlers
+there. Call `builder.part::<Scheduling>(bind)` before opening the home.
+List managed indexes in the part declaration. They need no separate binding.
+
+Pass `session.part::<Scheduling>()` to domain code. It starts on the same
+branch with the same principal and purpose. A later switch on either handle
+leaves the other where it stood. A scheduling pin can call
+`pin.part::<Projects>()` because Scheduling uses Projects. The same narrowing
+works on homes, memo writers, confined reads, drafts and borrowed previews.
+A draft reborrows the original action's transaction. Use the parent again
+after the part's last write. Keep approval, lease changes, branch publication
+and operations on program-wide names or nonce spaces in the application.
 
 **Invariants.**
 

@@ -130,6 +130,7 @@ macro_rules! hand_written {
         impl ProgramScope for $program {
             const OWN: ProgramParts = $parts;
             type Declared = $declared;
+            type Kind = worth_query_decl::ScopeKind<true>;
             type Parts = (((Member<Self>,),),);
         }
         impl WorthProgram for $program {

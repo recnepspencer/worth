@@ -22,7 +22,7 @@ use crate::Error;
 /// compile.
 pub struct Draft<'a, P, A> {
     pub(crate) inner: DraftCore<'a>,
-    program: PhantomData<fn() -> (P, A)>,
+    program: PhantomData<fn(P) -> (P, A)>,
 }
 
 pub(crate) struct DraftCore<'a> {
@@ -53,6 +53,15 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
+    /// Reborrow the same transaction and write log with the original action's rights.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&mut self) -> Draft<'_, M, A>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        self.reborrow()
+    }
+
     /// Borrow this transaction through a composed write declaration.
     /// Only the outer action runs and owns admission and effects.
     #[inline]
@@ -60,6 +69,11 @@ impl<'a, P, A> Draft<'a, P, A> {
     where
         A: worth_query_decl::Composes<B>,
     {
+        self.reborrow()
+    }
+
+    #[inline]
+    fn reborrow<M, B>(&mut self) -> Draft<'_, M, B> {
         Draft {
             inner: DraftCore {
                 tx: self.inner.tx,

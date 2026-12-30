@@ -32,7 +32,7 @@ impl EffectField {
     }
 }
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Resolve a governed attachment in this attempt for a typed effect.
     #[inline]
     pub fn effect_input(
@@ -43,7 +43,9 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<crate::EffectInput, Error> {
         self.inner.effect_input(field, agent, purpose)
     }
+}
 
+impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity.
     #[inline]
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>

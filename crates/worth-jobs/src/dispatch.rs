@@ -3,7 +3,7 @@
 //! retried, probed and dead-lettered by the ledger like any other.
 use std::marker::PhantomData;
 
-use worth_query_decl::{Declares, Effect, Record, WorthAction, Writes};
+use worth_query_decl::{Declares, Effect, Record, WorthAction, WorthProgram, Writes};
 use worth_query_host::{BranchId, Draft, EffectField, EffectInput, PrincipalId, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
@@ -78,7 +78,7 @@ pub trait EnqueuesJob<J: WorthJob> {
 impl<P, A, J> EnqueuesJob<J> for Draft<'_, P, A>
 where
     J: WorthJob,
-    P: Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
+    P: WorthProgram + Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
     A: WorthAction + Writes<JobRun>,
 {
     fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error> {

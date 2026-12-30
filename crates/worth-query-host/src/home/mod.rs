@@ -159,7 +159,8 @@ pub(crate) struct ScheduleRegistry {
 pub struct Home<P> {
     pub(crate) core: Arc<Core>,
     pub(crate) schedules: Arc<ScheduleRegistry>,
-    program: PhantomData<fn() -> P>,
+    // Scope proofs apply to the exact type, even for a hand-written generic scope.
+    program: PhantomData<fn(P) -> P>,
 }
 
 impl<P> Clone for Home<P> {
@@ -181,6 +182,15 @@ impl<P> Home<P> {
             schedules,
             program: PhantomData,
         }
+    }
+
+    /// Use the same open home through a declared part.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Home<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        Home::from_core(self.core.clone(), self.schedules.clone())
     }
 
     /// Seeds fresh media with this home's published state under a distinct

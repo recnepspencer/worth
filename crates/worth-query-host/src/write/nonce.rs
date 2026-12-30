@@ -8,7 +8,7 @@ use worth_authz::Ability;
 use super::Draft;
 use crate::Error;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Spends `digest` in nonce space `space` in this attempt's commit;
     /// `false`, spending nothing, when it is already spent. The read joins
     /// the attempt's read set, so two actions racing to spend one digest

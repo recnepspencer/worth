@@ -12,7 +12,7 @@ use super::Draft;
 
 use crate::Error;
 
-impl<P, A> Draft<'_, P, A> {
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Sends `intent` once this action commits: it becomes a pending row
     /// of the home effect ledger in the same commit, dispatched only after
     /// that commit is durable. Refused unless the action's effect posture

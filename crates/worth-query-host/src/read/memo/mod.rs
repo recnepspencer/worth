@@ -83,6 +83,15 @@ impl<'a, P> Confined<'a, P> {
         }
     }
 
+    /// Keep the same footprint, refusal state and evidence for this call.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Confined<'a, M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        Confined::new(self.inner)
+    }
+
     /// Demand a child on this same pin. A persisted computation also
     /// persists its children. Every read contributes to the parent's
     /// validity, including reads behind a refusal the parent handles.

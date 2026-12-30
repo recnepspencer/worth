@@ -204,6 +204,8 @@ pub fn worth_naming_scheme(input: TokenStream) -> TokenStream {
 
 /// Declares a domain's local types and optional `uses: [OtherPart, ...]`.
 /// A part has no program name, version or authorization of its own.
+/// Make the part as visible as the declarations it lists. Their public
+/// `ListedIn` implementations name the part as their owner.
 #[proc_macro]
 pub fn worth_part(input: TokenStream) -> TokenStream {
     emit(program::expand(input, program::Kind::Part))

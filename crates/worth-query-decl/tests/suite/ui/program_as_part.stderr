@@ -1,0 +1,23 @@
+error[E0271]: type mismatch resolving `<App as ProgramScope>::Kind == ScopeKind<false>`
+ --> tests/suite/ui/program_as_part.rs:9:20
+  |
+9 | impl WorthPart for App {}
+  |                    ^^^ type mismatch resolving `<App as ProgramScope>::Kind == ScopeKind<false>`
+  |
+note: expected this to be `worth_query_decl::ScopeKind<false>`
+ --> tests/suite/ui/program_as_part.rs:3:1
+  |
+3 | / worth_program! {
+4 | |     pub struct App;
+5 | |     name: "example.app",
+6 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+7 | | }
+  | |_^
+  = note: expected struct `ScopeKind<false>`
+             found struct `ScopeKind<true>`
+note: required by a bound in `WorthPart`
+ --> src/program/mod.rs
+  |
+  | pub trait WorthPart: ProgramScope<Kind = ScopeKind<false>> {}
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthPart`
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

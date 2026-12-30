@@ -48,7 +48,9 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     pub fn release_lease(&mut self, subject: PrincipalId, generation: u64) -> Result<(), Error> {
         Ok(self.inner.tx.release_lease(subject, generation)?)
     }
+}
 
+impl<P: worth_query_decl::ProgramScope, A: WorthAction> Draft<'_, P, A> {
     /// The home's clock, read afresh. Rely on a reading only through
     /// [`Self::require_before`]: a commit may seal later.
     #[inline]

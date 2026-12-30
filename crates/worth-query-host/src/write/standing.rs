@@ -41,7 +41,9 @@ impl<P, A> Draft<'_, P, A> {
     pub fn principal(&self) -> PrincipalId {
         self.inner.principal()
     }
+}
 
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Require every attachment so far to come from this principal's
     /// supplied tickets, releasing unused finished uploads on publication.
     #[inline]

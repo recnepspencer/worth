@@ -47,7 +47,7 @@ use crate::{Error, Timestamp};
 /// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
 pub struct PinnedSnapshot<P> {
     pub(crate) inner: PinnedCore,
-    program: PhantomData<fn() -> P>,
+    program: PhantomData<fn(P) -> P>,
 }
 
 #[derive(Clone)]
@@ -68,6 +68,15 @@ impl<P> Clone for PinnedSnapshot<P> {
 }
 
 impl<P> PinnedSnapshot<P> {
+    /// Read the same commit under the same disclosure and job fences.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> PinnedSnapshot<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        PinnedSnapshot::from_inner(self.inner.clone())
+    }
+
     #[inline]
     pub(crate) fn from_inner(inner: PinnedCore) -> Self {
         Self {

@@ -3,6 +3,20 @@
 //! declared action does when a schedule fires it. A home missing a
 //! required producer refuses to open, as does one missing the closure of
 //! a rule its program declares host-bound.
+
+// Both fluent surfaces register into the very same registries. Only the
+// owning builder can change the source, policy or lifecycle of a home.
+macro_rules! registrations {
+    ($($method:item)*) => {
+        impl<P: worth_query_decl::WorthProgram> $crate::builder::HomeBuilder<P> {
+            $($method)*
+        }
+        impl<P: worth_query_decl::WorthPart> $crate::builder::PartBuilder<'_, P> {
+            $($method)*
+        }
+    };
+}
+
 mod footprint;
 mod recovery;
 mod rules;
@@ -84,18 +98,36 @@ impl<P: WorthProgram> Home<P> {
     }
 }
 
+#[derive(Default)]
+struct Bindings {
+    producers: ProducerRegistry,
+    rules: RuleRegistry,
+    schedules: ScheduleRegistry,
+}
+
+/// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
+/// sees only declarations in its own scope, including its explicit uses.
+pub struct PartBuilder<'a, M> {
+    bindings: &'a mut Bindings,
+    part: PhantomData<fn(M) -> M>,
+}
+
+impl<M> PartBuilder<'_, M> {
+    fn bindings(&mut self) -> &mut Bindings {
+        self.bindings
+    }
+}
+
 /// A home of program `P` not opened yet, gathering the implementations
 /// its program declares.
 pub struct HomeBuilder<P> {
     source: StoreSource,
     config: HomeConfig,
-    producers: ProducerRegistry,
-    rules: RuleRegistry,
-    schedules: ScheduleRegistry,
+    bindings: Bindings,
     owner: Result<Option<InitialOwner>, Error>,
     recovery: Option<(HomeId, [u8; 32])>,
     later: LaterAuthority,
-    program: PhantomData<fn() -> P>,
+    program: PhantomData<fn(P) -> P>,
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
@@ -110,9 +142,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         Self {
             source,
             config,
-            producers: ProducerRegistry::default(),
-            rules: RuleRegistry::default(),
-            schedules: ScheduleRegistry::default(),
+            bindings: Bindings::default(),
             owner: Ok(None),
             recovery: None,
             later: LaterAuthority::default(),
@@ -143,6 +173,30 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
+    fn bindings(&mut self) -> &mut Bindings {
+        &mut self.bindings
+    }
+
+    /// Register a domain's implementations without requiring it to name
+    /// this program. The callback borrows only this home's registries.
+    #[must_use]
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(
+        mut self,
+        bind: impl FnOnce(PartBuilder<'_, M>) -> PartBuilder<'_, M>,
+    ) -> Self
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        bind(PartBuilder {
+            bindings: &mut self.bindings,
+            part: PhantomData,
+        });
+        self
+    }
+}
+
+registrations! {
     /// Settle one row per reached path. Returning None prunes the subtree.
     #[must_use]
     pub fn produce_paths<W>(
@@ -163,7 +217,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             + Declares<worth_query_decl::Settled, W::Row>
             + Declares<Entity, W::Step>,
     {
-        self.producers.paths::<W>(decide);
+        self.bindings().producers.paths::<W>(decide);
         self
     }
 
@@ -186,7 +240,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
-        self.producers.pairs::<W>(decide, |_, _| {
+        self.bindings().producers.pairs::<W>(decide, |_, _| {
             Err(Unproduced::refused("the row has no restricted payload"))
         });
         self
@@ -215,7 +269,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         W: WorthPairProducer,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
-        self.producers.pairs::<W>(decide, detail);
+        self.bindings().producers.pairs::<W>(decide, detail);
         self
     }
 
@@ -235,7 +289,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         E: WorthEntity,
         P: Declares<Producer, W> + Declares<Entity, E>,
     {
-        self.producers.register::<W, E>(produce);
+        self.bindings().producers.register::<W, E>(produce);
         self
     }
 
@@ -258,7 +312,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         E: WorthEntity,
         P: Declares<Producer, W> + Declares<Entity, E>,
     {
-        self.producers
+        self.bindings().producers
             .register_rows::<W, E>(Production::Rows, produce);
         self
     }
@@ -292,7 +346,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         E: WorthEntity,
         P: Declares<Producer, W> + Declares<Entity, E>,
     {
-        self.producers
+        self.bindings().producers
             .register_rows::<W, E>(Production::TerminalRows(stage), produce);
         self
     }
@@ -310,10 +364,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
         A: WorthAction,
         P: Declares<Action, A> + 'static,
     {
-        self.schedules.register::<P, A>(handler);
+        self.bindings().schedules.register::<P, A>(handler);
         self
     }
+}
 
+impl<P: WorthProgram> HomeBuilder<P> {
     /// Opens the home, recovering it if it was open before; refuses while
     /// a producer the program requires is not registered or a host-bound
     /// rule has no closure, before touching media, or when a
@@ -326,26 +382,29 @@ impl<P: WorthProgram> HomeBuilder<P> {
                 "use an isolated open or restore",
             ));
         }
-        self.schedules.admit()?;
+        self.bindings.schedules.admit()?;
         Home::open_with(
             self.source,
             self.config,
-            (&self.producers, &self.rules),
-            self.schedules,
+            (&self.bindings.producers, &self.bindings.rules),
+            self.bindings.schedules,
             self.owner?,
         )
     }
 
     /// The implementations every door lowers the program with.
     fn bound(&self) -> (&ProducerRegistry, &RuleRegistry) {
-        (&self.producers, &self.rules)
+        (&self.bindings.producers, &self.bindings.rules)
     }
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
     /// Enroll blank media or recover its existing import-only role.
     pub fn open_replica(self, site: crate::ReplicaSite) -> Result<crate::ReadReplica<P>, Error> {
-        if self.owner?.is_some() || self.recovery.is_some() || !self.schedules.handlers.is_empty() {
+        if self.owner?.is_some()
+            || self.recovery.is_some()
+            || !self.bindings.schedules.handlers.is_empty()
+        {
             return Err(worth_store::Error::ReplicaRole.into());
         }
         let program = ProgramDecl::of::<P>()?;
@@ -353,7 +412,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             &program,
             &P::authorization(),
             &self.config,
-            (&self.producers, &self.rules),
+            (&self.bindings.producers, &self.bindings.rules),
         )?;
         let config = self
             .config

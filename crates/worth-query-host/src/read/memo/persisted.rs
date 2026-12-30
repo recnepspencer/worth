@@ -32,7 +32,7 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 /// write is refused as closed.
 pub struct MemoWriter<P> {
     core: Weak<Core>,
-    _program: PhantomData<fn() -> P>,
+    _program: PhantomData<fn(P) -> P>,
 }
 
 impl<P> Clone for MemoWriter<P> {
@@ -88,6 +88,18 @@ impl<P> Home<P> {
 }
 
 impl<P> MemoWriter<P> {
+    /// Narrow this writer without extending the home's lifetime.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> MemoWriter<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        MemoWriter {
+            core: self.core.clone(),
+            _program: PhantomData,
+        }
+    }
+
     /// Produces a reusable reading on this home's snapshot, persisting
     /// misses across reopen. Ordinary snapshot reads answer from the same
     /// memos and write none.

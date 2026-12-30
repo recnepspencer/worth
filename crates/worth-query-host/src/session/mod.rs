@@ -79,12 +79,12 @@ use crate::{
 /// [`Self::signed_merge_status`] with the original ticket and digest.
 pub struct Session<P> {
     pub(crate) inner: SessionCore,
-    program: PhantomData<fn() -> P>,
+    program: PhantomData<fn(P) -> P>,
 }
 
 pub(crate) struct SessionCore {
     pub(crate) core: Arc<Core>,
-    _hold: SessionHold,
+    hold: Arc<SessionHold>,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
     moves: std::sync::OnceLock<worth_signal::SharedWindow<BranchId>>,
@@ -118,7 +118,7 @@ impl Core {
             standing: Arc::new(Mutex::new(Standing::on(self, MAIN))),
             moves: std::sync::OnceLock::new(),
             core: self.clone(),
-            _hold: hold,
+            hold: Arc::new(hold),
             actor: Reader::new(principal),
         })
     }
@@ -145,6 +145,19 @@ impl Core {
 }
 
 impl<P> Session<P> {
+    /// Start with the same principal, purpose and branch. Subsequent switches
+    /// and purpose changes stay local to each handle.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Session<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        Session {
+            inner: self.inner.part(),
+            program: PhantomData,
+        }
+    }
+
     /// The principal this session reads and acts as.
     #[inline]
     pub fn principal(&self) -> EntityId {
@@ -375,6 +388,21 @@ impl<P> Session<P> {
 }
 
 impl SessionCore {
+    fn part(&self) -> Self {
+        let standing = self
+            .standing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Self {
+            core: self.core.clone(),
+            hold: self.hold.clone(),
+            actor: self.actor,
+            standing: Arc::new(Mutex::new(standing.duplicate())),
+            moves: std::sync::OnceLock::new(),
+            watches: Arc::default(),
+        }
+    }
+
     fn set_purpose(&mut self, purpose: Option<PurposeId>) {
         self.actor = self.actor.for_purpose(purpose);
         self.standing

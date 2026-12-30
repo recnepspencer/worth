@@ -20,7 +20,7 @@ impl<P, A> Draft<'_, P, A> {
         occurrence: &[u8],
     ) -> Result<(EntityName, Birth), Error>
     where
-        P: Declares<Entity, E>,
+        P: worth_query_decl::WorthProgram + Declares<Entity, E>,
         A: Writes<E>,
     {
         self.inner.name_entity::<E>(id, scheme, occurrence)
@@ -44,7 +44,9 @@ impl<P, A> Draft<'_, P, A> {
     {
         self.inner.split_entity::<S, D>(parent, role, parts)
     }
+}
 
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Applies a naming batch to schemes without typed split rules.
     #[inline]
     pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {

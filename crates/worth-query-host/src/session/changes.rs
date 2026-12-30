@@ -60,14 +60,14 @@ impl<P> PreviewSnapshot<'_, P> {
     /// As after landing, the new head fences history on its branch.
     #[inline]
     pub fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
-        PinnedSnapshot::diff_from(self.settled, earlier)
+        self.settled.row_changes(&earlier.inner)
     }
 
     /// Disclosed link changes under the same audience and history checks
     /// as [`Self::diff_from`].
     #[inline]
     pub fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error> {
-        PinnedSnapshot::edge_diff_from(self.settled, earlier)
+        self.settled.edge_changes(&earlier.inner)
     }
 }
 

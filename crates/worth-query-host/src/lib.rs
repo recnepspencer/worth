@@ -60,7 +60,7 @@ mod schema;
 mod session;
 mod write;
 
-pub use builder::HomeBuilder;
+pub use builder::{HomeBuilder, PartBuilder};
 pub use compute::{detached_compute, JobContext, ManagedComputeJob};
 pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy};
 pub use diagnostics::{
