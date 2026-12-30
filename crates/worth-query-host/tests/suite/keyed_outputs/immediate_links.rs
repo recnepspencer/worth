@@ -60,6 +60,10 @@ worth_program! {
 
 #[test]
 fn immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen() {
+    assert!(issue_receipt().1);
+}
+
+pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Itemize, Order>(|_, order, rows| {
             rows.put(
@@ -85,6 +89,7 @@ fn immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen() {
         .unwrap();
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
+    let head = s.pin().unwrap().commit();
     let (order, _) = s
         .act::<Place, _>(Run::Fresh, who, None, |d| d.insert(Order { number: 7 }))
         .and_then(Acted::executed)
@@ -92,6 +97,9 @@ fn immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen() {
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();
     assert_eq!(pin.produced::<Issue, _>(line).unwrap(), Some(1));
-    assert!(pin.edge::<Source>(line, order).unwrap());
     assert_eq!(pin.produced::<Total, _>(order).unwrap(), Some(7));
+    (
+        pin.commit() != head,
+        pin.edge::<Source>(line, order).unwrap(),
+    )
 }

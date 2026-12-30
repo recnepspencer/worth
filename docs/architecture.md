@@ -1375,8 +1375,16 @@ equivocation across isolated examinations.
 
 `tools/proof_scope.py` decides which proof tracks a diff must rerun. Lean and
 Quint never read Rust. A Verus kernel reads its module closure. Rust
-conformance runs on every change. `proof-mirror:` line pins are banned:
-proofs are either inline or checked by executable vectors and traces.
+conformance runs on every change. Proofs must run inline or be checked by
+executable vectors and traces. Line pins are banned.
+
+Ranked cohort settlement also selects
+both the relational Verus kernel and the relational Quint track when its
+production boundary, handoff, cohort or terminal settlement code changes.
+The kernel proves the rank and stage comparison, claim judgment and sweep
+obligation. The RankedCohortClose model checks transfers and cleanup in one
+two-rank partition through eight transitions. Its ITF replay compares callback
+order, committed holders and links with real host edits.
 
 ## 5. Structural three-way merge and S8 non-interference
 

@@ -7,6 +7,7 @@ use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
 use crate::derived::wave::{order_of, Visible};
 use crate::derived::{signal, DerivedState};
+use crate::kernel::{first_pending, handoff_waits, pool_waits};
 use crate::naming::is_lineage_row;
 use crate::regions::RowRegions;
 use crate::rows::{ownership, targets, RowKey, RowSpace};
@@ -34,7 +35,7 @@ impl Boundary {
     }
 
     pub(super) fn keeps(&self, key: PoolKey) -> bool {
-        self.provisional || self.runs(key)
+        pool_waits(self.provisional, self.runs(key))
     }
 
     /// Keep departures and ranked claims until the first round of wakes.
@@ -80,10 +81,10 @@ impl Pending {
         let mut earliest = BTreeMap::new();
         for entry in state.settling(schema, rows, sees) {
             let (node, subject, decl) = entry?;
-            if matches!(decl.order, Order::Ranked { .. }) {
-                let order = order_of(decl, state.item(schema, rows, node)?.0);
+            if let Order::Ranked { stage, .. } = decl.order {
+                let order = (state.item(schema, rows, node)?.0, stage);
                 let first = earliest.entry(state.partition(node)?).or_insert(order);
-                *first = (*first).min(order);
+                *first = first_pending(*first, order);
             }
             if decl.emits.is_empty() {
                 continue;
@@ -101,16 +102,17 @@ impl Pending {
         }
         // Either side of a handoff can change. Include holders even if
         // this wave made no departure, or already settled the name pool.
-        let mut writers = BTreeSet::new();
+        // A claim takes precedence over a departure by the same writer.
+        let mut writers = BTreeMap::new();
         for (&key, pool) in &self.pools {
             if !boundary.runs(key) && schema.ranked_stage(key.0).is_some() {
                 let subjects = pool.departing.values().flat_map(BTreeMap::keys);
-                writers.extend(subjects.map(|&subject| (key, subject)));
+                writers.extend(subjects.map(|&subject| ((key, subject), false)));
             }
         }
         self.cohort
             .ranked_contenders(tx, work, &boundary, &earliest, &mut writers)?;
-        for (key, subject) in writers {
+        for ((key, subject), claim) in writers {
             if boundary.runs(key) {
                 continue;
             }
@@ -123,19 +125,22 @@ impl Pending {
             let Some((number, decl)) = schema.producer(key.0) else {
                 continue;
             };
-            // A prerequisite at this same rank can still fill a probe.
-            if first >= order_of(decl, crate::indexes::rank_of(schema, rows, subject)?) {
+            let Order::Ranked { stage, .. } = decl.order else {
                 continue;
-            }
-            // A cold holder may be outside this edit's cone, or loaded
-            // only for its output. Neither proves it read no region.
-            if let Some(node) = state.node_of(crate::derived::Target::root(number, subject)) {
+            };
+            let holder = (crate::indexes::rank_of(schema, rows, subject)?, stage);
+            let mutable_departure = if claim {
+                false
+            } else if let Some(node) = state.node_of(crate::derived::Target::root(number, subject))
+            {
                 let mut reads = state.graph.recorded_reads(node).map_err(signal)?.peekable();
-                if reads.peek().is_some() && !reads.any(|read| may_change_set(schema, read)) {
-                    continue;
-                }
+                reads.peek().is_none() || reads.any(|read| may_change_set(schema, read))
+            } else {
+                true
+            };
+            if handoff_waits(first, holder, claim, mutable_departure) {
+                boundary.running.insert(key);
             }
-            boundary.running.insert(key);
         }
         Ok(boundary)
     }

@@ -1,5 +1,6 @@
 //! A current layout can still relinquish its stud when an earlier raise
 //! publishes into its empty probe. Neither rank 1 input is edited.
+use super::quint_traces::Observation;
 use super::*;
 use worth_query_host::Error;
 
@@ -49,7 +50,7 @@ fn a_contest_is_final_only_after_the_earlier_raise_misses_the_probe() {
     move_peg(5);
 }
 
-fn move_peg(length: u64) {
+pub(super) fn move_peg(length: u64) -> Observation {
     let trace = Arc::new(Mutex::new(Vec::new()));
     let layouts = trace.clone();
     let raises = trace.clone();
@@ -134,6 +135,7 @@ fn move_peg(length: u64) {
     // including the raise before a real refusal.
     let mut events = trace.lock().unwrap();
     events.dedup();
+    let contested = matches!(result, Err(Error::ContestedKey { .. }));
     if length == 4 {
         result.unwrap();
         assert_eq!(standing(), (0, 4));
@@ -145,5 +147,18 @@ fn move_peg(length: u64) {
         assert_eq!(s.pin().unwrap().commit(), head);
         assert_eq!(standing(), (1, 3));
         assert_eq!(*events, [("layout", 0), ("raise", 5)]);
+    }
+    let pin = s.pin().unwrap();
+    let studs = pin.query(Studs).unwrap();
+    let stud = pin.get(studs.rows()[0].id().unwrap()).unwrap().unwrap();
+    Observation {
+        callbacks: events.iter().map(|&(name, _)| name).collect(),
+        contested,
+        changed: pin.commit() != head,
+        holders: studs.rows().len(),
+        position: stud.position,
+        notes: 0,
+        bookmarks: 0,
+        bound: stud.frame == pin.get(first).unwrap().unwrap().frame,
     }
 }

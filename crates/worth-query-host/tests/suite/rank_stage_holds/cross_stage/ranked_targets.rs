@@ -1,6 +1,7 @@
 //! A standing ranked key can change hands after a same-rank prerequisite.
 //! Frozen rows that refer to it can themselves have authored links.
 use super::claim_transfer::{NewStud, Stud, Studs};
+use super::quint_traces::Observation;
 use super::*;
 use worth_query_host::Error;
 
@@ -55,7 +56,7 @@ fn a_contest_remains_when_the_same_rank_prerequisite_misses() {
     scout_tag(5);
 }
 
-fn scout_tag(length: u64) {
+pub(super) fn scout_tag(length: u64) -> Observation {
     let trace = Arc::new(Mutex::new(Vec::new()));
     let scouting = trace.clone();
     let layouts = trace.clone();
@@ -123,6 +124,7 @@ fn scout_tag(length: u64) {
         .and_then(Acted::executed);
     let mut events = trace.lock().unwrap();
     events.dedup();
+    let contested = matches!(result, Err(Error::ContestedKey { .. }));
     if length == 4 {
         result.unwrap();
         assert_eq!(holder(), 0);
@@ -134,6 +136,19 @@ fn scout_tag(length: u64) {
         assert_eq!(s.pin().unwrap().commit(), head);
         assert_eq!(holder(), 1);
         assert_eq!(*events, [("layout", 0), ("scout", 5)]);
+    }
+    let pin = s.pin().unwrap();
+    let studs = pin.query(Studs).unwrap();
+    let stud = pin.get(studs.rows()[0].id().unwrap()).unwrap().unwrap();
+    Observation {
+        callbacks: events.iter().map(|&(name, _)| name).collect(),
+        contested,
+        changed: pin.commit() != head,
+        holders: studs.rows().len(),
+        position: stud.position,
+        notes: 0,
+        bookmarks: 0,
+        bound: stud.frame == pin.get(first).unwrap().unwrap().frame,
     }
 }
 
@@ -193,7 +208,7 @@ fn a_departure_at_final_close_detaches_even_when_the_target_is_republished() {
     withdraw(true);
 }
 
-fn withdraw(republish: bool) {
+pub(super) fn withdraw(republish: bool) -> Observation {
     let home = Home::<Annotated>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Layout, Member>(|r, id, rows| {
@@ -244,6 +259,7 @@ fn withdraw(republish: bool) {
             .collect::<Vec<_>>()
     };
     assert_eq!(marked(), [first]);
+    let head = s.pin().unwrap().commit();
     s.act::<Mark, _>(Run::Fresh, who, None, |d| {
         if republish {
             d.set(subject, Member::BIAS, 1)?;
@@ -262,4 +278,14 @@ fn withdraw(republish: bool) {
         after.get(stud).unwrap().unwrap().position,
         u64::from(republish)
     );
+    Observation {
+        callbacks: Vec::new(),
+        contested: false,
+        changed: after.commit() != head,
+        holders: after.query(Studs).unwrap().rows().len(),
+        position: after.get(stud).unwrap().unwrap().position,
+        notes: notes.rows().len(),
+        bookmarks: marked().len(),
+        bound: after.edge::<About>(second, stud).unwrap(),
+    }
 }

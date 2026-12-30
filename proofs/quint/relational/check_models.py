@@ -38,6 +38,16 @@ SIGNED = HERE / "SignedMerge.qnt"
 GIT = HERE / "SemanticGitVerify.qnt"
 EFFECTS = HERE / "Effects.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
+RANKED = HERE / "RankedCohortClose.qnt"
+RANKED_DEFECTS = {
+    "CompareRankOnlyMutant": "NoPrematureContest",
+    "SkipArrivalHolderWakeMutant": "NoPrematureContest",
+    "SkipPostFinalCloseSweepMutant": "NoUnsweptDeparture",
+    "JudgeProvisionalMutant": "NoPrematureContest",
+    "DuplicateHolderMutant": "NoDuplicateHolder",
+    "CircularHoldMutant": "DeadlockFreeTransfer",
+    "EarlyExposureMutant": "NoUnboundExposure",
+}
 REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
@@ -120,6 +130,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
+    (RANKED, "RankedCloseTrace", HERE / "ranked_cohort_close.itf.json"),
     (REFERENCES, "ReferenceTrace", HERE / "reference_cohort.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
@@ -147,7 +158,7 @@ SCOPED = HERE / "Predecessor.qnt"
 DAG = HERE / "FootprintDag.qnt"
 DISCOVERY = HERE / "Discovery.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {RANKED: "8", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
     (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
@@ -162,6 +173,7 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
      ("Cyclic", "Stopped")),
     (SIGNED, "SignedMerge",
@@ -202,13 +214,14 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES),
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
     "publication-time": (TIME, DAG, REFINED, DISCOVERY, SCOPED),
+    "ranked-cohort-close": (RANKED,),
 }
 
 
@@ -238,8 +251,9 @@ def rows(groups_only: bool = False) -> list[Row]:
             args = ["check", str(spec), module, "Safe", "--samples", samples, "--steps", steps, "--verify", bound]
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
-            args = ["refute", str(spec), module, "Safe", "--verify", bound]
-            table.append(("refute", module, "Safe", args, "refuted", f"Apalache {bound} steps"))
+            prop = RANKED_DEFECTS[module] if spec == RANKED else "Safe"
+            args = ["refute", str(spec), module, prop, "--verify", bound]
+            table.append(("refute", module, prop, args, "refuted", f"Apalache {bound} steps"))
     # Check both failure directions independently. A safety counterexample
     # alone cannot establish rejection of a lawful disjoint rebase.
     for mutant, prop in (("CompareCandidate", "PublishedReadsHold"),
@@ -316,6 +330,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "RankedCloseTrace": [(1, "holders", "2"), (3, "position", "1"), (6, "bookmarks", "1")],
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
         "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],

@@ -1,6 +1,7 @@
 //! A layout can provisionally omit a stud until an earlier rank's peg
 //! changes. Its identity and authored link must survive the boundary.
 mod claim_transfer;
+mod quint_traces;
 mod ranked_targets;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};

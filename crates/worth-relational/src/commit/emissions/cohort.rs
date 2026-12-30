@@ -5,8 +5,7 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
-use crate::derived::wave::OrderKey;
-use crate::kernel::{admit_references, ReferenceAdmission};
+use crate::kernel::{admit_references, contested_claim, ReferenceAdmission};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,8 +77,8 @@ impl Cohort {
         tx: &mut Tx,
         work: &Work,
         boundary: &Boundary,
-        earliest: &BTreeMap<u64, OrderKey>,
-        writers: &mut BTreeSet<(PoolKey, EntityId)>,
+        earliest: &BTreeMap<u64, (u64, u16)>,
+        writers: &mut BTreeMap<(PoolKey, EntityId), bool>,
     ) -> Result<(), Error> {
         let mut index = 0usize;
         for (writer, batch) in &self.ranked {
@@ -87,7 +86,7 @@ impl Cohort {
             if boundary.runs(pool) || !earliest.contains_key(&batch.at.cluster) {
                 continue;
             }
-            writers.insert((pool, writer.entity()));
+            writers.insert((pool, writer.entity()), true);
             for (table, key) in batch.rows.rows.keys() {
                 let table = TableId::new(*table);
                 if tx.schema.address(table).is_none() {
@@ -102,7 +101,7 @@ impl Cohort {
                 {
                     let prior =
                         source(tx, holder)?.ok_or(Error::Corrupt("missing holder source"))?;
-                    writers.insert((pool, prior.subject));
+                    writers.insert((pool, prior.subject), true);
                 }
             }
         }
@@ -184,10 +183,8 @@ impl Cohort {
                     work.checkpoint()?;
                 }
                 index += 1;
-                if let Some(other) = arrivals.insert((batch.owner, table, &local.1), writer) {
-                    conflicts.extend([(writer, table), (other, table)]);
-                }
-                if let Some(child) = address_holder(
+                let other = arrivals.insert((batch.owner, table, &local.1), writer);
+                let replacing = if let Some(child) = address_holder(
                     &schema,
                     &mut tx.rows,
                     batch.at,
@@ -199,8 +196,14 @@ impl Cohort {
                         .ok_or(Error::Corrupt("missing holder source"))?
                         .subject;
                     let prior = ownership(subject, writer.aspect());
-                    if !self.replacing(prior) {
-                        conflicts.insert((writer, table));
+                    Some(self.replacing(prior))
+                } else {
+                    None
+                };
+                if contested_claim(other.is_some(), replacing) {
+                    conflicts.insert((writer, table));
+                    if let Some(other) = other {
+                        conflicts.insert((other, table));
                     }
                 }
             }

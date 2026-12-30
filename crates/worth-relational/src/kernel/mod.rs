@@ -21,6 +21,7 @@ mod verus_macros;
 
 mod admission;
 mod cascade;
+mod cohort_close;
 mod idempotency;
 mod mint_order;
 mod posture;
@@ -30,6 +31,9 @@ mod spill;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
+pub(crate) use cohort_close::{
+    after_close, contested_claim, first_pending, handoff_waits, pool_waits, CloseStep,
+};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
     admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,

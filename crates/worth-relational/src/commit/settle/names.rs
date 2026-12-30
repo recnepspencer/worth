@@ -8,6 +8,7 @@ use super::wakes::Wakes;
 use super::{Stages, Tx};
 use crate::commit::emissions::{witnessed, Boundary, Pending};
 use crate::derived::wave::Visible;
+use crate::kernel::{after_close, CloseStep};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -63,7 +64,7 @@ impl Stages<'_> {
         self.advance(tx, |tx, s| {
             names.close(tx, &Boundary::default().provisional(), s.work)
         })?;
-        if self.pending(tx)? {
+        if after_close(true, self.pending(tx)?, names.has_unclaimed()) == CloseStep::Resume {
             return Ok(Some(true));
         }
         let sweep = |tx: &mut Tx, names: &mut Pending| {
@@ -77,10 +78,14 @@ impl Stages<'_> {
         self.advance(tx, |tx, s| names.close(tx, &last, s.work))?;
         // A frozen set waiting for a ranked claim can first withdraw
         // rows in this close. Sweep those links before declaring idle.
-        if names.has_unclaimed() {
-            self.advance(tx, |tx, _| sweep(tx, names))?;
+        match after_close(false, self.pending(tx)?, names.has_unclaimed()) {
+            CloseStep::Done => Ok(None),
+            CloseStep::Resume => Ok(Some(true)),
+            CloseStep::Sweep => {
+                self.advance(tx, |tx, _| sweep(tx, names))?;
+                Ok(self.pending(tx)?.then_some(true))
+            }
         }
-        Ok(self.pending(tx)?.then_some(true))
     }
 
     /// Compares what rebuilt keyed children emit with the rows their

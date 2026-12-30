@@ -3,7 +3,7 @@
 mod causes;
 mod cross_subject_names;
 mod cyclic_references;
-mod immediate_links;
+pub(super) mod immediate_links;
 mod inherited_rank;
 mod links_and_lineage;
 mod ownership;
