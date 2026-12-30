@@ -131,9 +131,9 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    BrokenPick, Confined, Gap, GroupTotal, Incomplete, MemoWriter, NeighborBatch, Picked,
-    PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, SettledPage,
-    SettledView, SnapshotRead, Walk, WalkRelation,
+    BrokenPick, Confined, Gap, Incomplete, MemoWriter, NeighborBatch, Picked, PinnedSnapshot,
+    PreparedOrdered, PreviewSnapshot, ProduceError, Reading, SettledPage, SettledView,
+    SnapshotRead, Walk, WalkRelation,
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{

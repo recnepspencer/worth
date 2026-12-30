@@ -92,3 +92,9 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    pub fn open_reduction(owner: bool, fields: bool) -> (open: bool);
+    ensures { open == (owner && fields), !fields ==> !open, !owner ==> !open, }
+    body { owner && fields }
+}

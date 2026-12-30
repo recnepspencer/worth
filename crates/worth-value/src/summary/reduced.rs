@@ -15,7 +15,10 @@ impl<T> Reduced<T> {
         fields: impl IntoIterator<Item = bool>,
         read: impl FnOnce() -> Result<T, E>,
     ) -> Result<Self, E> {
-        if owner_visible && fields.into_iter().all(|visible| visible) {
+        if super::exact_sum::open_reduction(
+            owner_visible,
+            fields.into_iter().all(|visible| visible),
+        ) {
             read().map(Self::Complete)
         } else {
             Ok(Self::Undisclosed)

@@ -9,12 +9,12 @@ use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
 
-use super::group::GroupSlot;
 use super::interval::IntervalSlot;
 use super::multikey::MultikeySlot;
 use super::ordered::OrderedIndex;
 use super::spatial::GridIndex;
 use super::text::TextIndex;
+use super::ReductionSlot;
 use super::{EmptySlots, IndexSet, IndexSlot};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, TreeWire};
 use crate::Error;
@@ -24,7 +24,7 @@ type IntervalWire = (u64, (Option<Vec<u8>>, Option<Vec<u8>>));
 
 /// One index slot's root.
 pub(crate) enum SlotWire {
-    GroupSum([u8; 32], TreeWire<(u64, i128)>),
+    Reduction([u8; 32], TreeWire<Vec<u8>>),
     Ordered(TreeWire<u64>),
     Spatial(TreeWire<BoxWire>),
     // A directory of grids inside the slot, one for each partition.
@@ -49,9 +49,9 @@ const GRIDS: u8 = 9;
 
 impl WorthBinaryValue for SlotWire {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.index_slot", 3)
+        TypeFingerprint::__derived_new("worth.relational.index_slot", 4)
             .__derived_field("group_binding", <[u8; 32]>::FINGERPRINT)
-            .__derived_field("group_root", TreeWire::<(u64, i128)>::FINGERPRINT)
+            .__derived_field("group_root", TreeWire::<Vec<u8>>::FINGERPRINT)
             .__derived_field("ordered", TreeWire::<u64>::FINGERPRINT)
             .__derived_field("spatial", TreeWire::<BoxWire>::FINGERPRINT)
             .__derived_field("text_field", u64::FINGERPRINT)
@@ -74,7 +74,7 @@ impl WorthBinaryValue for SlotWire {
         }
         match self {
             Self::Grids(tree) => root(out, GRIDS, tree),
-            Self::GroupSum(binding, root) => {
+            Self::Reduction(binding, root) => {
                 out.write_tag_u8(6);
                 out.write(binding)?;
                 out.write(root)
@@ -102,7 +102,7 @@ impl WorthBinaryValue for SlotWire {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         Ok(match input.read_tag_u8()? {
             GRIDS => Self::Grids(input.read()?),
-            6 => Self::GroupSum(input.read()?, input.read()?),
+            6 => Self::Reduction(input.read()?, input.read()?),
             0 => Self::Ordered(input.read()?),
             SPATIAL => Self::Spatial(input.read()?),
             2 => Self::Text {
@@ -137,9 +137,7 @@ impl PageCodec for IndexSlot {
     type Wire = SlotWire;
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<SlotWire, Error> {
         Ok(match self {
-            IndexSlot::GroupSum(index) => {
-                SlotWire::GroupSum(index.binding, put_tree(&index.tree, out)?)
-            }
+            IndexSlot::Reduction(index) => SlotWire::Reduction(index.binding, index.wire(out)?),
             IndexSlot::Ordered(index) => SlotWire::Ordered(put_tree(&index.0, out)?),
             IndexSlot::Spatial(index) => SlotWire::Spatial(index.wire(out)?),
             IndexSlot::Grids(grids) => SlotWire::Grids(put_tree(grids, out)?),
@@ -183,10 +181,14 @@ impl IndexSlot {
             SlotWire::Spatial(None) => empty.spatial(home),
             SlotWire::Interval(None) => empty.interval(home),
             SlotWire::Multikey([None, None, None]) => empty.multikey(home),
-            SlotWire::GroupSum(binding, root) => IndexSlot::GroupSum(Arc::new(GroupSlot {
-                binding,
-                tree: take_tree(root, incoming)?,
-            })),
+            SlotWire::Reduction(binding, root) => {
+                let link = if root.is_some() {
+                    Some(incoming.link()?)
+                } else {
+                    None
+                };
+                IndexSlot::Reduction(Arc::new(ReductionSlot::new(binding, root, link)))
+            }
             SlotWire::Ordered(root) => {
                 IndexSlot::Ordered(Arc::new(OrderedIndex(take_tree(root, incoming)?)))
             }

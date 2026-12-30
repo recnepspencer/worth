@@ -8,6 +8,11 @@ pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
 mod group;
+mod reduction;
+pub(crate) use reduction::{
+    key_bytes, Contribution, Group, GroupEdit, Index, ReductionSlot, Rows as ReductionRows, Total,
+};
+pub use reduction::{ReductionPlan, ReductionSource};
 mod index;
 mod invariant;
 mod linked;
@@ -93,6 +98,7 @@ struct Catalog {
     rank_parents: BTreeMap<TableId, SchemaAspectId>,
     footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
+    reductions: BTreeMap<SchemaAspectId, ReductionPlan>,
     indexes: Vec<IndexDecl>,
     named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,

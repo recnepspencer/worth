@@ -13,6 +13,8 @@ mod formula;
 mod index;
 mod linked;
 mod producer;
+mod reduction;
+pub use reduction::ReductionDecl;
 mod projection;
 mod query;
 mod record;
@@ -38,7 +40,7 @@ pub use entity::{
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaRead, FormulaRefusal};
-pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
+pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::LinkedInput;
 pub use producer::{
     Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,

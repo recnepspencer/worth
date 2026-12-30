@@ -4,10 +4,73 @@ use crate::rows::in_range;
 use crate::schema::IndexDecl;
 use crate::Error;
 use std::sync::Arc;
-use worth_authz::Ability;
+use worth_authz::{Ability, FieldAccess};
 use worth_id::EntityId;
+use worth_value::{decode_admitted, DecodeBudget, Reduced, Value, WorthSummary};
 
 impl ReadView {
+    /// Replay the recorded addresses of a disclosed output. Deadlines are
+    /// sampled from this selection, never from an earlier equal answer.
+    pub(super) fn reduction_deadlines(
+        &self,
+        entity: EntityId,
+        output: worth_id::SchemaAspectId,
+    ) -> Result<(), Error> {
+        use crate::{derived::Target, regions::Extent, schema::Observed};
+        if !self.tracks_deadlines() || self.schema.deadlines().is_empty() {
+            return Ok(());
+        }
+        let Some((number, decl)) = self.schema.producer(output) else {
+            return Ok(());
+        };
+        if !decl
+            .observations()
+            .any(|(input, _)| matches!(input,Observed::Index(id) if self.schema.measured(id)))
+        {
+            return Ok(());
+        }
+        let target = Target::root(number, entity);
+        let stored = self
+            .root
+            .derived
+            .entry(self.branch)
+            .filter(|entry| entry.head() == self.commit())
+            .map(|entry| entry.regions(target))
+            .transpose()?
+            .flatten();
+        let regions = if let Some(regions) = stored {
+            regions
+        } else {
+            let state = self.causal_state()?;
+            let node = state
+                .node_of(target)
+                .ok_or(Error::Corrupt("missing settled reduction reader"))?;
+            state.regions(node)?.collect()
+        };
+        for region in regions {
+            let Extent::Reduction(owner, key) = &region.extent else {
+                continue;
+            };
+            let aspect = region.lane.aspect();
+            let mut members = Vec::new();
+            if self
+                .schema
+                .deadlines()
+                .contains_key(&self.schema.aspect(aspect)?.table())
+            {
+                self.selected.snapshot.indexes.reduced(
+                    &self.schema,
+                    self.schema.group_slot(aspect)?,
+                    *owner,
+                    key,
+                    Some(&mut members),
+                )?;
+            }
+            self.collect_selected(std::iter::once(*owner).chain(members))?;
+        }
+        Ok(())
+    }
+
     /// Compare the branch movements at the read and release fences, including ABA.
     pub fn same_movement(&self, other: &crate::commit::DbRoot) -> Result<bool, Error> {
         let a = self.root.reference(self.branch)?;
@@ -19,14 +82,14 @@ impl ReadView {
 
     /// Read the originally pinned snapshot under this head's authority.
     /// A retained historical selection has no forward-line witness.
-    pub fn group_total(
+    pub fn reduced<S: WorthSummary>(
         &self,
         origin: &Self,
         position: usize,
         owner: EntityId,
-        bucket: i64,
-    ) -> Result<(u64, i128), Error> {
-        let Some(IndexDecl::GroupSum { aspect, .. }) = self.schema.indexes().get(position) else {
+        key: &[Value],
+    ) -> Result<Reduced<S>, Error> {
+        let Some(IndexDecl::Reduction { aspect, .. }) = self.schema.indexes().get(position) else {
             return Err(Error::Schema("expected group index"));
         };
         let table = self.schema.aspect(*aspect)?.table();
@@ -45,42 +108,63 @@ impl ReadView {
         }
         self.require_on_branch(Ability::Enter)?;
         let DisclosedLookup::Visible(current) = self.locate(owner)? else {
-            return Err(Error::UnknownEntity(owner));
+            return Ok(Reduced::Undisclosed);
         };
         let selected =
             self.disclose_commit(&origin.selected, |access| origin.locate_in(owner, access))?;
         let DisclosedLookup::Visible(selected) = selected else {
-            return Err(Error::UnknownEntity(owner));
+            return Ok(Reduced::Undisclosed);
         };
-        let old = origin.root.reference(origin.branch)?;
-        let now = self.root.reference(self.branch)?;
-        // Compare grant lanes and time windows at the same relation epoch.
-        // Unrelated relation churn is not evidence of a membership change.
-        if origin.commit() != old.head
-            || old.rewinds != now.rewinds
-            || old.movement_generation > now.movement_generation
-            || selected.row() != current.row()
-            || selected.cluster() != current.cluster()
-            || origin.posture()?
-                != posture_of(
-                    &self.root,
-                    self.schema.policy(),
-                    self.audience,
-                    &origin.head,
-                )?
-        {
-            return Err(Error::SnapshotStale(origin.commit()));
+        let plan = self.schema.reduction(*aspect)?;
+        if plan.fingerprint != S::FINGERPRINT.wire_tag() || key.len() != plan.keys {
+            return Err(Error::Schema("different reduction type"));
         }
-        if old.head != now.head {
-            let range = in_range(owner, class.via);
-            if origin.rows().range_stamp(&range)? != self.rows().range_stamp(&range)? {
+        let allowed = self.disclose_commit(&origin.selected, |rights| {
+            for &source in &plan.sources {
+                let access = rights.row(selected.row(), &self.shape(source)?)?;
+                if access.field_access(0) != FieldAccess::Observed {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })?;
+        Reduced::read_if(true, [allowed], || {
+            let old = origin.root.reference(origin.branch)?;
+            let now = self.root.reference(self.branch)?;
+            // Compare grant lanes and time windows at the same relation epoch.
+            // Unrelated relation churn is not evidence of a membership change.
+            if origin.commit() != old.head
+                || old.rewinds != now.rewinds
+                || old.movement_generation > now.movement_generation
+                || selected.row() != current.row()
+                || selected.cluster() != current.cluster()
+                || origin.posture()?
+                    != posture_of(
+                        &self.root,
+                        self.schema.policy(),
+                        self.audience,
+                        &origin.head,
+                    )?
+            {
                 return Err(Error::SnapshotStale(origin.commit()));
             }
-        }
-        origin
-            .selected
-            .snapshot
-            .indexes
-            .group_total(&self.schema, position, (owner, bucket))
+            if old.head != now.head {
+                let range = in_range(owner, class.via);
+                if origin.rows().range_stamp(&range)? != self.rows().range_stamp(&range)? {
+                    return Err(Error::SnapshotStale(origin.commit()));
+                }
+            }
+            let mut members = Vec::new();
+            let track = origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table);
+            let bytes = origin.selected.snapshot.indexes.reduced(
+                &self.schema,
+                position,
+                owner,
+                &crate::indexes::key_bytes(key)?,
+                track.then_some(&mut members),
+            )?;
+            origin.collect_selected(std::iter::once(owner).chain(members))?;
+            Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
+        })
     }
 }

@@ -89,6 +89,12 @@ impl IndexDispatch {
                     .aspects
                     .get(&aspect)
                     .ok_or(Error::UnknownAspect(aspect))?;
+                // A reduction consumes the settled projection itself. Feeding
+                // its individual inputs would expose a partial member.
+                if index.group_slot().is_some() {
+                    dispatch.prefix.entry(aspect).or_default().insert(aspect);
+                    continue;
+                }
                 let sources = std::iter::once(&aspect)
                     .chain(index.index_sources())
                     .chain(catalog.index_owners.get(&aspect));

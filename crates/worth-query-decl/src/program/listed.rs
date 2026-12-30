@@ -339,6 +339,16 @@ impl ProgramDecl {
     }
 }
 
+impl<R: crate::WorthReduction> Entries for Listing<crate::Reduction, R> {
+    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
+        require::<crate::Reduction>(
+            parts.reductions.contains(&crate::ReductionDecl::of::<R>()),
+            R::NAME,
+            seen,
+        )
+    }
+}
+
 impl<I: WorthIndex> Entries for Listing<Index, I> {
     fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
         use crate::WorthRow;

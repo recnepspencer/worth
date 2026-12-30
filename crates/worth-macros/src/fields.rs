@@ -306,7 +306,7 @@ pub(crate) fn emit_row(
         let declared = declared_index(index, field.ident.span())?;
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
-        if !field.gated {
+        {
             writable.push(quote!(impl ::worth_query_decl::GroupField<#declared> for #ty { type Value = #field_ty; }));
         }
         handles.push(quote! {

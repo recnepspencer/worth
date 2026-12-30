@@ -24,6 +24,7 @@ type Selection = (u32, Option<EntityId>);
 pub(super) struct Counters {
     entries: Mutex<BTreeMap<Selection, SettlementStats>>,
     rank_reads: AtomicU64,
+    reduction_reads: AtomicU64,
     reach_rows: AtomicU64,
     reach_edges: AtomicU64,
     directory_scans: AtomicU64,
@@ -49,6 +50,14 @@ impl Schema {
         let mut snapshot = *counters.entry((number, subject)).or_default();
         snapshot.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
         Ok(snapshot)
+    }
+
+    /// Range reads attempted after reduction disclosure checks.
+    pub fn reduction_reads(&self) -> u64 {
+        self.0.stats.reduction_reads.load(Ordering::Relaxed)
+    }
+    pub(crate) fn record_reduction_read(&self) {
+        self.0.stats.reduction_reads.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Rank cells examined by normalization, including speculative attempts.

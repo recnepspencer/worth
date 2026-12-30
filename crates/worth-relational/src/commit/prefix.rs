@@ -185,7 +185,7 @@ impl IndexSet {
                 let now = rows.get(&k)?;
                 Ok([originals.get(&k).unwrap_or(&now).clone(), now])
             };
-            let [before, after] = if inputs.is_empty() {
+            let [before, after] = if inputs.is_empty() || decl.group_slot().is_some() {
                 pair(aspect)?
             } else {
                 let (mut prior, mut next) = (Vec::new(), Vec::new());

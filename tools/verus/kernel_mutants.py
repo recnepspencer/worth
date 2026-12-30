@@ -11,6 +11,8 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("reduction: open to count before checking field rights", "exact_sum", "mod.rs",
+     "body { owner && fields }", "body { owner }"),
     ("sum: fail to count zero amounts", "exact_sum", "mod.rs",
      "Some((1, i128::from(amount)))", "Some((if amount == 0 { 0 } else { 1 }, i128::from(amount)))"),
     ("sum: drop member bound", "exact_sum", "mod.rs",

@@ -170,11 +170,21 @@ fn group_pin_observes_a_deleted_older_edge_and_revocation() {
                 home.act(MAIN, |tx| tx.delete(a.unwrap())).unwrap();
             }
             "pin" => pin = Some(view(&home)),
-            "read" => reading = Some(view(&home).group_total(pin.as_ref().unwrap(), 0, owner, 7)),
+            "read" => {
+                reading = Some(crate::suite::group_summary::read(
+                    &view(&home),
+                    pin.as_ref().unwrap(),
+                    owner,
+                    7,
+                ))
+            }
             "release" => {
                 answer = match reading.take().unwrap() {
-                    Ok((n, sum)) => ("ok", i64::try_from(n).unwrap(), i64::try_from(sum).unwrap()),
-                    Err(Error::UnknownEntity(id)) if id == owner => ("missing", 0, 0),
+                    Ok(worth_value::Reduced::Complete(value)) => {
+                        let (n, sum) = value.total().unwrap();
+                        ("ok", i64::try_from(n).unwrap(), i64::try_from(sum).unwrap())
+                    }
+                    Ok(worth_value::Reduced::Undisclosed) => ("missing", 0, 0),
                     Err(Error::SnapshotStale(_)) => ("stale", 0, 0),
                     other => panic!("unexpected result {other:?}"),
                 }

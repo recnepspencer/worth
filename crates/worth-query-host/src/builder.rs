@@ -148,6 +148,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             later: LaterAuthority::default(),
             program: PhantomData,
         }
+        .register_reductions()
     }
 
     /// Enrolls one active principal with exactly these root allows in the
@@ -188,15 +189,25 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         P: worth_query_decl::Contains<M>,
     {
-        bind(PartBuilder {
-            bindings: &mut self.bindings,
-            part: PhantomData,
-        });
+        bind(
+            PartBuilder {
+                bindings: &mut self.bindings,
+                part: PhantomData,
+            }
+            .register_reductions(),
+        );
         self
     }
 }
 
 registrations! {
+    // Typed declarations need no user-supplied closure. Visiting a part
+    // again shares the registry keyed by its program-wide declaration.
+    fn register_reductions(mut self) -> Self {
+        P::register_reductions(&mut self.bindings().producers.reductions);
+        self
+    }
+
     /// Settle one row per reached path. Returning None prunes the subtree.
     #[must_use]
     pub fn produce_paths<W>(

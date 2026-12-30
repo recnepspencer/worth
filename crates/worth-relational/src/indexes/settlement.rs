@@ -27,6 +27,7 @@ type Entry = (u64, EntityId, Vec<u8>);
 pub enum Observation {
     First(Option<Entry>),
     All(Vec<Entry>),
+    Reduction(Vec<u8>),
 }
 
 impl Observation {
@@ -34,6 +35,9 @@ impl Observation {
         match self {
             Self::First(hit) => hit.as_slice(),
             Self::All(entries) => entries,
+            // A reduction has no individual winning rows. Its supplier
+            // must have completed in an earlier settlement stage.
+            Self::Reduction(_) => &[],
         }
     }
 }
@@ -189,6 +193,12 @@ impl RowRegion {
                 return indexes
                     .nearest_first(schema, rows, self.lane, self.limit, search)
                     .map(Observation::First);
+            }
+            Extent::Reduction(owner, key) => {
+                let slot = schema.group_slot(self.lane.aspect())?;
+                return indexes
+                    .reduced(schema, slot, *owner, key, None)
+                    .map(Observation::Reduction);
             }
             Extent::Gap(range) => {
                 indexes.listed(schema, self.lane, range, false, |(key, id)| {

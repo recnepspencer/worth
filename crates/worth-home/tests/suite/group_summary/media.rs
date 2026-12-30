@@ -7,8 +7,9 @@ use std::cell::Cell;
 use worth_authz::Ability;
 use worth_home::Home;
 use worth_id::{Derivation, Domain, EntityId, HomeId};
-use worth_relational::{Error, IndexDecl, MAIN};
+use worth_relational::{Error, MAIN};
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
+use worth_value::WorthBinaryValue;
 
 fn descriptor() -> [u8; 32] {
     Derivation::new(Domain::Declarations)
@@ -24,18 +25,22 @@ fn descriptor() -> [u8; 32] {
         .fixed(&CELLS.via.to_le_bytes())
         .u64(9)
         .fixed(b"bank.cent")
-        .fixed(&[1])
+        .u64(worth_value::ExactSum::<i64>::FINGERPRINT.wire_tag())
+        .u64(1)
+        .u64(0)
         .finish()
 }
 
 fn twin() -> super::Schema {
     super::builder()
-        .index(super::measure("bank.cent"))
-        .index(IndexDecl::GroupSum {
-            aspect: worth_id::SchemaAspectId::new(15),
-            sources: [OWNER, BUCKET, PRICE],
-            unit: "bank.cent",
-        })
+        .reduction(super::measure("bank.cent"))
+        .reduction(worth_relational::ReductionPlan::new::<super::Amount>(
+            worth_id::SchemaAspectId::new(15),
+            "bank.cent",
+            vec![OWNER, BUCKET, PRICE],
+            1,
+            0,
+        ))
         .build()
         .unwrap()
 }
@@ -83,23 +88,34 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
         if changed.get() {
             return;
         }
-        // Inline frame and column tag, branch tag and child count, first
-        // typed key (40 bytes), then adjacent length and measured count.
+        // Identify typed summaries in a branch by the registered wire
+        // fingerprint. Member keys are variable-width and include order.
         if matches!(change, "child" | "sum") {
+            let tag = worth_value::ExactSum::<i64>::FINGERPRINT
+                .wire_tag()
+                .to_le_bytes();
             if bytes.get(16) == Some(&1)
                 && bytes.get(21..37) == Some(&owner.to_le_bytes())
-                && bytes.get(37..45) == Some(&7i64.to_le_bytes())
                 && !links.is_empty()
             {
-                assert_eq!(bytes[61..69], bytes[69..77]);
+                let offsets: Vec<_> = bytes
+                    .windows(8)
+                    .enumerate()
+                    .filter_map(|(i, w)| (w == tag).then_some(i))
+                    .collect();
+                if offsets.len() < 2 {
+                    return;
+                }
+                let first = offsets[0];
+                assert_eq!(bytes[first - 12..first - 4], bytes[first + 9..first + 17]);
                 if change == "sum" {
-                    for (offset, delta) in [(77, 1), (149, -1)] {
-                        let field = &mut bytes[offset..offset + 16];
+                    for (start, delta) in [(first, 1), (offsets[1], -1)] {
+                        let field = &mut bytes[start + 17..start + 33];
                         let amount = i128::from_le_bytes(field[..].try_into().unwrap());
                         field.copy_from_slice(&(amount + delta).to_le_bytes());
                     }
                 } else {
-                    bytes[69] ^= 1;
+                    bytes[first + 9] ^= 1;
                 }
                 changed.set(true);
             }
@@ -113,24 +129,24 @@ fn damaged(change: &str) -> (RamDisk, EntityId, EntityId) {
         };
         let len = at + 34;
         assert_eq!(bytes[len..len + 8], 96u64.to_le_bytes());
-        assert_eq!(bytes[len + 8..len + 16], 96u64.to_le_bytes());
-        assert_eq!(bytes[len + 16..len + 32], 4032i128.to_le_bytes());
+        assert_eq!(bytes[len + 21..len + 29], 96u64.to_le_bytes());
+        assert_eq!(bytes[len + 29..len + 45], 4032i128.to_le_bytes());
         match change {
             "shift" => {
                 // Both roots and all links are identical. Swapping the complete
-                // 66-byte slot records must still invalidate their positions.
-                assert_eq!(bytes[at + 66], 6);
-                assert_ne!(bytes[at + 1..at + 33], bytes[at + 67..at + 99]);
-                bytes[at..at + 132].rotate_left(66);
+                // 79-byte slot records must still invalidate their positions.
+                assert_eq!(bytes[at + 79], 6);
+                assert_ne!(bytes[at + 1..at + 33], bytes[at + 80..at + 112]);
+                bytes[at..at + 158].rotate_left(79);
             }
             "binding" => bytes[at + 1] ^= 1,
-            "count" => bytes[len + 8] ^= 1,
-            "zero" => bytes[len..len + 32].fill(0),
-            "envelope" => bytes[len + 16..len + 32].copy_from_slice(&i128::MAX.to_le_bytes()),
+            "count" => bytes[len + 21] ^= 1,
+            "zero" => bytes[len..len + 8].fill(0),
+            "envelope" => bytes[len + 29..len + 45].copy_from_slice(&i128::MAX.to_le_bytes()),
             "tag" => bytes[at] = 255,
             // After the eight-byte page frame, before the tree node.
             "format" => bytes[8] ^= 1,
-            "truncated" => bytes.truncate(len + 31),
+            "truncated" => bytes.truncate(len + 44),
             "missing" => {
                 links.pop().unwrap();
             }
@@ -183,7 +199,7 @@ fn an_incompatible_index_page_is_rejected_only_when_the_lookup_reaches_it() {
     assert_eq!(report.checkpoint_loads, 0);
     let result = home
         .view(MAIN, principal(1), None)
-        .and_then(|pin| pin.group_total(&pin, 0, owner, 7));
+        .and_then(|pin| super::read(&pin, &pin, owner, 7));
     assert!(matches!(
         result,
         Err(Error::Value(worth_value::Error::FingerprintMismatch { .. }))
@@ -229,7 +245,7 @@ fn malformed_root_or_slot_never_answers_or_applies_a_write() {
                     Err(Error::Corrupt(_))
                 ));
             }
-            pin.group_total(&pin, 0, owner, 7)
+            super::read(&pin, &pin, owner, 7)
         });
         assert!(
             matches!(result, Err(Error::Corrupt(_))),
@@ -245,8 +261,8 @@ fn bad_child_is_detected_at_first_branch_load_and_never_probed_when_hidden() {
     let hidden = home.view(MAIN, principal(2), None).unwrap();
     for _ in 0..2 {
         assert_eq!(
-            hidden.group_total(&hidden, 0, owner, 7),
-            Err(Error::UnknownEntity(owner))
+            super::read(&hidden, &hidden, owner, 7),
+            Ok(worth_value::Reduced::Undisclosed)
         );
     }
     let mut denied = home.begin(MAIN, Some(principal(2).into())).unwrap();
@@ -257,12 +273,12 @@ fn bad_child_is_detected_at_first_branch_load_and_never_probed_when_hidden() {
     let mut allowed = home.begin(MAIN, Some(principal(1).into())).unwrap();
     assert_eq!(
         allowed.group_total(SUM, owner, 7),
-        Err(Error::Corrupt("group summary length"))
+        Err(Error::Corrupt("reduction summary length"))
     );
     let visible = home.view(MAIN, principal(1), None).unwrap();
     assert_eq!(
-        visible.group_total(&visible, 0, owner, 7),
-        Err(Error::Corrupt("group summary length"))
+        super::read(&visible, &visible, owner, 7),
+        Err(Error::Corrupt("reduction summary length"))
     );
 }
 
@@ -284,7 +300,7 @@ fn unchanged_contributions_share_the_cold_root_through_a_placement_rekey() {
     let changed = home.act(MAIN, |tx| tx.put(row, PRICE, vec![Value::Int(43)]));
     assert!(matches!(
         changed,
-        Err(Error::Corrupt("group summary length"))
+        Err(Error::Corrupt("reduction summary length"))
     ));
 }
 

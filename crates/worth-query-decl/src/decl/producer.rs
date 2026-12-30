@@ -77,6 +77,7 @@ pub struct ProducerDecl {
     pub(crate) structural_output: bool,
     labels: &'static [FieldId],
     reads: &'static [&'static str],
+    reductions: &'static [crate::ReductionDecl],
     pub(super) linked: &'static [LinkedInput],
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
@@ -110,6 +111,7 @@ impl ProducerDecl {
             structural_output: false,
             labels: &[],
             reads: &[],
+            reductions: &[],
             linked: &[],
             emission: None,
             memo: None,
@@ -173,6 +175,12 @@ impl ProducerDecl {
     }
 
     /// The entities, records and relations the producer reads.
+    pub const fn reductions(self, reductions: &'static [crate::ReductionDecl]) -> Self {
+        Self { reductions, ..self }
+    }
+    pub const fn reduction_inputs(&self) -> &'static [crate::ReductionDecl] {
+        self.reductions
+    }
     pub const fn reads(self, reads: &'static [&'static str]) -> Self {
         Self { reads, ..self }
     }

@@ -56,6 +56,11 @@ mod group;
 pub fn worth_group(input: TokenStream) -> TokenStream {
     emit(group::derive(parse_macro_input!(input as DeriveInput)))
 }
+mod reduction;
+#[proc_macro_derive(WorthReduction, attributes(worth))]
+pub fn worth_reduction(input: TokenStream) -> TokenStream {
+    emit(reduction::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod index;
 mod key;
 mod naming;

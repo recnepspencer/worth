@@ -41,7 +41,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 
 # name -> (kernel root file, exact verified count)
 KERNELS: dict[str, tuple[str, int]] = {
-    "exact_sum": ("crates/worth-value/src/summary/exact_sum/mod.rs", 7),
+    "exact_sum": ("crates/worth-value/src/summary/exact_sum/mod.rs", 8),
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
     "merge": ("crates/worth-merge/src/lib.rs", 121),
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),

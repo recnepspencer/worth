@@ -25,6 +25,8 @@ pub enum Query {}
 pub enum Producer {}
 /// Listed in `indexes`.
 pub enum Index {}
+/// Listed in reductions.
+pub enum Reduction {}
 /// Listed in `rules`.
 pub enum Rule {}
 /// Listed in `naming`.

@@ -132,8 +132,7 @@ impl Join<'_> {
                 let key = partition.map(open).transpose()?;
                 (key.into_iter().collect(), Some(open(field)?.1))
             }
-            IndexKind::GroupSum { .. }
-            | IndexKind::Interval { .. }
+            IndexKind::Interval { .. }
             | IndexKind::Bm25 { .. }
             | IndexKind::Each { .. }
             | IndexKind::Postings { .. } => {

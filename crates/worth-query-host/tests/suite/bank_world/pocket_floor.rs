@@ -4,6 +4,7 @@ mod disclosure;
 use super::super::fixture::{clock, grant, text, HOME};
 use super::pocket_totals::allocation;
 use super::program::*;
+use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::{
     Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
@@ -16,7 +17,8 @@ worth_program! {
     version: 2,
     entities: [Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment],
     relations: [Guarantees],
-    indexes: [ByCreditLimit, CreditAlias, ByPocket, ByMemo],
+    indexes: [ByCreditLimit, CreditAlias],
+    reductions: [ByPocket, ByMemo],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
@@ -111,13 +113,18 @@ fn floor<T>(answer: Result<T, Error>) {
     }
 }
 
+fn sum(result: worth_query_decl::Reduced<worth_query_decl::ExactSum<i64>>) -> i128 {
+    let worth_query_decl::Reduced::Complete(s) = result else {
+        panic!("missing pocket")
+    };
+    s.total().unwrap().1
+}
 fn total(teller: &Session<Bank>, p: &Pocket) -> i128 {
-    teller
+    sum(teller
         .pin()
         .unwrap()
-        .group_total::<ByPocket>(p.owner, 7)
-        .unwrap()
-        .sum()
+        .reduced::<ByPocket>(&Pockets::of(p.owner, (7,)))
+        .unwrap())
 }
 
 #[test]
@@ -303,7 +310,10 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
         let teller = home.session(who).unwrap();
         let pin = teller.pin().unwrap();
         let owner = pin.row(hold).unwrap().account;
-        assert_eq!(pin.group_total::<ByPocket>(owner, 7).unwrap().sum(), 40);
+        assert_eq!(
+            sum(pin.reduced::<ByPocket>(&Pockets::of(owner, (7,))).unwrap()),
+            40
+        );
         assert!(matches!(
             keyed(&teller, hold).unwrap(),
             Acted::Replayed { .. }

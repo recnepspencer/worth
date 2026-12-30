@@ -44,6 +44,31 @@ impl BranchDerived {
         self.head
     }
 
+    /// A display needs the actual ranges read, even after an equal output
+    /// replaced a producer's dependencies. Read only this target's record.
+    pub(crate) fn regions(
+        &self,
+        target: Target,
+    ) -> Result<Option<Vec<std::sync::Arc<crate::regions::RowRegion>>>, Error> {
+        let Some(part) = self.tree.get(&target)? else {
+            return Ok(None);
+        };
+        let settled = part.load()?;
+        Ok(Some(
+            settled
+                .reads
+                .iter()
+                .filter_map(|read| {
+                    if let super::recorded::Read::Region { region } = read {
+                        Some(region.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        ))
+    }
+
     /// Read one producer answer without hydrating the rest of the head.
     pub(crate) fn emissions(
         &self,

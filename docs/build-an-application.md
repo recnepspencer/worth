@@ -3028,14 +3028,13 @@ operand withholds the entire answer.
 
 ### Read an account's pocket in cents
 
-For a bank program with an `Account` owner, put `Allocation` in the program's
-entities and `ByPocket` in its indexes. The owner reference is immutable.
-All three fields must be open, single-valued stored fields. A required
-producer can emit the entire child entity through `produce_rows` with
-the same disclosure owner by declaring `via = account` and an emission key. Its replacements and retractions update the
-same index. Individual formula or derived fields and raw relation edges
-cannot supply these group inputs. Bucket and
-amount are exactly `i64`. Pick one fixed unit for the amount field.
+Declare the co-disclosed child in `entities` and the reduction in
+`reductions`. Keys and ordering fields must be open. Leaves can include
+protected local scalar fields. When a reader lacks the owner or any
+required field, the reduction withholds the entire answer before checking
+for members. A required producer can emit the child using `produce_rows`
+with the same disclosure owner and an emission key. Replacements and
+retractions update the same tree.
 
 ```rust
 #[derive(WorthSchema)]
@@ -3046,23 +3045,34 @@ pub struct Allocation {
     pub usd_cents: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-        group_sum(account, pocket, usd_cents), unit = "bank.usd_cent")]
+#[derive(WorthGroup)]
+#[worth(group = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "bank.usd_cent")]
+pub struct Cents(pub i64);
+
+#[derive(WorthReduction)]
+#[worth(reduction = "bank.by_pocket", group = Pockets,
+        leaf(Allocation::USD_CENTS), summary = ExactSum<Cents>)]
 pub struct ByPocket;
 
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
-    -> Result<(u64, i128), worth_query_host::Error>
+    -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    let total = session.pin()?.group_total::<ByPocket>(account, 7)?;
-    Ok((total.count(), total.sum()))
+    session.pin()?.reduced::<ByPocket>(&Pockets::of(account, (7,)))
 }
 ```
 
-A zero-cent allocation counts as a member. An empty pocket of a visible
-account returns `(0, 0)`. A missing or hidden account gives `NotFound`.
-The class must disclose every allocation with its account. For a selection
-that can hide individual members, use a disclosed query instead.
+A zero-cent allocation counts as a member. A complete empty pocket has
+`total() == Some((0, 0))`. A missing or hidden owner gives
+`Reduced::Undisclosed`. To fold in posting order, add
+`ordered_by = Allocation::POSTED` for a stored posting field. Ties use the
+immutable member id. A custom summary implements `ReductionLeaf<T>` for
+one field or the corresponding tuple for several fields. Declare
+`reductions(ByPocket)` on a required producer to use
+`reads.reduced::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
 
 A pin acquired at the head retains its original cents across a price or
 pocket edit. Membership changes, a rewind (even undo followed by redo),
@@ -3072,12 +3082,12 @@ Never substitute today's balance for an unavailable historical one.
 
 ### Keep every pocket nonnegative
 
-Add the floor to the program’s existing rules list. The index must be a
-declared `group_sum` over the same co-disclosed class.
+Add the floor to the program’s existing rules list. Use an open signed
+reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust
 // Inside worth_program!
-indexes: [ByPocket],
+reductions: [ByPocket],
 rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
 ```
 
@@ -3132,11 +3142,11 @@ fn withdraw(
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<Teller, _, Withdrawal>(
         Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.group_total::<ByPocket>(account, 7)?.sum() < 60 {
+            if w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1 < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.group_total::<ByPocket>(account, 7)?.sum())
+            Ok(w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1)
         },
     )
 }

@@ -23,6 +23,10 @@ pub enum Error {
         reach: &'static str,
         limit: crate::TraversalLimit,
     },
+    UnlawfulSummary {
+        reduction: &'static str,
+        law: &'static str,
+    },
     /// A disclosed group exceeds the exact measure representation.
     AggregateOverflow {
         index: &'static str,
@@ -237,6 +241,7 @@ impl fmt::Display for Error {
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
+            Self::UnlawfulSummary {reduction,law}=>write!(f,"summary {reduction} violates {law}"),
             Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),

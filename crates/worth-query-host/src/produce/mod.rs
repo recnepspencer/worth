@@ -83,6 +83,7 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
+    pub(crate) reductions: crate::schema::reduction::Registry,
     pub(crate) settlement: Arc<crate::schema::Settlement>,
     settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
@@ -269,7 +270,20 @@ impl ProducerRegistry {
             return Err(Error::ReleaseUnavailable);
         }
         let linked = fetch::links(layouts, inputs)?;
+        let reductions = program
+            .parts()
+            .reductions
+            .iter()
+            .filter(|d| {
+                decl.reduction_inputs().contains(d)
+                    || decl.read_set().contains(&d.row.name())
+                        && !decl.earlier_tables().contains(&d.row.name())
+                        && !decl.emitted().any(|name| name == d.row.name())
+            })
+            .map(|d| (d.name, (*d, aspect_id(d.name, "reduction", 0))))
+            .collect();
         let read = reads::Inputs {
+            reductions,
             labels: decl.label_fields(),
             subject: *subject,
             linked: linked.clone(),
@@ -312,16 +326,20 @@ impl ProducerRegistry {
                 IndexPlan::Ordered { .. }
                 | IndexPlan::Interval { .. }
                 | IndexPlan::Spatial { .. } => true,
-                IndexPlan::Text { .. } | IndexPlan::GroupSum { .. } => false,
+                IndexPlan::Text { .. } => false,
+                IndexPlan::Reduction { .. } => true,
             }
         };
-        let dynamic_index = read
-            .indexes
-            .values()
-            .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
+        let dynamic_index = !read.reductions.is_empty()
+            || read.indexes.values().any(|(_, i)| {
+                probeable(i) && (i.derived_input || emitted_tables.contains(&i.table))
+            });
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         use worth_relational::{EdgeDirection, Observed, Reach};
         let mut observations = Vec::new();
+        for (_, aspect) in read.reductions.values() {
+            observations.push((Observed::Index(*aspect), Reach::Settled));
+        }
         for input in decl.earlier_outputs() {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
@@ -370,7 +388,10 @@ impl ProducerRegistry {
                         | IndexPlan::Postings { aspect, .. } => {
                             observations.push((Observed::Index(aspect), reach))
                         }
-                        IndexPlan::GroupSum { .. } | IndexPlan::Text { .. } => {}
+                        IndexPlan::Text { .. } => {}
+                        IndexPlan::Reduction { aspect, .. } => {
+                            observations.push((Observed::Index(aspect), reach))
+                        }
                     }
                 }
             } else if let Some(relation) =

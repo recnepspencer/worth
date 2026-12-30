@@ -31,6 +31,10 @@ fn span(extent: &Extent) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
             let (low, high) = range.envelope();
             (low, high, None)
         }
+        Extent::Reduction(owner, key) => {
+            let address = super::posting(*owner, key);
+            (address.clone(), Some(address), None)
+        }
         Extent::Keys(low, high) => (
             low.ordered_key().unwrap_or_default(),
             high.ordered_key(),

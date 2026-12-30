@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupIndex, Index, Query,
-    WorthEntity, WorthQuery,
+    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupRef, Query, Reduction,
+    WorthEntity, WorthGroup, WorthQuery, WorthReduction,
 };
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
@@ -21,7 +21,7 @@ use crate::disclose::Pinned;
 use crate::home::{Core, Fenced};
 use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
-use crate::{Error, GroupTotal};
+use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
@@ -62,16 +62,20 @@ impl<P, A> Draft<'_, P, A> {
     /// Exact count and signed sum after the writes staged so far. A
     /// publication (including a home effect) revalidates the base predicate.
     #[inline]
-    pub fn group_total<I: GroupIndex>(
+    pub fn reduced<R: WorthReduction>(
         &mut self,
-        owner: EntityRef<I::Owner>,
-        bucket: i64,
-    ) -> Result<GroupTotal<I>, Error>
+        at: &GroupRef<R::Group>,
+    ) -> Result<(u64, i128), Error>
     where
-        I::On: WorthEntity,
-        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+        P: Declares<Reduction, R>,
+        R::Group: WorthGroup<Key = (i64,)>,
     {
-        self.inner.group_total::<I>(owner, bucket)
+        let owner = at.owner().id();
+        if !self.inner.log.fields.created.contains(&owner) {
+            self.inner.view.exists(owner)?;
+        }
+        let (_, aspect) = self.inner.core.reduction_slot::<R>()?;
+        Ok(self.inner.tx.group_total(aspect, owner, at.key().0)?)
     }
 
     /// The first page of declared query `query`, run as
@@ -117,22 +121,6 @@ impl crate::write::DraftCore<'_> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error> {
         self.fields()?.field(id, field)
-    }
-
-    pub(super) fn group_total<I: GroupIndex>(
-        &mut self,
-        owner: EntityRef<I::Owner>,
-        bucket: i64,
-    ) -> Result<GroupTotal<I>, Error>
-    where
-        I::On: WorthEntity,
-    {
-        if !self.log.fields.created.contains(&owner.id()) {
-            self.view.exists(owner.id())?;
-        }
-        let (_, aspect) = self.core.group_slot::<I>()?;
-        let (count, sum) = self.tx.group_total(aspect, owner.id(), bucket)?;
-        Ok(GroupTotal::new(count, sum))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {

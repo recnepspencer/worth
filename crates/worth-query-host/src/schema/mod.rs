@@ -10,6 +10,7 @@ mod follows;
 mod formula;
 mod ids;
 mod index;
+pub(crate) mod reduction;
 pub use coverage::UndecidedReason;
 mod work_stats;
 pub(crate) use coverage::{gap_id, status_id, End, Settling};
@@ -93,6 +94,7 @@ impl Lowered {
         program: &ProgramDecl,
         policy: RebacPolicy,
         settlement: std::sync::Arc<Settlement>,
+        reductions: &reduction::Registry,
         (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
@@ -124,6 +126,7 @@ impl Lowered {
             effects: _,  // Sent, never stored in a schema.
             // Field indexes come with the entities and records, so the
             // index list is read through `ProgramDecl::indexes`.
+            reductions: _,
             indexes: _,
             // Checked at open (queries), enforced per commit (actions) or
             // per read (producers); ability sets and branch rules are the
@@ -221,6 +224,7 @@ impl Lowered {
         }
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;
+        builder = reductions.install(program, &layouts, &mut indexes, builder)?;
         // All checks share one immutable map of declared probes and relations.
         let lookups = std::cell::LazyCell::new(|| {
             std::sync::Arc::new(lookups::Lookups {
@@ -295,13 +299,13 @@ impl Lowered {
             }
         }
         for (&name, index) in &mut indexes {
-            if let IndexPlan::GroupSum { slot, aspect, .. } = &mut index.plan {
+            if let IndexPlan::Reduction { slot, aspect, .. } = &mut index.plan {
                 let mut slots = schema
                     .indexes()
                     .iter()
                     .enumerate()
                     .filter(|(_, decl)| decl.aspect() == *aspect);
-                let (Some((position, worth_relational::IndexDecl::GroupSum { .. })), None) =
+                let (Some((position, worth_relational::IndexDecl::Reduction { .. })), None) =
                     (slots.next(), slots.next())
                 else {
                     return Err(Error::unsupported(name, "a group needs one physical index"));

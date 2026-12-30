@@ -33,7 +33,9 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 126] = [
+const CHECK_ONLY_UI_FILES: [&str; 128] = [
+    "leaf_field_of_another_row.rs",
+    "reduced_over_another_group.rs",
     "summary_without_eq.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",

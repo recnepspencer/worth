@@ -63,6 +63,7 @@ impl Error {
             Self::SpeculativeEffect { .. } => ErrorSpec::new("HOST_SPECULATIVE_EFFECT", Validation, FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
             Self::UndeclaredWrite { .. } => ErrorSpec::new("HOST_UNDECLARED_WRITE", Validation, FINAL, SAFE, 422, "Declare the written field or row in the action's `writes`."),
             Self::ReachIncomplete { reach, limit } => worth_relational::Error::ReachIncomplete {reach, limit: *limit}.spec(),
+            Self::UnlawfulSummary {..}=>ErrorSpec::new("HOST_UNLAWFUL_SUMMARY",Internal,FINAL,ORACLE,500,"The declared summary failed its laws."),
             Self::AggregateOverflow {..} => ErrorSpec::new("HOST_AGGREGATE_OVERFLOW", Internal, FINAL, ORACLE, 500, "The group exceeded its exact range."),
             Self::SnapshotStale { .. } => ErrorSpec::new("HOST_SNAPSHOT_STALE", Stale, FINAL, SAFE, 409, "Pin the branch again to establish a current disclosure basis."),
             Self::ProducerUnregistered { .. } => ErrorSpec::new("HOST_PRODUCER_UNREGISTERED", Internal, FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),

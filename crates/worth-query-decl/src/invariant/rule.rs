@@ -166,7 +166,7 @@ pub enum RuleInput {
         prepare: fn(&ChangedRow) -> Result<InvariantScope, Error>,
     },
     Nonnegative {
-        index: crate::IndexDecl,
+        index: crate::ReductionDecl,
         /// The exact declaration of the group's owner entity.
         owner: EntityDecl,
     },
@@ -264,16 +264,14 @@ impl RuleDecl {
     }
 
     /// Protect each bucket of the installed index, including blind writes.
-    pub const fn nonnegative<I: crate::GroupIndex>(name: &'static str) -> Self
-    where
-        I::On: WorthEntity,
-    {
+    pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self {
+        let index = crate::ReductionDecl::of::<I>();
         Self {
             name,
-            subject: I::On::ENTITY,
+            subject: *index.row,
             input: RuleInput::Nonnegative {
-                index: I::INDEX,
-                owner: I::Owner::ENTITY,
+                index,
+                owner: *index.owner,
             },
             bound_type: None,
             listed_as: None,
@@ -285,7 +283,7 @@ impl RuleDecl {
     }
 
     /// Declared dependency for rule inspection.
-    pub fn measure(&self) -> Option<crate::IndexDecl> {
+    pub fn measure(&self) -> Option<crate::ReductionDecl> {
         match self.input {
             RuleInput::Rows { .. }
             | RuleInput::BoundRows { .. }

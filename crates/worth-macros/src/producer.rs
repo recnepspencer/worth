@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), reductions(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -86,6 +86,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
             .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME,)* #(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])
     };
+    if let Some(entry) = attrs.take("reductions")? {
+        let reductions = entry.names()?;
+        decl.extend(
+            quote!(.reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])),
+        );
+    }
     let labels = attrs.take("labels")?;
     let reads_labels = labels.is_some();
     if let Some(entry) = labels {
