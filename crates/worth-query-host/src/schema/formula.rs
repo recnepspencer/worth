@@ -43,7 +43,7 @@ pub(super) fn lower_formulas(
     mut builder: SchemaBuilder,
 ) -> Result<SchemaBuilder, Error> {
     let entities = program.parts().entities;
-    let branch = || entities.iter().filter(|e| e.scope() == RowScope::Branch);
+    let branch = || program.entities().filter(|e| e.scope() == RowScope::Branch);
     for entity in branch() {
         let Some(layout) = layouts.get_mut(&entity.table()) else {
             continue;

@@ -7,7 +7,7 @@ use worth_authz::FieldPolicy;
 use worth_value::ValueKind;
 
 use super::assemble::Catalog;
-use super::plan::{require_index, QueryAccessPlan};
+use super::plan::{install_unique_probes, QueryAccessPlan};
 use crate::filter::ExpressionFilter;
 use crate::{
     ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
@@ -141,10 +141,23 @@ pub(super) fn check_uses(
             }
         }
     }
-    let mut filters = Vec::new();
+    let mut queries = Vec::new();
     for query in parts.queries {
-        filters.push((query, check_query(catalog, query, indexes)?));
+        let entity = catalog.entity(query.name(), query.from())?;
+        let filter = check_query(query, entity, indexes)?;
+        queries.push((query, entity, filter));
     }
+    install_unique_probes(indexes, &queries)?;
+    // A query label can change as callers come and go. Assign shared
+    // unique probes by schema key, then named indexes by declaration name.
+    indexes.sort_unstable_by_key(|index| {
+        let keys = if let IndexKind::Ordered { fields } = index.kind() {
+            fields
+        } else {
+            &[]
+        };
+        (index.declared_name(), index.on(), keys)
+    });
     for producer in parts.producers {
         for name in producer.upstream().iter().chain(producer.earlier_outputs()) {
             if !parts
@@ -215,22 +228,21 @@ pub(super) fn check_uses(
             return Err(Error::invalid(rule.name(), "foreign group class"));
         }
     }
-    // A query may read through a probe a later one required.
-    (filters.into_iter())
-        .map(|(query, filter)| {
-            let entity = catalog.entity(query.name(), query.from())?;
+    // Resolve every query against the complete, canonically ordered set.
+    Ok(queries
+        .into_iter()
+        .map(|(query, entity, filter)| {
             let access = QueryAccessPlan::new(query, entity, filter.as_ref(), indexes);
-            Ok((query.name(), ResolvedQuery { filter, access }))
+            (query.name(), ResolvedQuery { filter, access })
         })
-        .collect()
+        .collect())
 }
 
 fn check_query(
-    catalog: &Catalog<'_>,
     query: &QueryDecl,
-    indexes: &mut Vec<IndexDecl>,
+    entity: &EntityDecl,
+    indexes: &[IndexDecl],
 ) -> Result<Option<ExpressionFilter>, Error> {
-    let entity = catalog.entity(query.name(), query.from())?;
     for field in query.selected() {
         query_field(query, entity, *field, "a selected field")?;
     }
@@ -281,11 +293,7 @@ fn check_query(
             return Err(Error::invalid(query.name(), format!("{what} {reason}")));
         }
     }
-    let filter = query.admit_filter(entity)?;
-    if query.requires_index() {
-        require_index(indexes, query, entity, filter.as_ref())?;
-    }
-    Ok(filter)
+    query.admit_filter(entity)
 }
 
 /// The field of `query`'s entity that `field` addresses, refusing a field

@@ -112,7 +112,7 @@ impl Lowered {
             path_producers: _,
             pair_producers: _,
             records,
-            relations,
+            relations: _,
             topological_ranks,
             reaches: _, // Checked at assembly, read through the program.
             naming,
@@ -163,7 +163,7 @@ impl Lowered {
         }
         builder = class::lower_classes(entities, &mut layouts, builder);
         builder = formula::lower_formulas(program, &mut layouts, builder)?;
-        for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
+        for decl in program.entities().filter(|d| d.scope() == RowScope::Branch) {
             let parent = decl.owner().map(|owner| owner.table());
             let layout = layouts
                 .get(&decl.table())
@@ -173,7 +173,7 @@ impl Lowered {
         let (mut builder, rows) = record::lower_records((entities, records), &layouts, builder)?;
         homes.extend(rows.homes);
         let mut kinds = BTreeMap::new();
-        for decl in relations {
+        for decl in program.relations() {
             let mut lowered = lower_relation(program, decl, &inherited)?;
             if let Some(layout) = layouts.get(&lowered.from())
                 && let Some((i, field)) = layout

@@ -130,7 +130,7 @@ pub(super) fn footprint(
         }
         None => {
             let mut key = key.u64(0);
-            for relation in pinned.core.program.parts().relations {
+            for relation in pinned.core.program.relations() {
                 if decl.read_set().contains(&relation.name()) {
                     let kind = relation.kind().get();
                     key = key.u64(u64::from(kind)).fixed(&[0; 32]);

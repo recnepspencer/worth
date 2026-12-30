@@ -65,6 +65,11 @@ impl Declarations {
                 }
             };
         }
+        // Multiple names can share a slot. Bind the logical definitions as
+        // well as the physical trees, before assigning derived ordinals.
+        if let Some(indexes) = schema.named_index_binding() {
+            hash = hash.fixed(b"named-indexes-v1").fixed(&indexes);
+        }
         let outputs = schema.derived();
         let count = usize_to_u64(outputs.len());
         if count > u64::from(u32::MAX) + 1 {
