@@ -104,7 +104,7 @@ pub(super) fn amount(s: &Session<Office>, row: EntityRef<Ledger>) -> i64 {
 
 pub(super) fn merge(s: &Session<Office>, branch: BranchId) {
     s.branches()
-        .merge_branch(branch, None, None, None)
+        .merge_branch(branch, None, None)
         .expect("merge");
 }
 
@@ -112,17 +112,18 @@ pub(super) fn merge(s: &Session<Office>, branch: BranchId) {
 /// may not see the private rows on its target. Then `side` settles it.
 fn settle(s: &Session<Office>, branch: BranchId, side: Side) {
     let branches = s.branches();
-    let disputed = branches.merge_branch(branch, None, None, None);
+    let disputed = branches.merge_branch(branch, None, None);
     refused_once(disputed);
-    let review = branches.preview_merge(branch, None).expect("preview");
-    let mut choice = review.resolutions();
+    let mut review = branches.review(branch).expect("preview");
     assert_eq!(review.conflicts().len(), 1);
+    let field = review.field_conflicts()[0].clone();
     review
-        .choose(&mut choice, &review.field_conflicts()[0], side)
+        .choose(&field, side)
         .expect("choose the disputed field");
-    branches
-        .merge_branch(branch, Some(&choice), None, None)
-        .expect("settled merge");
+    assert!(matches!(
+        branches.land(review, None).expect("settled merge"),
+        worth_query_host::LandingOutcome::Landed { .. }
+    ));
 }
 
 fn refused_once<T: std::fmt::Debug>(result: Result<T, Error>) {

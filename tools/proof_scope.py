@@ -17,7 +17,8 @@ Prints GitHub step outputs on stdout:
 
 A proof runs when a file it reads changes, and only then:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
-  own directory, composition source directories and `tools/lean/`; Lean never reads Rust;
+  own directory, composition source directories and `tools/lean/`. Changes to
+  the merge review or its replay also select the merge_candidate contract;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`; Quint never reads Rust;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
@@ -62,6 +63,19 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+MERGE_REVIEW_INPUTS = (
+    "crates/worth-query-host/src/session/review.rs",
+    "crates/worth-query-host/src/session/review/",
+    "crates/worth-query-host/src/session/resolutions.rs",
+    "crates/worth-query-host/src/session/landing.rs",
+    "crates/worth-query-host/src/session/refs.rs",
+    "crates/worth-query-host/src/session/merges.rs",
+    "crates/worth-home/src/readiness.rs",
+    "crates/worth-query-host/tests/suite/merge_review_drafts.rs",
+    "crates/worth-query-host/tests/suite/merge_review_drafts/",
+    "crates/worth-query-host/tests/suite/merge_review_rights.rs",
+    "packages/worth-workshop/tests/suite/merge_candidates.rs",
+)
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
@@ -263,6 +277,11 @@ def drift() -> list[str]:
         if track not in QUINT_PARTS:
             problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")
     projects = lean_projects()
+    if "merge_candidate" not in projects:
+        problems.append("missing Lean project for merge review replay")
+    for path in MERGE_REVIEW_INPUTS:
+        if not (ROOT / path).exists():
+            problems.append(f"missing merge review input `{path}`")
     if not projects:
         problems.append(f"no Lean project (`lakefile.toml`) under `{LEAN_ROOT}`")
     for path in lean_sources():
@@ -293,6 +312,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
+    if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
+        lean.append("merge_candidate")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project.startswith("composition/") and project not in lean:

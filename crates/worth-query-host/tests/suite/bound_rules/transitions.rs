@@ -67,7 +67,7 @@ fn a_fast_forward_lands_decided_commits_and_the_reopened_closures_decide_the_nex
         (lot, feature, landed)
     });
     (strict.branches())
-        .merge_branch(feature, None, None, None)
+        .merge_branch(feature, None, None)
         .unwrap();
     assert_eq!(head(&strict), landed, "the target fast-forwarded");
     foreign(put(&strict, lot, item(2, KIND_B, 1)));
@@ -86,12 +86,12 @@ fn a_three_way_merge_is_decided_by_the_reopened_closures() {
         feature
     });
     let before = head(&strict);
-    heavy((strict.branches()).merge_branch(feature, None, None, None));
+    heavy((strict.branches()).merge_branch(feature, None, None));
     assert_eq!(head(&strict), before, "nothing landed");
     shut(home, strict);
     let (_home, lenient) = reopen(&disk, LENIENT);
     (lenient.branches())
-        .merge_branch(feature, None, None, None)
+        .merge_branch(feature, None, None)
         .unwrap();
 }
 

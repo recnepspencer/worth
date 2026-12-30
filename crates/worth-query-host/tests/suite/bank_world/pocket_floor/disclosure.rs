@@ -48,7 +48,7 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>,
     for p in [&north, &south] {
         replace_hold(&teller, p.left, -60).unwrap();
     }
-    let review = reviewer.branches().preview_merge(fork, None);
+    let review = reviewer.branches().review(fork);
     if let Ok(review) = &review {
         // Independently seal the two public branch identities, heads,
         // home and empty terms. No hidden value enters the transcript.
@@ -75,7 +75,7 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>,
             .finish();
         assert_eq!(review.digest().to_bytes(), expected);
     }
-    let landed = reviewer.branches().merge_branch(fork, None, None, None);
+    let landed = reviewer.branches().merge_branch(fork, None, None);
     assert!(
         matches!(landed, Err(Error::Authz(ref error)) if **error == denied(fork)),
         "{landed:?}"

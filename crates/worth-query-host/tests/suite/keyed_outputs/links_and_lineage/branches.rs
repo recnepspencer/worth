@@ -39,10 +39,10 @@ fn branch_link(concurrent: bool) {
     } else {
         id
     };
-    let preview = s.branches().preview_merge(branch, None).unwrap();
+    let preview = s.branches().review(branch).unwrap();
     assert!(!preview.fast_forward());
     assert!(preview.conflicts().is_empty());
-    s.branches().merge_branch(branch, None, None, None).unwrap();
+    s.branches().merge_branch(branch, None, None).unwrap();
     let pin = s.pin().unwrap();
     let landed = packages(s)[0];
     assert_eq!(landed, target);
@@ -87,7 +87,7 @@ fn merge_after_retraction(strong: bool) {
     s.branches().switch(MAIN).unwrap();
     w.mode(0).unwrap();
     let before = s.pin().unwrap();
-    let result = s.branches().merge_branch(branch, None, None, None);
+    let result = s.branches().merge_branch(branch, None, None);
     let now = s.pin().unwrap();
     if strong {
         assert!(result.is_err());

@@ -133,7 +133,7 @@ fn a_drafted_split_lands_after_both_siblings_exist_even_if_their_plans_are_silen
     let names = ["x", "y"].map(|key| rig.name_of(rig.stud(key)));
     branches.switch(MAIN).unwrap();
     rig.edit(&[(1, Edit::Bias(1))]).unwrap();
-    branches.merge_branch(draft, None, None, None).unwrap();
+    branches.merge_branch(draft, None, None).unwrap();
     assert_eq!(["x", "y"].map(|key| rig.name_of(rig.stud(key))), names);
     let mut both = vec![rig.stud("x").id(), rig.stud("y").id()];
     both.sort();

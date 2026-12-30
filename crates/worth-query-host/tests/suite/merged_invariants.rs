@@ -60,7 +60,7 @@ fn a_merge_of_two_branches_each_within_budget_refuses_past_it() {
     merger.branches().switch(MAIN).unwrap();
     drill(&merger, plate, 2, 60);
     let head = merger.pin().unwrap().commit();
-    let merged = merger.branches().merge_branch(feature, None, None, None);
+    let merged = merger.branches().merge_branch(feature, None, None);
     over_budget(merged, 120);
     assert_eq!(merger.pin().unwrap().commit(), head, "nothing landed");
 }
@@ -72,10 +72,7 @@ fn a_merge_within_budget_still_lands() {
     drill(&merger, plate, 1, 40);
     merger.branches().switch(MAIN).unwrap();
     drill(&merger, plate, 2, 60);
-    merger
-        .branches()
-        .merge_branch(feature, None, None, None)
-        .unwrap();
+    merger.branches().merge_branch(feature, None, None).unwrap();
 }
 
 #[test]

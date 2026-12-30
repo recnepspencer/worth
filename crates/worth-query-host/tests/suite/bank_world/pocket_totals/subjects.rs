@@ -92,31 +92,28 @@ fn merge_review_resumes_a_measured_child_modify_delete_choice() {
         .conflicts()
         .iter()
         .any(|c| c.kind() == ConflictKind::ModifyDelete));
-    let mut choices = preview.resolutions();
+    let mut choices = preview.clone();
     let conflict = &preview.lifecycle_conflicts()[0];
     assert_eq!(conflict.entity(), row.id());
-    preview
-        .choose_lifecycle(&mut choices, conflict, worth_query_host::Side::Source)
+    choices
+        .choose_lifecycle(conflict, worth_query_host::Side::Source)
         .unwrap();
     let branches = teller.branches();
-    let resolved = branches.preview_merge(source, Some(&choices)).unwrap();
+    let resolved = choices.clone().refresh().unwrap().0;
     assert!(resolved.conflicts().is_empty());
-    branches
-        .save_merge_review_choices(source, &choices, resolved.digest())
-        .unwrap();
+    branches.save_merge_review_choices(&choices).unwrap();
     let draft = branches.resume_merge_review(source).unwrap().unwrap();
-    let (resumed, digest) = (draft.resolutions(), draft.digest());
+    let (resumed, digest) = (draft.clone(), draft.digest());
     assert_eq!(
-        branches
-            .preview_merge(source, Some(&resumed))
-            .unwrap()
-            .digest(),
+        resumed.clone().refresh().unwrap().0.digest(),
         resolved.digest()
     );
     assert_eq!(digest, resolved.digest());
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (0, 0));
     branches
-        .merge_branch(source, Some(&resumed), Some(digest), None)
+        .ref_transaction()
+        .unwrap()
+        .land(resumed.clone(), None)
         .unwrap();
     let pin = teller.pin().unwrap();
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
@@ -149,18 +146,11 @@ fn merge_review_can_save_a_whole_measured_child_placement() {
         .find(|c| c.entity() == row.id())
         .unwrap();
     assert_eq!(conflict.kind(), ConflictKind::PlacementConflict);
-    let mut choices = review.resolutions();
-    review
-        .choose_edge(&mut choices, conflict, Side::Target)
-        .unwrap();
+    let mut choices = review.clone();
+    choices.choose_edge(conflict, Side::Target).unwrap();
     let branches = teller.branches();
-    let digest = branches
-        .preview_merge(source, Some(&choices))
-        .unwrap()
-        .digest();
-    branches
-        .save_merge_review_choices(source, &choices, digest)
-        .unwrap();
+    let digest = choices.clone().refresh().unwrap().0.digest();
+    branches.save_merge_review_choices(&choices).unwrap();
     assert_eq!(
         branches
             .resume_merge_review(source)

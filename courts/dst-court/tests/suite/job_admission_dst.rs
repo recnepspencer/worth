@@ -218,24 +218,29 @@ fn apply(w: &mut World, op: Op) {
 /// `MAIN`, and without one it is refused before anything moves.
 fn land(w: &mut World, i: usize, approved: bool) {
     let intake = w.intakes()[i];
-    let (rev, lead, none) = (w.people.rev, w.people.lead, None);
+    let (rev, lead) = (w.people.rev, w.people.lead);
     let live = w.live();
     let approval = approved.then(|| {
         let rev = live.home.session(rev).expect("a session");
         let review = live
             .jobs
             .intakes()
-            .preview_land(&rev, intake, none)
+            .preview_land(&rev, intake)
             .expect("a review");
         rev.branches()
             .approve(review.proposal())
             .expect("an approval")
     });
     let session = live.home.session(lead).expect("a session");
-    let landed = live
-        .jobs
-        .intakes()
-        .land(INTAKE, &session, (intake, none), approval.as_ref());
+    let landed = live.jobs.intakes().land(
+        INTAKE,
+        &session,
+        live.jobs
+            .intakes()
+            .preview_land(&session, intake)
+            .expect("intake review"),
+        approval.as_ref(),
+    );
     if !approved {
         assert!(
             matches!(landed, Err(Error::QuorumRequired)),

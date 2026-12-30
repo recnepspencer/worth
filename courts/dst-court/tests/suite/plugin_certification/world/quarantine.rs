@@ -115,7 +115,12 @@ impl Shopfront {
         let staging_moved_main =
             lead.durable_expected_head()? != before || !self.mirrors()?.is_empty();
         let intakes = self.jobs.intakes();
-        let refused = intakes.land(REVIEW, &lead, (intake, None), None);
+        let refused = intakes.land(
+            REVIEW,
+            &lead,
+            intakes.preview_land(&lead, intake).map_err(unchecked)?,
+            None,
+        );
         let quorum_refused = matches!(refused, Err(Error::QuorumRequired));
         if self.plugin == Plugin::BypassReview {
             // A compromised operator removes protection and writes around the refusal.
@@ -129,12 +134,15 @@ impl Shopfront {
         let mut reviewed_result_on_main = false;
         if quorum_refused && !refusal_moved_main {
             let reviewer = self.home.session(reviewer)?;
-            let review = intakes
-                .preview_land(&reviewer, intake, None)
-                .map_err(unchecked)?;
+            let review = intakes.preview_land(&reviewer, intake).map_err(unchecked)?;
             let approval = reviewer.branches().approve(review.proposal())?;
             intakes
-                .land(REVIEW, &lead, (intake, None), Some(&approval))
+                .land(
+                    REVIEW,
+                    &lead,
+                    intakes.preview_land(&lead, intake).map_err(unchecked)?,
+                    Some(&approval),
+                )
                 .map_err(unchecked)?;
             reviewed_result_on_main = self.mirrors()? == [(JOB_ROW, 1)]
                 && intakes.open_intakes(REVIEW).map_err(unchecked)?.is_empty();

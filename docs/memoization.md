@@ -189,11 +189,11 @@ Read on a preview exactly what you will read once it lands, with the same
 producer, inputs and reading:
 
 ```rust
-let review = branches.preview_merge(work, None)?;
-let seen = review.with_candidate(&review.resolutions(), |head| {
+let review = branches.review(work)?;
+let seen = review.with_candidate(|head| {
     head.produce::<Mass>(reading, compute)
 })?;
-branches.merge_branch(work, None, Some(review.digest()), None)?;
+let outcome = branches.land(review, None)?;
 // Saves the previewed answer without calling `compute` again.
 let mass = home.produce_persisted::<Mass>(&session.pin()?, reading, compute)?;
 ```

@@ -185,14 +185,14 @@ fn an_approved_merge_reuses_its_first_inspection_at_every_later_step() {
     cut(&maker, work, |d| d.set(ids[0], Blank::SIDE, 10));
     let ran = Ran::default();
     let inspect = || {
-        let review = branches.preview_merge(work, None).unwrap();
-        let total = review.with_candidate(&review.resolutions(), |head| ran.previewed(head, &ids));
+        let review = branches.review(work).unwrap();
+        let total = review.with_candidate(|head| ran.previewed(head, &ids));
         (total.unwrap(), ran.take(), review)
     };
     let (total, first, review) = inspect();
     assert_eq!((total, first), (113, vec![0, 1, 2, TOTAL]));
     assert!(branches
-        .merge_branch(work, None, Some(review.digest()), None)
+        .merge_branch(work, Some(review.digest()), None)
         .is_err());
     reviewer.branches().approve(review.proposal()).unwrap();
     // The lander looks again at what it is about to publish.
@@ -200,7 +200,7 @@ fn an_approved_merge_reuses_its_first_inspection_at_every_later_step() {
     assert_eq!((total, again), (113, vec![]));
     assert_eq!(approved.digest(), review.digest());
     branches
-        .merge_branch(work, None, Some(approved.digest()), None)
+        .merge_branch(work, Some(approved.digest()), None)
         .unwrap();
     let total = ran.persisted::<_, Area>(&home, &maker.pin().unwrap(), &ids);
     assert_eq!((total, ran.take()), (113, vec![]));

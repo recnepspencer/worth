@@ -88,7 +88,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     branches.switch(MAIN).unwrap();
     edit(&session, |d| d.set(part, SweepFeature::REVISION, 1)).unwrap();
     assert!(!session.pin().unwrap().exists(sibling).unwrap());
-    branches.merge_branch(fork, None, None, None).unwrap();
+    branches.merge_branch(fork, None, None).unwrap();
     let pin = session.pin().unwrap();
     assert_eq!(
         sweep_of(&pin, part),

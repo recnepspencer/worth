@@ -253,7 +253,7 @@ fn merging_a_reverted_edge_adopts_its_epoch_only_on_fast_forward() {
         let review = world
             .editor
             .branches()
-            .preview_merge(plan.feature(twin).expect("forked"), None)
+            .review(plan.feature(twin).expect("forked"))
             .expect("preview");
         let fast_forward = twin == 0;
         assert_eq!(review.fast_forward(), fast_forward);

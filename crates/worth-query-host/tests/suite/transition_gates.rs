@@ -203,7 +203,7 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     alice.branches().switch(feature).unwrap();
     set_state(&alice, doc, DRAFT).unwrap();
     alice.branches().switch(MAIN).unwrap();
-    let merged = (alice.branches()).merge_branch(feature, None, None, None);
+    let merged = (alice.branches()).merge_branch(feature, None, None);
     refused_by(merged, STAYS);
     let b = alice.branches();
     let original = alice.pin().unwrap().commit();
@@ -217,7 +217,7 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
             feature,
             worth_query_host::BranchProtection::open().forbid_direct_writes(),
         )
-        .merge(feature, None, None, None);
+        .merge(feature, None, None);
     refused_by(merged, STAYS);
     assert_eq!(original, alice.pin().unwrap().commit());
     assert!(b.lookup("release").is_err());

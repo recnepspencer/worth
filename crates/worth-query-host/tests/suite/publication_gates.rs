@@ -205,7 +205,7 @@ impl World {
     }
 
     fn readiness(&self, refs: &RefTransaction<'_, Ship>) -> GateReadiness {
-        let review = refs.preview_merge(self.source, None).unwrap();
+        let review = refs.review(self.source).unwrap();
         let gates = &review.readiness().gates;
         assert_eq!(gates.len(), 1);
         gates[0].1
@@ -233,7 +233,7 @@ fn a_merge_carrying_its_whole_release_lands_with_every_ref() {
             .tag(SLOT, None, LandedCommit)
             .protect(w.source, frozen());
         assert_eq!(w.readiness(&whole), GateReadiness::Pass);
-        let landed = whole.merge(w.source, None, None, None).unwrap();
+        let landed = whole.merge(w.source, None, None).unwrap();
         let landed = landed.commit().unwrap();
         let branches = w.session.branches();
         assert_eq!(w.session.pin().unwrap().commit(), landed);
@@ -277,7 +277,7 @@ fn a_merge_short_of_one_release_edit_is_refused_and_moves_no_ref() {
         for (reason, compose) in short {
             let refs = compose(w.refs(), w.source);
             assert_eq!(w.readiness(&refs), GateReadiness::Fail, "{reason}");
-            let refused: Error = refs.merge(w.source, None, None, None).unwrap_err();
+            let refused: Error = refs.merge(w.source, None, None).unwrap_err();
             assert_eq!(refused.gate(), Some(WHOLE.id()), "{refused:?}");
             assert_eq!(refused.spec().gate_reason, Some(reason));
             w.assert_untouched();
@@ -316,7 +316,7 @@ fn release_checks_every_datum_even_after_an_unrelated_commit() {
     let branches = s.branches();
     branches.switch(MAIN).unwrap();
     let refused = branches
-        .merge_branch(drawing.branch, None, None, None)
+        .merge_branch(drawing.branch, None, None)
         .unwrap_err();
     assert_eq!(refused.spec().gate_reason, Some("choose"), "{refused:?}");
     assert_eq!(refused.spec().gate_subject, Some(drawing.datum.id()));
@@ -330,8 +330,6 @@ fn release_checks_every_datum_even_after_an_unrelated_commit() {
     })
     .unwrap();
     branches.switch(MAIN).unwrap();
-    branches
-        .merge_branch(drawing.branch, None, None, None)
-        .unwrap();
+    branches.merge_branch(drawing.branch, None, None).unwrap();
     assert_eq!(drawing.state(&s), worth_query_decl::NameStanding::Live);
 }

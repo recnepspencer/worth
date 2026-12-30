@@ -203,9 +203,12 @@ fn a_staged_event_waits_on_its_intake_until_a_merge_lands_it() -> Test {
     );
     assert_eq!(d.open()?, [intake]);
     let lead = d.w.home.session(d.lead)?;
-    d.w.ingress
-        .intakes()
-        .land(INBOUND, &lead, (intake, None), None)?;
+    d.w.ingress.intakes().land(
+        INBOUND,
+        &lead,
+        d.w.ingress.intakes().preview_land(&lead, intake)?,
+        None,
+    )?;
     assert_eq!((d.w.payments()?, d.open()?), (vec![(1, 1)], vec![]));
     Ok(())
 }

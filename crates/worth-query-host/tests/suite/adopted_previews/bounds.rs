@@ -79,8 +79,8 @@ fn a_refused_typed_parent_leaves_none_of_its_children_to_the_landing() {
     for refuses in [true, false] {
         let w = World::new();
         w.set(w.work, 0, 10);
-        let review = w.maker.branches().preview_merge(w.work, None).unwrap();
-        let shown = review.with_candidate(&review.resolutions(), |head| {
+        let review = w.maker.branches().review(w.work).unwrap();
+        let shown = review.with_candidate(|head| {
             let total = head.try_produce::<Total, _>(of_total(w.ids[0]), |r| {
                 let total = w.ran.total::<_, Area>(r, &w.ids).unwrap();
                 match refuses {

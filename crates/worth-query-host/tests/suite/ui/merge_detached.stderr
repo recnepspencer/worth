@@ -1,0 +1,7 @@
+error[E0432]: unresolved import `worth_query_host::MergeResolutions`
+ --> tests/suite/ui/merge_detached.rs:2:5
+  |
+2 | use worth_query_host::MergeResolutions;
+  |     ^^^^^^^^^^^^^^^^^^----------------
+  |                       |
+  |                       no `MergeResolutions` in the root

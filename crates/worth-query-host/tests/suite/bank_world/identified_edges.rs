@@ -7,7 +7,7 @@
 //! its row does not, nor the reverse.
 
 use worth_query_decl::{EntityRef, RelationId};
-use worth_query_host::{ConflictKind, Error, MergeResolutions, MergeReview, Session, Side};
+use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side};
 
 use super::super::fixture::text;
 use super::program::{
@@ -68,13 +68,13 @@ fn guarantees_to(world: &World, from: EntityRef<Customer>, to: EntityRef<Account
 }
 
 /// Every conflict of `review` resolved toward `side`.
-fn toward(review: &MergeReview<Bank>, side: Side) -> MergeResolutions<Bank> {
-    let mut choices = review.resolutions();
+fn toward(review: &MergeReview<Bank>, side: Side) -> MergeReview<Bank> {
+    let mut choices = review.clone();
     for c in review.lifecycle_conflicts() {
-        review.choose_lifecycle(&mut choices, c, side).unwrap();
+        choices.choose_lifecycle(c, side).unwrap();
     }
     for c in review.edge_conflicts() {
-        review.choose_edge(&mut choices, c, side).unwrap();
+        choices.choose_edge(c, side).unwrap();
     }
     choices
 }
@@ -272,8 +272,7 @@ fn keeping_an_edge_edited_against_its_endpoints_delete_is_refused() {
     );
     let branches = world.teller.branches();
     let keep = toward(&review, Side::Target);
-    let digest = branches.preview_merge(fork, Some(&keep)).unwrap().digest();
-    let refused = branches.merge_branch(fork, Some(&keep), Some(digest), None);
+    let refused = branches.ref_transaction().unwrap().land(keep.clone(), None);
     assert!(
         refused.is_err(),
         "the edge's row would outlive its endpoint"
@@ -300,11 +299,7 @@ fn a_preview_lands_only_the_rewire_kept_and_judges_the_laws_on_it() {
         |w| w.rewire(id, guarantor, second),
     );
     let keep = toward(&review, Side::Source);
-    let preview = world
-        .teller
-        .branches()
-        .preview_merge(fork, Some(&keep))
-        .unwrap();
+    let preview = keep.clone().refresh().unwrap().0;
     // One guarantee per customer holds of the merged graph: the rewire
     // main made leaves as the fork's lands, and nothing else moves.
     assert!(preview.conflicts().is_empty(), "{:?}", preview.conflicts());

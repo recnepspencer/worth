@@ -134,10 +134,7 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     reader.branches().switch(MAIN).unwrap();
     check("switched back", true);
     editor.branches().switch(MAIN).unwrap();
-    editor
-        .branches()
-        .merge_branch(side, None, None, None)
-        .unwrap();
+    editor.branches().merge_branch(side, None, None).unwrap();
     check("merged", false);
     world.edit(|w| w.set(rows[1], Item::RANK, 4)).unwrap();
     check("edited", false);

@@ -290,10 +290,7 @@ fn a_merge_checks_the_result_against_the_target_board() {
     edit(&writer, |w| w.set(board, Board::LIMIT, 6)).unwrap();
     let head = writer.pin().unwrap().commit();
     refused_by(
-        writer
-            .branches()
-            .merge_branch(branch, None, None, None)
-            .map(drop),
+        writer.branches().merge_branch(branch, None, None).map(drop),
         RULE,
         LARGE,
     );

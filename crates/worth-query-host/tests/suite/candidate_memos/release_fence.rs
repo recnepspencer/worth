@@ -81,9 +81,9 @@ impl World {
     /// through its memo when `recalls`, else the row the merge changes.
     fn inspect(&self, recalls: bool, meanwhile: Meanwhile) -> (Result<u64, Error>, Facts) {
         let branches = self.merger.branches();
-        let review = branches.preview_merge(self.source, None).unwrap();
+        let review = branches.review(self.source).unwrap();
         let mut left = None;
-        let answer = review.with_candidate(&review.resolutions(), |candidate| {
+        let answer = review.with_candidate(|candidate| {
             let read = if recalls {
                 let rows = [self.parts[1].id()];
                 let reading = Reading::for_rows(b"position", &rows);
@@ -118,9 +118,7 @@ fn a_memo_or_an_unrelated_branch_written_during_a_preview_voids_nothing() {
             assert_eq!(answer.unwrap(), value, "{name}");
             assert_eq!(world.facts(), left, "{name}");
             let branches = world.merger.branches();
-            branches
-                .merge_branch(world.source, None, None, None)
-                .unwrap();
+            branches.merge_branch(world.source, None, None).unwrap();
             let landed = world.merger.pin().unwrap();
             assert_eq!(landed.view(world.parts[0]).unwrap().x, 90, "{name}");
         }
@@ -230,7 +228,7 @@ fn a_landing_resting_on_a_record_moved_since_its_preview_publishes_nothing() {
                 BranchProtection::open().forbid_direct_writes(),
             )
             .expect_stamp(waiver, stamp)
-            .merge(world.source, None, None, None)
+            .merge(world.source, None, None)
     };
     let checked = stamp();
     let (answer, _) = world.inspect(true, |w| {

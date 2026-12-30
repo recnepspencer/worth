@@ -68,9 +68,9 @@ fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> T
         Ok((child, names, new))
     })?;
     b.switch(MAIN)?;
-    let review = b.preview_merge(source, None)?;
+    let review = b.review(source)?;
     let first = *names.first().ok_or("missing child name")?;
-    review.with_candidate(&review.resolutions(), |p| {
+    review.with_candidate(|p| {
         assert_eq!(p.name_of(root.id())?, Some(new));
         assert_eq!(
             p.resolve_name(new, NameSelection::Exact)?,
@@ -122,15 +122,12 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
         Ok((row, w.name_entity(row, "assembly.names", b"private")?.0))
     })?;
     b.switch(MAIN)?;
-    let visible = b.preview_merge(private, None)?;
-    assert_eq!(
-        visible.with_candidate(&visible.resolutions(), |p| p.name_of(row.id()))?,
-        Some(name)
-    );
+    let visible = b.review(private)?;
+    assert_eq!(visible.with_candidate(|p| p.name_of(row.id()))?, Some(name));
     withdraw(&home, &s, row)?;
     let observe = |source| {
-        let review = b.preview_merge(source, None)?;
-        review.with_candidate(&review.resolutions(), |p| {
+        let review = b.review(source)?;
+        review.with_candidate(|p| {
             assert_eq!(p.name_of(row.id())?, None);
             assert!(p.lineage_of(row)?.is_none());
             let refusal = |e: Error| (e.kind(), e.to_string());
@@ -209,9 +206,9 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     let head = s.pin()?.commit();
     let memo = home.memo_stats()?;
     let writes = home.media_counters().writes;
-    let review = b.preview_merge(source, None)?;
+    let review = b.review(source)?;
     assert!(!review.fast_forward());
-    let candidate = review.with_candidate(&review.resolutions(), |p| {
+    let candidate = review.with_candidate(|p| {
         let value = p.produce::<Weight>(reading, evaluate)?;
         assert_eq!(value, 10 + 8 + 14 + 7 + 6);
         assert_eq!(home.memo_stats()?, memo);
@@ -233,7 +230,7 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
         20
     );
     assert_eq!(home.memo_stats()?.misses, 0);
-    s.branches().merge_branch(source, None, None, None)?;
+    s.branches().merge_branch(source, None, None)?;
     assert_eq!(
         home.produce_persisted::<Weight>(&s.pin()?, reading, evaluate)?,
         candidate
@@ -267,10 +264,8 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
         b.switch(source)?;
         edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
         b.switch(MAIN)?;
-        let review = b.preview_merge(source, None)?;
-        let seen = review.with_candidate(&review.resolutions(), |p| {
-            p.produce::<Weight>(reading, evaluate)
-        })?;
+        let review = b.review(source)?;
+        let seen = review.with_candidate(|p| p.produce::<Weight>(reading, evaluate))?;
         Ok((seen, runs.take()))
     };
     assert_eq!(preview((apart, 90))?, (saved, 0));
@@ -292,8 +287,8 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
         Ok((row, w.name_entity(row, "assembly.names", b"part")?.0))
     })?;
     b.switch(MAIN)?;
-    let review = b.preview_merge(source, None)?;
-    let answer = review.with_candidate(&review.resolutions(), |p| {
+    let review = b.review(source)?;
+    let answer = review.with_candidate(|p| {
         let found = p.name_of(row.id())?;
         let value = p.produce::<Weight>(Reading::for_rows(b"assembly", &[row.id()]), |c| {
             inspect(c, row)

@@ -52,8 +52,8 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     let rows = [first.id()];
     let render = |reads: &Confined<'_, Press>| sheet(ran.size(reads, first)?);
     let reading = || Reading::for_rows(b"sheet", &rows);
-    let review = presser.branches().preview_merge(trial, None).unwrap();
-    let merged = review.with_candidate(&review.resolutions(), |candidate| {
+    let review = presser.branches().review(trial).unwrap();
+    let merged = review.with_candidate(|candidate| {
         forget(&home, 3);
         candidate.produce::<Render>(reading(), render)
     });
@@ -72,7 +72,7 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     );
     assert_eq!(previewed.unwrap(), sheet(8).unwrap());
 
-    let landed = presser.branches().merge_branch(trial, None, None, None);
+    let landed = presser.branches().merge_branch(trial, None, None);
     landed.unwrap();
     let plates: Vec<_> = ids.iter().map(|(id, _)| *id).collect();
     assert_eq!(sizes(&presser, &plates), [7, 1, 2]);

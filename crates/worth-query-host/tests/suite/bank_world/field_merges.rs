@@ -88,7 +88,7 @@ fn a_label_keeps_its_later_logical_write_from_either_side() {
         relabel(&teller, north, "first");
         relabel(&teller, north, "later");
         teller.branches().switch(MAIN).unwrap();
-        let review = teller.branches().preview_merge(fork, None);
+        let review = teller.branches().review(fork);
         assert!(review.unwrap().conflicts().is_empty());
         merge(&teller, fork, None);
         let merged = teller.pin().unwrap().view(north).unwrap();
@@ -119,25 +119,14 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
         (north.id(), "bank.account")
     );
     assert_eq!(conflict.field, "credit_limit");
-    let mut resolutions = review.resolutions();
-    let other = teller
-        .branches()
-        .preview_merge(fork, Some(&resolutions))
-        .unwrap();
-    assert!(other
-        .choose(&mut resolutions, conflict, Side::Source)
-        .is_err());
+    let mut resolutions = review.clone();
+    let mut other = teller.branches().review(fork).unwrap();
+    assert!(other.choose(conflict, Side::Source).is_err());
     assert_eq!(
-        teller
-            .branches()
-            .preview_merge(fork, Some(&resolutions))
-            .unwrap()
-            .digest(),
+        resolutions.clone().refresh().unwrap().0.digest(),
         review.digest()
     );
-    review
-        .choose(&mut resolutions, conflict, Side::Source)
-        .unwrap();
+    resolutions.choose(conflict, Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.credit_limit, 300);
@@ -188,10 +177,10 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
         );
         let kinds: Vec<ConflictKind> = review.conflicts().iter().map(|c| c.kind()).collect();
         assert!(kinds.contains(&ConflictKind::ModifyDelete), "{kinds:?}");
-        let mut resolutions = review.resolutions();
+        let mut resolutions = review.clone();
         assert_eq!(review.lifecycle_conflicts().len(), 1);
-        review
-            .choose_lifecycle(&mut resolutions, &review.lifecycle_conflicts()[0], choice)
+        resolutions
+            .choose_lifecycle(&review.lifecycle_conflicts()[0], choice)
             .unwrap();
         merge(&teller, fork, Some(&resolutions));
         let pin = teller.pin().unwrap();
@@ -223,16 +212,18 @@ fn restoring_an_account_requires_its_customer_and_preserves_its_hub() {
                 Ok(())
             },
         );
-        let mut choices = review.resolutions();
+        let mut choices = review.clone();
         assert_eq!(review.lifecycle_conflicts().len(), 1);
-        review
-            .choose_lifecycle(&mut choices, &review.lifecycle_conflicts()[0], Side::Source)
+        choices
+            .choose_lifecycle(&review.lifecycle_conflicts()[0], Side::Source)
             .unwrap();
         if remove_customer {
             let before = teller.pin().unwrap().commit();
             assert!(teller
                 .branches()
-                .merge_branch(fork, Some(&choices), None, None)
+                .ref_transaction()
+                .unwrap()
+                .land(choices.clone(), None)
                 .is_err());
             assert_eq!(teller.pin().unwrap().commit(), before);
             assert!(!teller.pin().unwrap().exists(north).unwrap());

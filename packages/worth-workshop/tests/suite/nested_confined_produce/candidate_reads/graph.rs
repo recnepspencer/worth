@@ -117,9 +117,9 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     b.switch(MAIN)?;
     let base = s.pin()?;
     assert!(!base.exists(part)?);
-    let review = s.branches().preview_merge(source, None)?;
+    let review = s.branches().review(source)?;
     let foreign = editor.pin()?;
-    let candidate = review.with_candidate(&review.resolutions(), |p| {
+    let candidate = review.with_candidate(|p| {
         assert!(matches!(p.diff_from(&foreign), Err(Error::ForeignView)));
         assert!(matches!(
             p.edge_diff_from(&foreign),
@@ -128,7 +128,7 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
         assert!(p.exists(part)?);
         Ok((p.diff_from(&base)?, p.edge_diff_from(&base)?))
     })?;
-    b.merge_branch(source, None, None, None)?;
+    b.merge_branch(source, None, None)?;
     let landed = s.pin()?;
     let rows = landed.diff_from(&base)?;
     let edges = landed.edge_diff_from(&base)?;
@@ -138,12 +138,12 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     b.switch(source)?;
     detach(&editor, group, owner)?;
     b.switch(MAIN)?;
-    let review = s.branches().preview_merge(source, None)?;
-    let lost = review.with_candidate(&review.resolutions(), |p| {
+    let review = s.branches().review(source)?;
+    let lost = review.with_candidate(|p| {
         assert!(!p.exists(part)?);
         Ok((p.diff_from(&landed)?, p.edge_diff_from(&landed)?))
     })?;
-    b.merge_branch(source, None, None, None)?;
+    b.merge_branch(source, None, None)?;
     let now = s.pin()?;
     assert_eq!(lost, (vec![], vec![]));
     assert_eq!(
@@ -235,8 +235,8 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
         home.memo_stats()?,
     );
     let inspect_branch = |source| {
-        let review = reader.branches().preview_merge(source, None)?;
-        review.with_candidate(&review.resolutions(), |p| Ok(inspect!(p)))
+        let review = reader.branches().review(source)?;
+        review.with_candidate(|p| Ok(inspect!(p)))
     };
     let candidate = inspect_branch(private)?;
     assert_eq!(candidate, inspect_branch(clear)?);
@@ -281,7 +281,7 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
             .iter()
             .any(|e| e.from == id.id() && e.to == owner.id() && e.kind == kind));
     }
-    b.merge_branch(private, None, None, None)?;
+    b.merge_branch(private, None, None)?;
     assert!(s.pin()?.exists(hidden)?);
     let landed = reader.pin()?;
     assert_eq!(candidate, inspect!(landed));

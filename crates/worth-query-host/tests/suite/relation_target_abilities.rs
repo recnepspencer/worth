@@ -218,13 +218,10 @@ fn target_ability_applies_to_fast_forward_and_three_way_merge() {
                 .unwrap();
         }
         let head = planner.pin().unwrap().commit();
-        let refused = writer.branches().merge_branch(source, None, None, None);
+        let refused = writer.branches().merge_branch(source, None, None);
         assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
         assert_eq!(planner.pin().unwrap().commit(), head);
-        planner
-            .branches()
-            .merge_branch(source, None, None, None)
-            .unwrap();
+        planner.branches().merge_branch(source, None, None).unwrap();
         assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     }
 }
@@ -284,7 +281,7 @@ fn target_ability_does_not_cover_a_field_merged_with_the_link() {
         .unwrap();
     planner.branches().switch(MAIN).unwrap();
     let head = planner.pin().unwrap().commit();
-    let refused = planner.branches().merge_branch(branch, None, None, None);
+    let refused = planner.branches().merge_branch(branch, None, None);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(planner.pin().unwrap().commit(), head);
 }

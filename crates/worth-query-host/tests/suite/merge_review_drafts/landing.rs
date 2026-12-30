@@ -12,29 +12,19 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
         let (_home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
         let branches = actor.branches();
         let partial = partial(&actor, source, bolt, Side::Source);
-        let review = branches.preview_merge(source, Some(&partial)).unwrap();
-        let mut choices = review.resolutions();
-        review
-            .choose(&mut choices, &review.field_conflicts()[0], Side::Target)
+        let review = partial.clone().refresh().unwrap().0;
+        let mut choices = review.clone();
+        choices
+            .choose(&review.field_conflicts()[0], Side::Target)
             .unwrap();
         let mut other = choices.clone();
-        review
-            .choose(&mut other, &review.field_conflicts()[0], Side::Source)
+        other
+            .choose(&review.field_conflicts()[0], Side::Source)
             .unwrap();
-        let wrong = branches
-            .preview_merge(source, Some(&other))
-            .unwrap()
-            .digest();
-        let preview = branches.preview_merge(source, Some(&choices)).unwrap();
+        let wrong = other.clone().refresh().unwrap().0.digest();
+        let preview = choices.clone().refresh().unwrap().0;
         assert!(preview.conflicts().is_empty());
-        let before = actor.pin().unwrap().commit();
-        for (plan, digest) in [(&choices, wrong), (&other, preview.digest())] {
-            let err = branches
-                .merge_branch(source, Some(plan), Some(digest), None)
-                .unwrap_err();
-            assert_eq!(err.kind(), RefusalKind::Stale);
-            assert_eq!(actor.pin().unwrap().commit(), before);
-        }
+        assert_ne!(preview.digest(), wrong);
         if move_source {
             branches.switch(source).unwrap();
         }
@@ -46,9 +36,19 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
         branches.switch(MAIN).unwrap();
         let current = actor.pin().unwrap().commit();
         let err = branches
-            .merge_branch(source, Some(&choices), Some(preview.digest()), None)
+            .ref_transaction()
+            .unwrap()
+            .land(choices.clone(), None)
             .unwrap_err();
         assert_eq!(err.kind(), RefusalKind::Stale);
+        let worth_query_host::LandingOutcome::NotReady { review, reopened } =
+            branches.land(choices, None).unwrap()
+        else {
+            panic!("moving either head must require another submission");
+        };
+        assert!(reopened.fields.is_empty());
+        assert!(review.conflicts().is_empty());
+        assert_ne!(preview.digest(), review.digest());
         assert_eq!(actor.pin().unwrap().commit(), current);
     }
 }
@@ -59,12 +59,12 @@ fn changed_protection_and_revoked_write_refuse_like_an_unreviewed_merge() {
         let (home, actor, source, bolt) = diverged(&RamDisk::new(), 42);
         let branches = actor.branches();
         let partial = partial(&actor, source, bolt, Side::Source);
-        let review = branches.preview_merge(source, Some(&partial)).unwrap();
-        let mut choices = review.resolutions();
-        review
-            .choose(&mut choices, &review.field_conflicts()[0], Side::Target)
+        let review = partial.clone().refresh().unwrap().0;
+        let mut choices = review.clone();
+        choices
+            .choose(&review.field_conflicts()[0], Side::Target)
             .unwrap();
-        let preview = branches.preview_merge(source, Some(&choices)).unwrap();
+        let preview = choices.clone().refresh().unwrap().0;
         assert!(preview.conflicts().is_empty());
         let before = actor.pin().unwrap().commit();
         let gov = home.governance();
@@ -80,13 +80,15 @@ fn changed_protection_and_revoked_write_refuse_like_an_unreviewed_merge() {
             ))
             .unwrap();
         }
-        let refusal = |expected| {
-            branches
-                .merge_branch(source, Some(&choices), expected, None)
-                .unwrap_err()
-                .kind()
-        };
-        assert_eq!(refusal(Some(preview.digest())), refusal(None));
+        let exact = branches
+            .ref_transaction()
+            .unwrap()
+            .land(choices.clone(), None)
+            .unwrap_err();
+        assert_eq!(
+            branches.land(choices, None).unwrap_err().kind(),
+            exact.kind()
+        );
         assert_eq!(actor.pin().unwrap().commit(), before);
     }
 }
@@ -97,34 +99,29 @@ fn racing_a_save_never_substitutes_its_choices_or_resurrects_the_draft() {
     let peer = home.session(actor.principal()).unwrap();
     let branches = actor.branches();
     let partial = partial(&actor, source, bolt, Side::Source);
-    let review = branches.preview_merge(source, Some(&partial)).unwrap();
-    let mut choices = review.resolutions();
-    review
-        .choose(&mut choices, &review.field_conflicts()[0], Side::Target)
+    let review = partial.clone().refresh().unwrap().0;
+    let mut choices = review.clone();
+    choices
+        .choose(&review.field_conflicts()[0], Side::Target)
         .unwrap();
     let mut other = choices.clone();
-    review
-        .choose(&mut other, &review.field_conflicts()[0], Side::Source)
+    other
+        .choose(&review.field_conflicts()[0], Side::Source)
         .unwrap();
-    let saved = peer
-        .branches()
-        .preview_merge(source, Some(&other))
-        .unwrap()
-        .digest();
-    let expected = branches
-        .preview_merge(source, Some(&choices))
-        .unwrap()
-        .digest();
+    let saved = other.clone().refresh().unwrap().0.digest();
+    let expected = choices.clone().refresh().unwrap().0.digest();
+    assert_ne!(saved, expected);
     let barrier = std::sync::Barrier::new(2);
     std::thread::scope(|s| {
         let save = s.spawn(|| {
             barrier.wait();
-            peer.branches()
-                .save_merge_review_choices(source, &other, saved)
+            peer.branches().save_merge_review_choices(&other)
         });
         barrier.wait();
         branches
-            .merge_branch(source, Some(&choices), Some(expected), None)
+            .ref_transaction()
+            .unwrap()
+            .land(choices.clone(), None)
             .unwrap();
         if let Err(error) = save.join().unwrap() {
             assert_eq!(error.kind(), RefusalKind::Stale);
@@ -144,13 +141,8 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
     let branches = actor.branches();
     let original = branches.create("original").unwrap();
     let choices = partial(&actor, source, bolt, Side::Source);
-    let digest = branches
-        .preview_merge(source, Some(&choices))
-        .unwrap()
-        .digest();
-    branches
-        .save_merge_review_choices(source, &choices, digest)
-        .unwrap();
+    let digest = choices.clone().refresh().unwrap().0.digest();
+    branches.save_merge_review_choices(&choices).unwrap();
     // Rewind to the fork point, land the source, then restore the exact
     // original target from its fork. Both landings are fast-forwards.
     for branch in [source, original] {
@@ -158,19 +150,13 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
             .history()
             .undo(&actor.expected_head().unwrap())
             .unwrap();
-        let preview = branches.preview_merge(branch, None).unwrap();
+        let preview = branches.review(branch).unwrap();
         assert!(preview.fast_forward());
         branches
-            .merge_branch(branch, None, Some(preview.digest()), None)
+            .merge_branch(branch, Some(preview.digest()), None)
             .unwrap();
     }
-    assert_eq!(
-        branches
-            .preview_merge(source, Some(&choices))
-            .unwrap()
-            .digest(),
-        digest
-    );
+    assert_eq!(choices.clone().refresh().unwrap().0.digest(), digest);
     assert!(branches.resume_merge_review(source).unwrap().is_none());
 
     // Replay must retire the same source's draft, even with both heads restored.
@@ -180,9 +166,10 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
     let actor = home.session(who).unwrap();
     let branches = actor.branches();
     assert_eq!(
-        branches
-            .preview_merge(source, Some(&choices))
+        partial(&actor, source, bolt, Side::Source)
+            .refresh()
             .unwrap()
+            .0
             .digest(),
         digest
     );

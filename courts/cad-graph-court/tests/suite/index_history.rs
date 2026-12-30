@@ -194,7 +194,7 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     check(&sibling, a, 40);
     assert!(!sibling.exists(b).unwrap());
     assert!(!s.pin().unwrap().exists(a).unwrap());
-    branches.merge_branch(fork, None, None, None).unwrap();
+    branches.merge_branch(fork, None, None).unwrap();
     let merged = s.pin().unwrap();
     check(&merged, a, 40);
     check(&merged, b, 41);

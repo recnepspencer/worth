@@ -55,10 +55,8 @@ fn withholding_protect_and_fork_seals_a_release_its_creator_cannot_reopen() {
     branches.switch(fix).unwrap();
     insert(&steward, "patched").unwrap();
     branches.switch(release).unwrap();
-    let digest = branches.preview_merge(fix, None).unwrap().digest();
-    branches
-        .merge_branch(fix, None, Some(digest), None)
-        .unwrap();
+    let digest = branches.review(fix).unwrap().digest();
+    branches.merge_branch(fix, Some(digest), None).unwrap();
 }
 
 #[test]

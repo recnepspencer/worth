@@ -156,7 +156,7 @@ fn preview_move(
             .session(who)
             .unwrap()
             .branches()
-            .preview_merge(source, None)
+            .review(source)
             .unwrap();
         assert_eq!(review.fast_forward(), !diverge);
         review
@@ -244,7 +244,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(source, None)
+        .review(source)
         .unwrap();
     let values = review.landed_values().unwrap();
     assert_eq!(values.len(), 1);

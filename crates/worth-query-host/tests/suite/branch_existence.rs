@@ -48,7 +48,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
                 .pin("release", worth_query_host::RefOrigin::LandedCommit)
                 .tag(0, None, worth_query_host::RefOrigin::LandedCommit)
                 .protect(branch, worth_query_host::BranchProtection::open())
-                .merge(branch, None, None, None)
+                .merge(branch, None, None)
                 .map(drop),
             who,
             branch,
@@ -71,7 +71,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
         missing(branches.switch(branch), who, branch),
         missing(branches.is_speculative(branch), who, branch),
         missing(branches.protection(branch), who, branch),
-        missing(branches.preview_merge(branch, None), who, branch),
+        missing(branches.review(branch), who, branch),
         missing(
             branches
                 .governed(
@@ -83,7 +83,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
                 )
                 .ref_transaction()
                 .unwrap()
-                .preview_merge(branch, None),
+                .review(branch),
             who,
             branch,
         ),

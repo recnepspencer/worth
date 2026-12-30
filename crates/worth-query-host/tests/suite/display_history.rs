@@ -371,9 +371,9 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     let staged = resumed.commit().unwrap();
     s.blobs().abort_staged(staged).unwrap();
     s.branches().switch(worth_query_host::MAIN).unwrap();
-    let digest = s.branches().preview_merge(personal, None).unwrap().digest();
+    let digest = s.branches().review(personal).unwrap().digest();
     s.branches()
-        .merge_branch(personal, None, Some(digest), None)
+        .merge_branch(personal, Some(digest), None)
         .unwrap();
     let face = faces[0].0;
     let attach = |pixel| {

@@ -90,13 +90,11 @@ fn observed(hidden: Hidden) -> Observed {
     })
     .unwrap();
     teller.branches().switch(MAIN).unwrap();
-    let review = clerk.branches().preview_merge(fork, None);
+    let review = clerk.branches().review(fork);
     let landed = format!("{:?}", review.unwrap().landed_values());
     let branches = teller.branches();
-    let digest = branches.preview_merge(fork, None).unwrap().digest();
-    branches
-        .merge_branch(fork, None, Some(digest), None)
-        .unwrap();
+    let digest = branches.review(fork).unwrap().digest();
+    branches.merge_branch(fork, Some(digest), None).unwrap();
     let rows = |changes: &[worth_query_host::RowChange]| {
         (changes.iter())
             .map(|change| (change.row, change.kind.clone()))

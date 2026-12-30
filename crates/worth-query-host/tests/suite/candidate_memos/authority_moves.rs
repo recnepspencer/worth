@@ -156,10 +156,9 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
     assert_eq!((saved.unwrap(), runs.take()), (1, 1));
     let seen = sources.map(|source| {
         let branches = library.reader.branches();
-        let review = branches.preview_merge(source, None).unwrap();
-        let count = review.with_candidate(&review.resolutions(), |candidate| {
-            candidate.produce::<Citations>(reading, citations)
-        });
+        let review = branches.review(source).unwrap();
+        let count =
+            review.with_candidate(|candidate| candidate.produce::<Citations>(reading, citations));
         (count.unwrap(), runs.take())
     });
     // The citation itself never moved: only what discloses its end did.

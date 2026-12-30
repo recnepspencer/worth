@@ -105,7 +105,7 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     assert!(matches!(stale, ObservedValue::Stale { .. }));
     w.planner
         .branches()
-        .merge_branch(source, None, None, None)
+        .merge_branch(source, None, None)
         .unwrap();
     assert_eq!(w.planner.pin().unwrap().commit(), target);
     assert_eq!(label(), live);

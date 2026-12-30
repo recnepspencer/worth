@@ -49,7 +49,7 @@ fn merging_a_branch_does_not_keep_the_memos_only_its_readers_could_use() {
     let (home, trial, _) = trial(&RamDisk::new(), &ran);
     let branches = session(&home);
     let branches = branches.branches();
-    branches.merge_branch(trial, None, None, None).unwrap();
+    branches.merge_branch(trial, None, None).unwrap();
     assert_eq!(retire(&home, WHOLE), step(4, 0));
     branches.delete("trial").unwrap();
     assert_eq!(retire(&home, WHOLE), step(4, 3));
@@ -66,10 +66,10 @@ fn a_memo_whose_commit_came_back_through_a_merge_stays_warm() {
     // The trial takes main in, then main moves to the trial's head: main's
     // earlier commit is now the second parent of its own head.
     presser.branches().switch(trial).unwrap();
-    let merged = presser.branches().merge_branch(MAIN, None, None, None);
+    let merged = presser.branches().merge_branch(MAIN, None, None);
     let merged = merged.unwrap().commit();
     presser.branches().switch(MAIN).unwrap();
-    let landed = presser.branches().merge_branch(trial, None, None, None);
+    let landed = presser.branches().merge_branch(trial, None, None);
     assert_eq!(landed.unwrap().commit(), merged);
     ran.take();
     assert_eq!(retire(&home, WHOLE), step(6, 0));

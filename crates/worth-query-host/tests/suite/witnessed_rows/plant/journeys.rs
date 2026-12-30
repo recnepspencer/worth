@@ -311,7 +311,7 @@ fn a_station_moved_on_a_branch_clashes_once_merged_and_after_a_reopen() {
     assert_eq!(skid.told(session), layout.told(&EVERYONE));
     layout.motor = [1, 1, 0];
     edit(session, |d| stand(d, skid.motor, layout.motor));
-    let merged = session.branches().merge_branch(fork, None, None, None);
+    let merged = session.branches().merge_branch(fork, None, None);
     merged.unwrap();
     layout.stations = moved.stations;
     assert_eq!(skid.told(session), layout.told(&EVERYONE));

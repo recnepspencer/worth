@@ -214,7 +214,7 @@ impl World {
         let feature = self.feature.take().expect("a feature line");
         let branches = self.at().author.branches();
         branches.switch(MAIN).expect("on main");
-        let merged = branches.merge_branch(feature, None, None, None);
+        let merged = branches.merge_branch(feature, None, None);
         merged.expect("lines that changed no common row merge");
     }
 

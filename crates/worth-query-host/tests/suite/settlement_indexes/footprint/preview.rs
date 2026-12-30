@@ -101,10 +101,10 @@ fn disclosed(case: Case) -> String {
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(source, None)
+        .review(source)
         .unwrap();
     assert_eq!(projections.load(SeqCst), 0);
-    let shown = branches.preview_merge(source, None);
+    let shown = branches.review(source);
     assert!(projections.load(SeqCst) > 0);
     match case {
         Case::Ordinary | Case::Overlap => assert!(shown.unwrap().conflicts().is_empty()),

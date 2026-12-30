@@ -102,8 +102,8 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
             .pin("release/current", LandedCommit)
             .tag(7, Some(before), LandedCommit)
             .protect(source, freeze());
-        let plan = refs.preview_merge(source, None).unwrap();
-        let receipt = refs.merge(source, None, Some(plan.digest()), None).unwrap();
+        let plan = refs.review(source).unwrap();
+        let receipt = refs.merge(source, Some(plan.digest()), None).unwrap();
         assert_eq!(receipt.lsn(), last + 1);
         let landed = receipt.commit().unwrap();
         assert_ne!(landed, before);
@@ -144,7 +144,7 @@ fn late_protection_denial_stale_tag_and_conflicts_leave_every_ref_untouched() {
             .pin("release", LandedCommit)
             .tag(7, expected, LandedCommit)
             .protect(source, freeze())
-            .merge(source, None, None, None)
+            .merge(source, None, None)
     };
     let unchanged = |before| {
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -217,7 +217,7 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
         .pin("current", LandedCommit)
         .tag(9, None, LandedCommit)
         .protect(MAIN, freeze())
-        .merge(source, None, None, None)
+        .merge(source, None, None)
         .unwrap();
     assert_eq!(done.lsn(), start.lsn() + 1);
     assert_eq!(b.tag(MAIN, 9).unwrap(), Some(head));

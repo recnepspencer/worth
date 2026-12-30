@@ -54,14 +54,12 @@ fn reunite(w: &World, count: u64) -> History {
 /// Reviews and lands `source`, holding the landing to what was shown.
 fn land(w: &World, source: worth_query_host::BranchId, linked: EntityRef<Package>) -> Edges {
     let b = w.s.branches();
-    let review = b.preview_merge(source, None).unwrap();
+    let review = b.review(source).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
     let shown = review
-        .with_candidate(&choices, |v| Ok((histories(v)?, edges(w, v, linked)?)))
+        .with_candidate(|v| Ok((histories(v)?, edges(w, v, linked)?)))
         .unwrap();
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     let pin = w.s.pin().unwrap();
     let landed = (histories(&pin).unwrap(), edges(w, &pin, linked).unwrap());
     assert_eq!(landed, shown);
@@ -279,10 +277,8 @@ fn a_withheld_reunion_in_the_same_merge_is_not_observable() {
         // Only a reader of both scopes can merge what one of them withholds.
         let b = s.branches();
         b.switch(MAIN).unwrap();
-        let review = b.preview_merge(source, None).unwrap();
-        let choices = review.resolutions();
-        b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-            .unwrap();
+        let review = b.review(source).unwrap();
+        b.ref_transaction().unwrap().land(review, None).unwrap();
         let all = current(&s);
         assert_eq!(all.len(), 2);
         assert_eq!(all.iter().all(|p| p.parents.len() == 2), reunites);
@@ -313,12 +309,11 @@ fn a_shipment_the_target_withdrew_leaves_no_link_to_the_reunion() {
         if links.1 {
             // A required link cannot outlive its package.
             let b = w.s.branches();
-            let shown = b.preview_merge(source, None).and_then(|review| {
-                let choices = review.resolutions();
-                review.with_candidate(&choices, |v| histories(v))
-            });
+            let shown = b
+                .review(source)
+                .and_then(|review| review.with_candidate(|v| histories(v)));
             assert!(shown.is_err());
-            assert!(b.merge_branch(source, None, None, None).is_err());
+            assert!(b.merge_branch(source, None, None).is_err());
             assert_eq!(w.s.pin().unwrap().commit(), before);
         } else {
             assert_eq!(land(&w, source, joined.entity), (false, false));
