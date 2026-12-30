@@ -36,6 +36,13 @@ impl<'a> Dispatch<'a> {
     }
 }
 
+/// Only a completed callback contributes work. A replay still settles its
+/// node, including equality decisions and child notifications.
+pub(crate) enum WaveWork {
+    NoCallback,
+    Executed(Probes),
+}
+
 pub(crate) type OrderKey = (u8, u64, u16);
 impl DerivedState {
     pub(crate) fn settle_bucket(
@@ -67,7 +74,7 @@ impl DerivedState {
         parents: Option<&'a Parents<'a>>,
         parts: &'a Parts,
     ) -> Result<
-        impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, Probes), worth_signal::Pending>
+        impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, WaveWork), worth_signal::Pending>
             + Sync
             + use<'a>,
         Error,
@@ -79,16 +86,17 @@ impl DerivedState {
         let replayed = self.replaying(parts);
         Ok(move |node, reads: &mut GraphReads<'_>| {
             if let Some(value) = replayed(node, reads, parents) {
-                return Ok((value, Probes::default()));
+                return Ok((value, WaveWork::NoCallback));
             }
             let Some(compute) = ready.get(&node) else {
                 let fault = ProducerFailure::Refused("unknown wave target".into());
-                return Ok((Err(fault), Probes::default()));
+                return Ok((Err(fault), WaveWork::NoCallback));
             };
-            match parents {
+            let (value, probes) = match parents {
                 Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),
                 None => compute(reads, roots, None),
-            }
+            }?;
+            Ok((value, WaveWork::Executed(probes)))
         })
     }
 
@@ -96,23 +104,12 @@ impl DerivedState {
         &mut self,
         nodes: &[NodeId],
         settled: worth_signal::SettleReport<Produced>,
-        records: impl IntoIterator<Item = (NodeId, Probes)>,
+        records: Vec<(NodeId, WaveWork)>,
         report: &mut DerivedReport,
         canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
         report.phases += 1;
-        self.record_settlement(&settled, report, canonical);
-        for (node, probes) in records {
-            if canonical
-                && probes.candidates != 0
-                && let Some(target) = self.target_of(node)
-            {
-                self.schema.count((target.0, target.1), |s| {
-                    s.probe_candidates += probes.candidates;
-                    s.probe_hits += probes.hits;
-                });
-            }
-        }
+        self.record_settlement(&settled, report, canonical, Some(&records));
         let mut accepted = Vec::new();
         for &node in nodes {
             if self.graph.is_current(node).map_err(signal)? {

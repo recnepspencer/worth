@@ -27,7 +27,13 @@ impl Pending {
         value: &Cached,
         recording: &mut crate::memo::Recording,
     ) -> Result<bool, crate::Error> {
-        let Some(slot) = pinned.core.memo.lock()?.reserve(value, recording) else {
+        let Some(slot) =
+            pinned
+                .core
+                .memo
+                .lock()?
+                .reserve(value.units(), value.answer_bytes(), recording)
+        else {
             return Ok(false);
         };
         self.reservations.insert(key, slot);
