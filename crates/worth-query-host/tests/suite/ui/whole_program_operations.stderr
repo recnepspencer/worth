@@ -32,8 +32,9 @@ error[E0599]: the method `cherry_pick` exists for struct `SessionBranches<'_, No
 note: the trait `WorthProgram` must be implemented
   --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   | pub trait WorthProgram: 'static {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________^
 
 error[E0599]: the method `revert_commit` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
   --> tests/suite/ui/whole_program_operations.rs:14:22
@@ -49,8 +50,9 @@ error[E0599]: the method `revert_commit` exists for struct `SessionBranches<'_, 
 note: the trait `WorthProgram` must be implemented
   --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   | pub trait WorthProgram: 'static {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________^
 
 error[E0599]: the method `reapply_undone_merge` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
   --> tests/suite/ui/whole_program_operations.rs:15:22
@@ -66,8 +68,9 @@ error[E0599]: the method `reapply_undone_merge` exists for struct `SessionBranch
 note: the trait `WorthProgram` must be implemented
   --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   | pub trait WorthProgram: 'static {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________^
 
 error[E0599]: the method `approve` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
   --> tests/suite/ui/whole_program_operations.rs:16:22
@@ -83,8 +86,9 @@ error[E0599]: the method `approve` exists for struct `SessionBranches<'_, NotAPr
 note: the trait `WorthProgram` must be implemented
   --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
    |
-   | pub trait WorthProgram: 'static {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________^
 
 error[E0277]: the trait bound `NotAProgram: WorthProgram` is not satisfied
   --> tests/suite/ui/whole_program_operations.rs:17:22
