@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use worth_query_decl::{BoundedString, EntityRef, WorthBinaryValue};
+use worth_query_decl::{BoundedString, EntityRef, WorthBinaryValue, WorthProgram};
 use worth_query_host::{
     Ability, Acted, ChangeKind, CursorKey, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig,
     HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
@@ -126,7 +126,7 @@ fn config() -> HomeConfig {
 
 /// The foreman's session: the same key and grant labels name the same
 /// principal and grants again on every reopen.
-fn foreman<P>(home: &Home<P>) -> Test<Session<P>> {
+fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
     let governance = home.governance();
     let who = governance.register_principal(b"foreman")?;
     let rows = [Ability::Read, Ability::Write];
