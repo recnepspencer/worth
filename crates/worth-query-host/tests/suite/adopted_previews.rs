@@ -53,15 +53,15 @@ pub struct Sided {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mill.area", evaluation = fresh, output = i64, reads(Blank))]
+#[worth(producer = "mill.area", evaluation = fresh, output = i64, reads(Blank::SIDE))]
 pub struct Area;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mill.area", version = 2, evaluation = fresh, output = i64, reads(Blank))]
+#[worth(producer = "mill.area", version = 2, evaluation = fresh, output = i64, reads(Blank::SIDE))]
 pub struct RevisedArea;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mill.total", evaluation = fresh, output = i64, reads(Blank))]
+#[worth(producer = "mill.total", evaluation = fresh, output = i64, reads(Blank::SIDE))]
 pub struct Total;
 
 pub struct Reviewed;

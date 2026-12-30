@@ -13,17 +13,17 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         let result = fill(r, (id, track), rows)?;
         let hidden = *tiles.foreign.get().unwrap();
         if at == 0 && hidden != track {
-            let all = r.probe_owned::<PieceWindows>(hidden, &IndexProbe::Stab(Value::Int(10)))?;
+            let all = r.probe::<PieceWindows>(hidden, &IndexProbe::Stab(Value::Int(10)))?;
             let next = IndexProbe::succ([Value::Int(0)]);
-            let first = r.probe_owned_first::<PieceStarts>(hidden, &next)?;
+            let first = r.probe_first::<PieceStarts>(hidden, &next)?;
             let area = IndexProbe::overlapping(area(0.1)).unwrap();
-            let near = r.probe_owned::<PieceAreas>(hidden, &area)?;
+            let near = r.probe::<PieceAreas>(hidden, &area)?;
             let found = [all.len(), usize::from(first.is_some()), near.len()];
             log.lock().unwrap().extend(found.map(|n| n as u64));
         }
         Ok(result)
     })
-    .produce_rows::<Seal, Piece>(move |r, id, rows| seal(&capped, r, id, rows))
+    .produce_rows::<Seal>(move |r, id, rows| seal(&capped, r, id, rows))
     .open()
     .unwrap()
     .0;
@@ -55,7 +55,7 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
 fn terminals_with(
     plan: &Plan,
     fill: impl Fn(
-            &mut ProducerReads<'_, '_, '_>,
+            &mut ProducerReads<'_, Fill>,
             EntityRef<Tile>,
             &mut RowSet<Fill>,
         ) -> Result<Vec<u64>, Unproduced>
@@ -64,7 +64,7 @@ fn terminals_with(
         + 'static,
 ) -> HomeBuilder<Tiling> {
     ranked(&RamDisk::new(), 1, plan)
-        .produce_rows::<Cut, Span>(|r, id, rows| {
+        .produce_rows::<Cut>(|r, id, rows| {
             let piece = NewPiece {
                 booking: r.field(id, Span::BOOKING)?,
                 start: r.field(id, Span::START)?,
@@ -74,8 +74,8 @@ fn terminals_with(
             rows.put(Ordinal(0), piece)?;
             Ok(1)
         })
-        .produce_rows::<Roll, Track>(|_, _, _| Ok(0))
-        .produce_rows::<Fill, Tile>(fill)
+        .produce_rows::<Roll>(|_, _, _| Ok(0))
+        .produce_rows::<Fill>(fill)
 }
 
 #[test]

@@ -84,6 +84,7 @@ mod refusal;
 pub fn producer_refusal(input: TokenStream) -> TokenStream {
     emit(refusal::derive(parse_macro_input!(input as DeriveInput)))
 }
+mod reads;
 mod record;
 
 /// A bounded reachability query over one precedence family.
@@ -174,8 +175,8 @@ pub fn worth_query(input: TokenStream) -> TokenStream {
     emit(query::derive(parse_macro_input!(input as DeriveInput)))
 }
 
-/// A producer; `evaluation = fresh | history_dependent | merge_only` is
-/// required.
+/// Declare a settled producer with `subject = E`, or choose an evaluation
+/// mode for a demand producer.
 #[proc_macro_derive(WorthProducer, attributes(worth))]
 pub fn worth_producer(input: TokenStream) -> TokenStream {
     emit(producer::derive(parse_macro_input!(input as DeriveInput)))
@@ -253,4 +254,10 @@ pub fn worth_part(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
     emit(program::expand(input, program::Kind::Whole))
+}
+
+/// A reusable set of producer inputs.
+#[proc_macro_derive(WorthReads, attributes(worth))]
+pub fn worth_reads(input: TokenStream) -> TokenStream {
+    emit(reads::derive(parse_macro_input!(input as DeriveInput)))
 }

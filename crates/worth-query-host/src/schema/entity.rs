@@ -250,6 +250,13 @@ impl EntityLayout {
             relation: name_id("owned", name),
             aspect: aspect_id(name, "owner", 0),
         });
+        if matches!(decl.emission_key(), Some((_, true))) {
+            aspects.push(AspectDecl::field(
+                aspect_id(name, "emitted-key", 0),
+                table,
+                FieldPolicy::Open,
+            ));
+        }
         let mut uniques = Vec::new();
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
@@ -288,6 +295,9 @@ impl EntityLayout {
         mut builder: SchemaBuilder,
         parent: Option<TableId>,
     ) -> SchemaBuilder {
+        if matches!(decl.emission_key(), Some((_, true))) {
+            builder = builder.unique(UniqueDecl::new(aspect_id(decl.name(), "emitted-key", 0), 0));
+        }
         let globals = decl.unique_decls().iter().map(|u| u.is_global());
         for (key, global) in self
             .uniques

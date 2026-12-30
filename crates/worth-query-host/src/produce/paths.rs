@@ -1,7 +1,11 @@
 //! Each root owns dynamic keyed child nodes for its witnessed path steps.
 mod walk;
-use super::fetch::{self, exact, DirectRead, ReadOp};
 use super::settled::output;
+use super::{
+    dispatch::{self, Manifest, Source},
+    fetch::{self, exact},
+    ProducerReads,
+};
 use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
     schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate},
@@ -9,13 +13,12 @@ use crate::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    marker::PhantomData,
     sync::Arc,
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, OpenOf, PathDecl, ProgramDecl,
-    SettledKey, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation, WorthSettledRow,
+    EntityRef, IndexDecl, OpenOf, PathDecl, ProgramDecl, SettledKey, WorthEntity, WorthIndex,
+    WorthPathProducer, WorthSettledRow,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, Unproduced};
 use worth_value::Value;
@@ -43,15 +46,16 @@ pub enum Below<C: WorthEntity> {
     Stop,
 }
 
-type Decide<W> = dyn Fn(&mut PathReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
+type Decide<W> = dyn Fn(&mut ProducerReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
     + Send
     + Sync;
-struct Inputs {
+pub(super) struct Inputs {
+    manifest: Manifest,
     meter: Arc<crate::schema::WorkMeter>,
-    path: PathDecl,
-    layouts: Layouts,
-    indexes: BTreeMap<&'static str, (IndexDecl, LoweredIndex)>,
-    links: Vec<fetch::Link>,
+    pub(super) path: PathDecl,
+    pub(super) layouts: Layouts,
+    pub(super) indexes: BTreeMap<&'static str, (IndexDecl, LoweredIndex)>,
+    pub(super) links: Vec<fetch::Link>,
     members: SchemaAspectId,
     start: SchemaAspectId,
     partition: u16,
@@ -61,7 +65,7 @@ struct Inputs {
 impl ProducerRegistry {
     pub(crate) fn paths<W: WorthPathProducer>(
         &mut self,
-        decide: impl Fn(&mut PathReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
+        decide: impl Fn(&mut ProducerReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
             + Send
             + Sync
             + 'static,
@@ -150,12 +154,13 @@ impl Inputs {
         };
         let links = fetch::links(layouts, path.linked)?;
         let output = fetch::layout(layouts, path.row.name())?.clone();
-        let indexes = program
-            .indexes()
+        let indexes = path
+            .probes
             .iter()
             .filter_map(|d| Some((d.name(), (*d, *indexes.get(d.name())?))))
             .collect();
         Ok(Self {
+            manifest: Manifest::witness(path.reads, path.linked, path.probes),
             meter: Arc::default(),
             path,
             layouts: layouts.clone(),
@@ -170,109 +175,46 @@ impl Inputs {
     }
 }
 
-/// The callback can inspect its witnesses, their disclosure classes and
-/// the public projections explicitly released along declared links.
-pub struct PathReads<'a, W: WorthPathProducer> {
-    inputs: &'a Inputs,
-    visible: BTreeSet<EntityId>,
-    references: BTreeSet<EntityId>,
-    read: &'a mut DirectRead<'a>,
-    producer: PhantomData<fn() -> W>,
-}
-impl<W: WorthPathProducer> PathReads<'_, W> {
-    fn denied<T>(&mut self) -> Result<T, Unproduced> {
-        fetch::denied(self.read)
-    }
-
-    /// Charges `units` of work, as
-    /// [`ProducerReads::charge`](crate::ProducerReads::charge) does.
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        fetch::charge(self.read, units)
-    }
-
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        witness: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
-        let Some(layout) = self.inputs.layouts.get(&E::ENTITY.table()) else {
-            return self.denied();
-        };
-        if !self.visible.contains(&witness.id())
-            || !self.inputs.path.reads.contains(&field.id())
-            || layout.admit_row_type::<E>().is_err()
-        {
-            return self.denied();
-        }
-        let (read, value) = fetch::field(self.read, layout, witness.id(), field)?;
-        if let Some(Value::Entity(id)) = value {
-            self.references.insert(id);
-        }
-        Ok(read)
-    }
-    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        if !self.visible.contains(&from.id()) {
-            return self.denied();
-        }
-        fetch::linked::<R, T, I>(self.read, &self.inputs.links, from, field)
-    }
-    pub fn class_rows<I: WorthIndex<On: WorthEntity>, C: WorthEntity>(
-        &mut self,
-        witness: EntityRef<C>,
-        probe: &IndexProbe,
+impl Inputs {
+    pub(super) fn probe<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        reads: &mut DerivedReads<'_, '_>,
+        visible: &mut BTreeSet<EntityId>,
+        witness: EntityId,
+        probe: &worth_query_decl::IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
-        let Some((decl, index)) = self.inputs.indexes.get(I::INDEX.name()) else {
-            return self.denied();
+        let Some((decl, index)) = self.indexes.get(I::INDEX.name()) else {
+            return Err(reads.undisclosed_link());
         };
-        if *decl != I::INDEX
-            || !self.visible.contains(&witness.id())
-            || index.table != I::On::ENTITY.table()
+        if *decl != I::INDEX || !visible.contains(&witness) || index.table != I::On::ENTITY.table()
         {
-            return self.denied();
+            return Err(reads.undisclosed_link());
         }
-        let Some(layout) = self.inputs.layouts.get(&index.table) else {
-            return self.denied();
-        };
-        if !decl.labels_declared(layout.fields, self.inputs.path.labels) {
+        let layout = self
+            .layouts
+            .get(&index.table)
+            .ok_or_else(|| reads.undisclosed_link())?;
+        if !decl.labels_declared(layout.fields, self.path.labels) {
             return Err(Unproduced::refused(
                 "declare labels(Entity::FIELD) for a label index probe",
             ));
         }
         let (aspect, query) = match (index.plan, probe) {
-            (IndexPlan::Ordered { aspect, .. }, IndexProbe::Exact(v)) => (aspect, exact(v)?),
+            (IndexPlan::Ordered { aspect, .. }, worth_query_decl::IndexProbe::Exact(v)) => {
+                (aspect, exact(v)?)
+            }
             _ => {
                 let p = Predicate::new(decl.name(), index.plan, probe).map_err(refusal)?;
                 (p.aspect, p.query)
             }
         };
-        let mut found = Vec::new();
-        for value in (self.read)(ReadOp::Class(witness.id(), aspect, query))? {
-            if let Value::Entity(id) = value {
-                self.visible.insert(id);
-                found.push(EntityRef::new(id).map_err(refusal)?);
-            }
-        }
-        Ok(found)
-    }
-}
-
-fn direct_path(reads: &mut DerivedReads<'_, '_>, op: ReadOp) -> Result<Vec<Value>, Unproduced> {
-    Ok(match op {
-        ReadOp::Field(id, aspect) => fetch::values(reads.path_field(id, aspect)?),
-        ReadOp::Linked(id, link) => reads.path_linked(id, link)?.into_iter().collect(),
-        ReadOp::Class(id, aspect, query) => reads
-            .path_members(Some(id), aspect, query)?
+        reads
+            .path_members(Some(witness), aspect, query)?
             .into_iter()
-            .map(Value::Entity)
-            .collect(),
-        ReadOp::Charge(units) => {
-            reads.charge(units)?;
-            Vec::new()
-        }
-        ReadOp::Denied => return Err(reads.undisclosed_link()),
-    })
+            .map(|id| {
+                visible.insert(id);
+                EntityRef::new(id).map_err(refusal)
+            })
+            .collect()
+    }
 }

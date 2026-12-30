@@ -14,8 +14,7 @@ pub struct Reading {
 pub struct Zones;
 
 #[derive(WorthProducer)]
-#[worth(producer="monitor.sample",evaluation=fresh,output=i64,reads(Booking,Reading),required,
- emits(Reading),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="monitor.sample", subject = Booking, output=i64, emits(Reading), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Reading::LEVEL), probes_earlier(Zones))]
 pub struct Sample;
 
 worth_program! {
@@ -53,7 +52,7 @@ fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
                 boxes: boxes.to_vec(),
             },
         })
-        .produce_rows::<Sample, Booking>(move |r, id, rows| {
+        .produce_rows::<Sample>(move |r, id, rows| {
             calls.lock().unwrap().push(r.rank()?.unwrap());
             let track = r.field(id, Booking::TRACK)?;
             let mut level = r.field(id, Booking::END)?;
@@ -63,7 +62,7 @@ fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
                 .collect();
             for &area in &areas {
                 let probe = IndexProbe::overlapping(area).unwrap();
-                for hit in r.probe_earlier::<Zones>(track, &probe)? {
+                for hit in r.earlier().probe::<Zones>(track, &probe)? {
                     level += r.field(hit, Reading::LEVEL)?;
                 }
             }

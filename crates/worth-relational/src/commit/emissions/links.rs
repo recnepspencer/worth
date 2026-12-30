@@ -26,24 +26,62 @@ pub(super) fn disclose(tx: &mut Tx, child: EntityId, owner: EntityId) -> Result<
     }
 }
 
-fn endpoint(table: TableId, end: &EmittedEndpoint, current: &Owned) -> Result<EntityId, Error> {
-    match end {
-        EmittedEndpoint::Live(id) if id.table() == table => Ok(*id),
-        EmittedEndpoint::Local(k) => current
-            .get(&(table.get(), k.clone()))
-            .copied()
-            .ok_or(Error::Schema("missing local endpoint")),
-        EmittedEndpoint::Live(_) => Err(Error::Schema("wrong live endpoint table")),
-    }
+pub(super) struct Diff {
+    prior: BTreeSet<Edge>,
+    wanted: BTreeSet<Edge>,
+    fields: Vec<(EntityId, worth_id::SchemaAspectId, EntityId)>,
+    pub(super) missing: Vec<(TableId, &'static str, TableId)>,
 }
 
-pub(super) fn replace(
+pub(super) fn clear(tx: &mut Tx, decl: &DerivedDecl, subject: EntityId) -> Result<(), Error> {
+    resolve(
+        tx,
+        decl,
+        subject,
+        &Owned::new(),
+        &Emissions::default(),
+        &mut |_, _, _| Ok(None),
+    )?
+    .apply(tx, None)
+}
+
+pub(super) fn pairs(
+    rows: &Emissions,
+    kind: u32,
+    a: TableId,
+    linked: Option<(worth_id::SchemaAspectId, bool)>,
+) -> impl Iterator<Item = (EmittedEndpoint, EmittedEndpoint)> + '_ {
+    let unbound = rows
+        .links
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .filter(move |(k, _)| *k == kind)
+        .map(|(_, pair)| pair.clone());
+    let bound = rows
+        .bound
+        .iter()
+        .filter(move |&(((table, _), aspect), _)| {
+            *table == a.get() && linked.is_some_and(|(id, _)| id.get() == *aspect)
+        })
+        .map(|(((_, key), _), target)| (EmittedEndpoint::Local(key.clone()), target.clone()));
+    unbound.chain(bound)
+}
+
+pub(super) fn resolve(
     tx: &mut Tx,
     decl: &DerivedDecl,
     subject: EntityId,
     current: &Owned,
     rows: &Emissions,
-) -> Result<(), Error> {
+    lookup: &mut impl FnMut(
+        &mut Tx,
+        TableId,
+        &worth_value::InlineBytes,
+    ) -> Result<Option<EntityId>, Error>,
+) -> Result<Diff, Error> {
+    let mut fields = Vec::new();
+    let mut missing = Vec::new();
     let mut prior = BTreeSet::new();
     let mut wanted = BTreeSet::new();
     for &kind in &decl.links {
@@ -72,15 +110,27 @@ pub(super) fn replace(
                 }
             }
         }
-        for (_, (left, right)) in rows
-            .links
-            .as_deref()
-            .into_iter()
-            .flatten()
-            .filter(|(k, _)| *k == kind)
-        {
-            let from = endpoint(a, left, current)?;
-            let to = endpoint(b, right, current)?;
+        for (left, right) in pairs(rows, kind, a, linked) {
+            let mut endpoint = |table: TableId, end: EmittedEndpoint| match end {
+                EmittedEndpoint::Live(id) if id.table() == table => Ok(Some(id)),
+                EmittedEndpoint::Local(k) => current
+                    .get(&(table.get(), k))
+                    .copied()
+                    .map(Some)
+                    .ok_or(Error::Schema("missing local endpoint")),
+                EmittedEndpoint::Keyed(key) => lookup(tx, table, &key),
+                EmittedEndpoint::Live(_) => Err(Error::Schema("wrong live endpoint table")),
+            };
+            let from = endpoint(a, left)?;
+            let to = endpoint(b, right)?;
+            let (Some(from), Some(to)) = (from, to) else {
+                let field = *decl
+                    .reference_fields
+                    .get(&kind)
+                    .ok_or(Error::Schema("missing reference field"))?;
+                missing.push((anchor, field, if from.is_none() { a } else { b }));
+                continue;
+            };
             if !anchors.contains(&if out { from } else { to })
                 || (symmetric && !anchors.contains(&to))
             {
@@ -89,21 +139,7 @@ pub(super) fn replace(
             require(&mut tx.rows, from)?;
             require(&mut tx.rows, to)?;
             if let Some((aspect, _)) = linked {
-                let placement = require(&mut tx.rows, from)?;
-                let key = crate::rows::aspect_key(placement, from, aspect);
-                let after = crate::rows::cell(vec![worth_value::Value::Entity(to)]);
-                let before = tx.rows.get(&key)?;
-                if before.as_ref() != Some(&after) {
-                    crate::constraints::check_shape(&tx.schema, from, aspect, &after)?;
-                    crate::constraints::sync_isolated_refs(
-                        &tx.schema,
-                        &mut tx.rows,
-                        from,
-                        aspect,
-                        (before.as_ref(), Some(&after)),
-                    )?;
-                    tx.rows.put(key, after)?;
-                }
+                fields.push((from, aspect, to));
             }
             let edge = Edge { kind, from, to };
             if !wanted.insert(edge) {
@@ -118,13 +154,58 @@ pub(super) fn replace(
             }
         }
     }
-    for edge in prior.difference(&wanted) {
-        tx.drop_edge(*edge)?;
+    Ok(Diff {
+        prior,
+        wanted,
+        fields,
+        missing,
+    })
+}
+
+impl Diff {
+    pub(super) fn apply(self, tx: &mut Tx, work: Option<&worth_exec::Work>) -> Result<(), Error> {
+        let Self {
+            prior,
+            wanted,
+            fields,
+            ..
+        } = self;
+        let checkpoint = |i: usize| -> Result<(), Error> {
+            if i.is_multiple_of(1024)
+                && let Some(w) = work
+            {
+                w.checkpoint()?;
+            }
+            Ok(())
+        };
+        for (i, (from, aspect, to)) in fields.into_iter().enumerate() {
+            checkpoint(i)?;
+            let placement = require(&mut tx.rows, from)?;
+            let key = crate::rows::aspect_key(placement, from, aspect);
+            let after = crate::rows::cell(vec![worth_value::Value::Entity(to)]);
+            let before = tx.rows.get(&key)?;
+            if before.as_ref() != Some(&after) {
+                crate::constraints::check_shape(&tx.schema, from, aspect, &after)?;
+                crate::constraints::sync_isolated_refs(
+                    &tx.schema,
+                    &mut tx.rows,
+                    from,
+                    aspect,
+                    (before.as_ref(), Some(&after)),
+                )?;
+                tx.rows.put(key, after)?;
+            }
+        }
+        for (i, edge) in prior.difference(&wanted).enumerate() {
+            checkpoint(i)?;
+            tx.drop_edge(*edge)?;
+        }
+        for (i, edge) in wanted.difference(&prior).enumerate() {
+            checkpoint(i)?;
+            edge.put(&mut tx.rows)?;
+        }
+        Ok(())
     }
-    for edge in wanted.difference(&prior) {
-        edge.put(&mut tx.rows)?;
-    }
-    Ok(())
 }
 
 /// The target can author a link on a row that the source meanwhile split

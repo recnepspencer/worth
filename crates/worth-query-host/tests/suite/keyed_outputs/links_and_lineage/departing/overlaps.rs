@@ -9,7 +9,7 @@ use super::*;
 /// of `b` makes the writer try its own stage and catch the refusal.
 fn shipments(peeks: bool) -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Pack, Order>(move |r, id, rows| {
+        .produce_rows::<Pack>(move |r, id, rows| {
             let (mode, price) = (r.field(id, Order::MODE)?, r.field(id, Order::PRICE)?);
             let prior = r.departing::<Package>()?;
             for p in prior.iter().filter(|p| {
@@ -20,7 +20,7 @@ fn shipments(peeks: bool) -> World {
                     }
             }) {
                 if peeks && price % 10 == 3 {
-                    let _ = r.name_of(p.entity.id());
+                    let _ = r.name_of::<Names>(p.entity.id());
                 }
             }
             for (root, count) in [(b'a', mode % 10), (b'b', price % 10)] {
@@ -86,10 +86,8 @@ fn shipments(peeks: bool) -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents, Package>(|r, id| {
-            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
-        })
-        .produce::<Total, Order>(|r, id| r.field(id, Order::MODE))
+        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| r.field(id, Order::MODE))
         .open()
         .unwrap()
         .0;

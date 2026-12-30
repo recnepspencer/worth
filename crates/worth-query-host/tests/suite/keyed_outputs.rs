@@ -2,10 +2,14 @@
 
 mod causes;
 mod cross_subject_names;
+mod cyclic_references;
+pub(super) mod immediate_links;
 mod inherited_rank;
 mod links_and_lineage;
 mod ownership;
 mod previews;
+mod ranked_keys;
+mod reference_cancellation;
 mod reference_keys;
 
 use super::fixture::{config, principal, EDITOR};
@@ -54,18 +58,18 @@ pub struct Lines;
 pub struct Charges;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.itemize", evaluation = fresh, output = u64, reads(Invoice), required, emits(Line))]
+#[worth(producer = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
 pub struct Itemize;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.bill", evaluation = fresh, output = u64, reads(Line), required, emits(Charge))]
+#[worth(producer = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
 pub struct Bill;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.tax", evaluation = fresh, output = u64, reads(Charge), required)]
+#[worth(producer = "billing.tax", subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthProducer)]
-#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge))]
+#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
 #[derive(WorthAction)]
@@ -84,7 +88,7 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Billing> {
     Home::<Billing>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Itemize, Invoice>(|reads, id, rows| {
+        .produce_rows::<Itemize>(|reads, id, rows| {
             let quantity = reads.field(id, Invoice::QUANTITY)?;
             let offset = reads.field(id, Invoice::OFFSET)?;
             let price = reads.field(id, Invoice::PRICE)?;
@@ -121,12 +125,12 @@ fn open(disk: &RamDisk) -> Home<Billing> {
             }
             Ok(quantity)
         })
-        .produce_rows::<Bill, Line>(|reads, id, rows| {
+        .produce_rows::<Bill>(|reads, id, rows| {
             let price = reads.field(id, Line::PRICE)?;
             rows.put(Ordinal(0), NewCharge { total: price * 2 })?;
             Ok(price * 2)
         })
-        .produce::<Tax, Charge>(|reads, id| {
+        .produce::<Tax>(|reads, id| {
             let total = reads.field(id, Charge::TOTAL)?;
             if total == 0 {
                 return Err(Unproduced::refused("zero charge"));

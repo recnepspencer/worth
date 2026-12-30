@@ -7,6 +7,13 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MUTANTS = [
+    ("reads catch and forget", "failed || !(allowed.contains x)", "failed"),
+    ("reads omit index source", "[key, 15]", "[key]"),
+    ("reads reverse incoming", "op == 3 then 3", "op == 3 then 2"),
+    ("reads omit WorthReadSet", "latched (direct ++ included) false trace", "latched direct false trace"),
+    ("release omits WorthReadSet", "(direct ++ included).foldl", "direct.foldl"),
+    ("release allows a secret", "gate < 2 &&", "gate <= 2 &&"),
+    ("release gated existence", "(!emits || gate == 0)", "true"),
     ("completion names", "names == 0", "true"),
     ("completion withdrawal", "withdrawals == 0", "true"),
     ("completion writer", "writers == 0", "true"),
@@ -43,12 +50,12 @@ def main():
             file.write_text(original.replace(rule, mutant))
             result = build(project)
             output = result.stdout + result.stderr
-            goal = "completion_vector" if label.startswith("completion") else "condition_vector"
+            goal = {"reads": "declared_reads_vector", "completion": "completion_vector", "release": "release_vector"}.get(label.split()[0], "condition_vector")
             start = original[:original.index("theorem " + goal)].count("\n") + 1
             lines = re.findall(r"error: OrderedSettlement[.]lean:(\d+):\d+: Tactic `decide` proved that the proposition", output)
             if not result.returncode or not any(start <= int(n) <= start + 4 for n in lines) or "is false" not in output:
                 raise SystemExit(f"{label}: no counterexample\n{output}")
-            print(label, "killed by", "completion_vector" if label.startswith("completion") else "condition_vector")
+            print(label, "killed by", goal)
         print(f"{len(MUTANTS)}/{len(MUTANTS)} killed")
 
 

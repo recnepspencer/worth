@@ -217,12 +217,12 @@ fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
 }
 
 /// The same bounded lookup locates declarations and scopes.
-fn position(at: usize) -> TokenStream {
+pub(crate) fn position(at: usize) -> TokenStream {
     let (block, row, entry) = (at / WIDTH / WIDTH, at / WIDTH % WIDTH, at % WIDTH);
     quote!(::worth_query_decl::Place<#block, #row, #entry>)
 }
 
-fn table(mut entries: Vec<TokenStream>, span: Span) -> Result<TokenStream> {
+pub(crate) fn table(mut entries: Vec<TokenStream>, span: Span) -> Result<TokenStream> {
     if entries.len() > WIDTH * WIDTH * WIDTH {
         return Err(Error::new(span, "a scope lists at most 4096 entries"));
     }

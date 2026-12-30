@@ -90,6 +90,13 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                 "a path terminal must be a distinct open reference to the inward container",
             ));
         }
+        if path
+            .probes
+            .iter()
+            .any(|index| !parts.indexes.contains(index))
+        {
+            return Err(invalid("a path probes a declared index"));
+        }
         for &read in path.reads {
             field(read)?;
         }

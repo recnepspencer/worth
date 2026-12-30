@@ -549,8 +549,7 @@ mod bank {
     pub struct Quote;
 
     #[derive(WorthProducer)]
-    #[worth(producer = "bank.convert", evaluation = fresh, output = i64, required,
-        reads(Statement), linked(Quote, Rate::PRICE))]
+    #[worth(producer = "bank.convert", subject = Statement, output = i64, linked(Quote, Rate::PRICE), reads(Statement::UNITS))]
     pub struct Converted;
 
     #[derive(WorthAction)]
@@ -570,7 +569,7 @@ mod bank {
     #[test]
     fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
         let home = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<Converted, Statement>(|reads, id| {
+            .produce::<Converted>(|reads, id| {
                 let price = reads
                     .linked_field::<Quote, _, _>(id, Rate::PRICE)?
                     .unwrap_or_default();
@@ -673,8 +672,7 @@ mod projection {
     pub struct Shows;
 
     #[derive(WorthProducer)]
-    #[worth(producer = "catalog.render", evaluation = fresh, output = u32, required,
-        reads(Item), emits(Label, Shows))]
+    #[worth(producer = "catalog.render", subject = Item, output = u32, emits(Label, Shows))]
     pub struct Render;
 
     worth_program! {

@@ -133,7 +133,7 @@ The declarations below all come from the crate test suites.
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
+| `WorthProducer` | a derived value | `#[worth(producer = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
@@ -182,13 +182,70 @@ Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
-A required producer (`ProducerReads::field`) may also read fields of rows
-disclosed with its subject's owner, when its `reads(..)` names them.
-Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
-for the direct endpoints of a declared relation without independent edge
-rows. Declare both endpoint types in `reads(..)`. An empty set is tracked.
-For example, a message can sum the lengths of linked bodies by calling
-`reads.produced::<Body, _>(target)?` on each target. This reads the settled
+A producer with `subject = E` settles during the commit and always uses
+fresh evaluation. Omit the subject for demand evaluation. Omit `output`
+for a unit result. List the fields that feed the output, for example
+`reads(Account::{AVAILABLE_CREDIT, CREDIT_LIMIT})`. An unrelated secret field
+on the same row stays outside the disclosure calculation. A secret input
+refuses assembly, and a row writer requires open inputs. Assembly follows
+used outputs through cycles of earlier ranks until their policies stabilize.
+
+For shared inputs, declare a unit struct with `#[derive(WorthReads)]` and
+`#[worth(reads(Account::AVAILABLE_CREDIT))]`, then use `includes(Credit)`
+on each producer that needs the set named `Credit`. Use `evaluates(E::RULE)`
+for a formula, `probes(I)` for an index, and `names(S)` for a naming scheme.
+
+The callback of producer `W` receives `ProducerReads<'_, W>`. Each method
+compiles only if the declaration of `W` names that input, so a missing word
+is a compile error that says which one to add.
+
+| Declaration | Read |
+|---|---|
+| `reads(E::FIELD)` | `reads.field(id, E::FIELD)`, `reads.exists(id)` |
+| `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
+| `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
+| `uses(P)` | `reads.output::<P>(id)` |
+| `probes(I)` | `reads.probe::<I>(owner, &probe)`, `reads.probe_first::<I>(..)` |
+| `names(S)` | `reads.name_of::<S>(id)`, `reads.resolve_name::<S>(..)`, `reads.resolve_side::<S, _>(..)` |
+| `linked(..)`, `linked_keyed(..)` | `reads.linked_field::<R, _, _>(..)`, `linked_through`, `linked_keyed` |
+| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
+| `departing(E::FIELD)` | `reads.departing::<E>()`, then `row.field(E::FIELD)` |
+| `predecessor(R)` | with `reads(E::FIELD)`, `reads.predecessor_named::<R, E>(..)`; with `probes(I)`, `reads.predecessor::<R, I>(..)` |
+| `disputes(R)`, `reaches(Q)` | `reads.dispute_precedence::<R>(a, b)`, `reads.reaches::<Q>(a, b)` |
+| `rank`, `owner` | `reads.rank()`, `reads.earlier().subjects()` |
+| `includes(Set)` | `reads.scoped::<Set>()` |
+
+A helper takes a named set, so it compiles once and cannot read more when
+its caller declares more. The caller includes the set and lends its reads.
+
+```rust,ignore
+#[derive(WorthReads)]
+#[worth(reads(Account::{REGION, AVAILABLE_CREDIT}))]
+pub struct Standing;
+
+fn in_good_standing(
+    reads: &mut ProducerReads<'_, Standing>,
+    account: EntityRef<Account>,
+) -> Result<bool, Unproduced> {
+    Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
+}
+
+// In a producer that declares `includes(Standing)`.
+let open = in_good_standing(&mut reads.scoped(), account)?;
+```
+
+A name follows its row. Beside earlier reads alone, `names(S)` sees the rows
+of strictly earlier ranks. With any current read of that row, it waits for
+the settled rows.
+
+WORTH also checks every read against the installed declaration. A refused
+read refuses the commit even if the callback catches the error.
+
+A required producer may read fields of rows disclosed with its subject's
+owner. Adjacency reads give the direct endpoints of a relation without
+independent edge rows, and an empty set is tracked. For example, a message
+with `uses(Body)` can sum the lengths of linked bodies by calling
+`reads.output::<Body>(target)?` on each target. This reads the settled
 output of the target in the same commit. Propagate pending reads with `?`.
 Rows outside the subject's co-disclosure class appear absent, and the
 consuming output must protect all fields the upstream output protects.
@@ -281,7 +338,7 @@ To point at a bin, add `#[worth(link = PicksFrom)] bin: EntityRef<Bin>`.
 Register the directed relation with `max_out = 1, on_delete = block`.
 A linked producer can read only a field released by its owner with
 `#[worth(public_projection)]`. A producer reading the title declares
-`labels(PickLine::TITLE)` alongside `reads(PickLine)`. It cannot declare
+`labels(PickLine::TITLE)` alongside `reads(PickLine::TITLE)`. It cannot declare
 targets or emit an `emitted_key` row.
 
 For nested data, derive `WorthBinaryValue` with
@@ -327,7 +384,7 @@ pub struct Plan {}
 pub struct Tasks;
 
 #[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task))]
+#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
 #[derive(WorthBranch)]
@@ -368,7 +425,7 @@ worth_part! {
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter, Body>(diameter)
+    builder.produce::<Diameter>(diameter)
 }
 ```
 
@@ -376,7 +433,7 @@ The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.r
 lists `ModelPart` in `uses` to bring the model's declarations into scope.
 Separately, `uses(Diameter)` tells WORTH that `Clearance` depends on that
 output. WORTH infers settlement order, so the app can bind assembly first.
-The callback reads `reads.produced::<Diameter, _>(body)?` and subtracts
+The callback reads `reads.output::<Diameter>(body)?` and subtracts
 the diameter from the seat's bore. Both producers return scalars. For
 keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
 with `PartBuilder::produce_rows`. The same builder can register host-bound
@@ -385,8 +442,8 @@ through the pin.
 
 ```rust
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
-        reads(Seat, Body), uses(Diameter), required)]
+#[worth(producer = "cad.clearance", subject = Seat, output = i64,
+        reads(Seat::{BODY, BORE}), uses(Diameter))]
 pub struct Clearance;
 
 worth_part! {
@@ -397,7 +454,7 @@ worth_part! {
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance, Seat>(clearance)
+    builder.produce::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {
@@ -793,7 +850,7 @@ learns nothing about grants or groups it may not see.
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
 - `Home::builder(media, config)` additionally registers producer
-  functions (`.produce::<W, E>(..)`), schedule handlers
+  functions (`.produce::<W>(..)`), schedule handlers
   (`.on_schedule::<A>(..)`) and host-bound rule closures
   (`.bind_invariant::<I>(..)`, `.bind_changes::<R>(..)`) before `.open()`.
 
@@ -1459,9 +1516,9 @@ let track = reads.field(id, Marker::TRACK)?;
 let time = reads.field(id, Marker::TIME)?;
 let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
 let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
-let before = reads.probe_owned::<Starts>(track, &left)?;
-let after = reads.probe_owned::<Starts>(track, &right)?;
-let covering = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+let before = reads.probe::<Starts>(track, &left)?;
+let after = reads.probe::<Starts>(track, &right)?;
+let covering = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
 ```
 
 Each accepted stage updates private indexes before later callbacks run.
@@ -1471,7 +1528,7 @@ sees none. A probe of a later stage refuses even when empty, and catching
 the refusal does not save the commit. A final unranked reduction sees all
 accepted ranks. Stabs include both endpoints and return hits in rank order. Neighbor subscriptions stop at the nearest
 key, including ties. When only one row is needed, use
-`reads.probe_owned_first::<Starts>(track, &left)?`. For either predecessor
+`reads.probe_first::<Starts>(track, &left)?`. For either predecessor
 or successor it returns an optional reference to the lowest visible entity
 ID at the nearest key. Higher-ID ties at that key neither fill a result
 vector nor wake the reader. Other probe kinds are refused. Box subscriptions
@@ -1479,20 +1536,22 @@ use the original coordinates. Empty answers also fence publication. Read
 fields of the returned rows separately when the output depends on their
 values as well as their identities.
 
-Use `reads.probe_earlier::<Windows>(track, &probe)` when a ranked
-producer needs the completed outputs of earlier ranks, including their
-later stages. This excludes the current rank at every stage and tracks
-empty answers in the same disclosure partition as `probe_owned`.
+Declare `probes_earlier(Windows)` and use
+`reads.earlier().probe::<Windows>(track, &probe)` when a ranked producer
+needs the completed outputs of earlier ranks, including their later stages.
+This excludes the current rank at every stage and tracks empty answers in
+the same disclosure partition as `probe`.
 
 **Reading one input.** Suppose two earlier edits both emit spans covering
 position 5 in a document. Declare an acyclic relation `DependsOn` from edit
-to edit, a ranked producer with `reads(Edit, Span)`, and the interval
-index `Windows` on its emitted spans. Select an input edit and pass it
+to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`,
+`predecessor(DependsOn)` and `probes(Windows)`, and the interval index
+`Windows` on its emitted spans. Select an input edit and pass it
 directly to the producer read.
 
 ```rust
 let at = IndexProbe::Stab(Value::Int(5));
-let spans = reads.probe_predecessor::<DependsOn, Windows>(input, &at)?;
+let spans = reads.predecessor::<DependsOn, Windows>(input, &at)?;
 let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
@@ -1556,7 +1615,7 @@ reaches: [PickOrder],
 
 Opening the program checks that every relation belongs to one rank rule
 on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
-question. A required producer declares `reads(PickTask)`. Like producer
+question. A required producer declares `reaches(PickOrder)`. Like producer
 adjacency, `ProducerReads::reaches` supports only plain relations. An
 identifiable edge has its own disclosure rules, so including even one
 identifiable relation in `along` refuses the producer before the walk.
@@ -1586,15 +1645,15 @@ spatial index on the emitted rows, including its own rank.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "drawing.mesh", evaluation = fresh, output = u64,
-        reads(Booking, Span), required,
+#[worth(producer = "drawing.mesh", subject = Booking, output = u64,
+        reads(Booking::{AREA, TRACK}), probes(Areas),
         rank = Booking::POSITION, owner = Booking::TRACK)]
 pub struct Mesh;
 ```
 
 A second reader of those same cells can run alongside `Mesh`. Declare
-`uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
-those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span)` for
+`uses(Mesh, MassProperties)` on the consumer and call `reads.output` for
+those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span::START)` for
 strictly earlier ranks on the same root. A ranked producer that reads
 its own emitted table sees only earlier ranks.
 
@@ -1673,8 +1732,8 @@ offset, then return the resolved coordinate as an `i64`.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.occupy", evaluation = fresh, output = u64,
-        required, reads(Booking), rank = Booking::POSITION,
+#[worth(producer = "schedule.occupy", subject = Booking, output = u64,
+        uses(ResolveOffset), reads(Booking::AREA), rank = Booking::POSITION,
         owner = Booking::TRACK, footprint = ResolveOffset)]
 pub struct Occupy;
 
@@ -1692,7 +1751,7 @@ materialize inline. The source edge participates in cycle detection
 and longest-path inference.
 
 For an independently authored child use `rank = Booking::POSITION`,
-`owner = Task::BOOKING` and `reads(Task, Booking)`. A projection on
+`owner = Task::BOOKING` and `reads(Task::BOOKING, Booking::START)`. A projection on
 `Booking` covers the child. To refine it, add `footprint = ComputeBounds`
 where `ComputeBounds` produces one value per ranked booking. Register
 `stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
@@ -1720,13 +1779,13 @@ let builder = builder.footprint(Revision::POSITION, |rank| {
 ```
 
 Use `referencing` to name individual prerequisites. A point read or
-`probe_earlier` can consume their later-stage outputs and postings.
+an earlier probe can consume their later-stage outputs and postings.
 A reference orders the reader but does not filter an index probe by
 publisher. The probe still covers the visible strict prefix of its
-partition. Declare `reads(Edit), reads_earlier(Span)` when an edit reads
+partition. Declare `reads(Edit::POSITION), reads_earlier(Span::START)` when an edit reads
 a downstream writer's spans only at strictly earlier ranks. This keeps
 the disclosure check and avoids a false same-item cycle. Use
-`reads(Edit, Span)` for same-item dependencies.
+`reads(Edit::POSITION, Span::START)` for same-item dependencies.
 
 WORTH finishes every stage in the ready prefix of each partition before
 advancing past a blocked rank. Within that prefix it settles lower stages
@@ -1779,7 +1838,8 @@ describe this execution only and do not enter the commit or its digest.
 
 Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
 when each order needs a separate producer for every carrier and cutoff
-with at least one line. Declare the member row in the producer's reads.
+with at least one line. Name the group as the producer's `subject` and
+declare each member field it reads.
 
 ```rust,ignore
 #[derive(WorthGroup)]
@@ -1787,10 +1847,11 @@ with at least one line. Declare the member row in the producer's reads.
 pub struct Wave;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.units", evaluation = fresh, required, reads(PickLine), output = u64)]
+#[worth(producer = "stock.units", evaluation = fresh, subject = Wave,
+        reads(PickLine::UNITS), output = u64)]
 pub struct Units;
 
-let builder = builder.produce::<Units, Wave>(|reads, wave| {
+let builder = builder.produce::<Units>(|reads, wave| {
     let mut units = 0;
     for line in reads.members(&wave)? {
         units += reads.field(line, PickLine::UNITS)?;
@@ -1801,8 +1862,8 @@ let builder = builder.produce::<Units, Wave>(|reads, wave| {
 let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
 ```
 
-Declare `Units` among the program's producers. The group comes from the
-ordinary `produce` or `produce_rows` registration on a home or part.
+Declare `Units` among the program's producers and register it with the
+ordinary `produce` or `produce_rows` on a home or part.
 `GroupRef<Wave>` has an `owner()` and a typed tuple `key()`. A single
 field uses a one-element tuple such as `(carrier,)`. The callback can
 read the members of its own group in ascending entity ID order.
@@ -1835,10 +1896,10 @@ partition, regardless of its authored direction.
 pub struct Zone;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.cover", evaluation = fresh, required, reads(Bin), output = u64)]
+#[worth(producer = "stock.cover", evaluation = fresh, subject = Zone, output = u64)]
 pub struct ZoneCover;
 
-let builder = builder.produce::<ZoneCover, Zone>(|reads, zone| {
+let builder = builder.produce::<ZoneCover>(|reads, zone| {
     Ok(reads.members(&zone)?.len() as u64)
 });
 if let Some(zone) = pin.component_of::<Zone>(bin)? {
@@ -1898,11 +1959,25 @@ may also be fixed integers, booleans, fieldless binary enums, options
 or fixed arrays of supported parts. Text and emitted references cannot
 supply a key.
 
-Choose `emitted_key = K` for an owner-wide address. In a callback,
-`rows.target::<Instalment>(key)?` can refer to a later row of the same
-batch, including a cycle. Use `.into()` on a target, a returned slot,
-or a live reference to supply the pending row's bound endpoint.
-`NewInstalment` omits the owner, derived fields and standing fields.
+Choose `emitted_key = K` for an address shared by the subjects of one
+disclosure owner. Declare `targets(Settlement)` on the producer that
+writes an invoice entry. Its callback can set
+`payment: rows.target::<Settlement>(Number(n))?.into()` before the
+payment writer runs. The payment writer can declare `targets(Entry)`
+and point back. A writer may also target its own emitted table directly.
+Use `.into()` on a target, a returned slot, or a live reference to supply
+a pending endpoint. `NewInstalment` omits the owner, derived fields and
+standing fields.
+
+A target needs one required fresh writer of a complete set. A ranked
+writer may supply targets, but cannot request them. Keep value reads,
+linked inputs and `uses(...)` dependencies out of a cycle of targets. Have a
+separate producer inspect the bound rows, as in the cyclic rim example in
+`crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs`.
+An unavailable address yields `BrokenReference` with the requesting
+subject and field. Two subjects claiming the same address yield
+`ContestedKey`. Repair the inputs and retry the action. Neither refusal
+advances the head.
 
 On an authored row a bound field takes an ordinary reference. With
 `#[worth(link = Destination)]` on `bin: Option<EntityRef<Bin>>`,
@@ -1914,18 +1989,18 @@ Keep bound relations out of `emits(...)`. Only unbound relations accept
 `rows.link` or `draft.relate`.
 
 To read the whole population, leave the consumer unranked. For example,
-`Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
+`Cut` turns each span into pieces. Declare `reads(Tile::TRACK, Piece::START)` on `Fill`
 and register both callbacks normally. The index probe waits for every
 piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_rows::<Cut, Span>(cut)
-    .produce_rows::<Fill, Tile>(|reads, tile, rows| {
+    .produce_rows::<Cut>(cut)
+    .produce_rows::<Fill>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
-        let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
+        let pieces = reads.probe::<PieceWindows>(track, &at)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
@@ -2211,7 +2286,7 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing(Parcel::AREA)` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
@@ -2882,7 +2957,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
-  Declare the relation and both endpoints in `reads(..)`. Resolve an
+  Declare the direction with `outgoing(R)` or `incoming(R)`. Resolve an
   owner-relative key with `class_child_keyed::<Child>(owner, key)?` on
   `SnapshotRead` or a dynamic confined reader. Both return an optional
   typed reference. Use `confined.open_blob(id, Doc::BODY, max_bytes, decode)?`
@@ -3545,10 +3620,14 @@ pub struct Near {
     pub price: Detailed<i64>,
 }
 
+#[derive(WorthReads)]
+#[worth(reads(Part::COST))]
+pub struct NearDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
-    reads(Part::LOAD), detail_reads(Part::COST), linked(MadeBy, Recipe::WEIGHT)
+    reads(Part::LOAD), detail = NearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 ```
@@ -3567,8 +3646,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
             }
             Ok(Some(NearOpen { load }))
         },
-        |reads, open| {
-            let (left, right) = (reads.left(), reads.right());
+        |reads, left, right, open| {
             Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
         },
     )
@@ -3582,7 +3660,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
   a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
   `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
   the commit. An undeclared read does.
-- **Restricted values.** Only the second callback reads `detail_reads`, and its
+- **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
   refuses, the refusal is stored in that field, so a reader without the right
   cannot tell. Use `produce_pairs` for a row without one.
@@ -3592,7 +3670,8 @@ let (home, _) = Home::<Floor>::builder(media, config)
   the paths of their product.
 - **Placing shared assemblies.** `produce_paths` settles one row for each way
   down from a root, so a part in an assembly used twice has two rows, each
-  with its own witnesses.
+  with its own witnesses. Its callback receives the same `ProducerReads`.
+  Declare `probes(Overrides)` to probe a class under a row on the path.
 
 To join each path to its terminal item's children, declare
 `key(root, owner), witnessed_by(path)` on the settled path row. Give

@@ -38,6 +38,17 @@ SIGNED = HERE / "SignedMerge.qnt"
 GIT = HERE / "SemanticGitVerify.qnt"
 EFFECTS = HERE / "Effects.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
+RANKED = HERE / "RankedCohortClose.qnt"
+RANKED_DEFECTS = {
+    "CompareRankOnlyMutant": "NoPrematureContest",
+    "SkipArrivalHolderWakeMutant": "NoPrematureContest",
+    "SkipPostFinalCloseSweepMutant": "NoUnsweptDeparture",
+    "JudgeProvisionalMutant": "NoPrematureContest",
+    "DuplicateHolderMutant": "NoDuplicateHolder",
+    "CircularHoldMutant": "DeadlockFreeTransfer",
+    "EarlyExposureMutant": "NoUnboundExposure",
+}
+REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
 SPLIT = HERE / "SplitLineage.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
@@ -123,6 +134,8 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
+    (RANKED, "RankedCloseTrace", HERE / "ranked_cohort_close.itf.json"),
+    (REFERENCES, "ReferenceTrace", HERE / "reference_cohort.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (SIGNED, "SignedMergeTrace", HERE / "signed_merge.itf.json"),
@@ -150,7 +163,7 @@ DAG = HERE / "FootprintDag.qnt"
 DISCOVERY = HERE / "Discovery.qnt"
 TIME = HERE / "PublicationTime.qnt"
 COMPLETION = HERE / "CompletionFrontier.qnt"
-BOUNDS = {SPLIT: "8", COMPLETION: "12", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {RANKED: "8", SPLIT: "8", COMPLETION: "12", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (COMPLETION, "CompletionTrace", HERE / "completion_frontier.itf.json"),
     (SPLIT, "SplitTrace", HERE / "split_lineage.itf.json"),
@@ -168,6 +181,9 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
+    (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
+     ("Cyclic", "Stopped")),
     (SPLIT, "Restores", (),
      ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "WavePair", "WaveSingle", "WaveDrop", "WaveRename",
       "RivalDrop", "Borrow", "FinalRivals")),
@@ -212,13 +228,14 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "split-lineage")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage")
 PART_MODELS = {
-    "owner-binding": (OWNER, BINDING, EFFECTS),
+    "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES),
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
     "publication-time": (COMPLETION, TIME, DAG, REFINED, DISCOVERY, SCOPED),
+    "ranked-cohort-close": (RANKED,),
     "split-lineage": (SPLIT,),
 }
 
@@ -233,6 +250,8 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
+        if spec == REFERENCES:
+            return "5000", "32", "12"
         if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
             return "10000", "24", "12"
         return SAMPLES, STEPS, BOUNDS.get(spec, BOUND)
@@ -247,8 +266,9 @@ def rows(groups_only: bool = False) -> list[Row]:
             args = ["check", str(spec), module, "Safe", "--samples", samples, "--steps", steps, "--verify", bound]
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
-            args = ["refute", str(spec), module, "Safe", "--verify", bound]
-            table.append(("refute", module, "Safe", args, "refuted", f"Apalache {bound} steps"))
+            prop = RANKED_DEFECTS[module] if spec == RANKED else "Safe"
+            args = ["refute", str(spec), module, prop, "--verify", bound]
+            table.append(("refute", module, prop, args, "refuted", f"Apalache {bound} steps"))
     if not groups_only:
         for mutant, prop in (("RemoteSiblingTieBreak", "NoIdentityTheft"),
                              ("RemoteSiblingVeto", "ExactRestoration"),
@@ -341,6 +361,7 @@ def main(argv: list[str]) -> int:
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
         "OccupancyTrace": [(2, "life", "2"), (3, "a", "1"), (4, "rows", "1")],
+        "RankedCloseTrace": [(1, "holders", "2"), (3, "position", "1"), (6, "bookmarks", "1")],
         "SplitTrace": [(8, "refusal", "0"), (9, "c", "1"), (10, "a", "2"),
                        (21, "b", "2"), (26, "a", "0"), (30, "a", "1"), (37, "c", "0"),
                        (43, "liveTwo", "1"), (48, "x", "0"), (48, "y", "2"),

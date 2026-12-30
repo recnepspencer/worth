@@ -17,18 +17,18 @@ fn cross_boundary(read: Peer) {
         .footprint(Entry::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Posted, Entry>(move |r, id| {
+        .produce::<Posted>(move |r, id| {
             if let Some(target) = r.field(id, Entry::CARRY)? {
                 let visible = match read {
                     Peer::Exists => r.exists(target)?,
-                    Peer::Out => r.neighbors::<Link>(id)?.contains(&target),
-                    Peer::In => r.neighbors_in::<Link>(id)?.contains(&target),
+                    Peer::Out => r.outgoing::<Link>(id)?.contains(&target),
+                    Peer::In => r.incoming::<Link>(id)?.contains(&target),
                 };
                 return Ok(u64::from(visible));
             }
             Ok(0)
         })
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
         .unwrap()
         .0;
@@ -74,12 +74,10 @@ fn incoming_links_cannot_cross_a_forward_rank() {
 
 // Same persisted names and field layouts, opposite stage order.
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts))]
+#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts), reads(Entry::{AMOUNT, CARRY}))]
 pub struct Balance;
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT)]
+#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, reads(Entry::AMOUNT))]
 pub struct Amounts;
 
 worth_program! {
@@ -97,16 +95,16 @@ fn reversed(disk: &RamDisk) -> Result<Home<Reversed>, Error> {
         .footprint(Entry::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Balance, Entry>(|r, id| {
+        .produce::<Balance>(|r, id| {
             // The reader is declared first. Catching a blocked read must
             // never turn the temporary zero into its committed value.
-            Ok(r.produced::<Amounts, _>(id)
+            Ok(r.output::<Amounts>(id)
                 .unwrap_or_default()
                 .unwrap_or_default()
                 .iter()
                 .sum())
         })
-        .produce::<Amounts, Entry>(|r, id| Ok(vec![r.field(id, Entry::AMOUNT)?]))
+        .produce::<Amounts>(|r, id| Ok(vec![r.field(id, Entry::AMOUNT)?]))
         .open()
         .map(|(home, _)| home)
 }

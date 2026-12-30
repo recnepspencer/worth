@@ -1,0 +1,24 @@
+error[E0277]: declare targets(addresses::Page) on OnlyNotes
+  --> tests/suite/ui/undeclared_target.rs:11:18
+   |
+11 |     let _ = rows.target::<Page>(number);
+   |                  ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ReadAt<ReadSlot<addresses::Page, 17>>` is not implemented for `OnlyNotes`
+      but trait `ReadAt<ReadSlot<addresses::Note, 17>>` is implemented for it
+  --> tests/suite/ui/undeclared_target.rs:6:10
+   |
+ 6 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `addresses::Note`, found `addresses::Page`
+   = note: required for `OnlyNotes` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<addresses::Page, 17>>`
+   = note: required for `OnlyNotes` to implement `Targets<addresses::Page>`
+note: required by a bound in `RowSet::<'a, W>::target`
+  --> src/produce/rows.rs
+   |
+   |     pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
+   |            ------ required by a bound in this associated function
+...
+   |         W: Targets<T>,
+   |            ^^^^^^^^^^ required by this bound in `RowSet::<'a, W>::target`
+   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

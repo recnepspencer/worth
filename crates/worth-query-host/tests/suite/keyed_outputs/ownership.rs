@@ -4,7 +4,7 @@ use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.other", evaluation = fresh, output = u64, reads(Invoice), required, emits(Line, Charge))]
+#[worth(producer = "billing.other", subject = Invoice, output = u64, emits(Line, Charge))]
 pub struct Other;
 
 #[derive(WorthAction)]
@@ -20,7 +20,7 @@ pub struct Owned {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.owned_writer", evaluation = fresh, output = u64, reads(Invoice), required, emits(Owned))]
+#[worth(producer = "billing.owned_writer", subject = Invoice, output = u64, emits(Owned))]
 pub struct OwnedWriter;
 
 #[test]
@@ -41,16 +41,6 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
             .unwrap();
         assert!(error.to_string().contains(reason), "{error}");
     }
-}
-
-#[test]
-fn a_writer_cannot_be_registered_with_a_scalar_callback() {
-    let result = Home::<Billing>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Itemize, Invoice>(|_, _| Ok(0))
-        .produce_rows::<Bill, Line>(|_, _, _| Ok(0))
-        .produce::<Tax, Charge>(|_, _| Ok(0))
-        .open();
-    assert!(result.err().unwrap().to_string().contains("produce_rows"));
 }
 
 // Hand-written marker implementations must not confer ownership.
@@ -94,7 +84,7 @@ pub struct Private {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.publish", evaluation = fresh, output = u64, reads(Private), required, emits(Line))]
+#[worth(producer = "billing.publish", subject = Private, output = u64, emits(Line), reads(Private::PRICE))]
 pub struct Publish;
 
 #[derive(WorthSchema)]
@@ -179,7 +169,7 @@ pub struct Routed {
 pub struct Route;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.router", evaluation = fresh, output = u64, reads(Invoice), required, emits(Routed))]
+#[worth(producer = "billing.router", subject = Invoice, output = u64, emits(Routed))]
 pub struct Router;
 
 #[test]

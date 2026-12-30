@@ -71,6 +71,8 @@ impl Error {
             Self::CyclicProducerDependency => ErrorSpec::new("HOST_MEMO_CYCLE", Validation, FINAL, ORACLE, 422, "Remove the cyclic memoized producer call."),
             Self::QuestionTooLarge => ErrorSpec::new("HOST_QUESTION_TOO_LARGE", Validation, FINAL, ORACLE, 422, "Keep encoded questions within 4096 bytes."),
             Self::Schema { .. } => ErrorSpec::new("HOST_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare an explicit global barrier."),
+            Self::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
+            Self::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
             Self::ProducerOrder {..} => ErrorSpec::new("HOST_PRODUCER_ORDER", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
             Self::ProducerRefused { .. } => ErrorSpec::new("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
             Self::Formula { .. } => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),

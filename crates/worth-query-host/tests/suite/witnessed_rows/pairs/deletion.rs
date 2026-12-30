@@ -37,7 +37,7 @@ pub struct Overlap {
 pub struct Find;
 
 #[derive(WorthProducer)]
-#[worth(producer = "layout.count", evaluation = fresh, output = u64, reads(Overlap))]
+#[worth(producer = "layout.count", evaluation = fresh, output = u64, reads(Overlap::LEFT))]
 pub struct Count;
 
 #[derive(WorthAction)]

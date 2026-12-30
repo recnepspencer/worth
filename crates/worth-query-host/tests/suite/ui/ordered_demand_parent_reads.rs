@@ -11,7 +11,7 @@ pub struct Part {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "fence.count", evaluation = fresh, output = u64, reads(Part))]
+#[worth(producer = "fence.count", evaluation = fresh, output = u64, reads(Part::HEIGHT))]
 pub struct Count;
 
 #[derive(WorthAction)]

@@ -85,11 +85,11 @@ pub struct TagNames;
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.cover",evaluation=fresh,required,reads(Bin),emits(Tag),output=u64)]
+#[worth(producer="stock.cover",subject=Zone,reads(Bin::NUMBER),emits(Tag),output=u64)]
 pub struct ZoneCover;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.size",evaluation=fresh,required,reads(Bin),output=u64)]
+#[worth(producer="stock.size",subject=Island,output=u64)]
 pub struct Size;
 
 worth_program! {
@@ -103,7 +103,7 @@ type Store = Session<Storage>;
 type Id = EntityRef<Bin>;
 fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
     let home = Home::<Storage>::builder(RamMedia::new(disk), config())
-        .produce_rows::<ZoneCover, Zone>(|reads, zone, rows| {
+        .produce_rows::<ZoneCover>(|reads, zone, rows| {
             let members = reads.members(&zone)?;
             assert_eq!(members.first(), Some(&zone.label()));
             assert!(members.windows(2).all(|w| w[0] < w[1]));
@@ -121,7 +121,7 @@ fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
             }
             Ok(size)
         })
-        .produce::<Size, Island>(|reads, island| Ok(reads.members(&island)?.len() as u64))
+        .produce::<Size>(|reads, island| Ok(reads.members(&island)?.len() as u64))
         .open()
         .unwrap()
         .0;
@@ -486,7 +486,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
     in_directory("mounted-island", |path| {
         let builder = |config| {
             Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config)
-                .produce::<Size, Island>(|r, c| Ok(r.members(&c)?.len() as u64))
+                .produce::<Size>(|r, c| Ok(r.members(&c)?.len() as u64))
         };
         let request = BackupRequest {
             attempt: [3; 32],
@@ -555,7 +555,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
 #[test]
 fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
     let home = Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Size, Island>(|r, c| Ok(r.members(&c)?.len() as u64))
+        .produce::<Size>(|r, c| Ok(r.members(&c)?.len() as u64))
         .open()
         .unwrap()
         .0;

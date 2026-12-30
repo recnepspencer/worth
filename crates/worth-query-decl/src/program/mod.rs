@@ -2,10 +2,18 @@
 //! and accepts, assembled and checked as a whole.
 
 mod access;
+mod capabilities;
+pub use capabilities::{
+    Departures, Disputes, EarlierPresence, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked,
+    Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming,
+    ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, Reduces, RowWriter,
+    Scalar, SettledProducer, Targets, Uses, UsesEarlier, WorthReadSet,
+};
 mod assemble;
 mod assembled;
 mod bounds;
 mod classes;
+mod cohorts;
 mod detail;
 mod face;
 mod follows;

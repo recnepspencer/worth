@@ -103,13 +103,10 @@ impl ProducerDecl {
             field: field.id(),
         }
     }
+}
 
-    pub const fn linked(mut self, linked: &'static [LinkedInput]) -> Self {
-        self.linked = linked;
-        self
-    }
-
-    pub const fn linked_inputs(&self) -> &'static [LinkedInput] {
-        self.linked
-    }
+/// A named public projection reusable across producer declarations.
+// v2-guard: law-trait
+pub trait WorthLink: 'static {
+    const LINK: LinkedInput;
 }

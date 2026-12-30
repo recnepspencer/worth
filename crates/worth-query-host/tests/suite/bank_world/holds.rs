@@ -1,0 +1,123 @@
+//! A clerk can see credit remaining after a hold without learning the PIN.
+use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
+use crate::suite::fixture::{config, principal, text};
+use crate::suite::lean_vectors::{definition, numbers};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, FieldPolicy, ProducerDecl, ProgramDecl, ProgramScope, Read,
+    RebacPolicy, WorthAction, WorthProducer, WorthReads,
+};
+use worth_query_host::{Acted, Disclosed, Home, RamDisk, RamMedia, Run};
+
+#[derive(WorthAction)]
+#[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]
+pub struct Hold {}
+
+#[derive(WorthReads)]
+#[worth(reads(Account::{AVAILABLE_CREDIT}))]
+pub struct Credit;
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.remaining", subject = Account, output = i64, includes(Credit))]
+pub struct Remaining;
+
+worth_program! {
+    pub struct Holds;
+    name: "bank.holds",
+    entities: [Customer, ClearingHub, Account],
+    actions: [Hold],
+    producers: [Remaining],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_hold_settles_available_credit_beside_a_sealed_pin() {
+    let home = Home::<Holds>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Remaining>(|reads, id| {
+            reads
+                .scoped::<Credit>()
+                .field(id, Account::AVAILABLE_CREDIT)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "teller", TELLER);
+    let teller = home.session(who).unwrap();
+    let clerk = home.session(principal(&home, "clerk", CLERK)).unwrap();
+    let (id, _) = teller
+        .act::<Hold, _>(Run::Fresh, who, None, |w| {
+            let owner = w.insert(Customer { name: text("Ada") })?;
+            let hub = w.insert(ClearingHub { code: text("CHX") })?;
+            w.insert(account(owner, hub, "cash"))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = clerk.pin().unwrap();
+    assert_eq!(before.view(id).unwrap().tax_id, Disclosed::Withheld);
+    assert_eq!(before.produced::<Remaining>(id).unwrap(), Some(400));
+    teller
+        .act::<Hold, _>(Run::Fresh, who, None, |w| w.add(id, Account::BALANCE, 50))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        clerk.pin().unwrap().produced::<Remaining>(id).unwrap(),
+        Some(350)
+    );
+}
+
+#[derive(WorthReads)]
+#[worth(reads(Account::TAX_ID))]
+struct Tax;
+
+#[derive(WorthProducer)]
+#[worth(producer="bank.reporting", subject=Account, reads(Account::AVAILABLE_CREDIT), includes(Tax))]
+struct Reporting;
+
+#[test]
+fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
+    use super::loan_schedule::{Instalment, Loan, Next};
+    use worth_query_decl::{WorthEntity, WorthRelation};
+    const SECRET: Read = Read::Field(Account::PIN.id());
+    const DIRECT: ProducerDecl = Remaining::PRODUCER.reads(&[SECRET]);
+    const INCLUDED: ProducerDecl = Remaining::PRODUCER.reads(&[Read::Includes(&[SECRET])]);
+    const WRITER: ProducerDecl = Reporting::PRODUCER.emits::<Instalment>();
+    const ENTITIES: &[worth_query_decl::EntityDecl] = &[
+        Account::ENTITY,
+        Customer::ENTITY,
+        ClearingHub::ENTITY,
+        Loan::ENTITY,
+        Instalment::ENTITY,
+    ];
+    let parts = Holds::OWN.entities(ENTITIES).relations(&[Next::RELATION]);
+    let policy = |declarations: &'static [ProducerDecl]| {
+        let name = declarations[0].name();
+        match ProgramDecl::assemble("bank.holds", 1, &parts.producers(declarations)) {
+            Ok(p) => match p.produced_policy(name).unwrap() {
+                FieldPolicy::Open => 0,
+                FieldPolicy::Sensitive => 1,
+                other @ (FieldPolicy::Capability(_) | FieldPolicy::Secret) => {
+                    panic!("unexpected policy {other:?}")
+                }
+            },
+            Err(e) => {
+                let reason = if name == Remaining::NAME {
+                    "a secret field"
+                } else {
+                    "requires open inputs"
+                };
+                assert!(e.to_string().contains(reason), "{e}");
+                3
+            }
+        }
+    };
+    let actual = [
+        policy(&[Remaining::PRODUCER]),
+        policy(&[Reporting::PRODUCER]),
+        policy(&[DIRECT]),
+        policy(&[INCLUDED]),
+        policy(&[WRITER]),
+    ];
+    let lean = include_str!(
+        "../../../../../proofs/lean/composition/ordered_settlement/OrderedSettlement.lean"
+    );
+    assert_eq!(numbers(definition(lean, "releaseVector")), actual);
+}

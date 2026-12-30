@@ -7,7 +7,7 @@ pub struct Order {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "acme.running_total", evaluation = history_dependent, output = u64, reads(Order), memo(Order::QUANTITY))]
+#[worth(producer = "acme.running_total", evaluation = history_dependent, output = u64, memo(Order::QUANTITY), reads(Order::QUANTITY))]
 pub struct RunningTotal;
 
 fn main() {}

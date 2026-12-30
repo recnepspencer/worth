@@ -51,17 +51,15 @@ pub struct Retitle {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "review.exchange_rate", evaluation = fresh, output = u64, reads(Paper),
-        reproducibility = observational)]
+#[worth(producer = "review.exchange_rate", evaluation = fresh, output = u64, reproducibility = observational, reads(Paper::TITLE))]
 pub struct ExchangeRate;
 
 #[derive(WorthProducer)]
-#[worth(producer = "review.sample", evaluation = fresh, output = u64, reads(Paper),
-        reproducibility = seeded, require_fresh_occurrence)]
+#[worth(producer = "review.sample", evaluation = fresh, output = u64, reproducibility = seeded, require_fresh_occurrence, reads(Paper::TITLE))]
 pub struct Sample;
 
 #[derive(WorthProducer)]
-#[worth(producer = "review.count", evaluation = fresh, output = u64, reads(Paper))]
+#[worth(producer = "review.count", evaluation = fresh, output = u64, reads(Paper::TITLE))]
 pub struct Count;
 
 #[derive(WorthBranch)]

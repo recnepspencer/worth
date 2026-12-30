@@ -1,0 +1,5 @@
+error: a read set is a unit struct
+ --> tests/suite/ui/invalid_read_set.rs:3:8
+  |
+3 | struct Invalid { state: u64 }
+  |        ^^^^^^^

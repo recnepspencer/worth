@@ -3,7 +3,7 @@ use worth_query_decl::WorthProducer;
 use worth_query_host::Reading;
 
 #[derive(WorthProducer)]
-#[worth(producer="s8hist.visible",evaluation=fresh,output=u64,reads(Node))]
+#[worth(producer="s8hist.visible", evaluation=fresh, output=u64, reads(Node::LABEL))]
 pub struct Visible;
 
 worth_program! {

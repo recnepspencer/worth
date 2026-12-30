@@ -1,12 +1,10 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.expand",evaluation=fresh,output=u64,reads(Marker),required,
- emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.expand", subject = Marker, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::TIME))]
 pub struct Expand;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.compare",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.compare", subject = Segment, output=Vec<u64>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes_earlier(Cover))]
 pub struct Compare;
 
 worth_program! {
@@ -14,7 +12,7 @@ worth_program! {
     name:"schedule.pipeline",
     entities:[Track,Booking,Task,Marker,Segment],
     queries:[Segments],
-    indexes:[Cover],
+    indexes:[Cover,Values],
     actions:[Change],
     producers:[Price,Expand,Compare],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -30,27 +28,27 @@ pub(super) fn pipeline(
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Price, Task>(move |r, id, rows| {
+        .produce_rows::<Price>(move |r, id, rows| {
             let value = r.field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);
             rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
             Ok(vec![r.rank()?.unwrap()])
         })
-        .produce_rows::<Expand, Marker>(move |r, id, rows| {
+        .produce_rows::<Expand>(move |r, id, rows| {
             let start = r.field(id, Marker::TIME)?;
             expansions.lock().unwrap().push(start as u64);
             rows.put(Ordinal(0), NewSegment { start, end: 101 })?;
             Ok(r.rank()?.unwrap())
         })
-        .produce::<Compare, Segment>(move |r, id| {
+        .produce::<Compare>(move |r, id| {
             let start = r.field(id, Segment::START)?;
             comparisons.lock().unwrap().push(start as u64);
             let mut result = vec![r.rank()?.unwrap()];
             if start == 50 {
                 let track = r.field(id, Segment::TRACK)?;
                 let probe = IndexProbe::Stab(Value::Int(100));
-                let hits = r.probe_earlier::<Cover>(track, &probe)?;
-                let earlier = r.earlier::<Segment>()?;
+                let hits = r.earlier().probe::<Cover>(track, &probe)?;
+                let earlier = r.earlier().subjects()?;
                 assert_eq!(hits, earlier);
                 for other in hits {
                     result.push(r.field(other, Segment::START)? as u64);

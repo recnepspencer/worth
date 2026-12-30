@@ -440,9 +440,7 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
             return Err(Error::invalid(name, "only one topological rank per table"));
         }
         if !entity.field_decls().get(field.index()).is_some_and(|f| {
-            f.identity() == <u64 as crate::FieldType>::IDENTITY
-                && !f.is_derived()
-                && f.formula().is_none()
+            f.identity() == <u64 as crate::FieldType>::IDENTITY && !f.is_computed()
         }) || !parts
             .producers
             .iter()

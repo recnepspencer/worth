@@ -132,7 +132,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
                 let _ = reads.field(third, Block::LOAD);
                 Ok(Some(NearOpen { load: 0 }))
             },
-            |_, _| Ok(0),
+            |_, _, _, _| Ok(0),
         )
         .open()
         .unwrap()

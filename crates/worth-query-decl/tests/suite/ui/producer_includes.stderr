@@ -1,0 +1,22 @@
+error[E0277]: the trait bound `Account: WorthReadSet` is not satisfied
+  --> tests/suite/ui/producer_includes.rs:11:66
+   |
+11 | #[worth(producer = "ledger.balance", subject = Account, includes(Account))]
+   |                                                                  ^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthReadSet` is not implemented for `Account`
+  --> tests/suite/ui/producer_includes.rs:5:1
+   |
+ 5 | pub struct Account {
+   | ^^^^^^^^^^^^^^^^^^
+help: the following other types implement trait `WorthReadSet`
+  --> tests/suite/ui/producer_includes.rs:10:10
+   |
+10 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ `Balance`
+   |
+  ::: src/program/capabilities.rs
+   |
+   | impl WorthReadSet for () {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

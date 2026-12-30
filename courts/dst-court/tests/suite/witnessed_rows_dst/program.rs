@@ -83,10 +83,14 @@ pub struct Close {
     pub price: Detailed<i64>,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Member::COST, Placed::MEMBER))]
+pub struct FindCloseDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "works.find_close", left = Areas, right = Areas, row = Close, pad = 1.0,
-    reads(Placed::POSE, Placed::MEMBER), detail_reads(Member::COST),
+    reads(Placed::POSE, Placed::MEMBER), detail = FindCloseDetail,
     linked(Supplied, Recipe::WEIGHT)
 )]
 pub struct FindClose;
@@ -152,10 +156,10 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                     _ => Ok(Some(CloseOpen { weight })),
                 }
             },
-            move |reads, _| {
+            move |reads, left, right, _| {
                 priced.fetch_add(1, Ordering::Relaxed);
                 let mut price = 0;
-                for end in [reads.left(), reads.right()] {
+                for end in [left, right] {
                     let member = reads.field(end, Placed::MEMBER)?;
                     let cost = reads.field(member, Member::COST)?;
                     if cost < 0 {

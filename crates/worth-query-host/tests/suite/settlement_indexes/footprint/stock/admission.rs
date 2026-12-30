@@ -15,13 +15,13 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
         })
         // v2-guard: global-footprint test rank fences even with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
-        .produce::<Place, Booking>(move |r, id| {
+        .produce::<Place>(move |r, id| {
             if r.field(id, Booking::MARKER)? {
-                let _caught = r.produced::<Machine, _>(*read.get().unwrap());
+                let _caught = r.earlier().output::<Machine>(*read.get().unwrap());
             }
             Ok(area(1.))
         })
-        .produce_rows::<Machine, Booking>(|_, _, _| Ok(5))
+        .produce_rows::<Machine>(|_, _, _| Ok(5))
         .open()?
         .0;
     let who = principal(&home, "designer", EDITOR);
@@ -68,20 +68,16 @@ fn only_a_strict_predecessor_can_supply_a_later_stage_output() {
 use super::super::stages::{Add, Reader};
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.datum",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.datum", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::END))]
 pub struct Datum;
 #[derive(WorthProducer)]
-#[worth(producer="shop.envelope",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,footprint=Datum)]
+#[worth(producer="shop.envelope", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=Datum, reads(Booking::{END, MARKER}), uses(Datum))]
 pub struct Envelope;
 #[derive(WorthProducer)]
-#[worth(producer="shop.locate",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK, uses(Envelope))]
+#[worth(producer="shop.locate", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, uses(Envelope), reads(Reader::SOURCE, Booking::{END, MARKER}))]
 pub struct Locate;
 #[derive(WorthProducer)]
-#[worth(producer="shop.cut",evaluation=fresh,output=u64,reads(Reader),required,
- rank=Reader::POSITION,owner=Reader::TRACK,footprint=Locate)]
+#[worth(producer="shop.cut", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, footprint=Locate, reads(Reader::SOURCE), uses(Locate))]
 pub struct Cut;
 worth_program! {
     pub struct Setup;
@@ -101,13 +97,13 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
         })
         .stage_footprint::<Cut>(1, |at| Footprint::Keys(vec![at]).into())
         .stage_footprint::<Envelope>(1, |at| Footprint::Keys(vec![at]).into())
-        .produce::<Datum, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
-        .produce::<Envelope, Booking>(|r, id| Ok(r.produced::<Datum, _>(id)?.unwrap() + 1))
-        .produce::<Locate, Reader>(|r, id| {
+        .produce::<Datum>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<Envelope>(|r, id| Ok(r.output::<Datum>(id)?.unwrap() + 1))
+        .produce::<Locate>(|r, id| {
             let source = r.field(id, Reader::SOURCE)?;
-            Ok(r.produced::<Envelope, _>(source)?.unwrap())
+            Ok(r.output::<Envelope>(source)?.unwrap())
         })
-        .produce::<Cut, Reader>(|r, id| Ok(r.produced::<Locate, _>(id)?.unwrap() * 2))
+        .produce::<Cut>(|r, id| Ok(r.output::<Locate>(id)?.unwrap() * 2))
         .open()
         .unwrap()
         .0;

@@ -24,6 +24,7 @@ mod admission;
 mod answer_line;
 mod approved_case;
 mod cascade;
+mod cohort_close;
 mod components;
 mod deadline;
 mod group_occupancy;
@@ -32,8 +33,10 @@ mod index_source;
 mod mint_order;
 mod name_batch;
 mod posture;
+mod reference;
 mod refusal_verdict;
 mod relation_fold;
+pub(crate) use reference::{admit_references, ReferenceAdmission};
 mod settlement;
 mod spill;
 mod split_lineage;
@@ -50,6 +53,9 @@ pub(crate) use answer_line::{
 };
 pub(crate) use approved_case::{admit_case, case_frames, case_principal};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
+pub(crate) use cohort_close::{
+    after_close, contested_claim, first_pending, handoff_waits, pool_waits, CloseStep,
+};
 pub(crate) use components::{
     conducts, edge_phases, link_endpoint, partition_change, prefer_member, write_label, EdgePhase,
     PartitionChange,

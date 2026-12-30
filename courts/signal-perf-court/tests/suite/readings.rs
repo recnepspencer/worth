@@ -17,7 +17,7 @@ pub struct Item {
 #[worth(action = "meter.resize", writes(Item))]
 pub struct Resize {}
 #[derive(WorthProducer)]
-#[worth(producer="meter.measure",evaluation=fresh,output=i64,reads(Item))]
+#[worth(producer="meter.measure", evaluation=fresh, output=i64, reads(Item::SIZE))]
 pub struct Measure;
 worth_program! {
  pub struct Meter;

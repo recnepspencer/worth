@@ -4,11 +4,11 @@ error: `order_by()` lists nothing; write `order_by(field, other = desc)` or remo
 5 | #[worth(query = "acme.orders_of", from = Order, public, order_by())]
   |                                                         ^^^^^^^^
 
-error: `coupled()` lists nothing; write `coupled(name, ...)` or remove it
+error: `includes()` lists nothing; write `includes(name, ...)` or remove it
   --> tests/suite/ui/empty_attribute_lists.rs:12:33
    |
-12 |         reads(Order), required, coupled())]
-   |                                 ^^^^^^^
+12 |         reads(Order::QUANTITY), includes())]
+   |                                 ^^^^^^^^
 
 error: `reads()` lists nothing; write `reads(name, ...)` or remove it
   --> tests/suite/ui/empty_attribute_lists.rs:16:74

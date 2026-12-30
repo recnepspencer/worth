@@ -19,11 +19,11 @@ struct Account {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.hold", evaluation = fresh, reads(Account), output = i64, refusal = HoldRefusal)]
+#[worth(producer = "bank.hold", evaluation = fresh, reads(Account::TOTAL), output = i64, refusal = HoldRefusal)]
 struct Hold;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.total", evaluation = fresh, reads(Account), output = i64)]
+#[worth(producer = "bank.total", evaluation = fresh, reads(Account::TOTAL), output = i64)]
 struct Total;
 
 #[test]

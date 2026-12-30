@@ -32,7 +32,7 @@ pub struct Pack {}
 
 /// The weight a reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "bench.weight", evaluation = fresh, output = u64, reads(Crate))]
+#[worth(producer = "bench.weight", evaluation = fresh, output = u64, reads(Crate::LABEL))]
 pub struct Weight;
 
 worth_program! {

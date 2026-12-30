@@ -34,9 +34,12 @@ fn digest(resolved: impl IntoIterator<Item = ResolvedName<EntityId>>) -> u64 {
 }
 
 impl Tracer {
-    fn trace(
+    fn trace<
+        C: worth_query_decl::ReadsNames<StudNames>
+            + worth_query_decl::ReadsField<Member, { Member::BIAS.position() }>,
+    >(
         &self,
-        r: &mut ProducerReads<'_, '_, '_>,
+        r: &mut ProducerReads<'_, C>,
         id: EntityRef<Member>,
     ) -> Result<u64, Unproduced> {
         // The bias is read only so that editing it runs the tracer.
@@ -49,7 +52,9 @@ impl Tracer {
         let mut resolved = Vec::new();
         for name in names {
             resolved.push(match selection {
-                Selection::All => r.resolve_name(name, NameSelection::AllDescendants)?,
+                Selection::All => {
+                    r.resolve_name::<StudNames>(name, NameSelection::AllDescendants)?
+                }
                 Selection::Side(index) => {
                     r.resolve_side::<StudNames, _>(name, Role::Side, &Side { index })?
                 }
@@ -95,21 +100,17 @@ impl Tracer {
 /// Tracing a stage after the studs settle.
 fn traced(disk: &RamDisk, tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
-    let home = builder(disk).produce_rows::<Layout, Member>(layout);
-    let home = home.produce::<Trace, Member>(move |r, id| tracer.trace(r, id));
+    let home = builder(disk).produce_rows::<Layout>(layout);
+    let home = home.produce::<Trace>(move |r, id| tracer.trace(r, id));
     home.open().unwrap().0
 }
 
 /// Tracing in the very stage that publishes the studs.
 fn traced_in_layout(tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(move |r, id, rows| {
-        Ok(layout(r, id, rows)? + tracer.trace(r, id)?)
-    });
-    home.produce::<Trace, Member>(|_, _| Ok(0))
-        .open()
-        .unwrap()
-        .0
+    let home = builder(&RamDisk::new())
+        .produce_rows::<Layout>(move |r, id, rows| Ok(layout(r, id, rows)? + tracer.trace(r, id)?));
+    home.produce::<Trace>(|_, _| Ok(0)).open().unwrap().0
 }
 
 fn traced_output(w: &World, at: usize) -> u64 {
@@ -263,8 +264,8 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
 /// the traced name resolves to, reading each as a row.
 fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
-    home.produce::<Trace, Member>(move |r, id| {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
+    home.produce::<Trace>(move |r, id| {
         r.field(id, Member::BIAS)?;
         let plan = tracer.plan.lock().unwrap().clone();
         let Some((_, names, _)) = plan.filter(|(at, ..)| *at == id.id()) else {
@@ -272,7 +273,7 @@ fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
         };
         let mut total = 0;
         for name in names {
-            let held = match r.resolve_name(name, NameSelection::AllDescendants)? {
+            let held = match r.resolve_name::<StudNames>(name, NameSelection::AllDescendants)? {
                 ResolvedName::Exact(one) => vec![one],
                 ResolvedName::Plural(many) => many,
                 ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => Vec::new(),
@@ -316,11 +317,11 @@ fn a_later_stage_reads_each_stud_a_moved_name_resolves_to() {
 fn resolving_a_name_does_not_mask_a_separate_existence_read_of_its_holder() {
     let watched = Arc::<std::sync::OnceLock<(EntityName, EntityRef<Stud>)>>::default();
     let input = watched.clone();
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(move |r, id, rows| {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(move |r, id, rows| {
         let bias = layout(r, id, rows)?;
         if let Some(&(name, stud)) = input.get() {
             assert_eq!(
-                r.resolve_name(name, NameSelection::Exact)?,
+                r.resolve_name::<StudNames>(name, NameSelection::Exact)?,
                 ResolvedName::Exact(stud.id())
             );
             if bias == 2 {
@@ -329,11 +330,7 @@ fn resolving_a_name_does_not_mask_a_separate_existence_read_of_its_holder() {
         }
         Ok(bias)
     });
-    let home = home
-        .produce::<Trace, Member>(|_, _| Ok(0))
-        .open()
-        .unwrap()
-        .0;
+    let home = home.produce::<Trace>(|_, _| Ok(0)).open().unwrap().0;
     let w = setup_in(home, &["a:5=s", ""]);
     let stud = w.stud("a");
     let name = w.s.pin().unwrap().name_of(stud.id()).unwrap().unwrap();

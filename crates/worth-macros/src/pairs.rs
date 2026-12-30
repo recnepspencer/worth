@@ -27,20 +27,36 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|pad| quote!(.padded(#pad)));
     let reads = attrs.optional_names("reads")?;
     let labels = attrs.optional_names("labels")?;
-    let detail = attrs.optional_names("detail_reads")?;
-    let linked = attrs.linked(false)?;
+    let detail = attrs
+        .take("detail")?
+        .map(|entry| entry.path().cloned())
+        .transpose()?
+        .map_or_else(|| quote!(()), |set| quote!(#set));
+    let mut access = crate::reads::Permissions::default();
+    for field in &reads {
+        access.field(field, 0);
+    }
+    let linked = access.linked_fields(&mut attrs)?;
+    let grants = access.emit(ident)?;
     attrs.finish(
-        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail_reads(..), linked(..)",
+        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
     )?;
     Ok(quote! {
+        #grants
+        const _: () = assert!(
+            <#detail as ::worth_query_decl::WorthReadSet>::READS.len()
+                == <#detail as ::worth_query_decl::WorthReadSet>::FIELDS.len(),
+            "a pair's detail set declares reads(Row::FIELD) alone"
+        );
         impl ::worth_query_decl::WorthPairProducer for #ident {
             const NAME: &'static str = #name;
             const PAIRS: ::worth_query_decl::PairDecl = ::worth_query_decl::PairDecl::new::<Self>()
                 .with_version(#version) #pad
                 .reads(&[#(#reads.id()),*])
                 .labels(&[#(#labels.id()),*])
-                .detail_reads(&[#(#detail.id()),*])
+                .detail_reads(<#detail as ::worth_query_decl::WorthReadSet>::FIELDS)
                 .linked(&[#(#linked),*]);
+            type Detail = #detail;
             type Left = <#left as ::worth_query_decl::WorthIndex>::On;
             type Right = <#right as ::worth_query_decl::WorthIndex>::On;
             type LeftIndex = #left;

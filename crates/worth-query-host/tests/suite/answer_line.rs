@@ -26,12 +26,20 @@ pub struct Part {
     evidence: [u8; 32],
 }
 
+/// Where the link count is filed: a row the counted relation never touches.
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.tally")]
+pub struct Tally {
+    links: u64,
+    evidence: [u8; 32],
+}
+
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part), memo(Part::LENGTH, Part::AREA))]
+#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA))]
 pub struct Measure;
 
 #[derive(WorthSchema)]
@@ -39,16 +47,16 @@ pub struct Measure;
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, output = u64, reads(Link))]
+#[worth(producer = "inspection.links", evaluation = fresh, output = u64, outgoing(Link))]
 pub struct Links;
 
 #[derive(WorthAction)]
-#[worth(action = "inspection.edit", writes(Part))]
+#[worth(action = "inspection.edit", writes(Part, Tally))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
+    name: "inspection", entities: [Part, Tally], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -367,23 +375,32 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
     edit(s, |d| d.insert(part()))
 }
 
-fn ask_links(s: &Editor, row: Row) -> AnswerLine {
-    let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
-    let (result, mut line) = s
+fn ask_links(s: &Editor) -> AnswerLine {
+    let tally = edit(s, |d| {
+        d.insert(Tally {
+            links: 0,
+            evidence: [0; 32],
+        })
+    });
+    let reading = Reading::whole_tables(b"links").publishes(tally, Tally::EVIDENCE);
+    let (links, mut line) = s
         .pin()
         .unwrap()
         .record_answer_line::<Links>(reading, |_| Ok(1))
         .unwrap();
-    publish(s, row, result, &line);
+    edit(s, |d| {
+        d.set(tally, Tally::LINKS, links)?;
+        d.set(tally, Tally::EVIDENCE, line.evidence_stamp())
+    });
     assert_eq!(verdict(s, &mut line), Current);
     line
 }
 
 #[test]
 fn moving_scope_retires_a_whole_relation_observation() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
+    let (home, s, _) = world(&RamDisk::new(), clock());
     let other = movable(&home, &s);
-    let mut line = ask_links(&s, row);
+    let mut line = ask_links(&s);
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     assert_eq!(verdict(&s, &mut line), Retired);
 }
@@ -408,11 +425,11 @@ fn moving_an_unrelated_row_preserves_a_field_observation() {
 
 #[test]
 fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
+    let (home, s, _) = world(&RamDisk::new(), clock());
     let other = movable(&home, &s);
     let source = s.branches().create("source").unwrap();
     s.branches().switch(source).unwrap();
-    let mut line = ask_links(&s, row);
+    let mut line = ask_links(&s);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     let review = s.branches().review(source).unwrap();

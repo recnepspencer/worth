@@ -1,0 +1,9 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "visible": { "#bigint": "0" }, "paired": false },
+    { "#meta": { "index": 1 }, "op": "missing", "visible": { "#bigint": "0" }, "paired": false },
+    { "#meta": { "index": 2 }, "op": "pair", "visible": { "#bigint": "2" }, "paired": true }
+  ]
+}

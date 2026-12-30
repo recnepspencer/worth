@@ -12,19 +12,19 @@ pub struct Source {
 #[worth(action = "plan.write", writes(Source))]
 pub struct Write {}
 #[derive(WorthProducer)]
-#[worth(producer="plan.a",evaluation=fresh,output=u64,reads(Source),required)]
+#[worth(producer="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
 pub struct A;
 #[derive(WorthProducer)]
-#[worth(producer="plan.b",evaluation=fresh,output=u64,reads(Source),required,uses(A))]
+#[worth(producer="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct B;
 #[derive(WorthProducer)]
-#[worth(producer="plan.c",evaluation=fresh,output=u64,reads(Source),required,uses(B))]
+#[worth(producer="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
 pub struct C;
 #[derive(WorthProducer)]
-#[worth(producer="plan.x",evaluation=fresh,output=u64,reads(Source),required)]
+#[worth(producer="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
 pub struct X;
 #[derive(WorthProducer)]
-#[worth(producer="plan.y",evaluation=fresh,output=u64,reads(Source),required,uses(X))]
+#[worth(producer="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct Y;
 
 worth_program! {
@@ -49,21 +49,21 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
             }
         };
         builder = match n {
-            0 => builder.produce::<A, Source>(move |r, id| {
+            0 => builder.produce::<A>(move |r, id| {
                 meet();
                 r.field(id, Source::SUPPORT)
             }),
-            1 => builder.produce::<B, Source>(move |r, id| {
+            1 => builder.produce::<B>(move |r, id| {
                 meet();
-                Ok(r.produced::<A, _>(id)?.unwrap() + 1)
+                Ok(r.output::<A>(id)?.unwrap() + 1)
             }),
-            2 => builder.produce::<X, Source>(move |r, id| {
+            2 => builder.produce::<X>(move |r, id| {
                 meet();
                 r.field(id, Source::CALENDAR)
             }),
-            _ => builder.produce::<Y, Source>(move |r, id| {
+            _ => builder.produce::<Y>(move |r, id| {
                 meet();
-                Ok(r.produced::<X, _>(id)?.unwrap() + 2)
+                Ok(r.output::<X>(id)?.unwrap() + 2)
             }),
         };
     }
@@ -126,13 +126,13 @@ fn a_clean_bridge_still_waits() {
     let calls = Calls::default();
     let log = calls.clone();
     let home = Home::<Bridge>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<C, Source>(move |r, id| {
+        .produce::<C>(move |r, id| {
             let x = r.field(id, Source::SUPPORT)?;
             log.lock().unwrap().push(x);
-            Ok(x + r.produced::<B, _>(id)?.unwrap())
+            Ok(x + r.output::<B>(id)?.unwrap())
         })
-        .produce::<B, Source>(|r, id| Ok(2 * r.produced::<A, _>(id)?.unwrap()))
-        .produce::<A, Source>(|r, id| r.field(id, Source::SUPPORT))
+        .produce::<B>(|r, id| Ok(2 * r.output::<A>(id)?.unwrap()))
+        .produce::<A>(|r, id| r.field(id, Source::SUPPORT))
         .open()
         .unwrap()
         .0;
@@ -156,10 +156,10 @@ fn a_clean_bridge_still_waits() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.hold",evaluation=fresh,output=u64,reads(Booking),required,emits(Span))]
+#[worth(producer="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
 pub struct Hold;
 #[derive(WorthProducer)]
-#[worth(producer="plan.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 worth_program! {
     pub struct Ranges;
@@ -173,14 +173,12 @@ worth_program! {
 
 fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
     let home = Home::<Ranges>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Count, Track>(move |r, id| {
+        .produce::<Count>(move |r, id| {
             calls[r.field(id, Track::SUPPORT)? as usize].fetch_add(1, SeqCst);
-            Ok(
-                r.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?
-                    .len() as u64,
-            )
+            Ok(r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?
+                .len() as u64)
         })
-        .produce_rows::<Hold, Booking>(|r, id, rows| {
+        .produce_rows::<Hold>(|r, id, rows| {
             let label = r.field(id, Booking::POSITION)?;
             rows.put(
                 Ordinal(0),
@@ -298,7 +296,7 @@ fn an_empty_range_is_still_a_dependency() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.label",evaluation=fresh,output=u64,reads(Span),required)]
+#[worth(producer="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
 pub struct Label;
 #[derive(WorthAction)]
 #[worth(action = "plan.both", writes(Track, Booking, Source))]
@@ -320,15 +318,15 @@ fn emitting_cone(workers: usize) -> String {
     let seen = Arc::new(Mutex::new(None));
     let emitted = seen.clone();
     let home = Home::<Parallel>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<A, Source>(|r, id| r.field(id, Source::SUPPORT))
-        .produce::<B, Source>(move |r, id| {
+        .produce::<A>(|r, id| r.field(id, Source::SUPPORT))
+        .produce::<B>(move |r, id| {
             if workers == 2 {
                 gate.rendezvous(2);
             }
-            Ok(r.produced::<A, _>(id)?.unwrap() + 1)
+            Ok(r.output::<A>(id)?.unwrap() + 1)
         })
-        .produce::<C, Source>(|r, id| Ok(r.produced::<B, _>(id)?.unwrap() + 1))
-        .produce_rows::<Hold, Booking>(|_, _, rows| {
+        .produce::<C>(|r, id| Ok(r.output::<B>(id)?.unwrap() + 1))
+        .produce_rows::<Hold>(|_, _, rows| {
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -340,7 +338,7 @@ fn emitting_cone(workers: usize) -> String {
             )?;
             Ok(1)
         })
-        .produce::<Label, Span>(move |r, id| {
+        .produce::<Label>(move |r, id| {
             if workers == 2 {
                 peer.rendezvous(2);
             }
@@ -382,13 +380,18 @@ fn emitting_cone(workers: usize) -> String {
 #[worth(relation="plan.assignment",from=Booking,to=Track)]
 pub struct Assignment;
 #[derive(WorthProducer)]
-#[worth(producer="plan.place",evaluation=fresh,output=u64,reads(Booking,Track),required,emits(Assignment))]
+#[worth(producer="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="plan.assigned",evaluation=fresh,output=u64,reads(Booking,Track,Assignment),required)]
+#[worth(producer="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
 pub struct Assigned;
+#[derive(worth_query_decl::WorthReads)]
+#[worth(outgoing(Assignment))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer="plan.undeclared",evaluation=fresh,output=u64,reads(Booking,Track),required)]
+#[worth(includes(Attempt), producer="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
 pub struct Undeclared;
 worth_program! {
     pub struct Links;
@@ -405,17 +408,17 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
     let calls = Arc::new(AtomicUsize::new(0));
     let runs = calls.clone();
     let home = Home::<Links>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Assigned, Booking>(move |r, id| {
+        .produce::<Assigned>(move |r, id| {
             runs.fetch_add(1, SeqCst);
-            Ok(r.neighbors::<Assignment>(id)?.len() as u64)
+            Ok(r.outgoing::<Assignment>(id)?.len() as u64)
         })
-        .produce::<Undeclared, Booking>(|r, id| {
+        .produce::<Undeclared>(|r, id| {
             if r.field(id, Booking::POSITION)? == 1 {
-                let _caught = r.neighbors::<Assignment>(id);
+                let _caught = r.scoped::<Attempt>().outgoing::<Assignment>(id);
             }
             Ok(0)
         })
-        .produce_rows::<Place, Booking>(|r, id, rows| {
+        .produce_rows::<Place>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             rows.link::<Assignment>(id.into(), track.into())?;
             Ok(1)
@@ -442,7 +445,7 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
         d.insert(booking(track, 1, 0, 12, 0.1))
     });
     assert!(
-        matches!(&result, Err(Error::ProducerRefused {reason}) if reason.contains("strict predecessor order")),
+        matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == "undeclared producer input"),
         "{result:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());

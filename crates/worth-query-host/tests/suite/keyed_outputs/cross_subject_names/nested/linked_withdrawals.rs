@@ -7,7 +7,7 @@ use super::*;
 pub struct Contains;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.wrap", evaluation = fresh, output = u64, reads(Warehouse), required, emits(Case))]
+#[worth(producer = "storage.wrap", subject = Warehouse, output = u64, emits(Case), reads(Warehouse::REVISION))]
 pub struct Wrap;
 
 #[derive(WorthAction)]
@@ -28,7 +28,7 @@ worth_program! {
 #[test]
 fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
     let home = Home::<OwnCases>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Wrap, Warehouse>(|r, id, rows| {
+        .produce_rows::<Wrap>(|r, id, rows| {
             let n = r.field(id, Warehouse::REVISION)?;
             rows.put(
                 PlanKey::number(n),
@@ -38,7 +38,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
             )?;
             Ok(n)
         })
-        .produce_rows::<Fill, Case>(|r, id, rows| {
+        .produce_rows::<Fill>(|r, id, rows| {
             let key = r.field(id, Case::KEY)?;
             rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
             Ok(1)
@@ -97,11 +97,11 @@ pub struct Packed;
 pub struct SharedCases;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.pack_case", evaluation = fresh, output = u64, reads(Shelf), required, emits(SharedCase))]
+#[worth(producer = "storage.pack_case", subject = Shelf, output = u64, emits(SharedCase), reads(Shelf::NUMBER))]
 pub struct PackCase;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.fill_case", evaluation = fresh, output = u64, reads(SharedCase), required, emits(Parcel))]
+#[worth(producer = "storage.fill_case", subject = SharedCase, output = u64, emits(Parcel), reads(SharedCase::NUMBER))]
 pub struct FillCase;
 
 #[derive(WorthAction)]
@@ -123,12 +123,12 @@ worth_program! {
 #[test]
 fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
     let home = Home::<Shared>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<PackCase, Shelf>(|r, id, rows| {
+        .produce_rows::<PackCase>(|r, id, rows| {
             let number = r.field(id, Shelf::NUMBER)?;
             rows.put(PlanKey::number(number), NewSharedCase { number })?;
             Ok(number)
         })
-        .produce_rows::<FillCase, SharedCase>(|r, id, rows| {
+        .produce_rows::<FillCase>(|r, id, rows| {
             let shelf = r.field(id, SharedCase::NUMBER)?;
             let slot = rows.put(
                 PlanKey::word("inside"),

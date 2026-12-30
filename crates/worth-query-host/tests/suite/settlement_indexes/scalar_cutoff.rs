@@ -2,15 +2,15 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.available",evaluation=fresh,output=bool,reads(Booking,Track),required,emits(Span))]
+#[worth(producer="calendar.available", subject = Booking, output=bool, emits(Span), reads(Booking::{END, MARKER, POSITION, START, TRACK}, Track::CALENDAR))]
 pub struct Available;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.warning",evaluation=fresh,output=bool,reads(Booking),required)]
+#[worth(producer="calendar.warning", subject = Booking, output=bool, reads(Booking::{END, MARKER, POSITION, START, TRACK}), uses(Available))]
 pub struct Warning;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.labels",evaluation=fresh,output=Vec<u64>,reads(Track,Span),required)]
+#[worth(producer="calendar.labels", subject = Track, output=Vec<u64>, reads(Span::LABEL), probes(Windows))]
 pub struct Labels;
 
 worth_program! {
@@ -25,7 +25,7 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
     Ok(Home::<Calendar>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Available, Booking>(|r, id, rows| {
+        .produce_rows::<Available>(|r, id, rows| {
             let active = if r.field(id, Booking::MARKER)? {
                 r.field(id, Booking::END)?
             } else {
@@ -49,12 +49,10 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
             }
             Ok(active)
         })
-        .produce::<Warning, Booking>(|r, id| {
-            Ok(!r.produced::<Available, _>(id)?.unwrap_or_default())
-        })
-        .produce::<Labels, Track>(|r, id| {
+        .produce::<Warning>(|r, id| Ok(!r.output::<Available>(id)?.unwrap_or_default()))
+        .produce::<Labels>(|r, id| {
             let mut labels = Vec::new();
-            for span in r.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
+            for span in r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
                 labels.push(r.field(span, Span::LABEL)?);
             }
             labels.sort_unstable();

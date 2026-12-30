@@ -77,9 +77,28 @@ pub struct Bundle {
 #[worth(relation = "parts.plugin", from = Definition, to = Bundle, max_out = 1, cross_context)]
 pub struct Plugin;
 
+/// Claims `S` for the type checker and installs none of it.
+pub struct Undeclared<S>(std::marker::PhantomData<S>);
+impl<S: worth_query_decl::WorthReadSet> worth_query_decl::WorthReadSet for Undeclared<S> {
+    type Permissions = S::Permissions;
+    const READS: &'static [worth_query_decl::Read] = &[];
+}
+impl<Op, S: worth_query_decl::ReadAt<Op>> worth_query_decl::ReadAt<Op> for Undeclared<S> {
+    type At = S::At;
+}
+
+#[derive(worth_query_decl::WorthReads)]
+#[worth(linked(Plugin, Bundle::REVISION))]
+pub struct RevisionClaims;
+type Revision = Undeclared<RevisionClaims>;
+
+#[derive(worth_query_decl::WorthReads)]
+#[worth(linked(Plugin, Bundle::INTERNAL))]
+pub struct InternalClaims;
+type Internal = Undeclared<InternalClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer = "parts.geometry", evaluation = fresh, output = u64, required,
-    reads(Definition), linked(Plugin, Bundle::MANIFEST))]
+#[worth(producer = "parts.geometry", subject = Definition, includes(Revision, Internal), output = u64, linked(Plugin, Bundle::MANIFEST), reads(Definition::{PRIVATE, SLUG}))]
 pub struct Geometry;
 
 #[derive(WorthAction)]
@@ -110,16 +129,18 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
         CursorKey::new([23; 32]),
     );
     Ok(Home::<Parts>::builder(RamMedia::new(disk), config)
-        .produce::<Geometry, Definition>(|reads, id| {
+        .produce::<Geometry>(|reads, id| {
             let slug = reads.field(id, Definition::SLUG)?;
             if slug == 2 {
                 return Ok(reads
+                    .scoped::<Revision>()
                     .linked_field::<Plugin, _, _>(id, Bundle::REVISION)?
                     .unwrap_or_default());
             }
             if reads.field(id, Definition::PRIVATE)? {
                 // Even catching a denied read cannot publish a fallback.
                 return Ok(reads
+                    .scoped::<Internal>()
                     .linked_field::<Plugin, _, _>(id, Bundle::INTERNAL)
                     .unwrap_or(Some(99))
                     .unwrap_or_default());
@@ -131,6 +152,7 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
                     4 => return Err(Unproduced::refused("secret-reason-B")),
                     5 => {
                         return Ok(reads
+                            .scoped::<Internal>()
                             .linked_field::<Plugin, _, _>(id, Bundle::INTERNAL)?
                             .unwrap_or_default())
                     }

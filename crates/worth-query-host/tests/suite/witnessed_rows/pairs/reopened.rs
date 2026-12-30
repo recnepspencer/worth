@@ -54,10 +54,14 @@ mod undeclared {
 /// The same join under another clearance.
 mod wider {
     use super::*;
+    #[derive(worth_query_decl::WorthReads)]
+    #[worth(reads(Block::COST))]
+    pub struct FindNearDetail;
+
     #[derive(WorthPairProducer)]
     #[worth(
         pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.75,
-        reads(Block::LOAD, Block::AREA), detail_reads(Block::COST),
+        reads(Block::LOAD, Block::AREA), detail = FindNearDetail,
         linked(MadeBy, Recipe::WEIGHT)
     )]
     pub struct FindNear;
@@ -80,7 +84,7 @@ fn a_home_settled_without_this_very_join_is_refused_and_untouched() {
         let refused = Home::<wider::Wider>::directory(path, DirectoryMode::ExistingOnly, config())
             .produce_pairs_with_detail::<wider::FindNear>(
                 |_, _, _| panic!("a refused home settled a pair"),
-                |_, _| panic!("a refused home priced a pair"),
+                |_, _, _, _| panic!("a refused home priced a pair"),
             )
             .open();
         let why = "incompatible index or derived declarations";
@@ -95,7 +99,7 @@ fn a_home_settled_without_this_very_join_is_refused_and_untouched() {
     home.close().unwrap();
     drop(home);
     let refused = Home::<wider::Wider>::builder(RamMedia::new(&disk), config())
-        .produce_pairs_with_detail::<wider::FindNear>(|_, _, _| Ok(None), |_, _| Ok(0))
+        .produce_pairs_with_detail::<wider::FindNear>(|_, _, _| Ok(None), |_, _, _, _| Ok(0))
         .open();
     assert!(matches!(refused, Err(Error::Relational(e)) if matches!(*e, Schema(_))));
 }

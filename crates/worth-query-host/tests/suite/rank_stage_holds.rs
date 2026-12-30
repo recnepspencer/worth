@@ -127,21 +127,16 @@ pub struct Pegs;
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.layout", evaluation = fresh, output = u64,
-        reads(Member, Stud), reads_earlier(Peg), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(names(PegNames), producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::{KEY, LENGTH}), reads_earlier(Peg::LENGTH), uses_earlier(Raise))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.raise", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH, Peg::LENGTH), names(StudNames,PegNames))]
 pub struct Raise;
 
 /// Unranked: its subjects are emitted studs.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.mark", evaluation = fresh, output = u64, reads(Stud, Tag),
-        required, emits(Tag))]
+#[worth(producer = "rigging.mark", subject = Stud, output = u64, emits(Tag), reads(Stud::{KEY, LENGTH}, Tag::FRAME))]
 pub struct Mark;
 
 #[derive(WorthAction)]
@@ -202,12 +197,19 @@ where
     Ok(())
 }
 
+/// A name read through the scheme of the row that holds it.
+#[derive(Clone, Copy)]
+enum Watched {
+    Stud(EntityName),
+    Peg(EntityName),
+}
+
 /// The names member 1's layout and raise resolve; the raise lays `relay`
 /// once its name retired. Member 0's raise reads the length of `stud`.
 #[derive(Default)]
 struct Watch {
     layout: Option<EntityName>,
-    raise: Option<EntityName>,
+    raise: Option<Watched>,
     split: Option<EntityName>,
     relay: Option<&'static str>,
     stud: Option<EntityRef<Stud>>,
@@ -227,15 +229,12 @@ struct Shared {
     marks: Arc<Mutex<Marks>>,
 }
 
-fn retired(
-    r: &mut ProducerReads<'_, '_, '_>,
-    name: Option<EntityName>,
-) -> Result<Option<bool>, Unproduced> {
-    let Some(name) = name else {
-        return Ok(None);
-    };
-    let resolved = r.resolve_name(name, NameSelection::Exact)?;
-    Ok(Some(matches!(resolved, ResolvedName::Retired { .. })))
+fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::ReadsNames<S>>(
+    r: &mut ProducerReads<'_, C>,
+    name: EntityName,
+) -> Result<bool, Unproduced> {
+    let resolved = r.resolve_name::<S>(name, NameSelection::Exact)?;
+    Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }
 
 fn open(shared: &Shared) -> Home<Rigging> {
@@ -245,7 +244,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
         .footprint(Member::HOST, |host: Option<EntityRef<Peg>>| {
             Footprint::Keys(Vec::new()).referencing(host.map(|peg| peg.id()))
         })
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<Layout>(move |r, id, rows| {
             let position = r.field(id, Member::POSITION)?;
             let plan = r.field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
@@ -253,20 +252,22 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 length,
             })?;
             let watched = (position == 1).then(|| layout.watch.lock().unwrap().layout);
-            let seen = retired(r, watched.flatten())?;
+            let seen = (watched.flatten())
+                .map(|name| retired::<PegNames, _>(r, name))
+                .transpose()?;
             layout.seen.lock().unwrap().push(("layout", position, seen));
             let mut total = r.field(id, Member::BIAS)?;
             if let Some(after) = r.field(id, Member::AFTER)? {
-                total += r.produced::<Raise, _>(after)?.unwrap_or_default();
+                total += r.earlier().output::<Raise>(after)?.unwrap_or_default();
             }
             if let Some(host) = r.field(id, Member::HOST)?
-                && r.exists(host)?
+                && r.earlier().exists(host)?
             {
-                total += r.field(host, Peg::LENGTH)?;
+                total += r.earlier().field(host, Peg::LENGTH)?;
             }
             Ok(total)
         })
-        .produce_rows::<Raise, Member>(move |r, id, rows| {
+        .produce_rows::<Raise>(move |r, id, rows| {
             let position = r.field(id, Member::POSITION)?;
             let stud = raise.watch.lock().unwrap().stud.filter(|_| position == 0);
             if let Some(stud) = stud {
@@ -277,12 +278,16 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 (watch.raise, watch.split, watch.relay)
             });
             let (watched, split, relay) = watch.unwrap_or_default();
-            let seen = retired(r, watched)?;
+            let seen = match watched {
+                Some(Watched::Stud(name)) => Some(retired::<StudNames, _>(r, name)?),
+                Some(Watched::Peg(name)) => Some(retired::<PegNames, _>(r, name)?),
+                None => None,
+            };
             raise.seen.lock().unwrap().push(("raise", position, seen));
             let pegs = r.field(id, Member::PEGS)?;
             let divided = match split {
                 Some(name) => matches!(
-                    r.resolve_name(name, NameSelection::AllDescendants),
+                    r.resolve_name::<StudNames>(name, NameSelection::AllDescendants),
                     Ok(ResolvedName::Exact(_) | ResolvedName::Plural(_))
                 ),
                 None => false,
@@ -294,7 +299,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
             })?;
             r.field(id, Member::BIAS)
         })
-        .produce_rows::<Mark, Stud>(move |r, id, rows| {
+        .produce_rows::<Mark>(move |r, id, rows| {
             let key = r.field(id, Stud::KEY)?;
             let plan = mark.marks.lock().unwrap().get(key.as_str()).cloned();
             lay::<_, TagNames, _>(rows, &plan.unwrap_or_default(), |key, length| NewTag {

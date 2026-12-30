@@ -9,7 +9,7 @@ pub struct OrdersOf {
 
 #[derive(worth_macros::WorthProducer)]
 #[worth(producer = "acme.order_total", evaluation = fresh, output = u64,
-        reads(Order), required, coupled())]
+        reads(Order::QUANTITY), includes())]
 pub struct OrderTotal;
 
 #[derive(worth_macros::WorthProducer)]
