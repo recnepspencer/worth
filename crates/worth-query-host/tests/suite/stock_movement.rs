@@ -1,4 +1,5 @@
 //! The field owns one merge choice, including both halves of the selected edge.
+mod settlement;
 use super::fixture::{config, grant, principal, EDITOR, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,

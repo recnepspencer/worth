@@ -78,23 +78,50 @@ impl Deletions<'_> {
             }
         }
         named.retain(|entity, _| !self.schema.emitted(entity.table()));
-        // Every entity kept is whole before any other is cleaned up, so
-        // what goes with a deleted one never depends on their order.
         let mut restored = Restored::default();
-        for entity in named.keys() {
-            let kept = match locate(rows, *entity)? {
-                Some(_) => self.move_kept_by(*entity)?,
-                None => self.kept_by(*entity, keys)?,
+        let mut sources = BTreeSet::new();
+        for &id in named.keys() {
+            let kept = if locate(rows, id)?.is_some() {
+                if !self.schema.links(id.table()).is_empty() {
+                    sources.insert(id);
+                }
+                self.move_kept_by(id)?
+            } else {
+                if !self.sides.target_descends {
+                    self.incoming(rows, id, &mut sources)?;
+                }
+                self.kept_by(id, keys)?
             };
             if let Some(side) = kept {
-                self.restore(rows, (*entity, side), &mut restored)?;
+                restored.pending.push_back((id, side));
+            }
+        }
+        // Reach closure before consuming any deletion. A wave places all
+        // its keepers before testing references, so id order cannot hide a
+        // link or make a provisional absence a conflict. Each authored row
+        // enters entities once, even in a cycle of raw and bound links.
+        while !restored.pending.is_empty() || !sources.is_empty() {
+            while let Some((id, side)) = restored.pending.pop_front() {
+                if !self.schema.emitted(id.table()) && !restored.entities.contains_key(&id) {
+                    self.restore(rows, (id, side), &mut restored)?;
+                    sources.insert(id);
+                }
+            }
+            for id in std::mem::take(&mut sources) {
+                self.follow_links(rows, id, &mut restored)?;
             }
         }
         let mut found = Found {
             conflicts: Vec::new(),
             reported: conflicted.clone(),
         };
-        self.settle_links(rows, keys, &mut restored, &mut found)?;
+        for (key, target) in restored.missing {
+            if locate(rows, target)?.is_none() {
+                found.push(MergeConflict::new(key, ConflictKind::ModifyDelete));
+            }
+        }
+        // Only deletions remain. Neither half of a bound edge participates
+        // in cleanup, and no cleanup can introduce a new authored field.
         let (mut writes, mut edges) = (restored.writes, BTreeSet::new());
         for (entity, mut clusters) in named {
             if locate(rows, entity)?.is_some() {
@@ -121,7 +148,7 @@ impl Deletions<'_> {
                 if let Some(edge) = Edge::from_row(&key) {
                     // A bound edge has no independent lifetime. The landing
                     // rebuilds both halves from the final source field.
-                    if self.bound(edge).is_some() || !edges.insert(edge) {
+                    if self.bound(edge) || !edges.insert(edge) {
                         continue;
                     }
                     if self.removable(&key, &mut found)? {
