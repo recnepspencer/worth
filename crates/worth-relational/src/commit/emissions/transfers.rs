@@ -225,9 +225,7 @@ impl Pending {
             set.plans.remove(&local);
             self.depart(tx, writer, local, child)?;
         }
-        let (bound, _) = context.write(tx, self, &rows, None)?;
-        set.rows.extend(bound.rows);
-        set.plans.extend(bound.plans);
+        context.write_fresh(tx, self, &rows, &mut set)?;
         let (_, decl) =
             (tx.schema.producer(writer.aspect())).ok_or(Error::Corrupt("missing emitter"))?;
         if !decl.links.is_empty() {

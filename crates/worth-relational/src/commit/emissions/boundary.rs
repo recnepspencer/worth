@@ -246,12 +246,25 @@ impl Pending {
         found
     }
 
+    /// A row back in a planned set has not left. Drops its departure before
+    /// anything judges which parents are gone.
+    fn part_returned(&mut self, boundary: &Boundary) {
+        let closing = |key: &PoolKey| boundary.includes(key.0);
+        let pools = self.pools.iter().filter(|(key, _)| closing(key));
+        let plans = pools.flat_map(|(_, pool)| pool.plans.values());
+        let live: BTreeSet<_> = plans.flat_map(|set| set.rows.values().copied()).collect();
+        for (_, pool) in self.pools.iter_mut().filter(|(key, _)| closing(key)) {
+            pool.part(|id| !live.contains(id));
+        }
+    }
+
     /// Settles every name `boundary` no longer holds back.
     pub(in crate::commit) fn settle(
         &mut self,
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
+        self.part_returned(boundary);
         let waiting = self.judge_transfers(tx, boundary)?;
         for ((writer, local), loan) in &self.lent {
             if !boundary.includes(writer.aspect()) {
@@ -289,8 +302,6 @@ impl Pending {
             self.visits += worth_id::usize_to_u64(pool.ranks.len() + pool.plans.len());
             processed.extend(pool.rows());
         }
-        let plans = pools.values().flat_map(|pool| pool.plans.values());
-        let live: BTreeSet<_> = plans.flat_map(|set| set.rows.values().copied()).collect();
         // A draft can consume names even with no new rows.
         let mut drafted = BTreeSet::new();
         for key in tx.imported.drafted.pools() {
@@ -300,7 +311,6 @@ impl Pending {
             }
         }
         for (key, mut pool) in pools {
-            pool.part(|id| !live.contains(id));
             let running = boundary.runs(key);
             let keep = boundary.keeps(key);
             let mut later = pool.defer(key.0, boundary);

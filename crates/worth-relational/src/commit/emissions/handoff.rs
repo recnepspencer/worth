@@ -157,6 +157,8 @@ impl Pending {
 
     /// A key shared by siblings conveys no authority over a live name.
     /// Both a released slot and a loan must use the same lineage evidence.
+    /// A declared parent that has left so far can still return, so only
+    /// `judge_transfers` decides on departures.
     fn sibling(
         &self,
         tx: &mut Tx,
@@ -164,22 +166,15 @@ impl Pending {
         child: EntityId,
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
-        departures: Option<&Departing>,
     ) -> Result<Sibling, Error> {
         let held = held_record(&mut tx.rows, NameHolder::Entity(child))?;
         let continues = if let (Some(record), Some(plan)) = (&held, plan) {
             // A sibling's slot supplies no implicit parent identity. Check
-            // the recorded mint and every subject that can supply a prior.
+            // the recorded mint.
             let restates = |matches: bool| {
-                let departing = departures.is_some_and(|rows| {
-                    plan.parents(local.0)
-                        .iter()
-                        .any(|key| rows.contains_key(key))
-                });
-                let same_origin = matches
+                matches
                     && record.owner == Some(pool.1)
-                    && record.verifies(OfEntity::TAG, record.name);
-                crate::kernel::sibling_continues(same_origin, departing)
+                    && record.verifies(OfEntity::TAG, record.name)
             };
             match plan {
                 PlannedName::Split(parent, side) => restates(
@@ -224,8 +219,7 @@ impl Pending {
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
     ) -> Result<Option<Candidate>, Error> {
-        let departures = self.pools.get(&pool).map(|p| &p.departing);
-        let s = self.sibling(tx, pool, child, local, plan, departures)?;
+        let s = self.sibling(tx, pool, child, local, plan)?;
         if !crate::kernel::ranked_loan(s.reserved, s.named, s.continues) {
             return Ok(None);
         }
@@ -263,7 +257,7 @@ impl Pending {
         }
         if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
             for (&from, &child) in prior {
-                let s = self.sibling(tx, pool, child, local, plan, departures)?;
+                let s = self.sibling(tx, pool, child, local, plan)?;
                 if crate::kernel::sibling_handoff(
                     self.withdrawn(&child),
                     s.reserved,

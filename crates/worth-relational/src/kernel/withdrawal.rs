@@ -168,18 +168,6 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// A sibling can restate a split or merge only when the entire
-    /// origin matches and no parent key supplies a new life in this pool.
-    pub(crate) fn sibling_continues(same_origin: bool, parent_departing: bool) -> (retain: bool);
-    ensures {
-        retain <==> same_origin && !parent_departing,
-        !same_origin ==> !retain,
-        parent_departing ==> !retain,
-    }
-    body { same_origin && !parent_departing }
-}
-
-verus_fn! {
     /// A live claim permits exactly the same transfer as a released one.
     pub(crate) fn ranked_loan(reserved: bool, named: bool, continues: bool) -> (borrow: bool);
     ensures {

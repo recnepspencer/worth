@@ -1153,6 +1153,222 @@ fn moved_under_a_reader(roots: &'static str, children: &'static str) {
     assert_eq!(links, [raised]);
 }
 
+const SIDES: &str = "k:1<q#1 n:2<q#2";
+
+#[test]
+fn a_replaced_split_leaves_a_split_of_another_parent_in_place() {
+    replaced_beside(
+        ["", ""],
+        "q:5=old r:6=kept",
+        ("k:1<q#1 n:2<q#2", "x:3<r#1 y:4<r#2"),
+        "q:7=new",
+    );
+}
+
+#[test]
+fn a_replaced_split_leaves_a_transferred_merge_in_place() {
+    replaced_beside(
+        ["", ""],
+        "q:5=old a:6=a b:8=b",
+        (SIDES, "m:3<a+b"),
+        "q:7=new",
+    );
+}
+
+#[test]
+fn a_replaced_merge_leaves_a_transferred_split_in_place() {
+    replaced_beside(
+        ["", ""],
+        "a:5=a b:6=b r:8=kept",
+        ("m:1<a+b", "x:3<r#1 y:4<r#2"),
+        "a:7=c b:10=d",
+    );
+}
+
+#[test]
+fn a_replaced_split_leaves_a_restored_birth_in_place() {
+    replaced_beside(["", "w:3=w"], "q:5=old", (SIDES, "w:3=w"), "q:7=new");
+}
+
+#[test]
+fn a_replaced_split_leaves_a_revived_split_in_place() {
+    let kept = "x:3<g#1 y:4<g#2";
+    replaced_beside(["g:6=g", kept], "q:5=old", (SIDES, kept), "q:7=new");
+}
+
+/// Rank 0 takes over `moved` and `kept` in one set while rank 2 drops
+/// `parents`, which only `moved` names. Rank 0 emits `history` first, so
+/// `kept` can also be rows of its own that had retired.
+fn replaced_beside(
+    history: [&'static str; 2],
+    roots: &'static str,
+    (moved, kept): (&'static str, &'static str),
+    parents: &'static str,
+) {
+    let retired = !history[1].is_empty();
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (0, 0) => history[0],
+                (0, 1) => history[1],
+                (0, 3) => &format!("{moved} {kept}"),
+                (1, 1) => roots,
+                (1, 2) if retired => moved,
+                (1, 2) => &format!("{moved} {kept}"),
+                (2, 2) => parents,
+                _ => "",
+            };
+            for slot in
+                lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?
+            {
+                rows.link::<Bears>(id.into(), slot.into())?;
+            }
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<3>(&s, who);
+    advance(&s, who, &members, 1);
+    let mut before = standing(&s);
+    advance(&s, who, &members, 2);
+    before.append(&mut standing(&s));
+    advance(&s, who, &members, 3);
+    let after = standing(&s);
+    let positions = |plan: &str| -> Vec<u64> {
+        let rows = plan.split_whitespace();
+        let digits = rows.map(|row| row[2..].split(['=', '<']).next().unwrap());
+        digits.map(|at| at.parse().unwrap()).collect()
+    };
+    let (moved, kept) = (positions(moved), positions(kept));
+    let mut all = [moved.clone(), kept.clone()].concat();
+    all.sort();
+    assert_eq!(after.keys().copied().collect::<Vec<_>>(), all);
+    for at in kept {
+        assert_eq!(after[&at], before[&at]);
+    }
+    let mut fresh = Vec::new();
+    for at in moved {
+        assert_ne!(after[&at].0, before[&at].0);
+        assert_ne!(after[&at].1, before[&at].1);
+        fresh.push(after[&at].0.id());
+    }
+    fresh.sort();
+    let pin = s.pin().unwrap();
+    for at in positions(parents) {
+        let live = pin.resolve_name(before[&at].1, NameSelection::AllDescendants);
+        let mut live = match live.unwrap() {
+            ResolvedName::Exact(id) => vec![id],
+            ResolvedName::Plural(ids) => ids,
+            other @ (ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. }) => {
+                panic!("new parent lost its successors: {other:?}")
+            }
+        };
+        live.sort();
+        assert_eq!(live, fresh);
+    }
+    let borne = pin.neighbors::<Bears>(members[0], 8).unwrap();
+    let mut borne: Vec<_> = borne.rows().map(|row| row.id().unwrap()).collect();
+    borne.sort();
+    let mut held: Vec<_> = after.values().map(|&(id, _)| id).collect();
+    held.sort();
+    assert_eq!(borne, held);
+}
+
+#[test]
+fn a_transfer_keeps_its_holders_when_a_later_rank_returns_the_parent() {
+    returning_parents(1, false);
+}
+
+#[test]
+fn a_transfer_keeps_its_holders_when_an_earlier_rank_returns_the_parent() {
+    returning_parents(2, false);
+}
+
+#[test]
+fn a_transfer_requested_after_its_parent_returned_keeps_its_holders() {
+    returning_parents(1, true);
+    returning_parents(2, true);
+}
+
+fn returning_parents(arrival: u64, follows: bool) {
+    returning(arrival, follows, ["q:3=old", SIDES, "q:4=new"]);
+    let merge = ["a:3=a b:5=b", "k:1<a+b", "a:4=c b:6=d"];
+    returning(arrival, follows, merge);
+}
+
+/// The supplier drops `parents` until rank 0 lengthens its peg in the same
+/// commit, then lists them again. The arrival takes over rank 3's `children`
+/// at once or, if it `follows`, only when it sees that length too.
+fn returning(arrival: u64, follows: bool, [roots, children, parents]: [&'static str; 3]) {
+    let supplier = 3 - arrival;
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let seen = runs.clone();
+    let watch = Arc::new(OnceLock::new());
+    let watched = watch.clone();
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let who = r.field(id, Member::POSITION)?;
+            let mut raised = || -> Result<bool, Unproduced> {
+                Ok(r.field(*watched.get().unwrap(), Peg::LENGTH)? == 4)
+            };
+            let plan = match (who, step) {
+                (3, 0) => roots,
+                (3, 1) => children,
+                (who, 1) if who == supplier => parents,
+                (who, 2) if who == supplier => {
+                    let raised = raised()?;
+                    seen.lock().unwrap().push(raised);
+                    if raised {
+                        parents
+                    } else {
+                        ""
+                    }
+                }
+                (who, 2) if who == arrival && (!follows || raised()?) => children,
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(|r, id, rows| {
+            // Only rank 0's raise reads the step. The edit wakes no other, so
+            // the supplier is the pool's last writer.
+            if r.field(id, Member::POSITION)? == 0 {
+                rows.put(
+                    PlanKey::word("p"),
+                    NewPeg {
+                        key: text("p"),
+                        length: 2 + r.field(id, Member::BIAS)?,
+                    },
+                )?;
+            }
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<4>(&s, who);
+    advance(&s, who, &members, 1);
+    let before = standing(&s);
+    let pin = s.pin().unwrap();
+    let pegs = pin.query(Pegs).unwrap();
+    watch.set(pegs.rows()[0].id().unwrap()).unwrap();
+    advance(&s, who, &members, 2);
+    let runs = runs.lock().unwrap();
+    assert_eq!((runs.first(), runs.last()), (Some(&false), Some(&true)));
+    assert_eq!(standing(&s), before);
+}
+
 #[test]
 fn recursive_ranks_cannot_renew_before_the_pool_closes() {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())

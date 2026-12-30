@@ -55,7 +55,11 @@ pub(in crate::commit) fn materialize(
         rank,
     };
     let (ready, renewals) = context.partition(rows);
-    let (mut set, old) = context.write(tx, names, &ready, None)?;
+    // Only a new complete set chooses the subject's earlier claims again.
+    let mut held = previous(tx, writer)?;
+    names.withdraw_transfers(tx, (writer, owner), &mut held)?;
+    names.withdraw_restored(tx, (writer, owner), &mut held)?;
+    let (mut set, old) = context.write(tx, names, &ready, held, None)?;
     if !decl.links.is_empty() {
         names
             .cohort
@@ -151,6 +155,7 @@ impl Context {
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
+        held: Owned,
         departures: Option<&Departing>,
     ) -> Result<(Set, Owned), Error> {
         let Self {
@@ -161,7 +166,7 @@ impl Context {
             plans,
             ..Set::default()
         };
-        self.claim(tx, names, rows, &mut set, departures)?;
+        self.claim(tx, names, rows, (&held, &mut set), departures)?;
         let mut old = slots(tx, writer, &mut names.settled)?;
         for (local, fields) in rows.rows.iter() {
             let child = self.write_row(tx, names, local, fields, old.remove(local))?;
@@ -169,6 +174,24 @@ impl Context {
         }
 
         Ok((set, old))
+    }
+
+    /// Writes `rows` on new holders beside the rest of the subject's set,
+    /// which keeps every claim it has. Their slots must be free.
+    pub(super) fn write_fresh(
+        self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        rows: &Emissions,
+        set: &mut Set,
+    ) -> Result<(), Error> {
+        let bound = birth::bind(tx, (self.writer, self.owner), self.at.scope, rows)?;
+        set.plans.extend(bound);
+        for (local, fields) in rows.rows.iter() {
+            let child = self.write_row(tx, names, local, fields, None)?;
+            set.rows.insert(local.clone(), child);
+        }
+        Ok(())
     }
 
     fn write_row(
@@ -277,18 +300,13 @@ impl Context {
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
-        set: &mut Set,
+        (held, set): (&Owned, &mut Set),
         departures: Option<&Departing>,
     ) -> Result<(), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
-        let mut held = previous(tx, writer)?;
-        if departures.is_none() {
-            names.withdraw_transfers(tx, (writer, owner), &mut held)?;
-            names.withdraw_restored(tx, (writer, owner), &mut held)?;
-        }
-        let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
+        let mut sides = names.returning_sides(tx, (writer, owner), held, set, departures)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
@@ -412,7 +430,8 @@ impl Pool {
             };
             let Renewals { context, rows } = *waiting;
             let writer = context.writer;
-            let (bound, _) = context.write(tx, names, &rows, Some(&self.departing))?;
+            let held = previous(tx, writer)?;
+            let (bound, _) = context.write(tx, names, &rows, held, Some(&self.departing))?;
             if !self.departing.is_empty() {
                 claimed.extend(bound.rows.values().copied());
             }
