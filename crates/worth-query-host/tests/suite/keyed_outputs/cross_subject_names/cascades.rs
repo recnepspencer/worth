@@ -81,7 +81,7 @@ fn open_boxes() -> Home<Boxes> {
             Ok(0)
         })
         .produce_rows::<Unpack>(|r, id, rows| {
-            stow(rows, 0, r.field(id, Box::PLAN)?.as_str(), false)
+            Ok(stow(rows, 0, r.field(id, Box::PLAN)?.as_str(), false)?)
         })
         .produce_rows::<Pack>(|r, id, rows| {
             let key = r.field(id, Shelf::CRATES)?;

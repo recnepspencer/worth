@@ -101,10 +101,10 @@ fn a_reader_of_a_summary_never_judges_the_one_being_replaced() {
     }
     // Where either end of the chain fails, none of it moves.
     let before = s.pin().unwrap().commit();
-    for (size, why) in [(0, "no solid of size 0"), (1, "the sheet is out of date")] {
+    for (size, author) in [(0, Solve::NAME), (1, Draw::NAME)] {
         let refused = resize(&s, bolt, Some(size)).unwrap_err();
         assert!(
-            matches!(&refused, Error::ProducerRefused { reason } if &**reason == why),
+            matches!(&refused, Error::ProducerRefused(refused) if refused.producer() == author),
             "{refused:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);

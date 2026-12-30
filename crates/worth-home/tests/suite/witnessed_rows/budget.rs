@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 
 use worth_exec::{ExecutionBudget, ExecutionStop};
 use worth_home::CommitOutcome;
-use worth_relational::{IndexDecl, IndexQuery, PairEnd, PairInputs};
+use worth_relational::{IndexDecl, IndexQuery, PairEnd, PairInputs, Stop};
 
 use super::*;
 
@@ -98,7 +98,10 @@ fn a_commit_over_its_budget_says_only_that() {
     insert_among(0).unwrap();
     let refused = [60, 90].map(|hidden| insert_among(hidden).unwrap_err());
     let told = refused.map(|refused| {
-        assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+        assert_eq!(
+            refused.interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+        );
         format!("{refused:?} {refused} {:?}", refused.spec())
     });
     assert_eq!(told[0], told[1]);

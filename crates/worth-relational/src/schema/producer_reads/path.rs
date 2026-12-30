@@ -1,25 +1,15 @@
 //! Path traversal records the global membership region and follows single
 //! inward edges. Only witnessed producers may traverse across classes.
-use super::{DerivedReads, Fault, ProbeRows, Unproduced};
+use super::{DerivedReads, ProbeRows, ProducerStop};
 use crate::rows::{aspect_key, out_range};
 use crate::schema::IndexQuery;
+use crate::schema::ProducerDefect;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-impl Unproduced {
-    /// A pending input or a stopped request has no publishable result. Keep
-    /// its graph wait, or the stop, intact.
-    pub fn into_refusal(self) -> Result<String, Self> {
-        match self.0 {
-            Fault::Refused(reason) => Ok(reason),
-            Fault::Pending(_) | Fault::Stopped(_) => Err(self),
-        }
-    }
-}
-
 impl DerivedReads<'_, '_> {
-    pub(super) fn witnessed_access(&mut self) -> Result<(), Unproduced> {
+    pub(super) fn witnessed_access(&mut self) -> Result<(), ProducerStop> {
         if !self
             .schema
             .producer(self.output)
@@ -34,7 +24,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         self.witnessed_access()?;
         let allowed = self
             .schema
@@ -53,8 +43,8 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        if self.admit_fields(aspect).is_err()
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
+        if self.field_admitted(aspect).is_err()
             || !self
                 .schema
                 .aspect(aspect)
@@ -70,7 +60,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         let Some(place) = self.placement(entity)? else {
             return Ok(None);
         };
@@ -84,7 +74,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         from: EntityId,
         input: crate::schema::LinkedInput,
-    ) -> Result<Option<Value>, Unproduced> {
+    ) -> Result<Option<Value>, ProducerStop> {
         self.witnessed_access()?;
         if !self.schema.declares_input(self.output, input)
             || input.target != crate::schema::LinkedTarget::Direct
@@ -106,7 +96,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         from: EntityId,
         kind: u32,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         if !self
             .schema
             .producer(self.output)
@@ -119,7 +109,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// A substitution can be a weak reference, unlike an inward edge.
-    pub fn path_target_exists(&mut self, target: EntityId) -> Result<bool, Unproduced> {
+    pub fn path_target_exists(&mut self, target: EntityId) -> Result<bool, ProducerStop> {
         let allowed = self
             .schema
             .producer(self.output)
@@ -142,7 +132,7 @@ impl DerivedReads<'_, '_> {
         witness: Option<EntityId>,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Vec<EntityId>, Unproduced> {
+    ) -> Result<Vec<EntityId>, ProducerStop> {
         let Some(path) = self
             .schema
             .producer(self.output)
@@ -150,7 +140,7 @@ impl DerivedReads<'_, '_> {
         else {
             return Err(self.undisclosed_link());
         };
-        if (witness.is_none() && path.members != aspect) || self.admit_fields(aspect).is_err() {
+        if (witness.is_none() && path.members != aspect) || self.field_admitted(aspect).is_err() {
             return Err(self.undisclosed_link());
         }
         let owner = if let Some(witness) = witness {
@@ -183,7 +173,7 @@ impl DerivedReads<'_, '_> {
         owner: Option<EntityId>,
         aspect: SchemaAspectId,
         query: IndexQuery,
-    ) -> Result<Vec<EntityId>, Unproduced> {
+    ) -> Result<Vec<EntityId>, ProducerStop> {
         let mut ids = Vec::new();
         let Some(probe) = self.probe.as_mut() else {
             return Err(self.undisclosed_link());
@@ -195,13 +185,7 @@ impl DerivedReads<'_, '_> {
             u64::MAX,
             ProbeRows::All(&mut ids, None),
         )
-        .map_err(|e| {
-            if let crate::Error::Store(fault) = e {
-                self.unavailable(fault)
-            } else {
-                self.refuse_standing("invalid index region")
-            }
-        })?;
+        .map_err(|e| self.fault(e, ProducerDefect::Undeclared))?;
         let read = self.reads.region(self.source, region);
         self.record(read)?;
         Ok(ids)
@@ -215,17 +199,17 @@ impl DerivedReads<'_, '_> {
         &mut self,
         key: InlineBytes,
         payload: InlineBytes,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.witnessed_access()?;
         if !self
             .schema
             .producer(self.output)
             .is_some_and(|(_, decl)| decl.has_children())
         {
-            return Err(Unproduced::refused("producer does not declare child nodes"));
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         if self.emitted.children.insert(key, payload).is_some() {
-            return Err(Unproduced::refused("duplicate dynamic child key"));
+            return Err(self.defect(ProducerDefect::InvalidEmission));
         }
         Ok(())
     }

@@ -10,9 +10,11 @@ use super::rehearsal::Parts;
 use super::state::GraphReads;
 use super::{signal, Attempt, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
-use crate::rows::RowSpace;
-use crate::schema::{Parents, Produced, ProducerFailure, Schema};
-use crate::Error;
+use crate::rows::{RowSpace, NO_ITEM, PRESENCE};
+use crate::schema::{
+    Author, Disclosers, Fault, Parents, Produced, ProducerDefect, ProducerFailure, Schema,
+};
+use crate::{Error, Stop};
 
 mod dag;
 pub(crate) use dag::{Dag, Discoveries, FootprintIndex, FootprintWire, Item, Projections};
@@ -60,7 +62,7 @@ impl DerivedState {
         let (settled, records) = match wave.map_err(signal) {
             Ok(settled) => settled,
             Err(error) => {
-                if error.stop().is_some() {
+                if let Some(Stop::Execution(_)) = error.interruption() {
                     attempt.stopped(self, nodes, halted);
                 }
                 return Err(error);
@@ -93,8 +95,18 @@ impl DerivedState {
                 return Ok((value, None));
             }
             let Some(compute) = ready.get(&node) else {
-                let fault = ProducerFailure::Refused("unknown wave target".into());
-                return Ok((Err(fault), None));
+                // Only a wave's own nodes are evaluated.
+                let author = Author {
+                    subject: NO_ITEM,
+                    output: PRESENCE,
+                };
+                let fault = Fault::Defect(ProducerDefect::Undeclared);
+                let failure = ProducerFailure {
+                    author,
+                    disclosers: Disclosers::default(),
+                    fault,
+                };
+                return Ok((Err(failure), None));
             };
             let (value, probes) = match parents {
                 Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),

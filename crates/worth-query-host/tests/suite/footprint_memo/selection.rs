@@ -6,7 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, EntityId, Error, GrantTarget, Home, IndexProbe, Media, MemoBudget, RamDisk,
-    RamMedia, Reading, Run, Session, MAIN,
+    RamMedia, Reading, Run, Session, Stop, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -709,7 +709,10 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                         },
                     )?)
                 });
-                assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+                assert_eq!(
+                    stopped.unwrap_err().interruption(),
+                    Some(Stop::Execution(ExecutionStop::Cancelled))
+                );
             }
             7 => {
                 let branch = s.branches().create(&format!("fork-{step}")).unwrap();

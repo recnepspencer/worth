@@ -87,7 +87,7 @@ fn shipments(peeks: bool) -> World {
             Ok(mode)
         })
         .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| r.field(id, Order::MODE))
+        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -163,8 +163,17 @@ fn a_read_of_the_writers_own_stage_refuses_a_merge_the_target_slots_would_allow(
         .and_then(|review| review.with_candidate(|v| histories(v)));
     let landed = b.merge_branch(source, None, None);
     for refused in [shown.map(drop), landed.map(drop)] {
-        let refusal = refused.unwrap_err().to_string();
-        assert!(refusal.contains("strict predecessor order"), "{refusal}");
+        let refusal = refused.unwrap_err();
+        assert!(
+            matches!(
+                refusal,
+                worth_query_host::Error::ProducerDefect {
+                    defect: worth_query_host::ProducerDefect::OutOfOrder,
+                    ..
+                }
+            ),
+            "{refusal}"
+        );
     }
     assert_eq!(w.s.pin().unwrap().commit(), before);
     assert_eq!(current(&w.s), held);

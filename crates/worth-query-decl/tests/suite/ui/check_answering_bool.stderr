@@ -1,0 +1,5 @@
+error: a check stores its `Verdict<P, R>` and refuses with R: remove `output`
+  --> tests/suite/ui/check_answering_bool.rs:17:91
+   |
+17 | #[worth(producer = "bank.hold", subject = Account, check(pass = i64, fail = HoldRefusal), output = bool)]
+   |                                                                                           ^^^^^^

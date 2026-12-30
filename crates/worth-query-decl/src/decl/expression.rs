@@ -60,15 +60,9 @@ impl ManualCondition {
 
     fn holds(&self, sides: [Option<&Value>; 3]) -> Option<bool> {
         let [base, ours, theirs] = sides;
-        self.expression
-            .evaluate(
-                SIDES
-                    .into_iter()
-                    .zip([base?, ours?, theirs?])
-                    .map(|(name, value)| (name, BoundExpression::scalar(name, value))),
-            )
-            .ok()?
-            .as_bool()
+        let sides = SIDES.into_iter().zip([base?, ours?, theirs?]);
+        let sides = sides.map(|(name, value)| (name, BoundExpression::scalar(value).ok_or(())));
+        self.expression.evaluate(sides, |_| ()).ok()?.as_bool()
     }
 }
 

@@ -101,8 +101,10 @@ fn relying_on_an_answer_reuses_what_reading_it_checked() {
     });
     let refused = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| d.rely_on(unread));
     assert_eq!(
-        refused.err().and_then(|error| error.stop()),
-        Some(worth_query_host::ExecutionStop::BudgetExceeded)
+        refused.err().and_then(|error| error.interruption()),
+        Some(worth_query_host::Stop::Execution(
+            worth_query_host::ExecutionStop::BudgetExceeded
+        ))
     );
 }
 

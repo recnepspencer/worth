@@ -76,7 +76,7 @@ impl Schema {
         subject: Option<EntityId>,
     ) -> Result<SettlementStats, Error> {
         if self.1.failed.load(Ordering::Relaxed) {
-            return Err(Error::Producer("settlement statistics unavailable".into()));
+            return Err(Error::Corrupt("settlement statistics"));
         }
         let (number, _) = self.producer(output).ok_or(Error::UnknownAspect(output))?;
         let stats = &*self.1;

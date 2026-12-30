@@ -1,28 +1,29 @@
 //! Point dependencies have a schema-known writer, but their rank is
 //! readable only after the row passes disclosure.
 
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
-use super::{authored_rank, DerivedReads, Position, Unproduced};
+use super::{authored_rank, DerivedReads, Position, ProducerStop};
 use crate::rows::{aspect_key, DirectoryRow};
 use crate::schema::{EdgeDirection, Observed};
 
 impl DerivedReads<'_, '_> {
-    pub(super) fn authored_root(&mut self, id: EntityId) -> Result<EntityId, Unproduced> {
+    pub(super) fn authored_root(&mut self, id: EntityId) -> Result<EntityId, ProducerStop> {
         let Some(via) = self.schema.rank_parent(id.table()) else {
             return Ok(id);
         };
         self.admit_fields(via)?;
         let place = self
             .placement(id)?
-            .ok_or_else(|| Unproduced::refused("missing ranked child"))?;
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
         let parent = self
             .tracked(&aspect_key(place, id, via))?
             .as_ref()
             .and_then(crate::rows::named)
-            .ok_or_else(|| Unproduced::refused("missing rank parent"))?;
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
         if !self.disclosed_with_subject(parent)? {
-            return Err(Unproduced::refused("missing rank parent"));
+            return Err(self.defect(ProducerDefect::MissingRow));
         }
         Ok(parent)
     }
@@ -32,7 +33,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         writer: SchemaAspectId,
         input: Observed,
-    ) -> Result<Option<u16>, Unproduced> {
+    ) -> Result<Option<u16>, ProducerStop> {
         // Another settled input may have raised this reader's local level.
         // That never widens a strict cut to include the current rank.
         if let Some(position) = self.position
@@ -60,12 +61,12 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Schema admission for a retired holder without a live position.
-    pub(crate) fn admit_table_order(&mut self, table: TableId) -> Result<(), Unproduced> {
+    pub(crate) fn admit_table_order(&mut self, table: TableId) -> Result<(), ProducerStop> {
         self.admit_order(table).map(|_| ())
     }
 
     /// Validate the writer or authored rank field before disclosure.
-    fn admit_order(&mut self, table: TableId) -> Result<Option<u16>, Unproduced> {
+    fn admit_order(&mut self, table: TableId) -> Result<Option<u16>, ProducerStop> {
         match (self.position, self.schema.emitter(table)) {
             (Some(_), Some(writer)) => return self.point_level(writer, Observed::Names(table)),
             (Some(Position { .. }), None) => {
@@ -85,7 +86,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         output: Option<SchemaAspectId>,
-    ) -> Result<Option<DirectoryRow>, Unproduced> {
+    ) -> Result<Option<DirectoryRow>, ProducerStop> {
         let mut phase = self.admit_order(entity.table())?;
         // A scalar chain can refer to a different subject of its own
         // declaration. A row writer cannot consume its own current population,
@@ -122,7 +123,7 @@ impl DerivedReads<'_, '_> {
     /// A strict point read cannot take the equal-rank exception even
     /// when its field supplier has already settled. Withheld and missing
     /// rows remain indistinguishable.
-    pub fn require_earlier(&mut self, id: EntityId) -> Result<(), Unproduced> {
+    pub fn require_earlier(&mut self, id: EntityId) -> Result<(), ProducerStop> {
         let Some(position) = self.position else {
             return Err(self.out_of_order());
         };
@@ -139,7 +140,7 @@ impl DerivedReads<'_, '_> {
         id: EntityId,
         place: DirectoryRow,
         phase: Option<u16>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let Some(Position { rank, level }) = self.position else {
             return Ok(());
         };
@@ -155,7 +156,7 @@ impl DerivedReads<'_, '_> {
             let root = self.authored_root(id)?;
             let cell = self.tracked(&aspect_key(place, root, field))?;
             let values = cell.as_ref().and_then(crate::rows::StoredCell::inline);
-            (authored_rank(values)?, root)
+            (authored_rank(values).map_err(|d| self.defect(d))?, root)
         } else if phase.is_none() {
             return Ok(());
         } else {
@@ -170,9 +171,6 @@ impl DerivedReads<'_, '_> {
         if crate::kernel::strict_input(rank, current, same) {
             return Ok(());
         }
-        if self.schema.has_footprints() && root != self.subject {
-            return Err(self.refuse_standing("read outside the strict rank prefix"));
-        }
         Err(self.out_of_order())
     }
 
@@ -182,7 +180,7 @@ impl DerivedReads<'_, '_> {
         kind: u32,
         direction: EdgeDirection,
         anchor: Option<EntityId>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         if self.position.is_none()
             && let Some(writer) = self.schema.link_emitter(kind)
             && !self.schema.completed_before(writer, self.output)

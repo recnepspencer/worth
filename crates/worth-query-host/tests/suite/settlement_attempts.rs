@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, AttemptStats, Attempts, BranchId, CancellationSource, ChargedBytes, CursorKey,
-    Diagnostics, Error, Home, HomeConfig, HomeId, PreparedPreview, ProducerStats, RamDisk,
-    RamMedia, Run, Session, SnapshotRead, Unproduced, MAIN,
+    Diagnostics, Error, Home, HomeConfig, HomeId, PreparedPreview, ProducerDefect, ProducerStats,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{budget, clock, config, principal, OWNER, VIEWER};
@@ -26,9 +26,16 @@ pub struct Bay {
     pub value: u64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "depot.unloadable")]
+pub enum Unloadable {
+    #[worth(say = "nobody loads thirteen")]
+    Thirteen,
+}
+
 /// Whether a bay is over half full: seldom changes when its pallets do.
 #[derive(WorthProducer)]
-#[worth(producer = "depot.busy", subject = Bay, output = bool, reads(Bay::PALLETS))]
+#[worth(producer = "depot.busy", subject = Bay, output = bool, refusal = Unloadable, reads(Bay::PALLETS))]
 pub struct Busy;
 
 /// Reads a field that only an editor may see.
@@ -86,7 +93,7 @@ fn open(disk: &RamDisk, script: &Script) -> Home<Depot> {
                 told.leaks.lock().unwrap().push(format!("{sample:?}"));
             }
             match pallets {
-                CURSED => Err(Unproduced::refused("nobody loads thirteen")),
+                CURSED => Err(Unloadable::Thirteen.into()),
                 pallets => Ok(pallets > 50),
             }
         })
@@ -288,7 +295,7 @@ fn a_gestures_frames_count_apart_and_its_adoption_runs_nothing() {
 fn refused_and_stopped_attempts_say_how_each_callback_ended() {
     let world = world();
     let (refused, delta, _) = world.counted(|| world.put(world.bay, CURSED));
-    assert!(refused.unwrap_err().stop().is_none());
+    assert!(refused.unwrap_err().interruption().is_none());
     assert_eq!(
         delta.attempts.canonical,
         AttemptStats {
@@ -305,7 +312,7 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
         })
         .map(drop)
     });
-    assert!(stopped.unwrap_err().stop().is_some());
+    assert!(stopped.unwrap_err().interruption().is_some());
     assert_eq!(
         (told(delta).0, delta.attempts.canonical),
         (
@@ -444,7 +451,17 @@ fn a_producer_cannot_read_the_counters() {
     for leak in leaks {
         assert!(leak.contains("UnconfinedRead"), "{leak}");
     }
-    assert!(refused.to_string().contains("untracked"), "{refused}");
+    assert!(
+        matches!(
+            refused,
+            Error::ProducerDefect {
+                producer: "depot.busy",
+                defect: ProducerDefect::Undeclared,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
     let head = world.session.pin().unwrap();
     assert_eq!(head.view(world.bay).unwrap().pallets, 1);
 }
@@ -511,7 +528,7 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
         },
         |(), _| Ok(()),
     );
-    assert!(stopped.unwrap_err().stop().is_some());
+    assert!(stopped.unwrap_err().interruption().is_some());
     busy.script.greedy.store(false, Ordering::SeqCst);
     assert!(busy.sample().preview_executions >= 3);
 

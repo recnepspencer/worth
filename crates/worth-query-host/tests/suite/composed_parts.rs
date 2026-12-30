@@ -60,7 +60,7 @@ worth_part! {
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-    builder.produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
+    builder.produce::<Height>(|reads, id| Ok(reads.field(id, Body::HEIGHT)?))
 }
 
 worth_program! {

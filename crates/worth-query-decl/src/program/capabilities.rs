@@ -39,6 +39,16 @@ pub trait SettledProducer: WorthProducer + WorthReadSet {
     type Door;
     type Footprint;
 }
+/// A settled producer whose output is evidence for or against one subject.
+// v2-guard: law-trait
+pub trait WorthCheck:
+    SettledProducer<
+    Door = Scalar,
+    Output = crate::Verdict<Self::Pass, <Self as WorthProducer>::Refusal>,
+>
+{
+    type Pass: worth_value::WorthBinaryValue + 'static;
+}
 pub enum Scalar {}
 pub enum RowWriter {}
 

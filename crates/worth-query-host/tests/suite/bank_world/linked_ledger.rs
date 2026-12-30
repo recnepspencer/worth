@@ -399,7 +399,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
 #[test]
 fn disclosure_twins_choose_the_visible_failure_in_either_order() {
     use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
-    use worth_query_host::{Ability, GrantTarget, MAIN};
+    use worth_query_host::GrantTarget;
     let world = |order: &[bool]| {
         let disk = RamDisk::new();
         let home = open(&disk);
@@ -449,12 +449,7 @@ fn disclosure_twins_choose_the_visible_failure_in_either_order() {
             );
             3
         } else {
-            let denial = worth_authz::Error::RowsOutOfReach {
-                ability: Ability::Read,
-                branch: MAIN,
-                unreachable: 1,
-            };
-            assert!(matches!(&error,Error::Authz(e) if **e==denial), "{error:?}");
+            assert!(matches!(error, Error::ReleaseUnavailable), "{error:?}");
             0
         }
     };

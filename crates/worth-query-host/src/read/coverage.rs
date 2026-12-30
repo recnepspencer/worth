@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_query_decl::WitnessedProducer;
 use worth_relational::{PageRoutes, ReadView, WatchFootprint};
-use worth_value::Value;
+use worth_value::{decode_admitted, DecodeBudget, Value};
 
 use crate::schema::{End, Lowered, Settling, UndecidedReason};
 use crate::Error;
@@ -18,6 +19,24 @@ pub struct Gap {
     pub reason: UndecidedReason,
 }
 
+impl Gap {
+    /// The evidence `W` left this row undecided with. A gap of another
+    /// producer, or one the platform found, holds none.
+    pub fn refusal<W: WitnessedProducer>(&self) -> Result<Option<W::Refusal>, Error> {
+        match &self.reason {
+            UndecidedReason::Refused(refusal) if self.producer == W::NAME => {
+                Ok(Some(refusal.decode()?))
+            }
+            UndecidedReason::Refused(_)
+            | UndecidedReason::Ancestor
+            | UndecidedReason::Input
+            | UndecidedReason::Cycle
+            | UndecidedReason::TooDeep
+            | UndecidedReason::MissingTerminal => Ok(None),
+        }
+    }
+}
+
 pub(super) fn corrupt() -> Error {
     worth_relational::Error::Corrupt("settled status").into()
 }
@@ -28,13 +47,13 @@ fn undecided(view: &ReadView, by: &Settling, row: EntityId) -> Result<Option<Gap
         return Ok(None);
     };
     let cell = |at| status.field(at).and_then(|field| field.value());
-    let (Some(Value::Bytes(key)), Some(Value::Text(reason))) = (cell(0), cell(1)) else {
+    let (Some(Value::Bytes(key)), Some(Value::Bytes(reason))) = (cell(0), cell(1)) else {
         return Err(corrupt());
     };
     Ok(Some(Gap {
         producer: by.producer,
         key: key.as_bytes().to_vec(),
-        reason: UndecidedReason::decode(reason).ok_or_else(corrupt)?,
+        reason: decode_admitted(reason.as_bytes(), DecodeBudget::STORED).map_err(|_| corrupt())?,
     }))
 }
 

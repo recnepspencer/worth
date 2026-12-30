@@ -2,7 +2,7 @@
 //! publishes into its empty probe. Neither rank 1 input is edited.
 use super::quint_traces::Observation;
 use super::*;
-use worth_query_host::{Error, PrincipalId, Session};
+use worth_query_host::{Error, PrincipalId, ProducerDefect, Session};
 
 #[derive(WorthSchema)]
 #[worth(entity="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
@@ -1580,7 +1580,7 @@ fn returning(arrival: u64, follows: bool, [roots, children, parents]: [&'static 
         .produce_rows::<Layout>(move |r, id, rows| {
             let step = r.field(id, Member::BIAS)?;
             let who = r.field(id, Member::POSITION)?;
-            let mut raised = || -> Result<bool, Unproduced> {
+            let mut raised = || -> Result<bool, ProducerStop> {
                 Ok(r.earlier().field(*watched.get().unwrap(), Peg::LENGTH)? == 4)
             };
             let plan = match (who, step) {
@@ -1711,7 +1711,17 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
             })
         })
         .and_then(Acted::executed);
-    assert!(matches!(result, Err(Error::ProducerRefused { reason })
-        if reason.contains("disclosed terminal birth")));
+    // Only a disclosed terminal birth may renew while the pool is open.
+    assert!(
+        matches!(
+            result,
+            Err(Error::ProducerDefect {
+                producer,
+                defect: ProducerDefect::InvalidEmission,
+                ..
+            }) if producer == Layout::PRODUCER.name()
+        ),
+        "{result:?}"
+    );
     assert_eq!(s.pin().unwrap().commit(), before);
 }

@@ -169,7 +169,7 @@ fn a_producer_refusal_on_a_hidden_input_never_reaches_a_viewer_preview() {
     let ((refusing, told, refused), (producing, _, landed)) = (twin(1), twin(3));
     assert_eq!(refusing, producing);
     // A merger who reads the code is told, and the merge refuses.
-    assert!(told.contains("ProducerRefused"), "{told}");
+    assert!(told.contains("DivisionByZero"), "{told}");
     assert!(refused.is_err());
     landed.unwrap();
 }

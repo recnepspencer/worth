@@ -3,9 +3,9 @@ use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
 use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ReductionDecl,
-    ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer, WorthProgram, WorthQuery,
-    WorthReduction, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, ProgramDecl, RebacPolicy,
+    ReductionDecl, ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer, WorthProgram,
+    WorthQuery, WorthReduction, WorthSchema,
 };
 use worth_query_host::{
     Acted, EntityId, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run,
@@ -64,8 +64,15 @@ pub struct Edges;
 #[derive(WorthProducer)]
 #[worth(producer="rim.uses", subject = Definition, output=u64, emits(BoundaryUse), targets(CellEdge), reads(Definition::REVERSE))]
 pub struct Uses;
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "rim.uninspected")]
+pub enum Uninspected {
+    #[worth(say = "half-bound rim")]
+    HalfBound,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer="rim.inspect", subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
+#[worth(producer="rim.inspect", refusal = Uninspected, subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
 pub struct Inspect;
 #[derive(WorthAction)]
 #[worth(action = "rim.make", writes(Definition))]
@@ -164,9 +171,9 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
                 || r.outgoing::<First>(edge)? != [first]
                 || r.outgoing::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
             {
-                return Err(worth_query_host::Unproduced::refused("half-bound rim"));
+                return Err(Uninspected::HalfBound.into());
             }
-            r.field(first, BoundaryUse::NUMBER)
+            Ok(r.field(first, BoundaryUse::NUMBER)?)
         })
         .open()
         .unwrap()
@@ -182,9 +189,13 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         })
         .and_then(Acted::executed);
     if catch {
-        assert!(
-            matches!(created,Err(worth_query_host::Error::ProducerRefused{reason}) if &*reason == "undeclared producer input")
-        );
+        assert!(matches!(
+            created,
+            Err(worth_query_host::Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            })
+        ));
         assert_eq!(session.pin().unwrap().commit(), head);
         assert_eq!(live.poll(), Seen::Quiet);
         return vec![];

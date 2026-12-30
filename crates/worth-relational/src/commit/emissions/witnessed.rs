@@ -28,7 +28,7 @@ fn listed(tx: &mut Tx, row: EntityId) -> Result<Option<Vec<EntityId>>, Error> {
 
 /// The authored rows behind `named`: a settled one stands for its own
 /// witnesses. `None` once any of them is gone from the branch.
-fn authored(tx: &mut Tx, named: &[EntityId]) -> Result<Option<Vec<EntityId>>, Error> {
+pub(super) fn authored(tx: &mut Tx, named: &[EntityId]) -> Result<Option<Vec<EntityId>>, Error> {
     let mut witnesses = BTreeSet::new();
     for &row in named {
         if locate(&mut tx.rows, row)?.is_none() {

@@ -40,7 +40,8 @@ use worth_id::{
 use worth_relational::{
     admit, apply, ActOp, Admission, AspectDecl, CommitOp, ConflictReason, DbRoot, DerivedDecl,
     DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Observed, Pages,
-    Prepared, Reach, RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
+    Prepared, ProducerDefect, ProducerStop, Reach, Refusal, RelationDecl, Role, Schema,
+    SchemaBuilder, SnapshotPins, Tx, Unproduced, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{GraphLaw, Value};
@@ -54,6 +55,29 @@ const RANK: SchemaAspectId = SchemaAspectId::new(24);
 const TAG: SchemaAspectId = SchemaAspectId::new(25);
 const VIA: u32 = 20;
 const ACTOR: EntityId = EntityId::new(TableId::new(33), 1, 0);
+
+/// A refusal in the domain of the test's own producer.
+fn refused(reason: &str) -> Unproduced {
+    match Refusal::encode(&reason.to_owned()) {
+        Ok(refusal) => Unproduced::Refused(refusal),
+        Err(stop) => stop.into(),
+    }
+}
+
+/// What the refusing output for `subject` told the attempt.
+fn told(error: &Error) -> (EntityId, String) {
+    let Error::ProducerRefused(refused) = error else {
+        panic!("{error:?}")
+    };
+    (refused.subject, refused.refusal.decode().unwrap())
+}
+
+fn defect(error: &Error) -> ProducerDefect {
+    let Error::ProducerDefect { defect, .. } = error else {
+        panic!("{error:?}")
+    };
+    *defect
+}
 
 /// The work of a caller that neither bounds nor cancels its request.
 fn unbounded(policy: ExecutionRequestPolicy) -> Work {

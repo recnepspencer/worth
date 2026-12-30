@@ -1,8 +1,9 @@
 //! Reads of the opening head fence publication but never subscribe a
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
-use super::{DerivedReads, Local, PlannedName, Unproduced};
+use super::{DerivedReads, Local, PlannedName, ProducerStop, Unproduced};
 use crate::rows::{ownership, Draft, ReadCheck, ReadSet, RowKey, RowSpace};
+use crate::schema::ProducerDefect;
 use crate::schema::{DerivedDecl, DerivedOutput};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -162,22 +163,18 @@ pub(super) enum Image {
 impl<'r> DerivedReads<'r, '_> {
     /// Merged inputs may ask for less than the source had already made.
     /// The target's own slots then decide, as they would for an edit. Only
-    /// what a callback may refuse or emit is judged again. A failure it
-    /// cannot catch stands.
+    /// what a callback may refuse or emit is judged again. An interruption, a
+    /// withheld input and an illegal order stand.
     pub(super) fn produce(
         &mut self,
         decl: &DerivedDecl,
         child: Option<(&[u8], &[u8])>,
     ) -> Result<DerivedOutput, Unproduced> {
         let result = self.run(decl, child);
-        let uncaught = self.failure.is_some()
-            || self.undisclosed
-            || self.pending.is_some()
-            || self.standing.is_some();
-        if self.image != Image::Standing || uncaught {
+        if self.image != Image::Standing || !self.latches.revisable() {
             return result;
         }
-        let refused = result.is_err() || self.emission_failed;
+        let refused = result.is_err() || self.emission_failed || self.latches.is_refused();
         let landed = self.incoming().map(|(_, set)| set.admits(&self.emitted));
         if !refused && landed != Some(false) {
             return result;
@@ -185,6 +182,7 @@ impl<'r> DerivedReads<'r, '_> {
         self.image = Image::Opening;
         self.emitted = Default::default();
         self.emission_failed = false;
+        self.latches = Default::default();
         self.run(decl, child)
     }
 
@@ -203,7 +201,7 @@ impl<'r> DerivedReads<'r, '_> {
             Terminal,
             Option<(&Incoming, &Standing)>,
         ) -> Result<T, crate::Error>,
-    ) -> Result<T, Unproduced> {
+    ) -> Result<T, ProducerStop> {
         let Some(parent) = self.parent.filter(|_| {
             self.schema
                 .producer(self.output)
@@ -211,26 +209,24 @@ impl<'r> DerivedReads<'r, '_> {
                 && self.schema.emitter(table) == Some(self.output)
                 && !self.schema.witnessed(table)
         }) else {
-            return Err(Unproduced::refused(
-                "expected this terminal writer's emitted table",
-            ));
+            return Err(self.defect(ProducerDefect::Undeclared));
         };
         for &field in fields {
             self.admit_fields(field)?;
             if self.schema.produces(field)
                 || !self.schema.aspect(field).is_ok_and(|a| a.table() == table)
             {
-                return Err(Unproduced::refused("expected an emitted field"));
+                return Err(self.defect(ProducerDefect::Undeclared));
             }
         }
         let at = self
             .placement(self.subject)?
-            .ok_or_else(|| Unproduced::refused("missing terminal subject"))?;
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
         let via = self
             .schema
             .classes()
             .child(table)
-            .ok_or_else(|| Unproduced::refused("expected a disclosed emission"))?
+            .ok_or_else(|| self.defect(ProducerDefect::Undeclared))?
             .via;
         let writer = Terminal {
             via,

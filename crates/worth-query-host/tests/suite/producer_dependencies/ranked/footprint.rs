@@ -49,7 +49,7 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Entry::POSITION, |r| Footprint::Keys(vec![r]))
-        .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+        .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
         .produce::<Statement>(|r, id| {
             let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
             Ok(vec![r.output::<Posted>(source)?.unwrap()])
@@ -84,7 +84,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
         low: r as i64,
         high: r as i64 + 1,
     })
-    .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+    .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
     .produce::<Statement>(|_, _| Ok(Vec::new()))
     .open()
     .unwrap()
@@ -223,7 +223,7 @@ fn route(hinted: bool) -> Vec<u8> {
         builder.footprint(Entry::POSITION, |_| Footprint::All)
     };
     let home = builder
-        .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+        .produce::<Posted>(|r, id| Ok(r.field(id, Entry::AMOUNT)?))
         .produce::<Statement>(move |r, id| {
             log.lock().unwrap().push(r.rank()?.unwrap());
             let mut path = vec![r.output::<Posted>(id)?.unwrap()];

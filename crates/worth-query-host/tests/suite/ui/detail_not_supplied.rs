@@ -9,7 +9,7 @@ where
     P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, W::Row>,
     W: WorthPairProducer<Row: WorthSettledRow<Detail = i64>>,
 {
-    builder.produce_pairs::<W>(|_, _, _| Ok::<Option<OpenOf<W::Row>>, Unproduced>(None))
+    builder.produce_pairs::<W>(|_, _, _| Ok::<Option<OpenOf<W::Row>>, Unproduced<W::Refusal>>(None))
 }
 
 fn main() {}

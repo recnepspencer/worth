@@ -2,10 +2,10 @@
 
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{FieldId, FieldType, WorthBinaryValue};
-use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, Unproduced};
+use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, ProducerDefect, ProducerStop};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Value};
 
-use super::{refusal, Layouts};
+use super::{refusal::codec, Layouts};
 use crate::schema::EntityLayout;
 use crate::Error;
 
@@ -47,10 +47,8 @@ pub(super) fn links(
     Ok(links)
 }
 
-pub(super) fn exact(value: &Value) -> Result<IndexQuery, Unproduced> {
-    let key = value
-        .ordered_key()
-        .ok_or_else(|| Unproduced::refused("invalid ordered membership key"))?;
+pub(super) fn exact(value: &Value) -> Result<IndexQuery, ProducerStop> {
+    let key = value.ordered_key().ok_or(ProducerDefect::Codec)?;
     Ok(IndexQuery::Neighbor {
         end: Some(key.clone()),
         key,
@@ -59,14 +57,15 @@ pub(super) fn exact(value: &Value) -> Result<IndexQuery, Unproduced> {
     })
 }
 
-pub(super) fn bytes<T: WorthBinaryValue>(value: &T) -> Result<InlineBytes, Unproduced> {
-    InlineBytes::try_new(encode_column(value).map_err(refusal)?.into_vec()).map_err(refusal)
+pub(super) fn bytes<T: WorthBinaryValue>(value: &T) -> Result<InlineBytes, ProducerStop> {
+    let column = encode_column(value).map_err(codec)?;
+    Ok(InlineBytes::try_new(column.into_vec()).map_err(codec)?)
 }
 
-pub(super) fn stored<T: WorthBinaryValue>(raw: &[u8]) -> Result<T, Unproduced> {
-    decode_admitted(raw, DecodeBudget::STORED).map_err(refusal)
+pub(super) fn stored<T: WorthBinaryValue>(raw: &[u8]) -> Result<T, ProducerStop> {
+    Ok(decode_admitted(raw, DecodeBudget::STORED).map_err(codec)?)
 }
 
-pub(super) fn projected<T: FieldType>(value: Option<&Value>) -> Result<Option<T>, Unproduced> {
-    value.map(T::from_value).transpose().map_err(refusal)
+pub(super) fn projected<T: FieldType>(value: Option<&Value>) -> Result<Option<T>, ProducerStop> {
+    Ok(value.map(T::from_value).transpose().map_err(codec)?)
 }

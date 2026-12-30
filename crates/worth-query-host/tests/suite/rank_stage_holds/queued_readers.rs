@@ -37,10 +37,8 @@ fn finished(
     let Some(curl) = reads.follow(id, field, 0)? else {
         return Ok(false);
     };
-    // A second wake could repair a stale value. Refuse it on first use.
-    if reads.name_of(curl)?.is_some() {
-        return Err(Unproduced::refused("cut still named"));
-    }
+    // A second wake could repair a stale value. Reject it on first use.
+    assert_eq!(reads.name_of(curl)?, None, "cut still named");
     Ok(true)
 }
 

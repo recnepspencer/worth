@@ -27,8 +27,15 @@ impl From<worth_relational::Error> for Error {
             Rel::BrokenReference(b) => Self::BrokenReference(b),
             Rel::ContestedKey { row, subject } => Self::ContestedKey { row, subject },
             Rel::ProducerOrder { problem, path } => Self::ProducerOrder { problem, path },
-            Rel::Producer(reason) => Self::ProducerRefused {
-                reason: reason.into(),
+            Rel::ProducerRefused(refused) => refused_output(*refused),
+            Rel::ProducerDefect {
+                label,
+                subject,
+                defect,
+            } => Self::ProducerDefect {
+                producer: label.producer,
+                subject,
+                defect,
             },
             // One refusal shape for every authority decision, whichever
             // layer made it.
@@ -47,6 +54,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::Exec(_)
             | Rel::Merge(_)
             | Rel::Signal(_)
+            | Rel::IndexSource { .. }
             | Rel::UnknownBranch(_)
             | Rel::UnknownCommit(_)
             | Rel::UnknownTable(_)
@@ -86,7 +94,6 @@ impl From<worth_relational::Error> for Error {
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
             | Rel::DerivedCycle { .. }
-            | Rel::ProducerDefect { .. }
             | Rel::CoDisclosedGrant { .. }
             | Rel::Naming(_)
             | Rel::DuplicateBirth { .. }
@@ -113,6 +120,22 @@ impl From<worth_relational::Error> for Error {
             | Rel::GateRefused { .. }
             | Rel::Poisoned) => Self::Relational(Box::new(other)),
         }
+    }
+}
+
+/// The platform's own formulas refuse with a cause, every other output with
+/// the evidence of its producer.
+fn refused_output(refused: worth_relational::RefusedProducer) -> Error {
+    let Some(field) = refused.label.field else {
+        return Error::ProducerRefused(Box::new(super::RefusedProducer::new(refused)));
+    };
+    match refused.refusal.decode() {
+        Ok(cause) => Error::DerivedField {
+            row: refused.label.producer,
+            field,
+            cause,
+        },
+        Err(error) => error.into(),
     }
 }
 

@@ -1,8 +1,9 @@
 //! The row set is part of the settled value and participates in equality.
 //! Numeric table and aspect ids are stored in their canonical wire widths.
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProducerStop};
 use crate::rows::{StoredCell, PRESENCE};
+use crate::schema::ProducerDefect;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
@@ -163,7 +164,7 @@ impl DerivedReads<'_, '_> {
         table: TableId,
         key: InlineBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.stage(table, key, fields, None)
     }
 
@@ -178,7 +179,7 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
         mut witnesses: BTreeSet<EntityId>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         witnesses.insert(self.subject);
         for witness in &witnesses {
             // Wakes this writer when a witness goes.
@@ -196,9 +197,9 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
         witnesses: Option<StoredCell>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         if self.emission_failed {
-            return Err(Unproduced::refused("a previous emission failed"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         self.emission_failed = true;
         self.owns_rows()?;
@@ -206,19 +207,19 @@ impl DerivedReads<'_, '_> {
             || self.schema.witnessed(table) != witnesses.is_some()
             || self.emitted.rows.contains_key(&(table.get(), key.clone()))
         {
-            return Err(Unproduced::refused("undeclared or duplicate emitted row"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         let mut row = BTreeMap::new();
         row.extend(witnesses.map(|list| (PRESENCE.get(), list)));
         for (aspect, values) in fields {
             // Classified as it is captured, like every field a row stores.
-            let values = StoredCell::from_values(values)
-                .map_err(|_| Unproduced::refused("an emitted field exceeds the stored budget"))?;
+            let values =
+                StoredCell::from_values(values).map_err(|_| ProducerDefect::InvalidEmission)?;
             if aspect == PRESENCE
                 || self.schema.produces(aspect)
                 || row.insert(aspect.get(), values).is_some()
             {
-                return Err(Unproduced::refused("duplicate or derived emitted field"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
         }
         self.emitted.rows.insert((table.get(), key), row.into());
@@ -228,11 +229,9 @@ impl DerivedReads<'_, '_> {
 
     /// Each row of a producer with keyed children belongs to one child and
     /// leaves with it, so nothing would retire a row its root emitted.
-    fn owns_rows(&self) -> Result<(), Unproduced> {
+    fn owns_rows(&self) -> Result<(), ProducerStop> {
         if self.children_own_rows {
-            return Err(Unproduced::refused(
-                "only its keyed children emit a producer's rows",
-            ));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         Ok(())
     }
@@ -248,9 +247,8 @@ impl DerivedReads<'_, '_> {
         scheme: u32,
         role: u16,
         side: &D,
-    ) -> Result<crate::SplitLabel, Unproduced> {
-        (self.schema.split_label(scheme, role, side))
-            .map_err(|error| Unproduced::refused(error.to_string()))
+    ) -> Result<crate::SplitLabel, ProducerStop> {
+        (self.schema.split_label(scheme, role, side)).map_err(|_| ProducerDefect::Codec.into())
     }
 
     pub fn emit_link(
@@ -258,20 +256,20 @@ impl DerivedReads<'_, '_> {
         kind: u32,
         from: EmittedEndpoint,
         to: EmittedEndpoint,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         if self.emission_failed {
-            return Err(Unproduced::refused("invalid emission"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         self.emission_failed = true;
         self.owns_rows()?;
         let relation = self
             .schema
             .relation(kind)
-            .map_err(|_| Unproduced::refused("unknown link"))?;
+            .map_err(|_| ProducerDefect::InvalidEmission)?;
         let (a, b) = (relation.from(), relation.to());
         let bound = relation.linked_field();
         if self.schema.link_emitter(kind) != Some(self.output) {
-            return Err(Unproduced::refused("undeclared emitted link"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         for (table, endpoint) in [(a, &from), (b, &to)] {
             let valid = match endpoint {
@@ -290,19 +288,19 @@ impl DerivedReads<'_, '_> {
                 EmittedEndpoint::Live(id) => id.table() == table && self.exists(*id)?,
             };
             if !valid {
-                return Err(Unproduced::refused("unavailable emitted endpoint"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
         }
         if let Some((aspect, _)) = bound {
             let EmittedEndpoint::Local(key) = from else {
-                return Err(Unproduced::refused("a bound field requires a local source"));
+                return Err(ProducerDefect::InvalidEmission.into());
             };
             let slot = ((a.get(), key), aspect.get());
             if self.emitted.bound.insert(slot, to).is_some() {
-                return Err(Unproduced::refused("duplicate bound endpoint"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
         } else if !self.emitted.links.insert((kind, (from, to))) {
-            return Err(Unproduced::refused("duplicate emitted link"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         self.emission_failed = false;
         Ok(())
@@ -313,7 +311,7 @@ impl DerivedReads<'_, '_> {
         table: TableId,
         key: InlineBytes,
         plan: PlannedName,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let row = (table.get(), key);
         if self.emission_failed
             || self.schema.witnessed(table)
@@ -321,7 +319,7 @@ impl DerivedReads<'_, '_> {
             || self.emitted.names.insert(row, plan).is_some()
         {
             self.emission_failed = true;
-            return Err(Unproduced::refused("unknown or multiply named slot"));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         Ok(())
     }
@@ -332,7 +330,7 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         scheme: u32,
         occurrence: InlineBytes,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.plan(
             table,
             key,
@@ -347,7 +345,7 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         scheme: u32,
         occurrence: InlineBytes,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         // A renewal needs the whole pool's final lineage. Nonrecursive
         // ranked groups close together, just like unranked writers.
         let cuts = self.position.is_some()
@@ -357,9 +355,7 @@ impl DerivedReads<'_, '_> {
                 .is_none_or(|(_, decl)| self.schema.needs_rank_cuts(decl.group));
         if cuts || !self.schema.disclosed_output(table) || occurrence.as_bytes().is_empty() {
             self.emission_failed = true;
-            return Err(Unproduced::refused(
-                "expected a disclosed terminal birth with an occurrence",
-            ));
+            return Err(ProducerDefect::InvalidEmission.into());
         }
         self.plan(
             table,
@@ -375,15 +371,19 @@ impl DerivedReads<'_, '_> {
         parent: InlineBytes,
         rule: (u32, u16),
         side: &D,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let label = self.schema.split_label(rule.0, rule.1, side).map_err(|_| {
             self.emission_failed = true;
-            Unproduced::refused("invalid split label")
+            ProducerDefect::InvalidEmission
         })?;
         self.plan(table, key, PlannedName::Split(parent, label.into_key()))
     }
 
-    pub fn emit_retirement(&mut self, table: TableId, key: InlineBytes) -> Result<(), Unproduced> {
+    pub fn emit_retirement(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+    ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::Retire)
     }
 
@@ -392,7 +392,7 @@ impl DerivedReads<'_, '_> {
         table: TableId,
         key: InlineBytes,
         parents: BTreeSet<InlineBytes>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::Merge(parents))
     }
 
@@ -402,7 +402,7 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         keeper: InlineBytes,
         absorbed: BTreeSet<InlineBytes>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::MergeKeeping(keeper, absorbed))
     }
 }

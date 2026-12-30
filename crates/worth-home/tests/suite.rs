@@ -147,6 +147,7 @@ mod suite {
     mod rank_fence_locality;
     mod readiness_twins;
     mod recovery_scaling;
+    mod refusal_authors;
     mod refusal_twins;
     mod refused_reopen;
     mod reinstalled_rule_reconciliation;

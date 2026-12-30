@@ -367,8 +367,10 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
         Ok(0)
     });
     assert_eq!(
-        refused.unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        refused.unwrap_err().interruption(),
+        Some(worth_query_host::Stop::Execution(
+            ExecutionStop::BudgetExceeded
+        ))
     );
     let result = pin.ask_once::<Total>(dynamic(b"revoke"), |r, _| {
         r.row_dynamic(id)?;

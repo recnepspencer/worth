@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_query_decl::Violation;
 use worth_query_host::{
-    BranchId, ConflictKind, Error, ExecutionStop, Home, RamDisk, RamMedia, Session, MAIN,
+    BranchId, ConflictKind, Error, ExecutionStop, Home, RamDisk, RamMedia, Session, Stop, MAIN,
 };
 
 use super::{
@@ -117,7 +117,10 @@ fn a_rule_that_hides_its_overcharge_ends_the_preview_with_the_stop() {
                 refused.to_string().contains(&CEILING.to_string()),
                 "violates: {violates}, {refused:?}"
             );
-            assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+            assert_eq!(
+                refused.interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+            );
         }
         script.set(0, false);
     }

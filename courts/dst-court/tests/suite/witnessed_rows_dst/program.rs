@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::*;
-use worth_query_host::{Below, Home, HomeConfig, RamDisk, RamMedia, Reached, Unproduced};
+use worth_query_host::{Below, Home, HomeConfig, RamDisk, RamMedia, Reached};
 
 #[derive(WorthSchema)]
 #[worth(entity = "works.container")]
@@ -65,9 +65,30 @@ pub struct Placed {
 #[worth(index = "works.areas", on = Placed, spatial(root; area))]
 pub struct Areas;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "works.unplaced")]
+pub enum Unplaced {
+    #[worth(say = "no pose")]
+    NoPose,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "works.apart")]
+pub enum Apart {
+    #[worth(say = "no fit")]
+    NoFit,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "works.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "no price")]
+    NoPrice,
+}
+
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "works.place", root = Root, start = Root::CONTAINER, inward = Inner,
+    paths = "works.place", refusal = Unplaced, root = Root, start = Root::CONTAINER, inward = Inner,
     steps = Members, row = Placed, max_depth = 16,
     reads(Member::OFFSET, Member::LABEL), linked(Supplied, Recipe::WEIGHT)
 )]
@@ -80,7 +101,7 @@ pub struct Close {
     pub right: SettledRef<Placed>,
     pub weight: i64,
     #[worth(sensitive)]
-    pub price: Detailed<i64>,
+    pub price: Detailed<i64, Unpriced>,
 }
 
 #[derive(worth_query_decl::WorthReads)]
@@ -89,7 +110,7 @@ pub struct FindCloseDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "works.find_close", left = Areas, right = Areas, row = Close, pad = 1.0,
+    pairs = "works.find_close", refusal = Apart, left = Areas, right = Areas, row = Close, pad = 1.0,
     reads(Placed::POSE, Placed::MEMBER), detail = FindCloseDetail,
     linked(Supplied, Recipe::WEIGHT)
 )]
@@ -124,7 +145,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
             placed.fetch_add(1, Ordering::Relaxed);
             let offset = reads.field(at.step, Member::OFFSET)?;
             if offset < 0 {
-                return Err(Unproduced::refused("no pose"));
+                return Err(Unplaced::NoPose.into());
             }
             let weight = reads.linked_field::<Supplied, _, _>(at.step, Recipe::WEIGHT)?;
             let (above, trail) = at.parent.map_or((0, 1), |p| (p.pose, p.trail));
@@ -150,7 +171,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                     weight += own.unwrap_or(0);
                 }
                 match poses % UNFIT {
-                    0 => Err(Unproduced::refused("no fit")),
+                    0 => Err(Apart::NoFit.into()),
                     // Some neighbours are not worth a row.
                     1 => Ok(None),
                     _ => Ok(Some(CloseOpen { weight })),
@@ -163,7 +184,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                     let member = reads.field(end, Placed::MEMBER)?;
                     let cost = reads.field(member, Member::COST)?;
                     if cost < 0 {
-                        return Err(Unproduced::refused("no price"));
+                        return Err(Unpriced::NoPrice.into());
                     }
                     price += cost;
                 }

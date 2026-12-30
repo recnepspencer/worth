@@ -5,7 +5,9 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
-use worth_query_host::{Draft, HomeBuilder, NamePlan, ProducerReads, RowSet, Unproduced};
+use worth_query_host::{
+    Draft, HomeBuilder, NamePlan, ProducerReads, ProducerStop, RowSet, Unproduced,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity="tiling.tile",disclosed_with=Track)]
@@ -215,7 +217,7 @@ fn fill(
     r: &mut ProducerReads<'_, Fill>,
     (id, track): (EntityRef<Tile>, EntityRef<Track>),
     rows: &mut RowSet<Fill>,
-) -> Result<Vec<u64>, Unproduced> {
+) -> Result<Vec<u64>, ProducerStop> {
     let (start, end) = (r.field(id, Tile::START)?, r.field(id, Tile::END)?);
     let half = (end - start) / 2;
     for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + half)] {
@@ -250,7 +252,7 @@ fn buckets<
 >(
     r: &mut ProducerReads<'_, C>,
     track: EntityRef<Track>,
-) -> Result<Vec<EntityRef<Bucket>>, Unproduced> {
+) -> Result<Vec<EntityRef<Bucket>>, ProducerStop> {
     let mut all = Vec::new();
     let mut after = i64::MIN;
     // One bucket per time, so each strict successor is the next bucket.
@@ -311,7 +313,7 @@ fn seal(
     r: &mut ProducerReads<'_, Seal>,
     id: EntityRef<Piece>,
     rows: &mut RowSet<Seal>,
-) -> Result<u64, Unproduced> {
+) -> Result<u64, ProducerStop> {
     let track = r.field(id, Piece::TRACK)?;
     let (start, end) = (r.field(id, Piece::START)?, r.field(id, Piece::END)?);
     plan.run(Writer::Seal, r, (track, start));
@@ -354,7 +356,7 @@ fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
             let track = r.field(id, Tile::TRACK)?;
             let at = (track, r.field(id, Tile::START)?);
             tiles.run(Writer::Fill, r, at);
-            fill(r, (id, track), rows)
+            Ok(fill(r, (id, track), rows)?)
         })
         .produce_rows::<Roll>(move |r, track, rows| {
             roll.run(Writer::Roll, r, (track, 0));
@@ -370,7 +372,7 @@ fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
 fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, Error> {
     let capped = plan.clone();
     terminals(ranked(disk, workers, plan), plan)
-        .produce_rows::<Seal>(move |r, id, rows| seal(&capped, r, id, rows))
+        .produce_rows::<Seal>(move |r, id, rows| Ok(seal(&capped, r, id, rows)?))
         .open()
         .map(|(home, _)| home)
 }

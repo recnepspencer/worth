@@ -67,9 +67,16 @@ pub struct PlacedPath {
 #[worth(index = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
 pub struct ProjectedAreas;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "assembly.unplaced")]
+pub enum Unplaced {
+    #[worth(say = "missing pose")]
+    MissingPose,
+}
+
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "assembly.place", root = Root, start = Root::CONTAINER,
+    paths = "assembly.place", refusal = Unplaced, root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Overrides),reads(Step::OFFSET,Override::SUBSTITUTE),linked(Supply,Step::OFFSET)
 )]
 pub struct PlacePaths;
@@ -86,9 +93,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{
-    Below, Home, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason, Unproduced,
-};
+use worth_query_host::{Below, Home, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason};
 
 #[derive(WorthAction)]
 #[worth(
@@ -123,7 +128,7 @@ pub(in crate::suite) fn open_with(
             count.fetch_add(1, Ordering::Relaxed);
             let offset = reads.field(at.step, Step::OFFSET)?;
             if offset < 0 {
-                return Err(Unproduced::refused("missing pose"));
+                return Err(Unplaced::MissingPose.into());
             }
             let size = reads
                 .linked_field::<Supply, _, _>(at.step, Step::OFFSET)?
@@ -191,8 +196,8 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
         assert!(hits.is_empty());
         assert_eq!(gaps.len(), 4);
         assert_eq!(
-            gaps[0].reason,
-            UndecidedReason::Refused("missing pose".into())
+            gaps[0].refusal::<PlacePaths>().unwrap(),
+            Some(Unplaced::MissingPose)
         );
         assert!(gaps[1..]
             .iter()
@@ -219,7 +224,7 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
 }
 
 worth_program! {
-    pub struct Unplaced;
+    pub struct Pathless;
     name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
     indexes: [Members,Overrides], actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -229,7 +234,7 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
     use crate::suite::directory_open::{image, in_directory};
     use worth_query_host::{DirectoryMode, Error};
     in_directory("path-declarations", |path| {
-        let (home, _) = Home::<Unplaced>::directory(path, DirectoryMode::CreateOnly, config())
+        let (home, _) = Home::<Pathless>::directory(path, DirectoryMode::CreateOnly, config())
             .open()
             .unwrap();
         let who = principal(&home, "editor", EDITOR);

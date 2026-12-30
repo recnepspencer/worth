@@ -3,6 +3,7 @@
 use worth_exec::{ExecutionStop, Work};
 use worth_id::RefusalKind;
 use worth_query_decl::NoRefusal;
+use worth_relational::Stop;
 
 use super::{Call, Confined, Error};
 
@@ -20,9 +21,9 @@ pub enum Demanded<R> {
 
 impl<R> From<Error> for Demanded<R> {
     fn from(error: Error) -> Self {
-        match error.stop() {
-            Some(stop) => Self::Stopped(stop),
-            None => Self::Host(error),
+        match error.interruption() {
+            Some(Stop::Execution(stop)) => Self::Stopped(stop),
+            Some(Stop::Storage) | None => Self::Host(error),
         }
     }
 }
@@ -107,7 +108,7 @@ impl Call<'_> {
     }
 
     fn refused(&self, error: &Error) {
-        if let Some(stop) = error.stop() {
+        if let Some(Stop::Execution(stop)) = error.interruption() {
             return self.stopped(stop);
         }
         // A typed child refused before observing the requested data. A

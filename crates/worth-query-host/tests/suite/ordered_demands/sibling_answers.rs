@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use worth_query_host::{
     ChargedBytes, Confined, Demanded, Error, ExecutionStop, Home, MemoBudget, MeterReading,
-    RamDisk, RamMedia, Reading, Usage, Work,
+    RamDisk, RamMedia, Reading, Stop, Usage, Work,
 };
 
 use super::program::{
@@ -35,7 +35,7 @@ const fn child(own: u64, shares: bool, refuses: bool) -> Child {
 }
 
 /// How the request ended, and what the parent had spent by then.
-type Outcome = (Result<u64, Option<ExecutionStop>>, u64);
+type Outcome = (Result<u64, Option<Stop>>, u64);
 
 fn charge(work: &Work, units: u64) -> Result<(), Error> {
     Ok(work.charge(units, ChargedBytes::ZERO)?)
@@ -118,13 +118,13 @@ fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -
         spent = ctx.work().ledger().work_units();
         Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
 #[test]
 fn an_answer_a_later_sibling_ran_ahead_for_is_paid_for_by_the_first_to_need_it() {
-    let refused = Err(Some(ExecutionStop::BudgetExceeded));
+    let refused = Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)));
     let line = [
         child(1, false, false),
         child(3, true, true),
@@ -213,9 +213,15 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
             spent = work.ledger().work_units();
             Ok(answer?)
         });
-        (ran.map(|(answer, _)| answer).map_err(|e| e.stop()), spent)
+        (
+            ran.map(|(answer, _)| answer).map_err(|e| e.interruption()),
+            spent,
+        )
     };
-    assert_eq!(run(0, 3), (Err(Some(ExecutionStop::BudgetExceeded)), 3));
+    assert_eq!(
+        run(0, 3),
+        (Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded))), 3)
+    );
     assert_eq!(run(2, 3), run(0, 3));
     assert_eq!(run(0, 4), (Ok(7), 4));
     assert_eq!(run(2, 4), run(0, 4));
@@ -277,13 +283,13 @@ fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
         spent = ctx.work().ledger().work_units();
         Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
 #[test]
 fn an_answer_computed_again_after_its_eviction_is_paid_for_again() {
-    let refused = Err(Some(ExecutionStop::BudgetExceeded));
+    let refused = Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)));
     assert_eq!(evicted_outcome(0, 2, 1), (refused, 2));
     assert_eq!(evicted_outcome(0, 3, 1), (Ok(1), 3));
     // In one unit, the second child's run ahead does not fit and runs again.
@@ -361,7 +367,7 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
         spent = ctx.work().ledger().work_units();
         Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
@@ -418,9 +424,12 @@ fn a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit() {
             })?)
         })
         .map(|(answer, _)| answer)
-        .map_err(|error| error.stop())
+        .map_err(|error| error.interruption())
     };
     let serial = run(0);
-    assert_eq!(serial, Err(Some(ExecutionStop::BudgetExceeded)));
+    assert_eq!(
+        serial,
+        Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)))
+    );
     assert_eq!(run(3), serial);
 }

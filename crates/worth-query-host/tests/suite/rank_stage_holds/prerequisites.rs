@@ -69,8 +69,7 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
     builder
         .produce::<Measure>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
         .produce_rows::<Plane>(|r, id, rows| {
-            let measure = r.output::<Measure>(id)?;
-            let measure = measure.ok_or_else(|| Unproduced::refused("unmeasured plank"))?;
+            let measure = r.output::<Measure>(id)?.expect("a measured plank");
             let position = r.field(id, Plank::POSITION)?;
             let curl = PlanKey::number(position);
             let slot = rows.put(curl, NewShaving { length: measure })?;

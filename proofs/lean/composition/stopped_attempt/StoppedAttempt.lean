@@ -60,7 +60,17 @@ Modeled Rust paths
 Assumptions
   The caller supplies the first refusal in publication order and the
   visibility predicate for one pinned view. Each author stands for a
-  producer and subject pair. Payloads remain opaque until Decode.
+  producer and subject pair, and for a keyed child also for the rows and the
+  payload policy that disclose what it settles: an author is visible when all
+  of them are. crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::sees
+  decides that, and
+  crates/worth-query-host/tests/suite/refusal_audience.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
+  drives it. Payloads remain opaque until Decode.
+  A held or observed fault is one the reader may be told: always a stop of
+  the request itself, and a storage fault only of an author it sees.
+  crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::latched
+  holds back the rest, which are then judged as hidden refusals.
+  crates/worth-home/tests/suite/refusal_authors.rs::a_hidden_storage_fault_is_not_told_apart_from_a_hidden_refusal
   Mutants invent a fault, replace the latch, relabel an upstream answer,
   authorize the reader instead, or accept undecided evidence.
   Callbacks are arbitrary deterministic continuations over what they were
@@ -84,7 +94,7 @@ Unmodeled Rust paths
   compares with a serial run. Parallel sibling isolation, covered by the Rust memo witness.
 
 Rust witnesses:
-  crates/worth-relational/tests/suite/refusal_reporting.rs::author_visibility_and_fault_order_replay_the_proved_vector
+  crates/worth-home/tests/suite/refusal_authors.rs::a_refused_commit_replays_the_proved_refusal_vector
   crates/worth-query-decl/tests/suite/producer_refusals.rs::disclosed_checks_replay_the_proved_vector
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-home/tests/suite/lent_work.rs::handling_lent_work_replays_the_proved_vector

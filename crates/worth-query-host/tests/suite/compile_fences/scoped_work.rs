@@ -3,16 +3,19 @@ use super::declared::*;
 use worth_query_decl::{EntityRef, NoRefusal};
 use worth_query_host::{
     ChargedBytes, Demanded, Diagnostics, Error, Home, JobContext, ProducerReads, ProducerStats,
-    Reading, Unproduced,
+    ProducerStop, Reading,
 };
 
 #[test]
 fn a_producer_may_read_and_charge_inside_its_lent_work() {
-    fn cost(reads: &mut ProducerReads<'_, Cost>, task: EntityRef<Task>) -> Result<i64, Unproduced> {
-        Ok(reads.with_work(|reads, work| {
+    fn cost(
+        reads: &mut ProducerReads<'_, Cost>,
+        task: EntityRef<Task>,
+    ) -> Result<i64, ProducerStop> {
+        reads.with_work(|reads, work| {
             work.charge(1, ChargedBytes::ZERO)?;
-            Ok(reads.field(task, Task::COST)?)
-        })?)
+            reads.field(task, Task::COST)
+        })
     }
     let _ = cost;
 }

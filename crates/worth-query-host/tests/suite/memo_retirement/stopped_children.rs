@@ -2,7 +2,7 @@
 //! request itself stopped: every enclosing demand refuses with the stop,
 //! typed or not, and none of them is kept. A nested scope's stop is its own.
 
-use worth_query_host::{ChargedBytes, Demanded, ExecutionStop, JobContext};
+use worth_query_host::{ChargedBytes, Demanded, ExecutionStop, JobContext, Stop};
 
 use super::*;
 use crate::suite::fixture::budget;
@@ -87,9 +87,13 @@ fn a_childs_budget_stop_ends_every_demand_that_handles_it() {
             answer = Some(quoted(ctx, typed, || ctx.charge(6, 0).map(|()| CHILD)));
             Ok(())
         });
-        let stop = Some(ExecutionStop::BudgetExceeded);
-        assert_eq!(answer.unwrap().unwrap_err().stop(), stop, "typed: {typed}");
-        assert_eq!(run.unwrap_err().stop(), stop);
+        let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
+        assert_eq!(
+            answer.unwrap().unwrap_err().interruption(),
+            stop,
+            "typed: {typed}"
+        );
+        assert_eq!(run.unwrap_err().interruption(), stop);
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         afterwards(&presser, typed);
     }
@@ -111,9 +115,13 @@ fn a_childs_cancel_ends_every_demand_that_handles_it() {
             }));
             Ok(())
         });
-        let stop = Some(ExecutionStop::Cancelled);
-        assert_eq!(answer.unwrap().unwrap_err().stop(), stop, "typed: {typed}");
-        assert_eq!(run.unwrap_err().stop(), stop);
+        let stop = Some(Stop::Execution(ExecutionStop::Cancelled));
+        assert_eq!(
+            answer.unwrap().unwrap_err().interruption(),
+            stop,
+            "typed: {typed}"
+        );
+        assert_eq!(run.unwrap_err().interruption(), stop);
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         afterwards(&presser, typed);
     }
@@ -177,15 +185,15 @@ fn hidden_stop(nested: bool) {
                         charge_outer()
                     }
                 });
-                immediate = answer.as_ref().err().and_then(Error::stop);
+                immediate = answer.as_ref().err().and_then(Error::interruption);
                 answer
             });
             let stop = match cancels {
-                true => Some(ExecutionStop::Cancelled),
-                false => Some(ExecutionStop::BudgetExceeded),
+                true => Some(Stop::Execution(ExecutionStop::Cancelled)),
+                false => Some(Stop::Execution(ExecutionStop::BudgetExceeded)),
             };
             assert_eq!(immediate, stop);
-            assert_eq!(run.unwrap_err().stop(), stop);
+            assert_eq!(run.unwrap_err().interruption(), stop);
             assert_eq!(home.memo_stats().unwrap().resident, 0, "typed: {typed}");
             afterwards(&presser, typed);
         }
@@ -241,9 +249,9 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
                 }
             };
             let ended = job.run(|ctx| quoted(ctx, typed, || weigh(ctx)));
-            observed.push(match ended.map_err(|refused| refused.stop()) {
+            observed.push(match ended.map_err(|refused| refused.interruption()) {
                 Ok(_) => 0,
-                Err(Some(ExecutionStop::NestedBudgetExceeded)) => 1,
+                Err(Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded))) => 1,
                 Err(Some(_)) => 2,
                 Err(None) => panic!("the child refused for no stop"),
             });
@@ -300,8 +308,8 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
                         sync.wait();
                     }
                     assert_eq!(
-                        local.unwrap_err().stop(),
-                        Some(ExecutionStop::NestedBudgetExceeded)
+                        local.unwrap_err().interruption(),
+                        Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded))
                     );
                     Ok(0)
                 },
@@ -332,9 +340,9 @@ fn competing_job_stops_keep_the_first() {
             drop(ctx.charge(6, 0));
             Ok(())
         });
-        observed.push(match result.unwrap_err().stop() {
-            Some(ExecutionStop::BudgetExceeded) => 1,
-            Some(ExecutionStop::Cancelled) => 2,
+        observed.push(match result.unwrap_err().interruption() {
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded)) => 1,
+            Some(Stop::Execution(ExecutionStop::Cancelled)) => 2,
             other => panic!("unexpected stop {other:?}"),
         });
     }

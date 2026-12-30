@@ -7,7 +7,7 @@ pub use capabilities::{
     Departures, Disputes, EarlierPresence, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked,
     Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming,
     ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction,
-    RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier, WorthReadSet,
+    RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier, WorthCheck, WorthReadSet,
 };
 mod assemble;
 mod assembled;
@@ -91,11 +91,12 @@ pub trait WorthProgram:
     fn authorization() -> BranchAuthorization;
 }
 
-pub use detail::{DetailField, DetailPayload, Detailed, NoDetail};
+pub use detail::{DetailPayload, Detailed, NoDetail};
 pub use pair::{PairDecl, WorthPairProducer};
 pub use path::{PathDecl, WorthPathProducer};
 pub use settled::{
-    DetailOf, EndRef, JoinEnd, OpenOf, SettledDecl, SettledKey, SettledRef, WorthSettledRow,
+    DetailOf, DetailRefusalOf, EndRef, JoinEnd, OpenOf, SettledDecl, SettledKey, SettledRef,
+    WitnessedProducer, WorthSettledRow,
 };
 
 mod address;

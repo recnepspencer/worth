@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_decl::NoRefusal;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
@@ -53,7 +54,7 @@ fn run_layers(count: u64) -> u64 {
             let probe = IndexProbe::overlapping(r.field(id, Booking::AREA)?).unwrap();
             let hits = r.probe::<Areas>(track, &probe)?;
             gate.rendezvous(2);
-            Ok::<_, Unproduced>(extra + hits.len() as u64)
+            Ok::<_, Unproduced<NoRefusal>>(extra + hits.len() as u64)
         }
     };
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());

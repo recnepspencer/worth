@@ -49,8 +49,7 @@ fn a_miss_that_survives_the_strict_prefix_still_refuses() {
     for plan in [Plan::Serial, Plan::FirstPair, Plan::Independent] {
         let result = run(plan, 30);
         assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason })
-            if reason.as_ref() == "no predecessor spans"),
+            matches!(&result, Err(Error::ProducerRefused(refused)) if refused.of::<Summarize>().unwrap().unwrap() == Unsummarized::NoPredecessorSpans),
             "{plan:?} {result:?}"
         );
     }
@@ -67,9 +66,7 @@ fn deferred_attempts_match_the_prefix_trace() {
     .map(|(plan, start)| {
         let calls = Calls::default();
         let answer = match execute(plan, start, calls.clone()) {
-            Err(Error::ProducerRefused { reason }) if reason.as_ref() == "no predecessor spans" => {
-                0
-            }
+            Err(Error::ProducerRefused(refused)) if refused.of::<Summarize>().is_some() => 0,
             other => other.unwrap(),
         };
         let calls = calls.lock().unwrap();

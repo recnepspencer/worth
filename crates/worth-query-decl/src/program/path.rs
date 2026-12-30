@@ -66,8 +66,9 @@ impl PathDecl {
 }
 
 // v2-guard: law-trait
-pub trait WorthPathProducer: crate::WorthReadSet + Sized + 'static {
-    const NAME: &'static str;
+pub trait WorthPathProducer:
+    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+{
     const PATHS: PathDecl;
     type Root: WorthEntity;
     type Container: WorthEntity;

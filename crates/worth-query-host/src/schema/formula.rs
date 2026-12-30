@@ -14,13 +14,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{admit_written, EntityDecl, Formula, FormulaRead, ProgramDecl, RowScope};
+use worth_query_decl::{
+    admit_written, EntityDecl, Formula, FormulaCause, FormulaRead, ProgramDecl, RowScope,
+};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, SchemaBuilder, Unproduced,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,
+    ProducerStop, Refusal, SchemaBuilder, Unproduced,
 };
 use worth_value::Value;
 
 use super::entity::FieldSlot;
+use super::projection::codec;
 use super::{aspect_id, EntityLayout};
 use crate::Error;
 
@@ -61,6 +65,10 @@ pub(super) fn lower_formulas(
         let cells = Arc::new(row_cells(entities, entity, layouts)?);
         for (index, field) in entity.field_decls().iter().enumerate() {
             let cells = Arc::clone(&cells);
+            let label = ProducerLabel {
+                producer: entity.name(),
+                field: Some(field.name()),
+            };
             let aspect = cells.values.get(index).map(|slot| slot.aspect);
             let aspect = aspect.ok_or(Error::unsupported(field.name(), "a declared field"));
             if let Some(formula) = program.derivation(entity.name(), index).cloned() {
@@ -78,11 +86,12 @@ pub(super) fn lower_formulas(
                     .collect();
                 builder = builder.derived(
                     DerivedDecl::tracked(aspect?, move |reads, row| {
-                        let value = settle(reads, row, &formula, &cells)?;
-                        Ok(DerivedOutput::Inline(vec![
-                            value.map_err(Unproduced::refused)?
-                        ]))
+                        match settle(reads, row, &formula, &cells)? {
+                            Ok(value) => Ok(DerivedOutput::Inline(vec![value])),
+                            Err(cause) => Err(Unproduced::Refused(Refusal::encode(&cause)?)),
+                        }
                     })
+                    .labelled(label)
                     .formula(inputs),
                 );
             } else if field.formula().is_some() {
@@ -99,6 +108,7 @@ pub(super) fn lower_formulas(
                         let value = settle(reads, row, &formula, &cells)?;
                         Ok(DerivedOutput::Inline(value.into_iter().collect()))
                     })
+                    .labelled(label)
                     .formula(inputs),
                 );
             }
@@ -154,20 +164,22 @@ pub(super) fn value(
     reads: &mut DerivedReads<'_, '_>,
     row: EntityId,
     slot: Option<&FieldSlot>,
-) -> Result<Option<Value>, Unproduced> {
-    let slot = slot.ok_or_else(|| Unproduced::refused("a formula read past the row's fields"))?;
+) -> Result<Option<Value>, ProducerStop> {
+    // Admission bound every read to a field of its row.
+    let slot = slot.ok_or(ProducerDefect::Undeclared)?;
     let cell = reads.get(row, slot.aspect)?;
-    slot.value(cell.as_deref().unwrap_or_default())
-        .map_err(refused)
+    Ok(slot
+        .value(cell.as_deref().unwrap_or_default())
+        .map_err(codec)?)
 }
 
 /// `formula`'s value over the operands `operand` reads, each once, in the
-/// order it names them; `Ok(Err(reason))` when it fails to evaluate. The
+/// order it names them; `Ok(Err(cause))` when it fails to evaluate. The
 /// commit's settlement and an attempt's own reads both evaluate here.
 pub(crate) fn evaluate<E>(
     formula: &Formula,
     mut operand: impl FnMut(FormulaRead) -> Result<Option<Value>, E>,
-) -> Result<Result<Value, String>, E> {
+) -> Result<Result<Value, FormulaCause>, E> {
     // Keep unary and binary operands on the stack. All reads still
     // precede evaluation, in the admitted order, even on a missing value.
     Ok(match formula.reads() {
@@ -190,7 +202,7 @@ fn settle(
     row: EntityId,
     formula: &Formula,
     cells: &RowCells,
-) -> Result<Result<Value, String>, Unproduced> {
+) -> Result<Result<Value, FormulaCause>, ProducerStop> {
     let mut owner = None;
     evaluate(formula, |read| match read {
         FormulaRead::Own(index) => value(reads, row, cells.values.get(index)),
@@ -231,20 +243,9 @@ fn written(
         }
     });
     if let Some(error) = failed {
-        return Err(error);
+        return Err(error.into());
     }
-    admitted.map_err(|error| {
-        let name = entity.field_decls().get(field).map_or("", |f| f.name());
-        Unproduced::refused(format!(
-            "the formula of `{}.{name}`: {}",
-            entity.name(),
-            error.reason()
-        ))
-    })
-}
-
-pub(super) fn refused(error: impl std::fmt::Display) -> Unproduced {
-    Unproduced::refused(error.to_string())
+    admitted.or_else(|error| Err(Unproduced::Refused(Refusal::encode(&error.cause())?)))
 }
 
 /// The fields a write names: what its writer supplied, whatever the row

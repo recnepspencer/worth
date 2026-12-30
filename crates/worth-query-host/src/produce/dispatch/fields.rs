@@ -1,11 +1,16 @@
 use super::{
-    d, denied, EarlierReads, EntityRef, Op, ProducerReads, Source, Unproduced, WorthEntity,
-    WorthRelation,
+    d, EarlierReads, EntityRef, Op, ProducerDefect, ProducerReads, ProducerStop, Source,
+    WorthEntity, WorthRelation,
 };
-use crate::produce::{fetch, reads::OTHER_DECLARATION, refusal};
+use crate::produce::{fetch, refusal::codec};
 use d::{FieldRef, FieldType, JoinEnd, ProducerDecl};
 use worth_id::EntityId;
 use worth_value::Value;
+
+/// The program declares every layout and field a capability names.
+fn undeclared<E>(_: E) -> ProducerDefect {
+    ProducerDefect::Undeclared
+}
 
 impl<C> ProducerReads<'_, C> {
     /// Read one placed field. The row kind fixes the handle even for a
@@ -14,43 +19,43 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         row: E::Ref,
         field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced>
+    ) -> Result<T, ProducerStop>
     where
         C: d::ReadsField<E, I>,
     {
-        let Value::Entity(id) = row.to_value().map_err(refusal)? else {
-            return Err(denied());
-        };
-        self.column::<E, T, I>(id, field, Op::Field(field.id()))
+        match row.to_value() {
+            Ok(Value::Entity(id)) => self.column::<E, T, I>(id, field, Op::Field(field.id())),
+            // A handle is an entity by construction.
+            _ => self.call(Op::Field(field.id()), None, |_| {
+                Err(ProducerDefect::Codec.into())
+            }),
+        }
     }
     fn column<E: JoinEnd, T: FieldType, const I: u16>(
         &mut self,
         id: EntityId,
         field: FieldRef<E, T, I>,
         op: Op,
-    ) -> Result<T, Unproduced> {
+    ) -> Result<T, ProducerStop> {
         self.call(op, Some(id), |source| {
             let layouts = match source {
                 Source::Ordinary(r) => {
                     if r.inputs.declared.get(&id.table()) != Some(&E::END) {
-                        return Err(source.refuse(OTHER_DECLARATION));
+                        return Err(source.refuse(ProducerDefect::Undeclared));
                     }
                     if T::CONTENT.labels && !r.inputs.labels.contains(&field.id()) {
-                        return Err(r
-                            .reads
-                            .borrow_mut()
-                            .refuse_standing("declare labels(Entity::FIELD) to read a label"));
+                        return Err(source.refuse(ProducerDefect::Undeclared));
                     }
                     &r.inputs.layouts
                 }
                 Source::Pair { inputs, .. } => &inputs.layouts,
                 Source::Path { inputs, .. } => &inputs.layouts,
             };
-            let layout = fetch::layout(layouts, E::ROW_NAME).map_err(refusal)?;
+            let layout = fetch::layout(layouts, E::ROW_NAME).map_err(undeclared)?;
             if id.table() != layout.table || !layout.holds_fields_of::<E>() {
-                return Err(source.refuse(OTHER_DECLARATION));
+                return Err(source.refuse(ProducerDefect::Undeclared));
             }
-            let slot = layout.slot(field.index()).map_err(refusal)?;
+            let slot = layout.slot(field.index()).map_err(undeclared)?;
             let cell = match source {
                 Source::Ordinary(r) => r.reads.borrow_mut().get(id, slot.aspect)?,
                 Source::Pair {
@@ -63,13 +68,13 @@ impl<C> ProducerReads<'_, C> {
             };
             let value = slot
                 .value(cell.as_deref().unwrap_or_default())
-                .map_err(refusal)?;
+                .map_err(codec)?;
             if let (Source::Path { references, .. }, Some(Value::Entity(target))) =
                 (source, value.as_ref())
             {
                 references.insert(*target);
             }
-            T::read_slot(value.as_ref(), field.name()).map_err(refusal)
+            Ok(T::read_slot(value.as_ref(), field.name()).map_err(codec)?)
         })
     }
     /// The settled result, independently of permission to inspect its source.
@@ -77,7 +82,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, d::FormulaField<T>, I>,
-    ) -> Result<Option<T>, Unproduced>
+    ) -> Result<Option<T>, ProducerStop>
     where
         C: d::EvaluatesField<E, I>,
     {
@@ -86,7 +91,7 @@ impl<C> ProducerReads<'_, C> {
                 .layout(id)?
                 .evaluated
                 .get(&field.index())
-                .ok_or_else(denied)?;
+                .ok_or(ProducerDefect::Undeclared)?;
             let cell = r.reads.borrow_mut().get(id.id(), aspect)?;
             fetch::projected(cell.as_deref().and_then(|v| v.first()))
         })
@@ -95,7 +100,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced>
+    ) -> Result<Option<T>, ProducerStop>
     where
         C: d::ReadsLinked<(R,), I>,
     {
@@ -106,7 +111,7 @@ impl<C> ProducerReads<'_, C> {
                     .iter()
                     .find(|(d, _)| *d == input)
                     .map(|(_, l)| *l)
-                    .ok_or_else(denied)
+                    .ok_or(ProducerDefect::Undeclared)
             };
             let value = match s {
                 Source::Ordinary(r) => return r.linked::<R, T>(from, input, true, None),
@@ -132,7 +137,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         from: EntityRef<R::From>,
         field: FieldRef<S::From, T, I>,
-    ) -> Result<Option<T>, Unproduced>
+    ) -> Result<Option<T>, ProducerStop>
     where
         C: d::ReadsLinked<(R, S), I>,
     {
@@ -151,7 +156,7 @@ impl<C> ProducerReads<'_, C> {
         from: EntityRef<R::From>,
         key: &[u8],
         field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Unproduced>
+    ) -> Result<Option<T>, ProducerStop>
     where
         C: d::ReadsLinked<(R, E, ()), I>,
     {
@@ -166,7 +171,7 @@ impl<C> EarlierReads<'_, C> {
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced>
+    ) -> Result<T, ProducerStop>
     where
         C: d::ReadsEarlierField<E, I>,
     {

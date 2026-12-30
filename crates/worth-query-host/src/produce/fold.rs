@@ -5,7 +5,7 @@ use crate::{schema::aspect_id, Error};
 use worth_query_decl::{
     decode_atomic, encode_atomic, FoldSubject, ReleasedFold, WorthEntity, WorthFold,
 };
-use worth_relational::{AspectDecl, DerivedDecl, FoldLine, FoldNode, Unproduced};
+use worth_relational::{AspectDecl, DerivedDecl, FoldLine, FoldNode};
 
 impl ProducerRegistry {
     pub(crate) fn fold<F: WorthFold<Audience = ReleasedFold>>(&mut self) {
@@ -27,7 +27,7 @@ impl ProducerRegistry {
                     node,
                     edge,
                     move |driver, inputs| {
-                        let denied = || Unproduced::refused("release unavailable");
+                        let denied = || worth_relational::Error::ReleaseUnavailable;
                         settlement.confine(
                             |_| denied(),
                             || {
@@ -49,12 +49,11 @@ impl ProducerRegistry {
                                     row: inputs.row,
                                     lines,
                                 };
-                                let unavailable = |_| worth_relational::Error::ReleaseUnavailable;
                                 let answer = driver
                                     .released(
                                         node,
-                                        |v| F::project_node(v).map_err(unavailable),
-                                        |v| F::project_edge(v).map_err(unavailable),
+                                        |v| F::project_node(v).map_err(|_| denied()),
+                                        |v| F::project_edge(v).map_err(|_| denied()),
                                     )
                                     .map_err(|_| denied())?;
                                 encode_atomic(&answer).map_err(|_| denied())

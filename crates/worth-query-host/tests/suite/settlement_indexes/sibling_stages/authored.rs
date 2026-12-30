@@ -359,7 +359,7 @@ fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error>
         .produce::<Bounds>(|r, id| Ok(r.field(id, Booking::END)? as u64))
         .produce::<Charge>(move |r, id| {
             charged.lock().unwrap().push(id);
-            r.field(id, Task::VALUE)
+            Ok(r.field(id, Task::VALUE)?)
         })
         .open()?
         .0;

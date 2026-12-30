@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use worth_home::{CommitOutcome, Home, HomeConfig};
 use worth_id::HomeId;
+use worth_relational::Stop;
 use worth_relational::{ConflictReason, Error, ObservationRevision, Tx, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, ManualClock, MonotonicInstant, SystemClock, Timestamp};
@@ -172,7 +173,10 @@ fn cancellation_under_the_writer_precedes_the_first_blob_sync() {
     stop.cancel();
     source.gate.release();
     let error = commit.finish("cancelled writer").into_result().unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
     assert_eq!(home.media_counters().writes, 0);
     assert!(image(&disk) == files);
     assert!(!home.blobs().contains(blob_of("stopped")).unwrap());

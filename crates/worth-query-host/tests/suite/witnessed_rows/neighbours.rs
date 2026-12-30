@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Acted, Below, Draft, EntityId, Error, Gap, GrantTarget, Home, PinnedSnapshot, RamDisk,
-    RamMedia, Reached, Run, ScopeKey, Session, SettledPage, UndecidedReason, Unproduced, MAIN,
+    RamMedia, Reached, Run, ScopeKey, Session, SettledPage, UndecidedReason, MAIN,
 };
 
 use super::paths::{
     Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
-    ProjectedAreas, Root, Step, Supply,
+    ProjectedAreas, Root, Step, Supply, Unplaced,
 };
 use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -121,11 +121,10 @@ impl World {
                 *paths.lock().unwrap() += 1;
                 let offset = reads.field(at.step, Step::OFFSET)?;
                 if offset < 0 {
-                    return Err(Unproduced::refused("missing pose"));
+                    return Err(Unplaced::MissingPose.into());
                 }
                 let pose = at.parent.map_or(0, |above| above.pose) + offset;
-                let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]);
-                let area = area.map_err(|_| Unproduced::refused("no box"))?;
+                let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]).unwrap();
                 Ok(Some(Reached {
                     row: PlacedPathOpen { pose, area },
                     below: Below::Declared,
@@ -303,7 +302,9 @@ fn a_page_with_no_hits_tells_of_every_member_below_a_refused_one() {
     assert!(rows.is_empty() && gaps.is_empty());
     world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
     let pin = reader.pin().unwrap();
-    let refused = UndecidedReason::Refused("missing pose".into());
+    let refused = UndecidedReason::Refused(
+        worth_relational::Refusal::encode(&Unplaced::MissingPose).unwrap(),
+    );
     let ancestor = (PlacePaths::NAME, &UndecidedReason::Ancestor);
     let mut placed = vec![(PlacePaths::NAME, &refused), ancestor, ancestor, ancestor];
     placed.sort_by_key(|gap| gap.1 != &refused);

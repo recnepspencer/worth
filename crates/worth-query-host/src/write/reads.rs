@@ -272,12 +272,11 @@ impl Fields<'_> {
                     }
                     other => other?,
                 };
-                slots.push(DisclosedOptional::Present(value.map_err(|reason| {
-                    Error::Formula {
-                        entity: layout.name,
+                slots.push(DisclosedOptional::Present(value.map_err(|cause| {
+                    Error::DerivedField {
+                        row: layout.name,
                         field: layout.fields.get(*field).map_or("", |f| f.name()),
-                        span: None,
-                        reason: reason.into(),
+                        cause,
                     }
                 })?));
                 continue;

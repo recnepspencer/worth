@@ -1,6 +1,6 @@
 use super::*;
 use std::io::Write;
-use worth_relational::{aspect_key, put_tree, take_tree, Incoming, Outgoing, RowSpace};
+use worth_relational::{aspect_key, put_tree, take_tree, Incoming, Outgoing, RowSpace, Stop};
 
 #[test]
 fn published_spills_release_the_original_bytes_and_reread_after_reopen() {
@@ -139,16 +139,17 @@ fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
             .derived(DerivedDecl::tracked(WINNER, move |reads, id| {
                 let changed = reads.get(id, OWNER)?.is_some();
                 if changed && charge_first {
-                    drop(reads.with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?)));
+                    reads
+                        .with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?))
+                        .unwrap_err();
                 }
                 let input = reads.get(id, SCORE);
                 if changed {
                     assert!(input.is_err());
                     if !charge_first {
-                        drop(
-                            reads
-                                .with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?)),
-                        );
+                        reads
+                            .with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?))
+                            .unwrap_err();
                     }
                 }
                 Ok(DerivedOutput::Absent)
@@ -189,7 +190,10 @@ fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
         );
         let error = worth_relational::settle_unsealed(&mut tx, &work).unwrap_err();
         if charge_first {
-            assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+            assert_eq!(
+                error.interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+            );
         } else {
             assert!(matches!(error, Error::Store(_)), "{error:?}");
         }

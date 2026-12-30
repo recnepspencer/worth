@@ -6,7 +6,7 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, Session,
-    Timestamp, Unproduced,
+    Timestamp,
 };
 
 use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
@@ -117,9 +117,8 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         let neighbour = builder().produce::<UnitPrice>(|reads, id| {
             let id = id.id();
             let other = EntityId::new(id.table(), id.slot() ^ 1, 0);
-            let other =
-                EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
-            reads.field(other, Panel::COST)
+            let other = EntityRef::<Panel>::new(other).unwrap();
+            Ok(reads.field(other, Panel::COST)?)
         });
         let (home, _) = neighbour.open().unwrap();
         let editor = principal(&home, "editor", EDITOR);
@@ -131,7 +130,13 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         let refused = editor
             .act::<SheetEdit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(row()))
             .and_then(Acted::executed);
-        assert!(matches!(refused, Err(Error::ProducerRefused { .. })));
+        assert!(matches!(
+            refused,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutsideClass,
+                ..
+            })
+        ));
         return (false, None);
     }
     // Panel's own fields: width and height open, cost sensitive.

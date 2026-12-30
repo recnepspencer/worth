@@ -245,11 +245,9 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     assert_eq!(shown(&reopened, formula, RESULT), 1);
 }
 
-/// `chase`, refusing a formula that no longer exists.
+/// `chase`, which never runs for a formula that no longer exists.
 fn chase_present(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
-    if !reads.exists(formula)? {
-        return Err(Unproduced::refused("the formula is gone"));
-    }
+    assert!(reads.exists(formula)?, "the formula is gone");
     chase(reads, formula)
 }
 

@@ -1,0 +1,31 @@
+error[E0277]: the trait bound `Unproduced<WeightReason>: From<checks::CountReason>` is not satisfied
+ --> tests/suite/ui/refusal_of_another_producer.rs:7:79
+  |
+7 |     let _ = builder.produce::<Weight>(|_, _| Err(CountReason::Short { by: 1 }.into()));
+  |                                                                               ^^^^ the trait `From<checks::CountReason>` is not implemented for `Unproduced<WeightReason>`
+  |
+help: `Unproduced<R>` implements trait `From<T>`
+ --> src/produce/refusal.rs
+  |
+  | impl<R: ProducerRefusal> From<R> for Unproduced<R> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<R>`
+...
+  | impl<R> From<ProducerStop> for Unproduced<R> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<ProducerStop>`
+  = note: required for `checks::CountReason` to implement `Into<Unproduced<WeightReason>>`
+
+error[E0277]: the trait bound `Unproduced<WeightReason>: From<String>` is not satisfied
+  --> tests/suite/ui/refusal_of_another_producer.rs:11:75
+   |
+11 |     let _ = builder.produce::<Weight>(|_, _| Err("not weighed".to_owned().into()));
+   |                                                                           ^^^^ the trait `From<String>` is not implemented for `Unproduced<WeightReason>`
+   |
+help: `Unproduced<R>` implements trait `From<T>`
+  --> src/produce/refusal.rs
+   |
+   | impl<R: ProducerRefusal> From<R> for Unproduced<R> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<R>`
+...
+   | impl<R> From<ProducerStop> for Unproduced<R> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `From<ProducerStop>`
+   = note: required for `String` to implement `Into<Unproduced<WeightReason>>`

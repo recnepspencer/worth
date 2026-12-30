@@ -2,8 +2,8 @@
 #![forbid(unsafe_code)]
 
 use worth_query_decl::{
-    worth_part, ChangedKey, EntityRef, Scope, ScopeRows, Value, Violation, WorthInvariant,
-    WorthManagedIndex, WorthProducer, WorthSchema,
+    worth_part, ChangedKey, EntityRef, ProducerRefusal, Scope, ScopeRows, Value, Violation,
+    WorthInvariant, WorthManagedIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{Error, IndexProbe, PartBuilder, PinnedSnapshot, ProducerReads, Unproduced};
 
@@ -39,8 +39,15 @@ impl WorthInvariant for PositiveRadius {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "cad.diameter_refusal")]
+pub enum DiameterRefusal {
+    #[worth(say = "a radius of {radius} has no diameter")]
+    Overflow { radius: i64 },
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "cad.diameter", subject = Body, output = i64, reads(Body::RADIUS))]
+#[worth(producer = "cad.diameter", refusal = DiameterRefusal, subject = Body, output = i64, reads(Body::RADIUS))]
 pub struct Diameter;
 
 worth_part! {
@@ -54,11 +61,10 @@ worth_part! {
 pub fn diameter(
     reads: &mut ProducerReads<'_, Diameter>,
     body: EntityRef<Body>,
-) -> Result<i64, Unproduced> {
-    reads
-        .field(body, Body::RADIUS)?
-        .checked_mul(2)
-        .ok_or_else(|| Unproduced::refused("diameter overflow"))
+) -> Result<i64, Unproduced<DiameterRefusal>> {
+    let radius = reads.field(body, Body::RADIUS)?;
+    let diameter = radius.checked_mul(2);
+    Ok(diameter.ok_or(DiameterRefusal::Overflow { radius })?)
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {

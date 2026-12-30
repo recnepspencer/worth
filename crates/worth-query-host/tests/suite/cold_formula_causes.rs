@@ -165,7 +165,7 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
             result
         });
         assert!(
-            matches!(&during.0, Err(Error::Authz(e)) if matches!(**e, worth_authz::Error::RowsOutOfReach { .. })),
+            matches!(&during.0, Err(Error::ReleaseUnavailable)),
             "{during:?}"
         );
         assert!(during.1.unwrap());

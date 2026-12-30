@@ -9,7 +9,7 @@ use worth_signal::{NodeId, SettleReport};
 use super::state::GraphReads;
 use super::wave::WaveWork;
 use super::{DerivedState, Target};
-use crate::schema::{AttemptScope, AttemptStats, Produced, ProducerFailure, Schema};
+use crate::schema::{AttemptScope, AttemptStats, Fault, Produced, ProducerFailure, Schema};
 
 pub(crate) struct Attempt {
     scope: AttemptScope,
@@ -90,7 +90,10 @@ impl Attempt {
             };
             let declined = matches!(
                 state.graph.peek(*node),
-                Ok(Some(Err(ProducerFailure::Refused(_))))
+                Ok(Some(Err(ProducerFailure {
+                    fault: Fault::Refused(_),
+                    ..
+                })))
             );
             self.add(target, |s| {
                 s.executions += 1;

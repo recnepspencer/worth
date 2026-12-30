@@ -1,7 +1,8 @@
 //! Only the structural rank comparison may inspect a candidate beyond
 //! the target. No point read of a later producer or its payload is made.
-use super::{DerivedReads, ProducerFailure, Unproduced};
+use super::{DerivedReads, Fault, ProducerStop};
 use crate::rows::{aspect_key, out_key, RowKey};
+use crate::schema::ProducerDefect;
 use crate::schema::{EdgeDirection, TopologicalRank};
 use crate::TraversalLimit;
 use std::ops::RangeInclusive;
@@ -9,9 +10,8 @@ use worth_id::EntityId;
 use worth_value::Value;
 
 impl<'r> DerivedReads<'r, '_> {
-    pub(crate) fn incomplete(&mut self, name: &'static str, limit: TraversalLimit) -> Unproduced {
-        self.latch(ProducerFailure::ReachIncomplete(name, limit));
-        Unproduced::refused("precedence traversal incomplete")
+    pub(crate) fn incomplete(&mut self, name: &'static str, limit: TraversalLimit) -> ProducerStop {
+        self.fail(Fault::ReachIncomplete(name, limit))
     }
 
     pub(crate) fn reach_schema(&self) -> &'r crate::Schema {
@@ -21,7 +21,7 @@ impl<'r> DerivedReads<'r, '_> {
     pub(crate) fn reach_owner(
         &mut self,
         rule: &TopologicalRank,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         self.admit_fields(rule.field)?;
         self.subject_discloser()
     }
@@ -32,7 +32,7 @@ impl<'r> DerivedReads<'r, '_> {
         rule: &TopologicalRank,
         owner: EntityId,
         mut visit: impl FnMut(EntityId, Option<u64>) -> bool,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let anchor = range.start();
         self.check_link_order(
             anchor.aspect().get(),
@@ -42,7 +42,7 @@ impl<'r> DerivedReads<'r, '_> {
         // Settlement verifies that all members share this placement.
         let at = self
             .placement(owner)?
-            .ok_or_else(|| Unproduced::refused("missing precedence owner"))?;
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
         let source = self.source;
         let classes = self.schema.classes();
         let scanned =

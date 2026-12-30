@@ -11,7 +11,7 @@ use std::time::Duration;
 use worth_query_decl::{EntityRef, NoRefusal};
 use worth_query_host::{
     Ability, Acted, Confined, Demanded, Error, ExecutionStop, Grant, GrantTarget, MemoBudget,
-    RamDisk, RamMedia, Reading, Rights, Run, Session, Work,
+    RamDisk, RamMedia, Reading, Rights, Run, Session, Stop, Work,
 };
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
@@ -259,7 +259,10 @@ fn indirect_cycles_and_changing_keys_stop_before_stack_exhaustion() {
     let stop = pin
         .ask_once::<PartCount>(parent(), |p, _| next(p, 0))
         .unwrap_err();
-    assert_eq!(stop.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     let translated = pin.demand::<PartAudit>(parent(), |p, _| {
         next(p, 0).map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))
     });
@@ -366,6 +369,9 @@ fn the_configured_producer_depth_counts_the_root() {
             p.produce::<PartCount>(child, |_, _| panic!("child must not start"))
         })
         .unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     assert_eq!(pin.ask_once::<PartCount>(child, |_, _| Ok(7)).unwrap(), 7);
 }

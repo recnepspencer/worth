@@ -4,13 +4,13 @@ mod selections;
 use selections::{Fallback, Selected, Selection};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Direction, EntityRef, ProgramDecl, RebacPolicy, Watch,
-    WorthAction, WorthProducer, WorthSchema,
+    worth_program, BranchAuthorization, Direction, EntityRef, ProducerRefusal, ProgramDecl,
+    RebacPolicy, Watch, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
     ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Side, SnapshotRead, Timestamp,
-    Unproduced, MAIN,
+    MAIN,
 };
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
@@ -97,8 +97,17 @@ type Revision = Undeclared<RevisionClaims>;
 pub struct InternalClaims;
 type Internal = Undeclared<InternalClaims>;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "parts.no_geometry")]
+pub enum NoGeometry {
+    #[worth(say = "secret-reason-A")]
+    First,
+    #[worth(say = "secret-reason-B")]
+    Second,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "parts.geometry", subject = Definition, includes(Revision, Internal), output = u64, linked(Plugin, Bundle::MANIFEST), reads(Definition::{PRIVATE, SLUG}))]
+#[worth(producer = "parts.geometry", refusal = NoGeometry, subject = Definition, includes(Revision, Internal), output = u64, linked(Plugin, Bundle::MANIFEST), reads(Definition::{PRIVATE, SLUG}))]
 pub struct Geometry;
 
 #[derive(WorthAction)]
@@ -148,8 +157,8 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
             let manifest = reads.linked_field::<Plugin, _, _>(id, Bundle::MANIFEST)?;
             if manifest == Some(0) {
                 match slug {
-                    3 => return Err(Unproduced::refused("secret-reason-A")),
-                    4 => return Err(Unproduced::refused("secret-reason-B")),
+                    3 => return Err(NoGeometry::First.into()),
+                    4 => return Err(NoGeometry::Second.into()),
                     5 => {
                         return Ok(reads
                             .scoped::<Internal>()
@@ -250,8 +259,8 @@ fn an_unreleased_target_has_one_refusal_even_when_absent_or_readable_by_the_inst
 fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
     let mut answers = Vec::new();
     for (slug, expected) in [
-        (3, Some("secret-reason-A")),
-        (4, Some("secret-reason-B")),
+        (3, Some(NoGeometry::First)),
+        (4, Some(NoGeometry::Second)),
         (5, None),
     ] {
         let home = open(&RamDisk::new())?;
@@ -295,7 +304,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let refusal =
             |actor: &Session<Parts>| change(actor, 0).err().ok_or("failed producer committed");
         let hidden = refusal(&writer)?;
-        assert!(matches!(hidden, Error::Authz(_)), "{hidden:?}");
+        assert!(matches!(hidden, Error::ReleaseUnavailable), "{hidden:?}");
         let answer = format!("{hidden:?} {hidden}");
         assert!(!answer.contains("secret-reason") && !answer.contains("parts.geometry"));
         // Row visibility alone does not disclose the sensitive output.
@@ -315,8 +324,9 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         answers.push(answer);
         let visible = refusal(&s)?;
         match expected {
-            Some(text) => assert!(
-                matches!(&visible, Error::ProducerRefused { reason } if reason.as_ref() == text),
+            Some(reason) => assert!(
+                matches!(&visible, Error::ProducerRefused(refused)
+                    if matches!(refused.of::<Geometry>(), Some(Ok(told)) if told == reason)),
                 "{visible:?}"
             ),
             None => assert!(matches!(visible, Error::ReleaseUnavailable), "{visible:?}"),

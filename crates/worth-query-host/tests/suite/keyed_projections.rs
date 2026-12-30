@@ -5,12 +5,11 @@
 use super::fixture::{config, grant, principal, text, EDITED_ELSEWHERE, OWNER, SCOPE, VIEWER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
+    WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, Unproduced,
-    MAIN,
+    Acted, Draft, EntityId, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 type Name = BoundedString<24>;
@@ -52,8 +51,15 @@ pub struct Source;
 pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "model.unevaluated")]
+pub enum Unevaluated {
+    #[worth(say = "expression too deep")]
+    TooDeep,
+}
+
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer = "model.evaluate", subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
+#[worth(includes(Attempt), producer = "model.evaluate", refusal = Unevaluated, subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
 pub struct Evaluate;
 
 #[derive(WorthAction)]
@@ -102,7 +108,7 @@ fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
                 divisor *= 2;
                 key = expr;
             }
-            Err(Unproduced::refused("expression too deep"))
+            Err(Unevaluated::TooDeep.into())
         })
         .open()
         .unwrap()

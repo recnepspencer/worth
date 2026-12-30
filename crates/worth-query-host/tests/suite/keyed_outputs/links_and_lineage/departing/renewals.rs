@@ -141,7 +141,7 @@ fn held_whole() -> World {
             Ok(mode)
         })
         .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| r.field(id, Order::MODE))
+        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;
@@ -292,7 +292,7 @@ fn live_successors(join: bool) -> World {
             Ok(mode)
         })
         .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
-        .produce::<Total>(|r, id| r.field(id, Order::MODE))
+        .produce::<Total>(|r, id| Ok(r.field(id, Order::MODE)?))
         .open()
         .unwrap()
         .0;

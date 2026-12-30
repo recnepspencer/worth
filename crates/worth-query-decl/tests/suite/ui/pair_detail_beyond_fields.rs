@@ -19,7 +19,7 @@ pub struct Near {
     pub right: EntityRef<Part>,
     pub gap: i64,
     #[worth(sensitive)]
-    pub price: Detailed<i64>,
+    pub price: Detailed<i64, NoRefusal>,
 }
 
 #[derive(WorthReads)]

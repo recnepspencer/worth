@@ -8,8 +8,8 @@ use worth_query_decl::{
     WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, ExecutionRequestPolicy, Home, IndexProbe, RamDisk, RamMedia, Run, Session, Value,
-    MAIN,
+    Acted, Error, ExecutionRequestPolicy, Home, IndexProbe, ProducerDefect, RamDisk, RamMedia, Run,
+    Session, Stop, Value, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -184,7 +184,6 @@ fn timetable(
             let track = reads.field(id, Booking::TRACK)?;
             let query = IndexProbe::overlapping(reads.field(id, Booking::AREA)?).unwrap();
             calls.lock().unwrap().push(reads.rank()?.unwrap());
-            assert!(reads.probe_first::<Areas>(track, &query).is_err());
             let hits = reads.probe::<Areas>(track, &query)?;
             Ok(hits.len() as u64)
         })
@@ -342,7 +341,13 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
             d.insert(booking(track, rank, 0, 10, 0.0))
         });
         assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason }) if &**reason == "undeclared producer input"),
+            matches!(
+                &result,
+                Err(Error::ProducerDefect {
+                    defect: ProducerDefect::Undeclared,
+                    ..
+                })
+            ),
             "{result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -461,8 +466,8 @@ fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
     };
     source.cancel();
     assert_eq!(
-        write(&source).err().unwrap().stop(),
-        Some(ExecutionStop::Cancelled)
+        write(&source).err().unwrap().interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
     );
     write(&CancellationSource::new()).unwrap();
 }

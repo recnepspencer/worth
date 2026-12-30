@@ -77,10 +77,7 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
             rows.put(Ordinal(0), NewCharge { total: 6 })?;
             Ok(6)
         })
-        .produce::<Tax>(|r, _| {
-            r.rank()?
-                .ok_or_else(|| Unproduced::refused("missing root position"))
-        })
+        .produce::<Tax>(|r, _| Ok(r.rank()?.expect("a ranked root")))
         .open()
         .unwrap();
     let who = principal(&home, "writer", EDITOR);

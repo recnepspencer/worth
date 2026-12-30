@@ -94,7 +94,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
             if let Some(pin) = outer.get().and_then(Weak::upgrade) {
                 let _ = pin.view(track);
             }
-            reads.field(id, Booking::POSITION)
+            Ok(reads.field(id, Booking::POSITION)?)
         })
         .open()?
         .0;
@@ -117,10 +117,16 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
         .and_then(Acted::executed)
     };
     let refused = insert().err();
-    let Some(Error::ProducerRefused { reason }) = refused else {
-        panic!("{refused:?}");
-    };
-    assert_eq!(&*reason, Error::UnconfinedRead.to_string());
+    assert!(
+        matches!(
+            &refused,
+            Some(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
     assert_eq!(pin.view(track)?.calendar, 1);
     assert_eq!(s.pin()?.commit(), pin.commit());
     drop(pin);
@@ -137,7 +143,7 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .produce_rows::<Pocket>(move |r, id, rows| {
             let area = r.field(id, Booking::AREA)?;
-            edits::reserve(r, id, rows, area, &calls)
+            Ok(edits::reserve(r, id, rows, area, &calls)?)
         })
         .open()?
         .0;

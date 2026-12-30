@@ -14,7 +14,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
     IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Reading, Run,
-    Session, Value,
+    Session, Stop, Value,
 };
 
 use super::fixture::{budget, config, principal, EDITOR};
@@ -101,7 +101,7 @@ fn meet(
         }
         Caught::Nested => {
             let hidden = reads.with_work(|reads, _| {
-                drop(reads.with_work(|_, work| Ok(over(work)?)));
+                let _ = reads.with_work(|_, work| Ok(over(work)?));
                 assert!(
                     reads.with_work(|_, _| Ok(())).is_err(),
                     "no work is lent again"
@@ -110,14 +110,16 @@ fn meet(
             });
             assert!(hidden.is_err());
         }
-        Caught::Mapped => drop(reads.with_work(|_, work| {
-            let children = work.map_ordered(&[1, EXCESS, 2], |child, &units| {
-                child.charge(units, ChargedBytes::ZERO)?;
-                Ok::<_, worth_query_host::ExecError>(units)
+        Caught::Mapped => {
+            let _ = reads.with_work(|_, work| {
+                let children = work.map_ordered(&[1, EXCESS, 2], |child, &units| {
+                    child.charge(units, ChargedBytes::ZERO)?;
+                    Ok::<_, worth_query_host::ExecError>(units)
+                });
+                assert!(children.is_err());
+                Ok(())
             });
-            assert!(children.is_err());
-            Ok(())
-        })),
+        }
         Caught::Read => {
             let hidden = reads.with_work(|reads, work| {
                 stop.cancel();
@@ -130,7 +132,7 @@ fn meet(
         }
         Caught::Unasked => stop.cancel(),
         Caught::ChargeThenRead => {
-            drop(reads.with_work(|_, work| Ok(over(work)?)));
+            let _ = reads.with_work(|_, work| Ok(over(work)?));
             stop.cancel();
             assert!(reads.field(lot, Lot::CRATES).is_err());
         }
@@ -249,9 +251,9 @@ fn a_caught_stop_still_stops() {
             // beside helpers it may meet this one before the overcharge.
             let raced = workers > 1
                 && matches!(caught, Caught::ChargeThenRead)
-                && refused.stop() == Some(ExecutionStop::Cancelled);
+                && refused.interruption() == Some(Stop::Execution(ExecutionStop::Cancelled));
             assert!(
-                raced || refused.stop() == Some(stop),
+                raced || refused.interruption() == Some(Stop::Execution(stop)),
                 "{caught:?} under {workers}: {refused:?}"
             );
             assert_eq!(world.state(), before, "{caught:?} under {workers}");
@@ -269,14 +271,11 @@ fn a_scopes_own_stop_is_the_producers_to_handle_and_a_defect_to_pass_on() {
     world.load(1, Some(Caught::Scope)).unwrap();
     let before = world.state();
     let refused = world.load(2, Some(Caught::EscapedScope)).unwrap_err();
-    assert_eq!(refused.stop(), None, "{refused:?}");
-    let Error::Relational(defect) = &refused else {
-        panic!("{refused:?}");
-    };
+    assert_eq!(refused.interruption(), None, "{refused:?}");
     assert!(
         matches!(
-            &**defect,
-            worth_relational::Error::ProducerDefect {
+            &refused,
+            Error::ProducerDefect {
                 defect: ProducerDefect::LocalStopEscaped,
                 ..
             }

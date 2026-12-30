@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use worth_query_decl::{Footprint, WorthKey};
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{
-    Ability, EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName,
+    EntityId, EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(namespace = "labels.roles")]
@@ -66,6 +66,12 @@ pub struct Tag {
 #[derive(WorthSchema)]
 #[worth(relation="labels.names_label",from=Tag,to=Label,max_out=1,on_delete=block)]
 pub struct NamesLabel;
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "labels.unprinted")]
+pub enum Unprinted {
+    #[worth(say = "combined orders are not printed")]
+    Combined,
+}
 #[derive(WorthProducer)]
 #[worth(producer="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
 pub struct Bind;
@@ -73,7 +79,7 @@ pub struct Bind;
 #[worth(query="labels.tags",from=Tag,public,order_by(label))]
 pub struct Tags;
 #[derive(WorthProducer)]
-#[worth(producer="labels.print", subject = Order, output=u64, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
+#[worth(producer="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
 pub struct Print;
 #[derive(WorthAction)]
 #[worth(action = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
@@ -88,9 +94,16 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 fn shop() -> Home<Shop> {
-    watching(Default::default())
+    printing(false, Default::default())
 }
 fn watching(watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
+    printing(false, watch)
+}
+/// Combined orders contest one label, or `refuse` to print any.
+fn shop_that(refuses: bool) -> Home<Shop> {
+    printing(refuses, Default::default())
+}
+fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
     Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
         // Overlapping footprints force distinct rank waves.
         .footprint(Order::POSITION, |_| Footprint::Keys(vec![0]))
@@ -100,6 +113,9 @@ fn watching(watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
             if r.linked_field::<Uses, _, _>(id, Policy::COMBINE)?
                 .unwrap_or(false)
             {
+                if refuses {
+                    return Err(Unprinted::Combined.into());
+                }
                 number = 1;
             }
             if number == 7
@@ -180,12 +196,13 @@ fn ranked_keys_can_move_in_either_direction_in_one_commit() {
     }
 }
 
-fn contest(hidden: bool, reverse: bool) {
-    let home = shop();
-    let admin = principal(&home, "admin", OWNER);
-    let who = principal(&home, "editor", OWNER);
+/// Combines the orders of an account the editor may see, or that is
+/// `hidden`, and returns the refusal and the first order.
+fn combine(home: &Home<Shop>, hidden: bool, reverse: bool) -> (Error, EntityId) {
+    let admin = principal(home, "admin", OWNER);
+    let who = principal(home, "editor", OWNER);
     let other = EDITED_ELSEWHERE[0];
-    grant(&home, ("private", admin), OWNER, GrantTarget::Scope(other));
+    grant(home, ("private", admin), OWNER, GrantTarget::Scope(other));
     let ((policy, first), _) = home
         .session(admin)
         .unwrap()
@@ -216,32 +233,33 @@ fn contest(hidden: bool, reverse: bool) {
         .err()
         .unwrap();
     assert_eq!(s.pin().unwrap().commit(), head);
-    if hidden {
-        let denial = worth_authz::Error::RowsOutOfReach {
-            ability: Ability::Read,
-            branch: MAIN,
-            unreachable: 1,
-        };
-        assert!(matches!(&err, Error::Authz(e) if **e==denial), "{err:?}");
-    } else {
+    (err, first)
+}
+
+#[test]
+fn ranked_keys_report_the_first_contesting_subject() {
+    for reverse in [false, true] {
+        let (err, first) = combine(&shop(), false, reverse);
         assert!(
             matches!(err,Error::ContestedKey{row:"labels.label",subject} if subject==first),
             "{err:?}"
         );
     }
 }
-
-#[test]
-fn ranked_keys_report_the_first_contesting_subject() {
-    for reverse in [false, true] {
-        contest(false, reverse);
-    }
-}
+/// Whether a hidden order broke a law of its rows or refused to be printed
+/// is as hidden as the order.
 #[test]
 fn disclosure_twins_hide_the_ranked_keys_contest_in_both_orders() {
     for reverse in [false, true] {
-        contest(true, reverse);
+        let told = [false, true].map(|refuses| {
+            let (err, _) = combine(&shop_that(refuses), true, reverse);
+            assert!(matches!(err, Error::ReleaseUnavailable), "{err:?}");
+            format!("{err:?} {err} {:?} {:?}", err.kind(), err.spec().code)
+        });
+        assert_eq!(told[0], told[1]);
     }
+    let (shown, _) = combine(&shop_that(true), false, false);
+    assert!(matches!(shown, Error::ProducerRefused(_)), "{shown:?}");
 }
 
 #[test]

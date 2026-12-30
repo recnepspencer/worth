@@ -9,18 +9,19 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    DetailOf, DetailPayload, EndRef, FieldId, FieldType, IndexDecl, JoinEnd, OpenOf, PairDecl,
-    ProgramDecl, WorthIndex, WorthPairProducer, WorthSettledRow,
+    DetailOf, DetailPayload, DetailRefusalOf, EndRef, FieldId, FieldType, IndexDecl, JoinEnd,
+    OpenOf, PairDecl, ProgramDecl, WitnessedProducer, WorthIndex, WorthPairProducer,
+    WorthSettledRow,
 };
-use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, Unproduced};
+use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, ProducerStop};
 use worth_value::Value;
 
 use super::settled::output;
 use super::{
     dispatch::{self, Manifest, Source},
-    fetch, ProducerReads,
+    fetch, ProducerReads, Unproduced,
 };
-use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
+use super::{refusal::codec, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
 
@@ -28,16 +29,20 @@ type Decide<W> = dyn Fn(
         &mut ProducerReads<'_, W>,
         EndRef<<W as WorthPairProducer>::Left>,
         EndRef<<W as WorthPairProducer>::Right>,
-    ) -> Result<Option<OpenOf<<W as WorthPairProducer>::Row>>, Unproduced>
-    + Send
+    ) -> Result<
+        Option<OpenOf<<W as WorthPairProducer>::Row>>,
+        Unproduced<<W as WitnessedProducer>::Refusal>,
+    > + Send
     + Sync;
 type Detail<W> = dyn Fn(
         &mut ProducerReads<'_, <W as WorthPairProducer>::Detail>,
         EndRef<<W as WorthPairProducer>::Left>,
         EndRef<<W as WorthPairProducer>::Right>,
         &OpenOf<<W as WorthPairProducer>::Row>,
-    ) -> Result<DetailOf<<W as WorthPairProducer>::Row>, Unproduced>
-    + Send
+    ) -> Result<
+        DetailOf<<W as WorthPairProducer>::Row>,
+        Unproduced<DetailRefusalOf<<W as WorthPairProducer>::Row>>,
+    > + Send
     + Sync;
 
 /// One producer's two callbacks.
@@ -73,7 +78,7 @@ impl ProducerRegistry {
                 &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
-            ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
+            ) -> Result<Option<OpenOf<W::Row>>, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -82,7 +87,7 @@ impl ProducerRegistry {
                 EndRef<W::Left>,
                 EndRef<W::Right>,
                 &OpenOf<W::Row>,
-            ) -> Result<DetailOf<W::Row>, Unproduced>
+            ) -> Result<DetailOf<W::Row>, Unproduced<DetailRefusalOf<W::Row>>>
             + Send
             + Sync
             + 'static,
@@ -240,12 +245,6 @@ impl Joined {
     }
 }
 
-fn end_ref<E: JoinEnd>(id: EntityId) -> Result<E::Ref, Unproduced> {
-    E::Ref::from_value(&Value::Entity(id)).map_err(refusal)
-}
-
-fn payload<W: WorthPairProducer>(
-    answer: Result<DetailOf<W::Row>, String>,
-) -> Result<Option<Value>, Unproduced> {
-    <DetailOf<W::Row> as DetailPayload>::stored(answer).map_err(refusal)
+fn end_ref<E: JoinEnd>(id: EntityId) -> Result<E::Ref, ProducerStop> {
+    Ok(E::Ref::from_value(&Value::Entity(id)).map_err(codec)?)
 }

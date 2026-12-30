@@ -1,12 +1,13 @@
 //! Stored producer inputs and outputs. Track placement once per entity,
 //! materialize spilled fields on demand and classify each returned output.
 
+use crate::schema::ProducerDefect;
 use std::sync::Arc;
 
 use worth_id::EntityId;
 use worth_value::Value;
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProducerStop};
 use crate::rows::{directory_key, DirectoryRow, StoredCell};
 use crate::schema::DerivedOutput;
 
@@ -43,7 +44,7 @@ impl DerivedReads<'_, '_> {
     pub(super) fn placement(
         &mut self,
         entity: EntityId,
-    ) -> Result<Option<DirectoryRow>, Unproduced> {
+    ) -> Result<Option<DirectoryRow>, ProducerStop> {
         let known = if entity == self.subject {
             self.subject_placement
         } else {
@@ -56,7 +57,7 @@ impl DerivedReads<'_, '_> {
             .tracked(&directory_key(entity))?
             .map(|cell| DirectoryRow::decode(&cell))
             .transpose()
-            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))?;
+            .map_err(|_| self.defect(ProducerDefect::Codec))?;
         if entity == self.subject {
             self.subject_placement = Some(place);
         } else {
@@ -66,16 +67,13 @@ impl DerivedReads<'_, '_> {
     }
 
     /// The values of `cell`, each spilled field read from its blob.
-    pub(super) fn values(&mut self, cell: &StoredCell) -> Result<Arc<[Value]>, Unproduced> {
+    pub(super) fn values(&mut self, cell: &StoredCell) -> Result<Arc<[Value]>, ProducerStop> {
         cell.materialize(self.pages)
             .map_err(|error| self.unread(error))
     }
 
-    pub(super) fn unread(&mut self, error: crate::Error) -> Unproduced {
-        if let crate::Error::Store(fault) = error {
-            self.unavailable(fault)
-        } else {
-            Unproduced::refused("a spilled producer input differs from its reference")
-        }
+    pub(super) fn unread(&mut self, error: crate::Error) -> ProducerStop {
+        // A spilled input that differs from its reference is no output's fault.
+        self.fault(error, ProducerDefect::Codec)
     }
 }

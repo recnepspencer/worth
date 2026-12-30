@@ -5,16 +5,15 @@
 //! error.
 use std::ops::RangeInclusive;
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, Fault, ProducerStop};
 use crate::rows::{aspect_key, class_child_id, in_range, out_range, RowKey};
 use crate::schema::{LinkedInput, LinkedTarget};
 use worth_id::EntityId;
 use worth_value::Value;
 
 impl DerivedReads<'_, '_> {
-    pub fn undisclosed_link(&mut self) -> Unproduced {
-        self.undisclosed = true;
-        Unproduced::refused("release unavailable")
+    pub fn undisclosed_link(&mut self) -> ProducerStop {
+        self.fail(Fault::Undisclosed)
     }
 
     /// The projected value at the end of a declared `input`, or `None`
@@ -24,7 +23,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         input: LinkedInput,
         key: Option<&[u8]>,
-    ) -> Result<Option<Value>, Unproduced> {
+    ) -> Result<Option<Value>, ProducerStop> {
         if !self.schema.declares_input(self.output, input)
             || key.is_some() != (input.target == LinkedTarget::KeyedChild)
         {
@@ -72,7 +71,7 @@ impl DerivedReads<'_, '_> {
     pub(super) fn sole(
         &mut self,
         range: &RangeInclusive<RowKey>,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         let mut named = Vec::new();
         self.scan_keys(range, |key, _| named.push(key.item()))?;
         let mut standing = None;

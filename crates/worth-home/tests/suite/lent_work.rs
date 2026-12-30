@@ -22,7 +22,7 @@ use worth_relational::{
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
-use super::fixture::{clock, config, SCOPE};
+use super::fixture::{clock, config, refused, SCOPE};
 use super::staged_derived_blobs::image;
 
 const ITEM: TableId = TableId::new(12);
@@ -35,8 +35,10 @@ const STAGES: [SchemaAspectId; 3] = [
 ];
 const AMPLE: (u64, u64) = (1 << 30, 1 << 30);
 
-/// What one stage does for one row with the work it is lent.
-type Lent = dyn Fn(usize, EntityId, &Work) -> Result<(), ProducerStop> + Send + Sync;
+/// What one stage does for one row with the work it is lent, and what it
+/// refuses with once the work is back.
+type Lent = dyn Fn(usize, EntityId, &Work) -> Result<Answered, ProducerStop> + Send + Sync;
+type Answered = Result<(), Unproduced>;
 
 struct Bench {
     home: Home,
@@ -62,7 +64,7 @@ fn bench(workers: usize, stages: usize, lent: Arc<Lent>) -> Bench {
                 return Ok(DerivedOutput::Absent);
             };
             ran[stage].fetch_add(1, Ordering::SeqCst);
-            reads.with_work(|_, work| lent(stage, id, work))?;
+            reads.with_work(|_, work| lent(stage, id, work))??;
             Ok(DerivedOutput::Inline(size.to_vec()))
         });
         schema = schema
@@ -97,7 +99,7 @@ fn ending(result: Result<(), Error>) -> Result<(), Option<Stop>> {
     result.map_err(|error| match error {
         Error::Exec(stop) => Some(stop),
         other => {
-            assert_eq!(other.stop(), None, "{other:?}");
+            assert_eq!(other.interruption(), None, "{other:?}");
             None
         }
     })
@@ -209,8 +211,8 @@ fn meters_lent_a_commits_work_replay_the_proved_vector() {
                     work.charge(x, ChargedBytes::new(y))?;
                     meter(work, &requests)?;
                     match code {
-                        0 => Err(Unproduced::refused("told to refuse").into()),
-                        _ => Ok(()),
+                        0 => Ok(Err(refused("told to refuse"))),
+                        _ => Ok(Ok(())),
                     }
                 }),
             );
@@ -250,7 +252,7 @@ fn rehearsed_trees_are_adopted_by_a_commit_exactly_where_proved() {
                 2,
                 Arc::new(move |stage, _, work| {
                     if stage == 0 {
-                        return Ok(work.charge(2, ChargedBytes::new(prior))?);
+                        return Ok(Ok(work.charge(2, ChargedBytes::new(prior))?));
                     }
                     work.nested(limit((8, 104)), |scope| {
                         scope.map_ordered(&[false, true], |piece, &loan| match loan {
@@ -259,7 +261,7 @@ fn rehearsed_trees_are_adopted_by_a_commit_exactly_where_proved() {
                         })
                     })?;
                     work.checkpoint()?;
-                    Ok(work.charge(1, ChargedBytes::new(3))?)
+                    Ok(Ok(work.charge(1, ChargedBytes::new(3))?))
                 }),
             );
             let budget = (units + 2 * READ, bytes);
@@ -315,7 +317,7 @@ fn kept_bills_and_limits_replay_the_proved_settlement_vector() {
                 1,
                 Arc::new(|_, _, work| {
                     work.charge(3, ChargedBytes::new(4))?;
-                    Ok(meter(work, &[2, 0, 1, 3, 100, 0])?)
+                    Ok(Ok(meter(work, &[2, 0, 1, 3, 100, 0])?))
                 }),
             );
             let (open, budget) = (CancellationSource::new(), (units + 2 * READ, bytes));
@@ -356,7 +358,7 @@ fn kept_bills_and_limits_replay_the_proved_settlement_vector() {
 
 /// How a producer handles the work it is lent, by the numbers the vector
 /// gives each way.
-fn handled(way: u64, units: u64, work: &Work) -> Result<(), ProducerStop> {
+fn handled(way: u64, units: u64, work: &Work) -> Result<Answered, ProducerStop> {
     let charge = |units| work.charge(units, ChargedBytes::ZERO);
     let scope = || {
         work.nested(limit((2, 1)), |scope| {
@@ -364,24 +366,24 @@ fn handled(way: u64, units: u64, work: &Work) -> Result<(), ProducerStop> {
         })
     };
     match way {
-        0 => Ok(charge(units)?),
+        0 => Ok(Ok(charge(units)?)),
         1 => {
             let _hidden = charge(units);
-            Ok(())
+            Ok(Ok(()))
         }
         2 => {
             let _hidden = charge(units);
-            Err(Unproduced::refused("told to refuse").into())
+            Ok(Err(refused("told to refuse")))
         }
         3 => {
             let _hidden = charge(units);
-            Ok(charge(1)?)
+            Ok(Ok(charge(1)?))
         }
         4 => {
             let _handled = scope();
-            Ok(())
+            Ok(Ok(()))
         }
-        5 => Ok(scope()?),
+        5 => Ok(Ok(scope()?)),
         way => panic!("no way {way}"),
     }
 }
@@ -461,8 +463,8 @@ fn a_stop_mid_arithmetic_leaves_no_trace() {
                 });
                 // Every second row hides what stopped it.
                 match row % 2 {
-                    0 => Ok(answered?),
-                    _ => Ok(()),
+                    0 => Ok(Ok(answered?)),
+                    _ => Ok(Ok(())),
                 }
             }),
         );

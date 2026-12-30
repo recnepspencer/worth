@@ -79,7 +79,6 @@ pub use git::{
     HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
-pub use kernel::{report_refusal, RefusalReport};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
     HomeStageSpec, ProtectionCheck, SourceRead,
@@ -101,13 +100,14 @@ pub use schema::{
     InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
     LinkInputs, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme,
     Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, ProducerStop,
-    Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow,
-    SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    Reach, RefMove, Refusal, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
+    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{
-    AttemptScope, AttemptStats, Attempts, ProducerDefect, RelationEnds, SampleOrigin,
-    SettlementCounts, SettlementStats, Stop,
+    AttemptScope, AttemptStats, Attempts, RelationEnds, SampleOrigin, SettlementCounts,
+    SettlementStats,
 };
+pub use schema::{ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 pub use schema::{ReductionPlan, ReductionSource};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{

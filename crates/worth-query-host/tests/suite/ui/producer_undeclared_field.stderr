@@ -27,7 +27,7 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/produce/dispatch.rs
    |
-   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced>
+   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ^^^^^^
 
 error[E0277]: declare evaluates(_::FIELD) on declared::Cost for position _

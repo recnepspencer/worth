@@ -4,16 +4,16 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, AllOpen, Declares, Entity, EntityRef, Index, Naming, Producer, Query, Record,
-    SplitsWith, WorthAspect, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole,
-    WorthProducer, WorthQuery,
+    decode_atomic, AllOpen, CheckVerdict, Declares, Entity, EntityRef, Index, Naming, Producer,
+    Query, Record, SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
 use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, IndexProbe};
 use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked, Window};
-use crate::{Error, LeaseState, PrincipalId};
+use crate::{Error, LeaseState, PrincipalId, Stop};
 
 impl<P> PinnedSnapshot<P> {
     /// The current Home lease of a subject visible at MAIN's head.
@@ -128,6 +128,24 @@ impl<P> PinnedSnapshot<P> {
     {
         let (id, group) = entity.subject()?;
         self.inner.produced::<W>(id, group)
+    }
+
+    /// What required check `W` concluded about its own `subject`. Only a
+    /// proof this reader may see is [`CheckVerdict::Pass`]: a check that has
+    /// not settled there, or whose answer is withheld, is
+    /// [`CheckVerdict::NotRun`], and one whose read was itself stopped is
+    /// [`CheckVerdict::Stopped`]. [`Error::NotFound`] when the subject's row
+    /// does not exist or is invisible to the reader.
+    #[inline]
+    pub fn check<W: WorthCheck>(
+        &self,
+        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+    ) -> Result<CheckVerdict, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        let (id, group) = subject.subject()?;
+        self.inner.check::<W>(id, group)
     }
 
     /// The first page of declared query `Q`.
@@ -339,6 +357,21 @@ impl crate::read::PinnedCore {
                 .map(|v| decode_atomic(&v).map_err(Error::from))
                 .transpose()
         })
+    }
+
+    pub(super) fn check<W: WorthCheck>(
+        &self,
+        id: EntityId,
+        group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
+    ) -> Result<CheckVerdict, Error> {
+        match self.produced::<W>(id, group) {
+            Ok(verdict) => Ok(CheckVerdict::from_disclosed(verdict.as_ref())),
+            Err(Error::Withheld { .. }) => Ok(CheckVerdict::NotRun),
+            Err(error) if matches!(error.interruption(), Some(Stop::Execution(_))) => {
+                Ok(CheckVerdict::Stopped)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {
