@@ -771,8 +771,8 @@ live views at once.
 
 ### Managed producer subjects
 
-`WorthSubject` binds ordinary producers to entity references or typed
-`GroupRef<G>` addresses. Each named `WorthGroup` installs one managed
+`WorthSubject` binds ordinary producers to entity references,
+`GroupRef<G>` addresses or `ComponentRef<C>` addresses. Each named `WorthGroup` installs one managed
 writer shared by its producers. Its inputs are the child population, the
 disclosure owner reference and the open key fields. The settlement frontier
 waits for upstream writers and unresolved donors, including withdrawals of
@@ -790,6 +790,20 @@ checking its owner. Branch import resolves emitted references in the key
 before binding descendant slots to their local incarnation. Field reads
 inside a producer retain their ordinary dependencies, independently of
 membership maintenance.
+
+A `WorthComponents` writer feeds the same occupancy step with the net
+changes of least mobile label. The member reverse posting stores the
+immediate owner and label. Direct relations use their two native half
+indexes. Each authored link row keeps a final image and endpoint postings
+in the branch's group index. The adapter reads the opening identities and
+settled endpoints of changed links and the incidences of members changing
+mobility. It validates immediate owners before admitting a connection.
+The partition engine requests adjacency only while walking a cut, and
+requests losing member ranges on pure joins. The branch owns these
+postings, so a fork shares them and a merge repairs the target from the
+landed authored edits. Pins check disclosure and read the selected head's
+reverse posting. A same-commit cut and replacement can leave all producer
+addresses intact.
 
 ### One read door: `Session::pin`
 

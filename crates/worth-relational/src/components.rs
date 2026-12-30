@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::EntityId;
 
-use crate::kernel::{
+use super::kernel::{
     conducts, edge_phases, partition_change, prefer_member, write_label, EdgePhase, PartitionChange,
 };
-use crate::RelationEdge;
+use super::{Error, RelationEdge};
 
 /// The authored endpoint order is independent of weak connectivity.
 /// Either end may be world (`None`). Suppression keeps the row and ends.
@@ -114,7 +114,29 @@ impl Batch {
     }
 }
 
+/// Paged settlement asks for exactly the ranges the repair actually walks.
+pub(crate) enum Load {
+    Incident(EntityId),
+    Members(EntityId),
+}
+
 impl Components {
+    /// Seed a point from the opening reverse directory. A previously
+    /// loaded member may already have been removed by this batch.
+    pub(crate) fn restore(&mut self, member: EntityId, label: EntityId) {
+        for id in [label, member] {
+            if let std::collections::btree_map::Entry::Vacant(slot) = self.labels.entry(id) {
+                slot.insert(label);
+                self.mobile.insert(id);
+                self.groups.entry(label).or_default().insert(id);
+            }
+        }
+    }
+
+    pub(crate) fn restore_edges(&mut self, edges: impl IntoIterator<Item = ComponentEdit>) {
+        self.install(&Batch::collect(edges));
+    }
+
     pub fn label(&self, member: EntityId) -> Option<EntityId> {
         self.labels.get(&member).copied()
     }
@@ -193,7 +215,11 @@ impl Components {
     /// Apply one commit. Repeated writes to the same key take the last
     /// image. Only mobile endpoints conduct. Incidence and mobility settle
     /// before any label is published.
-    pub fn repair(&mut self, edits: impl IntoIterator<Item = ComponentEdit>) -> ComponentRepair {
+    pub(crate) fn repair(
+        &mut self,
+        edits: impl IntoIterator<Item = ComponentEdit>,
+        mut load: impl FnMut(&mut Self, Load) -> Result<(), Error>,
+    ) -> Result<ComponentRepair, Error> {
         let mut batch = Batch::collect(edits);
         let old = self.before_images(&mut batch);
         self.install(&batch);
@@ -238,20 +264,21 @@ impl Components {
                 }
             }
         }
-        self.partition(seeds, (!cut).then_some(&joins), &mut result);
+        self.partition(seeds, (!cut).then_some(&joins), &mut result, &mut load)?;
         self.publish(&result);
-        result
+        Ok(result)
     }
 
     // The vertices are mobile members after a cut, or whole old groups
     // (represented by their minima) for an insertion-only commit.
     fn walk_piece(
-        &self,
+        &mut self,
         start: EntityId,
         joins: Option<&Neighbors>,
         seen: &mut BTreeSet<EntityId>,
         result: &mut ComponentRepair,
-    ) -> (EntityId, Vec<EntityId>) {
+        load: &mut impl FnMut(&mut Self, Load) -> Result<(), Error>,
+    ) -> Result<(EntityId, Vec<EntityId>), Error> {
         let mut piece = vec![start];
         let mut least = start;
         let mut at = 0;
@@ -270,6 +297,7 @@ impl Components {
                     push(next);
                 }
             } else {
+                load(self, Load::Incident(member))?;
                 result.visit(member);
                 for (_, link) in self.incidences(member) {
                     if let Some((a, b)) = self.pair(link) {
@@ -278,22 +306,23 @@ impl Components {
                 }
             }
         }
-        (least, piece)
+        Ok((least, piece))
     }
 
     fn partition(
-        &self,
+        &mut self,
         mut seeds: BTreeSet<EntityId>,
         joins: Option<&Neighbors>,
         result: &mut ComponentRepair,
-    ) {
+        load: &mut impl FnMut(&mut Self, Load) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let mut seen = BTreeSet::new();
         let mut settled = BTreeMap::new();
         while let Some(start) = seeds.pop_first() {
             if !self.mobile.contains(&start) || !seen.insert(start) {
                 continue;
             }
-            let (least, piece) = self.walk_piece(start, joins, &mut seen, result);
+            let (least, piece) = self.walk_piece(start, joins, &mut seen, result, load)?;
             let mut prior = BTreeSet::new();
             for member in piece {
                 let old = self.label(member);
@@ -301,6 +330,7 @@ impl Components {
                     prior.insert(label);
                     if joins.is_some() {
                         if label != least {
+                            load(self, Load::Members(label))?;
                             for id in self.members(label) {
                                 result.visit(id);
                                 result.record(id, old, Some(least));
@@ -326,6 +356,7 @@ impl Components {
                 }
             }
         }
+        Ok(())
     }
 
     fn publish(&mut self, result: &ComponentRepair) {

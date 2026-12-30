@@ -12,6 +12,9 @@ use worth_id::{EntityId, SchemaAspectId};
 pub struct SettlementStats {
     pub executions: u64,
     pub group_key_visits: u64,
+    pub component_joins: u64,
+    pub component_splits: u64,
+    pub component_visits: u64,
     pub early_cutoffs: u64,
     pub footprint_skips: u64,
     pub probe_candidates: u64,
@@ -113,6 +116,34 @@ impl Schema {
 
     pub(crate) fn tracing_settlement(&self) -> bool {
         self.0.stats.active.load(Ordering::Acquire)
+    }
+
+    /// Transitions belong to the partition as a whole. Visits are
+    /// additionally attributable to individual members.
+    pub(crate) fn count_components(
+        &self,
+        number: u32,
+        splits: usize,
+        joins: usize,
+        visits: &BTreeMap<EntityId, usize>,
+    ) {
+        use worth_id::usize_to_u64;
+        let mut entries = self
+            .0
+            .stats
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(stats) = entries.get_mut(&(number, None)) {
+            stats.component_splits += usize_to_u64(splits);
+            stats.component_joins += usize_to_u64(joins);
+            stats.component_visits += usize_to_u64(visits.values().sum());
+        }
+        for (&id, &count) in visits {
+            if let Some(stats) = entries.get_mut(&(number, Some(id))) {
+                stats.component_visits += usize_to_u64(count);
+            }
+        }
     }
 
     pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementStats)) {

@@ -52,7 +52,10 @@ mod error;
 mod field;
 mod filter;
 mod group;
-pub use group::{GroupDecl, GroupField, GroupKey, GroupRef, WorthGroup, WorthSubject};
+pub use group::{
+    ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
+    GroupRef, MemberAddress, WorthComponents, WorthGroup, WorthSubject,
+};
 mod handles;
 mod invariant;
 mod key;
@@ -141,7 +144,7 @@ pub use worth_authz::{
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
+    WorthBranch, WorthComponents, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
     WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery, WorthReach,
     WorthRecord, WorthReduction, WorthReferenceGate, WorthSchema, WorthSettledRow,

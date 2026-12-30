@@ -18,6 +18,7 @@ mod suite {
     mod governance_reads;
     mod governance_twins;
     mod governed;
+    mod group_checkpoints;
     mod group_publication;
     mod incremental_diff_and_history;
     mod inert_rollout;

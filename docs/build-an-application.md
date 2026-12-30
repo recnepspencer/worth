@@ -1821,6 +1821,56 @@ committed empty address creates a fresh group. Use the producer's
 callback executions. The [stockroom journey](../crates/worth-query-host/tests/suite/stockroom/waves.rs)
 also shows how to group an emitted row by a bound link.
 
+### Produce one result per connected component
+
+Use `WorthComponents` when the members of a group are connected by a
+changing set of links. Here each `Bin` is disclosed with a `Depot`.
+The plain `TransferLane` relation declares `from = Bin, to = Bin,
+same_partition`. Each lane connects its ends in both directions for this
+partition, regardless of its authored direction.
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.zone", of = Bin, joined_by(TransferLane))]
+pub struct Zone;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.cover", evaluation = fresh, required, reads(Bin), output = u64)]
+pub struct ZoneCover;
+
+let builder = builder.produce::<ZoneCover, Zone>(|reads, zone| {
+    Ok(reads.members(&zone)?.len() as u64)
+});
+if let Some(zone) = pin.component_of::<Zone>(bin)? {
+    let cover = pin.produced::<ZoneCover>(&zone)?;
+}
+```
+
+A `ComponentRef<Zone>` carries the disclosure `owner()` and the least
+mobile member as its `label()`. The callback gets members in ascending
+entity ID order. An isolated mobile bin forms a singleton. A missing,
+undisclosed or prescribed bin has no component. Use the ordinary
+`produce_rows` registration to emit rows, and key a bin's persistent
+name by that bin if it should survive a change of label.
+
+For two-ended authored rows, list the row and its endpoint fields in
+`joined_by`. A third field can control participation. For example,
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
+        joined_by(TransferLane, Mount(Mount::A, Mount::B, Mount::ACTIVE)))]
+pub struct Island;
+```
+
+Both ends are `EntityRef<Bin>` or `Option<EntityRef<Bin>>`. An empty end
+denotes world. The row and its live ends must share a disclosure owner.
+Use open fields and required booleans for the flags. A suppressed link,
+a world end or a grounded bin cannot bridge two mobile islands. Making a
+grounded bin mobile reconsiders its unchanged links in that same commit.
+The [stockroom zones](../crates/worth-query-host/tests/suite/stockroom/zones.rs)
+exercise these declarations, branch merging and name handoff.
+
 ### Give produced rows stable keys
 
 Declare a `WorthKey` and the exact owner field for each output. For an

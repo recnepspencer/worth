@@ -1,0 +1,16 @@
+error[E0271]: type mismatch resolving `<Lane as WorthRelation>::To == Bin`
+  --> tests/suite/ui/component_unrelated_target.rs:16:56
+   |
+16 | #[worth(components = "stock.zone", of = Bin, joined_by(Lane))]
+   |                                                        ^^^^ type mismatch resolving `<Lane as WorthRelation>::To == Bin`
+   |
+note: expected this to be `Bin`
+  --> tests/suite/ui/component_unrelated_target.rs:12:51
+   |
+12 | #[worth(relation = "stock.lane", from = Bin, to = Depot, same_partition)]
+   |                                                   ^^^^^
+note: required by a bound in `ComponentJoin::relation`
+  --> src/group.rs
+   |
+   |     pub const fn relation<M: ClassChild, R: crate::WorthRelation<From = M, To = M>>() -> Self {
+   |                                                                            ^^^^^^ required by this bound in `ComponentJoin::relation`

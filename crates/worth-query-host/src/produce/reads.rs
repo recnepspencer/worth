@@ -42,7 +42,7 @@ pub struct ProducerReads<'p, 'r, 'g> {
     pub(super) producer: &'static str,
     subject: EntityId,
     pub(super) group: Option<(
-        &'static str,
+        std::any::TypeId,
         EntityId,
         Vec<worth_value::Value>,
         Vec<EntityId>,
@@ -85,15 +85,15 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// The complete membership of the current group, ordered by member id.
-    pub fn members<G: worth_query_decl::WorthGroup>(
+    pub fn members<G: worth_query_decl::MemberAddress>(
         &self,
-        group: &worth_query_decl::GroupRef<G>,
+        group: &G,
     ) -> Result<Vec<EntityRef<G::Row>>, Unproduced> {
-        use worth_query_decl::GroupKey;
-        if let Some((name, owner, key, ids)) = &self.group
-            && *name == G::NAME
-            && *owner == group.owner().id()
-            && *key == group.key().values().map_err(refusal)?
+        let address = group.address().map_err(refusal)?;
+        if let Some((subject, owner, key, ids)) = &self.group
+            && *subject == address.0
+            && *owner == address.1
+            && *key == address.2
             && self.inputs.subject == G::Row::ENTITY
         {
             return entities(ids.clone());

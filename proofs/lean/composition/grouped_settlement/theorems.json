@@ -1,6 +1,8 @@
 {
   "imports": ["GroupedSettlement"],
   "theorems": [
+    {"name":"GroupedSettlement.component_group_lifecycle","type":"open GroupedSettlement in ∀ (prior : Nat) (owned claims next : List Nat), componentHead prior prior 0 owned claims next = (next, next)"},
+    {"name":"GroupedSettlement.component_trace","type":"open GroupedSettlement in observeHead 2 [1,2,3,4,11,13] [3,4,13] [1,2,3,4,11] ++ observeHead 4 [1,2,3,4,11] [1,2,3,4,11] [2,3,4,12] ++ observeHead 3 [2,3,4,12] [2,3,4,12] [] = component_vector"},
     {"name":"GroupedSettlement.retired_group_leaves_no_row","type":"open GroupedSettlement in ∀ (n : Nat) (owned peers : List Nat), publish n n 0 owned peers = peers"},
     {"name":"GroupedSettlement.separating_example","type":"open GroupedSettlement in publish 2 2 0 [3,4] [5] = [5] ∧ publish 2 2 1 [3,4] [5] = [3,4,5]"}
   ],

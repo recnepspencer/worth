@@ -89,6 +89,9 @@ impl Diagnostics {
         let worth_relational::SettlementStats {
             executions,
             group_key_visits,
+            component_joins,
+            component_splits,
+            component_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,
@@ -98,6 +101,9 @@ impl Diagnostics {
         Ok(crate::ProducerStats {
             executions,
             group_key_visits,
+            component_joins,
+            component_splits,
+            component_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,

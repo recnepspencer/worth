@@ -13,6 +13,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{usize_to_u64, EntityId};
 use worth_value::{InlineBytes, Value};
 
+mod components;
+
+/// Stage changes coalesced by authored identity. A relation keeps its
+/// opening presence even when both halves are edited in later stages.
+#[derive(Default)]
+pub(in crate::commit) struct Delta {
+    rows: BTreeSet<EntityId>,
+    relations: BTreeMap<crate::RelationEdge, bool>,
+}
+
+impl Delta {
+    pub(in crate::commit) fn record(&mut self, change: &crate::rows::RowChange) {
+        if let Some(edge) = crate::rows::Edge::from_out_row(&change.key) {
+            self.relations
+                .entry(crate::RelationEdge::new(edge.kind, edge.from, edge.to))
+                .or_insert(change.before.is_some());
+        } else {
+            self.rows.insert(change.key.entity());
+        }
+    }
+}
+
 type Address = (EntityId, InlineBytes);
 
 #[derive(Default)]
@@ -26,6 +48,13 @@ fn previous(tx: &mut Tx, group: &GroupInputs, member: EntityId) -> Result<Option
     let Some(row) = tx.rows.get(&group.reverse(member))? else {
         return Ok(None);
     };
+    if group.components.is_some() {
+        let (owner, label) = group.component_address(&row)?;
+        return Ok(Some((
+            owner,
+            GroupInputs::encode(&vec![Value::Entity(label)])?,
+        )));
+    }
     let [Value::Entity(owner), Value::Bytes(key)] = row.fields()? else {
         return Err(Error::Corrupt("group reverse posting"));
     };
@@ -36,7 +65,11 @@ fn current(
     tx: &mut Tx,
     group: &GroupInputs,
     member: EntityId,
+    label: Option<EntityId>,
 ) -> Result<Option<(Address, Vec<Value>)>, Error> {
+    if group.components.is_some() && label.is_none() {
+        return Ok(None);
+    }
     let Some(at) = locate(&mut tx.rows, member)? else {
         return Ok(None);
     };
@@ -50,24 +83,28 @@ fn current(
     let Value::Entity(owner) = field(group.via)? else {
         return Err(Error::Schema("missing group owner"));
     };
-    let values = group
-        .fields
-        .iter()
-        .copied()
-        .map(field)
-        .collect::<Result<Vec<_>, Error>>()?;
+    let values = if let Some(label) = label {
+        vec![Value::Entity(label)]
+    } else {
+        group
+            .fields
+            .iter()
+            .copied()
+            .map(field)
+            .collect::<Result<Vec<_>, Error>>()?
+    };
     Ok(Some(((owner, GroupInputs::encode(&values)?), values)))
 }
 
 fn collect(
     tx: &mut Tx,
     g: &GroupInputs,
-    members: BTreeSet<EntityId>,
+    members: impl IntoIterator<Item = (EntityId, Option<EntityId>)>,
 ) -> Result<BTreeMap<Address, Changes>, Error> {
     let mut changes = BTreeMap::<Address, Changes>::new();
-    for member in members {
+    for (member, label) in members {
         let old = previous(tx, g, member)?;
-        let next = current(tx, g, member)?;
+        let next = current(tx, g, member, label)?;
         let equal = old.as_ref() == next.as_ref().map(|p| &p.0);
         let (remove, add) = group_move(old.is_some(), next.is_some(), equal);
         if remove && let Some(key) = old {
@@ -77,7 +114,10 @@ fn collect(
         if add && let Some(((owner, key), values)) = next {
             tx.rows.put(
                 g.reverse(member),
-                cell(vec![Value::Entity(owner), Value::Bytes(key.clone())]),
+                cell(vec![
+                    Value::Entity(owner),
+                    label.map_or_else(|| Value::Bytes(key.clone()), Value::Entity),
+                ]),
             )?;
             let edit = changes.entry((owner, key)).or_default();
             edit.values = values;
@@ -97,13 +137,19 @@ struct Edit {
 pub(in crate::commit) fn close(
     tx: &mut Tx,
     g: &GroupInputs,
-    members: BTreeSet<EntityId>,
+    delta: Delta,
     names: &mut Pending,
     canonical: bool,
 ) -> Result<(), Error> {
     let mut diff = ChildDiff::default();
     let schema = tx.schema.clone();
-    for (address, changes) in collect(tx, g, members)? {
+    let edits = if let Some(inputs) = &g.components {
+        let members = components::repair(tx, g, inputs, delta, canonical)?;
+        collect(tx, g, members)?
+    } else {
+        collect(tx, g, delta.rows.into_iter().map(|id| (id, None)))?
+    };
+    for (address, changes) in edits {
         let (owner, key) = &address;
         let row = tx.rows.get(&g.address(*owner, key))?;
         let (held, prior) = g.prior(row.as_ref(), key)?;
