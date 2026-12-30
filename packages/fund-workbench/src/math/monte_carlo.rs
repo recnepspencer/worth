@@ -1,5 +1,6 @@
 //! Correlated multi-factor Monte Carlo: value at risk, expected shortfall
 //! and what each factor contributed to them.
+use super::admit::AdmissionError;
 use super::cholesky::CovarianceMatrix;
 use super::digest::Fnv1a;
 use super::error::MathError;
@@ -55,14 +56,17 @@ pub(super) struct NetExposure {
 }
 
 /// What one factor did to the portfolio's risk.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "fund.factorsensitivity")]
 pub struct FactorSensitivity {
     /// The factor's row in the covariance matrix.
     pub factor: u32,
     pub delta_cents: i64,
     pub gamma_cents: i64,
-    /// Cents the 99% VaR gains when this factor's delta gains a million
-    /// cents: the factor's move, negated, in the scenario that sets the VaR.
+    /// Negated relative move at the 99% rank, rounded to millionths.
+    /// Local slope before flooring, holding the selected path fixed.
+    /// Informational only. Admission cannot verify the move from rounded
+    /// losses (a zero exposure, for instance, admits every move).
     pub marginal_var_99_micros: i64,
     /// The factor's loss in the scenario that sets the 99% VaR. The factors'
     /// contributions add up to that scenario's loss exactly. One scenario is
@@ -76,7 +80,8 @@ pub struct FactorSensitivity {
 /// The portfolio's risk over the horizon. Losses are positive. A VaR or
 /// shortfall is never below zero: a portfolio that gains even in its tail
 /// has none at risk.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "fund.varsummary")]
 pub struct VarSummary {
     /// The digest of the question this answers.
     pub question: u64,
@@ -185,15 +190,30 @@ pub(super) fn boundary_weight(paths: u32) -> u32 {
 /// Simulate the question. Each factor's loss in each scenario is rounded to
 /// a cent, and everything after that is exact integer arithmetic.
 pub fn simulate_var(input: &VarInput) -> Result<VarResult, MathError> {
+    match compute_monte_carlo_var(input, |_| Ok::<_, std::convert::Infallible>(())) {
+        Ok(answer) => Ok(answer),
+        Err(AdmissionError::Refused(error)) => Err(error),
+        Err(AdmissionError::Stopped(never)) => match never {},
+    }
+}
+
+/// Run the simulation cooperatively. Charge one unit per path, including
+/// each replay for attribution, and check for cancellation before sorting.
+pub fn compute_monte_carlo_var<E>(
+    input: &VarInput,
+    mut charge: impl FnMut(u64) -> Result<(), E>,
+) -> Result<VarResult, AdmissionError<E>> {
     let mut simulator = Simulator::new(input);
     let mut ranked = Vec::new();
     for path in 0..input.paths {
+        charge(1).map_err(AdmissionError::Stopped)?;
         ranked.push((simulator.loss(path)?, path));
     }
     // Equal losses rank by path, so the order is total.
+    charge(0).map_err(AdmissionError::Stopped)?;
     ranked.sort_unstable();
 
-    let tail = Tail::collect(&mut simulator, &ranked)?;
+    let tail = Tail::collect(&mut simulator, &ranked, &mut charge)?;
     let total_loss_cents: i128 = ranked.iter().map(|(loss, _)| i128::from(*loss)).sum();
     let paths = i128::from(input.paths);
     let summary = VarSummary {
@@ -285,7 +305,11 @@ struct FactorTail {
 }
 
 impl Tail {
-    fn collect(simulator: &mut Simulator<'_>, ranked: &[(i64, u32)]) -> Result<Self, MathError> {
+    fn collect<E>(
+        simulator: &mut Simulator<'_>,
+        ranked: &[(i64, u32)],
+        charge: &mut impl FnMut(u64) -> Result<(), E>,
+    ) -> Result<Self, AdmissionError<E>> {
         let paths = simulator.input.paths;
         let rank_95 = quantile_rank(95, paths);
         let rank_99 = quantile_rank(99, paths);
@@ -301,6 +325,7 @@ impl Tail {
             if rank < rank_99 {
                 continue;
             }
+            charge(1).map_err(AdmissionError::Stopped)?;
             let at_boundary = rank == rank_99;
             let weight = if at_boundary {
                 tail.loss_99 = *loss;

@@ -210,7 +210,7 @@ fn a_move_requires_access_to_the_leaf_at_both_placements() {
         admit(&home, who, HIDDEN, after);
         let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
         tx.move_scope(owner, HIDDEN).unwrap();
-        assert_eq!(tx.group_total(SUM, owner, 7), expected);
+        assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), expected);
     }
 }
 

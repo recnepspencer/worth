@@ -7,7 +7,7 @@ const RATE_DIGITS: u32 = 6;
 const BPS_PER_UNIT: i128 = 10_000;
 
 /// An amount in a currency's minor unit: cents of `Usd` and `Eur`, pence of
-/// `Gbp`, and whole yen, which has no smaller unit.
+/// `Gbp`, centimes of `Chf`, and whole yen, which has no smaller unit.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Cents(pub i64);
 
@@ -29,6 +29,7 @@ pub enum Currency {
     Usd,
     Eur,
     Gbp,
+    Chf,
     Jpy,
 }
 
@@ -114,7 +115,7 @@ impl Currency {
     /// Decimal digits between the major and the minor unit.
     pub fn minor_digits(self) -> u32 {
         match self {
-            Self::Usd | Self::Eur | Self::Gbp => 2,
+            Self::Usd | Self::Eur | Self::Gbp | Self::Chf => 2,
             Self::Jpy => 0,
         }
     }

@@ -9,11 +9,23 @@ def plant(name, code):
     return name, None, {SRC + "ownership_probe.rs": code}, None, ISSUE
 
 
+APP = "packages/bank-program/src/ownership_probe.rs"
+
+
+def consumer(name, code):
+    return name, None, {APP: code}, None, ISSUE
+
+
 OWNERSHIP_CASES = [
     ("application frozen caller", None, {"packages/bank-program/src/nested/ownership_probe.rs":
      "fn extend(h: &Home) { h.drive_effects(); }"}, None, ISSUE),
     ("application internal report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(core: &Core) { core.report(branch, reader, channel, seq, bytes, None)?; }"}, None, ISSUE),
+    consumer("internal dirty callback", "fn listen(c: &Cursor) { c.on_dirty(f); }"),
+    consumer("internal controller", "use worth_query_host::LiveStreamController;"),
+    consumer("internal lease", "fn renew(h: &Home) { h.renew_lease(id); }"),
+    consumer("subscription variant", "fn start() { Subscription::Keyed(key); }"),
+    plant("internal reviewed caller", "fn act(s: &Session<P>) { s.act_reviewed(head, a, run); }"),
     plant("new relational subscription",
           "fn open(core: &Core) { core.rel.subscribe(branch, reader)?; }"),
     ("duplicate cursor subscription", SRC + "live/cursor.rs",
@@ -41,6 +53,10 @@ OWNERSHIP_CASES = [
 OWNERSHIP_CONTROLS = [
     ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
+    consumer("public reviewed action", "use worth_query_host::RunKey;\n"
+             "fn issue(s: &Session<P>, k: RunKey) { s.act_reviewed(head, k, id, None, f); }"),
+    consumer("public keyed run", "fn issue(key: RunKey) { Run::Keyed { key, request }; }"),
+    consumer("imported keyed run", "use worth_query_host::Run::Keyed; fn issue(key: RunKey) { Keyed { key, request }; }"),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),
     plant("generic graph wake", "fn arm(g: &Graph, w: &Waker) { w.arm(g.next_wake()); }"),
     plant("comments and labels", 'fn label() { /* drive_effects */ let _ = "EffectState"; }'),

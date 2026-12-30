@@ -1,4 +1,4 @@
 {
-  "landing_doors": [],
+  "landing_doors": ["src/landing.rs"],
   "ratchets": []
 }

@@ -84,7 +84,8 @@ impl<'a> Shared<'a> {
         table.completed.extend(rows.shared.iter().cloned());
     }
 
-    fn join(&self, key: &Key) -> Result<Flight, ProducerDefect> {
+    fn join(&self, key: &Key, work: &Work) -> Result<Flight, ProducerStop> {
+        let waiter = std::thread::current().id();
         loop {
             let mut table = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(answer) = table.completed.get(key) {
@@ -93,12 +94,16 @@ impl<'a> Shared<'a> {
             // The only rejected join is a cyclic wait on this worker.
             let joined = table
                 .flights
-                .join(key, std::thread::current().id())
+                .join(key, waiter)
                 .map_err(|_| ProducerDefect::OutOfOrder)?;
             drop(table);
             match joined {
                 Joined::Wait(landing) => {
-                    if let Some(answer) = landing.wait() {
+                    let answer = landing.wait_cancellable(work.cancellation(), || {
+                        let mut table = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+                        table.flights.unwait(key, waiter, &landing);
+                    })?;
+                    if let Some(answer) = answer {
                         return Ok(Flight::Ready(answer));
                     }
                 }
@@ -138,7 +143,7 @@ impl DerivedReads<'_, '_> {
                 own = true;
                 Some(value.clone())
             } else {
-                match shared.join(&key).map_err(|defect| self.defect(defect))? {
+                match self.with_work(|_, work| shared.join(&key, work))? {
                     Flight::Ready(answer) => Some(answer),
                     Flight::Lead(ticket) => {
                         lead = Some((shared, ticket));

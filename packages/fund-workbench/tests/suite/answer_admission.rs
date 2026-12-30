@@ -4,12 +4,11 @@ use std::convert::Infallible;
 use std::error::Error;
 
 use fund_workbench::{
-    encode_slice, simulate_var, verify_var_result, AdmissionError, MathError, VarInput, VarResult,
+    simulate_var, verify_var_result, AdmissionError, MathError, VarInput, VarResult,
     VarScenarioSlice, VarSpec,
 };
 
 use super::books::{one_factor, three_factor_spec, Outcome};
-use super::slice_frames::fnv1a;
 
 /// 2,000 paths in 30 buckets of 66 or 67, so the 99% rank (1,980) is inside
 /// bucket 29 and the tail is bounded, not known.
@@ -43,10 +42,7 @@ fn forged_slice(
     forged(|answer| {
         if let Some(slice) = answer.slices.get_mut(bucket) {
             edit(slice);
-            let frame = encode_slice(slice);
-            if let Some((body, _)) = frame.split_last_chunk::<8>() {
-                slice.digest = fnv1a(body);
-            }
+            slice.digest = slice.computed_digest();
         }
     })
 }
@@ -305,5 +301,33 @@ fn the_answer_to_another_question_is_refused() -> Outcome {
     // Its slices are refused even under the right summary.
     answer.summary = simulate_var(&asked)?.summary;
     assert_eq!(verify(&asked, &answer), Err(MathError::WrongQuestion));
+    Ok(())
+}
+
+#[test]
+fn simulation_can_stop_during_generation_or_tail_replay() -> Outcome {
+    let input = question()?;
+    for mut left in [1_u64, 2_001] {
+        let result = fund_workbench::compute_monte_carlo_var(&input, |units| {
+            left = left.checked_sub(units).ok_or("cancelled")?;
+            Ok(())
+        });
+        assert_eq!(result, Err(AdmissionError::Stopped("cancelled")));
+    }
+    Ok(())
+}
+
+#[test]
+fn tail_inside_one_bucket_must_include_its_maximum() -> Outcome {
+    assert_eq!(
+        forged(|answer| {
+            let s = &mut answer.summary;
+            s.es_99_cents = s.var_99_cents;
+            for f in &mut s.sensitivities {
+                f.es_99_contribution_cents = f.var_99_contribution_cents;
+            }
+        })?,
+        Some(MathError::ShortfallOutsideTail)
+    );
     Ok(())
 }

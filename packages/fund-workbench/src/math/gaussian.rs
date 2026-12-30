@@ -16,6 +16,7 @@ const GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
 /// The stride is fixed, so adding a factor leaves the other factors' draws
 /// as they were.
 const DRAWS_PER_PATH: u64 = 32;
+const _: () = assert!(DRAWS_PER_PATH == 32 && super::MAX_FACTORS == 32);
 
 /// The normals of any path, without drawing the paths before it.
 #[derive(Clone, Copy, Debug)]

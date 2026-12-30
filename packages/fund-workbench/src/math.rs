@@ -16,7 +16,7 @@ pub use cholesky::{CovarianceMatrix, MAX_FACTORS};
 pub use error::MathError;
 pub use money::{convert_fx, mark_to_market, Bps, Cents, Currency, FxMicros, FxRate, Lots, Money};
 pub use monte_carlo::{
-    simulate_var, ExposureVector, FactorSensitivity, VarInput, VarResult, VarSpec, VarSummary,
-    MAX_PATHS,
+    compute_monte_carlo_var, simulate_var, ExposureVector, FactorSensitivity, VarInput, VarResult,
+    VarSpec, VarSummary, MAX_PATHS,
 };
-pub use slices::{decode_slice, encode_slice, VarScenarioSlice, MAX_BUCKETS, SLICE_BYTES};
+pub use slices::{VarScenarioSlice, MAX_BUCKETS};

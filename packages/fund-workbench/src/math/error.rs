@@ -3,8 +3,7 @@ use std::fmt;
 
 use super::money::Currency;
 
-/// A refused question, a refused slice frame or a refused answer. Nothing is
-/// clamped, saturated or guessed on the way to one.
+/// A refused question or answer. Arithmetic never clamps or guesses a value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MathError {
     /// The exact result does not fit its integer type.
@@ -33,16 +32,6 @@ pub enum MathError {
     /// The bucket count is outside `1..=MAX_BUCKETS`, or exceeds the paths.
     BucketCount { found: u32 },
 
-    /// A slice frame is longer than the caller agreed to decode.
-    DecodeLimit { limit: usize, found: usize },
-    /// A slice frame ends early.
-    Truncated { found: usize },
-    /// Bytes follow a complete slice frame.
-    TrailingBytes { found: usize },
-    /// The bytes are not a slice frame.
-    NotASlice,
-    /// The frame's version is not the one this build reads.
-    UnsupportedVersion { found: u16 },
     /// A slice's digest does not match its contents.
     SliceDigest { bucket: u32 },
 
@@ -96,15 +85,6 @@ impl fmt::Display for MathError {
             Self::PathCount { found } => write!(f, "{found} paths are out of range"),
             Self::EmptyHorizon => write!(f, "the horizon is zero days"),
             Self::BucketCount { found } => write!(f, "{found} buckets are out of range"),
-            Self::DecodeLimit { limit, found } => {
-                write!(f, "a frame of {found} bytes exceeds the limit of {limit}")
-            }
-            Self::Truncated { found } => write!(f, "the slice frame ends after {found} bytes"),
-            Self::TrailingBytes { found } => write!(f, "{found} bytes follow the slice frame"),
-            Self::NotASlice => write!(f, "the bytes are not a slice frame"),
-            Self::UnsupportedVersion { found } => {
-                write!(f, "slice frame version {found} is not supported")
-            }
             Self::SliceDigest { bucket } => {
                 write!(f, "slice {bucket} does not match its digest")
             }
