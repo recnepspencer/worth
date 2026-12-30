@@ -400,38 +400,22 @@ fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
 
 #[test]
 fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
-    use super::super::directory_open::in_directory;
+    use super::super::directory_open::{in_directory, layout_digest};
     use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-    use worth_query_host::{BackupArchive, BackupRequest, HomeStorage, RecoveryLimits};
-
     in_directory("permuted-declarations", |path| {
-        let digest = |storage: HomeStorage<'_>, attempt| {
-            let request = BackupRequest {
-                attempt: [attempt; 32],
-                deployment: [1; 32],
-                limits: RecoveryLimits::default(),
-            };
-            let mut archive =
-                BackupArchive::create(path.with_extension(attempt.to_string())).unwrap();
-            storage
-                .backup(&mut archive, request)
-                .unwrap()
-                .cut
-                .declarations
-        };
         let (home, created) = Home::<Calendar>::directory(path, CreateOnly, config())
             .open()
             .unwrap();
         let (who, row) = seed_calendar(&home);
         home.checkpoint().unwrap();
-        let original = digest(home.storage(), 1);
+        let original = layout_digest(path, home.storage(), 1);
         drop(home);
 
         let (home, report) = Home::<Reordered>::directory(path, ExistingOnly, config())
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(digest(home.storage(), 2), original);
+        assert_eq!(layout_digest(path, home.storage(), 2), original);
         assert_eq!(report.epoch, created.epoch + 1);
         let pin = home.session(who).unwrap().pin().unwrap();
         let spans = pin

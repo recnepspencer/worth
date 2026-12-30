@@ -302,8 +302,8 @@ impl ProgramDecl {
         self.access.get(name)
     }
 
-    /// Every index in name order, including field indexes and shared
-    /// unique-key probes named by the first requesting query in name order.
+    /// Indexes in slot order. Shared unique probes sort by entity and key
+    /// fields, followed by explicit and field indexes in declared name order.
     pub fn indexes(&self) -> &[IndexDecl] {
         &self.indexes
     }

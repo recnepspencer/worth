@@ -148,9 +148,16 @@ pub(super) fn check_uses(
     for query in queries {
         filters.push((query, check_query(catalog, query, indexes)?));
     }
-    // Field, explicit and implicit indexes now share one slot order. Resolve
-    // access plans below in that order too, so tied probes agree with lowering.
-    indexes.sort_unstable_by_key(IndexDecl::name);
+    // A query label can change as callers come and go. Assign shared
+    // unique probes by schema key, then named indexes by declaration name.
+    indexes.sort_unstable_by_key(|index| {
+        let keys = if let IndexKind::Ordered { fields } = index.kind() {
+            fields
+        } else {
+            &[]
+        };
+        (index.declared_name(), index.on(), keys)
+    });
     for producer in parts.producers {
         if producer.rank().is_none() && !producer.upstream().is_empty() {
             return Err(Error::invalid(

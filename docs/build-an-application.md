@@ -726,11 +726,13 @@ principal. Write application data separately through an authorized action.
 
 Alongside `HomeId`, recovery requires the same declared program name,
 index definitions, physical slots and derived output ordinals. Assembly
-orders indexes and relations by declared name and assigns formula and
-uniqueness outputs in entity name order. Moving these declarations between
-crates or reordering their lists preserves the layout. The order of fields
-within a composite key still matters. Renaming an index changes the layout,
-even when it shares a tree with another index. A different program name returns
+orders implicit probes by entity and key fields, then explicit and field
+indexes by declared name. It installs relations in name order and assigns
+formula and uniqueness outputs in entity name order. Moving these declarations
+between crates or reordering their lists preserves the layout. The order
+of fields within a composite key still matters. Renaming an index changes
+the layout, even when it shares a tree with another index. A different
+program name returns
 `REL_SCHEMA` with `incompatible program name`, even with identical layouts.
 A direct relational schema without a name is a distinct installation.
 Every relation the Home was written under must still join the same entities,
@@ -2367,7 +2369,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Assembly reuses a suitable index or adds one ordered probe on the
   leading field, shared across queries. The implicit index in
   `QueryPlan::Ordered` takes the name of the first query that needs it in
-  query name order.
+  query name order. This label can change when another query shares the
+  probe. Its storage identity stays tied to the entity and ordered key fields.
   An empty membership list matches no rows. The query's `limit` still
   controls page size. When an index over open fields also lists the
   query's leading order keys, a page reads it in order and stops once it

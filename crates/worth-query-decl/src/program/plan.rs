@@ -329,7 +329,7 @@ pub(super) fn require_index(
     // Append just the missing access path, shared by subsequent queries.
     for unique in entity.unique_decls() {
         let fields = unique.fields;
-        let probe = IndexDecl::new(query.name(), entity.name(), IndexKind::Ordered { fields });
+        let probe = IndexDecl::unique_probe(query.name(), entity.name(), fields);
         if narrows(&[probe]) && probe.validate(entity).is_ok() {
             indexes.push(probe);
             return Ok(());

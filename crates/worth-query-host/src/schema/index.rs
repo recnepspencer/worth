@@ -321,8 +321,10 @@ fn bind_definition(
     index: &Declared,
     layout: &EntityLayout,
 ) -> Result<Derivation, Error> {
+    // Declared names are nonempty. An empty frame identifies a shared
+    // unique probe whose identity is the entity and ordered fields below.
     let hash = hash
-        .framed(index.name().as_bytes())
+        .framed(index.declared_name().unwrap_or_default().as_bytes())
         .framed(index.on().as_bytes());
     let bind = |mut hash: Derivation, keys: &[u16]| {
         hash = hash.u64(usize_to_u64(keys.len()));
