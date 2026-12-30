@@ -3064,6 +3064,54 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
+- **Durable answers.** Declare a reusable fresh producer and name it in
+  the answer entity's `answers` attribute. This form of `WorthSchema`
+  implements `WorthAnswer`. The subject must be a branch entity in the
+  producer's `reads` list.
+
+  ```rust
+  #[derive(WorthProducer)]
+  #[worth(producer = "bank.price", evaluation = fresh, output = u64,
+          reads(Property), memo(Property::SIZE))]
+  pub struct Price;
+
+  #[derive(WorthSchema)]
+  #[worth(entity = "bank.appraisal", answers = Price)]
+  pub struct Appraisal {
+      pub property: EntityRef<Property>,
+      #[worth(evidence)] pub asked: EvidenceRef<Price>,
+      #[worth(answer)] pub value: Option<u64>,
+  }
+
+  impl AnswerQuestion<Bank> for Price {
+      type Subject = Property;
+
+      fn evaluate(r: &Confined<'_, Bank>, lot: EntityRef<Property>) -> Result<u64, Error> {
+          let size = r.field(lot, Property::SIZE)?.present().ok_or(Error::NotFound(lot.id()))?;
+          Ok(2 * size)
+      }
+  }
+  ```
+
+  Register both entities and the producer in the program. Declare
+  `writes(Appraisal)` on the action and run it with a writable branch
+  subject. Within the action, `let row = draft.ask::<Appraisal>(lot)?.row();`
+  records the question on the action's parent and writes the result, basis
+  stamp and observed inputs together. Each new asking commit gives you
+  a new row even if the price repeats. Spatial probes through
+  `r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?` record the
+  area even when it contains no rows.
+
+  Keep the row reference. After reopening, `pin.standing(row)?` checks the
+  original line without rerunning the producer. A missing or foreign line
+  and a reader lacking an input right all yield `None`. For a visible line,
+  match `Standing::Current(price)` to use `price.value()` and
+  `price.asked_on()`. A producer returning `Option<V>` can leave a question
+  `Open` by returning `None`. A changed input yields `Retired` with explicit
+  `historical()` access, and a reached deadline yields `Expired { at }`.
+  Use `draft.rely_on(row)?` to take a current value into another action.
+  The seal rejects a draft that changes the inputs of an ask or reliance.
+  The ordinary row view exposes only the subject.
 - **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`
   with a reusable reading that names a dedicated `[u8; 32]` evidence field
   through `Reading::publishes`. It returns the result and an opaque `AnswerLine`.

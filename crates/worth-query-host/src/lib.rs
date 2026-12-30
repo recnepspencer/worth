@@ -131,9 +131,10 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, GroupTotal, Incomplete, MemoWriter,
-    NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading,
-    ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
+    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, Gap, GroupTotal,
+    Incomplete, MemoWriter, NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered,
+    PreviewSnapshot, ProduceError, Reading, RetiredAnswer, ReviewedHead, SettledPage, SettledView,
+    Shown, SnapshotRead, Standing, ViewKey, Walk, WalkRelation,
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
@@ -147,8 +148,8 @@ pub use session::{
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, EffectField, PreparedPreview, Run,
-    RunKey, SecretSlot, StagedPreview, Transition,
+    action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
+    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{

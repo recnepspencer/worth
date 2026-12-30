@@ -3,8 +3,8 @@
 use super::{branch::Held, RecordedRead, RecordedReads};
 use crate::git::{CommitKind, CommitNode};
 use crate::kernel::{
-    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
-    LineOrigin,
+    checked_prefix, line_epoch, line_origin, line_seals, line_step, line_verdict, line_write,
+    LineEpoch, LineOrigin,
 };
 use crate::rows::aspect_key;
 use crate::view::HistoryStep;
@@ -45,6 +45,11 @@ impl AnswerLine {
     /// action, even when the computed value is unchanged.
     pub fn evidence_stamp(&self) -> [u8; 32] {
         self.asked_on.to_bytes()
+    }
+
+    /// Earliest selected deadline, carried unchanged by the branch row.
+    pub fn deadline(&self) -> Option<Timestamp> {
+        self.deadline
     }
 
     fn matches_stamp(&self, cell: &StoredCell) -> Result<bool, Error> {
@@ -106,20 +111,37 @@ impl ReadView {
         }
         let deadlines = self.with_deadlines(None);
         deadlines.collect_selected(deadline_rows)?;
-        Ok(AnswerLine {
+        Ok(self.resume_answer_line(
+            evidence,
+            reads,
+            (self.branch(), self.commit()),
+            deadlines.next_deadline()?,
+        ))
+    }
+
+    /// Rehydrate the recorded observation under this reader. Its stamp
+    /// and origin still have to pass the ordinary history walk.
+    pub fn resume_answer_line(
+        &self,
+        evidence: Cell,
+        reads: Arc<RecordedReads>,
+        (branch, asked_on): (BranchId, CommitId),
+        deadline: Option<Timestamp>,
+    ) -> AnswerLine {
+        AnswerLine {
             home: self.root.home,
             reader: self.audience().into(),
-            asked_on: self.commit(),
-            branch: self.branch(),
+            asked_on,
+            branch,
             evidence,
             whole_relation: reads
                 .reads()
                 .iter()
                 .any(|read| matches!(read, RecordedRead::Relation { .. })),
             reads,
-            deadline: deadlines.next_deadline()?,
+            deadline,
             checked: None,
-        })
+        }
     }
 
     /// Check the exact retained line. Home supplies its authority clock and
@@ -323,4 +345,38 @@ fn holds(node: &CommitNode, (entity, aspect): Cell, cell: &StoredCell) -> Result
     Ok(rows
         .get(&aspect_key(at, entity, aspect))?
         .is_some_and(|atom| atom.cell() == cell))
+}
+
+impl crate::Tx {
+    /// Bind an ask or a checked reliance to this attempt's exact parent.
+    /// Even a later derived write must pass the final candidate check.
+    pub fn require_answer_line(&mut self, line: AnswerLine) {
+        self.fence_head();
+        if let Some(end) = line.deadline {
+            self.require_before(end);
+        }
+        self.answer_checks.push(Arc::new(move |tx, snapshot, work| {
+            let changes = tx.rows.changes()?;
+            let moved = !crate::commit::keeps_epoch(&tx.schema, &changes);
+            let rows = &snapshot.rows;
+            work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)?;
+            let (row, aspect) = line.evidence;
+            let stamped = match rows.placement(row)? {
+                Some(at) => match rows.get(&aspect_key(at, row, aspect))? {
+                    Some(atom) => line.matches_stamp(atom.cell())?,
+                    None => false,
+                },
+                None => false,
+            };
+            let crossed = Held::recording(&line.reads).crossed(
+                &tx.schema,
+                (tx.rows.base(), rows),
+                &changes,
+            )?;
+            if !line_seals(stamped, crossed, line_epoch(moved, line.whole_relation)) {
+                return Err(Error::AskedThenChanged);
+            }
+            Ok(())
+        }));
+    }
 }

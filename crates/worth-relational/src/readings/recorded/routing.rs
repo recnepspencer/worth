@@ -58,6 +58,11 @@ pub(in crate::readings) fn changed(
     let mut result = BTreeSet::new();
     for change in changes {
         let key = change.key;
+        // A reverse witness posting is indexed under the input row.
+        // Adding an answer does not edit the subject it points at.
+        if key.cluster() == SystemCluster::Witnesses.id() && key.aspect() != PRESENCE {
+            continue;
+        }
         // Home includes a directory change for each settled row whose
         // witness moved. Even unchanged side and gap postings can now
         // disclose a partner previously absent from a page.

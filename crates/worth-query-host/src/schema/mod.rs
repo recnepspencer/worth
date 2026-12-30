@@ -43,7 +43,7 @@ use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
 pub(crate) use cells::{AspectWrite, RowState};
 pub(crate) use class::ClassSide;
-pub(crate) use entity::{EntityLayout, FieldSlot};
+pub(crate) use entity::{answer_aspect, EntityLayout, FieldSlot};
 pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds};
 pub(crate) use index::{IndexPlan, LoweredIndex};

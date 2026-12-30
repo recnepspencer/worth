@@ -292,6 +292,17 @@ impl crate::write::EditStageCore<'_> {
         (written, moved): (Written, &[usize]),
     ) -> Result<Prepared, Error> {
         self.core.lowered.schema.require_authored(layout.table)?;
+        if self
+            .core
+            .program
+            .entity(layout.name)
+            .is_some_and(|e| e.answers().is_some())
+        {
+            return Err(Error::unsupported(
+                layout.name,
+                "only Draft::ask publishes an answer",
+            ));
+        }
         // Whether the writer wrote `field` of the row in this attempt, or
         // may read it as the row began, decided through the transaction's
         // disclosure gate.

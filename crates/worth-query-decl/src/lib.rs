@@ -47,6 +47,8 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod answer;
+pub use answer::{AnswerOrigin, EvidenceRef, WorthAnswer};
 mod decl;
 mod error;
 mod field;
