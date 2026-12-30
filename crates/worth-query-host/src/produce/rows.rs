@@ -48,10 +48,15 @@ impl<E: EmittedEntity> NamePlan<E> {
         occurrence: &impl WorthKey,
         renewable: bool,
     ) -> Self {
+        let mut origins = Vec::new();
+        occurrence.visit_authored_origins(&mut |_, id| origins.push(id));
         let occurrence = occurrence.encode_key();
         Self::plan(Some(S::SCHEME), move |reads, key| {
             let table = E::ENTITY.table();
             let scheme = worth_id::name_id("scheme", S::SCHEME.name());
+            for id in origins {
+                reads.admit_origin(id)?;
+            }
             let occurrence = occurrence.map_err(refusal)?;
             if renewable {
                 reads.emit_renewable_birth(table, key, scheme, occurrence)
@@ -95,7 +100,7 @@ impl<E: EmittedEntity> NamePlan<E> {
     }
 
     pub fn merge(parents: &[E::Key]) -> Self {
-        let keys = distinct(parents);
+        let keys = distinct(parents, 2);
         Self::plan(None, move |reads, key| {
             reads.emit_merge(E::ENTITY.table(), key, keys?)
         })
@@ -115,21 +120,24 @@ impl<E: EmittedEntity> NamePlan<E> {
     /// key can be its `keeper`. So is the same plan once the row has stood
     /// without it.
     pub fn merge_keeping(keeper: E::Key, absorbed: &[E::Key]) -> Self {
-        let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat());
+        let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat(), 1);
         let keeper = keeper.encode_key();
         Self::plan(None, move |reads, key| {
             let (keeper, mut keys) = (keeper.map_err(refusal)?, keys?);
             keys.remove(&keeper);
+            if keys.is_empty() && keeper == key {
+                return Err(Unproduced::refused("a merge needs distinct prior keys"));
+            }
             reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
         })
     }
 }
 
-/// The prior keys of one merge: at least two, none repeated.
-fn distinct(keys: &[impl WorthKey]) -> Result<BTreeSet<InlineBytes>, Unproduced> {
+/// A transfer needs just the keeper. A fresh merge needs two inputs.
+fn distinct(keys: &[impl WorthKey], minimum: usize) -> Result<BTreeSet<InlineBytes>, Unproduced> {
     let found: Result<BTreeSet<_>, _> = keys.iter().map(WorthKey::encode_key).collect();
     let found = found.map_err(refusal)?;
-    if found.len() != keys.len() || found.len() < 2 {
+    if found.len() != keys.len() || found.len() < minimum {
         return Err(Unproduced::refused("a merge needs distinct prior keys"));
     }
     Ok(found)

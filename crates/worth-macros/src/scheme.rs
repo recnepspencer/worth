@@ -35,7 +35,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             )),
         };
     let mut decl = quote! {
-        ::worth_query_decl::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::WorthEntity>::ENTITY.name())
+        ::worth_query_decl::NamingSchemeDecl::new::<#role>(#name, #version, <#target as ::worth_query_decl::WorthRow>::ROW_NAME)
     };
     let mut checks = Vec::new();
     let mut associations = Vec::new();
@@ -91,5 +91,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
         #checks
         #(#associations)*
+    })
+}
+
+pub(crate) fn gate(input: DeriveInput) -> Result<TokenStream> {
+    let ident = &input.ident;
+    let mut attrs = Attrs::parse(&input.attrs, ident.span())?;
+    if !named_fields(&input, "reference gate")?.is_empty() {
+        return Err(Error::new(
+            ident.span(),
+            "a reference gate is a unit struct",
+        ));
+    }
+    let name = attrs.name("gate", "release.references")?;
+    attrs.finish("gate")?;
+    Ok(quote! {
+        impl ::worth_query_decl::WorthReferenceGate for #ident {
+            const NAME: &'static str = #name;
+        }
     })
 }

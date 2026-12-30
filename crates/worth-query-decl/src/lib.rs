@@ -90,7 +90,7 @@ pub use invariant::{
     LinkChange, LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, RefMove, Row,
     RowsAreReadInCheck, RuleBinding, RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows,
     StoredRow, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy,
-    WorthGate, WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
+    WorthGate, WorthInvariant, WorthReferenceGate, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use key::{__KeyRecord, KeyPart, WorthKey};
 pub use names::name_digest;
@@ -109,8 +109,8 @@ pub use program::{
     WorthPairProducer, WorthPathProducer, WorthProgram, WorthSettledRow,
 };
 pub use row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
-    Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,
+    Sealed, Shown, ViewSlots, WorthRow,
 };
 pub use worth_expr::ExpressionProfile;
 
@@ -125,7 +125,7 @@ pub use worth_macros::{
     worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthKey,
     WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthSchema, WorthSettledRow,
+    WorthProjection, WorthQuery, WorthRecord, WorthReferenceGate, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

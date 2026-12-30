@@ -92,31 +92,8 @@ impl Home {
             .filter(|&id| id != actor.branch())
             .map(|id| view(actor.on_branch(id)))
             .transpose()?;
-        let visible = |id: EntityId, candidate: &RowSpace, aspect: SchemaAspectId| {
-            let shape = target.shape(aspect)?;
-            // The row check precedes its fields. Open cells need no
-            // additional decisions on the same placements.
-            if aspect != worth_relational::PRESENCE
-                && (0..shape.len()).all(|i| shape.policy(i) == Some(worth_authz::FieldPolicy::Open))
-            {
-                return Ok(true);
-            }
-            let allows = |access: &Disclosure<'_>, scope| {
-                Observation::allows_field(access, RowRef::new(id, scope), &shape)
-            };
-            for side in std::iter::once(&target).chain(&from) {
-                if let Some(at) = root.head(side.branch())?.snapshot.rows.placement(id)?
-                    && !side.disclose(|access| allows(access, at.scope))?
-                {
-                    return Ok(false);
-                }
-            }
-            let Some(at) = candidate.placement(id)? else {
-                return Ok(true);
-            };
-            // The movement cannot grant itself a new way to see a witness.
-            Ok(target.disclose(|access| allows(access, at.scope))?
-                && target.disclose_over(candidate, |access| allows(access, at.scope))?)
+        let visible = |id, candidate: &RowSpace, aspect| {
+            gate_visible(&root, (&target, from.as_ref()), id, candidate, aspect)
         };
         let answer = decide(Some(&visible));
         if matches!(
@@ -130,4 +107,38 @@ impl Home {
         }
         answer
     }
+}
+
+/// The preview and the publication use the same input and candidate fence.
+pub(super) fn gate_visible(
+    root: &DbRoot,
+    (target, from): (&ReadView, Option<&ReadView>),
+    id: EntityId,
+    candidate: &RowSpace,
+    aspect: SchemaAspectId,
+) -> Result<bool, Error> {
+    let shape = target.shape(aspect)?;
+    // The row check precedes its fields. Open cells need no
+    // additional decisions on the same placements.
+    if aspect != worth_relational::PRESENCE
+        && (0..shape.len()).all(|i| shape.policy(i) == Some(worth_authz::FieldPolicy::Open))
+    {
+        return Ok(true);
+    }
+    let allows = |access: &Disclosure<'_>, scope| {
+        Observation::allows_field(access, RowRef::new(id, scope), &shape)
+    };
+    for side in std::iter::once(target).chain(from) {
+        if let Some(at) = root.head(side.branch())?.snapshot.rows.placement(id)?
+            && !side.disclose(|access| allows(access, at.scope))?
+        {
+            return Ok(false);
+        }
+    }
+    let Some(at) = candidate.placement(id)? else {
+        return Ok(true);
+    };
+    // The movement cannot grant itself a new way to see a witness.
+    Ok(target.disclose(|access| allows(access, at.scope))?
+        && target.disclose_over(candidate, |access| allows(access, at.scope))?)
 }

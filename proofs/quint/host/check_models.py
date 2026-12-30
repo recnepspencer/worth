@@ -144,7 +144,7 @@ def part_of(row: Row) -> str:
     mode, module = row[0], row[1]
     if module == "StaleRelease":
         return "mutants-reads"
-    if module in ("ForkSchedules", "SkipPostureFence"):
+    if module in ("ForkSchedules", "SkipPostureFence", "StandingRelease", "ChangedOnly"):
         return "fork-schedules"
     if mode == "refute":
         family = next(f for m, _, f in MUTANTS if m == module)
@@ -221,6 +221,20 @@ def rows() -> list[Row]:
          "refuted", "Apalache 5 steps"),
         ("trace", "ForkSchedules", "fork_schedules.itf.json",
          ["trace", fork, str(HERE / "fork_schedules.itf.json")],
+         "replayed", "quint test (TypeScript), 1 sample"),
+    ])
+    references = str(HERE / "StandingRelease.qnt")
+    table.extend([
+        ("check", "StandingRelease", "NoMissedGate",
+         ["check", references, "StandingRelease", "NoMissedGate", *sim, "--verify", "7", "--invariants-after"],
+         "holds", simulated + "; Apalache 7 steps"),
+        ("witness", "StandingRelease", "ColdRefusal",
+         ["witness", references, "StandingRelease", "ColdRefusal", *sim], "reached", simulated),
+        ("refute", "ChangedOnly", "NoMissedGate",
+         ["refute", references, "ChangedOnly", "NoMissedGate", "--verify", "5", "--invariants-after"],
+         "refuted", "Apalache 5 steps"),
+        ("trace", "StandingRelease", "standing_release.itf.json",
+         ["trace", references, str(HERE / "standing_release.itf.json")],
          "replayed", "quint test (TypeScript), 1 sample"),
     ])
     return table + replica_rows()

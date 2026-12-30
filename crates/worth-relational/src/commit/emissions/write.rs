@@ -232,7 +232,26 @@ impl Context {
                 names.depart(tx, writer, local.clone(), child)?;
             }
             let plan = set.plans.get(local);
-            let child = match birth::restored(tx, plan)?.or(imported) {
+            let returning = if imported.is_none() {
+                birth::returning_side(tx, owner, &held, set, local)?
+            } else {
+                None
+            };
+            let keeper = match plan {
+                Some(PlannedName::MergeKeeping(key, absorbed)) if absorbed.is_empty() => {
+                    let prior = (local.0, key.clone());
+                    if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
+                        return Err(Error::Naming("a merged row is still in the set"));
+                    }
+                    held.get(&prior).copied()
+                }
+                _ => None,
+            };
+            let child = match birth::restored(tx, plan)?
+                .or(imported)
+                .or(keeper)
+                .or_else(|| returning.as_ref().map(|(id, _)| *id))
+            {
                 None => names.left(tx, (writer, owner), local, plan, departures)?,
                 child => child,
             };
@@ -246,6 +265,10 @@ impl Context {
                 let place = placement(tx, child.table(), fields, (owner, at))?;
                 names.claim(tx, writer, child, place)?;
                 names.hold(tx, writer, local, child)?;
+                if let Some((_, record)) = returning {
+                    links::disclose(tx, child, owner)?;
+                    tx.with_naming(|n| n.revive(record))?;
+                }
             }
         }
         Ok(())

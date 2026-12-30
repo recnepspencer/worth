@@ -3,6 +3,8 @@
 //! the merge moves the ref, and a movement that publishes nothing shows the
 //! gate nothing.
 
+mod references;
+
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
     PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope, ScopeRows, Violation, WorthAction,
@@ -311,22 +313,25 @@ fn release_checks_every_datum_even_after_an_unrelated_commit() {
     use super::fixture::datums::{self, Datum};
     let home = datums::open(&RamDisk::new());
     let (s, drawing) = datums::drawing(&home);
-    let children = drawing.split(&s);
+    drawing.split(&s);
     drawing.unrelated(&s);
     let branches = s.branches();
     branches.switch(MAIN).unwrap();
+    let review = branches.review(drawing.branch).unwrap();
+    assert_eq!(review.readiness().gates[0].1, GateReadiness::Fail);
     let refused = branches
         .merge_branch(drawing.branch, None, None)
         .unwrap_err();
-    assert_eq!(refused.spec().gate_reason, Some("choose"), "{refused:?}");
+    assert_eq!(
+        refused.spec().gate_reason,
+        Some("broken_reference"),
+        "{refused:?}"
+    );
     assert_eq!(refused.spec().gate_subject, Some(drawing.datum.id()));
     branches.switch(drawing.branch).unwrap();
     datums::edit(&s, |d| {
-        d.set(
-            drawing.datum,
-            Datum::TARGET,
-            worth_query_decl::NamedRef::new(children[0].id()),
-        )
+        let target = d.named::<datums::Faces>(drawing.left)?;
+        d.set(drawing.datum, Datum::TARGET, target)
     })
     .unwrap();
     branches.switch(MAIN).unwrap();

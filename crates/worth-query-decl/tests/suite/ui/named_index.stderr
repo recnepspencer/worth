@@ -1,4 +1,4 @@
-error[E0277]: a named field requires PersistentNameId or NamedRef<S>
+error[E0277]: a named field requires NamedRef<S> or Option<NamedRef<S>>
  --> tests/suite/ui/named_index.rs:3:10
   |
 3 | #[derive(WorthSchema)]
@@ -7,14 +7,14 @@ error[E0277]: a named field requires PersistentNameId or NamedRef<S>
 help: the following other types implement trait `NameField`
  --> src/decl/scheme.rs
   |
-  | impl NameField for PersistentNameId {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PersistentNameId`
-...
   | impl<S: WorthNamingScheme> NameField for NamedRef<S> {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NamedRef<S>`
+...
+  | impl<S: WorthNamingScheme> NameField for Option<NamedRef<S>> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<NamedRef<S>>`
 note: required by a bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`
  --> src/decl/scheme.rs
   |
-  |     pub const fn named<T: NameField>(self, standing: usize) -> Self {
-  |                           ^^^^^^^^^ required by this bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`
+  |     pub const fn named<T: NameField<Standing = U>, U: FieldType>(
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`
   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

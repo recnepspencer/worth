@@ -56,3 +56,38 @@ impl<P, A> Draft<'_, P, A> {
         Ok(self.tx.name(batch)?)
     }
 }
+
+impl<P, A> Draft<'_, P, A> {
+    /// Mint a scheme-checked handle, including a name born in this draft.
+    pub fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+        &mut self,
+        row: EntityRef<S::Target>,
+    ) -> Result<worth_query_decl::NamedRef<S>, Error>
+    where
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        use worth_query_decl::FieldType;
+        self.visible(row.id())?;
+        let scheme = self.core.lowered.typed_scheme::<S>()?;
+        let name = self.tx.named(row.id(), scheme)?;
+        Ok(worth_query_decl::NamedRef::from_value(
+            &worth_value::Value::name(name),
+        )?)
+    }
+
+    /// A tracked, owner-scoped release prerequisite, checked again after settlement.
+    pub fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+        &mut self,
+        owner: EntityRef<O>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.visible(owner.id())?;
+        self.tx.require_unbroken(
+            worth_query_decl::BranchGateDecl::reference::<G>().id(),
+            owner.id(),
+        )?;
+        Ok(())
+    }
+}

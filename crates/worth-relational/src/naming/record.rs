@@ -114,7 +114,7 @@ pub struct Record {
     /// source, then its target), by which an audience's sight of a name
     /// is decided once its holder is gone.
     pub(crate) scopes: Vec<ScopeKey>,
-    /// An emitted holder loses its inheritance edge at retirement.
+    /// A class child can lose its inheritance edge at retirement.
     pub(crate) owner: Option<EntityId>,
 }
 

@@ -396,3 +396,32 @@ fn positive_controls_compile_for_pair_producers() {
         let _ = installs::<P, W>(builder);
     }
 }
+
+#[test]
+fn strict_name_controls() {
+    use super::names::*;
+    use worth_query_decl::*;
+    #[derive(WorthSchema)]
+    #[worth(entity = "pick.assembly")]
+    pub struct Assembly {
+        pub version: u64,
+    }
+    #[derive(WorthSchema)]
+    #[worth(entity = "pick.use", disclosed_with = Assembly)]
+    pub struct Pick {
+        pub assembly: EntityRef<Assembly>,
+        #[worth(link = Uses)]
+        pub part: EntityRef<Part>,
+        #[worth(within = part, on_broken = clear, standing = state)]
+        pub face: Option<NamedRef<Names>>,
+        pub state: Option<NameStanding>,
+    }
+    #[derive(WorthSchema)]
+    #[worth(relation = "pick.uses", from = Pick, to = Part, max_out = 1, on_delete = block)]
+    pub struct Uses;
+    let parts = ProgramParts::new()
+        .entities(&[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY])
+        .naming(&[Names::SCHEME])
+        .relations(&[Uses::RELATION]);
+    ProgramDecl::assemble("pick", 1, &parts).unwrap();
+}

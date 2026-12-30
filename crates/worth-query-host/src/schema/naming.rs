@@ -10,9 +10,6 @@ pub(crate) fn lower_scheme(
     scheme: &NamingSchemeDecl,
 ) -> Result<NamingScheme, Error> {
     let name = scheme.name();
-    if scheme.split_rules().is_empty() {
-        return Ok(NamingScheme::new(worth_id::name_id("scheme", name)));
-    }
     let target = scheme.entity();
     let entity = program
         .entity(target)
@@ -44,7 +41,7 @@ pub(super) fn lower_standings(
     use worth_value::Value;
 
     for layout in layouts.values() {
-        for (index, field) in layout.fields.iter().enumerate() {
+        for field in layout.fields {
             let Some(source) = field.standing_source() else {
                 continue;
             };
@@ -52,37 +49,104 @@ pub(super) fn lower_standings(
                 .fields
                 .get(source)
                 .ok_or(Error::Undeclared { name: field.name() })?;
-            let scheme = target
+            let (standing_slot, policy, within) = target.pick().ok_or(Error::Undeclared {
+                name: target.name(),
+            })?;
+            let (scheme, decl) = target
                 .name_scheme()
-                .map(|s| {
-                    schemes
-                        .get(s.name())
-                        .map(|(id, _)| *id)
-                        .ok_or(Error::Undeclared { name: s.name() })
-                })
-                .transpose()?;
+                .and_then(|s| schemes.get(s.name()))
+                .copied()
+                .ok_or(Error::Undeclared {
+                    name: target.name(),
+                })?;
             let input = layout.aspect_of(source)?;
-            builder = builder.derived(DerivedDecl::tracked(
-                layout.aspect_of(index)?,
-                move |reads, row| {
-                    let cell = reads.get(row, input)?;
-                    let Some([Value::Name(name)]) = cell.as_deref() else {
-                        return Err(Unproduced::refused("missing persistent name field"));
-                    };
-                    let standing = match reads.resolve_complete(**name, scheme)? {
-                        None => NameStanding::Unresolved,
-                        Some(ResolvedName::Exact(_)) => NameStanding::Live,
-                        Some(ResolvedName::Ambiguous { .. } | ResolvedName::Plural(_)) => {
-                            NameStanding::Choose
-                        }
-                        Some(ResolvedName::Retired { .. }) => NameStanding::Retired,
-                    };
-                    let value = standing
-                        .to_value()
-                        .map_err(|e| Unproduced::refused(e.to_string()))?;
-                    Ok(DerivedOutput::Inline(vec![value]))
-                },
-            ));
+            let aspect = layout.aspect_of(standing_slot)?;
+            let link = if let Some(at) = within {
+                let target = layouts
+                    .values()
+                    .find(|other| other.name == decl.entity())
+                    .ok_or(Error::Undeclared {
+                        name: decl.entity(),
+                    })?;
+                let released = target
+                    .fields
+                    .iter()
+                    .position(|f| f.is_public_projection() && !f.shape().is_optional())
+                    .ok_or(Error::Undeclared {
+                        name: decl.entity(),
+                    })?;
+                let owner = layout.aspect_of(at)?;
+                builder = builder.pick_within(input, aspect, owner);
+                Some((owner, target.aspect_of(released)?))
+            } else {
+                None
+            };
+            let optional = target.shape().is_optional();
+            let policy_key = match policy {
+                worth_query_decl::OnBroken::Ask => "ask",
+                worth_query_decl::OnBroken::Clear => "clear",
+                worth_query_decl::OnBroken::Block(gate) => gate,
+            };
+            let binding = worth_id::derive(
+                worth_id::Domain::Declarations,
+                &[
+                    b"standing-v1",
+                    &input.get().to_le_bytes(),
+                    &scheme.to_le_bytes(),
+                    decl.entity().as_bytes(),
+                    &decl.version().to_le_bytes(),
+                    policy_key.as_bytes(),
+                    &link.map_or(0, |(id, _)| id.get()).to_le_bytes(),
+                    &link.map_or(0, |(_, field)| field.get()).to_le_bytes(),
+                    &[u8::from(optional)],
+                ],
+            );
+            // One native posting partition per standing. Live and absent
+            // values never obtain a document number or an index entry.
+            builder = builder
+                .index(worth_relational::IndexDecl::Multikey { aspect })
+                .extract(
+                    aspect,
+                    worth_relational::Extractor::new(|input| {
+                        let [value] = input.fields() else {
+                            return Err(worth_relational::Error::Corrupt("invalid standing"));
+                        };
+                        let state = NameStanding::from_value(value)
+                            .map_err(|_| worth_relational::Error::Corrupt("invalid standing"))?;
+                        Ok(match state {
+                            NameStanding::Live => Vec::new(),
+                            NameStanding::Unresolved => vec![Value::Bool(true)],
+                            NameStanding::Choose | NameStanding::Retired => {
+                                vec![Value::Bool(false)]
+                            }
+                        })
+                    })
+                    .with_binding(binding),
+                );
+            if let Some(super::ClassSide::Child { via, .. }) = layout.class {
+                builder = builder.partition_index(aspect, layout.aspect_of(via)?);
+            }
+            builder = builder.derived(DerivedDecl::tracked(aspect, move |reads, row| {
+                let cell = reads.get(row, input)?;
+                let Some([Value::Name(name)]) = cell.as_deref() else {
+                    if optional && cell.as_deref().is_none_or(<[_]>::is_empty) {
+                        return Ok(DerivedOutput::Absent);
+                    }
+                    return Err(Unproduced::refused("missing persistent name field"));
+                };
+                let standing = match reads.resolve_complete(**name, scheme, link)? {
+                    None => NameStanding::Unresolved,
+                    Some(ResolvedName::Exact(_)) => NameStanding::Live,
+                    Some(ResolvedName::Ambiguous { .. } | ResolvedName::Plural(_)) => {
+                        NameStanding::Choose
+                    }
+                    Some(ResolvedName::Retired { .. }) => NameStanding::Retired,
+                };
+                let value = standing
+                    .to_value()
+                    .map_err(|e| Unproduced::refused(e.to_string()))?;
+                Ok(DerivedOutput::Inline(vec![value]))
+            }));
         }
     }
     Ok(builder)

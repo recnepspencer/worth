@@ -159,6 +159,9 @@ impl ReadView {
         let Some(cell) = bundle.cell(aspect) else {
             return Ok(None);
         };
+        if !self.pick_disclosed(self.rows(), disclosure, entity, aspect)? {
+            return Ok(Some(DisclosedLookup::Hidden));
+        }
         let values = disclosable(disclosure, self.rows().pages(), (at.row(), shape), cell)?;
         Ok(Some(
             match disclosure.project(at.row(), shape, &values)? {

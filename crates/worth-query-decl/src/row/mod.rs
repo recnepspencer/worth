@@ -19,7 +19,12 @@ pub(crate) enum Posture {
     Inferred,
     Weak(&'static str),
     NoRefs,
-    Named(usize, Option<&'static crate::NamingSchemeDecl>),
+    Named(
+        usize,
+        &'static crate::NamingSchemeDecl,
+        crate::OnBroken,
+        Option<usize>,
+    ),
     Standing(usize),
     Link(&'static str, std::any::TypeId, std::any::TypeId),
 }
@@ -78,13 +83,15 @@ impl FieldDecl {
     #[doc(hidden)]
     pub const fn check_name(self) -> Self {
         assert!(
-            !matches!(self.shape.kind(), ValueKind::Name)
-                || matches!(self.posture, Posture::Named(..))
-                || matches!(self.posture, Posture::Weak(reason) if !reason.is_empty()),
-            "a persistent name requires named(standing = field) or weak_ref = \"reason\""
+            (!matches!(self.shape.kind(), ValueKind::Name)
+                && !matches!(self.references, crate::References::Names))
+                || matches!(self.posture, Posture::Named(..)),
+            "persistent names require a top-level NamedRef<S> with on_broken and standing"
         );
         assert!(
-            (self.identity.identity_tag() == crate::NameStanding::IDENTITY.identity_tag())
+            (self.identity.identity_tag() == crate::NameStanding::IDENTITY.identity_tag()
+                || self.identity.identity_tag()
+                    == Option::<crate::NameStanding>::IDENTITY.identity_tag())
                 == matches!(self.posture, Posture::Standing(_)),
             "a standing field must be a NameStanding paired with a named field"
         );
@@ -102,8 +109,16 @@ impl FieldDecl {
 
     /// The scheme to verify for a typed name.
     pub const fn name_scheme(&self) -> Option<&'static crate::NamingSchemeDecl> {
-        if let Posture::Named(_, scheme) = self.posture {
-            scheme
+        if let Posture::Named(_, scheme, ..) = self.posture {
+            Some(scheme)
+        } else {
+            None
+        }
+    }
+
+    pub const fn pick(&self) -> Option<(usize, crate::OnBroken, Option<usize>)> {
+        if let Posture::Named(slot, _, policy, within) = self.posture {
+            Some((slot, policy, within))
         } else {
             None
         }
@@ -340,4 +355,12 @@ pub(crate) fn lower(
 /// The disclosure shape of `fields`, in column order.
 pub(crate) fn row_shape(fields: &[FieldDecl]) -> RowShape {
     RowShape::new(fields.iter().map(|field| field.shape().policy()))
+}
+
+/// Presentation and release policy when a persistent pick breaks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OnBroken {
+    Ask,
+    Block(&'static str),
+    Clear,
 }

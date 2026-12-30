@@ -2,10 +2,9 @@
 //! deliberately allow broken picks.
 use super::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    NameStanding, NamedRef, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthGate, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthSchema,
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, NameStanding,
+    NamedRef, RebacPolicy, WorthAction, WorthBranch, WorthBranchPolicy, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchId, Draft, EntityName, Error, Home, RamDisk, RamMedia, Run, Session,
@@ -21,6 +20,7 @@ pub struct Model {
 #[worth(entity = "pick.face", disclosed_with = Model)]
 pub struct Face {
     pub model: EntityRef<Model>,
+    #[worth(public_projection)]
     pub area: u64,
 }
 
@@ -49,42 +49,85 @@ pub struct Edges;
 #[worth(entity = "pick.datum", disclosed_with = Model)]
 pub struct Datum {
     pub model: EntityRef<Model>,
-    #[worth(named(standing = state))]
+    #[worth(on_broken = ask, standing = state)]
     pub target: NamedRef<Faces>,
     pub state: NameStanding,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "pick.anchor", disclosed_with = Model)]
+pub struct Anchor {
+    pub model: EntityRef<Model>,
+    #[worth(on_broken = clear, standing = state)]
+    pub target: Option<NamedRef<Faces>>,
+    pub state: Option<NameStanding>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "pick.usage", disclosed_with = Model, via = assembly)]
+pub struct Usage {
+    pub assembly: EntityRef<Model>,
+    #[worth(link = Uses)]
+    pub part: EntityRef<Model>,
+    #[worth(within = part, on_broken = ask, standing = state)]
+    pub target: NamedRef<Faces>,
+    pub state: NameStanding,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
+pub struct Uses;
+
+#[derive(WorthSchema)]
+#[worth(relation = "pick.studies_part", from = Study, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
+pub struct StudiesPart;
+
+#[derive(WorthSchema)]
+#[worth(entity = "pick.study", disclosed_with = Model, via = model)]
+pub struct Study {
+    pub model: EntityRef<Model>,
+    #[worth(link = StudiesPart)]
+    pub part: EntityRef<Model>,
+    #[worth(within = part, on_broken = block(StudyReferences), standing = state)]
+    pub target: NamedRef<Faces>,
+    pub state: NameStanding,
+}
+
+#[derive(worth_query_decl::WorthReferenceGate)]
+#[worth(gate = "pick.study_references")]
+pub struct StudyReferences;
+
+pub struct StudyRelease;
+impl WorthBranchPolicy for StudyRelease {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "pick.studies",
+        &[BranchGateDecl::reference::<StudyReferences>()],
+        &[],
+    );
+}
+
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(producer = "pick.inspect", evaluation = fresh, output = u64, reads(Usage, Face, Model))]
+pub struct Inspect;
+
 #[derive(WorthAction)]
-#[worth(action = "pick.edit", writes(Model, Face, Datum))]
+#[worth(
+    action = "pick.edit",
+    writes(Model, Face, Datum, Anchor, Usage, Uses, Study, StudiesPart)
+)]
 pub struct Edit {}
 
+#[derive(worth_query_decl::WorthReferenceGate)]
+#[worth(gate = "pick.resolve")]
 pub struct Resolve;
-impl WorthGate for Resolve {
-    const NAME: &'static str = "pick.resolve";
-    const REASONS: &'static [&'static str] = &["choose", "repair"];
-    type Entity = Datum;
-
-    fn prepare_scope(_: &Landing) -> Scope<Datum> {
-        Scope::table()
-    }
-
-    fn check(_: &Landing, _: &Scope<Datum>, rows: ScopeRows<'_, Datum>) -> Result<(), Violation> {
-        for row in rows.iter().filter(|row| row.exists()) {
-            let reason = match row.get(Datum::STATE)? {
-                NameStanding::Live => continue,
-                NameStanding::Choose => "choose",
-                NameStanding::Retired | NameStanding::Unresolved => "repair",
-            };
-            return Err(Violation::with_subject(reason, row.id()));
-        }
-        Ok(())
-    }
-}
 
 pub struct Release;
 impl WorthBranchPolicy for Release {
-    const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("pick.release", &[BranchGateDecl::of::<Resolve>()], &[]);
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "pick.release",
+        &[BranchGateDecl::reference::<Resolve>()],
+        &[],
+    );
 }
 
 #[derive(WorthBranch)]
@@ -93,8 +136,8 @@ pub struct Main;
 
 worth_program! {
     pub struct Picks;
-    name: "pick", entities: [Model, Face, Datum], actions: [Edit],
-    naming: [Faces, Edges], branches: [Main], policies: [Release],
+    name: "pick", entities: [Model, Face, Datum, Anchor, Usage, Study], relations: [Uses, StudiesPart], producers: [Inspect], actions: [Edit],
+    naming: [Faces, Edges], branches: [Main], policies: [Release, StudyRelease],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -129,13 +172,8 @@ pub fn drawing(home: &Home<Picks>) -> (Session<Picks>, Drawing) {
         let left = d.insert(Face { model, area: 6 })?;
         let right = d.insert(Face { model, area: 4 })?;
         let parent = d.name_entity(root, "pick.faces", b"root")?.0;
-        let datum = d.insert(
-            NewDatum {
-                model,
-                target: NamedRef::new(parent.id()),
-            }
-            .build()?,
-        )?;
+        let target = d.named::<Faces>(root)?;
+        let datum = d.insert(NewDatum { model, target }.build()?)?;
         Ok((model, root, left, right, parent, datum))
     })
     .unwrap();

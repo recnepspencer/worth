@@ -2,8 +2,9 @@
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    Direction, EntityId, EntityRef, FieldDecl, NameStanding, PersistentNameId, ProgramDecl,
-    ProgramParts, References, Watch, WorthBinaryValue, WorthEntity, WorthRelation, WorthSchema,
+    Direction, EntityId, EntityRef, FieldDecl, NameStanding, NamedRef, ProgramDecl, ProgramParts,
+    References, Watch, WorthBinaryValue, WorthBranchPolicy, WorthEntity, WorthNamingScheme,
+    WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -203,11 +204,30 @@ fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule
     }
 }
 
+#[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
+#[worth(namespace = "plan.roles")]
+pub enum Role {
+    Main = 1,
+}
+#[derive(worth_query_decl::WorthNamingScheme)]
+#[worth(scheme = "plan.names", entity = Drawing, role = Role)]
+pub struct Names;
+#[derive(worth_query_decl::WorthReferenceGate)]
+#[worth(gate = "plan.references")]
+pub struct ReferencesGate;
+pub struct Release;
+impl worth_query_decl::WorthBranchPolicy for Release {
+    const POLICY: worth_query_decl::BranchPolicyDecl = worth_query_decl::BranchPolicyDecl::new(
+        "plan.release",
+        &[worth_query_decl::BranchGateDecl::reference::<ReferencesGate>()],
+        &[],
+    );
+}
 #[derive(WorthSchema)]
 #[worth(entity = "plan.drawing")]
 pub struct Drawing {
-    #[worth(named(standing = state))]
-    pub pick: PersistentNameId,
+    #[worth(on_broken = ask, standing = state)]
+    pub pick: NamedRef<Names>,
     pub state: NameStanding,
 }
 
@@ -215,8 +235,8 @@ pub struct Drawing {
 #[worth(entity = "plan.datum", disclosed_with = Drawing)]
 pub struct Datum {
     pub drawing: EntityRef<Drawing>,
-    #[worth(named(standing = state))]
-    pub target: PersistentNameId,
+    #[worth(on_broken = ask, standing = state)]
+    pub target: NamedRef<Names>,
     pub state: NameStanding,
 }
 
@@ -235,24 +255,39 @@ fn a_classless_named_reference_is_refused_at_assembly() {
 #[test]
 fn a_disclosure_class_owner_and_member_can_both_store_checked_names() {
     let parts = ProgramParts::new().entities(&[Drawing::ENTITY, Datum::ENTITY]);
-    ProgramDecl::assemble("plan", 1, &parts).unwrap();
+    let parts = parts.naming(&[Names::SCHEME]);
+    assert!(ProgramDecl::assemble("plan", 1, &parts)
+        .unwrap_err()
+        .to_string()
+        .contains("reference gate"));
+    ProgramDecl::assemble("plan", 1, &parts.policies(&[Release::POLICY])).unwrap();
 }
 
 #[test]
-fn a_name_needs_a_disclosure_safe_standing_or_a_historical_reason() {
-    const NAME: FieldDecl = FieldDecl::of::<PersistentNameId>("pick");
-    const CHECKED: FieldDecl = NAME.named::<PersistentNameId>(1);
+fn a_name_needs_a_disclosure_safe_standing_even_with_a_historical_reason() {
+    const NAME: FieldDecl = FieldDecl::of::<NamedRef<Names>>("pick");
+    const CHECKED: FieldDecl =
+        NAME.named::<NamedRef<Names>, NameStanding>(1, worth_query_decl::OnBroken::Ask, None);
     const ORPHAN: FieldDecl = FieldDecl::of::<NameStanding>("state");
     const STATE: FieldDecl = ORPHAN.standing_for(0);
     const PRIVATE: FieldDecl = CHECKED.sensitive();
     const HIDDEN: FieldDecl = STATE.sensitive();
     const HISTORICAL: FieldDecl = NAME.weak_ref("archived pick");
-    let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
-    assert_eq!(Option::<PersistentNameId>::REFERENCES, References::Present);
+    let admit = |fields| {
+        ProgramDecl::assemble(
+            "plan",
+            1,
+            &ProgramParts::new()
+                .entities(fields)
+                .naming(&[Names::SCHEME])
+                .policies(&[Release::POLICY]),
+        )
+    };
+
     assert!(admit(const { &[Task::ENTITY.fields(&[NAME])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[ORPHAN])] }).is_err());
     assert!(admit(const { &[Drawing::ENTITY.fields(&[CHECKED]), Datum::ENTITY] }).is_err());
     assert!(admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, STATE]), Datum::ENTITY] }).is_err());
     admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, HIDDEN]), Datum::ENTITY] }).unwrap();
-    admit(const { &[Task::ENTITY.fields(&[HISTORICAL])] }).unwrap();
+    assert!(admit(const { &[Task::ENTITY.fields(&[HISTORICAL])] }).is_err());
 }

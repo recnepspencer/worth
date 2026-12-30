@@ -48,7 +48,7 @@ pub use branch_plane::{decode_approval_groups, fork_plane, protection_key};
 pub(crate) use cascade::deletion_set;
 pub(crate) use disclosure::owner_of;
 pub use disclosure::{check_class_grants, class_grant};
-pub(crate) use gates::{enforce_gates, refused_gates, unreadable};
+pub(crate) use gates::{enforce_gates, refused_gates, unreadable, visible_pick};
 pub use gates::{gate_scope, gate_verdict, require_gates, GateDisclosure};
 pub use genesis::Genesis;
 pub use genesis::InitialOwner;

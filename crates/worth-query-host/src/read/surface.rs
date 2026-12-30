@@ -81,6 +81,30 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
         self.source(sealed::ACCESS).verify_name(bytes)
     }
 
+    /// Resolve a pick against this snapshot, including staged changes.
+    fn picked<E: WorthEntity, F: worth_query_decl::NameField, const I: u16>(
+        &self,
+        row: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Result<super::Picked<<F::Scheme as worth_query_decl::WorthNamingScheme>::Target>, Error>
+    where
+        P: Declares<Entity, E>,
+        <F::Scheme as worth_query_decl::WorthNamingScheme>::Target: WorthEntity,
+    {
+        self.source(sealed::ACCESS).picked(row, field)
+    }
+
+    /// Visible broken obligations in the staged or pinned destination.
+    fn broken_references<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+        &self,
+        owner: EntityRef<O>,
+    ) -> Result<Vec<super::BrokenPick>, Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.source(sealed::ACCESS).broken_references::<G, O>(owner)
+    }
+
     /// As [`PinnedSnapshot::resolve_name`].
     fn resolve_name(
         &self,

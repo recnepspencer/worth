@@ -18,11 +18,14 @@ pub enum References {
     None,
     Unknown,
     Present,
+    /// Contains a persistent name, even through aggregation.
+    Names,
 }
 
 impl References {
     pub const fn combine(self, other: Self) -> Self {
         match (self, other) {
+            (Self::Names, _) | (_, Self::Names) => Self::Names,
             (Self::Present, _) | (_, Self::Present) => Self::Present,
             (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
             (Self::None, Self::None) => Self::None,

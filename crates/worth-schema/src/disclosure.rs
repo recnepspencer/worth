@@ -207,13 +207,18 @@ impl CoDisclosure {
         for relation in relations.values() {
             let kind = RelationKind::new(relation.kind);
             let classed = |table| self.class_of(table).is_some();
+            // A mandatory field bound to a distinct, non-inheriting edge
+            // may reference a class root without granting writes to it.
+            let owner_link = matches!(relation.linked_field(), Some((_, false)))
+                && relation.on_delete == DeleteRule::Block
+                && self.class_of(relation.to) == Some(relation.to)
+                && !vias.contains(&relation.kind);
             if relation.target_ability.is_some()
                 && (relation.symmetric
                     || relation.on_delete == DeleteRule::Cascade
                     || relation.owned
                     || relation.identified.is_some()
-                    || classed(relation.from)
-                    || classed(relation.to)
+                    || (!owner_link && (classed(relation.from) || classed(relation.to)))
                     || policy.inheriting().contains(&kind))
             {
                 return Err(Error::Schema(

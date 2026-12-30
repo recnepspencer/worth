@@ -117,3 +117,69 @@ pub(super) fn restored(
         _ => Ok(None),
     }
 }
+
+/// A retained typed sibling witnesses the exact split parent. Restore only
+/// its unconsumed side on its recorded life, inside this writer and owner.
+/// Never search by label across unrelated histories.
+pub(super) fn returning_side(
+    tx: &mut Tx,
+    owner: EntityId,
+    slots: &super::Owned,
+    set: &super::names::Set,
+    local: &Local,
+) -> Result<Option<(EntityId, crate::Record)>, Error> {
+    use crate::naming::{Discriminator, NameHolder, NameState};
+    let Some(PlannedName::Split(parent, wanted)) = set.plans.get(local) else {
+        return Ok(None);
+    };
+    if slots.contains_key(&(local.0, parent.clone())) {
+        return Ok(None);
+    }
+    let mut witness = None;
+    for (slot, plan) in &set.plans {
+        let PlannedName::Split(key, side) = plan else {
+            continue;
+        };
+        if slot.0 != local.0 || key != parent || side == wanted {
+            continue;
+        }
+        let Some(&id) = slots.get(slot) else { continue };
+        let Some(name) = super::names::held(tx, id)? else {
+            continue;
+        };
+        let sibling = tx.with_naming(|n| n.disclosed(name))?;
+        if sibling.owner != Some(owner)
+            || sibling.discriminator != Discriminator::Typed(side.clone())
+        {
+            continue;
+        }
+        let [root] = sibling.parents.as_slice() else {
+            continue;
+        };
+        if witness.replace(*root).is_some_and(|prior| prior != *root) {
+            return Err(Error::Naming("ambiguous split parent"));
+        }
+    }
+    let Some(root) = witness else { return Ok(None) };
+    let parent = tx.with_naming(|n| n.disclosed(root))?;
+    if parent.owner != Some(owner) || parent.scheme != wanted.scheme {
+        return Ok(None);
+    }
+    for name in parent.successors {
+        let mut record = tx.with_naming(|n| n.disclosed(name))?;
+        if record.parents != [root]
+            || record.owner != Some(owner)
+            || record.discriminator != Discriminator::Typed(wanted.clone())
+            || !record.successors.is_empty()
+        {
+            continue;
+        }
+        if let Some(id) = tx.retired_entity(name)? {
+            record.state = NameState::Live {
+                holder: NameHolder::Entity(id),
+            };
+            return Ok(Some((id, record)));
+        }
+    }
+    Ok(None)
+}

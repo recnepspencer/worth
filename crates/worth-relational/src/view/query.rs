@@ -115,9 +115,9 @@ impl ReadView {
                     .map(|field| row.field(field).and_then(DisclosedField::value))
                     .collect();
                 if let Some(key) = matches(&values)? {
-                    let (pages, probed) = (self.rows().pages(), Some((aspect, row)));
+                    let probed = Some((aspect, row));
                     let projected =
-                        selection.read(pages, disclosure, row.row(), Some(bundle), probed)?;
+                        selection.read(self, disclosure, row.row(), Some(bundle), probed)?;
                     found.push((key, projected));
                 }
                 Ok(())

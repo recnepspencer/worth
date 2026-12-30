@@ -78,13 +78,41 @@ impl ApprovalDecl {
     }
 }
 
+/// One standing index selected by a compiled reference gate. The partition
+/// belongs to the referencing class, even for a foreign target.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StandingField {
+    pub table: TableId,
+    pub source: SchemaAspectId,
+    pub standing: SchemaAspectId,
+    pub owner: Option<TableId>,
+    pub clear: bool,
+}
+
+/// A reference gate has no row callback or changed-scope selector.
+#[derive(Clone)]
+pub enum PolicyGate {
+    Rows(GateDecl),
+    References(worth_authz::GateId, Vec<StandingField>),
+}
+
+impl PolicyGate {
+    pub fn id(&self) -> worth_authz::GateId {
+        match self {
+            Self::Rows(rule) => rule.id(),
+            Self::References(id, _) => *id,
+        }
+    }
+}
+
 /// One branch policy: the gates every movement of a governed branch must
 /// pass and the approvals a merge into it must gather.
 #[derive(Clone)]
 pub struct BranchPolicyDecl {
     fresh: bool,
     id: BranchPolicyId,
-    gates: Vec<GateDecl>,
+    gates: Vec<PolicyGate>,
     approvals: Vec<ApprovalDecl>,
 }
 
@@ -111,7 +139,13 @@ impl BranchPolicyDecl {
 
     #[must_use]
     pub fn gate(mut self, gate: GateDecl) -> Self {
-        self.gates.push(gate);
+        self.gates.push(PolicyGate::Rows(gate));
+        self
+    }
+
+    #[must_use]
+    pub fn reference_gate(mut self, id: worth_authz::GateId, fields: Vec<StandingField>) -> Self {
+        self.gates.push(PolicyGate::References(id, fields));
         self
     }
 
@@ -125,7 +159,7 @@ impl BranchPolicyDecl {
         self.id
     }
 
-    pub fn gates(&self) -> &[GateDecl] {
+    pub fn gates(&self) -> &[PolicyGate] {
         &self.gates
     }
 
@@ -161,7 +195,20 @@ pub fn validate_policies(
             if !gates.insert(gate.id()) {
                 return Err(Error::Schema("a branch policy declares one gate twice"));
             }
-            gate.validate(tables, aspects, relations)?;
+            match gate {
+                PolicyGate::Rows(rows) => rows.validate(tables, aspects, relations)?,
+                PolicyGate::References(_, fields) => {
+                    for field in fields {
+                        if aspect(&field.source)?.table() != field.table
+                            || aspect(&field.standing)?.table() != field.table
+                        {
+                            return Err(Error::Schema(
+                                "reference gate aspect belongs to another table",
+                            ));
+                        }
+                    }
+                }
+            }
         }
         let mut rules = BTreeSet::new();
         for approval in &policy.approvals {

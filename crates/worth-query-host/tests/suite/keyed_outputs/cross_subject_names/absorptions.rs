@@ -255,3 +255,42 @@ fn a_name_the_draft_gave_again_lands_once_its_plan_says_nothing() {
         assert_eq!(w.names(), Names::from([(format!("0/{kept}"), name)]));
     }
 }
+
+#[test]
+fn a_single_keeper_moves_without_inventing_an_absorbed_parent() {
+    everywhere(
+        &["right=r", ""],
+        &[(&[], &[(0, ""), (1, "m<<right")])],
+        |w, names| {
+            assert_eq!(names[0]["0/right"], names[1]["1/m"]);
+            assert_eq!(w.now(names[0]["0/right"]), ["1/m"]);
+        },
+    );
+}
+
+#[test]
+fn moving_a_keeper_preserves_its_life_and_vacates_the_old_key() {
+    let w = setup(&RamDisk::new(), &["right=r"]);
+    let id = w.parcel(0, "right");
+    let name = w.name(0, "right");
+    w.plan(&[(0, "m<<right")]).unwrap();
+    assert_eq!(w.parcel(0, "m"), id);
+    assert_eq!(w.now(name), ["0/m"]);
+    assert!(w.plan(&[(0, "m<<right another<<right")]).is_err());
+    assert_eq!(w.names(), Names::from([("0/m".to_owned(), name)]));
+}
+
+#[test]
+fn suppressed_typed_side_returns_on_its_recorded_life() {
+    let w = setup(&RamDisk::new(), &["w=first"]);
+    let split = &[(0, "l<w#1 r<w#2")];
+    w.plan(split).unwrap();
+    let id = w.parcel(0, "l");
+    let name = w.name(0, "l");
+    w.plan(&[(0, "r<w#2")]).unwrap();
+    assert!(w.now(name).is_empty());
+    assert!(w.plan(&[(0, "l<w#3 r<w#2")]).is_err());
+    w.plan(split).unwrap();
+    assert_eq!(w.parcel(0, "l"), id);
+    assert_eq!(w.name(0, "l"), name);
+}

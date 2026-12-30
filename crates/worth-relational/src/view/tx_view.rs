@@ -343,7 +343,18 @@ impl FieldReader<'_> {
                 .get_or_init(Default::default)
                 .clone()
         });
-        self.opening_aspects(entity, aspects, release.as_deref())
+        let Some(mut shown) = self.opening_aspects(entity, aspects, release.as_deref())? else {
+            return Ok(None);
+        };
+        for (&aspect, visible) in aspects.iter().zip(&mut shown) {
+            if *visible && let Some(link) = self.schema.pick_link(aspect) {
+                *visible = match self.get(entity, link)?.as_deref() {
+                    Some([worth_value::Value::Entity(owner)]) => self.visible(*owner)?,
+                    _ => false,
+                };
+            }
+        }
+        Ok(Some(shown))
     }
 
     // Candidate selection uses isolated evidence. Publication re-discloses

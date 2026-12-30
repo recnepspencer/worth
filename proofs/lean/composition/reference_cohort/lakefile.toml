@@ -1,0 +1,6 @@
+name = "reference_cohort"
+version = "0.1.0"
+defaultTargets = ["StandingGate"]
+
+[[lean_lib]]
+name = "StandingGate"

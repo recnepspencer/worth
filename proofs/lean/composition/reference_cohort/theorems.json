@@ -1,0 +1,8 @@
+{
+  "imports": ["StandingGate"],
+  "theorems": [
+    {"name":"StandingGate.every_broken_pick_is_judged", "type":"open StandingGate in ∀ (g : Nat) (rows : List Pick) (p : Pick), p ∈ judged g rows ↔ p ∈ rows ∧ obligation g p"},
+    {"name":"StandingGate.active_gate_complete", "type":"open StandingGate in ∀ (g : Nat) (rows : List Pick), judged g rows = [] ↔ ∀ p ∈ rows, ¬ obligation g p"},
+    {"name":"StandingGate.vector_conforms", "type":"open StandingGate in [(judged 1 split).length, (judged 2 split).length, (judged 1 (split.drop 1)).length, (judged 1 (split.drop 2)).length] = standingGateVector"}
+  ]
+}

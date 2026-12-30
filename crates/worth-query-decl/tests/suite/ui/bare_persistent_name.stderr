@@ -1,4 +1,4 @@
-error[E0080]: evaluation panicked: a persistent name requires named(standing = field) or weak_ref = "reason"
+error[E0080]: evaluation panicked: persistent names require a top-level NamedRef<S> with on_broken and standing
  --> tests/suite/ui/bare_persistent_name.rs:8:13
   |
 8 |     target: Saved,
@@ -12,10 +12,10 @@ note: inside `FieldDecl::check_name`
  ::: src/row/mod.rs
   |
   | /         assert!(
-  | |             !matches!(self.shape.kind(), ValueKind::Name)
-  | |                 || matches!(self.posture, Posture::Named(..))
-  | |                 || matches!(self.posture, Posture::Weak(reason) if !reason.is_empty()),
-  | |             "a persistent name requires named(standing = field) or weak_ref = \"reason\""
+  | |             (!matches!(self.shape.kind(), ValueKind::Name)
+  | |                 && !matches!(self.references, crate::References::Names))
+  | |                 || matches!(self.posture, Posture::Named(..)),
+  | |             "persistent names require a top-level NamedRef<S> with on_broken and standing"
   | |         );
   | |_________- in this macro invocation
 

@@ -2,7 +2,7 @@
 //! and a read view both apply. A live name is disclosed when its holder
 //! stands (an edge's forward row too) and the audience sees every entity
 //! holding it where it stands now; a retired one where its holder was last
-//! placed. An emitted name's owner must stand and be seen either way. A
+//! placed. A classed name's owner must stand and be seen either way. A
 //! group is disclosed through any disclosed live member.
 
 use super::standing::{lineage_record, placed, scope_of, stands_in, NameRows};
@@ -43,8 +43,8 @@ pub(crate) fn disclosed(audience: &mut impl NameAudience, record: &Record) -> Re
     Ok(false)
 }
 
-/// [`disclosed`] for a name held by entities or an edge, not a group. An
-/// emitted name's owner must stand and be seen wherever the name is.
+/// [`disclosed`] for a name held by entities or an edge, not a group. A
+/// classed name's owner must stand and be seen wherever the name is.
 pub(crate) fn holder_disclosed(
     audience: &mut impl NameAudience,
     record: &Record,

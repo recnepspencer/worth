@@ -166,7 +166,6 @@ pub enum NameStanding {
     /// The disclosed lineage has no live descendant.
     Retired,
     /// No complete, disclosed answer is available.
-    /// Deleted authored children and deleted emitters give the same answer as withheld pieces.
     Unresolved,
 }
 

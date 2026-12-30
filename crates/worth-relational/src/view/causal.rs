@@ -195,7 +195,9 @@ impl ReadView {
             return Ok(None);
         }
         let decl = self.schema.aspect(aspect)?;
-        if decl.table() != entity.table() {
+        if decl.table() != entity.table()
+            || !self.pick_disclosed(self.rows(), disclosure, entity, aspect)?
+        {
             return Ok(None);
         }
         let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {

@@ -286,6 +286,44 @@ impl<P, A> EditStage<'_, P, A> {
                 }
             }
         }
+        for (index, field) in layout.fields.iter().enumerate() {
+            let Some((_, _, within)) = field.pick() else {
+                continue;
+            };
+            if !written.contains(index) && !within.is_some_and(|slot| written.contains(slot)) {
+                continue;
+            }
+            if entity.is_some() && !disclosed(tx, index)? {
+                return Err(Error::unsupported(
+                    layout.name,
+                    "unavailable persistent pick",
+                ));
+            }
+            let Some(Some(Value::Name(name))) = after.0.get(index) else {
+                continue;
+            };
+            let via = within.or(match layout.class {
+                Some(ClassSide::Child { via, .. }) => Some(via),
+                _ => None,
+            });
+            let owner = match via {
+                Some(slot) => match after.0.get(slot) {
+                    Some(Some(Value::Entity(id))) => Some(*id),
+                    _ => None,
+                },
+                None => entity,
+            };
+            let Some(owner) = owner else {
+                return Err(Error::unsupported(layout.name, "missing pick owner"));
+            };
+            let scheme = core.lowered.pick_scheme(field)?;
+            if !tx.admits_pick(**name, scheme, owner)? {
+                return Err(Error::unsupported(
+                    layout.name,
+                    "unavailable persistent pick",
+                ));
+            }
+        }
         // A stored child row names its owner; creating one names it first.
         if let Some(ClassSide::Child { via, .. }) = layout.class
             && matches!(before.0.get(via), Some(Some(_)))

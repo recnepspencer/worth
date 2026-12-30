@@ -1,0 +1,26 @@
+error[E0080]: evaluation panicked: on_broken = clear requires an optional authored NamedRef
+ --> tests/suite/ui/clear_required_name.rs:6:10
+  |
+6 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+  |
+note: inside `worth_query_decl::decl::scheme::<impl FieldDecl>::named::<worth_query_decl::NamedRef<names::Names>, worth_query_decl::NameStanding>`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/decl/scheme.rs
+  |
+  | /         assert!(
+  | |             !matches!(policy, crate::OnBroken::Clear) || T::SHAPE.is_optional(),
+  | |             "on_broken = clear requires an optional authored NamedRef"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> tests/suite/ui/clear_required_name.rs:6:10
+  |
+6 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

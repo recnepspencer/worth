@@ -838,12 +838,25 @@ Inspection never publishes a revision or wakes subscribers.
   `LineageSource::visible` checks each name, including a retired holder's
   last scopes. No operation tag, hidden peer count or placeholder escapes.
 
-- A `named(standing = field)` declaration lowers to a tracked derived
-  aspect on the referencing entity. The exact resolver depends on the
-  authored name and the disclosure gates and lineage of the selected head.
-  A missing successor gate withholds the whole answer without probing
-  private liveness. Readers and release gates consume the stored standing.
-  A stop or storage fault aborts settlement before publication.
+- Each `NamedRef<S>` pairs with a tracked standing on the referencing
+  entity. Settlement follows the selected head's owner gates, scheme,
+  lineage and every successor. A missing gate withholds the whole answer.
+  An interrupted or faulting read aborts settlement. A bound `within`
+  link selects the target class through its field and native edge. The
+  named child releases a projection, and the reader needs current sight
+  of the linked owner. The use stays in its own owner's partition.
+- The declaration compiler collects `ask` and matching `block(G)` picks
+  for each reference gate, plus unresolved optional clears. The native
+  multikey index has postings only for non-live standings. Its two keys
+  distinguish confirmed breaks from incomplete evidence. A release checks
+  destination postings in table, row and field order, including unchanged
+  picks. Only failures reproducible through the mover's disclosure fence
+  can supply a subject. Scoped actions track the partition predicate for
+  optimistic concurrency and check it again after settlement.
+- `Picked` presents an optional clear without a second authored write.
+  Undo restores the original intent. Confined reads track resolution as
+  well as the referencing row, so a new holder matters even when both
+  standings are live.
 
 ### Tags, persisted readings and the trusted home
 

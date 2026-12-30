@@ -1,0 +1,5 @@
+error: a NamedRef requires on_broken = ask | block(Gate) | clear and standing = field
+  --> tests/suite/ui/named_without_on_broken.rs:10:9
+   |
+10 |     pub pick: NamedRef<Names>,
+   |         ^^^^

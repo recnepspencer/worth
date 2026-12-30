@@ -1,0 +1,28 @@
+error[E0080]: evaluation panicked: persistent names require a top-level NamedRef<S> with on_broken and standing
+ --> tests/suite/ui/bare_name_field.rs:6:15
+  |
+6 |     pub pick: PersistentNameId,
+  |               ^^^^^^^^^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+  |
+note: inside `FieldDecl::check_name`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
+  |
+  | /         assert!(
+  | |             (!matches!(self.shape.kind(), ValueKind::Name)
+  | |                 && !matches!(self.references, crate::References::Names))
+  | |                 || matches!(self.posture, Posture::Named(..)),
+  | |             "persistent names require a top-level NamedRef<S> with on_broken and standing"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> tests/suite/ui/bare_name_field.rs:3:10
+  |
+3 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

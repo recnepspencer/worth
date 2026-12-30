@@ -102,7 +102,10 @@ fn check_hop(
 /// holds: a link of a row between them is released by neither.
 pub(super) fn check_gate(catalog: &Catalog<'_>, gate: &BranchGateDecl) -> Result<(), Error> {
     let (name, follows) = (gate.name(), gate.follows());
-    check_follows(catalog, (name, gate.entity()), &follows)?;
+    let Some(subject) = gate.subject() else {
+        return Ok(());
+    };
+    check_follows(catalog, (name, subject.name()), &follows)?;
     for follow in &follows {
         let end = catalog.entity(name, follow.neighbor())?;
         if !(end.field_decls().iter()).any(FieldDecl::is_public_projection) {

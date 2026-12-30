@@ -100,6 +100,18 @@ fn check_target_ability(
         let entity = catalog.entity(relation.name(), name)?;
         Ok::<_, Error>(catalog.in_disclosure_class(entity))
     };
+    let fields = catalog
+        .entity(relation.name(), relation.from())?
+        .field_decls();
+    let target_owner = fields
+        .iter()
+        .filter_map(|field| field.pick()?.2)
+        .any(|index| {
+            fields
+                .get(index)
+                .and_then(crate::FieldDecl::linked_relation)
+                == Some(relation.name())
+        });
     let refused = if relation.has(GraphLaw::Symmetric) {
         "a symmetric relation writes both ends' halves; target_ability links one way"
     } else if relation.on_delete() == DeleteRule::Cascade {
@@ -108,7 +120,7 @@ fn check_target_ability(
         "an owning relation deletes its targets with their owner; target_ability links rows it does not own"
     } else if relation.is_identifiable() {
         "an identifiable relation's edge is a row of its own; target_ability links anonymous edges"
-    } else if classed(relation.from())? || classed(relation.to())? {
+    } else if !target_owner && (classed(relation.from())? || classed(relation.to())?) {
         "a co-disclosure class's rows are written and disclosed with their owner; target_ability links rows outside classes"
     } else {
         return Ok(());

@@ -66,6 +66,13 @@ impl Violation {
     }
 }
 
+/// A gate with no caller-selected scope or predicate. Its obligations
+/// are compiled from all registered entities during assembly.
+// v2-guard: law-trait
+pub trait WorthReferenceGate: 'static {
+    const NAME: &'static str;
+}
+
 /// A branch quality gate over rows of [`WorthGate::Entity`].
 // v2-guard: law-trait
 pub trait WorthGate: 'static {
@@ -123,9 +130,7 @@ pub struct BranchGateDecl {
     name: &'static str,
     /// The exact declaration of the entity the gate decides, which the
     /// program must declare identically.
-    subject: EntityDecl,
-    prepare: Prepare,
-    decide: Decide,
+    rule: Option<(EntityDecl, Prepare, Decide)>,
     follows: fn() -> Vec<FollowDecl>,
     reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
@@ -135,11 +140,22 @@ impl BranchGateDecl {
     pub const fn of<G: WorthGate>() -> Self {
         Self {
             name: G::NAME,
-            subject: <G::Entity as WorthEntity>::ENTITY,
-            prepare: Prepare::Typed(prepare::<G>),
-            decide: Decide::Typed(check::<G>),
+            rule: Some((
+                G::Entity::ENTITY,
+                Prepare::Typed(prepare::<G>),
+                Decide::Typed(check::<G>),
+            )),
             follows: || super::rule::follows(G::FOLLOWS),
             reasons: G::REASONS,
+            bypass: None,
+        }
+    }
+    pub const fn reference<G: WorthReferenceGate>() -> Self {
+        Self {
+            name: G::NAME,
+            rule: None,
+            follows: Vec::new,
+            reasons: &["broken_reference"],
             bypass: None,
         }
     }
@@ -153,12 +169,14 @@ impl BranchGateDecl {
     ) -> Self {
         Self {
             name,
-            subject: E::ENTITY,
-            prepare: Prepare::Untyped {
-                select: scope,
-                admit: admit_scope::<E>,
-            },
-            decide: Decide::Expression(expression),
+            rule: Some((
+                E::ENTITY,
+                Prepare::Untyped {
+                    select: scope,
+                    admit: admit_scope::<E>,
+                },
+                Decide::Expression(expression),
+            )),
             follows: Vec::new,
             reasons: &[],
             bypass: None,
@@ -183,11 +201,11 @@ impl BranchGateDecl {
     pub fn follows(&self) -> Vec<FollowDecl> {
         (self.follows)()
     }
-    pub const fn entity(&self) -> &'static str {
-        self.subject.name()
-    }
-    pub const fn table(&self) -> worth_id::TableId {
-        self.subject.table()
+    pub const fn subject(&self) -> Option<EntityDecl> {
+        match self.rule {
+            Some((entity, ..)) => Some(entity),
+            None => None,
+        }
     }
     pub const fn bypass(&self) -> Option<AbilityId> {
         self.bypass
@@ -196,18 +214,25 @@ impl BranchGateDecl {
     /// over its fields. Refused unless `entity` is exactly the declaration the gate was made
     /// over: a same-named twin shares the table, never the fields or policies the gate decides.
     pub fn lower(&self, entity: &EntityDecl) -> Result<LoweredGate, Error> {
-        if *entity != self.subject {
+        let Some((subject, prepare, decide)) = self.rule else {
+            return Err(Error::invalid(
+                self.name,
+                "reference gates always judge the full destination",
+            ));
+        };
+        if *entity != subject {
             return Err(Error::invalid(
                 self.name,
                 "the gate reads an entity declared otherwise than the program declares it",
             ));
         }
-        let filter = match self.decide {
+        let filter = match decide {
             Decide::Typed(_) => None,
             Decide::Expression(source) => Some(entity.admit_expression(self.name, source)?),
         };
         Ok(LoweredGate {
-            decl: *self,
+            prepare,
+            decide,
             filter,
         })
     }
@@ -216,14 +241,15 @@ impl BranchGateDecl {
 /// A gate ready to decide movements.
 #[derive(Clone, Debug)]
 pub struct LoweredGate {
-    decl: BranchGateDecl,
+    prepare: Prepare,
+    decide: Decide,
     filter: Option<ExpressionFilter>,
 }
 
 impl LoweredGate {
     /// The scope `landing` decides.
     pub fn prepare(&self, landing: &Landing) -> Result<InvariantScope, Error> {
-        match self.decl.prepare {
+        match self.prepare {
             Prepare::Typed(prepare) => prepare(landing),
             Prepare::Untyped { select, admit } => admit(select(landing)),
         }
@@ -236,7 +262,7 @@ impl LoweredGate {
         rows: &[StoredRow],
         reads: super::CheckReads<'_>,
     ) -> Result<(), Violation> {
-        match (self.decl.decide, &self.filter) {
+        match (self.decide, &self.filter) {
             (Decide::Typed(check), _) => check(landing, scope, rows, reads),
             (Decide::Expression(_), Some(filter)) => {
                 // A row the movement deleted stands nowhere to hold it.

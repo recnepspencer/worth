@@ -200,3 +200,73 @@ impl ReadView {
         Ok(answer(self)? == answer(other)?)
     }
 }
+
+impl ReadView {
+    /// The disclosed live name must belong to this scheme and row life.
+    pub fn named(&self, id: EntityId, scheme: u32) -> Result<PersistentNameId, Error> {
+        let held = self.name_of(id)?.ok_or(Error::UnknownEntity(id))?;
+        let record =
+            lineage_record(&mut Viewed(self), held.id())?.ok_or(Error::UnknownEntity(id))?;
+        if record.scheme != scheme
+            || self.schema().scheme(scheme)?.entity_table() != Some(id.table())
+        {
+            return Err(Error::UnknownEntity(id));
+        }
+        Ok(held.id())
+    }
+
+    /// Visible broken picks, in schema table, entity and field order.
+    pub fn broken_references(
+        &self,
+        gate: worth_authz::GateId,
+        owner: EntityId,
+    ) -> Result<Vec<(EntityId, crate::StandingField)>, Error> {
+        if !self.exists(owner)? {
+            return Err(Error::UnknownEntity(owner));
+        }
+        let fields = self.schema().references(gate)?;
+        let hits = self
+            .indexes()
+            .broken(self.schema(), fields, Some(owner), None)?;
+        let mut shown = Vec::new();
+        for (id, field) in hits {
+            if !self
+                .disclose(|access| self.pick_disclosed(self.rows(), access, id, field.source))?
+            {
+                continue;
+            }
+            if let Some((_, cells)) = self.fields(id, &[field.source, field.standing])?
+                && cells.into_iter().all(|cell| cell.present().is_some())
+            {
+                shown.push((id, field));
+            }
+        }
+        Ok(shown)
+    }
+}
+
+impl ReadView {
+    /// A public projection releases only its declared value. Reading a
+    /// durable pick still requires current sight of the linked class.
+    pub(super) fn pick_disclosed(
+        &self,
+        rows: &crate::rows::RowSpace,
+        disclosure: &worth_authz::Disclosure<'_>,
+        id: EntityId,
+        aspect: worth_id::SchemaAspectId,
+    ) -> Result<bool, Error> {
+        let Some(link) = self.schema().pick_link(aspect) else {
+            return Ok(true);
+        };
+        let Some(owner) = rows.pick_owner(id, link)? else {
+            return Ok(false);
+        };
+        let Some(place) = rows.placement(owner)? else {
+            return Ok(false);
+        };
+        Ok(matches!(
+            Self::disclose_placement(owner, place, disclosure)?,
+            super::lookup::DisclosedLookup::Visible(_)
+        ))
+    }
+}

@@ -17,6 +17,7 @@ mod fork_schedules;
 mod ops;
 mod readings;
 mod scripts;
+mod standing_release;
 
 use worth_query_decl::WorthQuery;
 use worth_query_host::{Pace, TickSpan};

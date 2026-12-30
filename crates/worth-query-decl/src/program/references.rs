@@ -36,29 +36,74 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         && shape.target().is_none()
                         && field.identity() != <crate::NameStanding as crate::FieldType>::IDENTITY
                 }
-                (false, Posture::Named(standing, scheme)) => {
+                (false, Posture::Named(standing, scheme, policy, within)) => {
                     if !entity.is_some_and(|e| catalog.in_disclosure_class(e)) {
                         return Err(invalid("named reference requires a disclosure class"));
+                    }
+                    let mut gates = catalog
+                        .parts
+                        .policies
+                        .iter()
+                        .flat_map(|p| p.gates())
+                        .filter(|g| g.subject().is_none());
+                    match policy {
+                        crate::OnBroken::Ask if gates.next().is_none() => {
+                            return Err(invalid("on_broken = ask requires a reference gate"))
+                        }
+                        crate::OnBroken::Block(name) if !gates.any(|g| g.name() == name) => {
+                            return Err(invalid("block requires the declared reference gate"))
+                        }
+                        crate::OnBroken::Clear if !shape.is_optional() => {
+                            return Err(invalid("clear requires an optional pick"))
+                        }
+                        crate::OnBroken::Ask
+                        | crate::OnBroken::Block(_)
+                        | crate::OnBroken::Clear => {}
+                    }
+                    let named = catalog.entity(row, scheme.entity())?;
+                    let owner = named.disclosure_owner().map_or(named.name(), |d| d.owner());
+                    if let Some(at) = within {
+                        if !fields.get(at).is_some_and(|link| {
+                            link.linked_relation().is_some()
+                                && !link.shape().is_optional()
+                                && link.shape().target() == Some(owner)
+                                && link.shape().policy() == worth_authz::FieldPolicy::Open
+                        }) || !named.field_decls().iter().any(|field| {
+                            field.is_public_projection() && !field.shape().is_optional()
+                        }) {
+                            return Err(invalid("within requires a bound target-owner link and a public projection on the named entity"));
+                        }
+                    } else if entity.map(|e| e.disclosure_owner().map_or(e.name(), |d| d.owner()))
+                        != Some(owner)
+                    {
+                        return Err(invalid("a foreign name requires within = owner_link"));
                     }
                     let output = fields
                         .get(standing)
                         .ok_or_else(|| invalid("missing standing"))?;
                     entity.is_some_and(|e| e.scope() == RowScope::Branch)
                         && shape.kind() == ValueKind::Name
-                        && !shape.is_optional()
+                        && shape.is_optional() == output.shape().is_optional()
                         && !field.is_derived()
                         && output.standing_source() == Some(index)
-                        && output.identity() == <crate::NameStanding as crate::FieldType>::IDENTITY
-                        && scheme.is_none_or(|s| catalog.parts.naming.contains(s))
+                        && output.identity()
+                            == if shape.is_optional() {
+                                <Option<crate::NameStanding> as crate::FieldType>::IDENTITY
+                            } else {
+                                <crate::NameStanding as crate::FieldType>::IDENTITY
+                            }
+                        && catalog.parts.naming.contains(scheme)
                         && worth_authz::FieldPolicy::fed([shape.policy(), output.shape().policy()])
                             == Some(output.shape().policy())
                 }
                 (false, Posture::Standing(source)) => field.derivation().is_none()
                     && fields.get(source).is_some_and(
-                        |input| matches!(input.posture, Posture::Named(slot, _) if slot == index),
+                        |input| matches!(input.posture, Posture::Named(slot, ..) if slot == index),
                     ),
                 (false, Posture::Weak(reason)) => {
-                    content != References::None && !reason.trim().is_empty()
+                    !matches!(content, References::None | References::Names)
+                        && shape.kind() != ValueKind::Name
+                        && !reason.trim().is_empty()
                 }
                 (false, Posture::NoRefs) => {
                     content == References::Unknown && shape.target().is_none()

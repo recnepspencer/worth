@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, Evaluation, GraphLaw,
-    IndexKind, PersistentNameId, ProgramDecl, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthIndex, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator,
-    WorthNameRole, WorthProducer, WorthRecord, WorthRelation, WorthSchema,
+    IndexKind, ProgramDecl, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthIndex,
+    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthProducer,
+    WorthRecord, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -41,8 +41,7 @@ pub enum CellKind {
 #[worth(entity = "netlist.cell")]
 pub struct Cell {
     pub kind: CellKind,
-    #[worth(weak_ref = "original import identity")]
-    pub name: PersistentNameId,
+    pub name: u64,
     pub footprint: SpatialBox<2>,
 }
 

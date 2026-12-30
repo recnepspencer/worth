@@ -85,9 +85,9 @@ pub use schema::{
     EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding, GateRefusal,
     IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
     InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw,
-    NamingScheme, OwnerEdge, PairEnd, PairInputs, PathInputs, RefMove, RelationDecl,
-    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl,
-    Unproduced, MAX_FOLLOW_NODES,
+    NamingScheme, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
+    UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};

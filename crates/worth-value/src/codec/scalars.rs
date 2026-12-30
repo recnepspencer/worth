@@ -215,7 +215,7 @@ impl WorthBinaryValue for Stamp {
 }
 
 impl WorthBinaryValue for PersistentNameId {
-    const REFERENCES: crate::References = crate::References::Present;
+    const REFERENCES: crate::References = crate::References::Names;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.persistent_name", 1);
     const MIN_WIRE_BYTES: usize = PersistentNameId::WIRE_BYTES;
 

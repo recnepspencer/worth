@@ -317,3 +317,56 @@ impl Tx {
         self.with_naming(|naming| naming.dissolve_group(group.id()))
     }
 }
+
+impl Tx {
+    /// Read through the draft holder index, including births in this action.
+    pub fn named(
+        &mut self,
+        id: EntityId,
+        scheme: u32,
+    ) -> Result<worth_value::PersistentNameId, Error> {
+        let name =
+            held_by(&mut self.rows, NameHolder::Entity(id))?.ok_or(Error::UnknownEntity(id))?;
+        if self.schema.scheme(scheme)?.entity_table() != Some(id.table())
+            || self.with_naming(|n| n.disclosed(name))?.scheme != scheme
+        {
+            return Err(Error::UnknownEntity(id));
+        }
+        Ok(name)
+    }
+}
+
+impl super::FieldWrites<'_> {
+    /// Recheck the exact live holder, including the owner's native edge,
+    /// on assignment. A previously issued handle is never write authority.
+    pub fn admits_pick(
+        &mut self,
+        name: worth_value::PersistentNameId,
+        scheme: u32,
+        owner: EntityId,
+    ) -> Result<bool, Error> {
+        let tx = &mut self.tx;
+        let Some(record) = crate::naming::lineage_record(&mut tx.rows, name)? else {
+            return Ok(false);
+        };
+        let NameState::Live {
+            holder: NameHolder::Entity(id),
+        } = record.state
+        else {
+            return Ok(false);
+        };
+        if record.scheme != scheme
+            || tx.schema.scheme(scheme)?.entity_table() != Some(id.table())
+            || !tx.with_naming(|n| n.is_disclosed(&record))?
+        {
+            return Ok(false);
+        }
+        match tx.schema.classes().child(id.table()) {
+            Some(class) => Ok(tx
+                .rows
+                .get(&crate::rows::out_key(id, class.via, owner))?
+                .is_some()),
+            None => Ok(id == owner),
+        }
+    }
+}

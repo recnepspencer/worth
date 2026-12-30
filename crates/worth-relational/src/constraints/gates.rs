@@ -240,6 +240,29 @@ fn within(scope: InvariantScope, before: RowBefore) -> RowBefore {
     }
 }
 
+/// A failure is public only when both the use and its bound owner are public.
+pub(crate) fn visible_pick(
+    schema: &crate::Schema,
+    candidate: &RowSpace,
+    disclose: &GateDisclosure<'_>,
+    id: EntityId,
+    field: &crate::StandingField,
+) -> Result<bool, Error> {
+    if !disclose(id, candidate, crate::rows::PRESENCE)?
+        || !disclose(id, candidate, field.source)?
+        || !disclose(id, candidate, field.standing)?
+    {
+        return Ok(false);
+    }
+    let Some(link) = schema.pick_link(field.source) else {
+        return Ok(true);
+    };
+    let Some(owner) = candidate.pick_owner(id, link)? else {
+        return Ok(false);
+    };
+    disclose(owner, candidate, crate::rows::PRESENCE)
+}
+
 /// Decide the whole policy in declaration order before selecting a witness.
 pub(crate) fn refused_gates(
     policy: &BranchPolicyDecl,
@@ -250,10 +273,43 @@ pub(crate) fn refused_gates(
 ) -> Result<Vec<(GateId, Bypass, Option<GateRefusal>)>, Error> {
     let mut refused = Vec::new();
     for gate in policy.gates() {
-        if let Decision::Refused(refusal) =
-            gate_holds(gate, landing, (draft, moved), &mut indexes, disclosure)?
-        {
-            refused.push((gate.id(), gate.bypass(), refusal));
+        let (decision, bypass) = match gate {
+            crate::PolicyGate::Rows(rule) => (
+                gate_holds(rule, landing, (draft, moved), &mut indexes, disclosure)?,
+                rule.bypass(),
+            ),
+            crate::PolicyGate::References(_, fields) => {
+                let (disclose, candidate) = disclosure;
+                let failures = indexes.candidate.broken(
+                    indexes.schema,
+                    fields,
+                    None,
+                    indexes
+                        .fence
+                        .as_mut()
+                        .map(|(base, log)| (*base, &mut **log)),
+                )?;
+                if failures.is_empty() {
+                    continue;
+                }
+                let mut visible = None;
+                if let Some(disclose) = disclose {
+                    for (id, field) in failures {
+                        if visible_pick(indexes.schema, candidate, disclose, id, &field)? {
+                            visible = Some(GateRefusal {
+                                reason: Some("broken_reference"),
+                                subject: Some(id),
+                                read_failed: false,
+                            });
+                            break;
+                        }
+                    }
+                }
+                (Decision::Refused(visible), Bypass::Never)
+            }
+        };
+        if let Decision::Refused(refusal) = decision {
+            refused.push((gate.id(), bypass, refusal));
         }
     }
     Ok(refused)
@@ -299,7 +355,15 @@ pub fn require_gates(
     workers: worth_exec::ExecutionRequestPolicy,
 ) -> Result<(), Error> {
     let draft = &mut Draft::new(after.clone());
-    let moved = Moved::between(before, after)?;
+    let moved = if policy
+        .gates()
+        .iter()
+        .any(|gate| matches!(gate, crate::PolicyGate::Rows(_)))
+    {
+        Moved::between(before, after)?
+    } else {
+        Moved::unchanged(before)
+    };
     let work = super::standing_work(workers);
     let indexes = super::RuleIndexes {
         schema,
@@ -309,4 +373,22 @@ pub fn require_gates(
     };
     let refused = refused_gates(policy, landing, (draft, &moved), indexes, (disclose, after))?;
     enforce_gates(landing.target, refused, |id, _| Ok(bypassed.contains(&id))).map(drop)
+}
+
+impl crate::Snapshot {
+    /// A reviewer can prove failure from one visible witness. Absence
+    /// of a visible witness cannot certify a whole private destination.
+    pub fn has_visible_break(
+        &self,
+        schema: &crate::Schema,
+        fields: &[crate::StandingField],
+        disclose: &GateDisclosure<'_>,
+    ) -> Result<bool, Error> {
+        for (id, field) in self.indexes.broken(schema, fields, None, None)? {
+            if visible_pick(schema, &self.rows, disclose, id, &field)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }

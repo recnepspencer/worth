@@ -25,7 +25,19 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 86] = [
+const CHECK_ONLY_UI_FILES: [&str; 98] = [
+    "reference_gate_changed_scope.rs",
+    "name_in_key.rs",
+    "bare_name_field.rs",
+    "named_without_on_broken.rs",
+    "clear_required_name.rs",
+    "name_in_blob.rs",
+    "weak_name.rs",
+    "unchecked_named_ref.rs",
+    "wrong_within_owner.rs",
+    "unbound_within.rs",
+    "optional_within.rs",
+    "name_in_aggregate.rs",
     "key_without_life.rs",
     "emitted_ref_in_key.rs",
     "emit_without_key.rs",
@@ -147,6 +159,7 @@ fn history_journey_compiles() {
 }
 
 mod addresses;
+mod names;
 
 #[test]
 fn authored_keys_pending_targets_and_free_relations_compile() {
