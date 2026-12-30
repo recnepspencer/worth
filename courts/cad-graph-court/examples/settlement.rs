@@ -1,0 +1,178 @@
+//! Run with cargo run --release -p cad-graph-court --example settlement.
+//! Measure the first memo probe on each large preview separately from
+//! settlement, publication and cold replay. No latency threshold.
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia,
+    Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.part")]
+pub struct Part {
+    pub number: u64,
+    pub width: u64,
+    pub height: u64,
+    pub depth: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "assembly.mesh", subject = Part, output = Vec<u8>,
+    reads(Part::NUMBER, Part::WIDTH, Part::HEIGHT, Part::DEPTH))]
+pub struct Mesh;
+
+#[derive(WorthProducer)]
+#[worth(producer = "assembly.size", evaluation = fresh, output = u64, reads(Part::WIDTH))]
+pub struct Size;
+
+#[derive(WorthAction)]
+#[worth(action = "assembly.add", writes(Part))]
+pub struct Add {}
+
+worth_program! {
+    pub struct Assembly;
+    name: "assembly.program",
+    entities: [Part], actions: [Add], producers: [Mesh, Size],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn part(number: u64) -> Part {
+    Part {
+        number,
+        width: 17,
+        height: 23,
+        depth: 11,
+    }
+}
+
+fn main() {
+    const ROWS: u64 = 3000;
+    let disk = RamDisk::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let open = || {
+        let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
+        let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]))
+            .workers(ExecutionRequestPolicy::Automatic(4.try_into().unwrap()));
+        let count = calls.clone();
+        Home::<Assembly>::builder(RamMedia::new(&disk), config)
+            .produce::<Mesh>(move |r, id| {
+                count.fetch_add(1, Ordering::Relaxed);
+                let n = r.field(id, Part::NUMBER)?;
+                let size = r.field(id, Part::WIDTH)?
+                    * r.field(id, Part::HEIGHT)?
+                    * r.field(id, Part::DEPTH)?;
+                // A mix of inline answers and distinct spilled blobs.
+                let mut bytes = (size + n).to_le_bytes().to_vec();
+                if n.is_multiple_of(10) {
+                    bytes.resize(20 << 10, 1);
+                }
+                Ok(bytes)
+            })
+            .open()
+            .unwrap()
+            .0
+    };
+    let home = open();
+    let governance = home.governance();
+    let who = governance.register_principal(b"builder").unwrap();
+    for (label, target, rights) in [
+        (
+            "branch",
+            GrantTarget::Branch(MAIN),
+            Rights::of(&[Ability::Enter, Ability::Commit]),
+        ),
+        (
+            "scope",
+            GrantTarget::Scope(ScopeKey::DEFAULT),
+            Rights::of(&[Ability::Read, Ability::Write]),
+        ),
+    ] {
+        governance
+            .grant(&Grant::allow(
+                governance.grant_id(label.as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+            .unwrap();
+    }
+    let session = home.session(who).unwrap();
+    let (seed, _) = session
+        .act::<Add, _>(Run::Fresh, who, None, |d| d.insert(part(0)))
+        .and_then(Acted::executed)
+        .unwrap();
+    let ids = [seed.id()];
+    let reading = Reading::for_rows(b"size", &ids);
+    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
+    session
+        .compute_job(budget, CancellationSource::new().token())
+        .unwrap()
+        .run(
+            |job| Ok(home.produce_persisted::<Size>(job, reading, |r, _| Ok(r.view(seed)?.width))?),
+        )
+        .unwrap();
+    let mut settle = 0;
+    let mut preview = 0;
+    let mut publish = 0;
+    let mut parts = Vec::new();
+    for batch in 0..3 {
+        let start = Instant::now();
+        let ((settled, inspected), staged) = session
+            .prepare_preview::<Add, _, _>(
+                Run::Fresh,
+                who,
+                None,
+                |draft| {
+                    (1..=ROWS)
+                        .map(|i| draft.insert(part(batch * ROWS + i)))
+                        .collect::<Result<Vec<_>, _>>()
+                },
+                |_, snapshot| {
+                    let settled = start.elapsed();
+                    let size = snapshot.with_job(|job| {
+                        Ok(job.produce::<Size>(reading, |_, _| panic!("unchanged seed"))?)
+                    })?;
+                    assert_eq!(size, 17);
+                    Ok((settled, start.elapsed() - settled))
+                },
+            )
+            .and_then(PreparedPreview::settled)
+            .unwrap();
+        settle += settled.as_micros();
+        preview += inspected.as_micros();
+        let start = Instant::now();
+        let (added, _) = session
+            .publish_preview(staged)
+            .and_then(Acted::executed)
+            .unwrap();
+        publish += start.elapsed().as_micros();
+        parts.extend(added);
+    }
+    let head = session.pin().unwrap().commit();
+    drop(session);
+    drop(home);
+    disk.crash();
+    calls.store(0, Ordering::Relaxed);
+    let start = Instant::now();
+    let recovered = open();
+    let reopen = start.elapsed().as_micros();
+    let start = Instant::now();
+    let pin = recovered.session(who).unwrap().pin().unwrap();
+    assert_eq!(pin.commit(), head);
+    for (n, id) in (1u64..).zip(parts) {
+        let bytes = pin.produced::<Mesh>(id).unwrap().unwrap();
+        assert_eq!(bytes[..8], (n + 17 * 23 * 11).to_le_bytes());
+        assert_eq!(bytes.len(), if n.is_multiple_of(10) { 20 << 10 } else { 8 });
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    let inspect = start.elapsed().as_micros();
+    println!("microseconds settle={settle} preview={preview} publish={publish} reopen={reopen} inspect={inspect}");
+}
