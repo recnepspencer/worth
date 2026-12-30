@@ -42,7 +42,7 @@ help: the trait `Writes<T>` is implemented for `Transition`
 note: required by a bound in `worth_query_host::write::edges::<impl EditStage<'_, P, A>>::insert`
   --> src/write/edges.rs
    |
-   |     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+   |     pub fn insert<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
    |            ------ required by a bound in this associated function
 ...
    |         A: Writes<E>,

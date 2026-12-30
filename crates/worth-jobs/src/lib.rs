@@ -73,7 +73,10 @@ pub use control::Heartbeat;
 pub use dispatch::{enqueue, enqueue_with_inputs, EnqueuesJob, JobDispatch};
 pub use error::Error;
 pub use family::{pack_v1, FamilyManifest, PartIdentity};
-pub use family_custody::{open_part, release_parts, require_family, FamilyPart};
+pub use family_custody::{
+    release_parts, require_family, FamilyAnswer, FamilyJob, HistoricalChunk, PackedPart, Parts,
+    ReadPin,
+};
 pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,

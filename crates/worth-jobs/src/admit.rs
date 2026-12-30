@@ -84,11 +84,36 @@ impl<P: JobProgram> JobHost<P> {
         P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
         J::Admit: Writes<JobRun>,
     {
+        self.admit_result::<J>(
+            token,
+            worth_value::encode_column(output)?.as_bytes(),
+            false,
+            |draft, tickets| admit(draft, output, tickets),
+        )
+    }
+
+    pub(crate) fn admit_result<J: WorthJob>(
+        &self,
+        token: JobLeaseToken,
+        encoded: &[u8],
+        packed: bool,
+        mut admit: impl FnMut(&mut Draft<'_, P, J::Admit>, &crate::JobBlobs) -> Result<(), Error>,
+    ) -> Result<JobAdmission, Error>
+    where
+        P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
+        J::Admit: Writes<JobRun>,
+    {
         let staging = J::ADMISSION.staging()?;
-        if token.family_limits() != J::LIMITS.family {
-            return Err(Error::LeaseRefused);
+        let limits = crate::JobLimits::of::<J>()?;
+        let signed = token.family_limits() == limits.family;
+        if !crate::kernel::completion_mode(signed, limits.family.is_some(), packed) {
+            return Err(if signed {
+                Error::PartsMismatch
+            } else {
+                Error::LeaseRefused
+            });
         }
-        let digest = output_digest(output, crate::JobLimits::of::<J>()?.max_completion_bytes)?;
+        let digest = output_digest(encoded, limits.max_completion_bytes)?;
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
             Gate::Open(attempt, authority) => (attempt, authority),
@@ -103,8 +128,7 @@ impl<P: JobProgram> JobHost<P> {
         let fence = (&token, (&attempt, authority), digest);
         let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
             let tickets = crate::JobBlobs::read(run)?;
-            admit(d, output, &tickets)?;
-            tickets.check_publication(J::LIMITS.family.is_some())?;
+            admit(d, &tickets)?;
             Ok(d.settle_uploads(&tickets.tickets())?)
         };
         let Some(policy) = staging else {
@@ -178,17 +202,13 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
     Ok(Some(run))
 }
 
-fn output_digest(
-    output: &impl worth_query_decl::WorthBinaryValue,
-    limit: usize,
-) -> Result<[u8; 32], Error> {
-    let encoded = worth_value::encode_column(output)?;
-    if encoded.as_bytes().len() > limit {
+fn output_digest(encoded: &[u8], limit: usize) -> Result<[u8; 32], Error> {
+    if encoded.len() > limit {
         return Err(Error::BodyTooLarge);
     }
     Ok(Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.result\0")
-        .fixed(encoded.as_bytes())
+        .fixed(encoded)
         .finish())
 }
 

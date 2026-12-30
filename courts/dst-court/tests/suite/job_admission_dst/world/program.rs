@@ -1,3 +1,4 @@
+use super::super::output_families::{Block, Blocks, Mesh, Meshes, Solve};
 use super::*;
 
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
@@ -27,7 +28,7 @@ pub struct Renderings;
 pub struct Request {}
 
 #[derive(WorthAction)]
-#[worth(action = "desk.attach", writes(Rendering, JobRun))]
+#[worth(action = "desk.attach", writes(Rendering, Mesh, Block, JobRun))]
 pub struct Attach {}
 
 #[derive(WorthAction)]
@@ -38,11 +39,11 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering],
+    entities: [Rendering, Mesh, Block],
     records: [JobRun],
-    queries: [Renderings],
+    queries: [Renderings, Meshes, Blocks],
     actions: [Request, Attach, StageAttach],
-    effects: [JobDispatch<Render>, JobDispatch<Staged>],
+    effects: [JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -176,7 +177,7 @@ fn binding(scope: &KmsScope) -> SecretBinding<'_> {
 }
 
 impl Custody {
-    pub(super) fn new() -> Self {
+    pub(in super::super) fn new() -> Self {
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([9; 32]));
         let scope = KmsScope::new("desk.jobs").expect("a scope");
         let (_, sealed) = HybridSigningKey::create(&kms, binding(&scope)).expect("a lease key");

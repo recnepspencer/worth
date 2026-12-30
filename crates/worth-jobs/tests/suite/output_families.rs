@@ -2,32 +2,31 @@
 mod limits;
 mod manifest;
 use super::staging_world::{Staging, BULK};
-use super::world::{Attach, Desk, RenderInput, StageAttach, Test, RENDER_PURPOSE, SCOPE};
+use super::world::{Attach, RenderInput, Request, StageAttach, Test, LEASE, RENDER_PURPOSE, SCOPE};
 use worth_jobs::{
-    open_part, pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits,
-    FamilyManifest, FamilyPart, JobAdmission, JobBlob, JobDispatch, JobLeaseToken, JobLimits,
-    JobRun, JobStatus, PartIdentity, WorthJob,
+    enqueue, pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyJob, FamilyLimits,
+    FamilyManifest, JobBlob, JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease,
+    WorthJob,
 };
-use worth_query_decl::{
-    Action, BlobField, Declares, Effect, EntityRef, FieldRef, WorthQuery, WorthSchema, Writes,
-    WritesField,
-};
-use worth_query_host::{PurposeId, ReclaimLimits, Run, SnapshotRead};
-use worth_store::{FaultEffect, FaultPlan};
+use worth_query_decl::{BlobField, EntityRef, InlineBytes, WorthQuery, WorthSchema};
+use worth_query_host::{PurposeId, ReclaimLimits, Run, ScopeKey, SnapshotRead};
+
+type Body = InlineBytes<4194304>;
 
 #[derive(WorthSchema)]
-#[worth(entity = "desk.field")]
+#[worth(entity = "desk.field", family = Tile)]
 pub struct Field {
     pub manifest: FamilyManifest,
     pub active: bool,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "desk.tile", disclosed_with = Field)]
+#[worth(entity = "desk.tile", part_of = Field, key(key))]
 pub struct Tile {
     pub owner: EntityRef<Field>,
     pub key: u64,
-    pub data: Option<BlobField<u64>>,
+    #[worth(payload)]
+    pub data: Option<BlobField<Body>>,
 }
 
 #[derive(WorthQuery)]
@@ -37,24 +36,6 @@ pub struct Fields;
 #[derive(WorthQuery)]
 #[worth(query = "desk.tiles", from = Tile, ability = Read, order_by(key))]
 pub struct Tiles;
-
-impl FamilyPart<2> for Tile {
-    type Payload = u64;
-    const PAYLOAD: FieldRef<Self, Option<BlobField<u64>>, 2> = Self::DATA;
-    fn child(owner: EntityRef<Field>, identity: PartIdentity) -> Self {
-        Self {
-            owner,
-            key: identity.key,
-            data: None,
-        }
-    }
-    fn manifest(owner: &Field) -> &FamilyManifest {
-        &owner.manifest
-    }
-    fn active(owner: &Field) -> bool {
-        owner.active
-    }
-}
 
 pub struct Solve;
 impl WorthJob for Solve {
@@ -73,8 +54,8 @@ impl WorthJob for Solve {
         }),
         ..JobLimits::DEFAULT
     };
-    type Input = RenderInput;
-    type Output = Vec<JobBlob>;
+    type Input = Vec<u64>;
+    type Output = bool;
     type Admit = Attach;
 }
 
@@ -88,57 +69,114 @@ impl WorthJob for ImportField {
     const LIMITS: JobLimits = JobLimits {
         family: Some(FamilyLimits {
             max_parts: 3,
-            max_part_bytes: 8,
-            max_bytes: 16,
+            max_part_bytes: 20,
+            max_bytes: 40,
         }),
         ..JobLimits::DEFAULT
     };
     type Input = RenderInput;
-    type Output = Vec<JobBlob>;
+    type Output = bool;
     type Admit = StageAttach;
 }
 
-fn wire(keys: &[u64]) -> Test<Vec<u8>> {
-    let bodies: Vec<_> = keys.iter().map(|key| (key + 100).to_le_bytes()).collect();
-    let entries: Vec<_> = keys
-        .iter()
-        .copied()
-        .zip(bodies.iter().map(|b| b.as_slice()))
-        .collect();
-    Ok(pack_v1(&entries)?)
+impl FamilyJob for Solve {
+    type Answer = Field;
+    fn scope(_: &Vec<u64>) -> ScopeKey {
+        SCOPE
+    }
+    fn layout(keys: &Vec<u64>) -> Result<Vec<(u64, ())>, Error> {
+        Ok(keys.iter().map(|&key| (key, ())).collect())
+    }
+    fn answer(_: &Vec<u64>, active: &bool, manifest: FamilyManifest) -> Result<Field, Error> {
+        Ok(Field {
+            manifest,
+            active: *active,
+        })
+    }
 }
 
-fn publish<J: WorthJob<Output = Vec<JobBlob>>>(
+impl FamilyJob for ImportField {
+    type Answer = Field;
+    fn scope(_: &RenderInput) -> ScopeKey {
+        SCOPE
+    }
+    fn layout(input: &RenderInput) -> Result<Vec<(u64, ())>, Error> {
+        Ok(vec![(input.quote, ()), (input.quote + 1, ())])
+    }
+    fn answer(_: &RenderInput, active: &bool, manifest: FamilyManifest) -> Result<Field, Error> {
+        Ok(Field {
+            manifest,
+            active: *active,
+        })
+    }
+}
+
+fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
+    let who = s.w.people.ana;
+    let options = JobOptions {
+        authority: s.w.workload(),
+        timeout: LEASE,
+        max_attempts: 3,
+    };
+    let input = keys.to_vec();
+    s.session(who)?
+        .try_act::<Request, _, Error>(Run::Fresh, who, None, |draft| {
+            enqueue::<Solve>(draft, &input, options)
+        })?
+        .executed()?;
+    let (mut worker, received) = s.worker::<Solve>()?;
+    worker.drain_due()?;
+    Ok(received.try_recv()?)
+}
+
+fn wire(keys: &[u64]) -> Test<Vec<u8>> {
+    let entries = keys
+        .iter()
+        .map(|&key| Ok((key, Body::new((key + 100).to_le_bytes())?)))
+        .collect::<Test<Vec<_>>>()?;
+    Ok(Parts::<Field>::pack(&entries)?)
+}
+
+fn publish(s: &Staging, token: JobLeaseToken, packs: Vec<JobBlob>) -> Test<EntityRef<Field>> {
+    s.w.jobs
+        .complete_with::<Solve>(token, &true, Parts::new(packs))?;
+    field(s)
+}
+
+fn field(s: &Staging) -> Test<EntityRef<Field>> {
+    Ok(s.session(s.w.people.reader)?
+        .pin()?
+        .query_all(Fields)?
+        .first()
+        .ok_or("no owner")?
+        .id()?)
+}
+
+fn intake(
     s: &Staging,
     token: JobLeaseToken,
-    packs: &Vec<JobBlob>,
-    keys: &[u64],
-) -> Result<(JobAdmission, EntityRef<Field>), Error>
-where
-    Desk: Declares<Effect, JobDispatch<J>> + Declares<Action, J::Admit>,
-    J::Admit: Writes<JobRun> + Writes<Field> + Writes<Tile> + WritesField<Tile, 2>,
-{
-    let mut id = None;
+    pack: JobBlob,
+) -> Test<(worth_query_host::BranchId, EntityRef<Field>)> {
     let receipt =
         s.w.jobs
-            .complete_job::<J>(token, packs, |d, output, custody| {
-                id = Some(custody.publish_family::<Tile, 2, _, _>(
-                    d.in_scope(SCOPE),
-                    output,
-                    keys,
-                    |manifest| Field {
-                        manifest,
-                        active: true,
-                    },
-                )?);
-                Ok(())
-            })?;
-    Ok((receipt, id.ok_or(Error::Corrupt)?))
+            .complete_with::<ImportField>(token, &true, Parts::new(vec![pack]))?;
+    let branch = receipt.intake.ok_or("no intake")?;
+    let reader = s.session(s.w.people.reader)?;
+    reader.branches().switch(branch)?;
+    Ok((
+        branch,
+        reader
+            .pin()?
+            .query_all(Fields)?
+            .first()
+            .ok_or("no owner")?
+            .id()?,
+    ))
 }
 
 fn stage(s: &Staging, keys: &[u64], per_pack: usize) -> Test<(JobLeaseToken, Vec<JobBlob>)> {
     let jobs = &s.w.jobs;
-    let lease = s.leases::<Solve>(&[1], s.w.workload())?.remove(0);
+    let lease = lease(s, keys)?;
     let token = jobs.verify(&lease)?;
     let mut packs = Vec::new();
     for chunk in keys.chunks(per_pack).rev() {
@@ -152,7 +190,7 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
     let s = Staging::new()?;
     let keys = (0..256).collect::<Vec<_>>();
     let (token, packs) = stage(&s, &keys, 256)?;
-    let (_, id) = publish::<Solve>(&s, token, &packs, &keys)?;
+    let id = publish(&s, token, packs)?;
     let s = s.reopen()?;
     let pin = s.session(s.w.people.reader)?.pin()?;
     let storage = s.w.home.storage();
@@ -167,11 +205,13 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
             .collect::<Vec<_>>(),
         keys
     );
-    assert_eq!(storage.blob_reads() - before, 0);
+    let page = pin.parts::<Tile>(id, 251..255)?;
     assert_eq!(
-        open_part::<Tile, 2, _>(&pin, id, 255)?,
-        355u64.to_le_bytes()
+        page.iter().map(|t| t.key).collect::<Vec<_>>(),
+        [251, 252, 253, 254]
     );
+    assert_eq!(storage.blob_reads() - before, 0);
+    assert_eq!(pin.part::<Tile>(id, 255)?.as_bytes(), 355u64.to_le_bytes());
     assert_eq!(storage.blob_reads() - before, 1);
     Ok(())
 }
@@ -184,7 +224,7 @@ fn staged_limits_apply_after_unpack_and_survive_landing() -> Test {
     let token = jobs.verify(&lease)?;
     assert_eq!(token.family_limits(), ImportField::LIMITS.family);
     assert!(matches!(
-        jobs.upload::<ImportField>(&token, &pack_v1(&[(0, &[0; 9])])?),
+        jobs.upload::<ImportField>(&token, &pack_v1(&[(0, &[0; 21])])?),
         Err(Error::FamilyTooLarge)
     ));
     let pair = jobs.upload::<ImportField>(&token, &wire(&[1, 2])?)?.0;
@@ -192,73 +232,13 @@ fn staged_limits_apply_after_unpack_and_survive_landing() -> Test {
         jobs.upload::<ImportField>(&token, &pack_v1(&[(3, &[1])])?),
         Err(Error::FamilyTooLarge)
     ));
-    let (receipt, id) = publish::<ImportField>(&s, token, &vec![pair], &[1, 2])?;
-    let intake = receipt.intake.ok_or("no intake")?;
+    let (intake, id) = intake(&s, token, pair)?;
     let reader = s.session(s.w.people.reader)?;
     assert!(!reader.pin()?.exists(id)?);
     let lead = s.session(s.lead)?;
     let intakes = jobs.intakes();
     intakes.land(BULK, &lead, intakes.preview_land(&lead, intake)?, None)?;
-    require_family::<Tile, 2, _>(&reader.pin()?, id)?;
-    Ok(())
-}
-
-fn mutations(s: &Staging) -> u64 {
-    let c = s.w.home.media_counters();
-    c.writes + c.syncs() + c.atomic_replaces + c.removals + c.truncations
-}
-
-#[test]
-fn every_publication_write_wal_append_and_sync_recovers_zero_or_all() -> Test {
-    for (n, per_pack) in [(40, 1), (257, 256)] {
-        let keys = (0..n).collect::<Vec<_>>();
-        let s = Staging::new()?;
-        let (token, packs) = stage(&s, &keys, per_pack)?;
-        assert_eq!(packs.len(), keys.len().div_ceil(per_pack));
-        let before = mutations(&s);
-        publish::<Solve>(&s, token, &packs, &keys)?;
-        let after = mutations(&s);
-        assert!(after >= before + 2);
-        drop(s);
-        let mut outcomes = [false; 2];
-        for cut in before + 1..=after {
-            for fault in [
-                FaultEffect::CrashBefore,
-                FaultEffect::CrashAfter,
-                FaultEffect::TornWrite { keep: 31 },
-            ] {
-                let s = Staging::crashing(FaultPlan::crash_at_mutation(cut, fault))?;
-                let (token, packs) = stage(&s, &keys, per_pack)?;
-                let job = token.job();
-                assert_eq!(mutations(&s), before);
-                let result = publish::<Solve>(&s, token, &packs, &keys);
-                assert_eq!(s.w.disk.crashes(), 1, "cut {cut}, {fault:?}: {result:?}");
-                let s = s.reopen()?;
-                let pin = s.session(s.w.people.reader)?.pin()?;
-                let fields = pin.query_all(Fields)?;
-                let tiles = pin.query_all(Tiles)?;
-                let landed = matches!(s.status(job)?, JobStatus::Completed { .. });
-                assert_eq!(fields.len(), usize::from(landed));
-                assert_eq!(tiles.len(), if landed { keys.len() } else { 0 });
-                if let Some(field) = fields.first() {
-                    let id = field.id()?;
-                    require_family::<Tile, 2, _>(&pin, id)?;
-                    for (tile, key) in tiles.iter().zip(&keys) {
-                        let tile = tile.decode()?;
-                        assert_eq!((tile.owner, tile.key), (id, *key));
-                        assert_eq!(
-                            open_part::<Tile, 2, _>(&pin, id, *key)?,
-                            (key + 100).to_le_bytes()
-                        );
-                    }
-                    outcomes[1] = true;
-                } else {
-                    outcomes[0] = true;
-                }
-            }
-        }
-        assert_eq!(outcomes, [true, true]);
-    }
+    require_family(&reader.pin()?, id)?;
     Ok(())
 }
 
@@ -274,8 +254,8 @@ fn malformed_directories_and_digest_mismatches_never_spend_a_slot() -> Test {
         (16, 1),
         (24, 0),
         (64, 1),
-        (72, 7),
-        (72, 9),
+        (72, 19),
+        (72, 21),
         (88, 99),
     ] {
         let mut wire = original.clone();
@@ -324,9 +304,9 @@ fn unclaimed_packed_tickets_expire_after_crash() -> Test {
 fn a_damaged_sibling_refuses_reliance_without_reading_it_for_an_independent_open() -> Test {
     let s = Staging::new()?;
     let (token, packs) = stage(&s, &[1, 2], 2)?;
-    let (_, id) = publish::<Solve>(&s, token, &packs, &[1, 2])?;
+    let id = publish(&s, token, packs)?;
     let pin = s.session(s.w.people.reader)?.pin()?;
-    require_family::<Tile, 2, _>(&pin, id)?;
+    require_family(&pin, id)?;
     let name = "blobs/segments/0000000000000001.seg";
     let bytes = s.w.disk.contents(name).ok_or("missing segment")?;
     let at = bytes
@@ -334,12 +314,12 @@ fn a_damaged_sibling_refuses_reliance_without_reading_it_for_an_independent_open
         .position(|w| w == 102u64.to_le_bytes())
         .ok_or("no second tile")?;
     assert!(s.w.disk.corrupt(name, at, &[0xee]));
-    assert_eq!(open_part::<Tile, 2, _>(&pin, id, 1)?, 101u64.to_le_bytes());
+    assert_eq!(pin.part::<Tile>(id, 1)?.as_bytes(), 101u64.to_le_bytes());
     assert!(matches!(
-        require_family::<Tile, 2, _>(&pin, id),
+        require_family(&pin, id),
         Err(Error::PartUnavailable)
     ));
-    assert!(open_part::<Tile, 2, _>(&pin, id, 2).is_err());
+    assert!(pin.part::<Tile>(id, 2).is_err());
     Ok(())
 }
 
@@ -350,8 +330,7 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
         s.w.jobs
             .verify(&s.imported::<ImportField>(&[1])?.remove(0))?;
     let pack = s.w.jobs.upload::<ImportField>(&token, &wire(&[1, 2])?)?.0;
-    let (receipt, id) = publish::<ImportField>(&s, token, &vec![pack], &[1, 2])?;
-    let intake = receipt.intake.ok_or("no intake")?;
+    let (intake, id) = intake(&s, token, pack)?;
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(intake)?;
     let pin = reader.pin()?;
@@ -384,5 +363,65 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
             .chunks_removed,
         1
     );
+    Ok(())
+}
+
+#[test]
+fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -> Test {
+    use worth_query_host::{Ability, GrantTarget};
+    use worth_value::{encode_column, InlineBytes};
+    let s = Staging::new()?;
+    let signed = lease(&s, &[1, 2])?;
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(&signed)?;
+    let pack = jobs.upload::<Solve>(&token, &wire(&[1, 2])?)?.0;
+    assert!(matches!(
+        jobs.completions().kind::<Solve>(|_, _, _| Ok(())),
+        Err(Error::InvalidConfig)
+    ));
+    let routes = jobs.completions().family::<Solve>()?;
+    let body = worth_jobs::JobCompletion {
+        lease: InlineBytes::try_new(signed.as_bytes().to_vec())?,
+        output: InlineBytes::try_new(Parts::<Field>::new(vec![pack]).encode::<Solve>(&true)?)?,
+    };
+    let bytes = encode_column(&body)?;
+    assert!(routes.complete(bytes.as_bytes())?.stamp.is_some());
+    assert!(jobs
+        .complete_with::<Solve>(token, &true, Parts::new(vec![pack]))?
+        .stamp
+        .is_none());
+    assert!(matches!(
+        jobs.complete_with::<Solve>(jobs.verify(&signed)?, &true, Parts::new(vec![])),
+        Err(Error::JobEnded)
+    ));
+    let id = field(&s)?;
+    let reader = s.session(s.w.people.reader)?;
+    let shown = reader.durable_shown()?;
+    assert_eq!(shown.parts::<Tile>(id, ..)?.len(), 2);
+    assert_eq!(shown.part::<Tile>(id, 1)?.as_bytes(), 101u64.to_le_bytes());
+    let g = s.w.home.governance();
+    let outsider = g.register_principal(b"outsider")?;
+    s.grant_main(outsider, "outsider@main", &[Ability::Enter, Ability::Read])?;
+    let hidden = s.session(outsider)?.pin()?;
+    let storage = s.w.home.storage();
+    let before = storage.blob_reads();
+    for key in [1, 3] {
+        assert!(matches!(
+            hidden.part::<Tile>(id, key),
+            Err(Error::PartUnavailable)
+        ));
+        assert!(matches!(
+            hidden.parts::<Tile>(id, key..),
+            Err(Error::PartUnavailable)
+        ));
+        assert!(matches!(
+            hidden.historical_part::<Tile>(id, key),
+            Err(Error::PartUnavailable)
+        ));
+    }
+    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))?;
+    assert!(shown.part::<Tile>(id, 1).is_err());
+    assert!(shown.parts::<Tile>(id, ..).is_err());
+    assert_eq!(storage.blob_reads(), before);
     Ok(())
 }

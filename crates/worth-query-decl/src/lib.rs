@@ -59,6 +59,8 @@ mod key;
 mod names;
 mod naming;
 mod observed;
+mod parts;
+pub use parts::{FamilyPart, FamilyRoot, Packed, PartKey, Unpacked};
 mod pending;
 mod program;
 mod refusal;

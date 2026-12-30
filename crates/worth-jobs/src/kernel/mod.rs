@@ -98,3 +98,32 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// An ordinary completion cannot stand in for packed publication.
+    pub(crate) fn completion_mode(signed: bool, packed: bool, supplied: bool) -> (ok: bool);
+    ensures { ok <==> signed && (packed <==> supplied), }
+    body { signed && packed == supplied }
+}
+
+verus_fn! {
+    /// A historical read or release is disjoint from current reliance.
+    /// Disclosure is sampled through the same pin before and after IO.
+    pub(crate) fn access(disclosed: bool, valid: bool, active: bool, historical: bool) -> (ok: bool);
+    ensures { ok <==> disclosed && valid && (if historical { !active } else { active }), }
+    body { disclosed && valid && active != historical }
+}
+
+verus_fn! {
+    /// A disclosed occurrence must still match its manifest and attachment.
+    pub(crate) fn member(owner: bool, key: bool, digest: bool, size: u64, expected: u64) -> (ok: bool);
+    ensures { ok <==> owner && key && digest && 0 < size <= 4194304 && size == expected, }
+    body { owner && key && digest && size != 0 && size <= 4_194_304 && size == expected }
+}
+
+verus_fn! {
+    /// Only the dispatched job may spend its complete, nonempty upload set.
+    pub(crate) fn bound_uploads(same_job: bool, supplied: usize, held: usize) -> (ok: bool);
+    ensures { ok <==> same_job && 0 < held && supplied == held, }
+    body { same_job && held != 0 && supplied == held }
+}

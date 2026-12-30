@@ -24,7 +24,30 @@ struct CompileFailCase {
     expected_snippets: &'static [&'static str],
 }
 
-const COMPILE_FAIL_CASES: [CompileFailCase; 6] = [
+const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
+    CompileFailCase {
+        crate_name: "ui_invalid_family",
+        path: "tests/suite/ui/invalid_family.rs",
+        expected_snippets: &[
+            "Artifact: FamilyAnswer",
+            "duplicate part key",
+            "packed v1 key requires",
+            "no field `m`",
+            "a part requires one EntityRef",
+            "a part requires one #[worth(payload)]",
+            "part_of supplies the sole owner and disclosure link",
+        ],
+    },
+    CompileFailCase {
+        crate_name: "ui_bypass_family",
+        path: "tests/suite/ui/bypass_family.rs",
+        expected_snippets: &[
+            "WritableField",
+            "Packed<worth_jobs::PackedPart>: Unpacked",
+            "WritableField<_>` is not implemented for `Answer`",
+            "private fields",
+        ],
+    },
     CompileFailCase {
         crate_name: "ui_unverified_sections",
         path: "tests/suite/ui/unverified_sections.rs",
@@ -36,10 +59,12 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 6] = [
     CompileFailCase {
         crate_name: "ui_unleased_blob",
         path: "tests/suite/ui/unleased_blob.rs",
-        expected_snippets: &[
-            "expected `StagedBlobId`, found `JobBlob`",
-            "cannot construct `JobBlobs` with struct literal syntax due to private fields",
-        ],
+        expected_snippets: &["expected `StagedBlobId`, found `JobBlob`"],
+    },
+    CompileFailCase {
+        crate_name: "ui_forged_custody",
+        path: "tests/suite/ui/forged_custody.rs",
+        expected_snippets: &["field `uploads` of struct `JobBlobs` is private"],
     },
     CompileFailCase {
         crate_name: "ui_forged_token",

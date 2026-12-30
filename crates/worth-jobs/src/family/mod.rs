@@ -5,7 +5,7 @@ use worth_query_host::{Derivation, Domain};
 
 mod pack;
 pub use pack::pack_v1;
-pub(crate) use pack::{content, Pack};
+pub(crate) use pack::{content, encode_pack, Pack};
 
 /// Immutable metadata retained even when an attachment is released.
 // v2-guard: plain-data

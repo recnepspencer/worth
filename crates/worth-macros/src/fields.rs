@@ -21,6 +21,7 @@ pub(crate) struct Field {
     /// Declared sensitive or gated by a capability: a reader may be
     /// refused it.
     pub(crate) gated: bool,
+    pub(crate) packed: bool,
     pub(crate) standing_for: Option<usize>,
     pub(crate) named: Option<TokenStream>,
 }
@@ -64,6 +65,7 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
                 vis: field.vis.clone(),
                 attrs: Attrs::parse(&field.attrs, field.span())?,
                 gated: false,
+                packed: false,
                 standing_for: None,
                 named: None,
             })
@@ -314,7 +316,7 @@ pub(crate) fn emit_row(
                 ::worth_query_decl::FieldRef::new(#declared);
         });
         // A derived field is the commit's to compute: no write names it.
-        if !settled && derived.is_none() && field.standing_for.is_none() {
+        if !settled && !field.packed && derived.is_none() && field.standing_for.is_none() {
             writable.push(quote!(impl ::worth_query_decl::WritableField<#declared> for #ty {}));
         }
     }

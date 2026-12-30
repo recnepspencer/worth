@@ -260,15 +260,22 @@ digest. Payloads follow contiguously in directory order. The host
 materializes each as an independent custody ticket and registers the
 group as one attempt handle. The pack itself has no durable copy.
 
-The admission draft sorts the union by key, checks exact promised coverage
-and binds the tickets to ordinary keyed class children. Its owner carries
+A `FamilyJob` derives the expected coordinates, inline metadata and scope
+from the stored dispatch. Local and remote `complete_with` admission binds
+the result and the handle list to one replay digest. The admission draft
+sorts the union by key, checks exact promised coverage, validates typed
+payloads and binds the tickets to `part_of` keyed class children. Its owner carries
 the directory and a commitment over the count and every key, blob digest
 and logical length. The v1 limit of 340 members keeps this directory under
 the inline spill threshold. An incomplete draft cannot finish the job.
 The same WAL transaction and retained branch roots govern the whole
 family, including on an intake. A missing or damaged required attachment
 refuses reliance. Retirement changes owner standing and optional release
-clears payload references without erasing their identities.
+clears payload references without erasing their identities. A pin projects
+the directory and standing, then checks owner-relative membership and
+disclosure before opening one blob. Metadata ranges open none. The same
+live and pinned roots retain attachments across collection and compaction.
+Backup and archive replay use the ordinary attachment references.
 
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least

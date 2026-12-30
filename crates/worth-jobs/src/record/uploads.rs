@@ -32,14 +32,6 @@ impl Upload {
 /// Only the tickets registered by this attempt, read by the admitting draft.
 pub struct JobBlobs {
     pub(crate) uploads: Vec<Upload>,
-    publication: std::cell::Cell<Publication>,
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Publication {
-    Unused,
-    Drafting,
-    Complete,
 }
 
 impl JobBlobs {
@@ -50,31 +42,7 @@ impl JobBlobs {
         } else {
             decode_admitted(bytes, DecodeBudget::STORED)?
         };
-        Ok(Self {
-            uploads,
-            publication: std::cell::Cell::new(Publication::Unused),
-        })
-    }
-
-    // Latch failures, even when an admission callback catches the error.
-    pub(crate) fn begin_family(&self) -> Result<(), Error> {
-        if self.publication.replace(Publication::Drafting) != Publication::Unused {
-            return Err(Error::PartsMismatch);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn finish_family(&self) {
-        self.publication.set(Publication::Complete);
-    }
-
-    pub(crate) fn check_publication(&self, packed: bool) -> Result<(), Error> {
-        match (packed, self.publication.get()) {
-            (false, Publication::Unused) | (true, Publication::Complete) => Ok(()),
-            (true, Publication::Unused)
-            | (false, Publication::Complete)
-            | (_, Publication::Drafting) => Err(Error::PartsMismatch),
-        }
+        Ok(Self { uploads })
     }
 
     pub(crate) fn tickets(&self) -> Vec<StagedBlobId> {

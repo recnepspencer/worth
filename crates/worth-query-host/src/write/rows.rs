@@ -48,7 +48,10 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
 impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity.
     #[inline]
-    pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+    pub fn insert<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+        &mut self,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
@@ -59,7 +62,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as the entity `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
     #[inline]
-    pub fn insert_keyed<E: WorthEntity>(
+    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
         &mut self,
         key: &[u8],
         row: E,
@@ -74,7 +77,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts a keyed row disclosed through the action subject and every
     /// additional witness. The subject, key and canonical set name the row.
     #[inline]
-    pub fn insert_witnessed<E: WorthEntity>(
+    pub fn insert_witnessed<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
         &mut self,
         key: &[u8],
         row: E,
@@ -89,7 +92,9 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Inserts a child under a semantic key local to this owner occurrence.
     #[inline]
-    pub fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
+    pub fn insert_class_child_keyed<
+        E: worth_query_decl::ClassChild<Origin: worth_query_decl::Unpacked>,
+    >(
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -99,7 +104,83 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        self.inner.insert_class_child_keyed::<E>(owner, key, row)
+        self.inner
+            .insert_class_child_keyed::<E>(owner, key, row.into_slots()?)
+    }
+
+    /// Insert the immutable root inside packed admission.
+    #[doc(hidden)]
+    pub fn insert_output_answer<R: worth_query_decl::FamilyRoot>(
+        &mut self,
+        _: R::Permit,
+        row: R,
+    ) -> Result<EntityRef<R>, Error>
+    where
+        P: Declares<Entity, R>,
+        A: Writes<R>,
+    {
+        self.inner.insert(row)
+    }
+
+    /// Retire this family while retaining its directory and payloads.
+    pub fn retire_family<R: worth_query_decl::FamilyRoot>(
+        &mut self,
+        id: EntityRef<R>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, R>,
+        A: Writes<R>,
+    {
+        let layout = self.inner.core.lowered.layout(R::ENTITY.table())?;
+        self.inner.field_stage().set_slot(
+            layout,
+            (id.id(), R::ACTIVE_FIELD.index()),
+            bool::write_slot(false)?,
+        )
+    }
+
+    /// Bind an admitted packed ticket to its owner-relative occurrence.
+    /// The job host alone can construct a declared part's permit.
+    #[doc(hidden)]
+    pub fn insert_output_part<C: worth_query_decl::FamilyPart>(
+        &mut self,
+        _: C::Permit,
+        owner: EntityRef<C::Owner>,
+        key: C::Key,
+        metadata: C::Metadata,
+        ticket: crate::StagedBlobId,
+    ) -> Result<C, Error>
+    where
+        P: Declares<Entity, C>,
+        A: Writes<C>,
+    {
+        use worth_query_decl::PartKey;
+        let slots = C::metadata_slots(owner, key, metadata)?;
+        let id = self.inner.insert_class_child_keyed::<C>(
+            owner,
+            &key.coordinate().to_le_bytes(),
+            slots,
+        )?;
+        let attached = self.inner.attach_blob(id, C::PAYLOAD, ticket)?;
+        let blob = worth_store::BlobId::from_bytes(attached.chunk_root());
+        let bytes = self.inner.core.rel.blobs().read_all(blob)?;
+        worth_value::decode_admitted::<C::Payload>(&bytes, worth_value::DecodeBudget::STORED)?;
+        self.row(id)
+    }
+
+    /// Clear only a releasable part after the owner has retired.
+    #[doc(hidden)]
+    pub fn release_output_part<C, T>(&mut self, _: C::Permit, id: EntityRef<C>) -> Result<(), Error>
+    where
+        C: worth_query_decl::FamilyPart<Slot = Option<worth_query_decl::BlobField<T>>, Payload = T>,
+        T: FieldType + worth_query_decl::WorthBinaryValue,
+        P: Declares<Entity, C>,
+        A: Writes<C>,
+    {
+        let layout = self.inner.core.lowered.layout(C::ENTITY.table())?;
+        self.inner
+            .field_stage()
+            .set_slot(layout, (id.id(), C::PAYLOAD.index()), None)
     }
 
     /// Places registered principal `principal` on the branch as `row` of
@@ -160,7 +241,11 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Replaces every field of row `id` with `row`'s.
     #[inline]
-    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    pub fn put<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+        &mut self,
+        id: EntityRef<E>,
+        row: E,
+    ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
@@ -181,7 +266,9 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
-        self.inner.attach_blob::<E, F, I>(id, field, staged)
+        self.inner
+            .attach_blob::<E, F, I>(id, field, staged)
+            .map(drop)
     }
 
     /// Sets one field of row `id`.
@@ -252,7 +339,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Moves a row and its co-disclosed children under the same identities.
     /// The writer must see the row and hold Write in both scopes.
     #[inline]
-    pub fn move_scope<E: WorthEntity>(
+    pub fn move_scope<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
         &mut self,
         entity: EntityRef<E>,
         scope: ScopeKey,
@@ -266,7 +353,10 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Deletes row `id`, applying every relation's delete rule.
     #[inline]
-    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    pub fn delete<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+        &mut self,
+        id: EntityRef<E>,
+    ) -> Result<(), Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
@@ -346,10 +436,9 @@ impl crate::write::DraftCore<'_> {
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
-        row: E,
+        slots: Vec<Option<Value>>,
     ) -> Result<EntityRef<E>, Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let slots = row.into_slots()?;
         let id = owner.id();
         if !matches!(layout.class, Some(crate::schema::ClassSide::Child { via, owner })
             if owner == id.table() && slots.get(via) == Some(&Some(Value::Entity(id))))
@@ -455,16 +544,12 @@ impl crate::write::DraftCore<'_> {
         )
     }
 
-    pub(super) fn attach_blob<
-        E: WorthEntity + WritableField<I>,
-        F: crate::BlobSlot,
-        const I: u16,
-    >(
+    pub(super) fn attach_blob<E: WorthEntity, F: crate::BlobSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
         staged: crate::StagedBlobId,
-    ) -> Result<(), Error> {
+    ) -> Result<worth_value::BlobRef, Error> {
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         self.visible(id.id())?;
         let aspect = layout.aspect_of(field.index())?;
@@ -474,7 +559,8 @@ impl crate::write::DraftCore<'_> {
             (id.id(), field.index()),
             Some(Value::blob(blob)),
             Written::Attachment(field.index(), staged),
-        )
+        )?;
+        Ok(blob)
     }
 
     pub(super) fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
