@@ -128,6 +128,7 @@ pub use git::{
     Snapshot,
 };
 pub use indexes::text_policy;
+pub use kernel::stands_with;
 pub use reader::Reader;
 pub use readings::{
     Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,

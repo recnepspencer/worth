@@ -16,3 +16,17 @@ verus_fn! {
         !typed_splits && !producer_owned && source == table && table == destination
     }
 }
+
+// A merge consumes a declared entity name even on a scheme with no split
+// roles. Only a new typed side also needs a name with no previous life.
+verus_fn! {
+    pub(crate) fn admit_entity_rebirth(bound: bool, typed_splits: bool, new_side: bool, consumed: bool) -> (ok: bool);
+    ensures {
+        bound && consumed ==> !ok,
+        typed_splits && new_side ==> !ok,
+        (!bound || !consumed) && (!typed_splits || !new_side) ==> ok,
+    }
+    body {
+        !(bound && consumed || typed_splits && new_side)
+    }
+}

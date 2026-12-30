@@ -23,6 +23,7 @@ mod verus_macros;
 mod admission;
 mod cascade;
 mod deadline;
+mod deleted_restore;
 mod idempotency;
 mod mint_order;
 mod name_batch;
@@ -34,13 +35,15 @@ mod split_lineage;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use deadline::deadline_meet;
+pub use deleted_restore::stands_with;
+pub(crate) use deleted_restore::{restore_deleted_name, Restoration};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
     admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,
     UNBOUNDED,
 };
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
-pub(crate) use name_batch::admit_entity_batch;
+pub(crate) use name_batch::{admit_entity_batch, admit_entity_rebirth};
 pub(crate) use posture::{reach_step, window, Window};
 pub(crate) use settlement::{population_ready, strict_input};
 pub(crate) use spill::{

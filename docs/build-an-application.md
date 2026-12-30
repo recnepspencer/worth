@@ -1997,7 +1997,10 @@ branch clock of the retirement. If an intervening commit moves that clock,
 the host retries the action. A cherry-pick, revert or gesture adoption
 that newly retires a name uses the receiving commit's clock. This applies
 to explicit retirement, holder deletion and names consumed by a split
-or merge. Raw naming batches cannot change names under a typed split scheme.
+or merge. For a declared entity scheme, an absorbed name stays consumed
+even if the scheme has no split roles. Neither an authored birth nor a
+producer birth can reclaim that occurrence. Raw naming batches cannot
+change names under a typed split scheme.
 
 When both branches retire the same name identically, even independently,
 merging them keeps the target's retirement clock. Replaying the same

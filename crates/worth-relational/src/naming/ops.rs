@@ -215,14 +215,19 @@ impl Naming<'_> {
             return Err(Error::Naming("a restored name keeps its disclosure owner"));
         }
         let side = !revived && matches!(new.discriminator, Discriminator::Typed(_));
-        if self.schema.scheme(new.scheme)?.entity_table().is_some()
-            && (side || !old.successors.is_empty())
-        {
-            // Replaying a root birth must not make a split parent live
-            // alongside the children that consumed it.
-            return Err(Error::Naming(
-                "a typed split needs fresh names and consumes its parent",
-            ));
+        let scheme = self.schema.scheme(new.scheme)?;
+        let consumed = !old.successors.is_empty();
+        if !crate::kernel::admit_entity_rebirth(
+            scheme.entity_table().is_some(),
+            scheme.has_typed_splits(),
+            side,
+            consumed,
+        ) {
+            return Err(Error::Naming(if consumed {
+                "a split or merge consumed this name"
+            } else {
+                "a typed split needs fresh names"
+            }));
         }
         let last_holder = match old.state {
             NameState::Live { holder: first } => {

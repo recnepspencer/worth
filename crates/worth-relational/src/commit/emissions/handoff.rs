@@ -21,8 +21,6 @@ pub(in crate::commit) struct Pending {
     pub(in crate::commit) visits: u64,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     pub(super) split_openings: BTreeMap<(SchemaAspectId, EntityId), BTreeSet<Local>>,
-    /// Rows not named yet. One that departs again was never a prior.
-    pub(super) fresh: BTreeSet<EntityId>,
     /// Rows withdrawn by this wave, before the next index advance.
     pub(super) erasing: BTreeSet<EntityId>,
     /// Departures still awaiting their writer's sweep.
@@ -93,7 +91,6 @@ impl Pending {
         local: &Local,
         child: EntityId,
     ) -> Result<(), Error> {
-        self.fresh.insert(child);
         let (at, key) = (writer.with_item(child), local.1.clone());
         // A row back in its slot still stands for what it settled there.
         let stood = self.settled.remove(&child);
@@ -283,7 +280,9 @@ impl Pending {
             pool.plans.remove(&subject);
         }
         pool.ranks.insert(subject, rank);
-        if !self.fresh.remove(&child) {
+        // Carry may have named a deferred row at an earlier boundary.
+        // A tentative reservation alone has no name to consume or retire.
+        if held(tx, child)?.is_some() {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
         self.erasing.insert(child);

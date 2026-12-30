@@ -25,7 +25,8 @@ A proof runs when its inputs change:
   when the Rust projection or decision changes;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
   directory of its root plus the module closure `tools/verus/run_verus.py`
-  computes from that root, and `tools/verus/`.
+  computes from that root, and `tools/verus/`. Deleted-row restoration
+  also selects the relational kernel when its production projections change.
 Rust conformance to the Lean and Quint models (vector and ITF trace replay)
 is Rust tests, which run on every change.
 
@@ -86,6 +87,10 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_drafts/",
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
+)
+DELETED_RESTORE_INPUTS = (
+    "crates/worth-home/src/deleted/restore.rs",
+    "crates/worth-relational/src/git/holders.rs",
 )
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
@@ -380,9 +385,9 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if "relational" not in verus and touches(changed, DELETED_RESTORE_INPUTS + SPLIT_INPUTS):
+        verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
-        if "relational" not in verus:
-            verus.append("relational")
         if "relational" not in quint:
             quint.append("relational split-lineage")
     return lean, verus, quint

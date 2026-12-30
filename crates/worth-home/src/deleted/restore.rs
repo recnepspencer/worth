@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use worth_id::EntityId;
 use worth_relational::{
-    all_edges, directory_key, locate, named, restore_name, Draft, Edge, NameHolder, RelationEdge,
-    RowKey, RowSpace, Scope, Side, StoredCell,
+    all_edges, directory_key, locate, named, restore_name, stands_with, Draft, Edge, NameHolder,
+    RelationEdge, RowKey, RowSpace, Scope, Side, StoredCell,
 };
 
 use super::Deletions;
@@ -89,10 +89,11 @@ impl Deletions<'_> {
         other: EntityId,
         restored: &mut Restored,
     ) -> Result<(), Error> {
-        if !edge.references_record()
-            && !self.schema.emitted(other.table())
-            && locate(rows, other)?.is_none()
-        {
+        let reference = edge.references_record();
+        let emitted = self.schema.emitted(other.table());
+        // Only authored endpoints have a directory dependency here.
+        let placed = !reference && !emitted && locate(rows, other)?.is_some();
+        if !stands_with(reference, emitted, placed) {
             return Ok(());
         }
         let taken = match named(cell) {
