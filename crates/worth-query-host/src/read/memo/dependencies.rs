@@ -223,13 +223,15 @@ pub(super) fn compare(
     let mut predicates = BTreeMap::<Probe<'_>, Vec<&[u8]>>::new();
     let new = &disclosure.view;
     let mut relations = BTreeSet::new();
-    let selected: Vec<_> = match selection {
+    let mut selected: Vec<_> = match selection {
         ReadsToCompare::All => reads.iter().collect(),
         ReadsToCompare::Crossed(indices) => indices.iter().filter_map(|&i| reads.get(i)).collect(),
     };
+    selected.retain(|read| !matches!(read, Read::Asked { .. }));
     pinned.core.readings.lock()?.compared += worth_id::usize_to_u64(selected.len());
     for read in selected {
         match read {
+            Read::Asked { .. } => continue,
             Read::Resolution(name, selection) => {
                 if !old.same_resolution(new, *name, selection)? {
                     return Ok(false);

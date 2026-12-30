@@ -25,6 +25,19 @@ fn leased(w: &World, delegated: bool) -> Test<(Worker, JobId, LeasedJob<Render>)
     Ok((worker, job, leases.try_recv()?))
 }
 
+fn check_refused(w: &World, job: JobId) -> Test {
+    let viewer = w.home.session(w.people.ana)?;
+    let active = w.home.govern_read(|g| g.principal_status(w.people.ana))?
+        == worth_query_host::PrincipalStatus::Active;
+    let status = w.jobs.status(&viewer, job);
+    if active {
+        assert_eq!(status?, JobStatus::RefusedAuthority { attempt: 1 });
+    } else {
+        assert!(matches!(status, Err(Error::UnknownJob)));
+    }
+    Ok(())
+}
+
 /// Presents `leased`'s result and requires it refused for authority, with
 /// the job ended and its effect settled, and nothing on `MAIN`.
 fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render>) -> Test {
@@ -33,11 +46,8 @@ fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render
     let result = w
         .jobs
         .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o));
-    assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
-    assert_eq!(
-        w.jobs.status(job)?,
-        JobStatus::RefusedAuthority { attempt: 1 }
-    );
+    assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
+    check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
     w.pump(worker, Duration::from_secs(10))?;
     assert_eq!(
@@ -60,7 +70,10 @@ fn a_delegated_job_lands_while_its_delegation_stands() -> Test {
     assert_eq!(token.agent(), w.people.bot);
     w.jobs
         .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))?;
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 1 }
+    );
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -125,10 +138,7 @@ fn a_refused_job_is_never_sent_again() -> Test {
     refused(&w, &mut worker, job, &leased)?;
     w.pump(&mut worker, Duration::from_secs(600))?;
     assert!(leases.try_recv().is_err());
-    assert_eq!(
-        w.jobs.status(job)?,
-        JobStatus::RefusedAuthority { attempt: 1 }
-    );
+    check_refused(&w, job)?;
     Ok(())
 }
 
@@ -216,11 +226,8 @@ fn refused_writing(
         write(d, output)
     });
     assert!(raced);
-    assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
-    assert_eq!(
-        w.jobs.status(job)?,
-        JobStatus::RefusedAuthority { attempt: 1 }
-    );
+    assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
+    check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }
@@ -294,7 +301,10 @@ fn a_delegation_lapsing_under_an_admission_writing_nothing_on_its_target_lands_n
     // the delegation's window, retained by the commit, refuses it.
     let nothing = |_: &mut Draft<'_, Desk, Attach>, _: &RenderOutput| Ok(());
     refused_writing(&w, &leased, || w.advance(Duration::from_secs(11)), nothing)?;
-    let job = w.jobs.status(w.jobs.verify(&leased.lease)?.job())?;
+    let job = w.jobs.status(
+        &w.home.session(w.people.ana)?,
+        w.jobs.verify(&leased.lease)?.job(),
+    )?;
     assert_eq!(job, JobStatus::RefusedAuthority { attempt: 1 });
     Ok(())
 }

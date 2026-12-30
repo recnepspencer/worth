@@ -3,7 +3,7 @@
 use crate::{home::Core, Error};
 use worth_home::{Receipt, RedoFutures};
 use worth_id::BranchId;
-use worth_relational::{ExpectedHeadToken, HeadWire, Reader};
+use worth_relational::{BranchHead, HeadWire, Reader};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RedoKind {
@@ -15,8 +15,8 @@ pub enum RedoKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RedoOffer {
-    from: ExpectedHeadToken,
-    to: ExpectedHeadToken,
+    from: BranchHead,
+    to: BranchHead,
 }
 
 impl RedoOffer {
@@ -32,7 +32,7 @@ impl RedoOffer {
         }
     }
 
-    pub(crate) fn from(&self) -> &ExpectedHeadToken {
+    pub(crate) fn from(&self) -> &BranchHead {
         &self.from
     }
 
@@ -42,14 +42,14 @@ impl RedoOffer {
 
     pub fn from_wire(RedoWire(from, to): RedoWire) -> Self {
         Self {
-            from: ExpectedHeadToken::from_wire(from),
-            to: ExpectedHeadToken::from_wire(to),
+            from: BranchHead::from_wire(from),
+            to: BranchHead::from_wire(to),
         }
     }
 
     /// Selection has no writer. Check both references and ancestry together
     /// on the snapshot that decides it, even for a transported offer.
-    pub(crate) fn selection(&self, core: &Core) -> Result<ExpectedHeadToken, Error> {
+    pub(crate) fn selection(&self, core: &Core) -> Result<BranchHead, Error> {
         let futures = core.rel.home_records()?.redo_futures(self.from.branch())?;
         if futures.from != self.from {
             return Err(Error::HeadMoved {

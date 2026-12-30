@@ -294,11 +294,11 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     w.session.branches().revert_commit(commit).unwrap();
     w.session
         .history()
-        .undo(&w.session.expected_head().unwrap())
+        .undo(&w.session.branch_head().unwrap())
         .unwrap();
     w.session
         .history()
-        .redo(&w.session.expected_head().unwrap())
+        .redo(&w.session.branch_head().unwrap())
         .unwrap();
     w.session.branches().switch(w.source).unwrap();
     let picked = w.session.pin().unwrap().commit();

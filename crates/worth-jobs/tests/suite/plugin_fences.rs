@@ -293,7 +293,7 @@ fn a_plugins_lane_never_leases_another_principals_job_before_or_after_suspension
     );
     assert_eq!(w.jobs.verify(&lease)?.job(), own);
     assert!(matches!(
-        w.jobs.status(foreign)?,
+        w.jobs.status(&w.home.session(w.owner)?, foreign)?,
         JobStatus::RefusedAuthority { .. }
     ));
     PluginHost::suspend(&w.home, &w.idp, erp.installed.plugin_id())?;
@@ -301,7 +301,7 @@ fn a_plugins_lane_never_leases_another_principals_job_before_or_after_suspension
     worker.drain_due()?;
     assert!(erp_leases.try_recv().is_err());
     assert!(matches!(
-        w.jobs.status(after)?,
+        w.jobs.status(&w.home.session(w.owner)?, after)?,
         JobStatus::RefusedAuthority { .. }
     ));
     let _ = ShipOrder;

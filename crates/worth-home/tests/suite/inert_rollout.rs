@@ -115,8 +115,7 @@ fn ordinary_branch_cannot_cancel_parent_or_drive_after_recovery() {
     let child = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    home.undo(&home.expected_head(child).unwrap(), None)
-        .unwrap();
+    home.undo(&home.branch_head(child).unwrap(), None).unwrap();
     assert_eq!(home.due_effects(2).unwrap()[0].id(), parent);
     let (_, receipt) = home
         .act(child, |tx| {
@@ -256,7 +255,7 @@ fn production_timers_and_secrets_follow_head_merge_and_pick_but_stay_inert() {
             .unwrap();
     }
     let merge = home.branch(diverged).unwrap().head();
-    home.undo(&home.expected_head(diverged).unwrap(), None)
+    home.undo(&home.branch_head(diverged).unwrap(), None)
         .unwrap();
     assert_eq!(
         home.act(diverged, |tx| tx.get(entity, PRIVATE)).unwrap().0,

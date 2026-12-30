@@ -158,13 +158,13 @@ impl World {
             0 => (
                 "redo",
                 self.home
-                    .expected_head(branch)
+                    .branch_head(branch)
                     .and_then(|head| self.home.redo(&head, &head, None)),
             ),
             _ => (
                 "undo",
                 self.home
-                    .undo(&self.home.expected_head(branch).unwrap(), None),
+                    .undo(&self.home.branch_head(branch).unwrap(), None),
             ),
         };
         match moved {

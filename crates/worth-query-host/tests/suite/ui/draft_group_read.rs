@@ -2,7 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
     WorthSchema,
 };
-use worth_query_host::{Draft, Error, GroupTotal};
+use worth_query_host::{Draft, Error};
 
 #[derive(WorthSchema)]
 #[worth(entity = "bank.account")]
@@ -24,9 +24,12 @@ pub struct Allocation {
     pub amount: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-    group_sum(account, pocket, amount), unit = "bank.cent")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 #[derive(WorthManagedIndex)]
@@ -35,6 +38,7 @@ pub struct ByCreditLimit;
 
 pub struct Inspect;
 impl WorthAction for Inspect {
+    type Basis = worth_query_decl::Latest;
     const ACTION: worth_query_decl::ActionDecl =
         worth_query_decl::ActionDecl::new("bank.inspect", 1);
 }
@@ -43,7 +47,8 @@ worth_program! {
     pub struct Bank;
     name: "bank",
     entities: [Account, Customer, Allocation],
-    indexes: [ByCreditLimit, ByPocket],
+    indexes: [ByCreditLimit],
+    reductions: [ByPocket],
     actions: [Inspect],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -51,8 +56,8 @@ worth_program! {
 pub fn inspect(
     draft: &mut Draft<'_, Bank, Inspect>,
     owner: EntityRef<Account>,
-) -> Result<GroupTotal<ByPocket>, Error> {
-    draft.group_total::<ByPocket>(owner, 7)
+) -> Result<(u64, i128), Error> {
+    draft.reduced::<ByPocket>(&Pockets::of(owner, (7,)))
 }
 
 fn main() {}

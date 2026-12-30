@@ -129,6 +129,16 @@ pub(crate) fn attach_job_land<'s, P: WorthProgram + Declares<Record, JobRun>>(
     branch: BranchId,
 ) -> Result<RefTransaction<'s, P>, Error> {
     let key = job_of(policy, name).ok_or(Error::UnknownIntake)?.key()?;
+    let question = home.govern_read(|g| {
+        let run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownIntake)?;
+        if run.waiting_intake() != Some(branch) {
+            return Err(Error::UnknownIntake);
+        }
+        run.question(run.effect(), true)
+    })?;
+    let publication = publication
+        .require_effect_question(home, question)
+        .map_err(|error| Error::from(error).worker_refusal())?;
     Ok(
         publication.with_governance_record::<JobRun>(home, &key, move |cur, merge_commit| {
             if let Some(run) = &cur {
@@ -143,7 +153,7 @@ pub(crate) fn attach_job_land<'s, P: WorthProgram + Declares<Record, JobRun>>(
                 })?;
                 return Ok(Some(run));
             }
-            Ok(None)
+            Err(Error::UnknownIntake.into())
         })?,
     )
 }

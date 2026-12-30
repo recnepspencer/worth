@@ -6,21 +6,21 @@ fn redo_on_a_keeper_never_offers_its_rewound_parent() {
     set_y(&session, part, 1);
     set_y(&session, part, 2);
     let history = session.history();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     let keeper = history.lines().unwrap()[0].line();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     history.checkout_history(keeper).unwrap();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(
         history
-            .redo_choices(&session.expected_head().unwrap())
+            .redo_choices(&session.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
             .collect::<Vec<_>>(),
         [keeper]
     );
-    history.redo(&session.expected_head().unwrap()).unwrap();
+    history.redo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(head_y(&session, part), 2);
 }
 
@@ -41,7 +41,7 @@ fn a_keyed_write_restarts_after_undo_and_replays_only_the_landing() {
             if attempts == 1 {
                 session
                     .history()
-                    .undo(&session.expected_head().unwrap())
+                    .undo(&session.branch_head().unwrap())
                     .unwrap();
             }
             draft.set(part, super::Part::Y, 3)
@@ -66,13 +66,13 @@ fn ahead() -> (
     let part = bolt(&session);
     set_y(&session, part, 1);
     let history = session.history();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     let keeper = history.lines().unwrap()[0].line();
     let peer = home.session(session.principal()).unwrap();
     peer.history().checkout_history(keeper).unwrap();
     set_y(&peer, part, 2);
     let offer = history
-        .redo_choices(&session.expected_head().unwrap())
+        .redo_choices(&session.branch_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == keeper)
@@ -84,7 +84,7 @@ fn ahead() -> (
 #[test]
 fn selecting_an_advanced_keeper_publishes_nothing() {
     let (home, session, peer, offer) = ahead();
-    let head = peer.expected_head().unwrap();
+    let head = peer.branch_head().unwrap();
     let before = home.media_counters();
     assert_eq!(
         session.history().redo_to(&offer).unwrap(),
@@ -93,24 +93,24 @@ fn selecting_an_advanced_keeper_publishes_nothing() {
             head
         }
     );
-    assert_eq!(session.expected_head().unwrap(), head);
+    assert_eq!(session.branch_head().unwrap(), head);
     assert_eq!(home.media_counters().since(&before).syncs(), 0);
 }
 
 #[test]
 fn moved_target_refuses_the_offer_without_switching() {
     let (_home, session, peer, offer) = ahead();
-    let from = session.expected_head().unwrap();
-    let target = peer.expected_head().unwrap();
+    let from = session.branch_head().unwrap();
+    let target = peer.branch_head().unwrap();
     peer.history().undo(&target).unwrap();
     assert!(
         matches!(session.history().redo_to(&offer), Err(super::Error::HeadMoved { branch }) if branch == offer.line())
     );
-    assert_eq!(session.expected_head().unwrap(), from);
-    peer.history().redo(&peer.expected_head().unwrap()).unwrap();
-    assert_eq!(peer.expected_head().unwrap().head(), target.head());
+    assert_eq!(session.branch_head().unwrap(), from);
+    peer.history().redo(&peer.branch_head().unwrap()).unwrap();
+    assert_eq!(peer.branch_head().unwrap().head(), target.head());
     assert!(
         matches!(session.history().redo_to(&offer), Err(super::Error::HeadMoved { branch }) if branch == offer.line())
     );
-    assert_eq!(session.expected_head().unwrap(), from);
+    assert_eq!(session.branch_head().unwrap(), from);
 }

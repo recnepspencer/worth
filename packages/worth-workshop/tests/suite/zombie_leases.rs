@@ -49,7 +49,7 @@ fn a_zombie_lease_is_refused_and_the_live_one_lands_once() -> Test {
     assert_eq!((order.erp_status, order.erp_order), (ERP_SYNCED, 222));
     let attempt = landed.attempt;
     assert!(
-        matches!(w.desk.jobs().status(job)?, JobStatus::Completed { attempt: a } if a == attempt)
+        matches!(w.desk.jobs().status(&w.buyer_session()?, job)?, JobStatus::Completed { attempt: a } if a == attempt)
     );
     Ok(())
 }

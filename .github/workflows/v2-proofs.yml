@@ -492,7 +492,7 @@ jobs:
           witness proofs/quint/jobs/external_admission.qnt Admission witnessUndoThenRetryDeduplicated --samples 20000 --steps 16 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Admission witnessStaleWebhookSuperseded --samples 20000 --steps 16 --verify 4
           check proofs/quint/jobs/external_admission.qnt Staged StagedSafe --samples 50000 --steps 20 --verify 8 --invariants-after
-          witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 20000 --steps 20 --verify 7
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 0 --verify 7
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCapBackpressure --samples 20000 --steps 20 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCrashBetweenCommitsRecovered --samples 0 --verify 9
           refute proofs/quint/jobs/external_admission.qnt NoQuorum QuarantinedNeverTouchesMainWithoutQuorum --verify 7
@@ -500,6 +500,17 @@ jobs:
           refute proofs/quint/jobs/external_admission.qnt NoRankCheck IntakeCapNeverExceeded --verify 6
           refute proofs/quint/jobs/external_admission.qnt NoForkHeadFence QuarantinedResultWrittenOnce --verify 8
           refute proofs/quint/jobs/external_admission.qnt StrandedSettlement NoStrandedDisposition --verify 8
+          check proofs/quint/jobs/external_admission.qnt Bound Safe --samples 50000 --steps 24 --verify 16 --invariants-after
+          witness proofs/quint/jobs/external_admission.qnt Bound witnessExpiredLand --samples 0 --verify 3
+          witness proofs/quint/jobs/external_admission.qnt Bound witnessReask --samples 0 --verify 4
+          witness proofs/quint/jobs/external_admission.qnt Bound witnessRefusedMerge --samples 0 --verify 3
+          refute proofs/quint/jobs/external_admission.qnt CheckedEarly RetiredAnswerNeverLands --verify 3
+          refute proofs/quint/jobs/external_admission.qnt SkipLanding RetiredAnswerNeverLands --verify 3
+          refute proofs/quint/jobs/external_admission.qnt IntakeHead LandedAnswerHeldAtItsCommit --verify 3
+          refute proofs/quint/jobs/external_admission.qnt ReuseJob AskAgainIsANewJob --verify 3
+          refute proofs/quint/jobs/external_admission.qnt RetiredError HiddenQuiet --verify 2
+          refute proofs/quint/jobs/external_admission.qnt ForeignWake HiddenQuiet --verify 2
+          refute proofs/quint/jobs/external_admission.qnt ForeignStatus HiddenQuiet --verify 1
           trace proofs/quint/jobs/external_admission.qnt proofs/quint/jobs/external_admission.itf.json --module ExternalAdmissionTrace
           EOF
       - name: Page slots reused under pinned readers, with the store ITF trace replay

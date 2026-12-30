@@ -295,7 +295,7 @@ fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
     let row = snapshot.view(doc).map_err(e)?;
     let cost = (row.cost.present())
         .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
-    let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;
+    let produced = snapshot.produced::<Weight>(doc).map_err(e)?;
     match produced == Some(weight(row.size, cost)) {
         true => Ok(()),
         false => Err(format!(

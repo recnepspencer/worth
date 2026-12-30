@@ -23,9 +23,9 @@ pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> 
 
 /// Only a completed callback contributes work. A replay still settles its
 /// node, including equality decisions and child notifications.
-pub(crate) enum WaveWork {
-    NoCallback,
-    Executed(Probes),
+pub(crate) struct WaveWork {
+    pub(crate) probes: Option<Probes>,
+    cost: Option<worth_exec::CostRecord>,
 }
 
 pub(crate) type OrderKey = (usize, u64, u16, u16);
@@ -76,19 +76,29 @@ impl DerivedState {
             ready.insert(node, self.bound(node)?);
         }
         let replayed = self.replaying(parts);
-        Ok(move |node, reads: &mut GraphReads<'_>| {
+        let record = self.costs.is_some();
+        let evaluate = move |node, reads: &mut GraphReads<'_>| {
             if let Some(value) = replayed(node, reads, parents) {
-                return Ok((value, WaveWork::NoCallback));
+                return Ok((value, None));
             }
             let Some(compute) = ready.get(&node) else {
                 let fault = ProducerFailure::Refused("unknown wave target".into());
-                return Ok((Err(fault), WaveWork::NoCallback));
+                return Ok((Err(fault), None));
             };
             let (value, probes) = match parents {
                 Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),
                 None => compute(reads, roots, None),
             }?;
-            Ok((value, WaveWork::Executed(probes)))
+            Ok((value, Some(probes)))
+        };
+        Ok(move |node, reads: &mut GraphReads<'_>| {
+            let (result, cost) = if record {
+                reads.record_cost(|reads| evaluate(node, reads))
+            } else {
+                (evaluate(node, reads), None)
+            };
+            let (value, probes) = result?;
+            Ok((value, WaveWork { probes, cost }))
         })
     }
 
@@ -102,6 +112,15 @@ impl DerivedState {
     ) -> Result<Vec<NodeId>, Error> {
         report.phases = report.phases.max(1);
         self.record_settlement(settled, report, canonical, Some(&records));
+        if self.costs.is_some() {
+            for (node, record) in records {
+                if let Some(target) = self.target_of(node)
+                    && let Some(costs) = &mut self.costs
+                {
+                    costs.insert(target, record.cost);
+                }
+            }
+        }
         let mut accepted = Vec::new();
         for &node in nodes {
             if self.graph.is_current(node).map_err(signal)? {

@@ -43,6 +43,7 @@ macro_rules! every_variant {
 every_variant! {
     unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_),
     Error::ReachIncomplete { .. } => Error::ReachIncomplete { reach: "order", limit: worth_query_host::TraversalLimit::Rows },
+    Error::UnlawfulSummary { .. } => Error::UnlawfulSummary { reduction:"stock",law:"identity" },
     Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
     Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
     Error::Relational(_) => Error::Relational(Box::new(Spine::NameTaken)),
@@ -74,6 +75,7 @@ every_variant! {
     Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
+    Error::QuestionTooLarge => Error::QuestionTooLarge,
     Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
     Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:SUBJECT,breach:worth_relational::ReferenceBreach::Missing }),
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },

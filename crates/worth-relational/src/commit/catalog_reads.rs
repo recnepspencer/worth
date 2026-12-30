@@ -17,6 +17,7 @@ use crate::{ConflictReason, Error};
 pub(crate) struct CatalogReads {
     /// Branches it relied on existing.
     present: BTreeSet<BranchId>,
+    heads: BTreeSet<(BranchId, worth_id::CommitId)>,
     /// Both heads the action judged must still be current at publication.
     pub(super) approved_heads: Option<[(BranchId, worth_id::CommitId); 2]>,
     /// Every branch, with its sharing, as it listed them.
@@ -24,6 +25,10 @@ pub(crate) struct CatalogReads {
 }
 
 impl CatalogReads {
+    pub(crate) fn rely_on_head(&mut self, branch: BranchId, head: worth_id::CommitId) {
+        self.heads.insert((branch, head));
+    }
+
     /// Relies on `branch` existing in `catalog` from now to publication.
     pub(crate) fn rely_on<'c>(
         &mut self,
@@ -55,6 +60,13 @@ impl CatalogReads {
             })
         }) {
             return Err(Error::MergePlanChanged);
+        }
+        if self
+            .heads
+            .iter()
+            .any(|(branch, head)| now.get(branch).is_none_or(|r| r.head != *head))
+        {
+            return Err(changed);
         }
         if !self.present.iter().all(|branch| now.contains_key(branch)) {
             return Err(changed);

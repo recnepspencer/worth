@@ -4,6 +4,7 @@
 mod birth;
 mod boundary;
 mod cohort;
+pub(super) mod groups;
 mod handoff;
 mod import;
 pub use import::Remap;

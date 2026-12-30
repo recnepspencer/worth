@@ -1,0 +1,12 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "op": { "#bigint": "1" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "rows": { "#bigint": "1" }, "life": { "#bigint": "1" } },
+    { "#meta": { "index": 2 }, "op": { "#bigint": "4" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "rows": { "#bigint": "1" }, "life": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": { "#bigint": "2" }, "a": { "#bigint": "0" }, "b": { "#bigint": "1" }, "rows": { "#bigint": "1" }, "life": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": { "#bigint": "3" }, "a": { "#bigint": "0" }, "b": { "#bigint": "0" }, "rows": { "#bigint": "0" }, "life": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": { "#bigint": "1" }, "a": { "#bigint": "1" }, "b": { "#bigint": "0" }, "rows": { "#bigint": "1" }, "life": { "#bigint": "2" } }
+  ]
+}

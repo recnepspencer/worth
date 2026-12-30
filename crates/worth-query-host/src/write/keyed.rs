@@ -27,6 +27,7 @@ use crate::Error;
 pub struct RunKey {
     raw: [u8; 32],
     issued: Option<Timestamp>,
+    request: Option<[u8; 32]>,
 }
 
 impl RunKey {
@@ -37,12 +38,17 @@ impl RunKey {
         Self {
             raw,
             issued: Some(issued_at),
+            request: None,
         }
     }
 
     /// An opaque key with no issue time: its receipt is never retired.
     pub const fn unbounded(raw: [u8; 32]) -> Self {
-        Self { raw, issued: None }
+        Self {
+            raw,
+            issued: None,
+            request: None,
+        }
     }
 
     /// A UUIDv7 key, windowed by the millisecond timestamp it carries.
@@ -54,6 +60,37 @@ impl RunKey {
         let mut raw = [0; 32];
         raw[..16].copy_from_slice(&uuid);
         Self::windowed(Timestamp::from_unix_micros(micros), raw)
+    }
+
+    /// Attach the canonical digest of all inputs to a reviewed action.
+    /// A bare key denotes an empty payload and is only valid for an
+    /// action with no declared fields. Closure captures are caller inputs.
+    #[must_use]
+    pub const fn with_request(mut self, digest: [u8; 32]) -> Self {
+        self.request = Some(digest);
+        self
+    }
+
+    pub(crate) fn reviewed<A: worth_query_decl::WorthAction>(self) -> Result<super::Run, Error> {
+        let payload = match &self.request {
+            Some(bytes) => bytes.as_slice(),
+            None if A::ACTION.field_decls().is_empty() => &[],
+            None => {
+                return Err(Error::unsupported(
+                    A::ACTION.name(),
+                    "reviewed input without a request digest",
+                ))
+            }
+        };
+        let request = worth_id::derive(
+            worth_id::Domain::KeyedReceipt,
+            &[
+                &A::ACTION.version().to_le_bytes(),
+                &self.issued().unix_micros().to_le_bytes(),
+                payload,
+            ],
+        );
+        Ok(super::Run::Keyed { key: self, request })
     }
 
     pub fn raw(&self) -> [u8; 32] {
@@ -103,13 +140,12 @@ impl<E: From<Error>> Refused<E> {
 }
 
 /// Runs `write` as admitted `action` under idempotency `key` for
-/// `request`: the spine runs it again on a moved head itself, counting
-/// here how many times it ran. With `staging` it runs once, and what it
-/// settled is handed there instead of published.
+/// `request`. Only latest actions can retry on movement. Staged writes
+/// hand the settlement to the caller for separate publication.
 pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    (key, request): (RunKey, [u8; 32]),
+    (key, request, reviewed): (RunKey, [u8; 32], Option<&crate::ReviewedHead>),
     action: &ActionRun,
     write: Write<'_, P, A, R, E>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
@@ -117,6 +153,12 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     core.require_open()?;
     let mut run =
         KeyedRun::new(branch, actor, key.raw, request, key.issued()).requiring(action.required());
+    if let Some(review) = reviewed {
+        if review.reader() != actor {
+            return Err(Error::from(worth_relational::Error::ForeignView).into());
+        }
+        run = run.reviewed(*review.position());
+    }
     if staging.is_some() {
         run = run.staged();
     }

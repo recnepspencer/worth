@@ -207,15 +207,18 @@ pub(crate) fn check_stage(
 /// It is the one door to the whole-branch check, so no transition checks
 /// or skips it except as its registry row decides.
 pub fn reconcile_by_law(
-    transition: Transition,
-    carried: InvariantSetDigest,
+    movement: (Transition, InvariantSetDigest),
     schema: &Schema,
     (rows, home): (&mut Draft, &mut Draft),
     floors: FloorCheck<'_>,
     workers: worth_exec::ExecutionRequestPolicy,
+    limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
 ) -> Result<bool, Error> {
-    let work = standing_work(workers);
-    review_by_law((transition, carried), schema, (rows, home), floors, &work)
+    let mut work = standing_work(workers);
+    if let Some((budget, stop)) = limit {
+        work.narrow(budget, stop)?;
+    }
+    review_by_law(movement, schema, (rows, home), floors, &work)
 }
 
 /// [`reconcile_by_law`] for a preview, whose rules charge the `work` of the

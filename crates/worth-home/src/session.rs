@@ -47,6 +47,8 @@ impl Submission {
         root: &DbRoot,
         limits: &mut worth_relational::Validity,
     ) -> Result<Decision, Error> {
+        limits.stop = self.prepared.settlement_stop().cloned();
+        limits.check_stop()?;
         limits.publication = Some((self.branch, self.actor));
         if let Some(expected) = self.expected
             && root.reference(self.branch)?.token(root.home) != expected
@@ -362,7 +364,12 @@ impl Home {
         action: Submission,
         branches: Vec<BranchId>,
     ) -> CommitOutcome {
-        if action.prepared.durable() && branches.len() == 1 {
+        // No later writer may depend on a private splice we could still
+        // cancel. Keep cancellable submissions in their own WAL cut.
+        if action.prepared.durable()
+            && branches.len() == 1
+            && action.prepared.settlement_stop().is_none()
+        {
             return self.submit(pass, action);
         }
         let acquired = match action.prepared.adopted() {

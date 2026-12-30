@@ -203,14 +203,14 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
 
     /// As [`PinnedSnapshot::produced`]: the output the preview settled,
     /// read from memory when it is a blob the preview stored.
-    fn produced<W: WorthProducer, E: WorthEntity>(
+    fn produced<W: WorthProducer>(
         &self,
-        entity: EntityRef<E>,
+        entity: impl worth_query_decl::SubjectRef<P>,
     ) -> Result<Option<W::Output>, Error>
     where
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        P: Declares<Producer, W>,
     {
-        self.source(sealed::ACCESS).produced::<W, E>(entity)
+        self.source(sealed::ACCESS).produced::<W>(entity)
     }
 
     /// As [`PinnedSnapshot::project`].

@@ -69,9 +69,9 @@ type Subject = (EntityRef<Track>, EntityRef<Booking>);
 fn snapshot(s: &Session<Calendar>, (track, id): Subject) -> Result<(bool, bool, Vec<u64>), Error> {
     let pin = s.pin()?;
     Ok((
-        pin.produced::<Available, _>(id)?.unwrap(),
-        pin.produced::<Warning, _>(id)?.unwrap(),
-        pin.produced::<Labels, _>(track)?.unwrap(),
+        pin.produced::<Available>(id)?.unwrap(),
+        pin.produced::<Warning>(id)?.unwrap(),
+        pin.produced::<Labels>(track)?.unwrap(),
     ))
 }
 

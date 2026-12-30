@@ -65,6 +65,7 @@ pub use shared_outputs::{MemoResidency, SharedOutputs};
 mod home_records;
 mod initial_sharing;
 mod keeping;
+mod kernel;
 mod keyed;
 mod lanes;
 mod later_revocations;
@@ -121,8 +122,8 @@ use worth_value::Timestamp;
 
 pub use worth_relational::Error;
 use worth_relational::{
-    admit, Admission, BranchRef, DbRoot, ExpectedHeadToken, LogPosition, PinSnapshotOp, ReadView,
-    Reader, Role, Schema, Staged, Tx,
+    admit, Admission, BranchHead, BranchRef, DbRoot, LogPosition, PinSnapshotOp, ReadView, Reader,
+    Role, Schema, Staged, Tx,
 };
 
 pub use backup::{inspect_checkpoint, CheckpointReport};
@@ -311,7 +312,7 @@ impl Home {
         Ok(*self.root()?.reference(branch)?)
     }
     /// The token expecting `branch`'s current head in this home, for [`Home::commit`].
-    pub fn expected_head(&self, branch: BranchId) -> Result<ExpectedHeadToken, Error> {
+    pub fn branch_head(&self, branch: BranchId) -> Result<BranchHead, Error> {
         let root = self.root()?;
         Ok(root.reference(branch)?.token(root.home))
     }

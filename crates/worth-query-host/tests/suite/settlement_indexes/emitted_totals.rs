@@ -1,8 +1,12 @@
 use super::*;
 use crate::suite::fixture::entrant;
 
-#[derive(WorthManagedIndex)]
-#[worth(index="timetable.totals",on=Span,group_sum(track,start,end),unit="minutes")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="timetable.totals.group",groups(Span by (Span::START)))]
+pub struct Starts;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="timetable.totals", group=Starts,leaf(Span::END),summary=worth_query_decl::ExactSum<i64>)]
 pub struct Totals;
 
 #[derive(WorthProducer)]
@@ -13,7 +17,7 @@ worth_program! {
     pub struct Calendar;
     name:"timetable.calendar",
     entities:[Track,Booking,Span,Marker],
-    indexes:[Totals],
+    reductions:[Totals],
     actions:[Edit],
     producers:[Early,Assign,History],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -56,6 +60,12 @@ fn reading_stats_reject_history_dependent_producers() -> Result<(), Error> {
 
 #[test]
 fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Error> {
+    let pair = |result: worth_query_decl::Reduced<worth_query_decl::ExactSum<i64>>| {
+        let worth_query_decl::Reduced::Complete(s) = result else {
+            panic!("missing span")
+        };
+        s.total().unwrap()
+    };
     let world = |n: u64| -> Result<_, Error> {
         let disk = RamDisk::new();
         let home = open(&disk)?;
@@ -75,46 +85,39 @@ fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Err
                 Ok((track, first))
             })?
             .executed()?;
-        let total = s.pin()?.group_total::<Totals>(track, 1)?;
-        assert_eq!((total.count(), total.sum()), (n, 4 + 5 * i128::from(n - 1)));
+        let total = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        assert_eq!(pair(total), (n, 4 + 5 * i128::from(n - 1)));
         s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::END, 9))?
             .executed()?;
-        let total = s.pin()?.group_total::<Totals>(track, 1)?;
-        assert_eq!((total.count(), total.sum()), (n, 9 + 5 * i128::from(n - 1)));
+        let total = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        assert_eq!(pair(total), (n, 9 + 5 * i128::from(n - 1)));
         home.checkpoint()?;
         drop(s);
         drop(home);
         let home = open(&disk)?;
         let s = home.session(who)?;
-        let recovered = s.pin()?.group_total::<Totals>(track, 1)?;
-        assert_eq!(
-            (recovered.count(), recovered.sum()),
-            (total.count(), total.sum())
-        );
+        let recovered = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        assert_eq!(pair(recovered), pair(total));
         let hidden = home
             .session(outsider)?
             .pin()?
-            .group_total::<Totals>(track, 1);
+            .reduced::<Totals>(&Starts::of(track, (1,)));
         s.act::<Edit, _>(Run::Fresh, who, None, |d| d.delete(first))?
             .executed()?;
-        let remaining = s.pin()?.group_total::<Totals>(track, 1)?;
-        assert_eq!(
-            (remaining.count(), remaining.sum()),
-            (n - 1, 5 * i128::from(n - 1))
-        );
+        let remaining = s.pin()?.reduced::<Totals>(&Starts::of(track, (1,)))?;
+        assert_eq!(pair(remaining), (n - 1, 5 * i128::from(n - 1)));
         drop(s);
         drop(home);
         let home = open(&disk)?;
-        let after = home.session(who)?.pin()?.group_total::<Totals>(track, 1)?;
-        assert_eq!(
-            (after.count(), after.sum()),
-            (remaining.count(), remaining.sum())
-        );
-        assert!(hidden.is_err());
-        Ok(hidden
-            .map(|t| (t.count(), t.sum()))
-            .map_err(|e| format!("{e:?}")))
+        let after = home
+            .session(who)?
+            .pin()?
+            .reduced::<Totals>(&Starts::of(track, (1,)))?;
+        assert_eq!(pair(after), pair(remaining));
+        assert_eq!(hidden?, worth_query_decl::Reduced::Undisclosed);
+        Ok(())
     };
-    assert_eq!(world(1)?, world(3)?);
+    world(1)?;
+    world(3)?;
     Ok(())
 }

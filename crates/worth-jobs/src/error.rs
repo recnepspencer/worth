@@ -24,10 +24,6 @@ pub enum Error {
     StaleAttempt,
     /// The job already ended: completed, refused or dead-lettered.
     JobEnded,
-    /// The job's authority no longer stands at admission: its agent or the
-    /// principal that delegated to it is deactivated, or the delegated
-    /// grant is revoked or out of its window. Nothing landed.
-    RefusedAuthority,
     /// As many intake branches as the staging policy allows stand open;
     /// nothing was admitted. Land or reject one, then retry: a webhook
     /// stays accepted and its admission is retried by the effect ledger.
@@ -41,8 +37,7 @@ pub enum Error {
     QuorumRequired,
     /// No open intake of the policy has this branch.
     UnknownIntake,
-    /// A job with this input is already enqueued in this home. Put an
-    /// identifier in the input to enqueue identical work twice.
+    /// The same asking row has already been dispatched.
     JobExists,
     /// No job with this id, or no handler for its kind.
     UnknownJob,
@@ -55,6 +50,12 @@ pub enum Error {
     DeliveryOutsideWindow,
     /// A delivery's body exceeds the provider's limit.
     BodyTooLarge,
+    /// The signed logical family or an individual payload is too large.
+    FamilyTooLarge,
+    /// The packed directory, promised coordinates or custody set disagree.
+    PartsMismatch,
+    /// A required family member has been released or cannot be verified.
+    PartUnavailable,
     /// The inbox holds no delivery under this key.
     UnknownWebhook,
     /// The webhook ingress principal holds a grant outside the inbox: any
@@ -121,15 +122,17 @@ impl Error {
             Self::LeaseExpired => ErrorSpec::new("the lease expired; the job will be reissued", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::StaleAttempt => ErrorSpec::new("the lease's attempt was reclaimed; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::JobEnded => ErrorSpec::new("the job already ended; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
-            Self::RefusedAuthority => ErrorSpec::new("the job's authority no longer stands; its result was refused and nothing landed", S::SERVICE_UNAVAILABLE, S::FORBIDDEN),
             Self::StagingFull => ErrorSpec::new("every intake branch the policy allows is open; land or reject one", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::StagingOverPrivileged => ErrorSpec::new("the staged principal holds a right on the target that escapes its quarantine", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::QuorumRequired => ErrorSpec::new("landing the intake needs an approval by another principal", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UnknownIntake => ErrorSpec::new("no open intake of the policy has that branch", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
-            Self::JobExists => ErrorSpec::new("a job with this input is already enqueued; add an identifier to the input", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::JobExists => ErrorSpec::new("this asking row already has a job", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UnknownJob => ErrorSpec::new("no job by this id or kind is served here", S::SERVICE_UNAVAILABLE, S::NOT_FOUND),
             Self::WebhookRefused => ErrorSpec::new("the webhook delivery does not verify", S::UNAUTHORIZED, S::SERVICE_UNAVAILABLE),
             Self::DeliveryOutsideWindow => ErrorSpec::new("the webhook delivery was sent outside the replay window", S::BAD_REQUEST, S::SERVICE_UNAVAILABLE),
+            Self::FamilyTooLarge => ErrorSpec::new("the output family exceeds its limits", S::PAYLOAD_TOO_LARGE, S::PAYLOAD_TOO_LARGE),
+            Self::PartsMismatch => ErrorSpec::new("the output parts do not match", S::BAD_REQUEST, S::BAD_REQUEST),
+            Self::PartUnavailable => ErrorSpec::new("a required output is unavailable", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::BodyTooLarge => ErrorSpec::new("the payload exceeds its limit", S::PAYLOAD_TOO_LARGE, S::PAYLOAD_TOO_LARGE),
             Self::UnknownWebhook => ErrorSpec::new("the inbox holds no such delivery", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::IngressOverPrivileged => ErrorSpec::new("the webhook ingress principal holds a grant outside the inbox; nothing was mounted", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
@@ -147,22 +150,20 @@ impl Error {
 }
 
 impl Error {
-    /// What a home refusal of the standing a commit relied on tells the
-    /// worker: a missing right refuses its authority, a dispatch settled,
-    /// parked or withdrawn ended the job, and a lease that lapsed before the
-    /// seal expired. Any other refusal is itself.
-    pub(crate) fn of_standing(self) -> Self {
-        let Self::Home(refused) = self else {
-            return self;
-        };
-        if matches!(refused, worth_query_host::Error::LeaseChanged) {
-            Self::LeaseExpired
-        } else if refused.closed_effect().is_some() {
+    pub(crate) fn withdrawn(&self) -> bool {
+        matches!(self, Self::Home(error) if error.closed_effect().is_some()
+            || error.kind() == worth_query_host::RefusalKind::Authz)
+    }
+
+    /// Neither loss of authority nor retirement identifies the cause to
+    /// the worker. Preserve execution stops and unrelated storage failures.
+    pub(crate) fn worker_refusal(self) -> Self {
+        if self.withdrawn() {
             Self::JobEnded
-        } else if refused.kind() == worth_query_host::RefusalKind::Authz {
-            Self::RefusedAuthority
+        } else if matches!(self, Self::Home(worth_query_host::Error::LeaseChanged)) {
+            Self::LeaseExpired
         } else {
-            Self::Home(refused)
+            self
         }
     }
 }

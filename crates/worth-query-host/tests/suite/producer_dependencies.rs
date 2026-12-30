@@ -102,7 +102,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
             .unwrap()
             .pin()
             .unwrap()
-            .produced::<Total, _>(left)
+            .produced::<Total>(left)
             .unwrap()
     };
     assert_eq!(total(&home), Some(0));
@@ -116,14 +116,14 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
         .unwrap();
     assert_eq!(total(&home), Some(100_000));
     let pin = session.pin().unwrap();
-    assert_eq!(pin.produced::<References, _>(right).unwrap(), Some(1));
-    assert_eq!(pin.produced::<References, _>(other).unwrap(), Some(0));
+    assert_eq!(pin.produced::<References>(right).unwrap(), Some(1));
+    assert_eq!(pin.produced::<References>(other).unwrap(), Some(0));
     assert!(matches!(
         home.session(reader)
             .unwrap()
             .pin()
             .unwrap()
-            .produced::<Body, _>(right),
+            .produced::<Body>(right),
         Err(Error::Withheld { .. })
     ));
     drop(pin);
@@ -134,7 +134,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     let session = home.session(who).unwrap();
     let pin = session.pin().unwrap();
     assert_eq!(
-        pin.produced::<Body, _>(right).unwrap(),
+        pin.produced::<Body>(right).unwrap(),
         Some(vec![42; 100_000])
     );
     let edit = |row, size| {
@@ -147,7 +147,7 @@ fn dependencies_follow_links_through_blob_storage_and_reopen() {
     assert_eq!(edit(other, 7).derived().evaluated, 1);
     assert_eq!(edit(right, 2).derived().evaluated, 2);
     assert_eq!(total(&home), Some(2));
-    assert_eq!(pin.produced::<Total, _>(left).unwrap(), Some(100_000));
+    assert_eq!(pin.produced::<Total>(left).unwrap(), Some(100_000));
     session
         .act::<Edit, _>(Run::Fresh, who, None, |d| d.unrelate::<Link>(left, right))
         .and_then(Acted::executed)
@@ -177,7 +177,7 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     drop(home);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    assert_eq!(pin.produced::<Body, _>(id).unwrap().unwrap().len(), 1 << 20);
+    assert_eq!(pin.produced::<Body>(id).unwrap().unwrap().len(), 1 << 20);
 }
 
 #[test]

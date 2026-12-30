@@ -6,6 +6,8 @@ use super::program::{
     Teller, NORTH, TELLER,
 };
 use super::sub_accounts::reader_of;
+use crate::suite::bank_world::program::Memos;
+use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
 use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session};
 
@@ -37,12 +39,17 @@ pub(super) fn pair(
     owner: EntityRef<Account>,
     bucket: i64,
 ) -> (u64, i128) {
-    let result = pin.group_total::<ByPocket>(owner, bucket).unwrap();
-    (result.count(), result.sum())
+    let result = pin
+        .reduced::<ByPocket>(&Pockets::of(owner, (bucket,)))
+        .unwrap();
+    let worth_query_decl::Reduced::Complete(sum) = result else {
+        panic!("missing pocket")
+    };
+    sum.total().unwrap()
 }
 fn stale(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
     assert!(
-        matches!(pin.group_total::<ByPocket>(owner,7),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
+        matches!(pin.reduced::<ByPocket>(&Pockets::of(owner,(7,))),Err(Error::SnapshotStale{commit}) if commit==pin.commit())
     );
 }
 
@@ -57,9 +64,9 @@ fn exact_signed_extremes_and_empty_groups() {
     let before = teller.pin().unwrap();
     // Two logical aliases share the physical ordered slot before both measures.
     let by_memo = before
-        .group_total::<super::program::ByMemo>(owner, 0)
+        .reduced::<super::program::ByMemo>(&Memos::of(owner, (0,)))
         .unwrap();
-    assert_eq!((by_memo.count(), by_memo.sum()), (4, 0));
+    assert!(matches!(by_memo,worth_query_decl::Reduced::Complete(s) if s.total()==Some((4,0))));
     assert_eq!(pair(&before, owner, 0), (0, 0));
     assert_eq!(pair(&before, owner, 7), (4, 0));
     act::<Teller, _>(&teller, |w| w.delete(min)).unwrap();
@@ -133,7 +140,10 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
     let pin = reader.pin().unwrap();
     assert_eq!(pair(&pin, owner, 7), (1, 4));
     let unavailable = |id: EntityRef<Account>| {
-        assert!(matches!(pin.group_total::<ByPocket>(id,7),Err(Error::NotFound(e)) if e==id.id()))
+        assert!(matches!(
+            pin.reduced::<ByPocket>(&Pockets::of(id, (7,))),
+            Ok(worth_query_decl::Reduced::Undisclosed)
+        ))
     };
     unavailable(other);
     unavailable(absent);
@@ -178,14 +188,14 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
     let merged = check(70);
     teller
         .history()
-        .undo(&teller.expected_head().unwrap())
+        .undo(&teller.branch_head().unwrap())
         .unwrap();
     check(100);
     stale(&merged, owner);
     let tip = teller.pin_at(merged.commit()).unwrap();
     teller
         .history()
-        .redo(&teller.expected_head().unwrap())
+        .redo(&teller.branch_head().unwrap())
         .unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
@@ -259,11 +269,11 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     clock.arm(1, move || {
         teller
             .history()
-            .undo(&teller.expected_head().unwrap())
+            .undo(&teller.branch_head().unwrap())
             .unwrap();
         teller
             .history()
-            .redo(&teller.expected_head().unwrap())
+            .redo(&teller.branch_head().unwrap())
             .unwrap();
     });
     stale(&pin, owner);
@@ -279,9 +289,10 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
             )
             .unwrap();
     });
-    assert!(
-        matches!(pin.group_total::<ByPocket>(owner,7),Err(Error::NotFound(id)) if id==owner.id())
-    );
+    assert!(matches!(
+        pin.reduced::<ByPocket>(&Pockets::of(owner, (7,))),
+        Ok(worth_query_decl::Reduced::Undisclosed)
+    ));
     assert!(clock.ran());
 }
 

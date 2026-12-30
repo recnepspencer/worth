@@ -1,4 +1,15 @@
 // Assumptions & Code-Path Map
+// BoundAnswers projects the interval from issue through publication. An edit
+// is a change observed by ReadView::holds_line, and resolve changes the
+// privately spliced candidate checked by EffectFence::check, both in
+// crates/worth-relational/src/view/effect_line.rs. Authority abstracts
+// both audiences and the named delegation. Issuing rows are numbered in
+// lieu of the digest in crates/worth-jobs/src/record/status.rs. Hidden
+// observations model denied status and watch in crates/worth-jobs/src/host.rs.
+// crates/worth-jobs/tests/suite/answers.rs::a_foreign_job_and_progress_are_as_quiet_as_absence
+// compares progress and wake counts under the managed budget.
+// crates/worth-jobs/tests/suite/formal_vectors.rs::answer_fences_match_at_completion_and_on_the_merge_result
+// compares fresh re-asks, published rows and disposition with the Lean vector.
 // Direct leases bind origin (0 MAIN, 1 feature). Inner::gate and land in
 // crates/worth-jobs/src/admit.rs select the signed branch (RedirectLease,
 // witnessFeature). Access and rewind are outside this model. JobHost::upload
@@ -317,7 +328,7 @@ module ExternalAdmission {
       preRestoreLanded: w.preRestoreLanded or (w.restoredAt > 0 and l.epoch < w.restoredAt),
       foreignLanded: w.foreignLanded or l.home != PROD,
     }, "complete", slot, "ok")
-    else if (answer == "refused") call({ ...w, job: { ...release(w.job), state: "refused" } }, "complete", slot, "refused")
+    else if (answer == "refused") call({ ...w, job: { ...release(w.job), state: "refused" } }, "complete", slot, "ended")
     else call(w, "complete", slot, answer)
   }
   // A production lease presented to the fork.
@@ -428,7 +439,7 @@ module ExternalAdmission {
   // The authority lapsed mid-flight: the live attempt's result is refused,
   // the job ends refused and MAIN holds nothing.
   val witnessRevokedDelegationQuarantined = and {
-    s.op == "complete", s.outcome == "refused", s.job.state == "refused", s.landed == 0,
+    s.op == "complete", s.outcome == "ended", s.job.state == "refused", s.landed == 0,
   }
   // After a restore, a worker leased before it presents an otherwise live
   // lease and is refused.
@@ -499,7 +510,7 @@ module RewindableDedupe {
 //   (`Intakes::intake` in crates/worth-jobs/src/staging.rs).
 // - NoForkHeadFence: the intake commit runs only at the intake's fork head,
 //   read before the intake is found unmoved, so a retry after a crash never
-//   writes it again (`Intakes::at_fork_head`; `Session::try_act_expected`).
+//   writes it again (`Intakes::at_fork_head`; `Session::try_act_reviewed`).
 // - UnrecordedLand: `Intakes::land` refuses an intake its record does not
 //   name.
 // Environment: the intake commit and the record commit each decide the
@@ -744,11 +755,106 @@ module StrandedSettlement {
   import StagedAdmission(defect="stranded-settlement", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
 }
 
+// An issued answer occupies one row. An edit retires that row permanently,
+// even when another edit restores its value. Only ask can bind a new row.
+// A staged result may change the input itself during merge. The worker has
+// already surrendered the lease when that result comes up for review.
+module BoundAnswers {
+  const defect: str
+  type Frame = {
+    retired: bool, equal: bool, standing: bool, lease: bool, staged: bool,
+    changed: bool, checked: bool, finished: bool, row: int, job: int,
+    outcome: str, held: bool, progress: int, watched: bool, wakes: int,
+  }
+  pure val opened: Frame = {
+    retired: false, equal: true, standing: true, lease: true, staged: false,
+    changed: false, checked: false, finished: false, row: 1, job: 1,
+    outcome: "open", held: true, progress: 0, watched: false, wakes: 0,
+  }
+  // Compare a supplier present only in one world to an absent key.
+  // The viewer has the same public job in both worlds.
+  pure def visible(present: bool, requester: bool): bool =
+    present and (requester or defect == "disclose")
+  pure def observeJob(w: Frame, present: bool, requester: bool): {count: int, result: str, progress: int, wakes: int} = {
+    val sees = visible(present, requester)
+    { count: if (sees) 2 else 1, result: if (sees) w.outcome else "unknown",
+      progress: if (sees) w.progress else 0, wakes: if (present) w.wakes else 0 }
+  }
+  pure def quiet(w: Frame): bool = observeJob(w, true, false) == observeJob(w, false, false)
+  pure def holds(w: Frame): bool = not(w.retired) and w.standing
+  pure def advance(w: Frame, op: str): Frame = {
+    val merge = op == "land"
+    val current = holds(w) and not(merge and w.changed)
+    val allowed = if (defect == "early" and w.checked) true
+      else if (merge and defect == "skip") true
+      else if (merge and defect == "head") holds(w)
+      else current
+    if (op == "ask" and w.retired and w.equal)
+      { ...opened, row: w.row + 1, job: if (defect == "reuse") w.job else w.job + 1 }
+    else if (w.finished) w
+    else if (op == "edit") { ...w, retired: true, equal: not(w.equal) }
+    else if (op == "revoke") { ...w, standing: false }
+    else if (op == "expire") { ...w, lease: false }
+    else if (op == "check") { ...w, checked: current }
+    else if (op == "watch") { ...w, watched: visible(true, false) or defect == "wake" }
+    else if (op == "progress")
+      { ...w, progress: w.progress + 1, wakes: if (w.watched) w.wakes + 1 else w.wakes }
+    else if (op == "stage" and w.lease and holds(w)) { ...w, staged: true, checked: false }
+    else if (op == "resolve" and w.staged) { ...w, changed: true }
+    else if ((merge and w.staged) or (op == "complete" and not(w.staged) and w.lease))
+      { ...w, finished: true, held: current,
+        outcome: if (allowed) "ok" else if (defect == "error" and w.retired) "retired" else "ended" }
+    else w
+  }
+
+  var s: Frame
+  action init = s' = opened
+  action step = {
+    nondet op = Set("ask", "edit", "revoke", "expire", "check", "stage", "resolve",
+                    "complete", "land", "progress", "watch").oneOf()
+    s' = advance(s, op)
+  }
+  val RetiredAnswerNeverLands = not(s.retired and s.outcome == "ok")
+  val LandedAnswerHeldAtItsCommit = s.outcome != "ok" or s.held
+  val AskAgainIsANewJob = s.job == s.row
+  val HiddenQuiet = quiet(s) and (not(s.finished) or s.held or s.outcome == "ended")
+  val Safe = RetiredAnswerNeverLands and LandedAnswerHeldAtItsCommit and AskAgainIsANewJob and HiddenQuiet
+  val witnessExpiredLand = s.staged and not(s.lease) and s.outcome == "ok"
+  val witnessReask = s.row > 1 and s.job > 1 and s.outcome == "ok"
+  val witnessRefusedMerge = s.changed and s.outcome == "ended"
+}
+module Bound { import BoundAnswers(defect="none").* }
+module CheckedEarly { import BoundAnswers(defect="early").* }
+module SkipLanding { import BoundAnswers(defect="skip").* }
+module IntakeHead { import BoundAnswers(defect="head").* }
+module ReuseJob { import BoundAnswers(defect="reuse").* }
+module RetiredError { import BoundAnswers(defect="error").* }
+module ForeignWake { import BoundAnswers(defect="wake").* }
+module ForeignStatus { import BoundAnswers(defect="disclose").* }
+
 // Replays the trace a real home and jobs host recorded through
 // `crates/worth-jobs/tests/suite/admission_trace.rs`.
 module ExternalAdmissionTrace {
   import ExternalAdmission(defect="none", MAX_ATTEMPTS=3, LEASE=2, SLOTS=1.to(4), WEBHOOKS=1.to(2)) as Model
   import StagedAdmission(defect="none", REQUESTS=1.to(4), BRANCHES=1.to(4), MAX_OPEN=8) as Staging
+
+  import BoundAnswers(defect="none") as Binding
+
+  // Each bound probe runs on a fresh real host alongside the long-lived
+  // admission desk. Compute its expected outcome from the same transitions.
+  pure def bound(op: str): bool = Set("direct", "aba", "expiredLand", "changedOrigin", "changedMerge", "withdrawn", "hiddenProbe").contains(op)
+  pure def probe(op: str): str = {
+    val issued = Binding::opened
+    val stagedJob = Binding::advance(Binding::advance(issued, "stage"), "expire")
+    val base = if (op == "direct" or op == "aba") issued else stagedJob
+    val frame = if (op == "aba" or op == "changedOrigin") Binding::advance(Binding::advance(base, "edit"), "edit")
+      else if (op == "changedMerge") Binding::advance(base, "resolve")
+      else if (op == "withdrawn") Binding::advance(base, "revoke")
+      else base
+    val observed = Binding::advance(Binding::advance(issued, "watch"), "progress")
+    if (op == "hiddenProbe") (if (Binding::quiet(observed)) "quiet" else "leak")
+    else Binding::advance(frame, if (frame.staged) "land" else "complete").outcome
+  }
 
   // `op` and `slot` are the call: a lease slot numbers the job's leases in
   // the order they were issued, 0 for none. `status` and `attempt` are
@@ -774,7 +880,7 @@ module ExternalAdmissionTrace {
       q.disposition.get(Staging::jobOf(q.ownerOf.get(q.slot)))
     else "none"
   pure def observe(w: Model::St, q: Staging::St, o: State): State = { ...o,
-    outcome: if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
+    outcome: if (bound(o.op)) probe(o.op) else if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
     progress: if (w.job.state == "running") w.job.progress else 0,
     ticket: w.job.ticket, target: w.target_branch,
     status: w.job.state, attempt: w.job.attempt, landed: w.landed,
@@ -792,7 +898,7 @@ module ExternalAdmissionTrace {
   action init = start
   action step = all { model' = model, staged' = staged, trace' = trace }
   action replay(o: State): bool = {
-    val after = if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
+    val after = if (bound(o.op)) model else if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
       else if (o.op == "feature") { ...Model::opened, clock: model.clock, epoch: model.epoch,
         job: { ...Model::enqueued, origin: 1 } }
       else if (o.op == "upload") Model::uploaded(model,o.slot)

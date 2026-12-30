@@ -37,7 +37,7 @@ impl Home {
     /// as [`ForkProtection::HistoryLine`](super::ForkProtection) describes.
     pub fn undo_keeping(
         &self,
-        from: &worth_relational::ExpectedHeadToken,
+        from: &worth_relational::BranchHead,
         by: Option<worth_relational::Reader>,
     ) -> Result<(Receipt, Option<BranchId>), Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;

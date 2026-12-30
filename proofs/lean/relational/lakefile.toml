@@ -1,6 +1,6 @@
 name = "relational"
 version = "0.1.0"
-defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "ReferenceCohort"]
+defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "Reduction", "RelationFold", "Components", "GroupSubjects", "ReferenceCohort"]
 
 [[lean_lib]]
 name = "CommitExactness"
@@ -94,3 +94,15 @@ name = "Reach"
 
 [[lean_lib]]
 name = "ReferenceCohort"
+
+[[lean_lib]]
+name = "Reduction"
+
+[[lean_lib]]
+name = "RelationFold"
+
+[[lean_lib]]
+name = "Components"
+
+[[lean_lib]]
+name = "GroupSubjects"

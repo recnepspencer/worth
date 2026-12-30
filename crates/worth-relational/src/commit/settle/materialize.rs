@@ -113,7 +113,7 @@ pub(super) fn materialize(
                 }
                 continue;
             }
-            if declared.keyed() && !declared.has_children() {
+            if declared.keyed() && declared.occupancy.is_none() && !declared.has_children() {
                 emissions::materialize(tx, declared, entity, placement, emitted, names)?;
             }
             outputs.push((entity, placement, aspect, output.cell().cloned()));

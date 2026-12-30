@@ -7,9 +7,8 @@ use worth_id::SchemaAspectId;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndexDecl {
     /// One measured contribution per live child. The schema owns the output.
-    GroupSum {
+    Reduction {
         aspect: SchemaAspectId,
-        sources: [SchemaAspectId; 3],
         unit: &'static str,
     },
     /// Entities ordered by one field of an aspect.
@@ -43,7 +42,8 @@ impl IndexDecl {
     pub fn probeable(&self) -> bool {
         matches!(
             self,
-            Self::Ordered { .. }
+            Self::Reduction { .. }
+                | Self::Ordered { .. }
                 | Self::Multikey { .. }
                 | Self::Interval { .. }
                 | Self::Spatial { .. }
@@ -52,7 +52,7 @@ impl IndexDecl {
 
     pub fn aspect(&self) -> SchemaAspectId {
         match *self {
-            Self::GroupSum { aspect, .. }
+            Self::Reduction { aspect, .. }
             | Self::Ordered { aspect, .. }
             | Self::Spatial { aspect }
             | Self::Text { aspect, .. }
@@ -73,7 +73,7 @@ pub fn validate_indexes(
             IndexDecl::Ordered { field, .. } | IndexDecl::Text { field, .. } => {
                 field < decl.width()
             }
-            IndexDecl::GroupSum { .. } => decl.width() == 3,
+            IndexDecl::Reduction { .. } => decl.width() >= 3,
             IndexDecl::Spatial { .. } if decl.spatial_partition().is_some() => {
                 decl.width() == 7 && decl.index_sources().len() == 2
             }

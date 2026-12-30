@@ -11,6 +11,10 @@ use worth_id::{EntityId, SchemaAspectId};
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SettlementStats {
     pub executions: u64,
+    pub group_key_visits: u64,
+    pub component_joins: u64,
+    pub component_splits: u64,
+    pub component_visits: u64,
     pub early_cutoffs: u64,
     pub footprint_skips: u64,
     pub probe_candidates: u64,
@@ -23,6 +27,7 @@ type Selection = (u32, Option<EntityId>);
 pub(super) struct Counters {
     entries: Mutex<BTreeMap<Selection, SettlementStats>>,
     rank_reads: AtomicU64,
+    reduction_reads: AtomicU64,
     reach_rows: AtomicU64,
     reach_edges: AtomicU64,
     directory_scans: AtomicU64,
@@ -48,6 +53,14 @@ impl Schema {
         let mut snapshot = *counters.entry((number, subject)).or_default();
         snapshot.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
         Ok(snapshot)
+    }
+
+    /// Range reads attempted after reduction disclosure checks.
+    pub fn reduction_reads(&self) -> u64 {
+        self.0.stats.reduction_reads.load(Ordering::Relaxed)
+    }
+    pub(crate) fn record_reduction_read(&self) {
+        self.0.stats.reduction_reads.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Rank cells examined by normalization, including speculative attempts.
@@ -103,6 +116,34 @@ impl Schema {
 
     pub(crate) fn tracing_settlement(&self) -> bool {
         self.0.stats.active.load(Ordering::Acquire)
+    }
+
+    /// Transitions belong to the partition as a whole. Visits are
+    /// additionally attributable to individual members.
+    pub(crate) fn count_components(
+        &self,
+        number: u32,
+        splits: usize,
+        joins: usize,
+        visits: &BTreeMap<EntityId, usize>,
+    ) {
+        use worth_id::usize_to_u64;
+        let mut entries = self
+            .0
+            .stats
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(stats) = entries.get_mut(&(number, None)) {
+            stats.component_splits += usize_to_u64(splits);
+            stats.component_joins += usize_to_u64(joins);
+            stats.component_visits += usize_to_u64(visits.values().sum());
+        }
+        for (&id, &count) in visits {
+            if let Some(stats) = entries.get_mut(&(number, Some(id))) {
+                stats.component_visits += usize_to_u64(count);
+            }
+        }
     }
 
     pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementStats)) {

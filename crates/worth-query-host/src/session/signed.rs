@@ -17,7 +17,10 @@ use worth_relational::{Error::MergePlanChanged, Reader};
 use worth_value::{encode_column, Value};
 
 #[must_use]
-pub struct SignedMergePlan<P: WorthProgram, A: WorthAction + WorthRow> {
+pub struct SignedMergePlan<
+    P: WorthProgram,
+    A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow,
+> {
     inner: SignedCandidate,
     types: PhantomData<fn(P, A) -> (P, A)>,
 }
@@ -31,7 +34,9 @@ struct SignedCandidate {
     ticket: [u8; 32],
 }
 
-impl<P: WorthProgram, A: WorthAction + WorthRow> SignedMergePlan<P, A> {
+impl<P: WorthProgram, A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>
+    SignedMergePlan<P, A>
+{
     pub fn proposal(&self) -> &ApprovalProposal {
         self.inner.candidate.proposal()
     }
@@ -78,7 +83,7 @@ pub enum SignedMergePreparation<P: WorthProgram, R> {
 impl<P: WorthProgram> RefTransaction<'_, P> {
     /// Bind the last exact-head review, edits, unbounded ticket and typed
     /// action. The closure runs once and must do no out-of-band work.
-    pub fn plan_signed_merge<A: WorthAction + WorthRow>(
+    pub fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         self,
         reviewed: &MergeReview<P>,
         ticket: [u8; 32],
@@ -90,7 +95,8 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         P: Declares<Action, A>,
     {
         let decl = A::ACTION;
-        if self.door.proof.is_some()
+        if decl.approval_case().is_some()
+            || self.door.proof.is_some()
             || self.door.intent.source_pinned
             || write::sends_effects(&decl)
         {
@@ -156,7 +162,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
 
 impl<P: WorthProgram> Session<P> {
     #[inline]
-    pub fn inspect_signed_merge<A: WorthAction + WorthRow, R>(
+    pub fn inspect_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
         &self,
         plan: &SignedMergePlan<P, A>,
         inspect: impl FnOnce(&A, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
@@ -170,7 +176,7 @@ impl<P: WorthProgram> Session<P> {
         })
     }
     #[inline]
-    pub fn prepare_signed_merge<A: WorthAction + WorthRow, R>(
+    pub fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
         &self,
         plan: &SignedMergePlan<P, A>,
         proof: Option<&FreshAuthProof>,

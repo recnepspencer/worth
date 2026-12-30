@@ -3,7 +3,7 @@
 //! relation kind, whose declared ends decide what they mean. Deployment owns
 //! the executable code behind extractors and producers.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain};
@@ -12,10 +12,11 @@ use crate::Error;
 use worth_relational::decl_numbers;
 use worth_relational::text_policy;
 use worth_relational::{DeclarationBinding, Genesis, RelationEnds, RootDelta};
-use worth_relational::{EdgeDirection, IndexDecl, Observed, Order, Reach, Schema};
+use worth_relational::{DerivedDecl, EdgeDirection, IndexDecl, Observed, Order, Reach, Schema};
 
 #[derive(Clone)]
 pub(super) struct Declarations {
+    schema: Schema,
     pub(super) binding: DeclarationBinding,
     pub(super) relations: Arc<[RelationEnds]>,
     pub(super) footprints: Option<[u8; 32]>,
@@ -25,7 +26,11 @@ impl Declarations {
     /// Both sequences start with a u64 count, including empty sequences.
     /// Slot order is implicit. Each slot frames its ordered source aspects
     /// by count (zero for a direct field), then its tag fixes the remaining widths.
-    pub(super) fn installed(schema: &Schema) -> Result<Self, Error> {
+    fn layout(
+        schema: &Schema,
+        outputs: &[DerivedDecl],
+        tables: &BTreeSet<u32>,
+    ) -> Result<[u8; 32], Error> {
         let mut hash =
             Derivation::new(Domain::Declarations).u64(usize_to_u64(schema.indexes().len()));
         for (position, index) in schema.indexes().iter().enumerate() {
@@ -40,7 +45,7 @@ impl Declarations {
                 },
             };
             hash = match *index {
-                IndexDecl::GroupSum { unit, .. } => {
+                IndexDecl::Reduction { unit, .. } => {
                     schema.group_binding(hash, position, aspect, unit)?
                 }
                 IndexDecl::Ordered { field, .. } => hash.fixed(&[0]).u64(usize_to_u64(field)),
@@ -70,7 +75,6 @@ impl Declarations {
         if let Some(indexes) = schema.named_index_binding() {
             hash = hash.fixed(b"named-indexes-v1").fixed(&indexes);
         }
-        let outputs = schema.derived();
         let count = usize_to_u64(outputs.len());
         if count > u64::from(u32::MAX) + 1 {
             return Err(Error::Schema("derived declaration ordinal exceeds u32"));
@@ -80,6 +84,7 @@ impl Declarations {
             hash = hash
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes())
+                .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&decl.version().to_le_bytes());
             if let Some(path) = decl.path_inputs() {
                 hash = hash
@@ -106,7 +111,6 @@ impl Declarations {
         for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| d.keyed()) {
             hash = hash
                 .fixed(b"emits-v6")
-                .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emission_tables().len()));
             hash = decl
@@ -165,14 +169,6 @@ impl Declarations {
                 };
             }
         }
-        // Keep the program independently comparable so a layout change
-        // retains its own refusal. No second frame means an unnamed schema,
-        // distinct even from a supplied empty name. Versions may roll forward.
-        let program = Derivation::new(Domain::Name).framed(b"program");
-        let identity = match schema.program_name() {
-            Some(name) => program.framed(name.as_bytes()),
-            None => program,
-        };
         // A program image predating scope declarations cannot certify
         // that every historical placement has a governance entry.
         if schema.program_name().is_some() {
@@ -182,14 +178,40 @@ impl Declarations {
             hash = hash.fixed(b"structural-v1").fixed(&profile);
         }
         hash = schema.bind_freezes(hash);
-        let binding = (identity.finish(), schema.bind_links(hash).finish());
+        hash = schema
+            .bind_links(hash)
+            .fixed(b"tables-v1")
+            .u64(usize_to_u64(tables.len()));
+        for table in tables {
+            hash = hash.fixed(&table.to_le_bytes());
+        }
+        Ok(hash.finish())
+    }
+
+    pub(super) fn installed(schema: &Schema) -> Result<Self, Error> {
+        // Keep the program independently comparable so a layout change
+        // retains its own refusal. No second frame means an unnamed schema,
+        // distinct even from a supplied empty name. Versions may roll forward.
+        let program = Derivation::new(Domain::Name).framed(b"program");
+        let identity = match schema.program_name() {
+            Some(name) => program.framed(name.as_bytes()),
+            None => program,
+        };
+        let outputs = schema.derived();
+        let tables = schema.tables().iter().map(|table| table.get()).collect();
+        let binding = DeclarationBinding {
+            program: identity.finish(),
+            layout: Self::layout(schema, outputs, &tables)?,
+            producers: usize_to_u64(outputs.len()),
+            tables,
+        };
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
         // Scoped box unions use four words per corner in reverse postings.
         let mut digest = Derivation::new(Domain::Declarations)
             .fixed(b"footprints-v5")
-            .fixed(&binding.0)
-            .fixed(&binding.1);
+            .fixed(&binding.program)
+            .fixed(&binding.layout);
         let mut present = false;
         for (ordinal, decl) in decl_numbers(outputs) {
             if decl.is_global_barrier() {
@@ -206,6 +228,7 @@ impl Declarations {
             }
         }
         Ok(Self {
+            schema: schema.clone(),
             binding,
             relations: schema.relation_ends().into(),
             footprints: present.then(|| digest.finish()),
@@ -217,7 +240,7 @@ impl Declarations {
         RootDelta::Incarnation {
             number,
             relations: self.relations.to_vec(),
-            declarations: self.binding,
+            declarations: self.binding.clone(),
             bootstrap,
         }
     }
@@ -228,14 +251,13 @@ impl Declarations {
     /// one is refused: a later release could declare it between other tables.
     pub(super) fn require(
         &self,
-        stored: DeclarationBinding,
+        stored: &DeclarationBinding,
         relations: &[RelationEnds],
     ) -> Result<(), Error> {
-        let (program, layout) = self.binding;
-        if program != stored.0 {
+        if self.binding.program != stored.program {
             return Err(Error::Schema("incompatible program name"));
         }
-        if layout != stored.1 {
+        if stored != &self.binding && !self.extends(stored, relations)? {
             return Err(Error::Schema("incompatible index or derived declarations"));
         }
         let declared = |ends| self.relations.binary_search(ends).is_ok();
@@ -243,5 +265,44 @@ impl Declarations {
             return Err(Error::Schema("incompatible relation declarations"));
         }
         Ok(())
+    }
+
+    /// Targets name ordinal slots. Recompute the original plan on exactly
+    /// those slots before admitting any appended writers. This also checks
+    /// the fixed indexes, observations, profiles and emission keys.
+    fn extends(
+        &self,
+        stored: &DeclarationBinding,
+        relations: &[RelationEnds],
+    ) -> Result<bool, Error> {
+        if !stored.tables.is_subset(&self.binding.tables) {
+            return Ok(false);
+        }
+        let Ok(count) = usize::try_from(stored.producers) else {
+            return Ok(false);
+        };
+        let Some((prefix, added)) = self.schema.derived().split_at_checked(count) else {
+            return Ok(false);
+        };
+        if Self::layout(&self.schema, prefix, &stored.tables)? != stored.layout {
+            return Ok(false);
+        }
+        for writer in added {
+            let subject = self.schema.derived_table(writer)?;
+            if !crate::kernel::admit_writer(
+                writer.keyed(),
+                stored.tables.contains(&subject.get()),
+                writer
+                    .emission_tables()
+                    .iter()
+                    .any(|t| stored.tables.contains(&t.get())),
+                relations
+                    .iter()
+                    .any(|(kind, _)| writer.emission_links().contains(kind)),
+            ) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }

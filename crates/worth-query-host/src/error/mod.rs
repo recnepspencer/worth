@@ -28,6 +28,10 @@ pub enum Error {
         reach: &'static str,
         limit: crate::TraversalLimit,
     },
+    UnlawfulSummary {
+        reduction: &'static str,
+        law: &'static str,
+    },
     /// A disclosed group exceeds the exact measure representation.
     AggregateOverflow {
         index: &'static str,
@@ -149,6 +153,8 @@ pub enum Error {
     },
     /// A memoized producer demanded an ancestor of its own computation.
     CyclicProducerDependency,
+    /// The canonical encoding of a question exceeds 4096 bytes.
+    QuestionTooLarge,
     /// A required producer refused the inputs a commit gave it, so the
     /// whole commit, with every output coupled to it, was refused.
     ProducerRefused {
@@ -242,11 +248,13 @@ impl fmt::Display for Error {
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
+            Self::UnlawfulSummary {reduction,law}=>write!(f,"summary {reduction} violates {law}"),
             Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
+            Self::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),

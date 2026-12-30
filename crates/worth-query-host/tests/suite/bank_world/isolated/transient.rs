@@ -26,14 +26,14 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         for _ in 0..3 {
             teller
                 .history()
-                .undo(&teller.expected_head().unwrap())
+                .undo(&teller.branch_head().unwrap())
                 .unwrap();
         }
         let old = teller.history().lines().unwrap()[0].line();
         act::<Teller, _>(&teller, |w| w.add(account, Account::BALANCE, 2)).unwrap();
         teller
             .history()
-            .undo(&teller.expected_head().unwrap())
+            .undo(&teller.branch_head().unwrap())
             .unwrap();
         assert!(teller.pin_branch(old).is_err());
         let tip = storage

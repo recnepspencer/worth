@@ -107,7 +107,7 @@ fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
 fn value(s: &Session<Document>, reader: EntityRef<Booking>) -> u64 {
     s.pin()
         .unwrap()
-        .produced::<Summarize, _>(reader)
+        .produced::<Summarize>(reader)
         .unwrap()
         .unwrap()
 }
@@ -149,7 +149,7 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
             who,
             None,
             |d| d.set(reader, Booking::MARKER, true),
-            |_, pin| Ok(pin.produced::<Summarize, _>(reader)?.unwrap()),
+            |_, pin| Ok(pin.produced::<Summarize>(reader)?.unwrap()),
         )
         .and_then(PreparedPreview::settled)?;
     assert_eq!(preview, 5);

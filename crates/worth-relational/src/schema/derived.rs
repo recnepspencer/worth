@@ -52,6 +52,7 @@ pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     version: u16,
     pub(crate) producer: Producer,
+    pub(crate) occupancy: Option<Arc<super::GroupInputs>>,
     pub(crate) child_producer: Option<ChildProducer>,
     pub(crate) on_child_settled: Option<ChildSettled>,
     pub(crate) on_retract: Option<RetractHook>,
@@ -132,6 +133,36 @@ impl DerivedDecl {
     }
 
     pub fn bind_emission_keys(&self, mut hash: worth_id::Derivation) -> worth_id::Derivation {
+        if let Some(g) = &self.occupancy {
+            hash = hash
+                .fixed(b"group-v1")
+                .framed(g.name.as_bytes())
+                .fixed(&g.row.get().to_le_bytes())
+                .fixed(&g.via.get().to_le_bytes());
+            if let Some(c) = &g.components {
+                hash = hash.fixed(b"components-v1");
+                let optional = |h: worth_id::Derivation, field: Option<SchemaAspectId>| match field
+                {
+                    None => h.fixed(&[0]),
+                    Some(id) => h.fixed(&[1]).fixed(&id.get().to_le_bytes()),
+                };
+                hash = optional(hash, c.prescribed).u64(worth_id::usize_to_u64(c.relations.len()));
+                for relation in &c.relations {
+                    hash = hash.fixed(&relation.to_le_bytes());
+                }
+                hash = hash.u64(worth_id::usize_to_u64(c.links.len()));
+                for (table, link) in &c.links {
+                    hash = hash.fixed(&table.get().to_le_bytes());
+                    for field in [link.via, link.from, link.to] {
+                        hash = hash.fixed(&field.get().to_le_bytes());
+                    }
+                    hash = optional(hash, link.participates);
+                }
+            }
+            for field in &g.fields {
+                hash = hash.fixed(&field.get().to_le_bytes());
+            }
+        }
         hash = hash.u64(worth_id::usize_to_u64(self.keys.len()));
         for k in &self.keys {
             let key = k.fingerprint;
@@ -211,6 +242,7 @@ impl DerivedDecl {
             output,
             version: 1,
             producer: Arc::new(producer),
+            occupancy: None,
             child_producer: None,
             on_child_settled: None,
             on_retract: None,

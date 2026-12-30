@@ -203,7 +203,7 @@ impl Certifiable for Governed {
                     &self
                         .world
                         .feature()
-                        .expected_head()
+                        .branch_head()
                         .expect("observe history head"),
                 );
                 format!("undo {:?}", undone.map(|_| ()).map_err(|e| e.spec().code))
@@ -213,7 +213,7 @@ impl Certifiable for Governed {
                     &self
                         .world
                         .feature()
-                        .expected_head()
+                        .branch_head()
                         .expect("observe history head"),
                 );
                 format!("redo {:?}", redone.map(|_| ()).map_err(|e| e.spec().code))

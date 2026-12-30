@@ -22,16 +22,16 @@ use super::fixture::{clock, HOME};
 fn a_revoked_approver_replays_no_keyed_receipt() {
     let home = home();
     let (approver, po) = approving(&home);
-    let basis = approver.expected_head().unwrap();
+    let shown = approver.durable_shown().unwrap();
     let approve = || {
-        let run = Run::Keyed {
-            key: RunKey::unbounded([1; 32]),
-            request: [2; 32],
-        };
-        approver.act::<ApprovePo, _>(run, po.id(), None, |w| {
-            w.expect_head(&basis)?;
-            w.set(po, PurchaseOrder::APPROVED, true)
-        })
+        let key = RunKey::unbounded([1; 32]).with_request([2; 32]);
+        approver.act_reviewed::<super::fixture::shop::ReviewPo, _>(
+            shown.head(),
+            key,
+            po.id(),
+            None,
+            |w| w.set(po, PurchaseOrder::APPROVED, true),
+        )
     };
     assert!(matches!(approve().unwrap(), Acted::Executed(..)));
     assert!(matches!(approve().unwrap(), Acted::Replayed { .. }));

@@ -212,7 +212,7 @@ fn reapply_posting(replace: bool) {
     if !replace {
         check_posting(local);
     }
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(head(), into);
     assert!(s.pin().unwrap().query(Postings).unwrap().rows().is_empty());
     let result = branches.reapply_undone_merge(selected).map(drop);

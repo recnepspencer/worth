@@ -26,7 +26,7 @@ fn returned(reply: Sent) -> Returned {
     let sent = undo_after_closure(&home, &time);
     advance(&time, &home);
     assert_eq!(custody::dispatch(&home, reply).effect(), next);
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     home.drive_effects(&Adapter(no_send, no_probe), 1).unwrap();
@@ -92,7 +92,7 @@ fn a_former_owner_held_by_a_finished_successor_still_records_the_contradiction()
 fn a_held_former_owner_withdrawn_again_still_records_the_contradiction() {
     let at = returned(Sent::Completed);
     at.home
-        .undo(&at.home.expected_head(MAIN).unwrap(), None)
+        .undo(&at.home.branch_head(MAIN).unwrap(), None)
         .unwrap();
     let pin = at.sent;
     at.parks_both_rows(pin, State::Cancelled);

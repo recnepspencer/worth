@@ -8,6 +8,8 @@ use super::program::{
     Relabel, Teller, NORTH,
 };
 use super::sub_accounts::reader_of;
+use crate::suite::bank_world::program::Memos;
+use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Run};
 
@@ -16,8 +18,8 @@ fn current(
     owner: EntityRef<Account>,
     k: i64,
 ) -> Result<(u64, i128), Error> {
-    let answer = w.group_total::<ByPocket>(owner, k)?;
-    Ok((answer.count(), answer.sum()))
+    let answer = w.reduced::<ByPocket>(&Pockets::of(owner, (k,)))?;
+    Ok(answer)
 }
 
 #[test]
@@ -30,7 +32,7 @@ fn new_owner_and_each_edited_prefix_have_their_own_exact_pair() {
         assert_eq!(current(w, owner, 7)?, (1, 0));
         w.set(row, Allocation::USD_CENTS, 100)?;
         assert_eq!(current(w, owner, 7)?, (1, 100));
-        assert_eq!(w.group_total::<ByMemo>(owner, 0)?.sum(), 100);
+        assert_eq!(w.reduced::<ByMemo>(&Memos::of(owner, (0,)))?.1, 100);
         for (from, to) in [(7, 8), (8, 7)] {
             w.set(row, Allocation::POCKET, to)?;
             assert_eq!(current(w, owner, from)?, (0, 0));
@@ -131,7 +133,7 @@ fn empty_probe_detects_zero_but_ignores_an_adjacent_bucket() {
         let mut counts = vec![];
         let (_, receipt) = teller
             .act::<Relabel, _>(Run::Fresh, owner.id(), None, |w| {
-                counts.push(w.group_total::<ByPocket>(owner, 7)?.count());
+                counts.push(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.0);
                 if counts.len() == 1 {
                     act::<Teller, _>(&other, |d| d.insert(allocation(owner, bucket, 0)))?;
                 }
@@ -206,7 +208,7 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
     act::<Relabel, _>(&reader, |w| {
         for id in [gone, hidden] {
             assert!(
-                matches!(w.group_total::<ByPocket>(id, 7), Err(Error::NotFound(e)) if e == id.id())
+                matches!(w.reduced::<ByPocket>(&Pockets::of(id,(7,))), Err(Error::NotFound(e)) if e == id.id())
             );
         }
         Ok(())

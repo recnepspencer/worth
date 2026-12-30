@@ -145,7 +145,7 @@ fn feature(
 
 fn values(s: &Session<Model>, features: [EntityRef<Feature>; 2]) -> [u64; 2] {
     let pin = s.pin().unwrap();
-    features.map(|id| pin.produced::<Evaluate, _>(id).unwrap().unwrap())
+    features.map(|id| pin.produced::<Evaluate>(id).unwrap().unwrap())
 }
 
 fn take(calls: &Calls) -> Vec<EntityId> {

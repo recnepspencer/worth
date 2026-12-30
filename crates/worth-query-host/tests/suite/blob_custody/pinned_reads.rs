@@ -44,18 +44,15 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
         .and_then(Acted::executed)
         .unwrap();
     let c = owner.pin().unwrap();
-    let head = owner.expected_head().unwrap();
+    let head = owner.branch_head().unwrap();
     assert_eq!(bytes(reader), b"A");
     assert_eq!(drawing(&a, vault), b"A");
     assert_eq!(drawing(&b, vault), b"B");
     assert_eq!(read_all(&owner, vault), b"C");
-    assert_eq!(owner.expected_head().unwrap(), head);
+    assert_eq!(owner.branch_head().unwrap(), head);
 
-    owner
-        .history()
-        .undo(&owner.expected_head().unwrap())
-        .unwrap();
-    let undone = owner.expected_head().unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    let undone = owner.branch_head().unwrap();
     assert_eq!(undone.head(), b.commit());
     assert_eq!(
         owner
@@ -70,7 +67,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(drawing(&c, vault), b"C");
     assert_eq!(drawing(&a, vault), b"A");
     assert_eq!(read_all(&owner, vault), b"B");
-    assert_eq!(owner.expected_head().unwrap(), undone);
+    assert_eq!(owner.branch_head().unwrap(), undone);
     assert_eq!(
         owner
             .history()
@@ -81,10 +78,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
             .collect::<Vec<_>>(),
         [b.branch()]
     );
-    owner
-        .history()
-        .redo(&owner.expected_head().unwrap())
-        .unwrap();
+    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(owner.pin().unwrap().commit(), c.commit());
     assert_eq!(drawing(&b, vault), b"B");
     assert_eq!(read_all(&owner, vault), b"C");

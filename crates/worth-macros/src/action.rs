@@ -9,7 +9,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
 const KEYS: &str =
-    "action, version, reads(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
+    "action, version, basis, reads(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -17,6 +17,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.expand_named("action")?;
     let name = attrs.name("action", "acme.open_account")?;
     let version = attrs.version()?;
+    let basis = match attrs.take("basis")? {
+        None => quote!(::worth_query_decl::Latest),
+        Some(entry) => match entry.word()?.as_str() {
+            "latest" => quote!(::worth_query_decl::Latest),
+            "reviewed" => quote!(::worth_query_decl::Reviewed),
+            _ => return Err(Error::new(entry.span(), "basis is `latest` or `reviewed`")),
+        },
+    };
     let sources = attrs
         .take("writes_from")?
         .map(|entry| entry.names())
@@ -76,6 +84,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #(impl ::worth_query_decl::Composes<#sources> for #ident {})*
         #row
         impl ::worth_query_decl::WorthAction for #ident {
+            type Basis = #basis;
             const ACTION: ::worth_query_decl::ActionDecl = ::worth_query_decl::ActionDecl::new(
                 <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 <Self as ::worth_query_decl::WorthRow>::VERSION,

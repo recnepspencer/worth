@@ -73,7 +73,7 @@ fn one_batch_updates_distant_ordered_roots_across_a_checkpoint_and_tail() {
     drop(home);
     let home = open(&disk, schema, &clock());
     let current = home.view(MAIN, reader, None).unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     let prior = home.view(MAIN, reader, None).unwrap();
     for (view, values) in [(&prior, [10, 20, 30]), (&current, [10, 21, 31])] {
         for (i, n) in [1, 32, 1025].into_iter().zip(values) {

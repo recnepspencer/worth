@@ -1,6 +1,6 @@
 //! The verified decisions of the host: when a watch evaluates at once
 //! rather than as its policy paces it, and whether an evaluated page may be
-//! delivered.
+//! delivered, and when a durable review belongs to the current session.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-query-host/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -17,9 +17,13 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod child_cutoff;
+pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
 mod frozen;
 mod pacer_kernel;
+mod review;
 pub(crate) use frozen::member_guard;
+pub(crate) use review::admit_review;
 
 pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 

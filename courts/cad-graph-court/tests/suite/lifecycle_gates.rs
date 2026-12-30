@@ -175,7 +175,7 @@ fn a_close_left_sealed_by_a_failed_checkpoint_refuses_until_the_home_reopens() {
     assert!(matches!(
         world
             .home
-            .undo(&world.home.expected_head(MAIN).unwrap(), None),
+            .undo(&world.home.branch_head(MAIN).unwrap(), None),
         Err(Error::HomeClosed)
     ));
     assert!(world.home.is_closing());

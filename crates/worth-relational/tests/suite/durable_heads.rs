@@ -1,7 +1,7 @@
 //! The durable fence carries identity and full movement generation.
 use worth_id::{BranchId, HomeId};
 use worth_relational::{
-    DbRoot, DurabilityPolicy, ExpectedHeadToken, HeadWire, Pages, Schema, HEAD_WIRE_BYTES, MAIN,
+    BranchHead, DbRoot, DurabilityPolicy, HeadWire, Pages, Schema, HEAD_WIRE_BYTES, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
@@ -17,7 +17,7 @@ fn only_durable_heads_have_a_versioned_wire_form() {
     let token = branch.token(home);
     let text = token.to_wire().unwrap().to_string();
     assert_eq!(text.len(), HEAD_WIRE_BYTES * 2);
-    assert_eq!(ExpectedHeadToken::from_wire(text.parse().unwrap()), token);
+    assert_eq!(BranchHead::from_wire(text.parse().unwrap()), token);
     for invalid in [
         &text[2..],
         &format!("00{}", &text[2..]),

@@ -9,9 +9,8 @@
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Emits, EntityRef, GroupIndex, IndexDecl, IndexKind,
-    RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
-    WorthSchema,
+    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, RebacPolicy,
+    WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow, WorthSchema,
 };
 use worth_query_host::{
     Acted, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
@@ -90,21 +89,28 @@ impl WorthIndex for ProxyByWeight {
     );
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "desk.weight_sum", on = Card, group_sum(drawer, bucket, weight), unit = "desk.gram")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="desk.weight_sum.group",groups(Card by (Card::BUCKET)))]
+pub struct Buckets;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="desk.weight_sum", group=Buckets,leaf(Card::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct WeightSum;
 
-/// `desk.weight_sum` grouped by the twin drawer.
+#[derive(WorthSchema)]
+#[worth(entity="desk.card",disclosed_with=TwinDrawer)]
+pub struct ForeignCard {
+    pub drawer: EntityRef<TwinDrawer>,
+    pub position: u64,
+    pub bucket: i64,
+    pub weight: i64,
+}
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="desk.foreign",groups(ForeignCard by (ForeignCard::BUCKET)))]
+pub struct ForeignBuckets;
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="desk.weight_sum",group=ForeignBuckets,leaf(ForeignCard::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct TwinWeightSum;
-
-impl WorthIndex for TwinWeightSum {
-    type On = Card;
-    const INDEX: IndexDecl = WeightSum::INDEX;
-}
-
-impl GroupIndex for TwinWeightSum {
-    type Owner = TwinDrawer;
-}
 
 #[derive(WorthProducer)]
 #[worth(producer = "desk.heaviest", evaluation = fresh, output = i64, reads(Drawer, Card), required)]
@@ -134,7 +140,7 @@ worth_program! {
     pub struct Floors;
     name: "desk.floors",
     entities: [Drawer, Card],
-    indexes: [WeightSum],
+    reductions: [WeightSum],
     rules: [nonnegative(WeightSum, "desk.floor")],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -143,7 +149,7 @@ worth_program! {
     pub struct TwinFloors;
     name: "desk.floors",
     entities: [Drawer, Card],
-    indexes: [TwinWeightSum],
+    reductions: [TwinWeightSum],
     rules: [nonnegative(TwinWeightSum, "desk.floor")],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -221,7 +227,7 @@ fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
             Ok(drawer)
         })
         .and_then(Acted::executed)?;
-    session.pin()?.produced::<Heaviest, _>(drawer)
+    session.pin()?.produced::<Heaviest>(drawer)
 }
 
 #[test]
@@ -284,13 +290,13 @@ fn a_producer_registered_twice_refuses_the_open() {
 
 #[test]
 fn a_floor_grouped_by_a_twin_owner_refuses_the_open() {
-    assert_eq!(TwinWeightSum::INDEX, WeightSum::INDEX);
+    assert_ne!(Drawer::ENTITY, TwinDrawer::ENTITY);
     Home::<Floors>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
     // Program assembly refuses the twin owner before the host lowers it.
     let refused = Home::<TwinFloors>::open(RamMedia::new(&RamDisk::new()), config())
         .err()
         .map(|refused| refused.to_string())
         .unwrap_or_default();
-    assert!(refused.contains("desk.floor"), "{refused}");
-    assert!(refused.contains("foreign group class"), "{refused}");
+    assert!(refused.contains("desk.weight_sum"), "{refused}");
+    assert!(refused.contains("declared child"), "{refused}");
 }

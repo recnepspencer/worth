@@ -2,26 +2,13 @@
 
 use super::KeyRange;
 
-use worth_id::{usize_to_u64, EntityId, TableId};
+use worth_id::{EntityId, TableId};
 use worth_ptree::{Count, Edit, PTree};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
-use crate::rows::{stays_inline, SPILL_THRESHOLD_BYTES};
+use crate::rows::{key_over_budget, stays_inline};
 use crate::Error;
-
-/// The longest `Bytes` or `Text` value an ordered or a unique index keys.
-/// A key lives in a tree page whole, so a field long enough to spill is
-/// refused as a key rather than written into one.
-const MAX_ORDERED_KEY_BYTES: usize = SPILL_THRESHOLD_BYTES - 1;
-
-/// The refusal of a value too long to key an ordered or a unique index.
-pub(crate) fn key_over_budget() -> Error {
-    Error::Value(worth_value::Error::OverBudget {
-        what: "indexed key bytes",
-        maximum: usize_to_u64(MAX_ORDERED_KEY_BYTES),
-    })
-}
 
 /// The least and the greatest row an entry of any key may name.
 pub(crate) fn entity_bounds() -> (EntityId, EntityId) {

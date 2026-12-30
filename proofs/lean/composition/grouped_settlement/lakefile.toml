@@ -1,0 +1,10 @@
+name = "grouped_settlement"
+version = "0.1.0"
+defaultTargets = ["GroupedSettlement"]
+
+[[lean_lib]]
+name = "GroupedSettlement"
+
+[[lean_lib]]
+name = "GroupSubjects"
+srcDir = "../../relational"

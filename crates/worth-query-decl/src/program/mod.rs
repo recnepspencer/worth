@@ -34,7 +34,7 @@ pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Reach, Record, Relation, Rule, Settled,
+    Reach, Record, Reduction, Relation, Rule, Settled,
 };
 pub use listed::{Contains, Declares, ListedIn, Listing, Member, PartAt, Place};
 pub use parts::ProgramParts;
@@ -54,6 +54,8 @@ pub trait ProgramScope: 'static {
     #[doc(hidden)]
     type Kind;
     const OWN: ProgramParts;
+    #[doc(hidden)]
+    fn register_reductions<V: crate::ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
     type Declared: listed::sealed::Entries;
     #[doc(hidden)]
@@ -88,3 +90,6 @@ pub use path::{PathDecl, WorthPathProducer};
 pub use settled::{
     DetailOf, EndRef, JoinEnd, OpenOf, SettledDecl, SettledKey, SettledRef, WorthSettledRow,
 };
+
+mod address;
+pub use address::SubjectRef;

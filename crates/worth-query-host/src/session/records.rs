@@ -148,3 +148,31 @@ fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Sl
         .map(|(at, (policy, slot))| Ok(disclosure.optional_field(at, policy, slot.as_ref())?))
         .collect()
 }
+
+impl<P, const WRITE: bool> crate::GovernanceTx<'_, P, WRITE> {
+    /// Check the viewer on this governance snapshot, including its exact
+    /// open Home and the purpose under which it requests disclosure.
+    pub fn viewer_can_read(
+        &mut self,
+        viewer: &crate::Session<P>,
+        branch: crate::BranchId,
+    ) -> Result<bool, Error> {
+        if !std::ptr::eq(self.core, viewer.inner.core.as_ref()) {
+            return Ok(false);
+        }
+        let actor = viewer.reader().on(branch, self.now()?);
+        for right in [crate::Ability::Enter, crate::Ability::Read] {
+            if let Err(error) = self.tx.require_branch_access(actor, branch, right) {
+                let error = Error::from(error);
+                if matches!(
+                    error.kind(),
+                    crate::RefusalKind::Authz | crate::RefusalKind::NotFound
+                ) {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+        }
+        Ok(true)
+    }
+}

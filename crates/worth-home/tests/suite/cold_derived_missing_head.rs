@@ -219,15 +219,14 @@ fn a_mixed_commit_replays_after_redo_from_genesis_restores_a_live_only_record() 
     // Undoing the birth on feature captures it on the shared commit.
     // Both branches reach genesis before MAIN redoes the birth and both edits.
     for branch in [feature, feature, MAIN, MAIN, MAIN] {
-        home.undo(&home.expected_head(branch).unwrap(), None)
-            .unwrap();
+        home.undo(&home.branch_head(branch).unwrap(), None).unwrap();
     }
     for _ in 0..3 {
-        let head = home.expected_head(MAIN).unwrap();
+        let head = home.branch_head(MAIN).unwrap();
         home.redo(&head, &head, None).unwrap();
     }
     // The last edit's before record came from the live rebuild.
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     let item2 = update_and_create(&home, item);
     let head = home.branch(MAIN).unwrap().head();
 
@@ -257,8 +256,8 @@ fn an_empty_gesture_after_a_missing_derived_head_still_settles_future_edits() {
 #[test]
 fn redoing_an_uncaptured_birth_from_genesis_still_settles_future_edits() {
     let (home, item, ..) = main_without_derived_head();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
-    home.expected_head(MAIN)
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(30)]))
@@ -276,7 +275,7 @@ fn moving_scope_and_undoing_after_a_missing_derived_head_keeps_derived_state_sou
         tx.move_scope(item, ScopeKey::__from_raw_storage(9))
     })
     .unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(25)]))
         .unwrap();
     assert_eq!(

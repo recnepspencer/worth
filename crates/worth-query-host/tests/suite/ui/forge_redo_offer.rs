@@ -1,6 +1,6 @@
-use worth_query_host::{ExpectedHeadToken, RedoOffer};
+use worth_query_host::{BranchHead, RedoOffer};
 
-fn forge(from: ExpectedHeadToken, to: ExpectedHeadToken) -> RedoOffer {
+fn forge(from: BranchHead, to: BranchHead) -> RedoOffer {
     RedoOffer { from, to }
 }
 

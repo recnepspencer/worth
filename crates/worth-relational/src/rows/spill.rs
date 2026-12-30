@@ -30,6 +30,14 @@ pub const SPILL_THRESHOLD_BYTES: usize = crate::kernel::SPILL_THRESHOLD_BYTES;
 const _: () = assert!(SPILL_THRESHOLD_BYTES == 16 * 1024);
 const _: () = assert!(MAX_STORED_BYTES == DecodeBudget::STORED.bytes());
 
+/// Index keys live whole in tree pages and must stay below the spill threshold.
+pub(crate) fn key_over_budget() -> Error {
+    Error::Value(worth_value::Error::OverBudget {
+        what: "indexed key bytes",
+        maximum: usize_to_u64(SPILL_THRESHOLD_BYTES - 1),
+    })
+}
+
 /// Which kind of field a spilled reference stands for.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u8)]

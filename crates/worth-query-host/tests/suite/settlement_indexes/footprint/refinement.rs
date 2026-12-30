@@ -119,9 +119,9 @@ fn seed(home: &Home<Layout>, n: usize) -> (Session<Layout>, Vec<Id>, DerivedRepo
 fn observe(s: &Session<Layout>, ids: &[Id]) -> [i64; 3] {
     let pin = s.pin().unwrap();
     [
-        pin.produced::<ResolveOffset, _>(ids[1]).unwrap().unwrap(),
-        pin.produced::<ResolveOffset, _>(ids[2]).unwrap().unwrap(),
-        pin.produced::<Occupy, _>(ids[2]).unwrap().unwrap() as i64,
+        pin.produced::<ResolveOffset>(ids[1]).unwrap().unwrap(),
+        pin.produced::<ResolveOffset>(ids[2]).unwrap().unwrap(),
+        pin.produced::<Occupy>(ids[2]).unwrap().unwrap() as i64,
     ]
 }
 

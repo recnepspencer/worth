@@ -1,4 +1,10 @@
 /- Assumptions & Code-Path Map
+reviewed_before_head models Tx::decide_key (crates/worth-relational/src/keyed.rs)
+and decide_write (crates/worth-relational/src/kernel/idempotency.rs). After authorization
+and retention checks, a receipt binds the reviewed request and survives movement.
+The head-first mutant loses the acknowledgement. reviewedVector is replayed
+through Session::act_reviewed in the Rust witnesses below.
+Receipt persistence, digest construction and concurrent sealing are outside this model.
 System guarantees: quiet_display_preserves_answers, unwoken_commit_leaves_producer,
 current_is_complete. A display with an accepted baseline polls after zero or
 more drains. Held offers and failed reads never replace that baseline.
@@ -39,6 +45,7 @@ open's latest reading. WAL recovery supplies floor. Clock hardware, logging,
 and selection criteria are outside this model. The deadline vector exercises
 equality, hidden cells, late publication and rollback mutants.
 Rust witnesses:
+  crates/worth-query-host/tests/suite/reviewed_basis.rs::a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase
   crates/worth-query-host/tests/suite/valid_until.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
   crates/worth-home/tests/suite/quint_traces/authority_expiry.rs::a_request_lands_only_on_a_right_in_force_when_it_is_published
   crates/worth-query-host/tests/suite/live_frames.rs::supplier_accepts_the_same_frame_across_a_hidden_commit
@@ -582,5 +589,31 @@ def deadlineTrace : List Nat :=
    (lands 1 2 0 9 2).toNat, (lands 1 0 1 9 2).toNat]
 
 theorem deadlines_conform : deadlineTrace = deadlineVector := by decide
+
+inductive ReviewedResult where
+  | executed | replayed | conflict | moved
+  deriving DecidableEq
+
+def reviewedWrite (receipt : Option Nat) (request reviewed live : Nat) : ReviewedResult :=
+  match receipt with
+  | some saved => if saved = request then .replayed else .conflict
+  | none => if reviewed = live then .executed else .moved
+
+theorem reviewed_before_head (saved request reviewed live : Nat) :
+    reviewedWrite (some saved) request reviewed live =
+      (if saved = request then .replayed else .conflict) ∧
+    (reviewedWrite none request reviewed live = .executed ↔ reviewed = live) := by
+  simp [reviewedWrite]
+
+def reviewedVector : List Nat := [0, 1, 2, 3]
+
+-- Commit at 0, lose the reply, retry after moving to 1, then change
+-- the payload and finally use a new key against the same stale review.
+def reviewedTrace : List Nat :=
+  [reviewedWrite none 7 0 0, reviewedWrite (some 7) 7 0 1,
+   reviewedWrite (some 7) 8 0 1, reviewedWrite none 7 0 1].map fun
+    | .executed => 0 | .replayed => 1 | .conflict => 2 | .moved => 3
+
+theorem reviewed_conforms : reviewedTrace = reviewedVector := by decide
 
 end ShownSnapshot

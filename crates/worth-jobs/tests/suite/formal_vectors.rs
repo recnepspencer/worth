@@ -19,7 +19,7 @@ const FENCED: &str =
     include_str!("../../../../proofs/lean/AdmissionSoundness/FencedAdmission.lean");
 
 /// The bytes of `def <name> : Array UInt8 := #[..]` in a Lean source.
-fn lean_vector(source: &str, name: &str) -> Test<Vec<u8>> {
+pub(super) fn lean_vector(source: &str, name: &str) -> Test<Vec<u8>> {
     let start = format!("def {name} : Array UInt8 :=");
     let (_, rest) = source.split_once(&start).ok_or("no such vector")?;
     let (_, list) = rest.split_once("#[").ok_or("no array literal")?;
@@ -320,6 +320,24 @@ fn live_and_cancelled_results_stay_on_the_signed_branch_as_in_lean() -> Test {
             .map(u8::from)
             .as_slice(),
         lean_vector(FENCED, "isolationVector")?
+    );
+    Ok(())
+}
+
+#[test]
+fn answer_fences_match_at_completion_and_on_the_merge_result() -> Test {
+    use super::answers::{direct, staged, Landing};
+    let observed = [
+        direct(false)?,
+        direct(true)?,
+        staged(Landing::Clean)?,
+        staged(Landing::OriginChanged)?,
+        staged(Landing::CandidateChanged)?,
+        staged(Landing::Revoked)?,
+    ];
+    assert_eq!(
+        observed.map(u8::from).as_slice(),
+        lean_vector(FENCED, "answerVector")?
     );
     Ok(())
 }

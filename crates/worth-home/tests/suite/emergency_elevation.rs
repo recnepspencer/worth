@@ -211,7 +211,7 @@ fn no_undo_or_revert_passes_an_elevations_audit() {
     assert_eq!(audit.expires, elevation.grant.expires_at().unwrap());
 
     let undone = home
-        .undo(&home.expected_head(MAIN).unwrap(), None)
+        .undo(&home.branch_head(MAIN).unwrap(), None)
         .unwrap_err();
     assert!(
         matches!(undone, Error::EffectAlreadySent { effect: e } if e == *effect),

@@ -146,9 +146,9 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     let (home, reopen) = timed(|| directory(&dir, DirectoryMode::ExistingOnly));
     let session = home.session(engineer).unwrap();
     let pin = session.pin().unwrap();
-    let solid = pin.produced::<WrapCutSolver, _>(cut).unwrap().unwrap();
+    let solid = pin.produced::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(solid, wrap_cut_solid(34, 0));
-    let solid = pin.produced::<SweepSolver, _>(swept).unwrap().unwrap();
+    let solid = pin.produced::<SweepSolver>(swept).unwrap().unwrap();
     assert_eq!(solid, sweep_solid(3, 0));
     assert!(parts.iter().all(|part| pin.exists(*part).unwrap()));
     let last = pin.view(quotes[ROWS - 1]).unwrap();
@@ -163,7 +163,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     });
     let pin = fork.session(engineer).unwrap().pin().unwrap();
     assert_eq!(
-        pin.produced::<WrapCutSolver, _>(cut).unwrap().unwrap(),
+        pin.produced::<WrapCutSolver>(cut).unwrap().unwrap(),
         wrap_cut_solid(34, 0)
     );
     // The fork copies every page its root reaches, history included.

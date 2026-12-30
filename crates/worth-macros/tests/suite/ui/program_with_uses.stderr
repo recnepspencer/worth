@@ -1,4 +1,4 @@
-error: unknown key `uses`; worth_program! accepts name, version, face_of, parts, settled, path_producers, pair_producers, entities, records, relations, reaches, topological_ranks, actions, queries, producers, indexes, rules, abilities, branches, policies, naming, observed, effects, authorization
+error: unknown key `uses`; worth_program! accepts name, version, face_of, parts, settled, path_producers, pair_producers, entities, records, relations, reaches, topological_ranks, actions, queries, producers, indexes, reductions, rules, abilities, branches, policies, naming, observed, effects, authorization
  --> tests/suite/ui/program_with_uses.rs:3:5
   |
 3 |     uses: [Projects],

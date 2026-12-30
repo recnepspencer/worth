@@ -97,8 +97,12 @@ pub struct Allocation {
     pub memo_code: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index="bank.by_pocket", on=Allocation, group_sum(account,pocket,usd_cents),unit="bank.usd_cent")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 /// A regulator every branch shares.
@@ -147,8 +151,12 @@ pub struct ByCreditLimit;
 #[worth(index = "bank.credit_alias", on = Account, ordered(credit_limit))]
 pub struct CreditAlias;
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_memo", on = Allocation, group_sum(account, memo_code, usd_cents), unit = "bank.usd_cent")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_memo.group",groups(Allocation by (Allocation::MEMO_CODE)))]
+pub struct Memos;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_memo", group=Memos,leaf(Allocation::USD_CENTS),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByMemo;
 
 /// No account's credit limit is negative; a refusal names the field.
@@ -255,7 +263,8 @@ worth_program! {
     version: 1,
     entities: [Customer, ClearingHub, Account, SubAccount, Allocation, Regulator, Assessment],
     relations: [Guarantees],
-    indexes: [ByCreditLimit, CreditAlias, ByPocket, ByMemo],
+    indexes: [ByCreditLimit, CreditAlias],
+    reductions: [ByPocket, ByMemo],
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
@@ -358,7 +367,7 @@ pub fn open_account(
 }
 
 /// Runs action `A` once as the session's own principal and commits it.
-pub fn act<A: WorthAction, R>(
+pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
     session: &Session<Bank>,
     write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
 ) -> Result<R, Error>

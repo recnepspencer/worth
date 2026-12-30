@@ -9,6 +9,14 @@ use worth_id::CommitId;
 pub struct ProducerStats {
     /// Completed canonical producer callbacks or memo callback invocations. Replays contribute no executions.
     pub executions: u64,
+    /// Distinct occupied addresses examined during membership changes.
+    pub group_key_visits: u64,
+    /// Net joins across the whole partition (unfiltered selection).
+    pub component_joins: u64,
+    /// Net splits across the whole partition (unfiltered selection).
+    pub component_splits: u64,
+    /// Member expansions and losing members enumerated, selectable by member ID.
+    pub component_visits: u64,
     /// Settled outputs equal to their previous value.
     pub early_cutoffs: u64,
     /// Disjoint spatial regions or memo hits across commits.
@@ -30,6 +38,16 @@ impl ProducerStats {
     pub fn since(self, before: Self) -> Self {
         Self {
             executions: self.executions.saturating_sub(before.executions),
+            component_visits: self
+                .component_visits
+                .saturating_sub(before.component_visits),
+            component_splits: self
+                .component_splits
+                .saturating_sub(before.component_splits),
+            component_joins: self.component_joins.saturating_sub(before.component_joins),
+            group_key_visits: self
+                .group_key_visits
+                .saturating_sub(before.group_key_visits),
             early_cutoffs: self.early_cutoffs.saturating_sub(before.early_cutoffs),
             footprint_skips: self.footprint_skips.saturating_sub(before.footprint_skips),
             probe_candidates: self

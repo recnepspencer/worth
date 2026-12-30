@@ -59,6 +59,34 @@
     {
       "name": "StoppedAttempt.preview_vector",
       "type": "open StoppedAttempt in previewObservations = previewVector"
+    },
+    {
+      "name": "StoppedAttempt.a_refusal_is_not_a_stop",
+      "type": "open StoppedAttempt in ∀ (reader : Nat) (upstream : Option Nat) (visible : Nat → Bool) (payload : Nat) (fault : HardFault), report none none reader upstream visible payload ≠ .stopped fault"
+    },
+    {
+      "name": "StoppedAttempt.first_hard_fault_survives",
+      "type": "open StoppedAttempt in ∀ (first : HardFault) (later : Option HardFault) (reader : Nat) (upstream : Option Nat) (visible : Nat → Bool) (payload : Nat), report (some first) later reader upstream visible payload = .stopped first"
+    },
+    {
+      "name": "StoppedAttempt.upstream_keeps_its_author",
+      "type": "open StoppedAttempt in ∀ (reader author payload : Nat) (visible : Nat → Bool), visible author = true → report none none reader (some author) visible payload = .decode author payload"
+    },
+    {
+      "name": "StoppedAttempt.hidden_refusals_answer_alike",
+      "type": "open StoppedAttempt in ∀ (reader a b x y : Nat) (visible : Nat → Bool), visible a = false → visible b = false → report none none reader (some a) visible x = .unavailable ∧ report none none reader (some a) visible x = report none none reader (some b) visible y"
+    },
+    {
+      "name": "StoppedAttempt.only_proved_can_pass",
+      "type": "open StoppedAttempt in ∀ (answer : Option Evidence), project answer = .pass ↔ answer = some .proved"
+    },
+    {
+      "name": "StoppedAttempt.refusal_vector",
+      "type": "open StoppedAttempt in refusalObservations = refusalVector"
+    },
+    {
+      "name": "StoppedAttempt.check_vector",
+      "type": "open StoppedAttempt in checkObservations = checkVector"
     }
   ],
   "allowed_axioms": []

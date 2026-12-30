@@ -233,7 +233,7 @@ fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
             .unwrap()
             .executions
     };
-    let produced = |id| s.pin().unwrap().produced::<Ready, _>(id).unwrap().unwrap();
+    let produced = |id| s.pin().unwrap().produced::<Ready>(id).unwrap().unwrap();
     let before = (executions(cut), executions(end));
     assert!(!produced(cut) && !produced(end));
     edit(&s, |w| w.relate::<AuthoredBefore>(later, end));

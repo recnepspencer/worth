@@ -18,14 +18,14 @@ fn name_head_and_class_survive_replay_and_cold_checkpoint() {
     let session = home.session(owner).unwrap();
     let other = super::fixture::ram_home();
     assert!(other.fork_environment(&session, "wrong").is_err());
-    let before = session.expected_head().unwrap().head();
+    let before = session.branch_head().unwrap().head();
     let branch = home.fork_environment(&session, "preview").unwrap();
     assert!(home.fork_environment(&session, "preview").is_err());
     insert(&session, "production").unwrap();
     session.branches().switch(branch).unwrap();
-    assert_eq!(session.expected_head().unwrap().head(), before);
+    assert_eq!(session.branch_head().unwrap().head(), before);
     insert(&session, "preview").unwrap();
-    let head = session.expected_head().unwrap().head();
+    let head = session.branch_head().unwrap().head();
     let nested = home.fork_environment(&session, "nested").unwrap();
     assert_eq!(nested.get(), branch.get() + 1);
     assert!(session
@@ -44,7 +44,7 @@ fn name_head_and_class_survive_replay_and_cold_checkpoint() {
         assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Live);
         assert_eq!(branches.lookup("nested").unwrap(), nested);
         branches.switch(nested).unwrap();
-        assert_eq!(session.expected_head().unwrap().head(), head);
+        assert_eq!(session.branch_head().unwrap().head(), head);
         assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Inert);
         home.checkpoint().unwrap();
     }
@@ -120,7 +120,7 @@ fn fresh_process_recovers_a_named_inert_head() {
             let session = home.session(principal(&home, "owner", OWNER)).unwrap();
             insert(&session, "retained").unwrap();
             home.fork_environment(&session, "preview").unwrap();
-            session.expected_head().unwrap().head().to_bytes().to_vec()
+            session.branch_head().unwrap().head().to_bytes().to_vec()
         },
         |path, input| {
             let home = open_on(FsMedia::open(path).unwrap(), config());
@@ -133,7 +133,7 @@ fn fresh_process_recovers_a_named_inert_head() {
                 .unwrap();
             assert_eq!(branches.effect_posture().unwrap(), EffectPosture::Inert);
             assert_eq!(
-                session.expected_head().unwrap().head().to_bytes(),
+                session.branch_head().unwrap().head().to_bytes(),
                 read(input)
             );
         },

@@ -200,61 +200,53 @@ pub(super) fn check_uses(
                 ));
             }
         }
+        if producer
+            .reduction_inputs()
+            .iter()
+            .any(|d| !parts.reductions.contains(d))
+        {
+            return Err(Error::invalid(producer.name(), "undeclared reduction"));
+        }
         check_producer(catalog, producer)?;
     }
-    let mut units = BTreeMap::new();
     for index in indexes.iter() {
-        if let IndexKind::GroupSum { amount, unit, .. } = index.kind()
+        index.validate(catalog.indexed(index)?)?;
+    }
+    let mut units = BTreeMap::new();
+    let mut groups = BTreeMap::new();
+    for r in parts.reductions {
+        r.check(parts.entities)?;
+        if groups
+            .insert(r.group, (r.row, r.keys))
+            .is_some_and(|other| other != (r.row, r.keys))
+        {
+            return Err(Error::invalid(r.name, "conflicting group definitions"));
+        }
+        if r.signed
             && units
-                .insert((index.on(), amount), unit)
-                .is_some_and(|previous| previous != unit)
+                .insert((r.row.table(), r.leaf), r.fingerprint)
+                .is_some_and(|other| other != r.fingerprint)
         {
             return Err(Error::invalid(
-                index.name(),
+                r.name,
                 "one amount field has one fixed unit",
             ));
         }
-        index.validate(catalog.indexed(index)?)?;
     }
     let mut floors = std::collections::BTreeSet::new();
     for rule in parts.rules {
         let entity = catalog.entity(rule.name(), rule.entity())?;
-        let crate::RuleInput::Nonnegative {
-            index,
-            owner: class,
-        } = rule.input()
-        else {
-            continue;
-        };
-        let IndexKind::GroupSum {
-            owner,
-            bucket,
-            amount,
-            ..
-        } = index.kind()
-        else {
-            return Err(Error::invalid(
-                rule.name(),
-                "nonnegative requires a group sum",
-            ));
-        };
-        if entity.table() != rule.table()
-            || index.on() != rule.entity()
-            || !indexes.contains(&index)
-            || !floors.insert((rule.table(), owner, bucket, amount))
+        if let crate::RuleInput::Nonnegative { index, owner } = rule.input()
+            && (entity != index.row
+                || index.owner != &owner
+                || !index.signed
+                || !parts.reductions.contains(&index)
+                || !floors.insert((rule.table(), index.keys, index.leaf)))
         {
             return Err(Error::invalid(
                 rule.name(),
-                "expected one floor on a declared group sum",
+                "expected one floor on a declared signed reduction",
             ));
-        }
-        // The group's owner is the entity the grouping field references,
-        // exactly as the program declares it, never a same-named twin.
-        let via = entity.field_decls().get(usize::from(owner));
-        if via.and_then(|field| field.shape().target()) != Some(class.name())
-            || catalog.entity(rule.name(), class.name())? != &class
-        {
-            return Err(Error::invalid(rule.name(), "foreign group class"));
         }
     }
     // Resolve every query against the complete, canonically ordered set.

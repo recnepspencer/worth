@@ -1,0 +1,47 @@
+error[E0277]: the trait bound `Bin: ClassChild` is not satisfied
+  --> tests/suite/ui/component_unowned.rs:16:41
+   |
+16 | #[worth(components = "stock.zone", of = Bin, joined_by(Lane))]
+   |                                         ^^^ unsatisfied trait bound
+   |
+help: the trait `ClassChild` is not implemented for `Bin`
+  --> tests/suite/ui/component_unowned.rs:9:1
+   |
+ 9 | struct Bin { code: u64 }
+   | ^^^^^^^^^^
+
+error[E0277]: the trait bound `Bin: ClassChild` is not satisfied
+  --> tests/suite/ui/component_unowned.rs:15:10
+   |
+15 | #[derive(WorthComponents)]
+   |          ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ClassChild` is not implemented for `Bin`
+  --> tests/suite/ui/component_unowned.rs:9:1
+   |
+ 9 | struct Bin { code: u64 }
+   | ^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthComponents` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Bin: ClassChild` is not satisfied in `ComponentRef<Zone>`
+  --> tests/suite/ui/component_unowned.rs:15:10
+   |
+15 | #[derive(WorthComponents)]
+   |          ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: within `ComponentRef<Zone>`, the trait `ClassChild` is not implemented for `Bin`
+  --> tests/suite/ui/component_unowned.rs:9:1
+   |
+ 9 | struct Bin { code: u64 }
+   | ^^^^^^^^^^
+note: required because it appears within the type `ComponentRef<Zone>`
+  --> src/group.rs
+   |
+   | pub struct ComponentRef<C: WorthComponents> {
+   |            ^^^^^^^^^^^^
+note: required by a bound in `worth_query_decl::WorthSubject::Ref`
+  --> src/group.rs
+   |
+   |     type Ref: Clone + Ord + Send + Sync + 'static;
+   |                                    ^^^^ required by this bound in `WorthSubject::Ref`
+   = note: this error originates in the derive macro `WorthComponents` (in Nightly builds, run with -Z macro-backtrace for more info)

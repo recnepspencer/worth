@@ -11,7 +11,7 @@ use worth_id::{BranchId, HomeId};
 use super::ReadView;
 use crate::commit::DbRoot;
 use crate::constraints::grants_range;
-use crate::git::ExpectedHeadToken;
+use crate::git::BranchHead;
 use crate::rows::RangeStamp;
 use crate::Error;
 
@@ -58,7 +58,7 @@ impl ReadView {
 pub fn require_branch_unmoved(
     root: &DbRoot,
     branch: BranchId,
-    (head, sharing): (&ExpectedHeadToken, &ExpectedSharingToken),
+    (head, sharing): (&BranchHead, &ExpectedSharingToken),
 ) -> Result<(), Error> {
     if root.reference(branch)?.token(root.home) != *head {
         return Err(Error::HeadMoved { branch });

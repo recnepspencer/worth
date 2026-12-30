@@ -70,7 +70,7 @@ fn drain(runs: &Runs) -> Vec<EntityRef<Task>> {
     std::mem::take(&mut *runs.lock().unwrap())
 }
 fn price(s: &Session<Tasks>, id: EntityRef<Task>) -> Vec<u64> {
-    s.pin().unwrap().produced::<Price, _>(id).unwrap().unwrap()
+    s.pin().unwrap().produced::<Price>(id).unwrap().unwrap()
 }
 #[test]
 fn one_edit_among_200_children_runs_only_its_own_producer() -> Result<(), Error> {
@@ -140,7 +140,7 @@ fn single_edit(n: u64) -> Result<(), Error> {
         .executed()?;
     assert!(drain(&runs).is_empty());
     assert!(
-        matches!(s.pin()?.produced::<Price, _>(edited),Err(Error::NotFound(id)) if id==edited.id())
+        matches!(s.pin()?.produced::<Price>(edited),Err(Error::NotFound(id)) if id==edited.id())
     );
     assert_eq!(markers(), remaining);
     home.checkpoint()?;
@@ -384,6 +384,6 @@ fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error>
         .executed()?;
     assert!(images.lock().unwrap().contains(&42));
     assert_eq!(drain(&runs), [child]);
-    assert_eq!(s.pin()?.produced::<Charge, _>(child)?, Some(9));
+    assert_eq!(s.pin()?.produced::<Charge>(child)?, Some(9));
     Ok(())
 }

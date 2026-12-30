@@ -211,8 +211,8 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
     let fees = charges(&s);
     assert_eq!((ids.len(), fees.len()), (2, 2));
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<Bill, _>(ids[0]).unwrap(), Some(20));
-    assert_eq!(pin.produced::<Tax, _>(fees[1]).unwrap(), Some(4));
+    assert_eq!(pin.produced::<Bill>(ids[0]).unwrap(), Some(20));
+    assert_eq!(pin.produced::<Tax>(fees[1]).unwrap(), Some(4));
     change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
     assert_eq!(lines(&s), &ids[..1]);
     assert_eq!(charges(&s), &fees[..1]);
@@ -224,7 +224,7 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(lines(&s).is_empty() && charges(&s).is_empty());
-    assert_eq!(pin.produced::<Tax, _>(fees[1]).unwrap(), Some(4));
+    assert_eq!(pin.produced::<Tax>(fees[1]).unwrap(), Some(4));
 }
 
 #[test]
@@ -319,9 +319,9 @@ fn undo_redo_fork_and_reopen_keep_each_branchs_ownership() {
     let ids = lines(&s);
     let fees = charges(&s);
     change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(lines(&s), ids);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(lines(&s), &ids[..1]);
     let fork = s.branches().create("alternative").unwrap();
     s.branches().switch(fork).unwrap();
@@ -360,10 +360,7 @@ fn replay_without_a_checkpoint_restores_keys_before_the_next_edit() {
     assert_eq!(lines(&s), &ids[..1]);
     assert_eq!(charges(&s), &fees[..1]);
     change(&s, invoice, Invoice::PRICE, 15).unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Tax, _>(fees[0]).unwrap(),
-        Some(3)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Tax>(fees[0]).unwrap(), Some(3));
 }
 
 #[test]

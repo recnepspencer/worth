@@ -224,4 +224,6 @@ impl DbRoot {
 
 mod stored;
 
-pub use stored::{memo_metadata, memo_row, memo_standing, MemoMetadata, MemoWitness};
+pub use stored::{
+    memo_metadata, memo_row, memo_standing, DirectDisclosure, MemoMetadata, MemoWitness,
+};

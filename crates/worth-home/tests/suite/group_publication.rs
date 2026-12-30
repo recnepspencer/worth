@@ -102,7 +102,7 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
         if checkpoint {
             home.checkpoint().unwrap();
         }
-        let generation = home.expected_head(MAIN).unwrap().movement_generation();
+        let generation = home.branch_head(MAIN).unwrap().movement_generation();
         let watch = home.subscribe(MAIN, actor).unwrap();
         let lead = pause(&home, &gate);
         let before = home.media_counters();

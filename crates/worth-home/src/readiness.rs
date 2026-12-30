@@ -238,7 +238,7 @@ impl Home {
                 approval_key(subject, ""),
                 proposal.digest().to_bytes(),
                 reason,
-                publication.action().is_some(),
+                publication.action().map(|_| proposal.digest().to_bytes()),
                 |approvers| {
                     let request = MergeRequest::new(audience, source, &touched)
                         .source_facts(&at_source)

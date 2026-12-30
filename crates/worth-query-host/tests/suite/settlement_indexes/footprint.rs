@@ -154,7 +154,7 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
             vec![1, 2, 3, 4, 5, 6, 7]
         }
     );
-    let answer = s.pin()?.produced::<Pocket, _>(fillet)?.unwrap();
+    let answer = s.pin()?.produced::<Pocket>(fillet)?.unwrap();
     home.checkpoint()?;
     Ok((
         [
@@ -318,6 +318,6 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(9.)))?
         .executed()?;
     assert_eq!(sample()?.executions, 1);
-    assert_eq!(s.pin()?.produced::<Pocket, _>(b)?, Some(5));
+    assert_eq!(s.pin()?.produced::<Pocket>(b)?, Some(5));
     Ok(())
 }

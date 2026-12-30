@@ -155,9 +155,13 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
     let line = line_ref(BOLTS.0, BOLTS.1);
-    let direct = buyer.act::<SupplierPrice, _>(Run::Fresh, line.id(), None, |d| {
-        d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED)
-    });
+    let direct = buyer.act_reviewed::<SupplierPrice, _>(
+        buyer.durable_shown()?.head(),
+        worth_query_host::RunKey::unbounded([37; 32]).with_request([1; 32]),
+        line.id(),
+        None,
+        |d| d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED),
+    );
     assert!(
         matches!(&direct, Err(e) if gated(e)),
         "{:?}",

@@ -82,9 +82,8 @@ impl Demand {
     }
 }
 
-// Deadline row identities precede the tagged observations from layout 5.
-// Earlier layouts cannot replay the selected rows on a display hit.
-const LAYOUT: u64 = 6;
+// Ordered child questions and the direct subset of disclosure obligations.
+const LAYOUT: u64 = 7;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();
@@ -107,7 +106,12 @@ pub(crate) fn encode(
         (binding.as_bytes(), branch, at),
         (generation(program, decl, page_size), decl.name()),
         &cached.value,
-        (&cached.inputs, &cached.witnesses, &cached.deadline_rows),
+        (
+            &cached.inputs,
+            &cached.witnesses,
+            &cached.deadline_rows,
+            cached.direct.as_deref(),
+        ),
         (&cached.reads, cached.demands.any()),
         subject,
     )?)
@@ -145,6 +149,12 @@ pub(crate) fn decode(
         return Ok(None);
     };
     Ok(Some(Cached {
+        direct: meta
+            .reads
+            .reads()
+            .iter()
+            .any(|r| matches!(r, worth_relational::RecordedRead::Asked { .. }))
+            .then(|| Arc::new(meta.direct)),
         identity: Default::default(),
         from,
         value: Arc::new(value.clone()),

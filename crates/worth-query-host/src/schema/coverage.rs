@@ -133,8 +133,7 @@ fn end(parts: &ProgramParts, layouts: &Layouts, index: &IndexDecl) -> Result<End
     let keys = match index.kind() {
         IndexKind::Ordered { fields } => fields.to_vec(),
         IndexKind::Spatial { partition, .. } => partition.into_iter().collect(),
-        IndexKind::GroupSum { .. }
-        | IndexKind::Interval { .. }
+        IndexKind::Interval { .. }
         | IndexKind::Bm25 { .. }
         | IndexKind::Each { .. }
         | IndexKind::Postings { .. } => Vec::new(),

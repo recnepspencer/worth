@@ -58,7 +58,7 @@ impl AssemblyRead {
     }
 
     pub fn model(&self) -> ModelRead {
-        ModelRead::new(self.at.part::<ModelPart>())
+        ModelRead::new(self.at.program_part::<ModelPart>())
     }
 
     pub fn seat(&self, id: EntityRef<Seat>) -> Result<SeatView, Error> {
@@ -66,7 +66,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, id: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance, _>(id)
+        self.at.produced::<Clearance>(id)
     }
 
     pub fn quote(&self, id: EntityRef<Body>) -> Result<Vec<u8>, Error> {

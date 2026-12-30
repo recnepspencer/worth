@@ -193,6 +193,11 @@ impl<'h> HomeStorage<'h> {
         Ok(memos? | expiries? | blobs)
     }
 
+    /// Logical blob object lookups since open, including maintenance.
+    pub fn blob_reads(&self) -> u64 {
+        self.core.rel.blobs().object_reads()
+    }
+
     /// Frames, bytes, hits, misses and evictions of the page cache.
     pub fn cache_stats(&self) -> CacheStats {
         self.core.rel.cache_pool().stats()

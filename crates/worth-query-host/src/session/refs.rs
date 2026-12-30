@@ -71,6 +71,23 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         self
     }
 
+    /// Bind the origin history to this reviewed merge. The writer judges
+    /// the actual merged rows before the disposition and closure escape.
+    pub fn require_effect_question(
+        mut self,
+        home: &crate::Home<P>,
+        question: crate::EffectQuestion,
+    ) -> Result<Self, Error> {
+        if self.target_in(home) != Some(question.origin) {
+            return Err(Error::ForeignView);
+        }
+        let fence = home.govern_read(|g| {
+            Ok::<_, Error>(g.tx.effect_fence(question, g.now()?, &home.core.admission_work())?)
+        })?;
+        self.refs = self.refs.require_effect(fence);
+        Ok(self)
+    }
+
     /// Atomically read and update permanent keyed record `R` under `key` in
     /// the same WAL frame as this publication. Requires governance authority
     /// (`&Home<P>`) matching this session's exact open Home.

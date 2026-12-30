@@ -201,7 +201,7 @@ fn a_preview_refuses_a_record_past_the_ceiling_with_the_size_its_commit_is_refus
 fn a_record_past_one_frame_within_the_default_ceiling_previews_commits_and_reopens() {
     let (disk, time) = (RamDisk::new(), clock());
     let home = open(&disk, &time);
-    let before = home.expected_head(MAIN).unwrap();
+    let before = home.branch_head(MAIN).unwrap();
     home.preview_commit(oversized(&home)).unwrap();
     let outcome = home.commit(oversized(&home));
     assert!(
@@ -209,13 +209,13 @@ fn a_record_past_one_frame_within_the_default_ceiling_previews_commits_and_reope
         "{outcome:?}"
     );
     assert!(home.blobs().contains(oversized_blob()).unwrap());
-    let head = home.expected_head(MAIN).unwrap();
+    let head = home.branch_head(MAIN).unwrap();
     assert_ne!(head, before);
     home.close().unwrap();
     drop(home);
     // The reopened home replays the record whole: MAIN is where it was left.
     let home = open(&disk, &time);
-    assert_eq!(home.expected_head(MAIN).unwrap(), head);
+    assert_eq!(home.branch_head(MAIN).unwrap(), head);
     assert!(home.blobs().contains(oversized_blob()).unwrap());
 }
 
@@ -259,7 +259,7 @@ fn refusals_after_sealing_leave_every_file_of_a_writing_home_as_it_was() {
     // A head moved after the action fenced it.
     let mut fenced = home.begin(MAIN, None).unwrap();
     fenced
-        .expect_head(&home.expected_head(MAIN).unwrap())
+        .expect_head(&home.branch_head(MAIN).unwrap())
         .unwrap();
     name(&mut fenced, "fenced");
     home.act(MAIN, |tx| Ok(name(tx, "mover"))).unwrap();

@@ -174,7 +174,7 @@ mod suite {
             diameter: i64,
             clearance: i64,
         ) -> Result<(), Error> {
-            let assembly = AssemblyRead::new(self.composed.pin()?.part::<AssemblyPart>());
+            let assembly = AssemblyRead::new(self.composed.pin()?.program_part::<AssemblyPart>());
             let model = assembly.model();
             let body = model.body(self.body)?;
             let seat = assembly.seat(self.seat)?;
@@ -191,8 +191,8 @@ mod suite {
             assert_eq!(
                 outputs,
                 (
-                    flat.produced::<Diameter, _>(self.body)?,
-                    flat.produced::<Clearance, _>(self.seat)?
+                    flat.produced::<Diameter>(self.body)?,
+                    flat.produced::<Clearance>(self.seat)?
                 )
             );
             assert_eq!(outputs, (Some(diameter), Some(clearance)));

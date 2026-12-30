@@ -96,8 +96,8 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
         .unwrap();
     let pin = s.pin().unwrap();
     let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();
-    assert_eq!(pin.produced::<Issue, _>(line).unwrap(), Some(1));
-    assert_eq!(pin.produced::<Total, _>(order).unwrap(), Some(7));
+    assert_eq!(pin.produced::<Issue>(line).unwrap(), Some(1));
+    assert_eq!(pin.produced::<Total>(order).unwrap(), Some(7));
     (
         pin.commit() != head,
         pin.edge::<Source>(line, order).unwrap(),

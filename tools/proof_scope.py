@@ -18,7 +18,10 @@ Proof selection follows proof inputs and settlement contracts:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
   the merge review or its replay also select the merge_candidate contract.
-  Changes to memo selection recording or replay select HostSoundness;
+  Changes to memo selection recording or replay select HostSoundness.
+  Summary and tree rebuild inputs select relational reduction proofs,
+  and the disclosure decision selects its composition;
+  Answer history and its replay select durable_answers and the relational kernel;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`. Ranked cohort and split restoration changes also select
   their relational models and Verus kernel;
@@ -66,6 +69,69 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+FOLD_INPUTS = (
+    "crates/worth-value/src/summary/fold.rs",
+    "crates/worth-relational/src/relation_fold.rs",
+    "crates/worth-relational/src/kernel/relation_fold.rs",
+    "crates/worth-relational/tests/suite/relation_fold.rs",
+    "crates/worth-relational/tests/suite/relation_fold/",
+)
+
+ANSWER_LINE_INPUTS = (
+    "crates/worth-relational/src/kernel/approved_case.rs",
+    "crates/worth-relational/src/approval.rs",
+    "crates/worth-relational/src/approval/",
+    "crates/worth-relational/src/rows/codec/approval.rs",
+    "crates/worth-relational/src/commit/governed.rs",
+    "crates/worth-relational/src/commit/expect.rs",
+    "crates/worth-home/src/approval.rs",
+    "crates/worth-home/src/proposal.rs",
+    "crates/worth-home/src/branch_action.rs",
+    "crates/worth-query-decl/src/decl/action.rs",
+    "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/builder/recovery.rs",
+    "crates/worth-query-host/src/home/cases.rs",
+    "crates/worth-query-host/src/home/mod.rs",
+    "crates/worth-query-host/src/session/signed.rs",
+    "crates/worth-query-host/src/read/memo/approved_case.rs",
+    "crates/worth-query-host/src/session/approval.rs",
+    "crates/worth-query-host/src/write/action.rs",
+    "crates/worth-query-host/tests/suite/approved_case.rs",
+    "crates/worth-query-host/tests/suite/approved_case/",
+    "crates/worth-relational/src/kernel/answer_line.rs",
+    "crates/worth-relational/src/readings/answer_line.rs",
+    "crates/worth-relational/src/readings/branch.rs",
+    "crates/worth-relational/src/readings/recorded.rs",
+    "crates/worth-relational/src/readings/recorded/",
+    "crates/worth-relational/src/indexes/images.rs",
+    "crates/worth-relational/src/view/history.rs",
+    "crates/worth-relational/src/view/merge.rs",
+    "crates/worth-relational/src/view/fields.rs",
+    "crates/worth-home/src/memo.rs",
+    "crates/worth-query-host/src/read/memo/answer_line.rs",
+    "crates/worth-query-host/src/read/memo/evidence.rs",
+    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/read/memo/predicates.rs",
+    "crates/worth-query-host/tests/suite/answer_line.rs",
+)
+CUTOFF_INPUTS = (
+    "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/compute/mod.rs",
+    "crates/worth-query-host/src/read/memo/evidence.rs",
+    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/memo/cached.rs",
+    "crates/worth-relational/tests/suite/readings.rs",
+    "crates/worth-query-host/src/kernel/child_cutoff.rs",
+    "crates/worth-query-host/src/read/memo/asked",
+    "crates/worth-query-host/src/schema/recipe.rs",
+    "crates/worth-query-host/src/read/memo/persisted.rs",
+    "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/asked",
+    "crates/worth-query-host/tests/suite/witnessed_rows/memos.rs",
+    "crates/worth-relational/src/readings",
+    "crates/worth-relational/src/memo/stored.rs",
+)
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -123,6 +189,29 @@ RANKED_COHORT_INPUTS = (
     "crates/worth-relational/src/commit/settle/names.rs",
     "crates/worth-relational/src/kernel/cohort_close.rs",
     "proofs/quint/relational/RankedCohortClose.qnt",
+)
+REFUSAL_INPUTS = (
+    "crates/worth-macros/src/refusal.rs",
+    "crates/worth-query-decl/src/refusal.rs",
+    "crates/worth-query-decl/src/verdict.rs",
+    "crates/worth-relational/src/kernel/refusal_verdict.rs",
+)
+COMPONENT_INPUTS = (
+    "crates/worth-relational/src/components.rs",
+    "crates/worth-relational/src/kernel/components.rs",
+    "crates/worth-relational/tests/suite/components.rs",
+)
+GROUP_INPUTS = (
+    "crates/worth-query-host/tests/suite/stockroom/zones.rs",
+    "crates/worth-relational/src/commit/emissions/groups/components.rs",
+    "crates/worth-macros/src/group.rs",
+    "crates/worth-query-decl/src/group.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves/",
+    "crates/worth-relational/src/commit/emissions/groups.rs",
+    "crates/worth-relational/src/commit/settle/groups.rs",
+    "crates/worth-relational/src/kernel/group_occupancy.rs",
+    "crates/worth-relational/src/schema/occupancy.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves.rs",
 )
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
@@ -203,7 +292,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
     "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage", "import-correspondence"),
-    "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
+    "host": ("child-cutoff", "verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
     "store": "proofs/quint/store/check_models.py",
@@ -397,6 +486,17 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
     if "relational" not in lean and touches(changed, (
+        "crates/worth-ptree/src/summary.rs",
+        "crates/worth-ptree/src/node.rs",
+        "crates/worth-ptree/src/rebalance.rs",
+        "crates/worth-query-decl/src/summary.rs",
+        "crates/worth-relational/src/schema/reduction.rs",
+        "crates/worth-macros/src/reduction.rs",
+        "crates/worth-query-decl/src/reduction.rs",
+        "crates/worth-ptree/src/folded.rs",
+        "crates/worth-value/src/summary.rs",
+        "crates/worth-value/src/summary/exact_sum/",
+        *COMPONENT_INPUTS,
         "crates/worth-macros/src/key.rs",
         "crates/worth-query-decl/src/key.rs",
         "crates/worth-query-decl/src/pending.rs",
@@ -404,10 +504,21 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         "crates/worth-relational/src/commit/emissions/links.rs",
     )):
         lean.append("relational")
+    if ("composition/reduced_disclosure" not in lean
+            and touches(changed, (
+                "crates/worth-value/src/summary/reduced.rs",
+                "crates/worth-value/src/summary/exact_sum/",
+                "crates/worth-relational/src/view/group.rs",
+                "crates/worth-query-host/src/disclose/pinned/group.rs",
+                "crates/worth-query-host/src/read/group.rs",
+            ))):
+        lean.append("composition/reduced_disclosure")
     if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
         lean.append("HostSoundness")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
         lean.append("merge_candidate")
+    if touches(changed, REFUSAL_INPUTS) and "composition/stopped_attempt" not in lean:
+        lean.append("composition/stopped_attempt")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project not in lean:
@@ -418,20 +529,58 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     references = touches(changed, REFERENCE_INPUTS)
     if references:
         lean.extend(p for p in ("relational", "composition/reference_cohort", "merge_candidate") if p not in lean)
+    if touches(changed, FOLD_INPUTS):
+        for project in ("relational", "composition/reduced_disclosure"):
+            if project not in lean:
+                lean.append(project)
+    if touches(changed, ANSWER_LINE_INPUTS) and "composition/durable_answers" not in lean:
+        lean.append("composition/durable_answers")
     lean.sort()
     ranked = touches(changed, RANKED_COHORT_INPUTS)
     split = touches(changed, SPLIT_INPUTS)
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
              if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")]
+    if "relational" not in verus and touches(changed, FOLD_INPUTS):
+        verus.append("relational")
+    if "exact_sum" not in verus and "crates/worth-value/src/summary.rs" in changed:
+        verus.append("exact_sum")
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
              if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")
              or (references and track in ("host", "relational"))]
-    if split and "relational" not in quint:
-        quint.append("relational split-lineage")
+    if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS) and "relational" not in verus:
+        verus.append("relational")
+    if touches(changed, GROUP_INPUTS):
+        lean = sorted(set(lean) | {"relational", "composition/grouped_settlement"})
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational group-reads")
+    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/view/effect_line.rs",
+                         "crates/worth-relational/src/kernel/job_admission.rs")):
+        if "job_admission" not in verus:
+            verus.append("job_admission")
+        if "AdmissionSoundness" not in lean:
+            lean.append("AdmissionSoundness")
+            lean.sort()
+        if "jobs-external-admission" not in quint:
+            quint.append("jobs-external-admission")
+    if touches(changed, SPLIT_INPUTS):
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational split-lineage")
+    if touches(changed, CUTOFF_INPUTS):
+        for project in ("HostSoundness", "composition/asked_answers"):
+            if project not in lean:
+                lean.append(project)
+        if "query_host" not in verus:
+            verus.append("query_host")
+        if "host" not in quint:
+            quint.append("host child-cutoff")
     return lean, verus, quint
 
 

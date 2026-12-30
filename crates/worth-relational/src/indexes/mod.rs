@@ -32,7 +32,7 @@ use worth_value::Value;
 
 pub use crate::schema::IndexQuery;
 pub(crate) use corpus::corpus_error;
-pub(crate) use group::{Contribution, GroupEdit};
+pub(crate) use group::{key_bytes, Contribution, GroupEdit};
 pub(crate) use images::{crossings, reading_crossings, stage_crossings};
 pub(crate) use neighbor::IndexedEntry;
 pub(crate) use probe::IndexProbe;
@@ -44,22 +44,22 @@ pub(crate) use worth_value::KeyRange;
 
 use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
+use crate::schema::ReductionSlot;
 use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
 use empty::EmptySlots;
-use group::GroupSlot;
 use interval::IntervalSlot;
 pub(crate) use interval::{interval, interval_of};
 pub(crate) use multikey::keys_of;
 use multikey::MultikeySlot;
+pub(crate) use ordered::entity_bounds;
 use ordered::OrderedIndex;
-pub(crate) use ordered::{entity_bounds, key_over_budget};
 use spatial::{GridIndex, Grids};
 use text::TextIndex;
 
 #[derive(Clone)]
 enum IndexSlot {
-    GroupSum(Arc<GroupSlot>),
+    Reduction(Arc<ReductionSlot>),
     Ordered(Arc<OrderedIndex>),
     Spatial(Arc<GridIndex>),
     Grids(Arc<Grids>),
@@ -91,7 +91,7 @@ impl IndexedChange<'_> {
             IndexDecl::Ordered { field, .. } => changed(field),
             IndexDecl::Interval { low, high, .. } => changed(low) || changed(high),
             IndexDecl::Text { .. }
-            | IndexDecl::GroupSum { .. }
+            | IndexDecl::Reduction { .. }
             | IndexDecl::Spatial { .. }
             | IndexDecl::Multikey { .. } => true,
         }
@@ -145,7 +145,7 @@ impl IndexSet {
         }
         Ok(match *decl {
             IndexDecl::Text { field, .. } => fields.get(field).cloned().into_iter().collect(),
-            IndexDecl::GroupSum { .. }
+            IndexDecl::Reduction { .. }
             | IndexDecl::Ordered { .. }
             | IndexDecl::Spatial { .. }
             | IndexDecl::Interval { .. }
@@ -179,8 +179,12 @@ impl IndexSet {
                 .get(position)
                 .ok_or(Error::Corrupt("index slot count"))?;
             match (decl, slot) {
-                (IndexDecl::GroupSum { aspect, unit, .. }, IndexSlot::GroupSum(index))
-                    if index.binding == GroupSlot::binding(schema, position, *aspect, unit)? => {}
+                (IndexDecl::Reduction { aspect, unit, .. }, IndexSlot::Reduction(index))
+                    if index.binding
+                        == ReductionSlot::binding(schema, position, *aspect, unit)? =>
+                {
+                    index.attach(schema.reduction(*aspect)?, &self.pages)?;
+                }
                 (IndexDecl::Spatial { aspect }, IndexSlot::Spatial(_) | IndexSlot::Grids(_))
                     if schema.aspect(*aspect)?.spatial_partition().is_some()
                         == matches!(slot, IndexSlot::Grids(_)) => {}
@@ -240,9 +244,13 @@ impl IndexSet {
         empty: &mut EmptySlots,
     ) -> Result<IndexSlot, Error> {
         Ok(match *decl {
-            IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(Arc::new(
-                GroupSlot::new(GroupSlot::binding(schema, position, aspect, unit)?, pages),
-            )),
+            IndexDecl::Reduction { aspect, unit, .. } => {
+                IndexSlot::Reduction(Arc::new(ReductionSlot::new(
+                    ReductionSlot::binding(schema, position, aspect, unit)?,
+                    None,
+                    None,
+                )))
+            }
             IndexDecl::Ordered { .. } => empty.ordered(pages),
             IndexDecl::Spatial { aspect }
                 if schema.aspect(aspect)?.spatial_partition().is_some() =>
@@ -272,8 +280,8 @@ impl IndexSet {
                 .transpose()
         };
         match (decl, slot) {
-            (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => {
-                Arc::make_mut(index).update(changes.iter())?
+            (IndexDecl::Reduction { aspect, .. }, IndexSlot::Reduction(index)) => {
+                *index = Arc::new(index.update(schema.reduction(*aspect)?, pages, changes)?)
             }
             (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
                 Arc::make_mut(index).update(changes.iter().map(|change| {

@@ -3,7 +3,7 @@
 //! Every check-only `compile_fail` UI fixture lives in one `trybuild::TestCases`
 //! without `.pass()` entries, so `trybuild` runs a single parallel
 //! `cargo check --bins --keep-going` pass instead of dozens of serialized
-//! manifests and full `cargo build` passes. The three post-monomorphization
+//! manifests and full `cargo build` passes. The post-monomorphization
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
@@ -22,7 +22,9 @@ use std::path::Path;
 
 const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
 
-const BUILD_UI_FILES: [&str; 6] = [
+const BUILD_UI_FILES: [&str; 8] = [
+    "summary_past_wire_bound.rs",
+    "reduce_latest_movement.rs",
     "byte_uses_of_a_canonical_field.rs",
     "pinned_loan.rs",
     "display_turn.rs",
@@ -31,8 +33,11 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 126] = [
+const CHECK_ONLY_UI_FILES: [&str; 132] = [
     "undeclared_target.rs",
+    "leaf_field_of_another_row.rs",
+    "reduced_over_another_group.rs",
+    "summary_without_eq.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
@@ -70,6 +75,9 @@ const CHECK_ONLY_UI_FILES: [&str; 126] = [
     "reach_row_of_another_table.rs",
     "reach_must_use.rs",
     "shown_private.rs",
+    "act_on_reviewed_action.rs",
+    "act_reviewed_on_latest_action.rs",
+    "forge_reviewed_head.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
     "undo_without_head.rs",
@@ -214,4 +222,22 @@ fn authored_keys_pending_targets_and_free_relations_compile() {
         draft.relate::<Related>(page, page)
     }
     let _ = (publish, relate);
+}
+
+#[path = "ui/parts/mod.rs"]
+mod parts;
+
+#[test]
+fn part_actions_accept_only_their_declared_basis() {
+    use parts::{App, Apply, Edit, Model};
+    use worth_query_host::{Error, Run, RunKey, Session};
+    fn edit(app: &Session<App>, key: RunKey) -> Result<(), Error> {
+        let session = app.part::<Model>();
+        let who = session.principal();
+        session.act::<Edit, _>(Run::Fresh, who, None, |_| Ok(()))?;
+        let shown = session.durable_shown()?;
+        session.act_reviewed::<Apply, _>(shown.head(), key, who, None, |_| Ok(()))?;
+        Ok(())
+    }
+    let _ = edit;
 }

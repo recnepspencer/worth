@@ -32,7 +32,7 @@ pub(super) fn digest(
             continue;
         };
         let position = schema.group_slot(aspect)?;
-        let Some(IndexDecl::GroupSum { unit, .. }) = schema.indexes().get(position) else {
+        let Some(IndexDecl::Reduction { unit, .. }) = schema.indexes().get(position) else {
             return Err(Error::Schema("missing measured floor input"));
         };
         let hash = Derivation::new(Domain::InvariantSet)

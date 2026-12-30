@@ -12,6 +12,26 @@ MUTANTS = (
 )
 
 
+LINE_MUTANTS = (
+    ("compare endpoints only", "steps.any differs",
+     "steps.getLast?.map Step.old != steps.head?.map Step.new"),
+    ("drop Area", "| .area => s.old != s.new", "| .area => false"),
+    ("follow second parent blindly", "if !restamp && logged then", "if true then"),
+    ("restamp imports evidence", "if !restamp && logged then", "if logged then"),
+    ("accept missing history", "| none => .foreignLine", "| none => .current"),
+    ("checked place hides newer changes", "prior || retired newer", "prior"),
+)
+
+
+CASE_MUTANTS = (
+    ("ignore changed output", "b.producer, b.diameter,", "b.producer, 0,"),
+    ("include branch head", "b.producer, b.diameter,", "b.producer + b.head, b.diameter,"),
+    ("preview answers only", "answers.all (current now)", "true"),
+    ("permit deadline equality", "&& now < b.deadline", "&& now ≤ b.deadline"),
+    ("count duplicate signer", "then signers.eraseDups", "then signers"),
+)
+
+
 def build(project):
     return subprocess.run(["lake", "build"], cwd=project, capture_output=True, text=True)
 
@@ -25,17 +45,24 @@ with tempfile.TemporaryDirectory() as tmp:
     clean = build(project)
     if clean.returncode:
         raise SystemExit(clean.stdout + clean.stderr)
-    file = project / "FrozenClass.lean"
-    original = file.read_text()
-    line = original[:original.index("theorem write_vector")].count("\n") + 1
-    for label, anchor, replacement in MUTANTS:
-        if original.count(anchor) != 1:
-            raise SystemExit(f"stale anchor for {label}")
-        file.write_text(original.replace(anchor, replacement))
-        result = build(project)
-        log = result.stdout + result.stderr
-        failure = log.partition(f"error: FrozenClass.lean:{line}:")[2]
-        if not (result.returncode and "Tactic `decide` proved" in failure and "is false" in failure):
-            raise SystemExit(f"{label} lacked a vector counterexample\n{log}")
-        print(f"killed: {label}")
-    print(f"{len(MUTANTS)}/{len(MUTANTS)} killed by counterexamples")
+    for module, witness, mutants in (
+        ("FrozenClass", "write_vector", MUTANTS),
+        ("AnswerLine", "line_vector", LINE_MUTANTS),
+        ("ApprovedCase", "case_vector", CASE_MUTANTS),
+    ):
+        file = project / f"{module}.lean"
+        original = file.read_text()
+        line = original[:original.index(f"theorem {witness}")].count("\n") + 1
+        for label, anchor, replacement in mutants:
+            if original.count(anchor) != 1:
+                raise SystemExit(f"stale anchor for {label}")
+            file.write_text(original.replace(anchor, replacement))
+            result = build(project)
+            log = result.stdout + result.stderr
+            failure = log.partition(f"error: {module}.lean:{line}:")[2]
+            if not (result.returncode and "Tactic `decide` proved" in failure and "is false" in failure):
+                raise SystemExit(f"{label} lacked a vector counterexample\n{log}")
+            print(f"killed: {label}")
+        file.write_text(original)
+    total = len(MUTANTS) + len(LINE_MUTANTS) + len(CASE_MUTANTS)
+    print(f"{total}/{total} killed by counterexamples")

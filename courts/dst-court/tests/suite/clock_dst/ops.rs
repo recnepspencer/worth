@@ -176,9 +176,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     // Past the second on the home's clock, whatever the wall says: a wall
     // stepped back below the latch must first catch up with it.
     let behind = u64::try_from(before - clock.now_micros()).unwrap_or(0);
-    let head = session
-        .expected_head()
-        .expect("read the head before writing");
+    let head = session.branch_head().expect("read the head before writing");
     let written = session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             if late {
@@ -189,9 +187,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
         .and_then(Acted::executed);
     if written.is_err() {
         assert_eq!(
-            session
-                .expected_head()
-                .expect("read the head after refusal"),
+            session.branch_head().expect("read the head after refusal"),
             head,
             "a refused write moved the head"
         );

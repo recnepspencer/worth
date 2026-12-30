@@ -158,7 +158,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         assert_eq!(adopted.summary(), "Move bolt");
         session
             .history()
-            .undo(&session.expected_head().unwrap())
+            .undo(&session.branch_head().unwrap())
             .unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });

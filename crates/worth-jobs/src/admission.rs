@@ -106,7 +106,10 @@ where
             None => None,
         };
         let landed = match self.staging {
-            Some(policy) => self.quarantine(policy, key, &event, reply),
+            Some(policy) => {
+                let digest = InboxKey::of_content(self.provider, entry.body()).to_bytes();
+                self.quarantine(policy, key, &event, digest, reply)
+            }
             None => self.land(key, &event, reply),
         };
         match landed {
@@ -180,16 +183,17 @@ where
             .session(self.integration)?
             .with_purpose(Some(H::PURPOSE));
         let acted =
-            session.try_act::<H::Admit, _, Error>(Run::Fresh, self.integration, None, |d| {
-                match opened(d, &reads)? {
+            <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<H::Admit>>::direct(
+                &session,
+                |d| match opened(d, &reads)? {
                     Opened::Owed(inbox) => {
                         (self.admit)(d, event)?;
                         book(d, inbox, (&reads, reply), None)
                     }
                     Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
                     Opened::Settled(status) => Ok((status, None)),
-                }
-            })?;
+                },
+            )?;
         Ok(acted.executed()?.0)
     }
 

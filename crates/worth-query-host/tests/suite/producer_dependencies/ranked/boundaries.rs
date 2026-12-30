@@ -50,7 +50,7 @@ fn cross_boundary(read: Peer) {
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
-    assert_eq!(pin.produced::<Posted, _>(subject).unwrap(), Some(1));
+    assert_eq!(pin.produced::<Posted>(subject).unwrap(), Some(1));
     let moved =
         session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(other, Entry::POSITION, 20));
     assert!(
@@ -124,7 +124,7 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        session.pin().unwrap().produced::<Balance, _>(id).unwrap(),
+        session.pin().unwrap().produced::<Balance>(id).unwrap(),
         Some(7)
     );
     session
@@ -132,7 +132,7 @@ fn a_caught_pending_output_still_waits_for_its_producer() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        session.pin().unwrap().produced::<Balance, _>(id).unwrap(),
+        session.pin().unwrap().produced::<Balance>(id).unwrap(),
         Some(9)
     );
 }

@@ -9,6 +9,7 @@ fn forge(job: JobId) -> JobLeaseToken {
         effect: 1,
         generation: 1,
         job,
+        family: None,
     }
 }
 

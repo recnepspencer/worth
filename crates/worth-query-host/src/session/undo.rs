@@ -14,7 +14,7 @@ use super::Session;
 
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::Standing;
-use crate::{Error, ExpectedHeadToken, RedoKind, RedoOffer, Unknown};
+use crate::{BranchHead, Error, RedoKind, RedoOffer, Unknown};
 use worth_home::ForkNote;
 
 /// The session's history-tree operations.
@@ -35,7 +35,7 @@ impl<'s, P: worth_query_decl::WorthProgram> SessionUndo<'s, P> {
         Ok(HistoryStep::Selected { line, head })
     }
 
-    fn source(&self, from: &ExpectedHeadToken) -> Result<(), Error> {
+    fn source(&self, from: &BranchHead) -> Result<(), Error> {
         let branch = self.session.branch()?;
         if from.branch() != branch {
             return Err(Error::HeadMoved { branch });
@@ -87,7 +87,7 @@ impl<'s, P: worth_query_decl::WorthProgram> SessionUndo<'s, P> {
     }
 
     /// Rewind exactly the group at the observed head, keeping its future.
-    pub fn undo(&self, from: &ExpectedHeadToken) -> Result<HistoryStep, Error> {
+    pub fn undo(&self, from: &BranchHead) -> Result<HistoryStep, Error> {
         self.source(from)?;
         let line = from.branch();
         self.may_move(line)?;
@@ -104,7 +104,7 @@ impl<'s, P: worth_query_decl::WorthProgram> SessionUndo<'s, P> {
 
     /// Every visible continuation of the observed head, with both heads
     /// from one root. An unreadable line hides even a change of head.
-    pub fn redo_choices(&self, from: &ExpectedHeadToken) -> Result<Vec<RedoOffer>, Error> {
+    pub fn redo_choices(&self, from: &BranchHead) -> Result<Vec<RedoOffer>, Error> {
         self.source(from)?;
         let core = &self.session.inner.core;
         core.require_open()?;
@@ -120,7 +120,7 @@ impl<'s, P: worth_query_decl::WorthProgram> SessionUndo<'s, P> {
     }
 
     /// Continue the observed head or ask the caller to choose a future.
-    pub fn redo(&self, from: &ExpectedHeadToken) -> Result<HistoryStep, Error> {
+    pub fn redo(&self, from: &BranchHead) -> Result<HistoryStep, Error> {
         let choices = self.redo_choices(from)?;
         match choices.as_slice() {
             [only] => self.redo_to(only),

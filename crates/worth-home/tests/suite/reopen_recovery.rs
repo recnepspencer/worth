@@ -264,9 +264,9 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     home.act(next, |tx| Ok(label(tx, "next", 4))).unwrap();
     home.adopt_gesture(next, ReplayActor::System, None).unwrap();
     // The adoption from before the crash still rewinds to its parent.
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(
-        home.undo(&home.expected_head(MAIN).unwrap(), None)
+        home.undo(&home.branch_head(MAIN).unwrap(), None)
             .unwrap()
             .commit(),
         Some(parent)

@@ -38,7 +38,7 @@ pub use derived::{DerivedOutput, Order};
 pub use disclosure::{ActionSubject, CoDisclosed, CoDisclosure};
 pub use error::Error;
 pub use gate::{CheckReads, GateDecl, GateLanding, GateReads, GateRefusal, RefMove};
-pub use group::{contribution, install_group, GroupProjection};
+pub use group::{contribution, install_group};
 pub use index::{validate_indexes, IndexDecl};
 pub use invariant::{
     ChangeInputs, ChangedRow, FollowHop, InvariantFollow, InvariantReads, InvariantRefusal,

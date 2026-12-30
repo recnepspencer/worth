@@ -139,6 +139,7 @@ impl ProgramDecl {
             // Checked above; they read and write the schemas below.
             queries: _,
             producers: _,
+            reductions: _,
             indexes: _,
             rules: _,
             abilities: _,

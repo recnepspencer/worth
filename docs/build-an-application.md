@@ -1,7 +1,7 @@
 # Build an application
 
 This guide builds a small project planner on WORTH v2. It covers declaring a
-program, opening a home, granting rights, writing through the one write door,
+program, opening a home, granting rights, writing declared actions,
 reading through the one read door, keeping a view live, and branching and
 merging. Every call shown here is exported by `worth-query-decl` or
 `worth-query-host`, and the code blocks have been compiled against `master`.
@@ -194,6 +194,22 @@ Rows outside the subject's co-disclosure class appear absent, and the
 consuming output must protect all fields the upstream output protects.
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
+
+Declare a domain refusal with `refusal = HoldRefusal` on `WorthProducer`.
+Omitting it sets `WorthProducer::Refusal` to the uninhabited `NoRefusal`.
+Derive `Clone, Debug, ProducerRefusal` on the refusal enum, give it a
+`#[worth(namespace = "bank.hold")]`, and give each variant a message such
+as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
+`AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
+evidence. Messages are for display. Implicit tags are zero-based in
+declaration order, so keep that order stable or declare explicit tags.
+The declaration names the type. Host callback and error delivery still
+use the existing producer protocol.
+
+For stored checks, `Verdict<P, R>` carries proof or refusal evidence.
+`CheckVerdict::from_disclosed` maps a withheld answer to `NotRun`.
+Combine results with `worst` starting at `NotApplicable`. Only disclosed
+`Proved` evidence can supply a pass.
 
 Bump a required producer's `version` (default `1`) when its computation
 changes. Home binds that version to the stored declarations because recovery
@@ -394,11 +410,11 @@ impl AssemblyRead {
     }
 
     pub fn model(&self) -> ModelRead {
-        ModelRead::new(self.at.part::<ModelPart>())
+        ModelRead::new(self.at.program_part::<ModelPart>())
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance, _>(seat)
+        self.at.produced::<Clearance>(seat)
     }
 }
 ```
@@ -422,7 +438,7 @@ let (home, _) = Home::<ComposedCadApp>::builder(media, config)
     .part::<ModelPart>(install_model)
     .open()?;
 let session = home.session(actor)?;
-let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
+let assembly = AssemblyRead::new(session.pin()?.program_part::<AssemblyPart>());
 let gap = assembly.clearance(seat)?;
 let diameter = assembly.model().diameter(body)?;
 ```
@@ -879,7 +895,10 @@ elects another owner, restores revoked rights or reactivates a suspended
 principal. Write application data separately through an authorized action.
 
 Alongside `HomeId`, recovery requires the same declared program name,
-index definitions, physical slots and derived output ordinals. Assembly
+index definitions, physical slots and retained derived output ordinals.
+A release may append keyed producers in output ID order when their subjects,
+emitted tables and emitted relations are all new. Inserting an output before
+a retained slot would redirect stored targets and is refused. Assembly
 orders implicit probes by entity and key fields, then explicit and field
 indexes by declared name. It installs relations in name order and assigns
 formula and uniqueness outputs in entity name order. Moving these declarations
@@ -986,7 +1005,7 @@ rights on rows, and a row grant never lets a principal into a branch. To act
 on a branch, a principal needs both. Deny grants (`Grant::deny`) always win
 over allow grants. Groups are managed with `add_member` and `remove_member`.
 
-## 5. Write through `Session::act`
+## 5. Write through `Session::act` and `Session::act_reviewed`
 
 ```rust
 use worth_query_host::Run;
@@ -1022,6 +1041,49 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
   `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
+
+**Write what the reader reviewed.** Actions default to `basis = latest`.
+For an edit that requires the exact revision a reader saw, declare
+`basis = reviewed` and register the action in the program or part.
+
+```rust
+#[derive(WorthAction)]
+#[worth(action = "planner.approve_cost", writes(Task), basis = reviewed)]
+pub struct ApproveCost {}
+
+let shown = session.durable_shown()?;
+show_cost(shown.pin().view(task)?.cost)?;
+let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let result = session.act_reviewed::<ApproveCost, _>(
+    shown.head(), key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+)?;
+```
+
+You can also keep the head of the `Shown` offered by a live display.
+`act` accepts only latest actions and `act_reviewed` accepts only reviewed
+actions. With a custom refusal type use `try_act` or `try_act_reviewed`.
+Supply a canonical digest of every application input, including values
+captured by the closure. Only a request with no inputs can omit the digest.
+WORTH cannot infer captured values from a closure.
+
+**Retry after a restart.** Before submitting the write, save
+`let token = shown.review_token()?` with the original run key, subject and
+request inputs. Use a stable, secret `CursorKey` across opens. A new key
+invalidates outstanding tokens. On reconnect, select the same durable
+branch as the same principal and purpose, then recover the original review.
+
+```rust
+let reviewed = session.decode_reviewed_head(&token)?;
+let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let retry = session.act_reviewed::<ApproveCost, _>(
+    &reviewed, key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+)?;
+```
+
+The token authenticates the revision originally shown. Sampling a newer
+revision changes the request and can lead to `Acted::Conflict`. A matching
+receipt replays even after the original write moved the head. WORTH checks
+current permissions again before releasing the receipt.
 
 **Pre-execution approvals.** Declare the quorum on the action and include
 the action and its ability set in the program. Here two of three principals
@@ -1125,8 +1187,8 @@ cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
-A different input needs its own preview and approvals. A stored field
-change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+A different input needs its own preview and approvals. By default a stored
+field change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
 of a committed request returns its original receipt. A fresh attempt
 cannot spend the plan twice, even after undo.
 
@@ -1141,6 +1203,25 @@ When accounts are visible, an unmet author-separation rule can report
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `act_approved`.
+
+**Approving a typed case.** On a hand-written `WorthAction`, follow
+`.quorum(...)` with `.approves::<Basis>(&[Part::ROW_NAME])`. Define `Basis`
+as a versioned `WorthSchema` row and register
+`HomeBuilder::approval_case::<Release, Basis>(|reads, subject, input| ...)`
+at every open. Use the confined reader to build `CaseOutput::new(basis)`.
+Only changes in the canonical output, case identity, action, subject or
+input change this digest. A field read can change while its projection
+stays equal. `CaseChanged(field)` names a disclosed difference. Hidden or
+unavailable differences give `Unknown`.
+
+For each published analysis the case relies on, issue a reference with
+`snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
+Keep these references with the producer across opens. The executing
+reader must be able to verify each original answer line on the current
+branch. A retired answer blocks execution even when its value returns.
+`plan.deadline()` includes the earliest case or answer validity limit.
+Use a separate branch publication review for a merge. A case quorum
+alone cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
@@ -1262,8 +1343,14 @@ The host re-exports this type as `Work`. Pass the callback's child to
 `map_ordered` so nested maps stay on their current worker and share the
 request's budget, cancellation token and worker lease. Simultaneous outer
 maps share the Home's worker limit, including their calling threads. Idle
-requests hold no slots. Ordinary actions have no caller budget or
-cancellation token.
+requests hold no slots.
+
+Call `draft.limit_settlement(budget, stop)` inside an action to bound
+producer and invariant work and allow cancellation until publication
+admits the WAL cut. Repeated calls tighten the ceilings and keep every
+stop token. A stopped attempt publishes nothing. Once admitted, the
+operation completes under the usual durability and recovery rules.
+Actions without an explicit limit keep the platform defaults.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
@@ -1688,6 +1775,102 @@ therefore report two waves in total. Stage batches count separately.
 `max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
+### Produce one result per occupied group
+
+Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
+when each order needs a separate producer for every carrier and cutoff
+with at least one line. Declare the member row in the producer's reads.
+
+```rust,ignore
+#[derive(WorthGroup)]
+#[worth(group = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
+pub struct Wave;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.units", evaluation = fresh, required, reads(PickLine), output = u64)]
+pub struct Units;
+
+let builder = builder.produce::<Units, Wave>(|reads, wave| {
+    let mut units = 0;
+    for line in reads.members(&wave)? {
+        units += reads.field(line, PickLine::UNITS)?;
+    }
+    Ok(units)
+});
+
+let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
+```
+
+Declare `Units` among the program's producers. The group comes from the
+ordinary `produce` or `produce_rows` registration on a home or part.
+`GroupRef<Wave>` has an `owner()` and a typed tuple `key()`. A single
+field uses a one-element tuple such as `(carrier,)`. The callback can
+read the members of its own group in ascending entity ID order.
+
+Choose one to four open, ordered, required fields on the same child.
+Authored and emitted children both qualify. An ordered bound link to an
+emitted row can be a group field. Such a link remains ineligible for a
+`WorthKey`. The disclosure owner partitions every group, so two orders
+with the same carrier and cutoff have independent results.
+
+An empty address returns `None` for a visible owner. Removing the final
+member retires the group's outputs and name claims in that commit. Replacing
+all members in one commit preserves the group. Filling a previously
+committed empty address creates a fresh group. Use the producer's
+`settlement_stats` delta to inspect `group_key_visits` separately from
+callback executions. The [stockroom journey](../crates/worth-query-host/tests/suite/stockroom/waves.rs)
+also shows how to group an emitted row by a bound link.
+
+### Produce one result per connected component
+
+Use `WorthComponents` when the members of a group are connected by a
+changing set of links. Here each `Bin` is disclosed with a `Depot`.
+The plain `TransferLane` relation declares `from = Bin, to = Bin,
+same_partition`. Each lane connects its ends in both directions for this
+partition, regardless of its authored direction.
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.zone", of = Bin, joined_by(TransferLane))]
+pub struct Zone;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.cover", evaluation = fresh, required, reads(Bin), output = u64)]
+pub struct ZoneCover;
+
+let builder = builder.produce::<ZoneCover, Zone>(|reads, zone| {
+    Ok(reads.members(&zone)?.len() as u64)
+});
+if let Some(zone) = pin.component_of::<Zone>(bin)? {
+    let cover = pin.produced::<ZoneCover>(&zone)?;
+}
+```
+
+A `ComponentRef<Zone>` carries the disclosure `owner()` and the least
+mobile member as its `label()`. The callback gets members in ascending
+entity ID order. An isolated mobile bin forms a singleton. A missing,
+undisclosed or prescribed bin has no component. Use the ordinary
+`produce_rows` registration to emit rows, and key a bin's persistent
+name by that bin if it should survive a change of label.
+
+For two-ended authored rows, list the row and its endpoint fields in
+`joined_by`. A third field can control participation. For example,
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
+        joined_by(TransferLane, Mount(Mount::A, Mount::B, Mount::ACTIVE)))]
+pub struct Island;
+```
+
+Both ends are `EntityRef<Bin>` or `Option<EntityRef<Bin>>`. An empty end
+denotes world. The row and its live ends must share a disclosure owner.
+Use open fields and required booleans for the flags. A suppressed link,
+a world end or a grounded bin cannot bridge two mobile islands. Making a
+grounded bin mobile reconsiders its unchanged links in that same commit.
+The [stockroom zones](../crates/worth-query-host/tests/suite/stockroom/zones.rs)
+exercise these declarations, branch merging and name handoff.
+
 ### Give produced rows stable keys
 
 Declare a `WorthKey` and the exact owner field for each output. For an
@@ -1819,8 +2002,8 @@ publish that same settlement:
 ```rust
 let prepared = session.prepare_preview::<EditPart, _, _>(
     run, part.id(), None,
-    |draft| { draft.expect_head(&reviewed)?; draft.set(part, Part::DEPTH, depth) },
-    |_, head| head.produced::<Mesh, _>(part),
+    |draft| draft.set(part, Part::DEPTH, depth),
+    |_, head| head.produced::<Mesh>(part),
 )?;
 let acted = match prepared {
     PreparedPreview::Settled(mesh, staged) => {
@@ -2700,6 +2883,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   one snapshot. With a new pin, a sort-key edit can move a row across the
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
+- **Installed questions.** Register a reusable fresh producer with
+  `builder.recipe::<W>(...)` and call `pin.ask::<W>(question)?`.
+  Use `home.ask_persisted::<W>(&pin, question)?` for durable reuse.
+  See [installed questions](memoization.md#installed-questions) for
+  ordered child validation and domain refusals.
 - **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
@@ -2951,54 +3139,108 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
+- **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`
+  with a reusable reading that names a dedicated `[u8; 32]` evidence field
+  through `Reading::publishes`. It returns the result and an opaque `AnswerLine`.
+  In the next action on the same branch, write the result to its own field
+  and call `draft.set(row, Part::EVIDENCE, line.evidence_stamp())?`.
+  The stamp identifies the basis even when a new ask returns the same value.
+  The line retains the observations independently of the memo, without
+  holding a snapshot.
+  On a committed pin for the same reader, call
+  `pin.answer_standing(&mut line, work)?` with a compute job's work.
+  `Current` requires an unbroken history before the earliest observed deadline.
+  A changed observation yields `Retired`, reaching the deadline yields
+  `Expired`, and missing evidence or a cherry-picked copy yields `ForeignLine`.
+  A scope move retires a whole-relation reading when the relation epoch
+  changes. A field-only reading still compares the selected observations.
+  Calling `line.evict()` discards only the checked prefix. Inspection requires
+  branch read access and grants no publication authority.
 - **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
   The branch that wrote the source parent is shown only while readable.
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
-- **Durable review.** Capture `let (basis, snapshot) = session.durable_head_pin()?`
-  to export or review one durable head. Read from `snapshot` and pass `basis`
-  to `act_expected` to approve exactly that revision. For the token alone,
-  use `session.durable_expected_head()?`. Both refuse memory-only forks and
-  gestures with `Error::SpeculativeBranch`. After adoption, select the parent
-  to review the landed change. Use `session.is_speculative()?` or
-  `session.branches().is_speculative(branch)?` for UI hints only.
-- **Conditional actions.** Capture `let basis = session.expected_head()?`
-  when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
-  it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a
-  fresh action, `act_expected` and `try_act_expected` do this for you.
-  A different Home or branch, or a head move through publication (even
-  away and back), returns `Error::HeadMoved` without retrying, publishing
-  or consuming a new key. Review the changed head before resubmitting.
+- **Durable review.** `let shown = session.durable_shown()?` samples
+  `shown.pin()` and `shown.head()` together. Both this call and
+  `session.durable_branch_head()?` refuse memory-only forks and gestures
+  with `Error::SpeculativeBranch`. After adoption, select the parent to
+  review the landed change. A history position alone cannot authorize a write.
+- **Reviewed actions.** Pass `shown.head()` to `act_reviewed`. A new request
+  against a different Home or branch, or a head that moved through publication
+  (even away and back), returns `Error::HeadMoved` without rebasing, publishing
+  or consuming the key. Review the changed head before resubmitting.
 - **Retiring a draft branch.** Capture `session.branch()?`,
-  `session.expected_sharing()?` and `session.expected_head()?` while standing
+  `session.expected_sharing()?` and `session.branch_head()?` while standing
   on it, and refresh the head after your own commits. Switch away and call
   `branches().delete_expected(branch, &head, &sharing)?`. It deletes only
   that branch, never another that took its name. It refuses with
   `Error::HeadMoved` when someone committed, and `REL_SHARING_MOVED` when a
   grant on the branch was made or revoked. `branches().delete(name)?` deletes
   whatever holds the name now.
-- **Keyed retries.** WORTH binds the principal, action and subject. Include
-  all inputs and the complete reviewed basis in the request digest. Retry
-  an uncertain outcome with the identical key and request. After current
-  authorization, a matching receipt replays without entering the draft,
-  even after undo or a restart.
+- **Keyed retries.** Reviewed keys are scoped to the branch, principal and
+  purpose. WORTH binds the action, subject and reviewed position to the
+  request. Retry an uncertain outcome with the identical head, key and
+  payload digest. After current authorization, a matching receipt replays
+  before the head check without entering the draft, even after undo or a
+  restart. A different request under that key returns `Acted::Conflict`.
   `Acted::Executed(_, committed)` gives the same `committed.stamp()` as the
   `stamp` in `Acted::Replayed`. This identifies the original WAL publication.
   Read current state separately. Branch policy determines durability.
   A fresh action that wrote nothing returns `Stamp::ZERO`.
 
+### Define an ordered summary
+
+Use `worth_query_decl::WorthSummary` for a total, associative fold in key
+order. Provide an identity and 3 to 16 samples that cover extremes and ties.
+`validate_summary::<S>()` checks both identities, every sample triple and
+the declared payload bound of at most 1,024 bytes. `ExactSum<Unit>::of(i64)`
+counts members and accumulates in `i128`. Give each unit a distinct
+`WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
+when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
+operand withholds the entire answer.
+
+### Fold a value along an acyclic relation
+
+Use `worth_query_decl::FoldLaw` to describe a local contribution with
+`node(row)` and the effect of one line with `edge(line, child)`. The default
+edge passes the child's summary through. Both endpoints must have the same
+table. Lines combine in line ID order for identified relations and target ID
+order for plain relations.
+
+A bolt shared by two brackets is evaluated once. If the kit uses two of
+one bracket and three of the other, and they require five and seven bolts,
+the total is `2 × 5 + 3 × 7 = 31`. To count each distinct class once, use a
+bounded set such as a bitset with union. To interpret a weighted fold as
+an exploded parts list, the edge transform must preserve the identity and
+distribute over combine. Sticky overflow followed by a zero quantity can
+break that law.
+
+Implement `FoldDisclosure` on the same declaration. Its `MODE` selects
+one `FoldMode`.
+
+| Mode | What the reader can learn |
+|---|---|
+| `Default` | Hidden targets are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
+| `WithheldTargets { reason }` | A hidden target also withholds the answer. Only the presence of a hidden target enters the reader's evidence. |
+| `Releases { reason }` | Protected inputs contribute to a summary of at most eight payload bytes per authorized key. The result gives no list of keys or descendants. |
+
+The platform driver accepts projected inputs and prior node answers.
+When a node's answer stays equal, its parents can reuse their evidence.
+Recomputing a kit with 5,000 lines still combines all 5,000 contributions.
+The declaration laws are available now. Host registration and pinned
+reads belong to the installed-question integration.
+
 ### Read an account's pocket in cents
 
-For a bank program with an `Account` owner, put `Allocation` in the program's
-entities and `ByPocket` in its indexes. The owner reference is immutable.
-All three fields must be open, single-valued stored fields. A required
-producer can emit the entire child entity through `produce_rows` with
-the same disclosure owner by declaring `via = account` and an emission key. Its replacements and retractions update the
-same index. Individual formula or derived fields and raw relation edges
-cannot supply these group inputs. Bucket and
-amount are exactly `i64`. Pick one fixed unit for the amount field.
+Declare the co-disclosed child in `entities` and the reduction in
+`reductions`. Keys and ordering fields must be open. Leaves can include
+protected local scalar fields. When a reader lacks the owner or any
+required field, the reduction withholds the entire answer before checking
+for members. A required producer can emit the child using `produce_rows`
+with the same disclosure owner and an emission key. Replacements and
+retractions update the same tree.
 
 ```rust
 #[derive(WorthSchema)]
@@ -3009,23 +3251,34 @@ pub struct Allocation {
     pub usd_cents: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-        group_sum(account, pocket, usd_cents), unit = "bank.usd_cent")]
+#[derive(WorthGroup)]
+#[worth(group = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "bank.usd_cent")]
+pub struct Cents(pub i64);
+
+#[derive(WorthReduction)]
+#[worth(reduction = "bank.by_pocket", group = Pockets,
+        leaf(Allocation::USD_CENTS), summary = ExactSum<Cents>)]
 pub struct ByPocket;
 
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
-    -> Result<(u64, i128), worth_query_host::Error>
+    -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    let total = session.pin()?.group_total::<ByPocket>(account, 7)?;
-    Ok((total.count(), total.sum()))
+    session.pin()?.reduced::<ByPocket>(&Pockets::of(account, (7,)))
 }
 ```
 
-A zero-cent allocation counts as a member. An empty pocket of a visible
-account returns `(0, 0)`. A missing or hidden account gives `NotFound`.
-The class must disclose every allocation with its account. For a selection
-that can hide individual members, use a disclosed query instead.
+A zero-cent allocation counts as a member. A complete empty pocket has
+`total() == Some((0, 0))`. A missing or hidden owner gives
+`Reduced::Undisclosed`. To fold in posting order, add
+`ordered_by = Allocation::POSTED` for a stored posting field. Ties use the
+immutable member id. A custom summary implements `ReductionLeaf<T>` for
+one field or the corresponding tuple for several fields. Declare
+`reductions(ByPocket)` on a required producer to use
+`reads.reduced::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
 
 A pin acquired at the head retains its original cents across a price or
 pocket edit. Membership changes, a rewind (even undo followed by redo),
@@ -3035,12 +3288,12 @@ Never substitute today's balance for an unavailable historical one.
 
 ### Keep every pocket nonnegative
 
-Add the floor to the program’s existing rules list. The index must be a
-declared `group_sum` over the same co-disclosed class.
+Add the floor to the program’s existing rules list. Use an open signed
+reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust
 // Inside worth_program!
-indexes: [ByPocket],
+reductions: [ByPocket],
 rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
 ```
 
@@ -3095,11 +3348,11 @@ fn withdraw(
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<Teller, _, Withdrawal>(
         Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.group_total::<ByPocket>(account, 7)?.sum() < 60 {
+            if w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1 < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.group_total::<ByPocket>(account, 7)?.sum())
+            Ok(w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1)
         },
     )
 }
@@ -3591,9 +3844,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
-- **Undo and history.** Take `let (seen, pin) = session.durable_head_pin()?`
-  and show `pin.commit_log(None, limit)?`. Pass that token to
-  `session.history().undo(&seen)?` or `session.history().redo(&seen)?`.
+- **Undo and history.** Take `let shown = session.durable_shown()?`
+  and show `shown.pin().commit_log(None, limit)?`. Pass
+  `let seen = shown.head().position()` to `session.history().undo(seen)?`
+  or `session.history().redo(seen)?`.
   For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
   `selected` is false. Keep its head or the write's `Committed::head()`
@@ -3844,8 +4098,11 @@ The Home owner calls `home.fork_feature(&session, "design")?` and
 `session.branches().switch(branch)?` before the normal enqueue action.
 The source must permit the fork and already support dispatch. Give this
 authority only to a branch trusted with external effects and shared keyed
-records. Ordinary forks remain previews. Job identity is per branch,
-kind and input. Use `JobId::of::<J>(branch, &input)?` for lookup.
+records. Ordinary forks remain previews. Job identity binds the branch, kind and asking row.
+Keep the ID returned by enqueue. Asking again creates a fresh ID even for
+equal input. Use `jobs.status(&viewer, job)?` and `jobs.watch(job, &viewer,
+wake)?` as the requester with current read and entry rights on the origin.
+Other viewers receive `UnknownJob` for either operation.
 
 The worker's agent needs `Enter` and `Read` on that branch for the job's
 purpose. The signed lease exposes `origin()`. Direct admission writes
@@ -3872,12 +4129,12 @@ let source = worth_query_host::EffectField::new(document, Document::DATA);
 let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
 ```
 
-Keep the returned job ID. It commits to the ordered fields and their content
-digests. Replacing an attachment changes the ID for a new request. Retries
-of the original job keep the original bytes. Enqueue requires the requester
-and the agent acting for the job's purpose to see the source. Clearing the
-field leaves the original bytes available to the job. Deleting the source
-row or withdrawing access stops subsequent reads.
+The requester and the agent acting for the job's purpose must both see
+the source. Changing or clearing a bound field retires the request even
+if you restore its original bytes. Workers receive `JobEnded` on a
+withdrawn question. Direct admission checks the origin through publication.
+Landing a staged result checks both origin history and the resolved merge
+under current authority, even after the worker lease expires.
 
 The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
 to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
@@ -3930,7 +4187,63 @@ jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
 })?;
 ```
 
-Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+For a packed output family, set `JobLimits::family` to
+`Some(FamilyLimits { max_parts: 256, max_part_bytes: 4 << 20, max_bytes: 1 << 30 })`.
+The lease signs these logical ceilings. Allow for framing separately in
+`max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
+`(1 << 30) + 65536` wire bytes fit 256 full 4 MiB parts in groups of 15.
+One pack takes one upload slot. Count the encoded column, including its
+type framing, against the logical limit.
+
+Declare a class root and its typed parts with `WorthSchema`.
+
+```rust,ignore
+#[derive(WorthSchema)]
+#[worth(entity = "solver.field", family = Tile)]
+pub struct Field {
+    pub manifest: FamilyManifest,
+    pub active: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "solver.tile", part_of = Field, key(step, region))]
+pub struct Tile {
+    pub owner: EntityRef<Field>,
+    pub step: u32,
+    pub region: u32,
+    pub nodes: u64,
+    #[worth(payload)]
+    pub data: Option<BlobField<StressField>>,
+}
+```
+
+Implement `worth_jobs::FamilyJob` for the job with `type Answer = Field`.
+The admission action declares writes to `JobRun`, `Field` and `Tile`.
+Derive `scope` and the sorted `layout` of `((step, region), (nodes,))` entries
+from the dispatched input. The `answer` function receives that input,
+the worker's output and the sealed manifest. Return the active owner with
+that manifest. A scalar key can be a `u32` or `u64`. A pair uses two `u32`
+fields in declaration order within `key(...)`.
+
+Workers call `Parts::<Field>::pack(&[((step, region), payload)])?` for
+each sorted group of up to 256 entries. Upload through the ordinary job
+blob route and include every returned handle once. Finish locally with
+`jobs.complete_with::<Solve>(token, &output, Parts::new(handles))?`.
+For remote workers use `Parts::<Field>::new(handles).encode::<Solve>(&output)?`
+as the completion output and mount
+`jobs.completions().family::<Solve>()?.mount(&mut router)?`.
+
+Import `worth_jobs::ReadPin` on a pin or shown review. Use
+`pin.parts::<Tile>(owner, (step, 0)..=(step, u32::MAX))?` for metadata
+and `pin.part::<Tile>(owner, (step, region))?` to decode one payload.
+Call `require_family(&pin, owner)?` before relying on the entire result.
+Use `draft.retire_family(owner)?` to retire the owner and its parts together.
+Keep selected payloads for `historical_part::<Tile>` inspection. Optional
+slots allow `release_parts(draft, owner, &keys)?` in sorted key order.
+The directory retains their identities. Earlier pins and retained history
+continue to hold the corresponding bytes.
+
+For ordinary jobs mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
 Before starting the server, set `HttpLimits::max_body_bytes` to at least
 `router.required_body_bytes()`. Startup rejects smaller budgets. This
 includes 8194 bytes of framing for the largest upload and a separate
@@ -3947,7 +4260,8 @@ encoded output. Set `JobLimits::max_completion_bytes` for a smaller limit.
 ### Quarantine AI and bulk intake on staging branches
 
 Declare `AdmissionMode::StagingBranch` to keep a job result on a separate
-intake until reviewed. Its target is the issuing branch. A staged webhook
+intake until reviewed. Declare `basis = reviewed` on the staged admission
+action. Direct admission uses a latest action. The job targets the issuing branch. A staged webhook
 targets `MAIN`. The following example reviews a job issued on `MAIN`.
 
 ```rust

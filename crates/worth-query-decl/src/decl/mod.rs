@@ -13,6 +13,8 @@ mod formula;
 mod index;
 mod linked;
 mod producer;
+mod reduction;
+pub use reduction::ReductionDecl;
 mod projection;
 mod query;
 mod record;
@@ -23,8 +25,8 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    ActionDecl, ActionWrite, Composes, EffectPosture, Reads, WorthAction, WritableField, Writes,
-    WritesField,
+    ActionDecl, ActionWrite, Composes, EffectPosture, Latest, Reads, Reviewed, WorthAction,
+    WritableField, Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
@@ -38,10 +40,11 @@ pub use entity::{
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaRead, FormulaRefusal};
-pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
+pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::LinkedInput;
 pub use producer::{
-    Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,
+    Answer, Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint,
+    WorthProducer, WorthQuestion, WorthRecipe,
 };
 pub use projection::WorthProjection;
 pub use query::{

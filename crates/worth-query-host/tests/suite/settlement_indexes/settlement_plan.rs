@@ -80,8 +80,8 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<B, _>(id).unwrap(), Some(2));
-    assert_eq!(pin.produced::<Y, _>(id).unwrap(), Some(6));
+    assert_eq!(pin.produced::<B>(id).unwrap(), Some(2));
+    assert_eq!(pin.produced::<Y>(id).unwrap(), Some(6));
     let report = receipt.derived();
     assert_eq!(report.max_in_flight, workers.min(2));
     assert_eq!(report.settlement_waves, 2);
@@ -151,7 +151,7 @@ fn a_clean_bridge_still_waits() {
     s.act::<Write, _>(Run::Fresh, who, None, |d| d.set(id, Source::SUPPORT, 5))
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<C, _>(id).unwrap(), Some(15));
+    assert_eq!(s.pin().unwrap().produced::<C>(id).unwrap(), Some(15));
     assert_eq!(*calls.lock().unwrap(), [5]);
 }
 
@@ -249,12 +249,7 @@ fn the_last_deletion_empties_the_range() {
                     .and_then(Acted::executed)
                     .unwrap();
             }
-            let seen = s
-                .pin()
-                .unwrap()
-                .produced::<Count, _>(track)
-                .unwrap()
-                .unwrap();
+            let seen = s.pin().unwrap().produced::<Count>(track).unwrap().unwrap();
             let runs = calls[0].swap(0, SeqCst);
             trace.push(format!(r##"    {{ "#meta": {{ "index": {} }}, "seen": {{ "#bigint": "{seen}" }}, "runs": {{ "#bigint": "{runs}" }} }}"##,i+1));
             answers.push(seen);
@@ -291,10 +286,7 @@ fn an_empty_range_is_still_a_dependency() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Count, _>(track).unwrap(),
-        Some(0)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(0));
     calls[0].store(0, SeqCst);
     s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(booking(track, 1, 0, 12, 0.1))
@@ -302,10 +294,7 @@ fn an_empty_range_is_still_a_dependency() {
     .and_then(Acted::executed)
     .unwrap();
     assert_eq!(calls[0].load(SeqCst), 1);
-    assert_eq!(
-        s.pin().unwrap().produced::<Count, _>(track).unwrap(),
-        Some(1)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Count>(track).unwrap(), Some(1));
 }
 
 #[derive(WorthProducer)]
@@ -381,11 +370,11 @@ fn emitting_cone(workers: usize) -> String {
     let pin = s.pin().unwrap();
     assert_eq!(receipt.derived().max_in_flight, workers.min(2));
     assert_eq!(
-        pin.produced::<Label, _>(seen.lock().unwrap().unwrap())
+        pin.produced::<Label>(seen.lock().unwrap().unwrap())
             .unwrap(),
         Some(1)
     );
-    assert_eq!(pin.produced::<C, _>(source).unwrap(), Some(5));
+    assert_eq!(pin.produced::<C>(source).unwrap(), Some(5));
     format!("{:?}", pin.commit())
 }
 
@@ -447,7 +436,7 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
         .and_then(Acted::executed)
         .unwrap();
     let before = s.pin().unwrap();
-    assert_eq!(before.produced::<Assigned, _>(id).unwrap(), Some(1));
+    assert_eq!(before.produced::<Assigned>(id).unwrap(), Some(1));
     assert_eq!(calls.load(SeqCst), 1);
     let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(booking(track, 1, 0, 12, 0.1))

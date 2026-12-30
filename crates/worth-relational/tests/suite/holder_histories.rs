@@ -8,9 +8,9 @@ use worth_id::{CommitId, EntityId, TableId};
 #[expect(
     dead_code,
     unused_imports,
-    reason = "the walk uses only the correspondence decisions of this kernel"
+    reason = "the tests use only the correspondence and component decisions of this kernel"
 )]
-mod kernel;
+pub(super) mod kernel;
 use kernel::{
     accepted_correspondence, classify_import, correspondence_step, fresh_correspondence,
     import_source, transport, Bridge, Correspondence, TransportDecision,

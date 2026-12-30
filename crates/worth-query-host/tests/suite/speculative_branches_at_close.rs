@@ -98,7 +98,7 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
         session.history().bookmark("draft").unwrap();
         session
             .history()
-            .undo(&session.expected_head().unwrap())
+            .undo(&session.branch_head().unwrap())
             .unwrap();
         let lines = session.history().lines().unwrap();
         assert_eq!(session.history().bookmarks().unwrap().len(), 1);
@@ -119,7 +119,7 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
     insert(&session, "on main").unwrap();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     let probed = session.history().checkout_history(discarded);
     assert!(

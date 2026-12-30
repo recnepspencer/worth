@@ -30,6 +30,7 @@ where
         return Ok(());
     }
     let mut pending: Option<Body<K, V, S, N::Handle>> = None;
+    let mut previous = Vec::new();
     for child in mem::take(children) {
         if child.is_empty() {
             continue;
@@ -38,6 +39,9 @@ where
             children.push(child);
             continue;
         }
+        if S::REUSE_RUNS {
+            previous.push(child.summary().clone());
+        }
         let mut body = contents(child.link, store)?;
         if let Some(earlier) = pending.take() {
             body = refilled(earlier.append(body), store)?;
@@ -45,15 +49,21 @@ where
         if body.len() < MIN_WIDTH {
             pending = Some(body);
         } else {
-            emit(children, body);
+            emit(children, body, &previous);
+            previous.clear();
         }
     }
     if let Some(rest) = pending {
         let body = match children.pop() {
-            Some(last) => refilled(contents(last.link, store)?.append(rest), store)?,
+            Some(last) => {
+                if S::REUSE_RUNS {
+                    previous.push(last.summary().clone());
+                }
+                refilled(contents(last.link, store)?.append(rest), store)?
+            }
             None => rest,
         };
-        emit(children, body);
+        emit(children, body, &previous);
     }
     debug_assert!(
         children.len() <= 1 || children.iter().all(fits),
@@ -96,6 +106,7 @@ where
 fn emit<K: Clone, V, S: Summary<K, V>, H>(
     children: &mut Vec<Child<K, V, S, H>>,
     body: Body<K, V, S, H>,
+    previous: &[S],
 ) {
     let total = body.len();
     if total == 0 {
@@ -107,14 +118,14 @@ fn emit<K: Clone, V, S: Summary<K, V>, H>(
             let mut entries = entries.into_iter();
             for at in 0..chunks {
                 let part = entries.by_ref().take(chunk_width(total, chunks, at));
-                push_node(children, Body::Leaf(part.collect()));
+                push_node(children, Body::Leaf(part.collect()), previous);
             }
         }
         Body::Branch(grandchildren) => {
             let mut grandchildren = grandchildren.into_iter();
             for at in 0..chunks {
                 let part = grandchildren.by_ref().take(chunk_width(total, chunks, at));
-                push_node(children, Body::Branch(part.collect()));
+                push_node(children, Body::Branch(part.collect()), previous);
             }
         }
     }
@@ -123,10 +134,11 @@ fn emit<K: Clone, V, S: Summary<K, V>, H>(
 fn push_node<K: Clone, V, S: Summary<K, V>, H>(
     children: &mut Vec<Child<K, V, S, H>>,
     body: Body<K, V, S, H>,
+    previous: &[S],
 ) {
     // The verified chunk plan gives every chunk at least one item, so a
     // chunk always yields a child.
-    if let Some(child) = Child::resident(Arc::new(Node::new(body))) {
+    if let Some(child) = Child::resident(Arc::new(Node::rebuilt(body, previous))) {
         children.push(child);
     }
 }
@@ -172,12 +184,13 @@ where
             return (None, 0);
         }
         if root.width() > MAX_WIDTH {
+            let previous = S::REUSE_RUNS.then(|| root.summary().clone());
             let body = match Arc::try_unwrap(root) {
                 Ok(node) => node.body,
                 Err(shared) => shared.body.clone(),
             };
             let mut children = Vec::new();
-            emit(&mut children, body);
+            emit(&mut children, body, previous.as_slice());
             root = Arc::new(Node::new(Body::Branch(children)));
             height += 1;
             continue;

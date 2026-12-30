@@ -46,13 +46,48 @@ pub trait WorthJob: 'static {
     const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
     /// Per-upload limit. Zero disables uploads.
     const MAX_BLOB_CHUNK_BYTES: usize = 0;
-    /// What the worker is given. It identifies the job: two jobs of one
-    /// kind on one branch with equal inputs and attachment versions are the same job.
+    /// What the worker is given. Equal questions may be asked independently.
     type Input: WorthBinaryValue + Clone + Send + 'static;
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;
     /// The declared action that admits a result.
-    type Admit: WorthAction;
+    /// Direct admission uses the default basis. Staged admission declares
+    /// `basis = reviewed` to publish only on the intake's fork head.
+    type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
+
+    /// Pure structural validation under the attempt's budget. Inspect only
+    /// the dispatched question, proposed value and this attempt's custody.
+    fn admit_answer(
+        _question: &Self::Input,
+        _value: &Self::Output,
+        _parts: &crate::JobBlobs,
+        _work: &worth_query_host::Work,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Logical limits signed into each lease. Transport slots and wire bytes
+/// (including the directory) are separately bounded by JobLimits.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.family_limits")]
+pub struct FamilyLimits {
+    pub max_parts: u64,
+    pub max_part_bytes: u64,
+    pub max_bytes: u64,
+}
+
+impl FamilyLimits {
+    /// The v1 directory fits below the 16 KiB spill boundary, including
+    /// the count, column framing and digest. Each entry occupies 48 bytes.
+    pub const MAX_PARTS: u64 = (16 * 1024 - 64) / 48;
+
+    pub(crate) fn valid(self) -> bool {
+        (1..=Self::MAX_PARTS).contains(&self.max_parts)
+            && (1..=4 << 20).contains(&self.max_part_bytes)
+            && (1..=1 << 30).contains(&self.max_bytes)
+    }
 }
 
 /// Attempt budgets including in-flight uploads and lease renewals.
@@ -65,6 +100,8 @@ pub struct JobLimits {
     pub max_completion_bytes: usize,
     pub max_staged_blobs: u64,
     pub max_staged_bytes: u64,
+    /// When set, every upload is a packed v1 directory plus payloads.
+    pub family: Option<FamilyLimits>,
 }
 
 impl JobLimits {
@@ -74,6 +111,7 @@ impl JobLimits {
         max_completion_bytes: MAX_COMPLETION_BYTES,
         max_staged_blobs: 16,
         max_staged_bytes: 64 << 20,
+        family: None,
     };
 
     pub fn of<J: WorthJob>() -> Result<Self, Error> {
@@ -81,6 +119,9 @@ impl JobLimits {
         if J::MAX_INPUT_BLOBS > worth_query_host::EffectInput::LIMIT
             || J::MAX_DOWNLOAD_CHUNK_BYTES > MAX_UPLOAD_BYTES
             || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
+            || limits.family.is_some_and(|f| {
+                !f.valid() || J::MAX_BLOB_CHUNK_BYTES == 0 || limits.max_staged_blobs == 0
+            })
             || limits.max_staged_blobs > 256
             || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES
             || !(1..=MAX_COMPLETION_BYTES).contains(&limits.max_completion_bytes)

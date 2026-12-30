@@ -178,7 +178,7 @@ fn an_undo_onto_a_head_a_gate_refuses_does_not_move_the_ref() {
         .unwrap();
     govern(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();
-    refused_by_gate(home.undo(&home.expected_head(MAIN).unwrap(), None));
+    refused_by_gate(home.undo(&home.branch_head(MAIN).unwrap(), None));
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }
 
@@ -195,12 +195,12 @@ fn a_redo_onto_a_head_a_gate_refuses_does_not_move_the_ref() {
     );
     govern(&home, MAIN);
     act_as(&home, (MAIN, ALICE), |tx| item(tx, "bad", 1).map(drop)).unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     let head = home.branch(MAIN).unwrap().head();
     // A redo makes no commit to record a bypass on: it re-lands the
     // bypassed head only past the gate, which refuses it.
     refused_by_gate(
-        home.expected_head(MAIN)
+        home.branch_head(MAIN)
             .and_then(|head| home.redo(&head, &head, None)),
     );
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
@@ -216,7 +216,7 @@ fn an_undo_bound_to_a_principal_needs_its_direct_write() {
         GrantTarget::Branch(MAIN),
     );
     home.act(MAIN, |tx| item(tx, "good", 1)).unwrap();
-    let refused = home.undo(&home.expected_head(MAIN).unwrap(), Some(principal(ALICE)));
+    let refused = home.undo(&home.branch_head(MAIN).unwrap(), Some(principal(ALICE)));
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     grant(
         &home,
@@ -225,7 +225,7 @@ fn an_undo_bound_to_a_principal_needs_its_direct_write() {
         GrantTarget::Scope(SCOPE),
     );
     home.act(MAIN, |tx| item(tx, "other", 1)).unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), Some(principal(ALICE)))
+    home.undo(&home.branch_head(MAIN).unwrap(), Some(principal(ALICE)))
         .unwrap();
 }
 
@@ -302,7 +302,7 @@ fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
         govern(&home, MAIN);
         let commit = home.act(MAIN, |tx| item(tx, "next", 2)).unwrap_err();
         let rewind = home
-            .undo(&home.expected_head(MAIN).unwrap(), None)
+            .undo(&home.branch_head(MAIN).unwrap(), None)
             .unwrap_err();
         for error in [commit, rewind] {
             assert_eq!(error.spec().gate_reason, expected);

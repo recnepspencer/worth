@@ -175,6 +175,11 @@ impl Attrs {
         }
     }
 
+    pub(crate) fn disclose_with(&mut self, mut part: Entry) {
+        part.path = syn::Ident::new("disclosed_with", part.span()).into();
+        self.entries.push(part);
+    }
+
     pub(crate) fn span(&self) -> Span {
         self.span
     }
@@ -362,6 +367,28 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
         let probe = meta.input.fork();
         let content;
         parenthesized!(content in probe);
+        if path.is_ident("groups") {
+            let body;
+            parenthesized!(body in meta.input);
+            let row = body.parse()?;
+            let by: syn::Ident = body.parse()?;
+            if by != "by" {
+                return Err(Error::new(
+                    by.span(),
+                    "expected groups(Row by (Row::FIELD, ...))",
+                ));
+            }
+            let keys;
+            parenthesized!(keys in body);
+            let fields = keys.parse_terminated(Path::parse_mod_style, Token![,])?;
+            if !body.is_empty() || !(1..=4).contains(&fields.len()) {
+                return Err(body.error("expected one to four group fields"));
+            }
+            return Ok(Entry {
+                path,
+                value: Value::Paths(std::iter::once(row).chain(fields).collect()),
+            });
+        }
         if path.is_ident("spatial") && content.peek2(Token![;]) {
             let content;
             parenthesized!(content in meta.input);

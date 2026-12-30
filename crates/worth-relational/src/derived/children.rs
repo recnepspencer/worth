@@ -47,6 +47,26 @@ pub(crate) struct RetiredChildRow {
     pub(crate) fields: Fields,
 }
 
+/// Deltas already indexed by child address. Managed populations feed the
+/// same three operations without constructing a complete parent image.
+pub(crate) struct ChildDiff<R, W> {
+    pub(crate) to_remove: Vec<R>,
+    pub(crate) to_replace: Vec<W>,
+    pub(crate) to_add: Vec<W>,
+}
+
+impl<R, W> Default for ChildDiff<R, W> {
+    fn default() -> Self {
+        Self {
+            to_remove: Vec::new(),
+            to_add: Vec::new(),
+            to_replace: Vec::new(),
+        }
+    }
+}
+
+type Slot = (Target, InlineBytes, InlineBytes);
+
 impl DerivedState {
     /// Reads the previously settled children map of `target`, either from the
     /// current commit's in-flight cache or from the backing paged head.
@@ -163,9 +183,7 @@ impl DerivedState {
         entered: &mut Option<Vec<NodeId>>,
         stamp: worth_id::Stamp,
     ) -> Result<(Vec<RetiredChildRow>, bool), Error> {
-        let mut to_remove: Vec<Target> = Vec::new();
-        let mut to_replace: Vec<(Target, InlineBytes, InlineBytes)> = Vec::new();
-        let mut to_add: Vec<(Target, InlineBytes, InlineBytes)> = Vec::new();
+        let mut diff = ChildDiff::default();
         for &node in settled {
             let Some(parent) = self.target_of(node) else {
                 continue;
@@ -187,9 +205,10 @@ impl DerivedState {
             for (key, prev_payload) in prev.iter() {
                 let target = Target::slot(parent.0, parent.1, child_depth, key.as_bytes());
                 match next.get(key) {
-                    None => to_remove.push(target),
+                    None => diff.to_remove.push(target),
                     Some(next_payload) if next_payload != prev_payload => {
-                        to_replace.push((target, key.clone(), next_payload.clone()));
+                        diff.to_replace
+                            .push((target, key.clone(), next_payload.clone()));
                     }
                     Some(_) => {}
                 }
@@ -197,10 +216,27 @@ impl DerivedState {
             for (key, next_payload) in next.iter() {
                 if !prev.contains_key(key) {
                     let target = Target::slot(parent.0, parent.1, child_depth, key.as_bytes());
-                    to_add.push((target, key.clone(), next_payload.clone()));
+                    diff.to_add
+                        .push((target, key.clone(), next_payload.clone()));
                 }
             }
         }
+        self.apply_children(schema, rows, diff, entered, stamp)
+    }
+
+    fn apply_children(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        diff: ChildDiff<Target, Slot>,
+        entered: &mut Option<Vec<NodeId>>,
+        stamp: worth_id::Stamp,
+    ) -> Result<(Vec<RetiredChildRow>, bool), Error> {
+        let ChildDiff {
+            mut to_remove,
+            to_replace,
+            to_add,
+        } = diff;
         if to_remove.is_empty() && to_replace.is_empty() && to_add.is_empty() {
             return Ok((Vec::new(), false));
         }

@@ -2,7 +2,7 @@
 //! A pick may carry just a reference. Follow its reverse ownership point
 //! and resolve ancestor slots first, scanning each target writer once.
 use super::landing::Drafted;
-use super::{previous, Error, Local, Owned, Tx};
+use super::{groups, previous, Error, Local, Owned, Tx};
 use crate::constraints::{preview_sees, Occupant};
 use crate::kernel::{
     accepted_correspondence, classify_import, correspondence_step, fresh_correspondence,
@@ -93,55 +93,91 @@ impl Tx {
         self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         let mut incoming = crate::rows::Draft::new(source.clone());
-        for mut id in references(keys, source)? {
-            let mut chain = Vec::new();
-            while !self.imported.ids.contains_key(&id) {
-                if !preview_sees(self.previewer.as_ref(), id)? {
+        let schema = self.schema.clone();
+        // A group key may itself name an emitted region. Resolve those
+        // slots and the owner before looking up the target address.
+        let mut visiting = BTreeSet::new();
+        for root in references(keys, source)? {
+            let mut pending = vec![(root, None)];
+            while let Some((id, resume)) = pending.pop() {
+                let Some((key, slot, group, fields)) = resume else {
+                    if self.imported.ids.contains_key(&id) || self.imported.is_hidden(id) {
+                        continue;
+                    }
+                    if !preview_sees(self.previewer.as_ref(), id)? {
+                        self.imported.hidden.insert(id);
+                        continue;
+                    }
+                    let Some(output) = schema
+                        .emitter(id.table())
+                        .filter(|_| !schema.witnessed(id.table()))
+                    else {
+                        continue;
+                    };
+                    let Some((key, slot)) = source_slot(source, (id, output))? else {
+                        continue;
+                    };
+                    if !visiting.insert(id) || visiting.len() > schema.derived().len() {
+                        return Err(Error::Corrupt("cyclic emitted ownership"));
+                    }
+                    let group = schema
+                        .producer(output)
+                        .and_then(|(_, d)| d.occupancy.as_deref());
+                    let fields = group
+                        .map(|g| groups::source_key(source, g, id))
+                        .transpose()?;
+                    let dependencies = fields
+                        .as_ref()
+                        .into_iter()
+                        .flat_map(|v| v.entities())
+                        .collect::<Vec<_>>();
+                    pending.push((id, Some((key, slot, group, fields))));
+                    pending.push((key.entity(), None));
+                    pending.extend(dependencies.into_iter().map(|target| (target, None)));
+                    continue;
+                };
+                visiting.remove(&id);
+                if self.imported.is_hidden(key.entity())
+                    || fields
+                        .as_ref()
+                        .is_some_and(|v| v.entities().any(|e| self.imported.is_hidden(e)))
+                {
                     self.imported.hidden.insert(id);
-                    break;
-                }
-                // Every branch gives a settled row the same id.
-                let Some(output) = (self.schema.emitter(id.table()))
-                    .filter(|_| !self.schema.witnessed(id.table()))
-                else {
-                    break;
-                };
-                let Some((key, slot)) = source_slot(source, (id, output))? else {
-                    break;
-                };
-                if chain.len() >= self.schema.derived().len() {
-                    return Err(Error::Corrupt("cyclic emitted ownership"));
-                }
-                chain.push((id, key, slot.key));
-                id = key.entity();
-            }
-            for (child, key, slot) in chain.into_iter().rev() {
-                if self.imported.is_hidden(key.entity()) {
-                    self.imported.hidden.insert(child);
                     continue;
                 }
                 let writer = ownership(self.imported.id(key.entity()), key.aspect());
-                if let std::collections::btree_map::Entry::Vacant(e) = writers.entry(writer) {
-                    e.insert(previous(self, writer)?);
-                }
-                let local = (child.table().get(), slot);
-                let mut held = writers
-                    .get(&writer)
-                    .and_then(|set| set.get(&local))
-                    .copied();
-                if held.is_none() && self.schema.address(child.table()).is_some() {
-                    let from = crate::constraints::occupant(&self.schema, &mut incoming, child)?
-                        .ok_or(Error::Corrupt("missing source holder"))?;
-                    held = crate::constraints::address_holder(
-                        &self.schema,
-                        &mut self.rows,
-                        from.at,
-                        from.owner,
-                        child.table(),
-                        &local.1,
+                let (local, held) = if let (Some(g), Some(mut fields)) = (group, fields) {
+                    self.imported.fields(&mut fields);
+                    let encoded = crate::schema::GroupInputs::encode(
+                        &fields.materialize(source.pages())?.to_vec(),
                     )?;
-                }
-                self.import_slot((bases, source), writer, local, child, held)?;
+                    let row = self.rows.get(&g.address(writer.entity(), &encoded))?;
+                    let held = g.prior(row.as_ref(), &encoded)?.0;
+                    ((id.table().get(), encoded), held)
+                } else {
+                    if let std::collections::btree_map::Entry::Vacant(e) = writers.entry(writer) {
+                        e.insert(previous(self, writer)?);
+                    }
+                    let local = (id.table().get(), slot.key);
+                    let mut held = writers
+                        .get(&writer)
+                        .and_then(|set| set.get(&local))
+                        .copied();
+                    if held.is_none() && schema.address(id.table()).is_some() {
+                        let from = crate::constraints::occupant(&schema, &mut incoming, id)?
+                            .ok_or(Error::Corrupt("missing source holder"))?;
+                        held = crate::constraints::address_holder(
+                            &schema,
+                            &mut self.rows,
+                            from.at,
+                            from.owner,
+                            id.table(),
+                            &local.1,
+                        )?;
+                    }
+                    (local, held)
+                };
+                self.import_slot((bases, source), writer, local, id, held)?;
             }
         }
         let mut inverse = BTreeSet::new();

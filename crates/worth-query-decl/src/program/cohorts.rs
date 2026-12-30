@@ -80,7 +80,8 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
                 .into_iter()
                 .chain(l.back().map(|b| b.name()))
         });
-        for name in p.read_set().iter().copied().chain(linked) {
+        let folded = p.reduction_inputs().iter().map(|d| d.row.name());
+        for name in (p.read_set().iter().copied()).chain(linked).chain(folded) {
             if let Some(&writer) = owners.get(name)
                 && !p.earlier_tables().contains(&name)
                 && !(p.rank().is_some() && p.name() == writer)

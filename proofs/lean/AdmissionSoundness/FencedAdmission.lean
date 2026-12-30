@@ -14,6 +14,17 @@ it.
 -/
 
 /- Assumptions & Code-Path Map
+The additional guarantees admitted_answer_holds and landed_intake_answer_holds
+compose the transport predicate with all observations since the asking write.
+Each observation denotes equality under both audiences (ReadView::holds_line,
+crates/worth-relational/src/view/effect_line.rs). EffectFence::check supplies the
+candidate and authority at publication. JobHost::complete_job and opened
+(crates/worth-jobs/src/admit.rs) require live transport. attach_job_land
+(crates/worth-jobs/src/intake_records.rs) consumes the waiting disposition instead.
+The mutants drop history, use intake instead of candidate, omit authority or
+demand expired transport. answer_vector witnesses both successful paths, an
+ABA and two rejected merges, replayed in crates/worth-jobs/tests/suite/formal_vectors.rs.
+This abstracts storage, grant evaluation, hash collisions and clock issuance.
 System guarantee: an admission that lands names this home at its present
 recovery epoch and the job's latest, unfenced, unexpired attempt
 (`fenced_admission_matches_active_generation`); a superseded attempt never
@@ -233,5 +244,55 @@ def isolation : List UInt8 :=
    admits host (cancel r) l 11].map Bool.toUInt8
 
 theorem isolation_vector : isolation = isolationVector.toList := by decide
+
+structure Frame where
+  history : List Bool
+  candidate : Bool
+  intake : Bool
+  authority : Bool
+
+def holds (f : Frame) : Prop :=
+  (∀ step ∈ f.history, step = true) ∧ f.candidate = true ∧ f.authority = true
+
+def applicable (f : Frame) : Bool :=
+  f.history.all id && f.candidate && f.authority
+
+def direct (h : Host) (r : Run) (l : Lease) (atTime : Nat) (f : Frame) : Bool :=
+  admits h r l atTime && applicable f
+
+def land (waiting approved _transport : Bool) (f : Frame) : Bool :=
+  waiting && approved && applicable f
+
+theorem admitted_answer_holds (h : Host) (r : Run) (l : Lease) (t : Nat) (f : Frame)
+    (ok : direct h r l t f = true) : admits h r l t = true ∧ holds f := by
+  simpa [direct, applicable, holds, List.all_eq_true, and_assoc] using ok
+
+theorem landed_intake_answer_holds (w a live : Bool) (f : Frame)
+    (ok : land w a live f = true) : w = true ∧ a = true ∧ holds f := by
+  simpa [land, applicable, holds, List.all_eq_true, and_assoc] using ok
+
+-- Observable changes in a publication frame: MAIN gained the result,
+-- the intake closed, and its waiting record was settled.
+def publication (w a live : Bool) (f : Frame) : Bool × Bool × Bool :=
+  if land w a live f then (true, true, true) else (false, false, false)
+
+theorem quarantineAtomic (w a live : Bool) (f : Frame) :
+    publication w a live f = (land w a live f, land w a live f, land w a live f) := by
+  unfold publication
+  cases land w a live f <;> rfl
+
+theorem transport_independent (w a : Bool) (f : Frame) :
+    land w a false f = land w a true f := by rfl
+
+def answerVector : Array UInt8 := #[1,0,1,0,0,0]
+def answerObservations : List UInt8 :=
+  let clean : Frame := ⟨[true], true, true, true⟩
+  let aba := { clean with history := [true, false, true] }
+  [direct host first.2 first.1 11 clean, direct host first.2 first.1 11 aba,
+   land true true false clean, land true true false aba,
+   land true true false { clean with candidate := false },
+   land true true false { clean with authority := false }].map Bool.toUInt8
+
+theorem answer_vector : answerObservations = answerVector.toList := by decide
 
 end FencedAdmission

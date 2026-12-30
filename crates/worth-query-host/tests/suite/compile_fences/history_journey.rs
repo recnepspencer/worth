@@ -1,16 +1,17 @@
 use worth_query_host::{
-    Error, ExpectedHeadToken, HeadWire, HistoryStep, RedoOffer, RedoWire, Session,
+    Error, BranchHead, HeadWire, HistoryStep, RedoOffer, RedoWire, Session,
 };
 
 #[path = "../ui/draft_group_read.rs"]
 mod draft_group_read;
 
 fn review<P: worth_query_host::WorthProgram>(session: &Session<P>) -> Result<HistoryStep, Error> {
-    let (head, pin) = session.durable_head_pin()?;
+    let shown = session.durable_shown()?;
+    let (head, pin) = (shown.head().position(), shown.pin());
     let _page = pin.commit_log(None, 10)?;
     let saved: HeadWire = head.to_wire()?.to_string().parse()?;
     let history = session.history();
-    let step = history.undo(&ExpectedHeadToken::from_wire(saved))?;
+    let step = history.undo(&BranchHead::from_wire(saved))?;
     let HistoryStep::Moved {
         head,
         selected: true,

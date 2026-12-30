@@ -116,7 +116,7 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     assert_eq!(w.read(), stale);
     w.planner
         .history()
-        .undo(&w.planner.expected_head().unwrap())
+        .undo(&w.planner.branch_head().unwrap())
         .unwrap();
     assert_eq!(label(), ObservedValue::Absent);
     assert_eq!(w.read(), ObservedValue::Absent);
@@ -126,7 +126,7 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     );
     w.planner
         .history()
-        .redo(&w.planner.expected_head().unwrap())
+        .redo(&w.planner.branch_head().unwrap())
         .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }

@@ -54,7 +54,7 @@ fn act_as(world: &mut World) -> Result<(), Error> {
         Some(tx) => tx,
         None => home.begin(MAIN, Some(world.who.into()))?,
     };
-    tx.expect_head(&home.expected_head(MAIN)?)?;
+    tx.expect_head(&home.branch_head(MAIN)?)?;
     write(&mut tx, world.item, 2)?;
     home.commit(tx).into_result().map(drop)
 }
@@ -145,9 +145,7 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
                 None,
             ))
         }
-        CommitLifecycle::Undo => {
-            done(home.undo(&home.expected_head(MAIN).unwrap(), Some(world.who)))
-        }
+        CommitLifecycle::Undo => done(home.undo(&home.branch_head(MAIN).unwrap(), Some(world.who))),
         CommitLifecycle::Redo => done(redo(world)),
         CommitLifecycle::AdoptGesture => done(adopt(world)),
         CommitLifecycle::ProgramTransition => {
@@ -200,15 +198,15 @@ fn adopt(world: &mut World) -> Result<(), Error> {
 fn redo(world: &World) -> Result<(), Error> {
     world
         .home
-        .undo(&world.home.expected_head(MAIN).unwrap(), None)?;
+        .undo(&world.home.branch_head(MAIN).unwrap(), None)?;
     let redone = world
         .home
-        .expected_head(MAIN)
+        .branch_head(MAIN)
         .and_then(|head| world.home.redo(&head, &head, Some(world.who.into())));
     if redone.is_err() {
         world
             .home
-            .expected_head(MAIN)
+            .branch_head(MAIN)
             .and_then(|head| world.home.redo(&head, &head, None))?;
     }
     redone.map(drop)

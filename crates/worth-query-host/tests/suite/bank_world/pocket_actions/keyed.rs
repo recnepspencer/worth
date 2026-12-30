@@ -7,6 +7,7 @@ use super::super::super::{
 };
 use super::super::program::{member, Reserve, TELLER};
 use super::{add, allocation, open_account, open_hub, pair, Account, Bank, ByPocket, NORTH};
+use crate::suite::bank_world::program::Pockets;
 use std::{
     fs,
     path::Path,
@@ -31,10 +32,10 @@ fn reserve(session: &Session<Bank>, owner: EntityRef<Account>) -> Acted<i128> {
     };
     session
         .act::<Reserve, _>(run, owner.id(), None, |w| {
-            assert_eq!(w.group_total::<ByPocket>(owner, 7)?.sum(), 100);
+            assert_eq!(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.1, 100);
             w.insert(allocation(owner, 7, -60))?;
             w.send_effect(intent(60))?;
-            Ok(w.group_total::<ByPocket>(owner, 7)?.sum())
+            Ok(w.reduced::<ByPocket>(&Pockets::of(owner, (7,)))?.1)
         })
         .unwrap()
 }

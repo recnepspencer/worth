@@ -19,7 +19,7 @@ use worth_query_host::{
 use worth_store::Media;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
-fn attach(
+pub(super) fn attach(
     w: &World,
     branch: BranchId,
     existing: Option<EntityRef<Artifact>>,
@@ -43,7 +43,7 @@ fn attach(
         .0)
 }
 
-fn request<J: WorthJob<Input = RenderInput>>(
+pub(super) fn request<J: WorthJob<Input = RenderInput>>(
     w: &World,
     branch: BranchId,
     rows: &[EntityRef<Artifact>],
@@ -80,7 +80,7 @@ where
         .0)
 }
 
-fn issue(w: &World) -> Test<LeasedJob<Render>> {
+pub(super) fn issue(w: &World) -> Test<LeasedJob<Render>> {
     let (mut worker, rx) = w.worker()?;
     worker.drain_due()?;
     Ok(rx.try_recv()?)
@@ -151,13 +151,19 @@ fn persisted_input_jobs_can_be_watched_and_cancelled_after_cold_reopen() -> Test
         decode_admitted::<JobId>(staged.as_bytes(), DecodeBudget::STORED)?,
     ];
     for job in jobs {
-        assert_eq!(w.jobs.status(job)?, JobStatus::Pending);
+        assert_eq!(
+            w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+            JobStatus::Pending
+        );
         let mut watch = w.jobs.watch(job, &watcher, || {})?;
         assert!(!watch.changed()?);
         let cancelled = JobStatus::Cancelled { attempt: 0 };
         assert_eq!(w.jobs.cancel(w.people.ana, job)?, cancelled);
         assert!(watch.changed()?);
-        assert_eq!(w.jobs.status(job)?, cancelled);
+        assert_eq!(
+            w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+            cancelled
+        );
     }
     Ok(())
 }
@@ -167,7 +173,10 @@ fn unknown_ids_and_foreign_requests_are_refused_without_a_watch() -> Test {
     let w = World::new()?;
     let missing = JobId::from_bytes([0xa5; 32]);
     let owner = w.home.session(w.people.ana)?;
-    assert!(matches!(w.jobs.status(missing), Err(Error::UnknownJob)));
+    assert!(matches!(
+        w.jobs.status(&w.home.session(w.people.ana)?, missing),
+        Err(Error::UnknownJob)
+    ));
     assert!(matches!(
         w.jobs.watch(missing, &owner, || {}),
         Err(Error::UnknownJob)
@@ -189,20 +198,19 @@ fn unknown_ids_and_foreign_requests_are_refused_without_a_watch() -> Test {
             Err(Error::UnknownJob)
         ));
     }
-    assert_eq!(w.jobs.status(known)?, JobStatus::Pending);
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, known)?,
+        JobStatus::Pending
+    );
     Ok(())
 }
 
 #[test]
-fn replacement_changes_identity_but_ranges_resume_on_the_original_object() -> Test {
+fn replacement_retires_old_ranges_and_reasking_mints_a_new_job() -> Test {
     let w = World::new()?;
     let data: Vec<u8> = (0..=250).cycle().take(90_000).collect();
     let id = attach(&w, MAIN, None, &data)?;
     let a = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
-    assert!(matches!(
-        request::<Render>(&w, MAIN, &[id], w.workload(), 3),
-        Err(Error::JobExists)
-    ));
     let leased = issue(&w)?;
     let input = first(&leased)?;
     let token = w.jobs.verify(&leased.lease)?;
@@ -211,19 +219,11 @@ fn replacement_changes_identity_but_ranges_resume_on_the_original_object() -> Te
         (ledger.work_units(), ledger.charged_bytes().get()),
         (2, 65_537)
     );
-    attach(&w, MAIN, Some(id), b"replacement")?;
-    let b = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
-    assert_ne!(a, b);
-    let other = issue(&w)?;
     let server = server(&w)?;
     let (status, tail) = remote(&server, &leased.lease, input, 65_537, 65_537)?;
     assert_eq!(status, 200);
     got.extend(tail);
     assert_eq!(got, data);
-    assert_eq!(
-        remote(&server, &other.lease, first(&other)?, 0, 32)?,
-        (200, b"replacement".to_vec())
-    );
     assert_eq!(
         remote(&server, &leased.lease, input, 0, 65_538)?,
         (413, vec![])
@@ -231,6 +231,22 @@ fn replacement_changes_identity_but_ranges_resume_on_the_original_object() -> Te
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, u64::MAX, 1),
         Err(Error::BodyTooLarge)
+    ));
+    attach(&w, MAIN, Some(id), b"replacement")?;
+    let b = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
+    assert_ne!(a, b);
+    let other = issue(&w)?;
+    assert_eq!(remote(&server, &leased.lease, input, 0, 32)?, (409, vec![]));
+    assert_eq!(
+        remote(&server, &other.lease, first(&other)?, 0, 32)?,
+        (200, b"replacement".to_vec())
+    );
+    attach(&w, MAIN, Some(id), &data)?;
+    let again = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
+    assert_ne!(a, again);
+    assert!(matches!(
+        w.jobs.download::<Render>(&token, input, 0, 1),
+        Err(Error::JobEnded)
     ));
     Ok(())
 }
@@ -275,14 +291,15 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
         })?
         .executed()?;
     let cleared = *leased.blobs.get(1).ok_or("second slot")?;
-    assert_eq!(read(cleared)?, (200, b"other object".to_vec()));
+    let refused = (409, Vec::new());
+    assert_eq!(read(cleared)?, refused);
     let g = w.home.governance();
     g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
     assert_eq!(read(cleared)?, refused);
     assert_eq!(read(input)?, refused);
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 0, 32),
-        Err(Error::LeaseRefused)
+        Err(Error::JobEnded)
     ));
     assert!(matches!(
         request::<Render>(&w, MAIN, &[id], w.workload(), 3),
@@ -339,7 +356,7 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
             ("renew", Err(Error::StaleAttempt))
             | ("cancel", Err(Error::JobEnded))
             | ("expire", Err(Error::LeaseExpired)) => 409,
-            ("revoke", Err(Error::RefusedAuthority)) => 403,
+            ("revoke", Err(Error::JobEnded)) => 409,
             ("foreign", Err(Error::LeaseRefused)) => 401,
             (_, result) => return Err(format!("{case} unexpected download {result:?}").into()),
         };
@@ -415,7 +432,7 @@ fn directory_retry(path: &Path) -> Test {
     let leased = issue(&w)?;
     let token = w.jobs.verify(&leased.lease)?;
     let input = first(&leased)?;
-    attach(&w, MAIN, Some(id), b"new")?;
+    attach(&w, MAIN, None, b"unrelated")?;
     assert_eq!(
         w.jobs.download::<Render>(&token, input, 0, 8)?.0,
         b"original"
@@ -514,8 +531,7 @@ fn corrupt_storage_never_returns_a_partial_range() -> Test {
     Ok(())
 }
 
-#[test]
-fn the_operator_budget_refuses_a_range_before_returning_bytes() -> Test {
+pub(super) fn bounded_world() -> Test<World> {
     let mut w = World::new()?;
     let budget = ExecutionBudget::bounded(
         NonZeroU64::new(16).ok_or("units")?,
@@ -529,6 +545,13 @@ fn the_operator_budget_refuses_a_range_before_returning_bytes() -> Test {
     w.people = enroll(&home)?;
     w.jobs = JobHost::open(home.clone(), w.custody.signer()?)?;
     w.home = home;
+    w.disk = disk;
+    Ok(w)
+}
+
+#[test]
+fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() -> Test {
+    let w = bounded_world()?;
     let id = attach(&w, MAIN, None, b"five!")?;
     request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
     let leased = issue(&w)?;
@@ -538,6 +561,15 @@ fn the_operator_budget_refuses_a_range_before_returning_bytes() -> Test {
     assert!(
         matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.stop()==Some(worth_query_host::ExecutionStop::BudgetExceeded))
     );
+    let result = w.jobs.complete_job::<Render>(
+        token,
+        &super::world::RenderOutput { pages: 17 },
+        |_, _, _| Err(Error::Corrupt),
+    );
+    assert!(
+        matches!(result, Err(Error::Home(error)) if error.stop() == Some(worth_query_host::ExecutionStop::BudgetExceeded))
+    );
+    assert_eq!(w.renderings()?, 0);
     Ok(())
 }
 
@@ -553,7 +585,7 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     let token = w.jobs.verify(&leased.lease)?;
     attach(w, branch, Some(id), b"replacement")?;
     let download = || w.jobs.download::<Render>(&token, input, 0, 8);
-    assert_eq!(download()?.0, b"original");
+    assert!(matches!(download(), Err(Error::JobEnded)));
 
     // Deletion withdraws authority immediately. Only the live dispatch
     // still roots the original until cancellation.
@@ -568,7 +600,7 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     let scrub = w.home.storage().scrub_step(2)?;
     assert_eq!(scrub.chunks_checked, 1);
     assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
-    assert!(matches!(download(), Err(Error::RefusedAuthority)));
+    assert!(matches!(download(), Err(Error::JobEnded)));
 
     // Stop at cancellation, before periodic maintenance can sweep the input.
     let (mut worker, _) = w.worker()?;
@@ -600,7 +632,7 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
         let effect = token.effect();
         let before = w.home.effects().effect(effect)?;
         assert!(before.retained_input(0).is_some());
-        attach(w, branch, Some(id), b"replacement")?;
+        attach(w, branch, None, b"unrelated")?;
         let sweep = || {
             w.home
                 .storage()
@@ -623,14 +655,14 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
                 w.home.governance().deactivate_principal(w.people.robot)?;
                 assert!(matches!(
                     s.complete::<Render>(&leased.lease, 3),
-                    Err(Error::RefusedAuthority)
+                    Err(Error::JobEnded)
                 ));
             }
             "dead" => {
                 let (mut worker, _) = w.worker()?;
                 w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
                 assert!(matches!(
-                    w.jobs.status(job)?,
+                    w.jobs.status(&w.home.session(w.people.ana)?, job)?,
                     JobStatus::DeadLettered { .. }
                 ));
             }
@@ -657,7 +689,7 @@ fn only_the_declared_purpose_can_capture_a_field_and_replay_it_from_the_journal(
     ));
     super::purposed_agents::bind(&w, Some(Render::PURPOSE), None)?;
     request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
-    attach(&w, MAIN, Some(id), b"replaced")?;
+    attach(&w, MAIN, None, b"unrelated")?;
     let w = w.crash_and_reopen()?;
     let leased = issue(&w)?;
     let input = first(&leased)?;
@@ -743,10 +775,10 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         .session(w.people.robot)?
         .with_purpose(Some(Render::PURPOSE));
     assert_eq!(robot.pin()?.view(id)?.label, 23);
-    assert_eq!(remote(&server, &leased.lease, input, 3, 3)?, (401, vec![]));
+    assert_eq!(remote(&server, &leased.lease, input, 3, 3)?, (409, vec![]));
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 3, 3),
-        Err(Error::LeaseRefused)
+        Err(Error::JobEnded)
     ));
     Ok(())
 }

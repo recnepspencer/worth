@@ -1135,9 +1135,9 @@ fn cyclic_settlement_survives_history_moves_and_cold_replay() {
     assert!(branches.review(draft).unwrap().fast_forward());
     branches.merge_branch(draft, None, None).unwrap();
     check(&s);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     check(&s);
     drop((s, home));
     let home = open(&disk);

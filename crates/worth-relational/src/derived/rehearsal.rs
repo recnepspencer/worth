@@ -91,6 +91,7 @@ pub(super) struct Offer {
 
 /// An earlier answer and the reads it rests on, naming this graph's nodes.
 pub(crate) struct Part {
+    cost: Option<worth_exec::CostRecord>,
     value: Produced,
     reads: Vec<Read>,
     /// A terminal producer's rows, and what it read of its opening head.
@@ -270,6 +271,13 @@ impl DerivedState {
         let Some((target, from)) = self.earlier(prior, node) else {
             return Ok(None);
         };
+        // A committed opening is already paid. A provisional computation
+        // whose record overflowed must run again, even if its reads stand.
+        let cost = match prior.costs.as_ref().and_then(|costs| costs.get(&target)) {
+            Some(None) => return Ok(None),
+            Some(Some(cost)) => Some(cost.clone()),
+            None => None,
+        };
         if !prior.graph.is_current(from).map_err(signal)? {
             return Ok(None);
         }
@@ -328,6 +336,7 @@ impl DerivedState {
             return Ok(None);
         }
         Ok(Some(Part {
+            cost,
             value: value.clone(),
             reads,
             opening,
@@ -380,7 +389,12 @@ impl DerivedState {
         let clock = self.graph.clock();
         let mut clear = BTreeMap::new();
         for (&node, part) in parts {
-            clear.insert(node, (part, self.graph.clear_reads(&part.reads)));
+            let proof = self.graph.clear_reads(&part.reads);
+            let proof = match &part.cost {
+                Some(cost) => proof.with_cost(cost),
+                None => proof,
+            };
+            clear.insert(node, (part, proof));
         }
         move |node, reads, parents| {
             let (part, proof) = clear.get(&node)?;
@@ -412,6 +426,7 @@ pub(crate) struct Gesture {
     pub(crate) program: Option<crate::schema::Schema>,
     pub(crate) posture: Option<[[u8; 32]; 2]>,
     targets: super::target::TargetSet,
+    costs: BTreeMap<Target, Option<worth_exec::CostRecord>>,
     opening: Opening,
 }
 
@@ -422,6 +437,7 @@ impl Gesture {
             program: None,
             posture: None,
             targets: Default::default(),
+            costs: Default::default(),
             opening: Opening::default(),
         }
     }
@@ -429,7 +445,11 @@ impl Gesture {
     pub(crate) fn record_frame(&mut self, state: &DerivedState, opening: &Opening) {
         for target in state.changed_targets.iter() {
             self.targets.insert(target);
+            self.costs.remove(&target);
             self.opening.0.remove(&target);
+        }
+        if let Some(costs) = &state.costs {
+            self.costs.extend(costs.clone());
         }
         self.opening.0.extend(opening.0.clone());
     }
@@ -446,8 +466,9 @@ impl super::BranchDerived {
         now: &RowSpace,
     ) -> Result<(), Error> {
         let targets = proof.targets.iter().collect::<Vec<_>>();
-        let prior = self.open_for_changes(&state.schema, (rows, rows), &[], &targets)?;
+        let mut prior = self.open_for_changes(&state.schema, (rows, rows), &[], &targets)?;
         if !prior.has_deferred() {
+            prior.costs = Some(proof.costs.clone());
             let prior = Rehearsed::new(prior, rows.clone(), proof.opening.clone());
             state.offer(Arc::new(prior), now)?;
         }

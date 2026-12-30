@@ -1,0 +1,10 @@
+name = "asked_answers"
+version = "0.1.0"
+defaultTargets = ["AskedAnswers"]
+
+[[lean_lib]]
+name = "AskedAnswers"
+
+[[lean_lib]]
+name = "ChildCutoff"
+srcDir = "../../HostSoundness"

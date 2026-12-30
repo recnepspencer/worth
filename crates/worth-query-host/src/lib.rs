@@ -115,7 +115,9 @@ pub use home::{
 pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
-pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+pub use worth_relational::{
+    job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
+};
 pub use worth_relational::{
     BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
 };
@@ -124,7 +126,7 @@ pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
     FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
     LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
-    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Shown, Unfolded, ViewKey,
+    PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
@@ -133,10 +135,11 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    BrokenPick, Confined, Gap, GroupTotal, Incomplete, MemoWriter, NeighborBatch, Picked,
-    PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, SettledPage,
-    SettledView, SnapshotRead, Walk, WalkRelation,
+    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, Incomplete, MemoWriter, NeighborBatch,
+    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, ReviewedHead,
+    SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
 };
+pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
@@ -184,26 +187,26 @@ pub use worth_id::{
     HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId,
 };
 pub use worth_merge::ApprovalDigest;
-pub use worth_query_decl::{ProgramDecl, WorthProgram};
+pub use worth_query_decl::{Latest, ProgramDecl, Reviewed, WorthProgram};
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
-    DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
-    LeaseState, ReadinessReason, StagedBlobId,
+    AnswerLine, ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta,
+    DerivedCauseTree, DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport,
+    LeaseGrant, LeaseState, ReadinessReason, StagedBlobId, StandingVerdict,
 };
 pub use worth_relational::{
-    Birth, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
-    ExpectedHeadToken, ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire,
-    HolderCensus, MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch,
-    OfEntity, ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, Unproduced, WalkLimit,
+    Birth, BranchHead, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
+    ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
+    MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
+    ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, Unproduced, WalkLimit,
     AUDIT_DESTINATION, HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
-    EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound,
-    ReconcileOutcome, SchedulePosture,
+    EffectQuestion, EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey,
+    Inbound, ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{

@@ -113,7 +113,7 @@ fn edits(workers: usize) -> (Vec<Step>, Vec<u8>) {
             .iter()
             .map(|&id| {
                 (
-                    pin.produced::<Statement, _>(id).unwrap().unwrap(),
+                    pin.produced::<Statement>(id).unwrap().unwrap(),
                     pin.stamp(id).unwrap().unwrap(),
                 )
             })
@@ -230,10 +230,7 @@ fn fill_gap(move_existing: bool) {
         .and_then(Acted::executed)
         .unwrap();
     let pin = session.pin().unwrap();
-    assert_eq!(
-        pin.produced::<Statement, _>(first).unwrap(),
-        Some(vec![1, 2])
-    );
+    assert_eq!(pin.produced::<Statement>(first).unwrap(), Some(vec![1, 2]));
     assert_eq!(
         receipt.derived().evaluated,
         if move_existing { 4 } else { 5 }
@@ -291,7 +288,7 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
     let reversed = session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(b, Entry::POSITION, 3));
     assert!(matches!(reversed, Err(Error::ProducerRefused { .. })));
     assert_eq!(
-        session.pin().unwrap().produced::<Statement, _>(a).unwrap(),
+        session.pin().unwrap().produced::<Statement>(a).unwrap(),
         Some(vec![2, 3])
     );
 }
@@ -314,13 +311,7 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let shown = || {
-        session
-            .pin()
-            .unwrap()
-            .produced::<Statement, _>(local)
-            .unwrap()
-    };
+    let shown = || session.pin().unwrap().produced::<Statement>(local).unwrap();
     assert_eq!(shown(), Some(vec![9]));
     let (_, receipt) = session
         .act::<Write, _>(Run::Fresh, who, None, |d| d.set(hidden, Entry::AMOUNT, 100))
@@ -334,7 +325,7 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
     assert_eq!(shown(), Some(vec![9]));
     let pin = home.session(reader).unwrap().pin().unwrap();
     assert!(matches!(
-        pin.produced::<Statement, _>(local),
+        pin.produced::<Statement>(local),
         Err(Error::Withheld { .. })
     ));
 }
@@ -403,7 +394,7 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        session.pin().unwrap().produced::<Posted, _>(b).unwrap(),
+        session.pin().unwrap().produced::<Posted>(b).unwrap(),
         Some(2)
     );
     let refused =

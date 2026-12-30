@@ -146,10 +146,7 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
     // Rewind to the fork point, land the source, then restore the exact
     // original target from its fork. Both landings are fast-forwards.
     for branch in [source, original] {
-        actor
-            .history()
-            .undo(&actor.expected_head().unwrap())
-            .unwrap();
+        actor.history().undo(&actor.branch_head().unwrap()).unwrap();
         let preview = branches.review(branch).unwrap();
         assert!(preview.fast_forward());
         branches

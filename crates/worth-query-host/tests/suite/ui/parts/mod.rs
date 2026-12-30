@@ -11,8 +11,11 @@ pub struct Body {
 #[derive(WorthAction)]
 #[worth(action = "model.edit", writes(Body))]
 pub struct Edit {}
+#[derive(WorthAction)]
+#[worth(action = "model.apply", writes(Body), basis = reviewed)]
+pub struct Apply {}
 
-worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
 worth_part! { pub struct Assembly; uses: [Model] }
 
 worth_program! {

@@ -34,8 +34,8 @@ fn check(s: &Session<Shop>, ids: &[Id]) {
             };
             (b, row.position + row.end as u64)
         };
-        assert_eq!(pin.produced::<Place, _>(id).unwrap(), Some(b));
-        assert_eq!(pin.produced::<Machine, _>(id).unwrap(), Some(label));
+        assert_eq!(pin.produced::<Place>(id).unwrap(), Some(b));
+        assert_eq!(pin.produced::<Machine>(id).unwrap(), Some(label));
         let hits = pin
             .probe::<Areas>(&IndexProbe::overlapping(b).unwrap())
             .unwrap();

@@ -50,6 +50,7 @@ impl PinnedCore {
             reading: decl.name(),
             queries: reading.queries,
             dynamic: reading.dynamic,
+            reductions: decl.reduction_inputs(),
             reads: decl.read_set(),
             rows: rows.as_deref(),
             relation: reading.relation,

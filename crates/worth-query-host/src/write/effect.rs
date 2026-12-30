@@ -28,7 +28,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Redefining a name replaces its schedule. Refused for an action that
     /// requires an ability or a step-up ([`schedulable`]).
     #[inline]
-    pub fn schedule<S: WorthAction>(
+    pub fn schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
         name: &[u8],
         temporal: Temporal,
@@ -77,7 +77,7 @@ impl crate::write::DraftCore<'_> {
 
 impl<P: worth_query_decl::WorthProgram> crate::home::GovernanceTx<'_, P> {
     /// Defines or redefines schedule `name` for action `S` bound to `actor`.
-    pub fn schedule_as<S: WorthAction>(
+    pub fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
         actor: crate::PrincipalId,
         name: &[u8],

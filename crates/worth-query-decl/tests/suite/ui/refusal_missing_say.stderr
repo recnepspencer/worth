@@ -1,0 +1,5 @@
+error: each refusal variant requires `say`
+ --> tests/suite/ui/refusal_missing_say.rs:6:5
+  |
+6 |     Unavailable { evidence: u64 },
+  |     ^^^^^^^^^^^

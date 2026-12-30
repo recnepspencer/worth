@@ -14,13 +14,6 @@ use crate::Error;
 /// How an index derives its keys from a row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IndexKind {
-    /// Count and exact signed sum within an owner's bucket, in a fixed unit.
-    GroupSum {
-        owner: u16,
-        bucket: u16,
-        amount: u16,
-        unit: &'static str,
-    },
     /// One key per row: the declared fields in order.
     Ordered { fields: &'static [u16] },
     /// One key per row: the `[start, end]` interval of two fields of the
@@ -140,12 +133,6 @@ impl IndexDecl {
             IndexKind::Spatial { field, partition } => {
                 allowed(field) && partition.is_none_or(allowed)
             }
-            IndexKind::GroupSum {
-                owner,
-                bucket,
-                amount,
-                ..
-            } => allowed(owner) && allowed(bucket) && allowed(amount),
         }
     }
 
@@ -181,51 +168,6 @@ impl IndexDecl {
             }
             IndexKind::Ordered { fields: keys } => {
                 keys.iter().try_for_each(|&key| self.orderable(field(key)?))
-            }
-            IndexKind::GroupSum {
-                owner,
-                bucket,
-                amount,
-                unit,
-            } => {
-                check_name(unit)?;
-                let reference = field(owner)?;
-                let numeric = [field(bucket)?, field(amount)?];
-                let authored = |f: &FieldDecl| {
-                    let shape = f.shape();
-                    shape.policy() == FieldPolicy::Open
-                        && !shape.is_optional()
-                        && !shape.is_multikey()
-                        && shape.merge() != MergeLaw::DeltaSum
-                        && f.members().is_none()
-                        && !f.is_derived()
-                        && f.formula().is_none()
-                };
-                if bucket == amount
-                    || !authored(reference)
-                    || reference.shape().kind() != ValueKind::Entity
-                    || reference
-                        .shape()
-                        .target()
-                        .map(crate::field::reference_identity)
-                        != Some(reference.identity())
-                    || numeric.iter().any(|f| {
-                        !authored(f)
-                            || f.shape().kind() != ValueKind::Int
-                            || f.identity() != <i64 as crate::FieldType>::IDENTITY
-                    })
-                {
-                    return Err(invalid("group_sum requires an open owner reference and distinct required authored open i64 fields"));
-                }
-                if entity.scope() != crate::RowScope::Branch
-                    || !entity.disclosure_owner().is_some_and(|class| {
-                        class.via() == usize::from(owner)
-                            && reference.shape().target() == Some(class.owner())
-                    })
-                {
-                    return Err(invalid("group owner must be the disclosed_with reference"));
-                }
-                Ok(())
             }
             IndexKind::Interval { start, end } => {
                 let (start, end) = (field(start)?, field(end)?);
@@ -360,10 +302,4 @@ pub trait WorthIndex: 'static {
 pub trait ClassChild: crate::WorthEntity {
     type Owner: crate::WorthEntity;
     const VIA: u16;
-}
-
-/// A managed index measuring buckets of one co-disclosure class.
-// v2-guard: law-trait
-pub trait GroupIndex: WorthIndex {
-    type Owner: crate::WorthEntity;
 }

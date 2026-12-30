@@ -16,23 +16,14 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let branch = owner.branches().create("work").unwrap();
     // Keep the two versions only on their named branches. Truncate the
     // automatic redo line by undoing an unrelated new step.
-    owner
-        .history()
-        .undo(&owner.expected_head().unwrap())
-        .unwrap();
-    owner
-        .history()
-        .undo(&owner.expected_head().unwrap())
-        .unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     owner
         .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(empty()))
         .unwrap()
         .executed()
         .unwrap();
-    owner
-        .history()
-        .undo(&owner.expected_head().unwrap())
-        .unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
     drop((owner, home));
     disk.crash();

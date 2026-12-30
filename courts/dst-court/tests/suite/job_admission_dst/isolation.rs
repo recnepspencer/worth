@@ -73,7 +73,7 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
         .expect("fork rights");
         let clerk = home.session(w.people.clerk).expect("clerk");
         let feature = home.fork_feature(&clerk, "feature").expect("branch");
-        let before = clerk.durable_expected_head().expect("head");
+        let before = clerk.durable_branch_head().expect("head");
         w.request_on(Kind::Workload, feature);
         pump(&mut w, 1);
         if rng.below(2) == 1 {
@@ -97,7 +97,7 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
             .expect("admit");
         assert_eq!(w.renderings_on(feature), [pages]);
         assert_eq!(w.renderings(), 0);
-        assert_eq!(clerk.durable_expected_head().expect("unchanged"), before);
+        assert_eq!(clerk.durable_branch_head().expect("unchanged"), before);
     }
 }
 
@@ -116,11 +116,11 @@ fn protected_main_moves_only_after_distinct_review_of_the_intake() {
         )
         .expect("protect");
         let lead = home.session(w.people.lead).expect("lead");
-        let before = lead.durable_expected_head().expect("head");
+        let before = lead.durable_branch_head().expect("head");
         let pages = 1 + rng.below(50) as u32;
         complete(&mut w, 0, pages);
         check(&mut w);
-        assert_eq!(lead.durable_expected_head().expect("staged"), before);
+        assert_eq!(lead.durable_branch_head().expect("staged"), before);
         for _ in 0..=rng.below(3) {
             if rng.below(2) == 0 {
                 w.crash();
@@ -129,7 +129,7 @@ fn protected_main_moves_only_after_distinct_review_of_the_intake() {
             check(&mut w);
             let who = w.people.lead;
             let current = w.live().home.session(who).expect("lead");
-            assert_eq!(current.durable_expected_head().expect("refused"), before);
+            assert_eq!(current.durable_branch_head().expect("refused"), before);
         }
         land(&mut w, 0, true);
         check(&mut w);

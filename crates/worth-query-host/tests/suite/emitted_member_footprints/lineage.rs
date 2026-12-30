@@ -114,7 +114,7 @@ fn traced_in_layout(tracer: &Arc<Tracer>) -> Home<Framing> {
 
 fn traced_output(w: &World, at: usize) -> u64 {
     let pin = w.s.pin().unwrap();
-    pin.produced::<Trace, _>(w.members[at]).unwrap().unwrap()
+    pin.produced::<Trace>(w.members[at]).unwrap().unwrap()
 }
 
 /// Lays out `plan` on member 0 and checks the tracer at member 2 ran
@@ -253,7 +253,7 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
         assert_eq!(split.derived().dag_waves, 3);
         assert_eq!(tracer.runs() - runs, if declared { 2 } else { 3 });
         let pin = w.s.pin().unwrap();
-        let output = pin.produced::<Layout, _>(w.members[1]).unwrap().unwrap();
+        let output = pin.produced::<Layout>(w.members[1]).unwrap().unwrap();
         assert_ne!(tracer.pinned(&w), before);
         assert_eq!(output, 2 + tracer.pinned(&w));
     }

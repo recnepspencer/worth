@@ -178,14 +178,14 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
     let home = open(&RamDisk::new());
     let (s, parent, [root, a, b]) = setup(&home);
     let children = split(&s, parent, a, b, false);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
     assert!(s
         .pin()
         .unwrap()
         .verify_name(children[0].id().to_bytes())
         .is_err());
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     let (c, d) = edit(&s, |w| {
         let c = w.insert(Parcel { area: 5 })?;
         let d = w.insert(Parcel { area: 4 })?;
@@ -223,7 +223,7 @@ fn nested_splits_and_retirement_rewind_with_their_holders() {
             .unwrap(),
         ResolvedName::Exact(b.id())
     );
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(
         s.pin()
             .unwrap()
@@ -432,9 +432,9 @@ fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directi
         drawing.split(&s);
         let split_commit = s.pin().unwrap().commit();
         check(&s);
-        s.history().undo(&s.expected_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
         check(&s);
-        s.history().redo(&s.expected_head().unwrap()).unwrap();
+        s.history().redo(&s.branch_head().unwrap()).unwrap();
         check(&s);
         s.branches().revert_commit(split_commit).unwrap();
         check(&s);

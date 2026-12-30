@@ -13,9 +13,9 @@ use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
     admit, cancel, decode_effect, effect_key, fork_plane, protection_key, reinstate,
-    BeginGestureOp, BranchSharingRow, CancelGestureOp, CommitKind, CommitNode, DbRoot,
-    DurabilityPolicy, EffectState, ExpectedHeadToken, ForkGrantCeiling, GatePass, GatedOp,
-    LoggedWrite, Move, RedoOp, RefOp, RootDelta, SetSharingOp, Sharing, Tx, UndoOp, Validity,
+    BeginGestureOp, BranchHead, BranchSharingRow, CancelGestureOp, CommitKind, CommitNode, DbRoot,
+    DurabilityPolicy, EffectState, ForkGrantCeiling, GatePass, GatedOp, LoggedWrite, Move, RedoOp,
+    RefOp, RootDelta, SetSharingOp, Sharing, Tx, UndoOp, Validity,
 };
 
 /// The commits an undo of `branch` rewinds: its head's undo group, newest
@@ -71,7 +71,7 @@ fn cancel_effects(
     Ok(writes)
 }
 
-fn require_head(root: &DbRoot, expected: &ExpectedHeadToken) -> Result<(), Error> {
+fn require_head(root: &DbRoot, expected: &BranchHead) -> Result<(), Error> {
     let branch = expected.branch();
     if root.reference(branch)?.token(root.home) != *expected {
         return Err(Error::HeadMoved { branch });
@@ -215,7 +215,7 @@ impl Home {
     /// sent. Bound to a principal by `by`, it is refused unless that principal could write every
     /// row the undone commits wrote directly, under the branch's protection; any undo is refused
     /// unless every gate of the branch's policy holds over the head it rewinds to.
-    pub fn undo(&self, from: &ExpectedHeadToken, by: Option<EntityId>) -> Result<Receipt, Error> {
+    pub fn undo(&self, from: &BranchHead, by: Option<EntityId>) -> Result<Receipt, Error> {
         let branch = from.branch();
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
@@ -234,7 +234,7 @@ impl Home {
     pub(super) fn undone(
         &self,
         root: &DbRoot,
-        (from, by): (&ExpectedHeadToken, Option<worth_relational::Reader>),
+        (from, by): (&BranchHead, Option<worth_relational::Reader>),
         limits: &mut Validity,
     ) -> Result<(CommitId, Vec<LoggedWrite>), Error> {
         require_head(root, from)?;
@@ -254,8 +254,8 @@ impl Home {
     /// governed by `by` and the branch's policy exactly as [`Home::undo`] is.
     pub fn redo(
         &self,
-        from: &ExpectedHeadToken,
-        to: &ExpectedHeadToken,
+        from: &BranchHead,
+        to: &BranchHead,
         by: Option<worth_relational::Reader>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<RedoOp>(&self.shared.admission)?;
@@ -322,7 +322,7 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         tx: Tx,
-        expected: ExpectedHeadToken,
+        expected: BranchHead,
         kind: CommitKind,
     ) -> CommitOutcome {
         let mut tx = tx;

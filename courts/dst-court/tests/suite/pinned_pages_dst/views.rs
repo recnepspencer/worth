@@ -295,7 +295,7 @@ impl Desk {
                     self.home().undo(
                         &self
                             .home()
-                            .expected_head(branch)
+                            .branch_head(branch)
                             .expect("observe history head"),
                         None,
                     ),
@@ -312,7 +312,7 @@ impl Desk {
                 let after = self.after(Some(branch), &next.1);
                 must(
                     self.home()
-                        .expected_head(branch)
+                        .branch_head(branch)
                         .and_then(|head| self.home().redo(&head, &head, None)),
                     after,
                     "a redo",

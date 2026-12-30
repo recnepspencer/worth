@@ -9,6 +9,17 @@ use worth_relational::{
     RootDelta,
 };
 impl Home {
+    pub fn reviewed_case<'a>(
+        &self,
+        proposal: &'a ApprovalProposal,
+    ) -> Result<Option<&'a worth_relational::CaseReview>, Error> {
+        let case = proposal.reviewed_case();
+        if case.is_some_and(|case| case.home() != self.home_id()) {
+            return Err(Error::StalePlan);
+        }
+        Ok(case)
+    }
+
     /// Reconstruct the proposal on the reader's current, disclosed landing.
     pub fn branch_readiness(
         &self,
@@ -70,8 +81,17 @@ impl Home {
             let actor = Audience::new(approver, target, at);
             limits.grant(root, actor)?;
             let (key, vote) = match (&proposal.operation, subject) {
-                (Operation::Action(action), ApprovalSubject::Entity { .. }) => {
-                    action.vote(root, self.schema(), actor, expected.to_bytes())?
+                (Operation::Action(action, case), ApprovalSubject::Entity { .. }) => {
+                    if let Some(case) = case {
+                        limits.retain(case.deadline());
+                    }
+                    action.vote(
+                        root,
+                        self.schema(),
+                        actor.with_purpose(reader.purpose()),
+                        expected.to_bytes(),
+                        case.as_deref(),
+                    )?
                 }
                 (
                     Operation::Branch(publication, choices),
@@ -129,6 +149,9 @@ impl Home {
             let row = ApprovalRow {
                 digest: expected.to_bytes(),
                 at,
+                fields: proposal
+                    .reviewed_case()
+                    .map_or_else(Vec::new, |case| case.vote_fields().to_vec()),
             };
             Ok(RootDelta::transaction(
                 Vec::new(),
@@ -143,13 +166,13 @@ impl ApprovalProposal {
         &self,
         view: &worth_relational::ReadView,
     ) -> Result<crate::ApprovalReadiness, Error> {
-        let Operation::Action(action) = &self.operation else {
+        let Operation::Action(action, case) = &self.operation else {
             return Err(Error::StalePlan);
         };
         if self.subject().target() != view.branch() {
             return Err(Error::StalePlan);
         }
-        let progress = view.entity_progress(action, self.digest().to_bytes())?;
+        let progress = view.entity_progress(action, self.digest().to_bytes(), case.as_deref())?;
         Ok(crate::ApprovalReadiness {
             approvals: vec![(action.rule().id(), progress)],
             require_fresh_auth: action.requires_fresh_auth(),

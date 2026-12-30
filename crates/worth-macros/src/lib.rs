@@ -51,6 +51,20 @@ mod codec;
 mod evolution;
 mod field_index;
 mod fields;
+mod group;
+#[proc_macro_derive(WorthComponents, attributes(worth))]
+pub fn worth_components(input: TokenStream) -> TokenStream {
+    emit(group::components(parse_macro_input!(input as DeriveInput)))
+}
+#[proc_macro_derive(WorthGroup, attributes(worth))]
+pub fn worth_group(input: TokenStream) -> TokenStream {
+    emit(group::derive(parse_macro_input!(input as DeriveInput)))
+}
+mod reduction;
+#[proc_macro_derive(WorthReduction, attributes(worth))]
+pub fn worth_reduction(input: TokenStream) -> TokenStream {
+    emit(reduction::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod index;
 mod key;
 mod naming;
@@ -63,6 +77,13 @@ mod program;
 mod projection;
 mod query;
 mod reach;
+mod refusal;
+
+/// A domain refusal with bounded binary evidence and a message per variant.
+#[proc_macro_derive(ProducerRefusal, attributes(worth))]
+pub fn producer_refusal(input: TokenStream) -> TokenStream {
+    emit(refusal::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod record;
 
 /// A bounded reachability query over one precedence family.
@@ -70,6 +91,7 @@ mod record;
 pub fn worth_reach(input: TokenStream) -> TokenStream {
     emit(reach::derive(parse_macro_input!(input as DeriveInput)))
 }
+mod parts;
 mod schema;
 mod scheme;
 mod settled_row;

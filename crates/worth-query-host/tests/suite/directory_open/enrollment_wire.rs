@@ -46,7 +46,8 @@ fn only_canonical_genesis_can_enroll() {
     // Column fingerprint, authority clock, tag, incarnation, the count and
     // three words of the one declared relation, declarations.
     const RELATIONS: usize = 8 + 8 + 1 + 8;
-    const OPTION: usize = RELATIONS + 4 + 3 * 4 + 64;
+    // Program and layout, producer count and two declared tables.
+    const OPTION: usize = RELATIONS + 4 + 3 * 4 + 64 + 8 + 4 + 2 * 4;
     const STANDING: usize = OPTION + 1 + 4;
     assert_eq!(record[16], 1);
     assert_eq!(record[RELATIONS..RELATIONS + 4], 1_u32.to_le_bytes());

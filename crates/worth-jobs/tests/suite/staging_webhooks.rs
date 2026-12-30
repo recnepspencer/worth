@@ -18,8 +18,8 @@ use worth_query_host::{
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::webhook_world::{
-    paid, record, signed, InvoicePaid, Payments, RecordPayment, Shop, Test, World, BILLING, HOME,
-    SCOPE, SECRET,
+    paid, record, signed, InvoicePaid, Payments, Shop, StageRecordPayment, Test, World, BILLING,
+    HOME, SCOPE, SECRET,
 };
 
 /// Two intakes at most; each lands on the lead's word alone.
@@ -40,7 +40,7 @@ impl WorthWebhook for Staged {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INBOUND);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = InvoicePaid;
-    type Admit = RecordPayment;
+    type Admit = StageRecordPayment;
 
     fn version(event: &InvoicePaid) -> ExternalVersion {
         ExternalVersion {
@@ -102,7 +102,7 @@ impl Desk {
     fn mounted(w: World, importer: EntityId, lead: EntityId) -> Test<Self> {
         let hook: Hook = Arc::default();
         let fire = Arc::clone(&hook);
-        let admit = move |d: &mut Draft<'_, Shop, RecordPayment>, event: &InvoicePaid| {
+        let admit = move |d: &mut Draft<'_, Shop, StageRecordPayment>, event: &InvoicePaid| {
             let next = fire.lock().map_err(|_| Error::InvalidConfig)?.take();
             if let Some(next) = next {
                 next();

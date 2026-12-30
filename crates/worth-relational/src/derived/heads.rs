@@ -44,6 +44,20 @@ impl BranchDerived {
         self.head
     }
 
+    /// Read only this target's current inputs, including replacements
+    /// whose output value stayed equal.
+    pub(crate) fn visit_reads(
+        &self,
+        target: Target,
+        visit: impl FnMut(&super::Read) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
+        let Some(part) = self.tree.get(&target)? else {
+            return Ok(false);
+        };
+        part.load()?.reads.iter().try_for_each(visit)?;
+        Ok(true)
+    }
+
     /// Read one producer answer without hydrating the rest of the head.
     pub(crate) fn emissions(
         &self,

@@ -8,6 +8,7 @@ use worth_value::Value;
 
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
+    pub(crate) direct: Option<Arc<worth_relational::DirectDisclosure>>,
     /// Identity of this admission, distinct even for a fork sharing all its data.
     pub(crate) identity: Arc<worth_home::MemoResidency>,
     pub(crate) outside: std::sync::OnceLock<super::resident::Outside>,
@@ -57,6 +58,7 @@ impl Cached {
     pub(crate) fn at(&self, commit: CommitId) -> Self {
         Self {
             identity: Default::default(),
+            direct: self.direct.clone(),
             outside: Default::default(),
             publication: None,
             from: commit,
@@ -79,6 +81,9 @@ impl Cached {
     }
     pub(crate) fn units(&self) -> usize {
         self.reads.units()
+            + self.direct.as_ref().map_or(0, |own| {
+                own.deadlines.len() + own.witnesses.iter().map(Witness::units).sum::<usize>()
+            })
             + self.deadline_rows.len()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()
             + Input::units(self.inputs.len())

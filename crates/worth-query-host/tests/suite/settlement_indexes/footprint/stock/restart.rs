@@ -140,7 +140,7 @@ fn run_restart(workers: usize, version: u64) -> [(usize, usize); 2] {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        s.pin().unwrap().produced::<Finish, _>(ids[4]).unwrap(),
+        s.pin().unwrap().produced::<Finish>(ids[4]).unwrap(),
         Some(50)
     );
     // Both U and X were projected before U ran. V and W enter later.

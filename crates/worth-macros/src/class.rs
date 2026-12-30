@@ -70,7 +70,7 @@ pub(crate) fn disclosed_with(
 }
 
 /// Whether `ty` is written `EntityRef<Owner>` for `owner`'s tokens.
-fn refers_to(ty: &Type, owner: &str) -> bool {
+pub(crate) fn refers_to(ty: &Type, owner: &str) -> bool {
     let Type::Path(path) = ty else {
         return false;
     };

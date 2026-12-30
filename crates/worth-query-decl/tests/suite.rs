@@ -39,6 +39,7 @@ mod suite {
     mod opaque_payloads;
     mod persistent_names;
     mod principal_entities;
+    mod producer_refusals;
     mod projected_reads;
     mod query_access;
     mod query_plan;
@@ -49,6 +50,7 @@ mod suite {
     mod settled_paths;
     mod spatial_graph_program;
     mod storage_laws;
+    mod summary;
     mod table_collisions;
     mod target_and_action_abilities;
 

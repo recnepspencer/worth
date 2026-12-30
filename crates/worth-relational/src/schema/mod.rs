@@ -8,10 +8,17 @@ pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
 mod group;
+mod reduction;
+pub(crate) use reduction::{
+    key_bytes, Contribution, Group, GroupEdit, Index, ReductionSlot, Rows as ReductionRows, Total,
+};
+pub use reduction::{ReductionPlan, ReductionSource};
 mod index;
 mod invariant;
 mod linked;
 mod naming;
+mod occupancy;
+pub use occupancy::{ComponentInputs, GroupInputs, LinkInputs};
 mod pairs;
 mod producer_reads;
 mod ranks;
@@ -79,6 +86,7 @@ struct Catalog {
     invariants: Vec<InvariantDecl>,
     isolated: BTreeSet<SchemaAspectId>,
     derived: Vec<DerivedDecl>,
+    group_writers: Vec<u32>,
     derived_by_output: BTreeMap<SchemaAspectId, u32>,
     derived_by_table: BTreeMap<TableId, Vec<u32>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
@@ -90,6 +98,7 @@ struct Catalog {
     rank_parents: BTreeMap<TableId, SchemaAspectId>,
     footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
+    reductions: BTreeMap<SchemaAspectId, ReductionPlan>,
     indexes: Vec<IndexDecl>,
     named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
@@ -149,6 +158,11 @@ impl Schema {
 
     pub(crate) fn deadlines(&self) -> &BTreeMap<TableId, SchemaAspectId> {
         &self.0.deadlines
+    }
+
+    /// All declared tables, including those without rows or aspects.
+    pub fn tables(&self) -> &BTreeSet<TableId> {
+        &self.0.tables
     }
 
     pub(crate) fn has_table(&self, table: TableId) -> bool {

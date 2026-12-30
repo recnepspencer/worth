@@ -123,7 +123,7 @@ fn flag(value: bool) -> i64 {
     i64::from(value)
 }
 
-fn same_as_committed(name: &str, committed: &str, produced: &str) {
+pub(super) fn same_as_committed(name: &str, committed: &str, produced: &str) {
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
         let path = format!(
             "{}/../../proofs/quint/host/{name}",

@@ -184,7 +184,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
         let answer = home
             .memo_writer()
             .part::<Assembly>()
-            .produce_persisted::<Total>(&pin.part::<Assembly>(), total, |assembly| {
+            .produce_persisted::<Total>(&pin.program_part::<Assembly>(), total, |assembly| {
                 parent_runs += 1;
                 let width = assembly
                     .part::<Model>()
@@ -204,9 +204,11 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
         );
         let width = home
             .part::<Model>()
-            .produce_persisted::<Measure>(&pin.part::<Model>(), leaf, |_| panic!("lost child"))
+            .produce_persisted::<Measure>(&pin.program_part::<Model>(), leaf, |_| {
+                panic!("lost child")
+            })
             .unwrap();
-        assert_eq!(width, pin.produced::<Width, _>(id).unwrap().unwrap());
+        assert_eq!(width, pin.produced::<Width>(id).unwrap().unwrap());
     };
     read(&home, 16, 1);
     read(&home, 16, 0);
@@ -233,7 +235,7 @@ fn supplier_bytes_hide_cost_on_the_pin_and_inside_the_part_footprint() {
         let id = insert(&editor, cost);
         let supplier = home.session(principal(&home, "supplier", VIEWER)).unwrap();
         let observe = |session: &Session<App>, allowed| -> Result<_, Error> {
-            let pin = session.pin()?.part::<Assembly>();
+            let pin = session.pin()?.program_part::<Assembly>();
             let body = pin.view(id)?;
             assert_eq!(body.cost, allowed);
             let offer =

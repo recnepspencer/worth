@@ -1,53 +1,33 @@
 //! Attempt custody, resolved in the admitting transaction.
-use crate::{Error, JobRun};
-use worth_query_decl::{InlineBytes, WorthBinaryValue};
-use worth_query_host::{Derivation, Domain, GovernanceTx, StagedBlobId};
-use worth_value::{decode_admitted, encode_column, DecodeBudget};
-#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.blob")]
-pub struct JobBlob {
-    handle: [u8; 32],
-}
-
-impl JobBlob {
-    pub(crate) fn of(ticket: StagedBlobId) -> Result<Self, Error> {
-        Ok(Self {
-            handle: Derivation::new(Domain::Effect)
-                .fixed(b"worth.jobs.upload\0")
-                .fixed(encode_column(&ticket)?.as_bytes())
-                .finish(),
-        })
-    }
-}
-
-/// Only the tickets registered by this attempt, read by the admitting draft.
-pub struct JobBlobs(pub(crate) Vec<StagedBlobId>);
+use crate::{kernel, Error, JobBlobs, JobRun};
+use worth_query_decl::InlineBytes;
+use worth_query_host::GovernanceTx;
+use worth_value::{decode_admitted, DecodeBudget};
 
 impl JobBlobs {
     pub(crate) fn read(run: &JobRun) -> Result<Self, Error> {
-        let tickets = run.uploads.as_bytes();
-        if tickets.is_empty() {
-            return Ok(Self(Vec::new()));
-        }
-        Ok(Self(decode_admitted(tickets, DecodeBudget::STORED)?))
+        let bytes = run.uploads.as_bytes();
+        let uploads = if bytes.is_empty() {
+            Vec::new()
+        } else {
+            decode_admitted(bytes, DecodeBudget::STORED)?
+        };
+        Ok(Self { uploads })
     }
+}
 
-    /// Resolve a worker descriptor for this draft's `attach_blob`.
-    pub fn resolve(&self, blob: JobBlob) -> Result<StagedBlobId, Error> {
-        for &ticket in &self.0 {
-            if JobBlob::of(ticket)? == blob {
-                return Ok(ticket);
-            }
-        }
-        Err(Error::LeaseRefused)
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct Charge {
+    pub wire: u64,
+    pub parts: u64,
+    pub logical: u64,
 }
 
 impl JobRun {
     pub(crate) fn reserve_upload(
         &mut self,
         limits: crate::JobLimits,
-        size: u64,
+        charge: Charge,
     ) -> Result<(), Error> {
         if self.cancelling() {
             return Err(Error::JobEnded);
@@ -55,24 +35,38 @@ impl JobRun {
         if self.staged_count >= limits.max_staged_blobs {
             return Err(Error::BodyTooLarge);
         }
-        self.staged_bytes = self
-            .staged_bytes
-            .checked_add(size)
-            .filter(|total| *total <= limits.max_staged_bytes)
+        let wire = kernel::reserve(self.staged_bytes, charge.wire, limits.max_staged_bytes)
             .ok_or(Error::BodyTooLarge)?;
+        if let Some(family) = limits.family {
+            let parts = kernel::reserve(self.staged_parts, charge.parts, family.max_parts)
+                .ok_or(Error::FamilyTooLarge)?;
+            self.staged_payload =
+                kernel::reserve(self.staged_payload, charge.logical, family.max_bytes)
+                    .ok_or(Error::FamilyTooLarge)?;
+            self.staged_parts = parts;
+        }
+        self.staged_bytes = wire;
         self.staged_count += 1;
         Ok(())
     }
 
-    pub(crate) fn refund_upload(&mut self, generation: u64, size: u64) -> Result<(), Error> {
+    pub(crate) fn refund_upload(&mut self, generation: u64, charge: Charge) -> Result<(), Error> {
         if self.state == super::RUNNING && self.attempt == generation && self.fenced < generation {
+            self.staged_parts = self
+                .staged_parts
+                .checked_sub(charge.parts)
+                .ok_or(Error::Corrupt)?;
+            self.staged_payload = self
+                .staged_payload
+                .checked_sub(charge.logical)
+                .ok_or(Error::Corrupt)?;
             self.staged_count = self
                 .staged_count
                 .checked_sub(1)
                 .ok_or(Error::InvalidConfig)?;
             self.staged_bytes = self
                 .staged_bytes
-                .checked_sub(size)
+                .checked_sub(charge.wire)
                 .ok_or(Error::InvalidConfig)?;
         }
         Ok(())
@@ -84,7 +78,7 @@ impl JobRun {
     ) -> Result<(), Error> {
         if !self.uploads.as_bytes().is_empty() {
             let owner = self.authority()?.agent();
-            for ticket in JobBlobs::read(self)?.0 {
+            for ticket in JobBlobs::read(self)?.tickets() {
                 d.release_finished_upload(owner, ticket)?;
             }
         }
@@ -94,6 +88,8 @@ impl JobRun {
     pub(super) fn clear_uploads(&mut self) -> Result<(), Error> {
         self.uploads = InlineBytes::new([])?;
         self.staged_count = 0;
+        self.staged_payload = 0;
+        self.staged_parts = 0;
         self.staged_bytes = 0;
         Ok(())
     }

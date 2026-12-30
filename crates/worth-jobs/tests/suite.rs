@@ -2,6 +2,7 @@
 
 mod suite {
     mod admission_trace;
+    mod answers;
     mod attempt_custody;
     mod authority;
     mod corrupt_intakes;
@@ -14,6 +15,7 @@ mod suite {
     mod input_blobs;
     mod lifecycle;
     mod outbound_webhook;
+    mod output_families;
     mod plugin_features;
     mod plugin_fences;
     mod plugin_lifecycle;

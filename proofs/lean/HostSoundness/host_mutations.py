@@ -412,3 +412,11 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("witness: a placement keeps the relation epoch", N,
      "  | .move _ _ => true", "  | .move _ _ => false"),
 ]
+
+MUTANTS.extend([
+    ("reuse changed digest", "ChildCutoff.lean", "else if e.old != e.now", "else if false"),
+    ("release after revocation", "ChildCutoff.lean", "if !allowed then none", "if false then none"),
+    ("skip evicted child", "ChildCutoff.lean", "e.suspect || !e.resident", "e.suspect"),
+    ("validate retired suffix", "ChildCutoff.lean", "([e], .run)", "(e :: (inspect es).1, .run)"),
+    ("continue after stop", "ChildCutoff.lean", "if e.stopped then", "if false then"),
+])

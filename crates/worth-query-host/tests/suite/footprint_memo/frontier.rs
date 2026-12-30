@@ -270,12 +270,12 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     for _ in 0..3 {
         editor
             .history()
-            .undo(&editor.expected_head().unwrap())
+            .undo(&editor.branch_head().unwrap())
             .unwrap();
         assert_eq!(read(), [(0, Memo::Reused)]);
         editor
             .history()
-            .redo(&editor.expected_head().unwrap())
+            .redo(&editor.branch_head().unwrap())
             .unwrap();
         assert_eq!(read(), [(7, Memo::Reused)]);
     }

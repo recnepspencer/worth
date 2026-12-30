@@ -41,6 +41,7 @@ impl<'a> Catalog<'a> {
             actions,
             queries,
             producers,
+            reductions,
             indexes,
             rules,
             naming,
@@ -63,6 +64,7 @@ impl<'a> Catalog<'a> {
             .chain(path_producers.iter().map(|d| d.name()))
             .chain(pair_producers.iter().map(|d| d.name()))
             .chain(producers.iter().map(|d| d.name()))
+            .chain(reductions.iter().map(|d| d.name))
             .chain(indexes.iter().map(|d| d.name()))
             .chain(parts.declared_indexes().map(|d| d.name()))
             .chain(rules.iter().map(|d| d.name()))

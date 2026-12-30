@@ -24,9 +24,12 @@ fn current(home: &Home, owner: EntityId, bucket: i64) -> [i128; 2] {
 }
 
 fn retained(head: &ReadView, pin: &ReadView, owner: EntityId) -> [i128; 2] {
-    match head.group_total(pin, 0, owner, 7) {
-        Ok((n, sum)) => [i128::from(n), sum],
-        Err(Error::UnknownEntity(id)) if id == owner => [-2, 0],
+    match crate::suite::group_summary::read(head, pin, owner, 7) {
+        Ok(worth_value::Reduced::Complete(value)) => {
+            let (n, sum) = value.total().unwrap();
+            [i128::from(n), sum]
+        }
+        Ok(worth_value::Reduced::Undisclosed) => [-2, 0],
         Err(Error::SnapshotStale(id)) if id == pin.commit() => [-3, 0],
         other => panic!("unexpected group outcome {other:?}"),
     }

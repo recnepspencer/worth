@@ -1,7 +1,8 @@
 use super::{node, PageCodec, Pages};
 use crate::Error;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use worth_id::usize_to_u64;
 use worth_ptree::{Link, NodeBody, Summary};
 use worth_store::{PageRef, PagedNodeStore};
@@ -9,7 +10,12 @@ use worth_store::{PageRef, PagedNodeStore};
 pub(super) struct Audit {
     pub(super) blobs: Option<worth_store::BlobReadView>,
     active: AtomicBool,
-    remaining: AtomicU64,
+    budget: Mutex<Budget>,
+}
+
+struct Budget {
+    remaining: u64,
+    roots: BTreeSet<(PageRef, u64)>,
 }
 
 impl Pages {
@@ -37,7 +43,10 @@ impl Pages {
         pages.audit = Some(Arc::new(Audit {
             blobs,
             active: AtomicBool::new(true),
-            remaining: AtomicU64::new(entries),
+            budget: Mutex::new(Budget {
+                remaining: entries,
+                roots: BTreeSet::new(),
+            }),
         }));
         pages
     }
@@ -54,7 +63,9 @@ impl Pages {
             .as_ref()
             .ok_or(Error::Corrupt("missing inspection"))?;
         audit.active.store(false, Ordering::Relaxed);
-        Ok(limit - audit.remaining.load(Ordering::Relaxed))
+        let mut budget = audit.budget.lock().map_err(|_| Error::Poisoned)?;
+        budget.roots.clear();
+        Ok(limit - budget.remaining)
     }
 }
 
@@ -73,12 +84,20 @@ where
         .audit
         .as_ref()
         .ok_or(Error::Corrupt("missing inspection"))?;
-    audit
-        .remaining
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
-            remaining.checked_sub(usize_to_u64(len))
-        })
-        .map_err(|_| Error::Corrupt("checkpoint entry limit"))?;
+    // Reachability and schema validation decode the same cold commits again.
+    // Charge a typed root once, but validate every incoming length and summary.
+    let format = super::PagedTreeStore::<K, V, S>::NODE_FORMAT.wire_tag();
+    let first_visit = {
+        let mut budget = audit.budget.lock().map_err(|_| Error::Poisoned)?;
+        let fresh = budget.roots.insert((root, format));
+        if fresh {
+            budget.remaining = budget
+                .remaining
+                .checked_sub(usize_to_u64(len))
+                .ok_or(Error::Corrupt("checkpoint entry limit"))?;
+        }
+        fresh
+    };
     let mut stack = vec![(root, len, summary.clone(), None, 0usize)];
     let mut previous = None;
     let mut height = None;
@@ -86,6 +105,10 @@ where
         let (node, _) = node::load::<K, V, S>(pages, page)?;
         if expected == 0 || node.len() != expected || node.summary() != &measure {
             return Err(Error::Corrupt("checkpoint subtree measure"));
+        }
+        if !first_visit {
+            // The immutable descendants were already checked under this codec.
+            return Ok(());
         }
         let actual = match node.body() {
             NodeBody::Leaf(entries) => {

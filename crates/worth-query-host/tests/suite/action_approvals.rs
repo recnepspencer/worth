@@ -227,7 +227,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     assert!(matches!(changed.unwrap(), Acted::Conflict));
     r.author
         .history()
-        .undo(&r.author.expected_head().unwrap())
+        .undo(&r.author.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         r.author.preview_action(id, INPUT).unwrap().digest(),

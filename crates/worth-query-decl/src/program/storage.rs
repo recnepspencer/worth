@@ -176,8 +176,6 @@ fn check_keys(entity: &EntityDecl) -> Result<(), Error> {
 fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
     let fields = catalog.indexed(index)?.field_decls();
     let sources = match index.kind() {
-        // Group sums require open fields at validation.
-        IndexKind::GroupSum { .. } => return Ok(()),
         // Ordered and interval keys read the row itself, under each field's
         // own policy.
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),
@@ -252,7 +250,13 @@ fn fed(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<FieldPolicy, Er
     let policies = entities
         .flat_map(EntityDecl::field_decls)
         .map(|field| field.shape().policy());
-    FieldPolicy::fed(policies).ok_or_else(|| {
+    let leaves = producer.reduction_inputs().iter().flat_map(|d| {
+        d.leaf
+            .iter()
+            .filter_map(|&p| d.row.field_decls().get(usize::from(p)))
+            .map(|f| f.shape().policy())
+    });
+    FieldPolicy::fed(policies.chain(leaves)).ok_or_else(|| {
         Error::invalid(
             producer.name(),
             "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output",

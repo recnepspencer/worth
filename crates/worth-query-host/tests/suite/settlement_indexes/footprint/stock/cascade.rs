@@ -110,8 +110,8 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
         assert_eq!(calls.iter().filter(|&&r| r == 3).count(), 2);
     }
     let pin = s.pin().unwrap();
-    let x = |id| pin.produced::<Place, _>(id).unwrap().unwrap().min()[0] as i64;
-    let result = |id| pin.produced::<Machine, _>(id).unwrap().unwrap() as i64;
+    let x = |id| pin.produced::<Place>(id).unwrap().unwrap().min()[0] as i64;
+    let result = |id| pin.produced::<Machine>(id).unwrap().unwrap() as i64;
     if first == 1 {
         assert_eq!(result(b), 3);
     }

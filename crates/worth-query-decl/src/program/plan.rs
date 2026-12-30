@@ -80,8 +80,7 @@ impl QueryAccessPlan {
                         spatial.push((index.name(), usize::from(field), partition.map(usize::from)))
                     }
                 }
-                IndexKind::GroupSum { .. }
-                | IndexKind::Interval { .. }
+                IndexKind::Interval { .. }
                 | IndexKind::Bm25 { .. }
                 | IndexKind::Each { .. }
                 | IndexKind::Postings { .. } => {}

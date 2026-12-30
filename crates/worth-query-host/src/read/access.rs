@@ -89,20 +89,45 @@ impl<P> PinnedSnapshot<P> {
         self.inner.aspect::<R>(entity)
     }
 
+    /// Resolve a mobile member's component in the selected, disclosed head.
+    pub fn component_of<C: worth_query_decl::WorthComponents>(
+        &self,
+        member: EntityRef<C::Member>,
+    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
+    where
+        P: Declares<Entity, C::Member>,
+    {
+        let pinned = self.inner.pinned()?;
+        let table = *pinned
+            .core
+            .lowered
+            .groups
+            .get(&std::any::TypeId::of::<C>())
+            .ok_or(Error::Undeclared { name: C::NAME })?;
+        pinned.read(|view| {
+            view.component_of(table, member.id())?
+                .map(|(owner, label)| {
+                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
+                })
+                .transpose()
+        })
+    }
+
     /// Required producer `W`'s output on row `entity`, settled in the
     /// commit the snapshot pinned; `None` before it first settles there.
     /// [`Error::NotFound`] when the row does not exist or is invisible to
     /// the reader, [`Error::Withheld`] when the output reads a field the
     /// reader may not observe.
     #[inline]
-    pub fn produced<W: WorthProducer, E: WorthEntity>(
+    pub fn produced<W: WorthProducer>(
         &self,
-        entity: EntityRef<E>,
+        entity: impl worth_query_decl::SubjectRef<P>,
     ) -> Result<Option<W::Output>, Error>
     where
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        P: Declares<Producer, W>,
     {
-        self.inner.produced::<W, E>(entity)
+        let (id, group) = entity.subject()?;
+        self.inner.produced::<W>(id, group)
     }
 
     /// The first page of declared query `Q`.
@@ -283,17 +308,37 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn produced<W: WorthProducer, E: WorthEntity>(
+    pub(super) fn produced<W: WorthProducer>(
         &self,
-        entity: EntityRef<E>,
+        id: EntityId,
+        group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
     ) -> Result<Option<W::Output>, Error> {
         let pinned = self.pinned()?;
-        pinned.read(
-            |view| match read_output(pinned, view, entity.id(), W::NAME)? {
-                Some(value) => Ok(Some(decode_atomic(&value)?)),
-                None => Ok(None),
-            },
-        )
+        pinned.read(|view| {
+            let subject = if let Some((subject_type, key)) = &group {
+                if !view.exists(id)? {
+                    return Err(Error::NotFound(id));
+                }
+                let table = *pinned
+                    .core
+                    .lowered
+                    .groups
+                    .get(subject_type)
+                    .ok_or(Error::unsupported(W::NAME, "unregistered group subject"))?;
+                if pinned.core.lowered.produced(W::NAME)?.0 != table {
+                    return Err(Error::unsupported(W::NAME, "different group subject"));
+                }
+                let Some(subject) = view.group_subject(table, id, key.clone())? else {
+                    return Ok(None);
+                };
+                subject
+            } else {
+                id
+            };
+            read_output(pinned, view, subject, W::NAME)?
+                .map(|v| decode_atomic(&v).map_err(Error::from))
+                .transpose()
+        })
     }
 
     pub(super) fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {

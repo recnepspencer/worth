@@ -11,12 +11,12 @@ fn stale_history_fences_match_the_quint_trace() {
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
     labelled(&home, "next", 2);
-    let tip = home.expected_head(MAIN).unwrap();
+    let tip = home.branch_head(MAIN).unwrap();
     home.undo(&tip, None).unwrap();
     let heads = || {
         (
-            home.expected_head(source).unwrap(),
-            home.expected_head(MAIN).unwrap(),
+            home.branch_head(source).unwrap(),
+            home.branch_head(MAIN).unwrap(),
         )
     };
     let (start, base) = heads();

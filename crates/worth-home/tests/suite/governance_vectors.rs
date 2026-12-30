@@ -228,7 +228,7 @@ fn prepared(
         change(home, (side, None), row, leaves).unwrap();
         home.act(MAIN, |tx| item(tx, "diverged", 1)).unwrap();
         let merged = home.merge_branch(MAIN, side, &as_principal(GRACE), None);
-        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+        home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
         merged.unwrap().commit()
     });
     cell
@@ -282,7 +282,7 @@ fn moved(
             let by = ReplayActor::Principal(principal(ALICE).into());
             home.adopt_gesture(gesture.expect("a gesture"), by, None)
         }
-        Route::Rewind => home.undo(&home.expected_head(MAIN).unwrap(), Some(principal(ALICE))),
+        Route::Rewind => home.undo(&home.branch_head(MAIN).unwrap(), Some(principal(ALICE))),
         Route::Merge | Route::FastForward => {
             home.merge_branch(MAIN, cell.source, &as_principal(ALICE), None)
         }

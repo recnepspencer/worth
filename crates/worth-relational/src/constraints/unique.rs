@@ -12,13 +12,12 @@ use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, InlineBytes, Value};
 
 use crate::rows::{
-    directory_key, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, StoredValue,
-    SystemCluster, UniqueClaimRow, PRESENCE, RESERVED_CLUSTERS,
+    directory_key, key_over_budget, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell,
+    StoredValue, SystemCluster, UniqueClaimRow, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::{Schema, UniqueDecl};
 use worth_value::GraphBreach;
 
-use crate::indexes::key_over_budget;
 use crate::Error;
 
 fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {

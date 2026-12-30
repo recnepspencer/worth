@@ -246,7 +246,7 @@ dependencies.
  1 worth-id          ← (none)
  2 worth-value       ← id
  3 worth-expr        ← id, value
- 4 worth-ptree       ← id
+ 4 worth-ptree       ← id, value
  5 worth-exec        ← (none)
  6 worth-merge       ← id
  7 worth-signal      ← id, ptree, exec
@@ -314,6 +314,33 @@ unspent tickets with the job record. Storage collection reclaims unreachable
 chunks. Interrupted uploads that never registered still have the ordinary
 custody deadline. Recovery advances the epoch, so a reopened host cannot
 accept an old worker's signed lease.
+
+Packed jobs use the same upload and admission paths. The signed lease
+bounds logical bytes per part and in aggregate, and the job record
+reserves both logical and wire budgets across concurrent uploads.
+Packed v1 starts with `WFP` and byte 1, followed by a little-endian
+`u32` count (1–256). Each sorted directory entry contains a little-endian
+`u64` key, payload-relative offset and length, then the 32-byte SHA-256
+digest. Payloads follow contiguously in directory order. The host
+materializes each as an independent custody ticket and registers the
+group as one attempt handle. The pack itself has no durable copy.
+
+A `FamilyJob` derives the expected coordinates, inline metadata and scope
+from the stored dispatch. Local and remote `complete_with` admission binds
+the result and the handle list to one replay digest. The admission draft
+sorts the union by key, checks exact promised coverage, validates typed
+payloads and binds the tickets to `part_of` keyed class children. Its owner carries
+the directory and a commitment over the count and every key, blob digest
+and logical length. The v1 limit of 340 members keeps this directory under
+the inline spill threshold. An incomplete draft cannot finish the job.
+The same WAL transaction and retained branch roots govern the whole
+family, including on an intake. A missing or damaged required attachment
+refuses reliance. Retirement changes owner standing and optional release
+clears payload references without erasing their identities. A pin projects
+the directory and standing, then checks owner-relative membership and
+disclosure before opening one blob. Metadata ranges open none. The same
+live and pinned roots retain attachments across collection and compaction.
+Backup and archive replay use the ordinary attachment references.
 
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least
@@ -624,20 +651,25 @@ disclosed one. Messages stay private.
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).
 
-### One write door: `Session::act`
+### One write path for latest and reviewed actions
 
 ```rust
-session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
+session.act::<Edit, _>(run, subject, proof, |draft| { ... })?
+session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft| { ... })?
 ```
 
+- **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
+  default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
+  types select the method at compile time. Both methods enter the same
+  admission and publication path.
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it as an action (`P: Declares<Action, A>`; a type listed in another
   `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
-- **Staged group reads.** `Draft::group_total::<I>(owner, bucket)` uses the
-  pin's declaration and result type. It requires no write permission on
+- **Staged group reads.** `Draft::reduced::<R>(&at)` uses the
+  pin's group address for open signed reductions and returns the count and sum. It requires no write permission on
   the member type. `Draft::query` still reads the starting head. For a total,
   the spine checks branch entry and owner visibility against committed
   authority, including both placements after a move. A newly placed owner
@@ -737,7 +769,7 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
   tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
-  subject, canonical input and digest together. The `ApprovalDigest` binds the home,
+  subject, canonical input and digest together. By default the `ApprovalDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
@@ -747,6 +779,15 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   reader's counts or discards. `ReadinessReason` distinguishes hidden
   accounts from missing author evidence. Each write reports only the
   submitting principal's vote through `ApprovalOutcome`.
+- **Case approvals.** For an action with a declared case, the digest binds
+  action name and version, subject id, canonical input, case name and
+  version, and canonical case output including ordered answer identities.
+  The vote account and single-use spend remain scoped to Home and branch.
+  Case evaluation runs under the current reader at preview, vote, readiness
+  and execution. Each execution attempt walks each referenced answer on
+  its transaction root and fences publication to that head. The earliest
+  case or answer deadline bounds the commit. The signed branch publication
+  path keeps its own exact-head authorization.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts
@@ -800,16 +841,58 @@ named exists or not. A revoked parent withdraws every grant delegated
 below it, and the posture lanes that follow delegation move the holders'
 live views at once.
 
+### Managed producer subjects
+
+`WorthSubject` binds ordinary producers to entity references,
+`GroupRef<G>` addresses or `ComponentRef<C>` addresses. Each named `WorthGroup` installs one managed
+writer shared by its producers. Its inputs are the child population, the
+disclosure owner reference and the open key fields. The settlement frontier
+waits for upstream writers and unresolved donors, including withdrawals of
+emitted members. A reverse posting recovers the previous address after the
+old fields disappear. The writer batches removals and additions per touched
+address before deciding birth, continuity or retirement.
+
+The ordered row store holds an owner-partitioned directory point for each
+key, with the full encoded tuple checked against its digest, and a member
+range ordered by ID under the occupied incarnation. Each incarnation is an
+internal co-disclosed child with ordinary producer nodes, ownership and
+name settlement. An empty commit boundary retracts all descendants and
+ends the incarnation. Reads resolve the address in the selected head after
+checking its owner. Branch import resolves emitted references in the key
+before binding descendant slots to their local incarnation. Field reads
+inside a producer retain their ordinary dependencies, independently of
+membership maintenance.
+
+A `WorthComponents` writer feeds the same occupancy step with the net
+changes of least mobile label. The member reverse posting stores the
+immediate owner and label. Direct relations use their two native half
+indexes. Each authored link row keeps a final image and endpoint postings
+in the branch's group index. The adapter reads the opening identities and
+settled endpoints of changed links and the incidences of members changing
+mobility. It validates immediate owners before admitting a connection.
+The partition engine requests adjacency only while walking a cut, and
+requests losing member ranges on pure joins. The branch owns these
+postings, so a fork shares them and a merge repairs the target from the
+landed authored edits. Pins check disclosure and read the selected head's
+reverse posting. A same-commit cut and replacement can leave all producer
+addresses intact.
+
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` reads history,
   and `pin.diff_from(&earlier)` compares two pins, under the authority that
   holds today.
-- `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
-  bucket from the pin's measured tree. The relational view checks branch
-  entry and the owner under current authority at both placements before
-  probing. Missing and hidden owners both yield `NotFound`. A retained
+- `pin.reduced::<R>(&at)` and `Confined::reduced::<R>(&at)` read one
+  co-disclosed group. Each registered reduction has a typed tree ordered
+  by owner, key, declared order fields and immutable member id. Its fold
+  combines adjacent runs in this order. Opening a home checks the summary
+  laws on the declaration's samples. Before a range lookup, the view checks
+  the owner at both placements and every input field under current rights.
+  Missing authority yields `Reduced::Undisclosed` without observing group
+  membership. A visible empty key yields `Reduced::Complete(S::empty())`.
+  Required producers consume complete summaries in settlement order and
+  their outputs inherit the policies of all declared leaves. A retained
   head can survive repricing and bucket edits on its forward line.
   The branch, original head selection, rewind generation, owner placement,
   grant basis and incoming via range (count and newest write) must still
@@ -828,6 +911,19 @@ live views at once.
 - `pin.why_changed(id, field, limit)` follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
+- Answer evidence uses the same paged parent cursor. The asking action
+  writes the recorded basis commit ID to a dedicated evidence field in
+  its immediate child. This leaves a distinct write across equal results.
+  The walk checks that stamp, ignores restamps, follows a matching source
+  when the target did not carry that field, and compares the source to the
+  merge result. Otherwise the memo's logical row routes and spatial crossings
+  select steps for disclosed comparison. Crossing a relation epoch retires
+  whole-relation observations because adjacency diffs require a shared
+  epoch. Other reads compare directly across the step. A single difference
+  retires the answer on that line, even after a revert. Undo can select a
+  prefix before retirement. The optional checked prefix names an immutable
+  commit under its disclosure fence.
+  The Home samples its monotone clock again even on a hit.
 - `pin.row(id)` requires a full row and `pin.get(id)` returns an optional
   full row, as on a draft. Both snapshot reads require `E: AllOpen`.
 - `pin.view::<E>(id)` returns the generated `<Entity>View`. Open fields appear
@@ -1227,9 +1323,14 @@ complete page closure, exact chunk lengths and recomputed content IDs. The
 empty blob has no chunks. Store syncs parts, inventory and names, rereads
 the closure, then atomically replaces the descriptor and syncs the namespace.
 
-Offline inspection checks the expected deployment and declarations before
-decoding program data in a private RAM store. It walks cold trees, recomputes
-leaf measures and checks every parent edge, including GroupSum totals and
+Offline inspection checks the expected deployment and matches the receipt's
+declaration digest to the archived manifest. The manifest and each WAL
+incarnation bind the declared tables and the length of the ordered producer
+plan. Home checks the retained prefix against the installed schema and permits
+appended keyed writers only on fresh subjects, emission tables and emission
+relations. A live archive can therefore span such an extension. Inspection
+decodes program data in a private RAM store. It walks cold trees, recomputes
+leaf measures and checks every parent edge, including reduction summaries and
 child lengths. Graph history remains structurally checkable even when its
 unretained blobs have been collected. Branches, redo tips, tags and attached
 records retain content; upload tickets alone do not. Custody rows are
@@ -1400,7 +1501,7 @@ or display string by arbitrary application code.
 
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
-| **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
+| **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 10 kernels: `value_codec`, `exact_sum`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
 | **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope, CoW index-block crash recovery & replica WAL-retirement safety), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
@@ -1544,9 +1645,16 @@ order, committed holders and links with real host edits.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
-- Conditional actions use the home, branch, commit and movement generation
-  from `expected_head`. The commit fence compares the token with the
-  transaction branch under the writer lock. A mismatch publishes nothing.
+- Reviewed actions take a `ReviewedHead` from `Shown::head`. Current authority
+  gates lookup of a keyed receipt scoped to the branch and reader. Matching
+  requests replay before comparing the live head. A changed request conflicts.
+  For a new key the home, branch, commit and movement generation must match
+  at opening and again under the writer lock. A mismatch publishes nothing.
+  `Shown::review_token` authenticates the durable history position and
+  reader binding with the home's cursor key under a distinct domain.
+  `Session::decode_reviewed_head` checks branch access, the tag, home,
+  branch, principal and purpose. It permits an older revision so a retry
+  can reach the keyed receipt. A history position alone carries no review.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

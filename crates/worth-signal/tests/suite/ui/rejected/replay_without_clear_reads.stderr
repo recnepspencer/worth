@@ -20,4 +20,4 @@ error: cannot construct `ReadsClear<'_, _, _, _, _, _>` with struct literal synt
 12 |     let clear = ReadsClear { reads: saved };
    |                 ^^^^^^^^^^   ------------ private field
    |
-   = note: ...and other private field `receiver` that was not provided
+   = note: ...and other private fields `cost` and `receiver` that were not provided

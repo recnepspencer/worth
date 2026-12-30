@@ -15,8 +15,8 @@ use worth_query_host::{
 use worth_store::FaultPlan;
 
 use super::world::{
-    attach, Attach, Desk, RenderInput, RenderOutput, Rendering, Renderings, Request, Test, World,
-    LEASE, SCOPE,
+    attach, Attach, Desk, RenderInput, RenderOutput, Rendering, Renderings, Request, StageAttach,
+    Test, World, LEASE, SCOPE,
 };
 
 pub const INTAKE_PURPOSE: PurposeId = PurposeId::new(21);
@@ -55,7 +55,7 @@ macro_rules! staged_kind {
             const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch($policy);
             type Input = RenderInput;
             type Output = RenderOutput;
-            type Admit = Attach;
+            type Admit = StageAttach;
         }
     };
 }
@@ -248,8 +248,10 @@ impl Staging {
     /// Presents `lease`'s result of `pages`, attached as a new rendering.
     pub fn complete<K>(&self, lease: &SignedJobLease, pages: u32) -> Result<JobAdmission, Error>
     where
-        K: WorthJob<Output = RenderOutput, Admit = Attach>,
-        Desk: Declares<Effect, JobDispatch<K>>,
+        K: WorthJob<Output = RenderOutput>,
+        K::Admit:
+            worth_query_decl::Writes<Rendering> + worth_query_decl::Writes<worth_jobs::JobRun>,
+        Desk: Declares<Effect, JobDispatch<K>> + Declares<worth_query_decl::Action, K::Admit>,
     {
         let token = self.w.jobs.verify(lease)?;
         self.w
@@ -307,7 +309,10 @@ impl Staging {
     }
 
     pub fn status(&self, job: JobId) -> Test<worth_jobs::JobStatus> {
-        Ok(self.w.jobs.status(job)?)
+        Ok(self
+            .w
+            .jobs
+            .status(&self.w.home.session(self.w.people.ana)?, job)?)
     }
 }
 

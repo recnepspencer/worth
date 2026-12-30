@@ -33,7 +33,7 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
         .executed()?;
     Ok((
         receipt.derived().dag_waves,
-        s.pin()?.produced::<Posted, _>(last)?.unwrap(),
+        s.pin()?.produced::<Posted>(last)?.unwrap(),
     ))
 }
 
@@ -69,7 +69,7 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let (id, receipt) = result.unwrap().executed().unwrap();
     assert_eq!(receipt.derived().dag_waves, 2);
     assert_eq!(
-        s.pin().unwrap().produced::<Statement, _>(id).unwrap(),
+        s.pin().unwrap().produced::<Statement>(id).unwrap(),
         Some(vec![20])
     );
 }
@@ -105,7 +105,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
     s.act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 2, 5)))
         .and_then(Acted::executed)
         .unwrap();
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     let (_, receipt) = s
         .act::<Write, _>(Run::Fresh, who, None, |d| {
             d.set(left, Entry::AMOUNT, 4)?;
@@ -193,7 +193,7 @@ fn upgraded_chain(before: Option<u64>, after: Option<u64>) -> Vec<u64> {
     let pin = s.pin().unwrap();
     items
         .into_iter()
-        .map(|id| pin.produced::<Posted, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<Posted>(id).unwrap().unwrap())
         .collect()
 }
 
@@ -258,7 +258,7 @@ fn route(hinted: bool) -> Vec<u8> {
     let read = || {
         s.pin()
             .unwrap()
-            .produced::<Statement, _>(last)
+            .produced::<Statement>(last)
             .unwrap()
             .unwrap()
     };

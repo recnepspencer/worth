@@ -10,7 +10,7 @@ use worth_query_decl::{Declares, Effect};
 use worth_query_host::{Ability, BranchProtection, GrantTarget, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
-use super::world::{attach, Attach, Desk, RenderOutput, Test, SCOPE};
+use super::world::{attach, Desk, RenderOutput, StageAttach, Test, SCOPE};
 
 /// Completes `lease` with `pages`, running `race` inside the first attempt
 /// of its intake commit; answers how often that commit ran, once the race
@@ -22,7 +22,7 @@ fn racing<K>(
     race: impl Fn() -> Test,
 ) -> Test<(Result<worth_jobs::JobAdmission, Error>, u32)>
 where
-    K: WorthJob<Output = RenderOutput, Admit = Attach>,
+    K: WorthJob<Output = RenderOutput, Admit = StageAttach>,
     Desk: Declares<Effect, worth_jobs::JobDispatch<K>>,
 {
     let (runs, raced) = (Cell::new(0), RefCell::new(None));
@@ -112,7 +112,7 @@ fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> T
         .branches()
         .protect(MAIN, closed)?;
     drop(s.w.jobs.serve::<Extract>(s.w.home.worker(), |_| Ok(()))?);
-    let before = s.session(s.lead)?.durable_expected_head()?;
+    let before = s.session(s.lead)?.durable_branch_head()?;
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
     assert_eq!(s.pages_on(intake)?, [4]);
     assert!(s.rendering(9).is_err());
@@ -131,7 +131,7 @@ fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> T
             None
         )
         .is_err());
-    assert_eq!(lead.durable_expected_head()?, before);
+    assert_eq!(lead.durable_branch_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
     let approval = s.approve(intake)?;
     s.w.jobs.intakes().land(
@@ -153,7 +153,7 @@ fn a_delegation_revoked_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let (answer, runs) = racing::<Import>(&s, &lease, 1, || {
         Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?)
     })?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(runs, 1, "the intake commit refused as it sealed");
     assert!(matches!(
         s.status(s.job(&lease)?)?,
@@ -176,7 +176,7 @@ fn a_grantor_suspended_mid_commit_refuses_the_job_and_retires_its_intake() -> Te
             1,
             || Ok(g.deactivate_principal(s.w.people.ana)?),
         )?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(runs, 1);
     assert_eq!(s.open(BULK)?, []);
     Ok(())
@@ -188,7 +188,7 @@ fn an_agent_deactivated_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let lease = s.imported::<Import>(&[1])?.remove(0);
     let g = s.w.home.governance();
     let (answer, _) = racing::<Import>(&s, &lease, 1, || Ok(g.deactivate_principal(s.importer)?))?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(s.open(BULK)?, []);
     Ok(())
 }
@@ -302,7 +302,7 @@ fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
     ));
     assert!(matches!(
         s.complete::<Import>(&lease, 1),
-        Err(Error::RefusedAuthority)
+        Err(Error::JobEnded)
     ));
     assert_eq!(
         s.status(receipt.job)?,
@@ -313,5 +313,27 @@ fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
     );
     assert_eq!(s.pages_on(intake)?, [1]);
     assert!(s.pages_on(MAIN)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_concurrent_retry_leaves_the_owners_intake_open() -> Test {
+    let s = Staging::new()?;
+    let lease = s.imported::<Import>(&[1])?.remove(0);
+    let (answer, runs) = racing::<Import>(&s, &lease, 7, || {
+        let retry = s.complete::<Import>(&lease, 7);
+        assert!(
+            matches!(
+                retry,
+                Err(Error::Home(worth_query_host::Error::Contended { .. }))
+            ),
+            "{retry:?}"
+        );
+        Ok(())
+    })?;
+    let intake = answer?.intake.ok_or("staged")?;
+    assert_eq!(runs, 1);
+    assert_eq!(s.pages_on(intake)?, vec![7]);
+    assert_eq!(s.complete::<Import>(&lease, 7)?.intake, Some(intake));
     Ok(())
 }

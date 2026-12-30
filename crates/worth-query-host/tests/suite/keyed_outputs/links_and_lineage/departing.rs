@@ -154,10 +154,7 @@ fn a_reunion_survives_cold_edits_and_parents_the_next_split() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(current(&s), joined);
-    assert_eq!(
-        s.pin().unwrap().produced::<Pack, _>(order).unwrap(),
-        Some(50)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Pack>(order).unwrap(), Some(50));
     s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::MODE, 2))
         .and_then(Acted::executed)
         .unwrap();
@@ -165,10 +162,7 @@ fn a_reunion_survives_cold_edits_and_parents_the_next_split() {
     let parts = current(&s);
     assert_eq!(parts.len(), 2);
     assert!(parts.iter().all(|p| p.parents == [joined[0].name]));
-    assert_eq!(
-        s.pin().unwrap().produced::<Pack, _>(order).unwrap(),
-        Some(81)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Pack>(order).unwrap(), Some(81));
     for mode in [0, 1] {
         s.act::<Ship, _>(Run::Fresh, who, None, |d| d.set(order, Order::MODE, mode))
             .and_then(Acted::executed)
@@ -294,7 +288,7 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
         w.mode(1).unwrap();
         let root = current(&w.s)[0].name;
         assert_eq!(
-            w.s.pin().unwrap().produced::<Pack, _>(w.order).unwrap(),
+            w.s.pin().unwrap().produced::<Pack>(w.order).unwrap(),
             Some(0)
         );
         w.mode(2).unwrap();
@@ -326,10 +320,7 @@ fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        w.s.pin().unwrap().produced::<Pack, _>(other).unwrap(),
-        Some(0)
-    );
+    assert_eq!(w.s.pin().unwrap().produced::<Pack>(other).unwrap(), Some(0));
     let stats = || {
         w.home
             .diagnostics()

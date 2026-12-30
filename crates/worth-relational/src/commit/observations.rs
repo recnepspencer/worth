@@ -99,6 +99,30 @@ impl Tx {
     }
 }
 
+/// The audience and ledger entry of a bound external question.
+// v2-guard: plain-data
+#[derive(Clone)]
+pub struct EffectQuestion {
+    pub effect: u64,
+    pub basis: worth_id::CommitId,
+    pub origin: worth_id::BranchId,
+    pub kind: (u64, u64),
+    pub agent: EntityId,
+    pub purpose: worth_authz::PurposeId,
+    pub requester: EntityId,
+    pub requested_for: Option<worth_authz::PurposeId>,
+    pub delegation: Option<(worth_authz::GrantTarget, EntityId)>,
+    /// An intake landing has already ended its transport claim.
+    pub transport_until: Option<Timestamp>,
+}
+
+#[derive(Clone)]
+pub struct EffectFence {
+    pub(crate) question: EffectQuestion,
+    pub(crate) head: worth_id::CommitId,
+    pub(crate) inputs: Vec<crate::EffectInput>,
+}
+
 /// A gate decision remains valid only for the clock sample it saw.
 /// Keep the movement and its disclosure inputs until the writer decides.
 /// Only bypasses already authorized and recorded at seal can count.
@@ -118,9 +142,12 @@ pub struct GateFence {
 // v2-guard: plain-data
 #[derive(Clone)]
 pub struct Validity {
+    /// Held through private staging and blob I/O, never persisted.
+    pub stop: Option<worth_exec::CancellationToken>,
     /// Attribution for a publication without a stored commit account.
     pub publication: Option<(worth_id::BranchId, Option<EntityId>)>,
     pub gates: Option<Box<GateFence>>,
+    pub effects: Vec<EffectFence>,
     until: Option<Timestamp>,
     pub branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
 }
@@ -153,6 +180,17 @@ impl GateFence {
 }
 
 impl Validity {
+    pub fn check_stop(&self) -> Result<(), Error> {
+        match self
+            .stop
+            .as_ref()
+            .and_then(worth_exec::CancellationToken::stopped)
+        {
+            Some(stop) => Err(stop.into()),
+            None => Ok(()),
+        }
+    }
+
     pub fn has_deadline(&self) -> bool {
         self.until.is_some()
     }
@@ -176,7 +214,10 @@ impl Observations {
             || self.probe_boundary.get().is_some()
     }
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_deadline() && self.validity.gates.is_none() && self.validity.branch.is_none()
+        !self.has_deadline()
+            && self.validity.effects.is_empty()
+            && self.validity.gates.is_none()
+            && self.validity.branch.is_none()
     }
     /// Lock once per slot in channel/subject order. Sample the authority
     /// clock after acquiring the last lock, including any wait in the age.
