@@ -111,6 +111,9 @@ pub(crate) struct ReplyExpiry {
     retire: Option<Box<dyn FnOnce() -> Result<RootDelta, Error>>>,
 }
 impl ReplyExpiry {
+    pub(in crate::publish) fn has_deadline(&self) -> bool {
+        self.end.is_some()
+    }
     pub(crate) fn ignore_at(&mut self, end: Timestamp) {
         self.end = Some(end);
     }

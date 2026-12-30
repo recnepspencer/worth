@@ -140,6 +140,7 @@ impl Batch {
             action,
             (&self.root, &next),
             &prepared.validity,
+            &self.reply,
             self.maintenance,
             prepared.staged.touches_home(),
         )?;

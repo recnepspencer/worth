@@ -320,7 +320,9 @@ fn check_reply_deadline(probe: bool) {
         }
     }
 
-    for tick in [0, 1, 2] {
+    // The negative tick rolls the wall one microsecond below the durable
+    // reservation between preparing the reply and sealing its disposition.
+    for tick in [-30_000_000, 0, 1, 2] {
         let time = Arc::new(ReplyClock {
             at: AtomicI64::new(30_000_000),
             tick,
@@ -340,7 +342,18 @@ fn check_reply_deadline(probe: bool) {
             time.at.store(60_000_000, Ordering::SeqCst);
         }
         let reserved_at = time.at.load(Ordering::SeqCst);
-        let counts = home.drive_effects(&*time, 1).unwrap();
+        let result = home.drive_effects(&*time, 1);
+        if tick < 0 {
+            assert!(matches!(result, Err(Error::TimeUnavailable)), "{result:?}");
+            let state = home.effect(id).unwrap().state();
+            if probe {
+                assert_eq!(state, EffectState::Uncertain);
+            } else {
+                assert!(matches!(state, EffectState::InFlight { .. }));
+            }
+            continue;
+        }
+        let counts = result.unwrap();
         assert_eq!(counts.dispatched, usize::from(!probe));
         assert_eq!(counts.reconciled, usize::from(probe));
         let state = if tick == 0 {

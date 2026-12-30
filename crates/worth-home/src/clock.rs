@@ -18,9 +18,9 @@ impl Accepted {
     /// deadline if the source has fallen behind a recorded transition.
     pub(super) fn publication(
         self,
-        depends_on_time: impl FnOnce() -> Result<bool, Error>,
+        depends_on_time: impl FnOnce(Timestamp) -> Result<bool, Error>,
     ) -> Result<Timestamp, Error> {
-        if self.below_floor && depends_on_time()? {
+        if self.below_floor && depends_on_time(self.at)? {
             Err(Error::TimeUnavailable)
         } else {
             Ok(self.at)

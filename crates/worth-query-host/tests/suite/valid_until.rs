@@ -11,7 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, ManualClock,
-    PreparedPreview, RamDisk, RamMedia, Reading, Run, Session, SnapshotRead,
+    PreparedPreview, RamDisk, RamMedia, Reading, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -633,6 +633,23 @@ fn rollback() -> bool {
     let old = quote(&s, 2, Some(at(1)));
     let note = insert_note(&s);
     let target = GrantTarget::Scope(SCOPE);
+    let branch = GrantTarget::Branch(MAIN);
+    let temporary = entrant(&home, "temporary steward");
+    let permanent = entrant(&home, "permanent steward");
+    for (who, label) in [(temporary, "temporary"), (permanent, "permanent")] {
+        let grant = Grant::allow(
+            home.governance().grant_id(label.as_bytes()),
+            who,
+            rights_on(branch, &[Ability::Protect]),
+            branch,
+        );
+        let grant = if who == temporary {
+            grant.expiring_at(at(5))
+        } else {
+            grant
+        };
+        home.governance().grant(&grant).unwrap();
+    }
     let grant = home.governance().grant_id(b"revocable");
     let reader = entrant(&home, "reader");
     home.governance()
@@ -685,7 +702,24 @@ fn rollback() -> bool {
         matches!(&gated, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::TimeUnavailable)),
         "{gated:?}"
     );
+    // The covered floor is still inside the grant window. Clamping the
+    // authority sample alone would let a temporary steward change policy.
+    let temporary = home.session(temporary).unwrap();
+    let permanent = home.session(permanent).unwrap();
+    let original = home.governance().protection(MAIN).unwrap();
+    let locked = original.forbid_direct_writes();
+    assert_ne!(original, locked);
+    let change = temporary.branches().protect(MAIN, locked);
+    assert!(
+        matches!(&change, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::TimeUnavailable)),
+        "{change:?}"
+    );
+    assert_eq!(home.governance().protection(MAIN).unwrap(), original);
+    permanent.branches().protect(MAIN, locked).unwrap();
+    assert_eq!(home.governance().protection(MAIN).unwrap(), locked);
     wall.advance(Duration::from_micros(1)).unwrap();
+    temporary.branches().protect(MAIN, original).unwrap();
+    assert_eq!(home.governance().protection(MAIN).unwrap(), original);
     rely(&s, row, || {}).unwrap();
     refused.is_ok()
 }

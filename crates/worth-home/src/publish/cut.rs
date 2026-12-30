@@ -13,6 +13,7 @@ use crate::{
 };
 use batch::{Batch, Failure};
 pub(crate) use provider::ProviderCall;
+pub(super) use provider::ReplyExpiry;
 pub use provider::{Dispatch, Probe, ProviderAttempt};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
@@ -181,6 +182,7 @@ impl<'a, E, T> Cut<'a, E, T> {
                     action,
                     (&self.batch.root, &self.batch.root),
                     &movement,
+                    &self.batch.reply,
                     self.batch.maintenance,
                     false,
                 ) {

@@ -152,56 +152,59 @@ impl Home {
         action: Option<&group::Submission>,
         (base, next): (&DbRoot, &DbRoot),
         movement: &Validity,
+        reply: &cut::ReplyExpiry,
         maintenance: bool,
         touches_home: bool,
     ) -> Result<i64, Error> {
-        // Every principal needs a sample, but only a decision relying on
-        // time needs a wall clock caught up to the covered floor.
-        let sample = || {
-            let at = self.shared.clock.sample()?;
-            let timed = movement.has_deadline()
-                || action.is_some_and(|a| a.lease_deadline.is_some() || a.prepared.has_deadline());
-            let gates = action
-                .and_then(|a| a.prepared.gate_fence())
-                .or(movement.gates.as_deref());
-            at.publication(|| {
-                if timed {
-                    return Ok(true);
-                }
-                match gates {
-                    Some(gate) => gate.depends_on_time(self.schema(), base, next),
-                    None => Ok(false),
-                }
-            })
+        let has_deadline = || {
+            movement.has_deadline()
+                || reply.has_deadline()
+                || action.is_some_and(|a| a.lease_deadline.is_some() || a.prepared.has_deadline())
         };
-        let Some(action) = action else {
-            return if maintenance && !movement.has_deadline() && movement.gates.is_none() {
-                Ok(self.shared.clock.maintenance_floor())
-            } else {
-                let at = movement.check(sample()?)?;
-                if let Some((actor, ability)) = movement.branch {
-                    worth_relational::require_branch_right(
-                        base,
-                        &self.shared.schema,
-                        Some(actor.as_of(at)),
-                        ability,
-                    )?;
-                }
-                Ok(at.unix_micros())
-            };
-        };
-        let prepared = &action.prepared;
-        if !touches_home
-            && !action.requires_time
-            && action.lease_deadline.is_none()
-            && prepared.unobserved()
-            && !movement.has_deadline()
+        // Only unobserved internal work can skip sampling altogether.
+        if action.map_or(maintenance, |a| {
+            !touches_home && !a.requires_time && a.prepared.unobserved()
+        }) && movement.branch.is_none()
             && movement.gates.is_none()
+            && !has_deadline()
         {
             return Ok(self.shared.clock.maintenance_floor());
         }
-        let at = prepared.check_fresh(sample, action.lease_deadline)?;
+
+        // A principal needs a sample even for a permanent grant. Only on
+        // rollback inspect the grant lanes and candidate gate indexes, at
+        // the same instant and on the same roots as the writer's decision.
+        let depends_on_time = |at| {
+            if has_deadline() {
+                return Ok(true);
+            }
+            if let Some((actor, _)) = movement.branch
+                && worth_relational::next_boundary(base, actor.as_of(at))?.is_some()
+            {
+                return Ok(true);
+            }
+            match action
+                .and_then(|a| a.prepared.gate_fence())
+                .or(movement.gates.as_deref())
+            {
+                Some(gate) => gate.depends_on_time(self.schema(), base, next),
+                None => Ok(false),
+            }
+        };
+        let sample = || self.shared.clock.sample()?.publication(depends_on_time);
+        let at = match action {
+            Some(a) => a.prepared.check_fresh(sample, a.lease_deadline)?,
+            None => sample()?,
+        };
         movement.check(at)?;
+        if let Some((actor, ability)) = movement.branch {
+            worth_relational::require_branch_right(
+                base,
+                &self.shared.schema,
+                Some(actor.as_of(at)),
+                ability,
+            )?;
+        }
         Ok(at.unix_micros())
     }
 }

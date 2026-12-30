@@ -130,7 +130,7 @@ impl Home {
             return Ok(None);
         }
         let sample = self.shared.clock.sample()?;
-        let now = sample.publication(|| Ok(timed))?;
+        let now = sample.publication(|_| Ok(timed))?;
         // The directory writer publishes independently of this process.
         // Judge the same views on its latest durable root, including any
         // revocations or later clock latch, without moving the pinned data.
