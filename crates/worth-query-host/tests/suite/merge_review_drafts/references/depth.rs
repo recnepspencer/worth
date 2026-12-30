@@ -97,6 +97,79 @@ fn successive_merges(alternate: bool) {
 
 #[test]
 fn import_correspondence_trace() {
+    history(
+        Some("import_correspondence.itf.json"),
+        &[
+            "start",
+            "dev",
+            "main",
+            "fork",
+            "withdraw",
+            "merge_conflict_keep",
+            "main",
+            "merge_accept",
+            "through",
+            "syncThird",
+            "pickThird",
+            "sync",
+            "sync",
+            "pickMain",
+        ],
+        &["syncThird", "pickThird"],
+    );
+}
+
+#[test]
+fn a_pick_before_the_first_merge_uses_the_development_lot() {
+    history(None, &["start", "main", "dev", "pickDev"], &[]);
+}
+
+#[test]
+fn a_backport_before_the_first_merge_uses_the_main_lot() {
+    history(
+        Some("import_pick.itf.json"),
+        &["start", "dev", "main", "pickMain"],
+        &[],
+    );
+}
+
+#[test]
+fn a_pick_after_actual_withdrawal_cannot_rebind_the_original_lot() {
+    history(
+        None,
+        &["start", "main", "fork", "deactivate", "main", "pickThird"],
+        &["pickThird"],
+    );
+}
+
+#[test]
+fn adoption_cannot_rebind_a_restored_lot_after_withdrawal() {
+    history(
+        Some("import_restored_gesture.itf.json"),
+        &[
+            "start",
+            "main",
+            "deactivate",
+            "gesture",
+            "restore",
+            "postThird",
+            "main",
+            "adopt",
+        ],
+        &["adopt"],
+    );
+}
+
+#[test]
+fn adoption_transports_independent_births_to_the_parent_lot() {
+    history(
+        Some("import_fresh_gesture.itf.json"),
+        &["start", "gesture", "third", "postThird", "main", "adopt"],
+        &[],
+    );
+}
+
+fn history(name: Option<&str>, ops: &[&str], refusals: &[&str]) {
     use std::fmt::Write;
     let home = open(&RamDisk::new(), config(), &Default::default());
     let who = principal(&home, "clerk", OWNER);
@@ -132,31 +205,60 @@ fn import_correspondence_trace() {
             .first()
             .map(|r| r.id().unwrap())
     };
+    let post = || {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.insert(Issue {
+                book,
+                number: 7,
+                count: 1,
+                bound: true,
+            })
+        })
+        .unwrap();
+        let pin = s.pin().unwrap();
+        let source = pin.query(Lots).unwrap().rows()[0].id().unwrap();
+        let postings = pin.query(Postings).unwrap();
+        assert!(!postings.rows().is_empty());
+        for row in postings.rows() {
+            let id = row.id().unwrap();
+            assert_eq!(pin.row(id).unwrap().lot, Some(source));
+            assert!(pin.edge::<Debit>(id, source).unwrap());
+        }
+    };
     let mut trace = String::from(
         "{\n  \"#meta\": { \"format\": \"ITF\" },\n  \"vars\": [\"trace\"],\n  \"states\": [",
     );
-    for (i, op) in [
-        "start",
-        "dev",
-        "main",
-        "fork",
-        "withdraw",
-        "merge_conflict_keep",
-        "main",
-        "merge_accept",
-        "through",
-        "syncThird",
-        "pickThird",
-        "sync",
-        "sync",
-        "pickMain",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let mut gesture = None;
+    let mut withdrawal = None;
+    for (i, &op) in ops.iter().enumerate() {
         let mut refused = false;
         match op {
             "start" => {}
+            "deactivate" => {
+                let old = lot(MAIN).unwrap();
+                s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                    d.set(receipt, ReceiptRow::ACTIVE, false)
+                })
+                .unwrap();
+                assert_eq!(lot(MAIN), None);
+                withdrawal = Some((s.pin().unwrap().commit(), old));
+            }
+            "gesture" => {
+                b.switch(MAIN).unwrap();
+                let g = s.begin_gesture().unwrap();
+                third = Some(g.branch());
+                gesture = Some(g);
+            }
+            "restore" => {
+                let (commit, old) = withdrawal.unwrap();
+                b.switch(third.unwrap()).unwrap();
+                b.revert_commit(commit).unwrap();
+                assert_eq!(lot(third.unwrap()), Some(old));
+            }
+            "postThird" => {
+                b.switch(third.unwrap()).unwrap();
+                post();
+            }
             "fork" => {
                 b.switch(MAIN).unwrap();
                 third = Some(b.create("hotfix").unwrap());
@@ -165,8 +267,12 @@ fn import_correspondence_trace() {
                 b.switch(third.unwrap()).unwrap();
                 keep_lot(&s, who, book, receipt);
             }
-            "main" | "dev" | "withdraw" => {
-                let branch = if op == "dev" { dev } else { MAIN };
+            "main" | "dev" | "third" | "withdraw" => {
+                let branch = match op {
+                    "dev" => dev,
+                    "third" => third.unwrap(),
+                    _ => MAIN,
+                };
                 b.switch(branch).unwrap();
                 s.act::<Edit, _>(Run::Fresh, who, None, |d| {
                     d.set(receipt, ReceiptRow::ACTIVE, true)?;
@@ -184,34 +290,42 @@ fn import_correspondence_trace() {
                 }
             }
             _ => {
-                let from = if matches!(op, "pickThird" | "syncThird") {
-                    third.unwrap()
-                } else {
-                    dev
+                let (from, into) = match op {
+                    "pickThird" | "syncThird" | "adopt" => (third.unwrap(), MAIN),
+                    "through" => (dev, third.unwrap()),
+                    "pickDev" => (MAIN, dev),
+                    _ => (dev, MAIN),
                 };
-                let into = if op == "through" {
-                    third.unwrap()
-                } else {
-                    MAIN
-                };
-                b.switch(from).unwrap();
-                s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-                    d.insert(Issue {
-                        book,
-                        number: 7,
-                        count: 1,
-                        bound: true,
-                    })
-                })
-                .unwrap();
+                let target = lot(into).unwrap();
+                let source = lot(from).unwrap();
+                assert_ne!(source, target);
+                if op != "adopt" {
+                    post();
+                }
                 let selected = s.pin().unwrap().commit();
                 b.switch(into).unwrap();
                 let before = s.pin().unwrap().commit();
-                let result = if op.starts_with("pick") {
-                    b.cherry_pick(selected)
+                let result = if op == "adopt" {
+                    third = None;
+                    gesture.take().unwrap().adopt().map(drop)
+                } else if op.starts_with("pick") {
+                    b.cherry_pick(selected).map(drop)
                 } else {
-                    b.merge_branch(from, None, None)
+                    b.merge_branch(from, None, None).map(drop)
                 };
+                if result.is_ok() && refusals.contains(&op) {
+                    let pin = s.pin().unwrap();
+                    let id = pin.query(Postings).unwrap().rows()[0].id().unwrap();
+                    panic!(
+                        "{op} succeeded from {source:?} to {target:?} with posting bound to {:?}",
+                        pin.row(id).unwrap().lot
+                    );
+                }
+                assert_eq!(
+                    result.is_err(),
+                    refusals.contains(&op),
+                    "{op} returned {result:?}"
+                );
                 if let Err(error) = result {
                     assert!(
                         matches!(error,Error::BrokenReference(ref r) if r.breach == ReferenceBreach::Withdrawn),
@@ -221,9 +335,12 @@ fn import_correspondence_trace() {
                     refused = true;
                 } else {
                     let current = lot(into).unwrap();
+                    assert_eq!(current, target);
                     let pin = s.pin().unwrap();
                     assert_ne!(pin.commit(), before);
-                    for row in pin.query(Postings).unwrap().rows() {
+                    let postings = pin.query(Postings).unwrap();
+                    assert!(!postings.rows().is_empty());
+                    for row in postings.rows() {
                         let id = row.id().unwrap();
                         assert_eq!(pin.row(id).unwrap().lot, Some(current));
                         assert!(pin.edge::<Debit>(id, current).unwrap());
@@ -244,12 +361,15 @@ fn import_correspondence_trace() {
     {{ "#meta": {{ "index": {i} }}, "op": "{op}", "main": {{ "#bigint": "{main}" }}, "dev": {{ "#bigint": "{development}" }}, "third": {{ "#bigint": "{other}" }}, "refused": {refused} }}"##).unwrap();
     }
     trace.push_str("\n  ]\n}\n");
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../proofs/quint/relational/import_correspondence.itf.json"
+    let Some(name) = name else {
+        return;
+    };
+    let path = format!(
+        "{}/../../proofs/quint/relational/{name}",
+        env!("CARGO_MANIFEST_DIR")
     );
     if std::env::var("WORTH_BLESS_TRACES").as_deref() == Ok("1") {
-        std::fs::write(path, &trace).unwrap();
+        std::fs::write(&path, &trace).unwrap();
     }
     assert_eq!(trace, std::fs::read_to_string(path).unwrap());
 }

@@ -199,21 +199,17 @@ verus_fn! {
     }
 }
 
-verus_fn! {
-    /// Either ID in a base's history, or a live holder at the base,
-    /// rules out a fresh fork.
-    pub(crate) fn extend_freshness(prior: bool, incoming: bool, local: bool, occupied: bool) -> (fresh: bool);
-    ensures { fresh == (prior && !incoming && !local && !occupied), }
-    body { prior && !(occupied || local || incoming) }
-}
-
 verus_items! {
-    pub(crate) enum Correspondence {
-        Heads { merge: bool, replay: bool },
-        Parents {
-            first_kept: bool, second_kept: bool, fresh_pair: bool, recursive_certified: bool,
-            first_common: bool, second_common: bool,
-        },
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum Bridge { Fresh, Certified, Unrelated }
+
+    pub(crate) struct Correspondence {
+        pub(crate) first_kept: bool,
+        pub(crate) second_kept: bool,
+        pub(crate) fresh_pair: bool,
+        pub(crate) recursive_certified: bool,
+        pub(crate) first_common: bool,
+        pub(crate) second_common: bool,
     }
 
     pub(crate) struct WalkStep {
@@ -224,41 +220,78 @@ verus_items! {
 }
 
 verus_fn! {
-    /// A selected replay supplies evidence even without a merge parent.
-    /// Each parent is reachable by continuity or via a fresh or
-    /// recursively certified pair. Record intersections even while bases remain outstanding.
-    pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
+    /// A reapplied merge retains its original source. A pick or revert uses
+    /// the selected commit. A gesture supplies its fenced head independently
+    /// of the single parent that will be published.
+    pub(crate) fn import_source<C: Copy>(merge: Option<C>, selected: Option<C>,
+                                         gesture: Option<C>) -> (head: Option<C>);
     ensures {
-        match at {
-            Correspondence::Heads { merge, replay } =>
-                step.first && (step.second <==> merge || replay) && !step.common,
-            Correspondence::Parents {
-                first_kept, second_kept, fresh_pair, recursive_certified, first_common, second_common,
-            } =>
-                (step.first <==> first_kept || (second_kept && (fresh_pair || recursive_certified))) &&
-                (step.second <==> second_kept || (first_kept && (fresh_pair || recursive_certified))) &&
-                (step.common <==> (step.first && first_common) || (step.second && second_common)),
-        },
+        merge is Some ==> head == merge,
+        merge is None && selected is Some ==> head == selected,
+        merge is None && selected is None ==> head == gesture,
+        head is None <==> merge is None && selected is None && gesture is None,
     }
     body {
-        match at {
-            Correspondence::Heads { merge, replay } => WalkStep {
-                first: true, second: merge || replay, common: false,
-            },
-            Correspondence::Parents {
-                first_kept, second_kept, fresh_pair, recursive_certified, first_common, second_common,
-            } => {
-                let certified = fresh_pair || recursive_certified;
-                let bridge = certified && (first_kept || second_kept);
-                let first = first_kept || bridge;
-                let second = second_kept || bridge;
-                WalkStep {
-                    first, second,
-                    common: (first && first_common) || (second && second_common),
-                }
+        match merge {
+            Some(_) => merge,
+            None => match selected {
+                Some(_) => selected,
+                None => gesture,
             },
         }
     }
+}
+
+verus_fn! {
+    /// Only the graph can certify an eligible pair. Patch snapshots are
+    /// deliberately absent from the decision. None means no evidence.
+    pub(crate) fn classify_import(eligible: bool, graph: Option<Bridge>) -> (life: ImportLife);
+    ensures {
+        life.fresh_at_bases <==> eligible && graph == Some(Bridge::Fresh),
+        life.accepted_merge_correspondence <==> eligible && graph == Some(Bridge::Certified),
+        life.target_life_retired <==> !eligible,
+        graph is None ==> !life.fresh_at_bases && !life.accepted_merge_correspondence,
+    }
+    body {
+        ImportLife {
+            fresh_at_bases: eligible && matches!(graph, Some(Bridge::Fresh)),
+            accepted_merge_correspondence: eligible && matches!(graph, Some(Bridge::Certified)),
+            target_life_retired: !eligible,
+        }
+    }
+}
+
+verus_fn! {
+    /// Each parent is reachable by continuity or via a fresh or recursively
+    /// certified pair. Record intersections even while bases remain outstanding.
+    pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
+    ensures {
+        step.first <==> at.first_kept || (at.second_kept && (at.fresh_pair || at.recursive_certified)),
+        step.second <==> at.second_kept || (at.first_kept && (at.fresh_pair || at.recursive_certified)),
+        step.common <==> (step.first && at.first_common) || (step.second && at.second_common),
+    }
+    body {
+        let Correspondence {
+            first_kept, second_kept, fresh_pair, recursive_certified, first_common, second_common,
+        } = at;
+        let certified = fresh_pair || recursive_certified;
+        let bridge = certified && (first_kept || second_kept);
+        let first = first_kept || bridge;
+        let second = second_kept || bridge;
+        WalkStep {
+            first, second,
+            common: (first && first_common) || (second && second_common),
+        }
+    }
+}
+
+verus_fn! {
+    /// Independent births need at least one common base, all empty at the
+    /// address, and no prior placement of any holder reached on either side.
+    pub(crate) fn fresh_correspondence(has_bases: bool, occupied: bool,
+                                       empty_bases_clear: bool) -> (fresh: bool);
+    ensures { fresh <==> has_bases && !occupied && empty_bases_clear, }
+    body { has_bases && !(occupied || !empty_bases_clear) }
 }
 
 verus_fn! {

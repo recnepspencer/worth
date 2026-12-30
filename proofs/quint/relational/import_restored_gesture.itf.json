@@ -1,0 +1,14 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 1 }, "op": "main", "main": { "#bigint": "1" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 2 }, "op": "deactivate", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 3 }, "op": "gesture", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 4 }, "op": "restore", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "1" }, "refused": false },
+    { "#meta": { "index": 5 }, "op": "postThird", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "1" }, "refused": false },
+    { "#meta": { "index": 6 }, "op": "main", "main": { "#bigint": "11" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "1" }, "refused": false },
+    { "#meta": { "index": 7 }, "op": "adopt", "main": { "#bigint": "11" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": true }
+  ]
+}

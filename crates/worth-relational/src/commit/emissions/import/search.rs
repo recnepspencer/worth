@@ -1,5 +1,7 @@
 //! One comparison between two holder histories at a fixed address.
-use super::{accepted_correspondence, correspondence_step, Correspondence};
+use super::{
+    accepted_correspondence, correspondence_step, fresh_correspondence, Bridge, Correspondence,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_id::{CommitId, EntityId};
@@ -25,46 +27,32 @@ impl HolderWalk {
 pub(super) type Point = (CommitId, EntityId);
 pub(super) type Pair = (Point, Point);
 
-#[derive(Clone, Copy)]
-pub(super) enum Bridge {
-    Fresh,
-    Certified,
-    Unrelated,
-}
-
 pub(super) struct Search {
     target: HolderWalk,
     source: HolderWalk,
     required: BTreeSet<Point>,
     prior: Arc<BTreeSet<EntityId>>,
-    fresh: bool,
+    has_bases: bool,
     common: bool,
     reverse: bool,
 }
 
 impl Search {
     pub(super) fn new(
-        heads: (Option<CommitId>, Option<CommitId>),
-        holders: (EntityId, EntityId),
+        (into, from): Pair,
         required: BTreeSet<Point>,
         prior: Arc<BTreeSet<EntityId>>,
-        fresh: bool,
+        has_bases: bool,
     ) -> Self {
         let mut target = HolderWalk::default();
         let mut source = HolderWalk::default();
-        if let Some(into) = heads.0 {
-            target.enqueue((into, holders.0));
-        }
-        if let Some(from) = heads.1 {
-            source.enqueue((from, holders.1));
-        } else {
-            source.reached.insert(holders.1);
-        }
+        target.enqueue(into);
+        source.enqueue(from);
         Self {
             target,
             source,
             prior,
-            fresh: fresh && required.is_empty(),
+            has_bases,
             required,
             common: false,
             reverse: false,
@@ -80,7 +68,7 @@ impl Search {
         }
         let clear = self.prior.is_disjoint(&self.target.reached)
             && self.prior.is_disjoint(&self.source.reached);
-        if self.fresh && clear {
+        if fresh_correspondence(self.has_bases, !self.required.is_empty(), clear) {
             Some(Bridge::Fresh)
         } else if accepted_correspondence(
             self.common,
@@ -134,7 +122,7 @@ impl Search {
             }
             _ => Bridge::Unrelated,
         };
-        let step = correspondence_step(Correspondence::Parents {
+        let step = correspondence_step(Correspondence {
             first_kept,
             second_kept,
             fresh_pair: matches!(bridge, Bridge::Fresh),

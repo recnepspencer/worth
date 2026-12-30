@@ -5,8 +5,8 @@ use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::{preview_sees, Occupant};
 use crate::kernel::{
-    accepted_correspondence, correspondence_step, transport, Correspondence, ImportLife,
-    TransportDecision,
+    accepted_correspondence, classify_import, correspondence_step, fresh_correspondence,
+    import_source, transport, Bridge, Correspondence, ImportLife, TransportDecision,
 };
 use crate::lifecycle::Transition;
 use crate::naming::{
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod search;
-use search::{Bridge, Point, Search};
+use search::{Pair, Point, Search};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 #[derive(Clone, Default)]
@@ -148,8 +148,11 @@ impl Tx {
         let mut history = Correspondences::new(
             &self.base.graph,
             self.base_head(),
-            self.advancing.merge_source,
-            selected,
+            import_source(
+                self.advancing.merge_source,
+                selected,
+                self.advancing.adopts.map(|(_, head)| head),
+            ),
         );
         for (&child, &target) in &self.imported.ids {
             let unique = inverse.insert(target);
@@ -172,7 +175,7 @@ impl Tx {
                 inverse: unique,
             };
             let eligible = crate::kernel::same_life(original.compare(local.as_ref()), Some(claim));
-            let life = history.classify(&address, bases, eligible)?;
+            let life = history.classify(&address, eligible)?;
             if transport(life, false) == TransportDecision::Ignore {
                 self.imported.divergent.insert(child, life);
             }
@@ -267,28 +270,11 @@ impl ImportAddress<'_> {
             key,
         )
     }
-
-    fn fresh(
-        &self,
-        bases: &[RowSpace],
-        (left, right): (EntityId, EntityId),
-    ) -> Result<bool, Error> {
-        let mut fresh = !bases.is_empty();
-        for base in bases {
-            fresh = crate::kernel::extend_freshness(
-                fresh,
-                base.placement(left)?.is_some(),
-                base.placement(right)?.is_some(),
-                self.holder(base)?.is_some(),
-            );
-        }
-        Ok(fresh)
-    }
 }
 
 struct Correspondences<'a> {
     graph: &'a crate::git::CommitGraph,
-    target: Option<CommitId>,
+    target: CommitId,
     source: Option<CommitId>,
     bases: BTreeMap<(CommitId, CommitId), Vec<CommitId>>,
     prior: BTreeMap<Vec<CommitId>, Arc<BTreeSet<EntityId>>>,
@@ -297,22 +283,11 @@ struct Correspondences<'a> {
 }
 
 impl<'a> Correspondences<'a> {
-    fn new(
-        graph: &'a crate::git::CommitGraph,
-        into: CommitId,
-        merge_source: Option<CommitId>,
-        selected: Option<CommitId>,
-    ) -> Self {
-        let heads = correspondence_step(Correspondence::Heads {
-            merge: merge_source.is_some(),
-            replay: selected.is_some(),
-        });
-        // A revert imports preimages but its evidence starts at the selected commit.
-        let evidence_source = merge_source.or(selected);
+    fn new(graph: &'a crate::git::CommitGraph, target: CommitId, source: Option<CommitId>) -> Self {
         Self {
             graph,
-            target: heads.first.then_some(into),
-            source: evidence_source.filter(|_| heads.second),
+            target,
+            source,
             bases: BTreeMap::new(),
             prior: BTreeMap::new(),
             withdrawn_on_source: BTreeSet::new(),
@@ -376,41 +351,21 @@ impl<'a> Correspondences<'a> {
     fn classify(
         &mut self,
         address: &ImportAddress<'_>,
-        delta_bases: &[RowSpace],
         eligible: bool,
     ) -> Result<ImportLife, Error> {
-        let pair = (address.original.id, address.target);
-        // The base of a picked delta need not be a common ancestor.
-        let bases = match (self.target, self.source) {
-            (Some(left), Some(right)) if eligible => self.merge_bases(left, right)?,
-            _ => Vec::new(),
+        let evidence = match self.source {
+            Some(from) if eligible => Some(self.compare(address, from)?),
+            _ => None,
         };
-        let fresh = eligible && address.fresh(delta_bases, pair)?;
-        let bridge = if !eligible {
-            Bridge::Unrelated
-        } else if fresh && self.source.is_none() {
-            Bridge::Fresh
-        } else {
-            self.compare(address, &bases, fresh)?
-        };
-        Ok(ImportLife {
-            fresh_at_bases: matches!(bridge, Bridge::Fresh),
-            accepted_merge_correspondence: matches!(bridge, Bridge::Certified),
-            target_life_retired: !eligible,
-        })
+        Ok(classify_import(eligible, evidence))
     }
 
-    fn search(
-        &mut self,
-        address: &ImportAddress<'_>,
-        bases: &[CommitId],
-        heads: (Option<CommitId>, Option<CommitId>),
-        holders: (EntityId, EntityId),
-        fresh: bool,
-    ) -> Result<Search, Error> {
+    fn search(&mut self, address: &ImportAddress<'_>, pair: Pair) -> Result<Search, Error> {
+        let ((left, _), (right, _)) = pair;
+        let bases = self.merge_bases(left, right)?;
         let mut required = BTreeSet::new();
         let mut empty = Vec::new();
-        for &id in bases {
+        for &id in &bases {
             if let Some(holder) = address.holder(&self.node(id)?.snapshot.rows)? {
                 required.insert((id, holder));
             } else {
@@ -418,27 +373,16 @@ impl<'a> Correspondences<'a> {
             }
         }
         Ok(Search::new(
-            heads,
-            holders,
+            pair,
             required,
             self.prior_placements(address.schema, empty)?,
-            fresh && !bases.is_empty(),
+            !bases.is_empty(),
         ))
     }
 
-    fn compare(
-        &mut self,
-        address: &ImportAddress<'_>,
-        bases: &[CommitId],
-        fresh: bool,
-    ) -> Result<Bridge, Error> {
-        let mut search = self.search(
-            address,
-            bases,
-            (self.target, self.source),
-            (address.target, address.original.id),
-            fresh,
-        )?;
+    fn compare(&mut self, address: &ImportAddress<'_>, from: CommitId) -> Result<Bridge, Error> {
+        let heads = ((self.target, address.target), (from, address.original.id));
+        let mut search = self.search(address, heads)?;
         // Only strictly older parents can suspend a search. Keep the
         // recursion off the native stack. Certificates are address-local.
         let mut suspended = Vec::new();
@@ -456,12 +400,9 @@ impl<'a> Correspondences<'a> {
                 }
                 return Ok(decision);
             }
-            if let Some(pair @ ((left, a), (right, b))) =
-                search.visit(&bridges, |id| self.parents(address, id))?
-            {
-                let bases = self.merge_bases(left, right)?;
+            if let Some(pair) = search.visit(&bridges, |id| self.parents(address, id))? {
                 suspended.push((search, pair));
-                search = self.search(address, &bases, (Some(left), Some(right)), (a, b), true)?;
+                search = self.search(address, pair)?;
             }
         }
     }
