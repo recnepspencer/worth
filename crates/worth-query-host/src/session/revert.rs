@@ -40,7 +40,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// Review a history selection with complete read coverage, even on a
     /// direct-write-closed branch. No writes, forks or votes are made.
     pub fn review_revert(&self, selected: CommitId) -> Result<RevertReview<P>, Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         let reader = self.session.reader();
         let plan = core
@@ -51,7 +51,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
 
     /// Publish exactly the inspected settlement. A stale basis requires a new review.
     pub fn land_revert(&self, shown: InspectedRevert<P>) -> Result<Receipt, Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         if !shown.core.ptr_eq(&Arc::downgrade(core)) {
             return Err(MergePlanChanged.into());

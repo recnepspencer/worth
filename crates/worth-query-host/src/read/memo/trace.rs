@@ -1,6 +1,6 @@
 //! Direct causal edges travel with the memo. Reuse still checks the full
 //! transitive dependency set, even if a child has since been evicted.
-use super::{dependencies, Confined, Error, MemoDisclosure, Pinned, Reading};
+use super::{dependencies, Error, MemoDisclosure, Pinned, Reading};
 use crate::memo::stored;
 use crate::read::causal::value_aspect;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +24,7 @@ impl Reading<'_> {
     }
 }
 
-impl<P> Confined<'_, P> {
+impl super::ConfinedCore<'_> {
     pub(super) fn record(&self, id: EntityId, fields: impl IntoIterator<Item = usize>) {
         if self.call.inherited.trace {
             for i in fields {

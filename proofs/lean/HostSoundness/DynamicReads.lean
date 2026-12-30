@@ -1,7 +1,7 @@
 /- Assumptions & Code-Path Map
 System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
-In crates/worth-query-host/src/read/memo/dynamic.rs, Confined::row_dynamic and
-crates/worth-query-host/src/read/memo/neighbours.rs::Confined::neighbor_ids
+In crates/worth-query-host/src/read/memo/dynamic.rs, ConfinedCore::row_dynamic and
+crates/worth-query-host/src/read/memo/neighbours.rs::ConfinedCore::neighbor_ids
 record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
 kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs compare compares ordered prefixes
@@ -18,8 +18,8 @@ dynamic_vector exercises all four seams through crates/worth-query-host/tests/su
 
 selection_release_refines covers a released observation through pointwise
 disclosed equivalence, including withholding and an empty region. The host
-records attempts in crates/worth-query-host/src/read/memo/record.rs::Confined::observe_fields
-and crates/worth-query-host/src/read/memo/predicates.rs::Confined::probe_ids.
+records attempts in crates/worth-query-host/src/read/memo/record.rs::ConfinedCore::observe_fields
+and crates/worth-query-host/src/read/memo/predicates.rs::ConfinedCore::probe_ids.
 The table algebra covers their union. The release premise models
 crates/worth-query-host/src/read/memo/evidence.rs::MemoDisclosure::relying
 and crates/worth-query-host/src/read/memo/dependencies.rs::compare. Geometry, the disclosure kernel and

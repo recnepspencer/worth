@@ -22,14 +22,14 @@ pub struct SessionUndo<'s, P> {
     session: &'s Session<P>,
 }
 
-impl<'s, P> SessionUndo<'s, P> {
+impl<'s, P: worth_query_decl::WorthProgram> SessionUndo<'s, P> {
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self { session }
     }
 
     fn select(&self, target: Standing) -> Result<HistoryStep, Error> {
         let line = target.branch();
-        let home = &self.session.core.rel;
+        let home = &self.session.inner.core.rel;
         let head = home.branch(line)?.token(home.home_id());
         self.session.settle(target)?;
         Ok(HistoryStep::Selected { line, head })
@@ -45,7 +45,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Refuses unless the session may move `line`'s head.
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         core.require(line, self.session.reader(), Ability::Commit)?;
         core.permits(line, BranchOperation::DirectWrite)
@@ -53,7 +53,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Refuses unless the session may stand on `line`.
     fn may_read(&self, line: BranchId) -> Result<(), Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         core.require(line, self.session.reader(), Ability::Enter)
     }
@@ -61,8 +61,8 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Bookmark `name` if the principal may read its pin; a bookmark
     /// `bookmarks` hides answers as unknown, so its name cannot be probed.
     fn visible_bookmark(&self, name: &str) -> Result<Bookmark, Error> {
-        self.session.core.require_open()?;
-        let mark = history::bookmark(&self.session.core, name)?;
+        self.session.inner.core.require_open()?;
+        let mark = history::bookmark(&self.session.inner.core, name)?;
         match self.session.readable(mark.pin())? {
             true => Ok(mark),
             false => Err(Error::UnknownBookmark),
@@ -76,7 +76,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// is judged by `line` alone, so an unknown line, a truncated one and
     /// one the session may not enter refuse alike, naming `line`.
     fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         let held = Unknown::Branch.absent(core.rel.branch(line).map_err(Error::from))?;
         let shut_out = !self.session.readable(self.session.branch()?)?;
@@ -91,7 +91,7 @@ impl<'s, P> SessionUndo<'s, P> {
         self.source(from)?;
         let line = from.branch();
         self.may_move(line)?;
-        let receipt = history::undo(&self.session.core, from, self.session.reader())?;
+        let receipt = history::undo(&self.session.inner.core, from, self.session.reader())?;
         let head = receipt
             .head()
             .ok_or(worth_relational::Error::Corrupt("undo without head"))?;
@@ -106,7 +106,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// from one root. An unreadable line hides even a change of head.
     pub fn redo_choices(&self, from: &ExpectedHeadToken) -> Result<Vec<RedoOffer>, Error> {
         self.source(from)?;
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         core.require_open()?;
         let branch = from.branch();
         if !self.session.readable(branch)? {
@@ -140,7 +140,7 @@ impl<'s, P> SessionUndo<'s, P> {
         if let Some(boundary) = self.reachable(line)? {
             return Ok(boundary);
         }
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         let Some(target) = Standing::claim(core, line)? else {
             return Ok(HistoryStep::TruncatedBoundary);
         };
@@ -175,7 +175,7 @@ impl<'s, P> SessionUndo<'s, P> {
             return Ok(boundary);
         }
         // Retention may have truncated the line since it was found.
-        let Some(target) = Standing::claim(&self.session.core, line)? else {
+        let Some(target) = Standing::claim(&self.session.inner.core, line)? else {
             return Ok(HistoryStep::TruncatedBoundary);
         };
         self.select(target)
@@ -183,9 +183,9 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every live line of the tree the principal may read, oldest first.
     pub fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
-        self.session.core.require_open()?;
+        self.session.inner.core.require_open()?;
         let mut visible = Vec::new();
-        for line in history::lines(&self.session.core)? {
+        for line in history::lines(&self.session.inner.core)? {
             if self.session.readable(line.line())? {
                 visible.push(line);
             }
@@ -195,9 +195,9 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every bookmark whose pin the principal may read, oldest first.
     pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
-        self.session.core.require_open()?;
+        self.session.inner.core.require_open()?;
         let mut visible = Vec::new();
-        for mark in history::bookmarks(&self.session.core)? {
+        for mark in history::bookmarks(&self.session.inner.core)? {
             if self.session.readable(mark.pin())? {
                 visible.push(mark);
             }
@@ -208,7 +208,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Names the session's head `name`, pinning it with a branch of its
     /// own so the bookmark outlives every move of the line.
     pub fn bookmark(&self, name: &str) -> Result<(), Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         let line = self.session.branch()?;
         self.may_move(line)?;
         let durability = core.rel.branch(line)?.durability();
@@ -222,14 +222,14 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// The branch whose rights cover `mark`.
     fn governs(&self, mark: &Bookmark) -> Result<BranchId, Error> {
-        Ok(self.session.core.rel.home_records()?.governs(mark))
+        Ok(self.session.inner.core.rel.home_records()?.governs(mark))
     }
 
     /// Removes bookmark `name` and the branch pinning it, in one delta.
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
         let mark = self.visible_bookmark(name)?;
         self.may_move(self.governs(&mark)?)?;
-        history::remove_bookmark(&self.session.core, &mark, self.session.principal())
+        history::remove_bookmark(&self.session.inner.core, &mark, self.session.principal())
     }
 
     /// Returns to bookmark `name` in O(1): a new line forks from the
@@ -237,7 +237,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// bookmark nor any line's head moves. Forking requires write access
     /// on the origin, or on its pin if the origin has been removed.
     pub fn goto_bookmark(&self, name: &str) -> Result<HistoryStep, Error> {
-        let core = &self.session.core;
+        let core = &self.session.inner.core;
         let mark = self.visible_bookmark(name)?;
         self.may_move(self.governs(&mark)?)?;
         let target = history::fork_line(core, &mark, self.session.principal())?;

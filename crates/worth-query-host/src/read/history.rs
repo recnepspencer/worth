@@ -8,6 +8,7 @@ use crate::{Error, FieldRevision};
 
 impl<P> PinnedSnapshot<P> {
     /// Up to `limit` visible revisions of this field, newest first.
+    #[inline]
     pub fn why_changed<E: WorthEntity, F: RowField<E>>(
         &self,
         entity: EntityRef<E>,
@@ -22,6 +23,7 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// This commit's merge decision for a disclosed field, if any.
+    #[inline]
     pub fn why_merged<E: WorthEntity, F: RowField<E>>(
         &self,
         entity: EntityRef<E>,

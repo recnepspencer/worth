@@ -29,6 +29,7 @@ pub struct JobContext<'j, P> {
 impl<P> Session<P> {
     /// A job over the session's head now, within the caller's budget
     /// narrowed to the home's [`max_job_budget`](crate::HomeConfig::max_job_budget).
+    #[inline]
     pub fn compute_job(
         &self,
         budget: ExecutionBudget,
@@ -40,6 +41,7 @@ impl<P> Session<P> {
 
 impl<P> PinnedSnapshot<P> {
     /// Run on the commit already held, under the asker's cancellation token.
+    #[inline]
     pub fn compute_job(
         &self,
         budget: ExecutionBudget,

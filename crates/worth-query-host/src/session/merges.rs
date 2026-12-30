@@ -54,7 +54,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             &self.core().review_work(),
         )?;
         super::review::review(
-            &self.session.core,
+            &self.session.inner.core,
             reader,
             &plan.choices,
             Default::default(),
@@ -64,7 +64,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// Resume only at the saved heads and under today's disclosure.
     pub fn resume_merge_review(&self, source: BranchId) -> Result<Option<MergeReview<P>>, Error> {
         saved_review(
-            &self.session.core,
+            &self.session.inner.core,
             self.session.reader(),
             self.session.branch()?,
             source,
@@ -90,34 +90,40 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     ) -> Result<Receipt, Error> {
         self.ref_transaction()?.merge(source, expected, approval)
     }
-}
 
-impl<P> SessionBranches<'_, P> {
     pub(super) fn require_review(&self, target: BranchId, source: BranchId) -> Result<(), Error> {
         require_review(self.core(), self.session.reader(), target, source)
     }
     /// Replays `commit`'s changes onto the session's branch.
+    #[inline]
     pub fn cherry_pick(&self, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(TransactionKind::CherryPick, commit)
+        self.session
+            .inner
+            .replay(TransactionKind::CherryPick, commit)
     }
     #[doc = include_str!("revert_commit.md")]
+    #[inline]
     pub fn revert_commit(&self, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(TransactionKind::Revert, commit)
+        self.session.inner.replay(TransactionKind::Revert, commit)
     }
     /// Reapplies a merge in this branch's history, including its redo tip.
+    #[inline]
     pub fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(TransactionKind::Merge, commit)
+        self.session.inner.replay(TransactionKind::Merge, commit)
     }
+}
+
+impl super::SessionCore {
     /// The transaction checks source membership, row access and direct protection.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
-        let target = self.session.branch()?;
-        self.require(target, Ability::Commit)?;
+        let target = self.branch()?;
+        self.require_branch(target, Ability::Commit)?;
         let source = if kind == TransactionKind::CherryPick {
             self.source_of(target, commit, false)?
         } else {
             target
         };
-        let (core, actor) = (self.core(), self.session.reader());
+        let (core, actor) = (&self.core, self.reader());
         let principal = actor.principal();
         let by = ReplayActor::Principal(ReplayAs { actor, source });
 
@@ -142,7 +148,7 @@ impl<P> SessionBranches<'_, P> {
         commit: CommitId,
         review: bool,
     ) -> Result<BranchId, Error> {
-        let viewer = self.core().open_view(target, self.session.reader(), None)?;
+        let viewer = self.core.open_view(target, self.reader(), None)?;
         if review && !viewer.view.has_unrestricted_read_disclosure(true)? {
             return Err(worth_relational::Error::UnknownCommit(commit).into());
         }

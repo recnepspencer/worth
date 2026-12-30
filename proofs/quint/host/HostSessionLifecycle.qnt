@@ -87,7 +87,7 @@
 //      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
 //      view. It trusts hits under the last committed posture even when
 //      Home::check_health (crates/worth-home/src/release.rs) refuses
-//      to issue the view needed by PinnedSnapshot::produce_memo.
+//      to issue the view needed by PinnedCore::resolve.
 //   A4 A live page evaluates nothing before its first poll, and a poll after
 //      its principal's posture moved evaluates at once whatever the pace holds:
 //      `Live::poll` (crates/worth-query-host/src/live/page.rs) plans the poll

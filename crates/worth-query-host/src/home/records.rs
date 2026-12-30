@@ -200,7 +200,7 @@ impl<P, const WRITE: bool> super::GovernanceTx<'_, P, WRITE> {
     }
 }
 
-impl<P> super::GovernanceTx<'_, P> {
+impl<P: worth_query_decl::WorthProgram> super::GovernanceTx<'_, P> {
     /// Release a finished upload when retiring its owning record.
     /// Already spent or collected tickets have no custody to release.
     pub fn release_finished_upload(

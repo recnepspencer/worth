@@ -170,6 +170,7 @@ pub struct ReplicaSource<'a, P> {
     binding: ReplicaBinding,
 }
 impl<P: WorthProgram> Home<P> {
+    #[inline]
     pub fn replica_source(&self, site: ReplicaSite) -> Result<ReplicaSource<'_, P>, Error> {
         let binding = site.bind(self.core.config.engine.id(), &self.core.program)?;
         Ok(ReplicaSource {

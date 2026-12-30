@@ -55,6 +55,7 @@ mod suite {
     mod cold_formula_sibling_writes;
     mod commit_accounts;
     mod compile_fences;
+    mod composed_parts;
     mod config_refusals;
     mod crash_recovery;
     mod daymark;

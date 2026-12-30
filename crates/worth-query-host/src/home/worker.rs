@@ -58,19 +58,19 @@ pub struct HomeWorker<'a, P> {
     _schedules: Arc<ScheduleRegistry>,
 }
 
-impl<'a, P: 'static> HomeWorker<'a, P> {
+impl<'a, P: worth_query_decl::WorthProgram> HomeWorker<'a, P> {
     pub(crate) fn new(
         home: Home<P>,
         schedules: ScheduleRegistry,
         driver: Option<Arc<dyn EffectDriver + 'a>>,
         on_error: Arc<dyn Fn(&Error) + Send + Sync>,
     ) -> Result<Self, Error> {
+        schedules.admit()?;
         let interrupt = Arc::new(Interrupt::default());
         let wake = interrupt.clone();
         let work = home.home_work(move || wake.signal(false))?;
         let schedules = Arc::new(schedules);
         if !schedules.handlers.is_empty() {
-            schedules.admit()?;
             let mut owner = home.core.worker_schedules.lock()?;
             if owner.upgrade().is_some()
                 || schedules
@@ -161,7 +161,7 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
     }
 }
 
-impl<P: 'static> HomeWorker<'static, P> {
+impl<P: worth_query_decl::WorthProgram> HomeWorker<'static, P> {
     pub(crate) fn start(mut self) -> Result<RunningHomeWorker, Error> {
         let interrupt = self.interrupt.clone();
         let stop = interrupt.clone();

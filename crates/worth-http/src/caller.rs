@@ -36,7 +36,11 @@ impl AuthenticatedCaller {
     /// The principal this caller is in `home` at `now`. Refused with
     /// [`Error::Unauthorized`] when the credential expired, its key is over
     /// 256 bytes, or the directory does not hold it active.
-    pub fn principal_in<P>(&self, home: &Home<P>, now: Timestamp) -> Result<PrincipalId, Error> {
+    pub fn principal_in<P: worth_query_decl::WorthProgram>(
+        &self,
+        home: &Home<P>,
+        now: Timestamp,
+    ) -> Result<PrincipalId, Error> {
         if self.principal_key.len() > 256 || !self.is_unexpired(now) {
             return Err(Error::Unauthorized);
         }

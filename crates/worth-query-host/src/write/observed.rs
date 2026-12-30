@@ -9,6 +9,7 @@ use crate::{Error, ObservedValue, PrincipalId};
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     /// Require the current report to remain unchanged and unexpired through
     /// publication. Neither the report nor the dependency is replayed.
+    #[inline]
     pub fn require_fresh<C: WorthObservedChannel>(
         &mut self,
         subject: PrincipalId,
@@ -16,6 +17,15 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     where
         P: Declares<Observed, C>,
     {
+        self.inner.require_fresh::<C>(subject)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn require_fresh<C: WorthObservedChannel>(
+        &mut self,
+        subject: PrincipalId,
+    ) -> Result<C, Error> {
         if !self.tx.allows_on_branch(Ability::Enter)? || !self.tx.permits(Ability::Read, subject)? {
             return Err(Error::NotFound(subject));
         }

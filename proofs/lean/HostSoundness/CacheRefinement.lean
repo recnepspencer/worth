@@ -71,7 +71,7 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
-    PinnedSnapshot::produce_memo, MemoDisclosure::current, footprint
+    PinnedCore::resolve, MemoDisclosure::current, footprint
   crates/worth-relational/src/readings.rs: ReadingKey::new
   crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,

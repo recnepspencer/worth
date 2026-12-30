@@ -193,7 +193,10 @@ impl<P> Clone for TransactionTap<P> {
 
 impl<P> TransactionTap<P> {
     /// Taps every transaction `home` publishes from now on.
-    pub fn open(home: &Home<P>, config: TransactionTapConfig) -> Result<Self, Error> {
+    pub fn open(home: &Home<P>, config: TransactionTapConfig) -> Result<Self, Error>
+    where
+        P: worth_query_host::WorthProgram,
+    {
         let feed = home.diagnostics().subscribe_transactions()?;
         let state = TapState {
             config,

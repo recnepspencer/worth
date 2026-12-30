@@ -71,7 +71,7 @@ pub struct DevToolsDock<P> {
     model: DockModel,
 }
 
-impl<P> DevToolsDock<P> {
+impl<P: worth_query_host::WorthProgram> DevToolsDock<P> {
     /// Docks on `home`, tapping its transactions under `config`. `wake` is
     /// called whenever the inspected session can observe a new commit, and
     /// when a write its principal routed through the tap on its branch is

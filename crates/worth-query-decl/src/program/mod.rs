@@ -42,10 +42,17 @@ pub use plan::QueryAccessPlan;
 
 use worth_authz::BranchAuthorization;
 
+/// A scope has one role. Even a hand-written scope cannot implement both
+/// traits and acquire whole-program operations through a part handle.
+#[doc(hidden)]
+pub struct ScopeKind<const WHOLE: bool>;
+
 /// A program or a part. Its own declarations and the scopes visible to it
 /// are separate lists. An imported part never copies its dependencies.
 // v2-guard: law-trait
 pub trait ProgramScope: 'static {
+    #[doc(hidden)]
+    type Kind;
     const OWN: ProgramParts;
     #[doc(hidden)]
     type Declared: listed::sealed::Entries;
@@ -56,13 +63,13 @@ pub trait ProgramScope: 'static {
 /// A domain declared by `worth_part!`. Its scope includes its own entries
 /// and the parts it explicitly uses.
 // v2-guard: law-trait
-pub trait WorthPart: ProgramScope {}
+pub trait WorthPart: ProgramScope<Kind = ScopeKind<false>> {}
 
 /// An application program. Declare one with `worth_program!`, and check
 /// and lower it with [`ProgramDecl::of`].
 // v2-guard: law-trait
 pub trait WorthProgram:
-    ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+    ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
 {
     /// The persisted program name.
     const NAME: &'static str;
