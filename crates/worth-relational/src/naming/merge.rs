@@ -17,6 +17,7 @@ impl Naming<'_> {
         names: &[PersistentNameId],
         keeper: Option<PersistentNameId>,
         holder: NameHolder,
+        origin: Option<&super::MergeOrigin>,
     ) -> Result<PersistentNameId, Error> {
         let mut parents = names.to_vec();
         parents.sort_unstable();
@@ -53,6 +54,7 @@ impl Naming<'_> {
         } else {
             let mut new = Self::born(&grammar, holder);
             new.op = LineageOp::Merge;
+            new.origin = origin.cloned().map(super::EmittedOrigin::Merge);
             self.birth(new)?;
             self.checks.push(PostureCheck {
                 identity: merged,

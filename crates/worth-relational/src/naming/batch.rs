@@ -81,6 +81,7 @@ enum Step {
     },
     Merge {
         names: Vec<Input>,
+        origin: Option<super::MergeOrigin>,
         keeper: Option<Input>,
         holder: NameHolder,
     },
@@ -215,9 +216,24 @@ impl<K: NameKind> NamingBatch<K> {
         };
         self.push(Step::Merge {
             names: names.iter().map(|name| (*name).into()).collect(),
+            origin: None,
             keeper,
             holder: K::holder(holder),
         })
+    }
+
+    pub(crate) fn merge_emitted(&mut self, origin: super::MergeOrigin, holder: K::Target) {
+        self.push(Step::Merge {
+            names: origin
+                .parents
+                .keys()
+                .copied()
+                .map(Input::Existing)
+                .collect(),
+            origin: Some(origin),
+            keeper: None,
+            holder: K::holder(holder),
+        });
     }
 
     pub fn retire(&mut self, name: NameInput<K>) -> usize {
@@ -333,6 +349,7 @@ fn run(
         }
         Step::Merge {
             names,
+            origin,
             keeper,
             holder,
         } => {
@@ -341,7 +358,7 @@ fn run(
                 inputs.push(check_kind(naming, resolve(name)?)?);
             }
             let keeper = keeper.as_ref().map(resolve).transpose()?;
-            vec![naming.merge(&inputs, keeper, *holder)?]
+            vec![naming.merge(&inputs, keeper, *holder, origin.as_ref())?]
         }
         Step::Retire { name } => {
             let name = check_kind(naming, resolve(name)?)?;

@@ -5,6 +5,9 @@ use super::boundary::Boundary;
 use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
+use crate::naming::{
+    held_record, Discriminator, EmittedOrigin, NameHolder, NameKind, OfEntity, SplitOrigin,
+};
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -146,14 +149,45 @@ impl Pending {
         child: EntityId,
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
+        departures: Option<&Departing>,
     ) -> Result<Sibling, Error> {
-        let name = held(tx, child)?;
-        let continues = match (name, plan) {
-            (Some(name), Some(plan)) => {
-                let merge = self.settled.get(&child).map(|s| &s.merge);
-                continues(tx, name, local, plan, merge)?
+        let held = held_record(&mut tx.rows, NameHolder::Entity(child))?;
+        let continues = if let (Some(record), Some(plan)) = (&held, plan) {
+            // A sibling's slot supplies no implicit parent identity. Check
+            // the recorded mint and every subject that can supply a prior.
+            let restates = |matches: bool| {
+                let departing = departures.is_some_and(|rows| {
+                    plan.parents(local.0)
+                        .iter()
+                        .any(|key| rows.contains_key(key))
+                });
+                let same_origin = matches
+                    && record.owner == Some(pool.1)
+                    && record.verifies(OfEntity::TAG, record.name);
+                crate::kernel::sibling_continues(same_origin, departing)
+            };
+            match plan {
+                PlannedName::Split(parent, side) => restates(
+                    record.discriminator == Discriminator::Typed(side.clone())
+                        && record.split_origin()
+                            == Some(&SplitOrigin {
+                                output: pool.0,
+                                parent: parent.clone(),
+                            }),
+                ),
+                PlannedName::Merge(keys) => restates(matches!(&record.origin,
+                    Some(EmittedOrigin::Merge(origin)) if origin.output == pool.0
+                        && origin.parents.keys().eq(&record.parents)
+                        && origin.parents.len() == keys.len()
+                        && origin.parents.values().all(|key| keys.contains(key))
+                )),
+                PlannedName::Birth(_) | PlannedName::MergeKeeping(..) | PlannedName::Retire => {
+                    let merge = self.settled.get(&child).map(|s| &s.merge);
+                    continues(tx, record.name, local, plan, merge)?
+                }
             }
-            _ => false,
+        } else {
+            false
         };
         let reserved = self.cohort.reserved.contains(&child)
             || self
@@ -162,7 +196,7 @@ impl Pending {
                 .is_some_and(|p| p.reservations.contains(child));
         Ok(Sibling {
             reserved,
-            named: name.is_some(),
+            named: held.is_some(),
             continues,
         })
     }
@@ -175,7 +209,8 @@ impl Pending {
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
     ) -> Result<Option<EntityId>, Error> {
-        let s = self.sibling(tx, pool, child, local, plan)?;
+        let departures = self.pools.get(&pool).map(|p| &p.departing);
+        let s = self.sibling(tx, pool, child, local, plan, departures)?;
         Ok(crate::kernel::ranked_loan(s.reserved, s.named, s.continues).then_some(child))
     }
 
@@ -208,7 +243,7 @@ impl Pending {
         }
         if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
             for &child in prior.values() {
-                let s = self.sibling(tx, pool, child, local, plan)?;
+                let s = self.sibling(tx, pool, child, local, plan, departures)?;
                 if crate::kernel::sibling_handoff(
                     self.withdrawn(&child),
                     s.reserved,

@@ -6,6 +6,7 @@
 //! Records and the holder index are branch rows of the one row tree, so
 //! naming forks, rewinds, checkpoints and merges with the branch.
 
+use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
@@ -95,6 +96,20 @@ pub(crate) struct SplitOrigin {
     pub(crate) parent: InlineBytes,
 }
 
+/// The key that selected each parent at mint. A later plan can restate
+/// those slots after the parent rows themselves have gone.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct MergeOrigin {
+    pub(crate) output: SchemaAspectId,
+    pub(crate) parents: BTreeMap<PersistentNameId, InlineBytes>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum EmittedOrigin {
+    Split(SplitOrigin),
+    Merge(MergeOrigin),
+}
+
 /// One name's lineage record.
 #[derive(Clone, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
@@ -124,12 +139,19 @@ pub struct Record {
     pub(crate) scopes: Vec<ScopeKey>,
     /// A class child can lose its inheritance edge at retirement.
     pub(crate) owner: Option<EntityId>,
-    pub(crate) split_origin: Option<SplitOrigin>,
+    pub(crate) origin: Option<EmittedOrigin>,
 }
 
 impl Record {
     pub fn owner(&self) -> Option<EntityId> {
         self.owner
+    }
+
+    pub(crate) fn split_origin(&self) -> Option<&SplitOrigin> {
+        match &self.origin {
+            Some(EmittedOrigin::Split(origin)) => Some(origin),
+            Some(EmittedOrigin::Merge(_)) | None => None,
+        }
     }
 
     /// Check the requested identity and kind against the persisted birth.
@@ -206,11 +228,17 @@ impl Record {
         out.push(Value::UInt(usize_to_u64(self.scopes.len())));
         out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
         out.extend(self.owner.map(Value::Entity));
-        if let Some(origin) = &self.split_origin {
-            out.extend([
+        // One key per parent in the same order as the grammar's name IDs.
+        match &self.origin {
+            Some(EmittedOrigin::Split(origin)) => out.extend([
                 Value::UInt(u64::from(origin.output.get())),
                 Value::Bytes(origin.parent.clone()),
-            ]);
+            ]),
+            Some(EmittedOrigin::Merge(origin)) => {
+                out.push(Value::UInt(u64::from(origin.output.get())));
+                out.extend(origin.parents.values().cloned().map(Value::Bytes));
+            }
+            None => {}
         }
         cell(out)
     }
@@ -250,6 +278,8 @@ impl Record {
         let occurrence = occurrence.as_bytes().try_into().map_err(|_| corrupt())?;
         let discriminator = at.discriminator(scheme)?;
         let retired = at.uint()?;
+        let roles = at.list(Reader::word)?;
+        let parents = at.list(Reader::name)?;
         // Fields are read in the order they are stored.
         Ok(Self {
             name,
@@ -260,8 +290,7 @@ impl Record {
             occurrence,
             discriminator,
             retired,
-            roles: at.list(Reader::word)?,
-            parents: at.list(Reader::name)?,
+            roles,
             successors: at.list(Reader::name)?,
             members: at.list(Reader::name)?,
             anchor: if let Value::Name(anchor) = at.next()? {
@@ -273,14 +302,8 @@ impl Record {
             owner: matches!(at.fields.get(at.at), Some(Value::Entity(_)))
                 .then(|| at.entity())
                 .transpose()?,
-            split_origin: match at.fields.get(at.at..) {
-                Some([]) => None,
-                Some([Value::UInt(output), Value::Bytes(parent)]) => Some(SplitOrigin {
-                    output: SchemaAspectId::new(u32::try_from(*output).map_err(|_| corrupt())?),
-                    parent: parent.clone(),
-                }),
-                _ => return Err(corrupt()),
-            },
+            origin: at.origin(&parents)?,
+            parents,
         })
     }
 }
@@ -314,6 +337,34 @@ impl Reader<'_> {
 
     fn list<T>(&mut self, read: impl Fn(&mut Self) -> Result<T, Error>) -> Result<Vec<T>, Error> {
         (0..self.uint()?).map(|_| read(self)).collect()
+    }
+
+    fn origin(&mut self, names: &[PersistentNameId]) -> Result<Option<EmittedOrigin>, Error> {
+        if self.at == self.fields.len() {
+            return Ok(None);
+        }
+        let output = SchemaAspectId::new(self.word()?);
+        let keys = self.fields.get(self.at..).ok_or_else(corrupt)?;
+        if keys.len() != names.len() || names.is_empty() {
+            return Err(corrupt());
+        }
+        if let [Value::Bytes(parent)] = keys {
+            return Ok(Some(EmittedOrigin::Split(SplitOrigin {
+                output,
+                parent: parent.clone(),
+            })));
+        }
+        let mut parents = BTreeMap::new();
+        let mut distinct = BTreeSet::new();
+        for (&name, key) in names.iter().zip(keys) {
+            let Value::Bytes(key) = key else {
+                return Err(corrupt());
+            };
+            if !distinct.insert(key) || parents.insert(name, key.clone()).is_some() {
+                return Err(corrupt());
+            }
+        }
+        Ok(Some(EmittedOrigin::Merge(MergeOrigin { output, parents })))
     }
 
     fn discriminator(&mut self, scheme: u32) -> Result<Discriminator, Error> {

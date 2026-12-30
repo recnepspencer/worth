@@ -66,9 +66,15 @@ order that the caller can observe on both heads wins. An entirely hidden
 failure gives the ordinary read denial. Probing an address polls for
 cancellation without debiting the caller for private work.
 
-A key belongs to its disclosure owner. Transferring its full address to
-a sibling subject, even across ranks, preserves the holder’s slot and
-generation. After the last name wake and claim movement, settlement
+A key belongs to its disclosure owner. A sibling subject can retain the
+holder’s slot and generation across ranks when the holder is unreserved
+and either unnamed or continuing its name. A split must repeat the same
+writer, parent key and typed side. A minted merge records the key of each
+parent in persistent name order, so the same writer can restate the exact
+set after the parents retire. If any subject in the pool supplies a departing
+parent under one of those keys, the plan consumes that life on fresh holders.
+
+After the last name wake and claim movement, settlement
 compares the opening and final placements, owners, keys and lives. It
 opens the native incidence ranges of departing holders. The same rule
 covers a deleted authored endpoint. A clean posting that still requests

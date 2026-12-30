@@ -435,8 +435,23 @@ impl Pool {
                     continue;
                 };
                 let parents = plan.parents(local.0);
-                let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
-                let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
+                // A later rank can supply a parent after the initial loan.
+                // Only the original slot can ignore a sibling's departure.
+                let departs = |tx: &mut Tx| -> Result<bool, Error> {
+                    if landed.rows.contains(&id) {
+                        return Ok(false);
+                    }
+                    let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
+                    if gone.clone().any(|rows| rows.contains_key(&subject)) {
+                        return Ok(true);
+                    }
+                    Ok(gone.next().is_some()
+                        && tx.schema.address(id.table()).is_some()
+                        && tx
+                            .rows
+                            .get_committed(&ownership(subject, output).with_item(id))?
+                            .is_none())
+                };
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(spec), None) => {
                         if !keep && !self.departing.is_empty() {
@@ -452,7 +467,7 @@ impl Pool {
                     }
                     (PlannedName::Retire, _) => retired.push(id),
                     (PlannedName::Split(..), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -465,18 +480,21 @@ impl Pool {
                         }
                     }
                     (PlannedName::Merge(_), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }
                     (PlannedName::Merge(_), None) if parents.len() < 2 => {
                         return Err(Error::Naming("merge needs distinct inputs"));
                     }
-                    (PlannedName::Merge(_), None) => {
+                    (PlannedName::Merge(keys), None) => {
                         let priors = parents.iter().map(|key| self.prior(subject, key));
                         let names = joined(tx, &mut used, priors.collect::<Result<_, _>>()?)?;
-                        let names: Vec<_> = names.into_iter().map(input).collect();
-                        batch.merge(&names, MergePosture::MintNew, id);
+                        let origin = crate::naming::MergeOrigin {
+                            output,
+                            parents: names.into_iter().zip(keys.iter().cloned()).collect(),
+                        };
+                        batch.merge_emitted(origin, id);
                     }
                     (PlannedName::MergeKeeping(..), _) => {}
                 }

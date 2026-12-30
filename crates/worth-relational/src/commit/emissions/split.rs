@@ -68,7 +68,7 @@ impl Split {
         };
         let ancestor = tx.with_naming(|n| n.disclosed(*root))?;
         if record.owner == Some(owner)
-            && record.split_origin.as_ref() == Some(origin)
+            && record.split_origin() == Some(origin)
             && record.discriminator == Discriminator::Typed(side.clone())
             && ancestor.owner == Some(owner)
             && ancestor.scheme == side.scheme
@@ -224,10 +224,11 @@ fn siblings(
         .chain(departing.map(|id| (id, true)))
     {
         if let Some(record) = held_record(&mut tx.rows, NameHolder::Entity(id))?
-            && let Some(origin) = record.split_origin
+            && let Some(origin) = record.split_origin()
             && origin.output == writer.aspect()
             && record.owner == Some(owner)
-            && let Some(split) = splits.get_mut(&((id.table().get(), origin.parent), record.scheme))
+            && let Some(split) =
+                splits.get_mut(&((id.table().get(), origin.parent.clone()), record.scheme))
         {
             let local = if left {
                 &mut split.departing

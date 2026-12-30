@@ -282,7 +282,7 @@ impl Naming<'_> {
             anchor: None,
             scopes: Vec::new(),
             owner: None,
-            split_origin: None,
+            origin: None,
         }
     }
 
