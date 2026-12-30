@@ -66,30 +66,16 @@ fn a_caught_probe_of_the_same_terminal_stage_still_refuses() {
     for attempt in [all_buckets as Attempt, first_bucket] {
         refused(&plan, (Writer::Fill, attempt));
     }
-    // Two separately rooted writers of one stage are no predecessors either.
-    let level = Plan {
-        fill: 0,
-        ..Plan::staged()
-    };
-    refused(&level, (Writer::Fill, pieces));
 }
 
 #[test]
 fn a_caught_probe_of_a_later_terminal_stage_still_refuses() {
     for attempt in [all_buckets as Attempt, first_bucket] {
-        refused(&Plan::staged(), (Writer::Cut, attempt));
         refused(&Plan::staged(), (Writer::Place, attempt));
     }
     for attempt in [pieces as Attempt, first_piece, near_pieces] {
         refused(&Plan::staged(), (Writer::Place, attempt));
     }
-    // Registration order never stands in for the declared stages.
-    let reversed = Plan {
-        cut: 3,
-        seal: 4,
-        ..Plan::staged()
-    };
-    refused(&reversed, (Writer::Fill, pieces));
 }
 
 /// Follows the caps of one piece by link, output, row and back again.
@@ -119,10 +105,9 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
     let caught: Attempt = |r, track| {
         let _caught = walk_caps(r, track);
     };
-    for (seal, attempt) in [(1, legal), (2, caught), (3, caught)] {
+    for (writer, attempt) in [(Writer::Roll, legal), (Writer::Seal, caught)] {
         let plan = Plan {
-            seal,
-            attempt: Some((Writer::Roll, attempt)),
+            attempt: Some((writer, attempt)),
             ..Plan::staged()
         };
         let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
@@ -133,13 +118,13 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
             d.insert(tile(track, 0, 0.1))?;
             d.insert(booking(track, 1, 5, 35, 0.1))
         });
-        if seal == 1 {
+        if writer == Writer::Roll {
             result.unwrap();
             continue;
         }
         assert!(
             matches!(&result, Err(Error::ProducerRefused { reason }) if reason.contains("strict predecessor order")),
-            "{seal}: {result:?}"
+            "{writer:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
     }
@@ -157,17 +142,6 @@ fn schema_refusal<T>(opened: Result<T, Error>) -> &'static str {
 
 #[test]
 fn a_writer_on_a_terminal_row_needs_a_strictly_later_stage() {
-    for (cut, seal) in [(0, 0), (1, 0), (u16::MAX, u16::MAX), (u16::MAX, 0)] {
-        let plan = Plan {
-            cut,
-            seal,
-            ..Plan::staged()
-        };
-        assert_eq!(
-            schema_refusal(tiling(&RamDisk::new(), 1, &plan)),
-            "a writer on a terminal row requires a later terminal stage"
-        );
-    }
     let plan = Plan::staged();
     let capped = plan.clone();
     let unstaged = terminals(ranked(&RamDisk::new(), 1, &plan), &plan)
@@ -199,11 +173,33 @@ worth_program! {
 
 #[test]
 fn stages_cannot_order_two_writers_that_emit_each_others_subjects() {
-    for (forward, back) in [(0, 1), (1, 0), (0, 0)] {
-        let opened = Home::<Loop>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_terminal_rows::<Forward, Piece>(forward, |_, _, _| Ok(0))
-            .produce_terminal_rows::<Back, Cap>(back, |_, _, _| Ok(0))
-            .open();
-        assert_eq!(schema_refusal(opened), "producer subject cycle");
-    }
+    let opened = Home::<Loop>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_terminal_rows::<Forward, Piece>(|_, _, _| Ok(0))
+        .produce_terminal_rows::<Back, Cap>(|_, _, _| Ok(0))
+        .open();
+    assert!(matches!(opened, Err(Error::ProducerStageCycle)));
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="loop.pieces",evaluation=fresh,output=u64,reads(Track,Cap),required,emits(Piece))]
+pub struct MakePieces;
+#[derive(WorthProducer)]
+#[worth(producer="loop.caps",evaluation=fresh,output=u64,reads(Track),required,emits(Cap),after(MakePieces))]
+pub struct MakeCaps;
+worth_program! {
+    pub struct Feedback;
+    name:"loop.feedback",
+    entities:[Track,Piece,Cap],
+    actions:[Reshape],
+    producers:[MakeCaps,MakePieces],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn an_explicit_edge_cannot_reverse_an_emitted_table_read() {
+    let opened = Home::<Feedback>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_terminal_rows::<MakePieces, Track>(|_, _, _| unreachable!())
+        .produce_terminal_rows::<MakeCaps, Track>(|_, _, _| unreachable!())
+        .open();
+    assert!(matches!(opened, Err(Error::ProducerStageCycle)));
 }

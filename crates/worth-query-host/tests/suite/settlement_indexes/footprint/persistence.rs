@@ -84,9 +84,13 @@ pub(crate) fn checkpoint_parity(live: Vec<u8>, mut replay: Vec<u8>) {
     const SLOT: usize = worth_store::MAX_PAGE_BYTES + HEADER;
     assert_eq!(live.len(), replay.len());
     let manifest = (live.len() - 1) / SLOT * SLOT;
-    // Page header, link framing, column tag, two declaration digests, then
-    // a count of declared relations with the kind and two tables of each.
-    let relations = manifest + HEADER + 8 + 8 + 2 * 32;
+    // The binding holds the declared tables, an empty terminal map
+    // for these ranked fixtures, then the program and fixed layout.
+    let tables = manifest + HEADER + 8 + 8;
+    let count = u32::from_le_bytes(live[tables..tables + 4].try_into().unwrap());
+    let terminals = tables + 4 + count as usize * 4;
+    assert_eq!(live[terminals..terminals + 4], [0; 4]);
+    let relations = terminals + 4 + 2 * 32;
     let count = live[relations..relations + 4].try_into().unwrap();
     let home = relations + 4 + 3 * 4 * u32::from_le_bytes(count) as usize;
     // Incarnation, next branch, clock, branch count, branch id, live bit.

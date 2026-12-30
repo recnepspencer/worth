@@ -121,12 +121,12 @@ pub struct Partition;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.publish", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Peg))]
+    reads(Frame), required, emits(Peg), after(Partition))]
 pub struct Publish;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.name_cell", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Tag))]
+    reads(Frame), required, emits(Tag), after(Publish))]
 pub struct NameCell;
 
 worth_program! {
@@ -243,7 +243,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             let part = r.neighbors::<PartOf>(id)?[0];
             Ok(checked(r, part, named)? + r.produced::<MemberSummary, _>(id)?.unwrap())
         })
-        .produce_terminal_rows::<Partition, Frame>(0, |_, frame, rows| {
+        .produce_terminal_rows::<Partition, Frame>(|_, frame, rows| {
             let slot = rows.put(
                 b"one",
                 Stud {
@@ -255,7 +255,8 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<StudNames>(b"one"))?;
             Ok(1)
         })
-        .produce_terminal_rows::<Publish, Frame>(2, |_, frame, rows| {
+        .produce_terminal_rows::<Publish, Frame>(|r, frame, rows| {
+            assert_eq!(r.produced::<Partition, _>(frame)?, Some(1));
             let slot = rows.put(
                 b"one",
                 Peg {
@@ -267,7 +268,8 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<PegNames>(b"one"))?;
             Ok(1)
         })
-        .produce_terminal_rows::<NameCell, Frame>(3, |_, frame, rows| {
+        .produce_terminal_rows::<NameCell, Frame>(|r, frame, rows| {
+            assert_eq!(r.produced::<Publish, _>(frame)?, Some(1));
             let slot = rows.put(
                 b"one",
                 Tag {

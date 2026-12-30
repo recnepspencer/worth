@@ -65,7 +65,7 @@ fn encode_flush(
     let mut out = Outgoing::new(&root.pages);
     let heads = root.derived.checkpoint_heads();
     let manifest = Manifest {
-        declarations: declarations.binding,
+        declarations: declarations.binding.clone(),
         relations: declarations.relations.to_vec(),
         incarnation: root.incarnation.get(),
         authority_clock: clock,
@@ -114,7 +114,7 @@ pub(super) fn open_manifest(
             manifest
         }
     };
-    declarations.require(manifest.declarations, &manifest.relations)?;
+    declarations.require(&manifest.declarations, &manifest.relations)?;
     if !manifest
         .branches
         .windows(2)

@@ -226,11 +226,16 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
     // the single-stage cache binding, leaving the store checksums valid.
     let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
     let manifest = store.pages().read(recovery.roots()[0]).unwrap();
+    let program = 16 + 4 + 4 * schema.tables().len() + 4;
+    let layout = Derivation::new(Domain::Declarations)
+        .fixed(&manifest[program + 32..program + 64])
+        .finish();
     let digest = |label: &[u8]| {
         Derivation::new(Domain::Declarations)
             .fixed(label)
-            .fixed(&manifest[16..80]) // program and layout after the frame and wire tag
-            .fixed(&0u32.to_le_bytes())
+            .fixed(&manifest[program..program + 32])
+            .fixed(&layout)
+            .fixed(&schema.derived()[0].output().get().to_le_bytes())
             .fixed(&[1])
             .fixed(&CELL.get().to_le_bytes())
             .fixed(&NAMED.get().to_le_bytes())

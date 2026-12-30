@@ -90,7 +90,7 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             )?;
             Ok(label)
         })
-        .produce_terminal_rows::<Annotate, Span>(0, move |r, id, rows| {
+        .produce_terminal_rows::<Annotate, Span>(move |r, id, rows| {
             let start = r.field(id, Span::START)?;
             annotations.lock().unwrap().push(start);
             let time = r.field(id, Span::LABEL)? as i64;

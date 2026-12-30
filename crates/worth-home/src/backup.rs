@@ -102,7 +102,7 @@ impl Home {
                     home: store.home(),
                     lineage,
                     release,
-                    declarations: self.shared.declarations.binding.1,
+                    declarations: self.shared.declarations.digest,
                     generation: published.generation,
                     through: published.lsn,
                     epoch: store.epoch().get(),
@@ -166,7 +166,7 @@ pub(super) fn load_base(
     if cut.home != home
         || cut.lineage != recovery_lineage(home, deployment)
         || cut.release != release
-        || cut.declarations != declarations.binding.1
+        || cut.declarations != declarations.digest
     {
         return Err(Error::Schema("incompatible backup release"));
     }

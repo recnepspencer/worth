@@ -102,6 +102,10 @@ impl DerivedDecl {
     pub fn terminal_stage(&self) -> Option<u16> {
         self.terminal
     }
+    /// Direct predecessors in canonical output order after schema assembly.
+    pub fn predecessors(&self) -> &[SchemaAspectId] {
+        &self.inputs
+    }
     pub fn order(&self) -> Order {
         self.order
     }
@@ -173,9 +177,13 @@ impl DerivedDecl {
         self.emits.push(table);
         self
     }
+    /// Settle after every rank, the writers of the tables read, and the
+    /// explicitly named upstream outputs. Schema assembly assigns the level.
     #[must_use]
-    pub fn terminal_rows(mut self, stage: u16) -> Self {
-        self.terminal = Some(stage);
+    pub fn terminal_rows(mut self, reads: &[TableId], after: &[SchemaAspectId]) -> Self {
+        self.terminal = Some(0);
+        self.reads = reads.to_vec();
+        self.inputs = after.to_vec();
         self
     }
     #[must_use]
@@ -216,9 +224,10 @@ impl DerivedDecl {
     }
 }
 
-/// Each derived declaration with its number, the `u32` a target names it by.
-pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
-    (0..=u32::MAX).zip(decls)
+/// Targets name the unique output aspect. Inserting a producer anywhere
+/// in the program must not redirect a retained target to another writer.
+pub fn decl_numbers(decls: &[DerivedDecl]) -> impl Iterator<Item = (u32, &DerivedDecl)> {
+    decls.iter().map(|d| (d.output.get(), d))
 }
 
 impl Schema {
@@ -227,7 +236,8 @@ impl Schema {
     }
 
     pub(crate) fn numbered(&self, decl: u32) -> Result<&DerivedDecl, Error> {
-        (self.derived().get(worth_id::u32_to_usize(decl)))
+        self.producer(SchemaAspectId::new(decl))
+            .map(|(_, d)| d)
             .ok_or(Error::Schema("a derived target names no declaration"))
     }
 

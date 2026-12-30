@@ -165,10 +165,8 @@ impl Schema {
 
     /// The producer of `output`, with the number its targets carry.
     pub(crate) fn producer(&self, output: SchemaAspectId) -> Option<(u32, &super::DerivedDecl)> {
-        let &decl = self.0.derived_by_output.get(&output)?;
-        self.derived()
-            .get(worth_id::u32_to_usize(decl))
-            .map(|d| (decl, d))
+        let &index = self.0.derived_by_output.get(&output)?;
+        self.derived().get(index).map(|d| (output.get(), d))
     }
 
     pub(crate) fn derived_for_table(
@@ -181,13 +179,13 @@ impl Schema {
             .get(&table)
             .into_iter()
             .flatten()
-            .filter_map(move |&decl| derived.get(worth_id::u32_to_usize(decl)).map(|d| (decl, d)))
+            .filter_map(move |&index| derived.get(index).map(|d| (d.output.get(), d)))
     }
 }
 
 /// Pre-builds output -> declaration and table -> declarations maps once during schema build.
 pub(super) fn bind_lookup(catalog: &mut Catalog) -> Result<(), Error> {
-    for (number, decl) in super::decl_numbers(&catalog.derived) {
+    for (number, decl) in catalog.derived.iter().enumerate() {
         let table = catalog
             .aspects
             .get(&decl.output)
@@ -360,6 +358,33 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
     Ok(table)
 }
 
+fn terminal_dependencies(
+    c: &Catalog,
+    d: &DerivedDecl,
+    subject: TableId,
+) -> Result<BTreeSet<SchemaAspectId>, Error> {
+    let mut deps = BTreeSet::new();
+    for &input in &d.inputs {
+        if !c.phases.contains_key(&input) {
+            return Err(Error::Schema(
+                "expected a ranked or terminal upstream producer",
+            ));
+        }
+        deps.insert(input);
+    }
+    // A writer may declare its own rows for disclosure or departures.
+    // The runtime order fence still forbids reading its current emissions.
+    for table in std::iter::once(&subject).chain(&d.reads) {
+        if let Some(&writer) = c.emitted.get(table)
+            && writer != d.output
+            && c.phases.contains_key(&writer)
+        {
+            deps.insert(writer);
+        }
+    }
+    Ok(deps)
+}
+
 pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
     let mut pending = BTreeMap::new();
     let mut children = BTreeMap::<_, Vec<_>>::new();
@@ -367,28 +392,40 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
     let mut levels = BTreeMap::<_, u16>::new();
     for (i, d) in c.derived.iter().enumerate() {
         let table = subject(c, d)?;
-        let Order::Ranked { .. } = d.order else {
+        let deps = if d.terminal.is_some() {
+            terminal_dependencies(c, d, table)?
+        } else if matches!(d.order, Order::Ranked { .. }) {
+            dependencies(c, d, table)?
+        } else {
             continue;
         };
-        let deps = dependencies(c, d, table)?;
+        let mut count = 0;
         for &writer in &deps {
-            if !matches!(c.phases.get(&writer), Some(Phase::Ranked(_))) {
-                return Err(Error::Schema("unranked stage input"));
+            match (d.terminal, c.phases.get(&writer)) {
+                // Every rank settles before the terminal DAG starts.
+                (Some(_), Some(Phase::Ranked(_))) => continue,
+                (Some(_), Some(Phase::Terminal(_))) | (None, Some(Phase::Ranked(_))) => {}
+                _ => return Err(Error::Schema("unranked stage input")),
             }
             children.entry(writer).or_default().push(d.output);
+            count += 1;
         }
-        if deps.is_empty() {
+        if count == 0 {
             ready.insert(d.output);
         }
         levels.insert(d.output, 0);
-        pending.insert(d.output, (i, deps.len()));
+        pending.insert(d.output, (i, count, deps));
     }
     while let Some(id) = ready.pop_first() {
         let missing = || Error::Schema("missing producer");
-        let (i, _) = pending.remove(&id).ok_or_else(missing)?;
+        let (i, _, deps) = pending.remove(&id).ok_or_else(missing)?;
         let level = levels.get(&id).copied().ok_or_else(missing)?;
         let d = c.derived.get_mut(i).ok_or_else(missing)?;
-        if let Order::Ranked { stage, .. } = &mut d.order {
+        d.inputs = deps.into_iter().collect();
+        if d.terminal.is_some() {
+            d.terminal = Some(level);
+            c.phases.insert(id, Phase::Terminal(level));
+        } else if let Order::Ranked { stage, .. } = &mut d.order {
             *stage = level;
             c.phases.insert(id, Phase::Ranked(level));
         }
@@ -398,7 +435,7 @@ pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
                 .ok_or(Error::Schema("stage overflow"))?;
             let at = levels.entry(next).or_default();
             *at = (*at).max(next_level);
-            let (_, count) = pending.get_mut(&next).ok_or(Error::ProducerStageCycle)?;
+            let (_, count, _) = pending.get_mut(&next).ok_or(Error::ProducerStageCycle)?;
             *count -= 1;
             if *count == 0 {
                 ready.insert(next);

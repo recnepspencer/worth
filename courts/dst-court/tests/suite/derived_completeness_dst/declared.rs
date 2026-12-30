@@ -266,13 +266,13 @@ pub(super) fn schema() -> Schema {
             DerivedDecl::tracked(MADE, items)
                 .emits(ITEM)
                 .disclosed_emission(ITEM, ITEM_OWNER)
-                .terminal_rows(0),
+                .terminal_rows(&[], &[]),
         )
         .derived(
             DerivedDecl::tracked(TALLIED, tally)
                 .emits(TALLY)
                 .disclosed_emission(TALLY, TALLY_OWNER)
-                .terminal_rows(1)
+                .terminal_rows(&[ITEM], &[])
                 .reads_indexes(),
         )
         .build()

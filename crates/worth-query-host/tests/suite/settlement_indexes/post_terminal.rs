@@ -80,11 +80,11 @@ pub struct BucketTimes;
  emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span,Piece,Bucket),required,
+#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span,Piece),required,
  emits(Piece))]
 pub struct Cut;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.seal",evaluation=fresh,output=u64,reads(Piece),required,
+#[worth(producer="tiling.seal",evaluation=fresh,output=u64,reads(Piece,Cap),required,
  emits(Cap,Capped))]
 pub struct Seal;
 /// Pieces overlapping the tile, then the first start from its left edge.
@@ -141,13 +141,9 @@ enum Writer {
     Roll,
 }
 
-/// The terminal stage of every writer, and the runs each world records.
+/// The runs and attempted reads each world records.
 #[derive(Clone)]
 struct Plan {
-    cut: u16,
-    seal: u16,
-    fill: u16,
-    roll: u16,
     runs: Runs,
     /// A read whose refusal the named writer swallows.
     attempt: Option<(Writer, Attempt)>,
@@ -160,10 +156,6 @@ struct Plan {
 impl Plan {
     fn staged() -> Self {
         Self {
-            cut: 0,
-            seal: 1,
-            fill: 1,
-            roll: 2,
             runs: Runs::default(),
             attempt: None,
             foreign: Arc::default(),
@@ -308,7 +300,7 @@ fn seal(
 fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
     let (cut, tiles, roll) = (plan.clone(), plan.clone(), plan.clone());
     builder
-        .produce_terminal_rows::<Cut, Span>(plan.cut, move |r, id, rows| {
+        .produce_terminal_rows::<Cut, Span>(move |r, id, rows| {
             let track = r.field(id, Span::TRACK)?;
             let (start, end) = (r.field(id, Span::START)?, r.field(id, Span::END)?);
             cut.run(Writer::Cut, r, (track, start));
@@ -322,13 +314,13 @@ fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
             rows.put(b"piece", piece)?;
             Ok(1)
         })
-        .produce_terminal_rows::<Fill, Tile>(plan.fill, move |r, id, rows| {
+        .produce_terminal_rows::<Fill, Tile>(move |r, id, rows| {
             let track = r.field(id, Tile::TRACK)?;
             let at = (track, r.field(id, Tile::START)?);
             tiles.run(Writer::Fill, r, at);
             fill(r, (id, track), rows)
         })
-        .produce_terminal_rows::<Roll, Track>(plan.roll, move |r, track, rows| {
+        .produce_terminal_rows::<Roll, Track>(move |r, track, rows| {
             roll.run(Writer::Roll, r, (track, 0));
             let mut length = 0;
             for bucket in buckets(r, track)? {
@@ -342,9 +334,7 @@ fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
 fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, Error> {
     let capped = plan.clone();
     terminals(ranked(disk, workers, plan), plan)
-        .produce_terminal_rows::<Seal, Piece>(plan.seal, move |r, id, rows| {
-            seal(&capped, r, id, rows)
-        })
+        .produce_terminal_rows::<Seal, Piece>(move |r, id, rows| seal(&capped, r, id, rows))
         .open()
         .map(|(home, _)| home)
 }

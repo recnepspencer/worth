@@ -146,10 +146,13 @@ pub(super) fn check_uses(
         filters.push((query, check_query(catalog, query, indexes)?));
     }
     for producer in parts.producers {
-        if producer.rank().is_none() && !producer.upstream().is_empty() {
+        if producer.rank().is_none()
+            && producer.emitted().next().is_none()
+            && !producer.upstream().is_empty()
+        {
             return Err(Error::invalid(
                 producer.name(),
-                "after requires an automatic ranked producer",
+                "after requires an automatic ranked producer or terminal writer",
             ));
         }
         check_producer(catalog, producer)?;

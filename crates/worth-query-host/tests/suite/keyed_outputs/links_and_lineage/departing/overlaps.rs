@@ -9,7 +9,7 @@ use super::*;
 /// of `b` makes the writer try its own stage and catch the refusal.
 fn shipments(peeks: bool) -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_terminal_rows::<Pack, Order>(0, move |r, id, rows| {
+        .produce_terminal_rows::<Pack, Order>(move |r, id, rows| {
             let (mode, price) = (r.field(id, Order::MODE)?, r.field(id, Order::PRICE)?);
             let prior = r.departing::<Package>()?;
             for p in prior.iter().filter(|p| p.key() == [b'a', 0]) {

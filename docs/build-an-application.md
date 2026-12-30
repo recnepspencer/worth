@@ -1482,15 +1482,19 @@ therefore report two waves in total. Stage batches count separately.
 describe this execution only and do not enter the commit or its digest.
 
 To emit rows from the whole rank range, register a keyed writer with
-`produce_terminal_rows::<W, E>(stage, callback)`. Terminal stages run in
-order once every rank has settled. Suppose `Cut` turns each span into
-`Piece` rows at stage 0. `Fill`, whose subject is an authored `Tile`, can
-then probe the pieces of every span at stage 1 and sum them into buckets.
+`produce_terminal_rows::<W, E>(callback)`. Once every rank has settled,
+the engine runs each terminal writer at its earliest possible stage.
+If `Cut` declares `emits(Piece)` and `Fill` declares `reads(Tile, Piece)`,
+`Fill` can probe the pieces of every span and sum them into buckets.
+For an ordering dependency without a table read, such as a scalar output
+or a link between authored rows, add `after(Cut)` to the reader's
+`#[worth(...)]` declaration. This orders the writers without granting
+read access. Registration order is immaterial.
 
 ```rust,ignore
 builder
-    .produce_terminal_rows::<Cut, Span>(0, cut)
-    .produce_terminal_rows::<Fill, Tile>(1, |reads, tile, rows| {
+    .produce_terminal_rows::<Cut, Span>(cut)
+    .produce_terminal_rows::<Fill, Tile>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
@@ -1503,10 +1507,13 @@ builder
 A terminal writer may read ranked rows and strictly earlier terminal
 stages. Reading its own stage or a later one refuses the commit. Its
 subject may be authored, or emitted by a ranked writer or an earlier
-terminal stage. Opening the home refuses any other order. A changed piece
-wakes only the tiles whose probes or row reads it touches. Changing a
-writer's stage changes its declaration, so a checkpoint refuses to reopen
-under another stage.
+terminal stage. Cycles refuse open with `Error::ProducerStageCycle`.
+A changed piece wakes only the tiles whose probes or row reads it touches.
+The WAL and checkpoint bind each writer to its direct predecessors by
+output identity. Reversing an edge refuses reopen. A new terminal domain
+with new subject and emission tables can join without renumbering old
+outputs. Existing index slots and other derived declarations must still
+match, and adding a writer to retained subjects would require backfill.
 
 An invariant can return `Scope::changed()` from `prepare_scope` to inspect
 the affected subjects together, including deletions and subjects reached

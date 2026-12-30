@@ -81,7 +81,7 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
         .is_empty());
 }
 
-fn checkpoint_writer_mode(declared: Option<u16>, reopened: Option<u16>) {
+fn checkpoint_writer_mode(declared: bool, reopened: bool) {
     fn allocate(
         reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
         track: EntityRef<Track>,
@@ -102,15 +102,15 @@ fn checkpoint_writer_mode(declared: Option<u16>, reopened: Option<u16>) {
     }
 
     let disk = RamDisk::new();
-    let open = |terminal: Option<u16>| {
+    let open = |terminal: bool| {
         let builder = Home::<Calendar>::builder(RamMedia::new(&disk), config())
             .produce::<Length, Track>(|reads, id| reads.field(id, Track::SUPPORT))
             .produce::<Count, Track>(|reads, id| {
                 let hits = reads.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
                 Ok(hits.len() as u64)
             });
-        if let Some(stage) = terminal {
-            builder.produce_terminal_rows::<Allocate, Track>(stage, allocate)
+        if terminal {
+            builder.produce_terminal_rows::<Allocate, Track>(allocate)
         } else {
             builder.produce_rows::<Allocate, Track>(allocate)
         }
@@ -143,18 +143,12 @@ fn checkpoint_writer_mode(declared: Option<u16>, reopened: Option<u16>) {
 
 #[test]
 fn checkpoint_refuses_an_ordinary_writer_reopened_as_terminal() {
-    checkpoint_writer_mode(None, Some(0));
+    checkpoint_writer_mode(false, true);
 }
 
 #[test]
 fn checkpoint_refuses_a_terminal_writer_reopened_as_ordinary() {
-    checkpoint_writer_mode(Some(0), None);
-}
-
-#[test]
-fn checkpoint_refuses_a_terminal_writer_reopened_at_another_stage() {
-    checkpoint_writer_mode(Some(0), Some(1));
-    checkpoint_writer_mode(Some(0x100), Some(1));
+    checkpoint_writer_mode(true, false);
 }
 
 #[derive(WorthManagedIndex)]

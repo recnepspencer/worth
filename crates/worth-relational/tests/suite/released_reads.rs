@@ -129,7 +129,7 @@ fn readers_of_emitted_rows_form_no_cycle_and_keep_no_stage() {
     assert!(matches!(cycle.build(), Err(Error::ProducerStageCycle)));
     let terminal = producer(DRAWN, SHOWN, SHOWN_OF)
         .linked_input(TO_SIZE)
-        .terminal_rows(1);
+        .terminal_rows(&[], &[]);
     refused(
         tables()
             .derived(producer(SOLVED, STATE, STATE_OF))
@@ -223,12 +223,12 @@ fn a_witnessed_producer_cannot_emit_its_own_subject_table() {
     let writer = DerivedDecl::tracked(SOLVED, |_, _| Ok(DerivedOutput::Absent))
         .emits(PART)
         .witnessed_rows();
-    refused(
+    assert!(matches!(
         Schema::builder()
             .table(PART)
             .aspect(AspectDecl::field(SOLVED, PART, FieldPolicy::Open))
             .derived(writer)
             .build(),
-        "producer subject cycle",
-    );
+        Err(Error::ProducerStageCycle)
+    ));
 }

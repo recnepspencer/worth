@@ -94,7 +94,7 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                 break;
             };
             if parent == table {
-                return Err(Error::Schema("producer subject cycle"));
+                return Err(Error::ProducerStageCycle);
             }
             next = parent;
         }

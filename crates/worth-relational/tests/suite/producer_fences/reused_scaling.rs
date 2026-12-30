@@ -172,7 +172,7 @@ pub(super) fn labelled(runs: &Runs) -> Schema {
             label
                 .emits(LABEL)
                 .disclosed_emission(LABEL, LABEL_OWNER)
-                .terminal_rows(0),
+                .terminal_rows(&[], &[]),
         )
         .build()
         .unwrap()

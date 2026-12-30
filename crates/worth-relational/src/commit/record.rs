@@ -36,8 +36,39 @@ pub struct CommitRecord {
     pub meta: Attribution,
 }
 
-/// Program identity and positional layout, in that order on both durable paths.
-pub type DeclarationBinding = ([u8; 32], [u8; 32]);
+/// The program and fixed layout, plus each terminal output's own layout
+/// and direct predecessors. Retained tables distinguish a new domain from
+/// a writer that would need to backfill existing subjects.
+#[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct DeclarationBinding {
+    pub program: [u8; 32],
+    pub layout: [u8; 32],
+    pub tables: std::collections::BTreeSet<u32>,
+    pub terminals: std::collections::BTreeMap<u32, ([u8; 32], std::collections::BTreeSet<u32>)>,
+}
+
+impl WorthBinaryValue for DeclarationBinding {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.declarations", 1);
+    const MIN_WIRE_BYTES: usize = 4 + 4 + 32 + 32;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.tables)?;
+        out.write(&self.terminals)?;
+        out.write(&self.program)?;
+        out.write(&self.layout)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            tables: input.read()?,
+            terminals: input.read()?,
+            program: input.read()?,
+            layout: input.read()?,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefOp {

@@ -5,6 +5,7 @@ mod images;
 mod name_readers;
 mod placement;
 mod split_authority;
+mod terminal_dependencies;
 mod visibility;
 
 use worth_authz::{Ability, FieldPolicy};
@@ -73,7 +74,7 @@ fn a_second_writer_or_an_owning_edge_cannot_take_a_table() {
     ));
     assert!(matches!(
         builder().derived(writer(OUTPUT, ORDER)).build(),
-        Err(Error::Schema("producer subject cycle"))
+        Err(Error::ProducerStageCycle)
     ));
 }
 

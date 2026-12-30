@@ -267,13 +267,14 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// outputs of strictly earlier terminal stages. A read of its own stage
     /// or a later one refuses the commit, even if the callback catches it.
     ///
+    /// Reading a table emitted by another terminal writer orders this writer
+    /// after it. Use `after(Other)` for dependencies without a table read.
     /// Its subject is an authored row, or one emitted by a ranked writer or
     /// an earlier terminal stage. Opening refuses any other order. Scalar
     /// reductions may read the rows of every stage.
     #[must_use]
     pub fn produce_terminal_rows<W, E>(
         mut self,
-        stage: u16,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
                 EntityRef<E>,
@@ -289,7 +290,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         P: Declares<Producer, W> + Declares<Entity, E>,
     {
         self.producers
-            .register_rows::<W, E>(Production::TerminalRows(stage), produce);
+            .register_rows::<W, E>(Production::TerminalRows, produce);
         self
     }
 

@@ -57,7 +57,7 @@ type Run = Arc<
 pub(crate) enum Production {
     Scalar,
     Rows,
-    TerminalRows(u16),
+    TerminalRows,
 }
 
 struct Registration {
@@ -168,32 +168,47 @@ impl ProducerRegistry {
         let mut outputs = Vec::new();
         for registration in self.registered.values() {
             let mut output = self.output(program, layouts, indexes, registration)?;
-            if let Some((rank, via)) = registration.decl.rank() {
-                let order = program
-                    .entity(rank.row())
-                    .and_then(|row| orders.get(&row.table()))
-                    .ok_or(Error::Undeclared { name: rank.row() })?;
-                let owner = order.owner_for(registration, layouts, rank, via)?;
-
-                let inputs = registration
-                    .decl
+            let decl = &registration.decl;
+            let terminal = registration.production == Production::TerminalRows;
+            if terminal || decl.rank().is_some() {
+                let inputs = decl
                     .upstream()
                     .iter()
                     .map(|name| aspect_id(name, "produced", 0))
                     .collect::<Vec<_>>();
-                let tables = registration
-                    .decl
+                let tables = decl
                     .read_set()
                     .iter()
-                    .filter(|name| !registration.decl.earlier_tables().contains(name))
+                    .filter(|name| !decl.earlier_tables().contains(name))
                     .filter_map(|name| program.entity(name).map(|e| e.table()))
                     .collect::<Vec<_>>();
-                output.derived = output
-                    .derived
-                    .ranked_auto(order.field, owner, &tables, &inputs);
-                if let Some(reason) = registration.decl.global_reason() {
-                    output.derived = output.derived.global_barrier(reason);
+                if let Some((rank, via)) = decl.rank() {
+                    if terminal {
+                        return Err(Error::unsupported(
+                            decl.name(),
+                            "a terminal writer cannot declare a rank",
+                        ));
+                    }
+                    let order = program
+                        .entity(rank.row())
+                        .and_then(|row| orders.get(&row.table()))
+                        .ok_or(Error::Undeclared { name: rank.row() })?;
+                    let owner = order.owner_for(registration, layouts, rank, via)?;
+                    output.derived =
+                        output
+                            .derived
+                            .ranked_auto(order.field, owner, &tables, &inputs);
+                    if let Some(reason) = decl.global_reason() {
+                        output.derived = output.derived.global_barrier(reason);
+                    }
+                } else {
+                    output.derived = output.derived.terminal_rows(&tables, &inputs);
                 }
+            } else if !decl.upstream().is_empty() {
+                return Err(Error::unsupported(
+                    decl.name(),
+                    "after requires a ranked or terminal producer",
+                ));
             }
             self.bind_projection(registration, &mut output)?;
             outputs.push(output);
@@ -325,9 +340,6 @@ impl ProducerRegistry {
         .with_version(decl.version());
         for (_, input) in linked {
             derived = derived.linked_input(input);
-        }
-        if let Production::TerminalRows(stage) = *production {
-            derived = derived.terminal_rows(stage);
         }
         if dynamic_index {
             derived = derived.reads_indexes();

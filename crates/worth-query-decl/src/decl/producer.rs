@@ -288,7 +288,9 @@ impl ProducerDecl {
         self.footprint
     }
 
-    /// Additional same-item dependencies on scalar producer outputs.
+    /// Additional ordering dependencies on producer outputs. A ranked producer
+    /// waits within its rank. A terminal writer waits for the named writers
+    /// across all subjects, even without an emitted-table read.
     pub const fn after(self, upstream: &'static [&'static str]) -> Self {
         Self { upstream, ..self }
     }

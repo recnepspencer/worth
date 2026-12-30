@@ -24,7 +24,7 @@ fn terminal(disk: &RamDisk) -> Home<Shipping> {
 fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
     let (contents, total) = (calls.clone(), calls.clone());
     Home::<Shipping>::builder(RamMedia::new(disk), config())
-        .produce_terminal_rows::<Pack, Order>(0, move |r, id, rows| {
+        .produce_terminal_rows::<Pack, Order>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
             let count = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;

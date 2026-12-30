@@ -119,7 +119,7 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     let mut pending: Vec<_> = subjects
         .keys()
         .filter(|t| !catalog.emitted.contains_key(t))
-        .map(|&table| (table, Order::Unranked, None))
+        .map(|&table| (table, Order::Unranked, false))
         .collect();
     let mut projections = Vec::new();
     while let Some((table, parent, terminal_parent)) = pending.pop() {
@@ -131,13 +131,13 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 .derived
                 .get_mut(n)
                 .ok_or(Error::Schema("unknown writer"))?;
-            if decl.keyed() && terminal_parent.is_some() && decl.terminal <= terminal_parent {
+            if decl.keyed() && terminal_parent && decl.terminal.is_none() {
                 return Err(Error::Schema(
                     "a writer on a terminal row requires a later terminal stage",
                 ));
             }
             if decl.terminal.is_some()
-                && terminal_parent.is_none()
+                && !terminal_parent
                 && catalog.emitted.contains_key(&table)
                 && !matches!(parent, Order::Ranked { .. })
             {
@@ -182,7 +182,11 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 let phase = Phase::Terminal(stage);
                 catalog.phases.insert(decl.output, phase);
             }
-            pending.extend(decl.emits.iter().map(|&child| (child, next, decl.terminal)));
+            pending.extend(
+                decl.emits
+                    .iter()
+                    .map(|&child| (child, next, decl.terminal.is_some())),
+            );
         }
     }
     for (aspect, index) in projections {

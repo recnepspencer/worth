@@ -75,8 +75,8 @@ struct Catalog {
     invariants: Vec<InvariantDecl>,
     isolated: BTreeSet<SchemaAspectId>,
     derived: Vec<DerivedDecl>,
-    derived_by_output: BTreeMap<SchemaAspectId, u32>,
-    derived_by_table: BTreeMap<TableId, Vec<u32>>,
+    derived_by_output: BTreeMap<SchemaAspectId, usize>,
+    derived_by_table: BTreeMap<TableId, Vec<usize>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
@@ -173,6 +173,11 @@ impl Schema {
 
     pub(crate) fn invariants(&self) -> &[InvariantDecl] {
         &self.0.invariants
+    }
+
+    /// Tables that may already hold rows when another program opens this home.
+    pub fn tables(&self) -> &BTreeSet<TableId> {
+        &self.0.tables
     }
 
     pub fn derived(&self) -> &[DerivedDecl] {
