@@ -61,7 +61,14 @@ mod producer;
 mod program;
 mod projection;
 mod query;
+mod reach;
 mod record;
+
+/// A bounded reachability query over one precedence family.
+#[proc_macro_derive(WorthReach, attributes(worth))]
+pub fn worth_reach(input: TokenStream) -> TokenStream {
+    emit(reach::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod schema;
 mod scheme;
 mod settled_row;

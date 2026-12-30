@@ -222,6 +222,9 @@ system_clusters! {
     /// Branch and audience bound input/output coordinates to durable memo slots.
     MemoPostings = 40 =>
         EvictableMemo, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden, Idle;
+    /// Last validated topological rule fingerprint per owner and ranked table.
+    RankValidity = 41 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
 }
 
 impl SystemCluster {

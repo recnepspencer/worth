@@ -8,6 +8,12 @@
 //! control forces `cargo build`.
 
 mod positive_controls;
+mod reach;
+#[test]
+fn reach_accepts_its_declared_task_pair() {
+    let _ = reach::lawful;
+    let _ = reach::Other;
+}
 mod reading_controls;
 
 use std::collections::BTreeSet;
@@ -25,7 +31,10 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 82] = [
+const CHECK_ONLY_UI_FILES: [&str; 85] = [
+    "reach_undeclared.rs",
+    "reach_row_of_another_table.rs",
+    "reach_must_use.rs",
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",

@@ -59,6 +59,20 @@ impl<P> Confined<'_, P> {
     {
         self.inner.neighbors_in_many::<R, M>(sources, rows)
     }
+
+    /// Follow declared inputs and record each probe, including empty tails.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    #[inline]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
+        &self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error>
+    where
+        P: Declares<worth_query_decl::Reach, R>,
+    {
+        self.inner.reaches::<R>(from, to)
+    }
 }
 
 impl super::ConfinedCore<'_> {
@@ -175,6 +189,40 @@ impl super::ConfinedCore<'_> {
                         targets.iter().copied(),
                     )
                 })
+        })
+    }
+
+    fn reaches<R: worth_query_decl::WorthReach>(
+        &self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error> {
+        self.call.read(|| {
+            let pinned = self.snapshot.pinned()?;
+            let plan = crate::schema::reach::<R>(pinned.core.program.parts().reaches)?;
+            let allowed = (self.dynamic || self.rows.is_none()) && self.fields.is_none();
+            self.admit_source(R::Over::ROW_NAME, allowed)?;
+            for relation in R::REACH.along() {
+                self.admit_source(relation.name(), allowed)?;
+            }
+            pinned.read(|view| {
+                Ok(view.reaches(&plan, from.id(), to.id(), &mut |read| {
+                    use worth_relational::{FieldSelection, ReachProbe, RecordedRead};
+                    let observed = match read {
+                        ReachProbe::Rank(row, rank) => RecordedRead::Row {
+                            row,
+                            aspects: FieldSelection::Fields([rank].into()),
+                        },
+                        ReachProbe::Outgoing(owner, relation, limit) => RecordedRead::Neighbours {
+                            owner,
+                            relation,
+                            limit,
+                            incoming: false,
+                        },
+                    };
+                    self.call.evidence.borrow_mut().observe(pinned, observed)
+                })?)
+            })
         })
     }
 }

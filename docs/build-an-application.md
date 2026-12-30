@@ -1299,6 +1299,47 @@ changed positions are written. The
 [executable example](../crates/worth-query-host/tests/suite/topological_ranks.rs)
 shows branch edits, preview, landing and reopen.
 
+**Asking whether one task precedes another.** Import `WorthReach` from
+`worth_query_decl`. Give each question a name, its row type and a finite
+budget. For example, a stockroom can follow both kinds of precedence.
+
+```rust,ignore
+#[derive(WorthReach)]
+#[worth(reach = "stock.pick_order", over = PickTask,
+        along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
+pub struct PickOrder;
+
+// In worth_program!
+topological_ranks: [TopologicalRank::new(PickTask::RANK, &Member::RELATION,
+    &[AuthoredBefore::RELATION, AisleBefore::RELATION])],
+reaches: [PickOrder],
+```
+
+Opening the program checks that every relation belongs to one rank rule
+on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
+question. A required producer declares `reads(PickTask)`. Like producer
+adjacency, `ProducerReads::reaches` supports only plain relations. An
+identifiable edge has its own disclosure rules, so including even one
+identifiable relation in `along` refuses the producer before the walk.
+Catching the error still refuses the commit.
+
+`PinnedSnapshot`, `Confined` and `Draft` support both plain and identifiable
+relations. They follow an identifiable edge only when the reader can see
+its row. A confined memo declares the table and the relations and enables
+dynamic reads. Probing an empty adjacency records a dependency too, so
+inserting the first edge can change a cached answer.
+
+A visible, admitted task reaches itself. Other paths stay inside one
+membership owner. Only disclosed edges and rows spend fuel. The root
+counts as one row, at depth zero. Optional `depth` defaults to `rows`.
+A settled rank can exclude a branch at or above the target, but only a
+path proves a positive answer. Drafts follow provisional edges without
+using ranks. If the walk cannot decide within its budget, propagate
+`Error::ReachIncomplete { reach, limit }`. The limit is
+`TraversalLimit::Depth`, `Rows` or `Edges`. Only a completed negative
+search returns `Ok(false)`. See the
+[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/pick_order.rs).
+
 **Deriving stages.** Schema assembly always assigns each ranked producer
 to its earliest layer. Manual stage numbers are rejected. For example, suppose a
 producer called `Cells` emits `Span`. The following reader can probe the
@@ -2538,7 +2579,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   once however many paths reach it. `WalkLimit::new(depth, rows)` bounds
   it; `truncated()` says the row bound left rows out, always the last
   ones. `neighbors` lists the rows one edge away, the start itself for a
-  self-loop. `reaches` asks whether any path joins two rows. A hidden row,
+  self-loop. Use a declared `WorthReach` for a bounded precedence question.
+  A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
 

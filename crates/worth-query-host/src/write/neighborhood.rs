@@ -218,3 +218,30 @@ impl crate::write::EditViewCore<'_> {
         )))
     }
 }
+
+impl<P, A> super::Draft<'_, P, A> {
+    /// Read this action's current edges, before rank repair.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    #[inline]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
+        &mut self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error>
+    where
+        P: Declares<worth_query_decl::Reach, R>,
+    {
+        self.inner.reaches::<R>(from, to)
+    }
+}
+
+impl super::DraftCore<'_> {
+    fn reaches<R: worth_query_decl::WorthReach>(
+        &mut self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error> {
+        let plan = crate::schema::reach::<R>(self.core.program.parts().reaches)?;
+        Ok(self.tx.reaches(&plan, from.id(), to.id())?)
+    }
+}
