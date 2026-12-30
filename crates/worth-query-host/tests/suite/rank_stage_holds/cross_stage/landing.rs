@@ -3,6 +3,7 @@
 mod arrivals;
 mod replay;
 mod signed;
+mod ties;
 
 use super::*;
 use worth_query_host::{Session, MAIN};
@@ -54,7 +55,13 @@ fn rig(
             let rank = r.field(id, Member::POSITION)?;
             let plan = r.field(id, Member::PLAN)?;
             let plan = match rank {
-                0 => plan.as_str(),
+                // Each head can change one input and still emit the row
+                // that the two changes together omit.
+                0 => match plan.as_str().split_once('|') {
+                    Some((_, after)) if r.field(id, Member::BIAS)? == 1 => after,
+                    Some((before, _)) => before,
+                    None => plan.as_str(),
+                },
                 1 => {
                     if has_peg(r, frame, 3)? {
                         "u:2"

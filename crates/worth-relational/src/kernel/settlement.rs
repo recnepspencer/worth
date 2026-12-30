@@ -23,17 +23,15 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// A live name, opening ownership, an authored reference that landed
-    /// on an imported slot, or an earlier settled wave supplies a prior.
-    /// A tentative placement alone cannot supply one.
+    /// A live name, opening ownership or an earlier settled wave supplies
+    /// a prior. A tentative placement cannot, whatever links to its row.
     pub(crate) fn record_departure(
-        has_live_name: bool, was_committed: bool,
-        landed_authored_reference: bool, settled_earlier: bool,
+        has_live_name: bool, was_committed: bool, settled_earlier: bool,
     ) -> (keep: bool);
     ensures {
-        keep <==> was_committed || settled_earlier || has_live_name || landed_authored_reference,
+        keep <==> was_committed || settled_earlier || has_live_name,
     }
     body {
-        has_live_name || was_committed || landed_authored_reference || settled_earlier
+        has_live_name || was_committed || settled_earlier
     }
 }

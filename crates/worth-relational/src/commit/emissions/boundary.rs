@@ -122,6 +122,7 @@ impl Pending {
                 // An earlier rank can still wake a writer after a miss.
                 let departing = pool.departing.values().flat_map(BTreeMap::keys);
                 let nodes = departing
+                    .chain(pool.tentative.iter().map(|(_, subject)| subject))
                     .filter_map(|&id| state.node_of(crate::derived::Target::root(number, id)));
                 for node in nodes.collect::<BTreeSet<_>>() {
                     *visits += 1;
@@ -165,7 +166,8 @@ impl Pending {
                     pool.ranks.keys().any(|&subject| {
                         visits += 1;
                         !boundary.waiting.contains(&ownership(subject, key.0))
-                    }) || !boundary.runs(key) && !pool.departing.is_empty()
+                    }) || !boundary.runs(key)
+                        && !(pool.departing.is_empty() && pool.tentative.is_empty())
                 })
             });
         self.visits += visits;
@@ -226,9 +228,13 @@ impl Pending {
         }
         for (key, mut pool) in pools {
             pool.part(|id| !live.contains(id));
+            pool.tentative.retain(|(id, _)| !live.contains(id));
             let running = boundary.runs(key);
             let keep = boundary.keeps(key);
             let mut later = pool.defer(key.0, boundary);
+            if keep {
+                later.tentative = std::mem::take(&mut pool.tentative);
+            }
             if running && drafted.contains(&key) {
                 later.plans.append(&mut pool.plans);
                 later.reservations = pool.reservations;
@@ -407,7 +413,10 @@ impl Pool {
     }
 
     fn is_empty(&self) -> bool {
-        self.plans.is_empty() && self.departing.is_empty() && self.ranks.is_empty()
+        self.plans.is_empty()
+            && self.departing.is_empty()
+            && self.tentative.is_empty()
+            && self.ranks.is_empty()
     }
 
     /// Every row the pool holds or saw depart.

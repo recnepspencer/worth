@@ -48,9 +48,6 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
 }
 
 fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
-    // Signed actions, commit notes and graph cleanup can change the
-    // references that survived the initial merge.
-    tx.imported.record_arrivals(&tx.rows, &tx.schema)?;
     let earlier = tx.standing_rehearsal()?;
     tx.refresh_written_gates()?;
     let schema = tx.schema.clone();

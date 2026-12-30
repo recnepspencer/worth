@@ -291,13 +291,10 @@ impl Pending {
         };
         let settled_earlier = pending != Some(child);
         pool.ranks.insert(subject, rank);
-        if record_departure(
-            has_live_name,
-            was_committed,
-            tx.imported.arrived(at),
-            settled_earlier,
-        ) {
+        if record_departure(has_live_name, was_committed, settled_earlier) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
+        } else {
+            pool.tentative.insert((child, subject));
         }
         self.erasing.insert(child);
         self.unclaimed.insert(child, Vec::new());
@@ -331,7 +328,8 @@ impl Pending {
         }
         for key in &boundary.running {
             if let Some(pool) = self.pools.get(key) {
-                for child in pool.departing.values().flat_map(BTreeMap::values) {
+                let departing = pool.departing.values().flat_map(BTreeMap::values);
+                for child in departing.chain(pool.tentative.iter().map(|(id, _)| id)) {
                     self.unclaimed.extend(gone.remove_entry(child));
                 }
             }

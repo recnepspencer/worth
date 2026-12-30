@@ -16,6 +16,11 @@ pub struct Note;
 #[worth(relation = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
 pub struct Anchor;
 
+/// An authored link whose two ends are both emitted, by any two layouts.
+#[derive(WorthSchema)]
+#[worth(relation = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
+pub struct Tie;
+
 #[derive(WorthManagedIndex)]
 #[worth(index = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
@@ -23,6 +28,10 @@ pub struct Lengths;
 #[derive(WorthAction)]
 #[worth(action = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
 pub struct Annotate {}
+
+#[derive(WorthAction)]
+#[worth(action = "rigging.fasten", writes(Member, Tie))]
+pub struct Fasten {}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
     count: std::num::NonZeroU8::MIN,
@@ -44,9 +53,9 @@ worth_program! {
     pub struct Authored;
     name: "rigging.authored",
     entities: [Frame, Member, Stud, Peg],
-    relations: [Note, Anchor],
+    relations: [Note, Anchor, Tie],
     indexes: [Lengths],
-    actions: [Annotate, Sign],
+    actions: [Annotate, Fasten, Sign],
     producers: [Layout, Raise],
     queries: [Studs, Pegs],
     naming: [StudNames, PegNames],

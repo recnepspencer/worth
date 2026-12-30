@@ -6,11 +6,11 @@ use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
 use crate::lifecycle::Transition;
 use crate::naming::{
-    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState, Record,
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
 };
 use crate::rows::{
-    directory_key, ownership, presence_key, source_record, Draft, Edge, EmissionSource,
-    NameHolderRow, OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
+    directory_key, ownership, presence_key, source_record, Edge, EmissionSource, NameHolderRow,
+    OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -20,9 +20,6 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
-    /// Imported children reached by authored references after the landing.
-    /// The writer and mapped child stay the same across local key changes.
-    arrived: BTreeSet<RowKey>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
     /// What the source forked from.
@@ -289,56 +286,6 @@ pub(super) fn source_name(
 impl Remap {
     pub(super) fn slot(&self, writer: RowKey, local: &Local) -> Option<EntityId> {
         self.slots.get(&writer)?.get(local).copied()
-    }
-
-    /// Only the final draft tells which references survived resolutions,
-    /// deletion settlement and link repair. Its IDs are already mapped.
-    pub(in crate::commit) fn record_arrivals(
-        &mut self,
-        rows: &Draft,
-        schema: &crate::Schema,
-    ) -> Result<(), Error> {
-        self.arrived.clear();
-        if self.slots.is_empty() {
-            return Ok(());
-        }
-        let mut writers = BTreeMap::new();
-        for (&writer, slots) in &self.slots {
-            for &child in slots.values() {
-                writers.insert(child, writer);
-            }
-        }
-        // Each imported child has one writer. Follow its emitted ancestors
-        // once, even when several landed links reach the same chain.
-        let mut mark = |mut child| {
-            while let Some(writer) = writers.remove(&child) {
-                self.arrived.insert(writer.with_item(child));
-                child = writer.entity();
-            }
-        };
-        for (key, authored) in rows.attempts() {
-            if !authored || schema.emitted_row(&key) {
-                continue;
-            }
-            let Some(cell) = rows.peek(&key)? else {
-                continue;
-            };
-            if let Some(edge) = Edge::from_row_or_name(&key) {
-                mark(edge.from);
-                mark(edge.to);
-            } else if key.bundled()
-                || (is_lineage_row(&key) && Record::decode(&cell)?.state.is_live())
-            {
-                for id in cell.entities() {
-                    mark(id);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn arrived(&self, at: RowKey) -> bool {
-        self.arrived.contains(&at)
     }
 
     /// Whether the source split or merged names away.
