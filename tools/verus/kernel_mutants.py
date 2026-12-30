@@ -11,6 +11,22 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("family: ignore earlier packs", "answer_family", "mod.rs",
+     "Some(n) if n <= ceiling => Some(n),", "Some(n) if more <= ceiling => Some(n),"),
+    ("family: exceed the pack ceiling", "answer_family", "mod.rs",
+     "bytes <= ceiling && bytes <= 67_108_864", "bytes <= 67_108_864"),
+    ("family: one byte over the unpacked limit", "answer_family", "mod.rs",
+     "size <= part_limit && size <= 4_194_304", "size - 1 <= part_limit && size <= 4_194_304"),
+    ("family: ignore the aggregate limit", "answer_family", "mod.rs",
+     "4_194_304 && size <= remaining", "4_194_304"),
+    ("family: omit a promised key", "answer_family", "mod.rs",
+     "if expected.len() != actual.len()", "if expected.len() < actual.len()"),
+    ("family: substitute an interior key", "answer_family", "mod.rs",
+     "expected.get(i) != Some(&key) || ", ""),
+    ("family: publish before parts", "answer_family", "mod.rs",
+     "promised != 0 && attached == promised", "promised != 0"),
+    ("family: rely on missing blob", "answer_family", "mod.rs",
+     "required != 0 && verified == required", "required != 0"),
     ("codec: span end overflows past the input", "value_codec", "mod.rs",
      "if at <= total && length <= total - at {", "if at <= total {"),
     ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",

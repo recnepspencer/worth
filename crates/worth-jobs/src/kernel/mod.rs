@@ -1,0 +1,100 @@
+//! Executable decisions shared by packed custody and admission.
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[macro_use]
+#[path = "../../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+
+verus_fn! {
+    pub(crate) fn pack_fits(bytes: u64, ceiling: u64, count: u32) -> (ok: bool);
+    ensures { ok <==> 0 < count <= 256 && bytes <= ceiling && bytes <= 67108864, }
+    body {
+        count > 0 && count <= 256 && bytes <= ceiling && bytes <= 67_108_864
+    }
+}
+
+verus_fn! {
+    /// The directory is contiguous. Addition cannot wrap, even on malformed input.
+    pub(crate) fn unpack(at: u64, offset: u64, size: u64, part_limit: u64, remaining: u64)
+        -> (end: Option<u64>);
+    ensures {
+        end.is_some() <==> offset == at && 0 < size <= part_limit && size <= 4194304
+            && size <= remaining && at + size <= u64::MAX,
+        end matches Some(n) ==> n == at + size,
+    }
+    body {
+        if offset == at && size != 0 && size <= part_limit && size <= 4_194_304 && size <= remaining {
+            at.checked_add(size)
+        } else {
+            None
+        }
+    }
+}
+
+verus_loop_fn! {
+    /// Validate the sorted union of the packs against the promised coordinates.
+    pub(crate) fn merge_coordinates(expected: &[u64], actual: &[u64]) -> (ok: bool);
+    ensures {
+        ok <==> expected@.len() == actual@.len() &&
+            (forall|i: int| 0 <= i < actual@.len() ==> actual@[i] == expected@[i]
+                && (i > 0 ==> actual@[i-1] < actual@[i])),
+    }
+    init {
+        if expected.len() != actual.len() { return false; }
+        let mut i: usize = 0;
+        let mut last: u64 = 0;
+    }
+    while (i < actual.len())
+    invariant {
+        i <= actual@.len(), expected@.len() == actual@.len(),
+        i > 0 ==> last == actual@[i-1],
+        forall|j: int| 0 <= j < i ==> actual@[j] == expected@[j]
+            && (j > 0 ==> actual@[j-1] < actual@[j]),
+    }
+    decreases { actual@.len() - i }
+    step {
+        let Some(&key) = actual.get(i) else { return false; };
+        if expected.get(i) != Some(&key) || (i > 0 && last >= key) {
+            verified! { assert(actual@[i as int] != expected@[i as int]
+                || (i > 0 && actual@[i-1] >= actual@[i as int])); }
+            return false;
+        }
+        last = key;
+        i += 1;
+    }
+    after { true }
+}
+
+verus_fn! {
+    /// Only the entire manifest can become visible. All members share its standing.
+    pub(crate) fn visible(promised: usize, attached: usize, exact: bool, active: bool) -> (ok: bool);
+    ensures { ok <==> active && exact && promised > 0 && attached == promised, }
+    body {
+        active && exact && promised != 0 && attached == promised
+    }
+}
+
+verus_fn! {
+    pub(crate) fn rely(standing: bool, required: usize, verified: usize) -> (ok: bool);
+    ensures { ok <==> standing && required > 0 && verified == required, }
+    body { standing && required != 0 && verified == required }
+}
+
+verus_fn! {
+    /// Reserve across packs, including uploads still in flight. Logical
+    /// totals count repeated content even when the store deduplicates it.
+    pub(crate) fn reserve(used: u64, more: u64, ceiling: u64) -> (total: Option<u64>);
+    ensures {
+        total.is_some() <==> used + more <= ceiling,
+        total matches Some(n) ==> n == used + more,
+    }
+    body {
+        match used.checked_add(more) {
+            Some(n) if n <= ceiling => Some(n),
+            _ => None,
+        }
+    }
+}

@@ -29,6 +29,7 @@ pub(crate) struct BlobSettings {
 }
 
 pub(crate) struct BlobsInner {
+    pub(super) object_reads: std::sync::atomic::AtomicU64,
     pub(crate) media: Arc<dyn Media>,
     pub(crate) epoch: u32,
     pub(crate) settings: BlobSettings,
@@ -182,6 +183,7 @@ impl BlobStore {
     ) -> Self {
         Self {
             inner: Arc::new(BlobsInner {
+                object_reads: Default::default(),
                 media,
                 epoch,
                 settings,
@@ -203,6 +205,7 @@ impl BlobStore {
         state.overlay = Some(OverlayMem::default());
         Self {
             inner: Arc::new(BlobsInner {
+                object_reads: Default::default(),
                 media: self.inner.media.clone(),
                 epoch: self.inner.epoch,
                 settings,

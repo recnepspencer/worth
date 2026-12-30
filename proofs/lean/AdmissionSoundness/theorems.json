@@ -1,5 +1,5 @@
 {
-  "imports": ["PluginS8", "MonotonicIngress", "StagingQuarantine", "FencedAdmission"],
+  "imports": ["PluginS8", "MonotonicIngress", "StagingQuarantine", "FencedAdmission", "AnswerFamily"],
   "theorems": [
     {"name":"PluginS8.signed_extension_tamper_rejected","type":"∀ (body signed received : List UInt8), signed ≠ received → PluginS8.verifies body signed received = false"},
     {"name":"PluginS8.extension_vector","type":"[PluginS8.verifies [7] [42] [42], PluginS8.verifies [7] [42] [43]].map Bool.toUInt8 = PluginS8.extensionVector.toList"},
@@ -54,7 +54,19 @@
     {"name": "FencedAdmission.a_verdict_lands_exactly_when_admitted",
      "type": "∀ (host : FencedAdmission.Host) (run : FencedAdmission.Run) (lease : FencedAdmission.Lease) (now : Nat), FencedAdmission.verdict host run lease now = 1 ↔ FencedAdmission.admits host run lease now = true"},
     {"name": "FencedAdmission.fenced_vector",
-     "type": "[FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.second.1 80, FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.first.1 80, FencedAdmission.verdict FencedAdmission.reopened FencedAdmission.second.2 FencedAdmission.second.1 80, FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.second.1 130] = FencedAdmission.fencedVector.toList"}
+     "type": "[FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.second.1 80, FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.first.1 80, FencedAdmission.verdict FencedAdmission.reopened FencedAdmission.second.2 FencedAdmission.second.1 80, FencedAdmission.verdict FencedAdmission.host FencedAdmission.second.2 FencedAdmission.second.1 130] = FencedAdmission.fencedVector.toList"},
+    {"name": "AnswerFamily.manifestExact",
+     "type": "open AnswerFamily in ∀ (a b : List Entry), words a = words b ↔ a = b"},
+    {"name": "AnswerFamily.visible_family_is_complete",
+     "type": "open AnswerFamily in ∀ (keys : List Nat) (dir rows : List Entry) (done : Bool) (i : Image), publish keys dir rows done = some i → done = true ∧ i.parts.map Entry.key = keys ∧ keys.Pairwise (· < ·) ∧ i.manifest = words i.parts ∧ i.parts = dir"},
+    {"name": "AnswerFamily.parts_share_one_verdict",
+     "type": "open AnswerFamily in ∀ (active : Bool) (a b : Entry), standing active a = active ∧ standing active b = active"},
+    {"name": "AnswerFamily.staged_family_on_main",
+     "type": "open AnswerFamily in ∀ (grants : List StagingQuarantine.Grant) (agent intake : Nat), StagingQuarantine.quarantined grants agent = true → intake ≠ StagingQuarantine.main → ∀ (keys : List Nat) (dir rows : List Entry) (done merged : Bool) (i : Image), mainImage intake merged (publish keys dir rows done) = some i → merged = true ∧ i.parts = dir ∧ i.manifest = words i.parts"},
+    {"name": "AnswerFamily.reliance_needs_every_blob",
+     "type": "open AnswerFamily in ∀ (active : Bool) (required verified : Nat), reliance active required verified = true → active = true ∧ 0 < required ∧ verified = required"},
+    {"name": "AnswerFamily.family_vector",
+     "type": "open AnswerFamily in observations = familyVector.toList"}
   ],
   "allowed_axioms": []
 }

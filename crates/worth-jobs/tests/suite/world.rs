@@ -23,6 +23,7 @@ use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
 use super::lifecycle::Proof;
+use super::output_families::{Field, Fields, ImportField, Solve, Tile, Tiles};
 use super::staging_world::{Extract, Import, Single};
 
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
@@ -54,7 +55,9 @@ pub struct Request {}
 #[derive(WorthAction)]
 #[worth(
     action = "desk.attach",
-    writes(Rendering, Artifact, Restricted, Worker, Published, JobRun)
+    writes(
+        Rendering, Artifact, Restricted, Worker, Published, Field, Tile, JobRun
+    )
 )]
 pub struct Attach {}
 
@@ -65,12 +68,12 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering,Artifact,Restricted,Worker,Published],
+    entities: [Rendering,Artifact,Restricted,Worker,Published,Field,Tile],
     records: [JobRun],
-    queries: [Renderings],
+    queries: [Renderings,Fields,Tiles],
     actions: [Request, Attach],
     effects: [
-        JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
+        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

@@ -29,6 +29,7 @@ struct Claims {
     destination: u64,
     operation: u64,
     expires_at: Timestamp,
+    family: Option<crate::FamilyLimits>,
 }
 
 #[derive(WorthBinaryValue)]
@@ -76,6 +77,7 @@ pub struct JobLeaseToken {
     purpose: PurposeId,
     kind: (u64, u64),
     expires_at: Timestamp,
+    family: Option<crate::FamilyLimits>,
 }
 
 impl JobLeaseToken {
@@ -102,6 +104,11 @@ impl JobLeaseToken {
 
     pub fn purpose(&self) -> PurposeId {
         self.purpose
+    }
+
+    /// The authenticated logical payload bounds, preserved across renewal.
+    pub fn family_limits(&self) -> Option<crate::FamilyLimits> {
+        self.family
     }
 
     pub fn expires_at(&self) -> Timestamp {
@@ -165,6 +172,7 @@ impl JobLeaseToken {
             purpose: PurposeId::new(claims.purpose),
             kind: (claims.destination, claims.operation),
             expires_at: claims.expires_at,
+            family: claims.family,
         })
     }
 }
@@ -191,6 +199,7 @@ pub(crate) struct LeaseTerms {
     pub purpose: PurposeId,
     pub kind: (u64, u64),
     pub expires_at: Timestamp,
+    pub family: Option<crate::FamilyLimits>,
 }
 
 impl LeaseTerms {
@@ -208,6 +217,7 @@ impl LeaseTerms {
             destination: self.kind.0,
             operation: self.kind.1,
             expires_at: self.expires_at,
+            family: self.family,
         })?
         .into_vec();
         let signature = key.sign_in_domain(LEASE_DOMAIN, &claims)?;

@@ -250,6 +250,26 @@ chunks. Interrupted uploads that never registered still have the ordinary
 custody deadline. Recovery advances the epoch, so a reopened host cannot
 accept an old worker's signed lease.
 
+Packed jobs use the same upload and admission paths. The signed lease
+bounds logical bytes per part and in aggregate, and the job record
+reserves both logical and wire budgets across concurrent uploads.
+Packed v1 starts with `WFP` and byte 1, followed by a little-endian
+`u32` count (1–256). Each sorted directory entry contains a little-endian
+`u64` key, payload-relative offset and length, then the 32-byte SHA-256
+digest. Payloads follow contiguously in directory order. The host
+materializes each as an independent custody ticket and registers the
+group as one attempt handle. The pack itself has no durable copy.
+
+The admission draft sorts the union by key, checks exact promised coverage
+and binds the tickets to ordinary keyed class children. Its owner carries
+the directory and a commitment over the count and every key, blob digest
+and logical length. The v1 limit of 340 members keeps this directory under
+the inline spill threshold. An incomplete draft cannot finish the job.
+The same WAL transaction and retained branch roots govern the whole
+family, including on an intake. A missing or damaged required attachment
+refuses reliance. Retirement changes owner standing and optional release
+clears payload references without erasing their identities.
+
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least
 grants, the effect lanes it serves, the webhook providers it owns and where

@@ -111,6 +111,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
         agent,
         purpose: J::PURPOSE,
         kind: (J::DESTINATION, J::OPERATION),
+        family: J::LIMITS.family,
         expires_at,
     }
     .sign(&inner.signer)?;
