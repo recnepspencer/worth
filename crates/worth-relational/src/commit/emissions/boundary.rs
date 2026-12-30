@@ -17,9 +17,9 @@ use worth_signal::SettledRead;
 use worth_value::PersistentNameId;
 
 /// A writer's output and the disclosure owner its subject's rows share.
-type PoolKey = (SchemaAspectId, EntityId);
+pub(super) type PoolKey = (SchemaAspectId, EntityId);
 
-/// Held writers and pools that may still reclaim departures.
+/// Held writers and pools whose membership can still change.
 #[derive(Default)]
 pub(in crate::commit) struct Boundary {
     waiting: BTreeSet<RowKey>,
@@ -33,11 +33,11 @@ impl Boundary {
         self.running.contains(&key)
     }
 
-    fn keeps(&self, key: PoolKey) -> bool {
+    pub(super) fn keeps(&self, key: PoolKey) -> bool {
         self.provisional || self.runs(key)
     }
 
-    /// Keep all departures until the first round of wakes.
+    /// Keep departures and ranked claims until the first round of wakes.
     pub(in crate::commit) fn provisional(mut self) -> Self {
         self.provisional = true;
         self
@@ -53,27 +53,34 @@ pub(super) fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error
     Ok(owners.first().copied().unwrap_or(subject))
 }
 
-fn may_gain_writer(read: SettledRead<RowKey, RowRegions>) -> bool {
+fn may_change_set(schema: &Schema, read: SettledRead<RowKey, RowRegions>) -> bool {
     match read {
-        SettledRead::Row { key, seen, .. } => seen.is_none() || is_lineage_row(&key),
+        SettledRead::Row { key, seen, .. } => {
+            seen.is_none()
+                || is_lineage_row(&key)
+                || schema.emitted_row(&key)
+                || schema.produces(key.aspect())
+        }
         SettledRead::Range { .. } | SettledRead::Node { .. } | SettledRead::Region { .. } => true,
     }
 }
 
 impl Pending {
-    /// Only visible, unsettled writers can hold back a stage.
+    /// Unsettled writers hold stages. A current writer that could wake
+    /// keeps its pool open, without putting its rank back on hold.
     pub(in crate::commit) fn boundary(
         &self,
         tx: &mut Tx,
         schema: &Schema,
         state: &DerivedState,
         (rows, sees): (&RowSpace, Option<&Visible<'_>>),
+        work: &worth_exec::Work,
     ) -> Result<Boundary, Error> {
         let mut boundary = Boundary::default();
         let mut earliest = BTreeMap::new();
         for entry in state.settling(schema, rows, sees) {
             let (node, subject, decl) = entry?;
-            if schema.has_footprints() && matches!(decl.order, Order::Ranked { .. }) {
+            if matches!(decl.order, Order::Ranked { .. }) {
                 let rank = state.item(schema, rows, node)?.0;
                 let first = earliest.entry(state.partition(node)?).or_insert(rank);
                 *first = (*first).min(rank);
@@ -89,29 +96,45 @@ impl Pending {
                 boundary.waiting.insert(ownership(subject, key.0));
             }
         }
-        // A miss names no writer. Even a current producer can reclaim its
-        // rows when an earlier rank publishes in this partition.
+        if earliest.is_empty() {
+            return Ok(boundary);
+        }
+        // Either side of a handoff can change. Include holders even if
+        // this wave made no departure, or already settled the name pool.
+        let mut writers = BTreeSet::new();
         for (&key, pool) in &self.pools {
-            if earliest.is_empty() || boundary.runs(key) || schema.ranked_stage(key.0).is_none() {
+            if !boundary.runs(key) && schema.ranked_stage(key.0).is_some() {
+                let subjects = pool.departing.values().flat_map(BTreeMap::keys);
+                writers.extend(subjects.map(|&subject| (key, subject)));
+            }
+        }
+        self.cohort
+            .ranked_contenders(tx, work, &boundary, &earliest, &mut writers)?;
+        for (key, subject) in writers {
+            if boundary.runs(key) {
+                continue;
+            }
+            let Some(at) = rows.placement(subject)? else {
+                continue;
+            };
+            let Some(&rank) = earliest.get(&at.cluster) else {
+                continue;
+            };
+            if rank >= crate::indexes::rank_of(schema, rows, subject)? {
                 continue;
             }
             let Some((number, _)) = schema.producer(key.0) else {
                 continue;
             };
-            let writers = pool.departing.values().flat_map(BTreeMap::keys);
-            let nodes =
-                writers.filter_map(|&id| state.node_of(crate::derived::Target::root(number, id)));
-            for node in nodes.collect::<BTreeSet<_>>() {
-                if let Some(&rank) = earliest.get(&state.partition(node)?)
-                    && rank < state.item(schema, rows, node)?.0
-                {
-                    let mut reads = state.graph.recorded_reads(node).map_err(signal)?;
-                    if reads.any(may_gain_writer) {
-                        boundary.running.insert(key);
-                        break;
-                    }
+            // A cold holder may be outside this edit's cone, or loaded
+            // only for its output. Neither proves it read no region.
+            if let Some(node) = state.node_of(crate::derived::Target::root(number, subject)) {
+                let mut reads = state.graph.recorded_reads(node).map_err(signal)?.peekable();
+                if reads.peek().is_some() && !reads.any(|read| may_change_set(schema, read)) {
+                    continue;
                 }
             }
+            boundary.running.insert(key);
         }
         Ok(boundary)
     }

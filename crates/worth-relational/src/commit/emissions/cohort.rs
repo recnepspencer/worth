@@ -1,8 +1,8 @@
 //! Unranked complete sets stay frozen until their boundary. The claim
 //! index is the only key directory, even while an attempt is private.
 use super::{
-    boundary::owner_of, erase_unclaimed, links, materialize, previous, source, Boundary, Emissions,
-    Error, Pending, Tx,
+    boundary::{owner_of, PoolKey},
+    erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
 use crate::kernel::{admit_references, ReferenceAdmission};
@@ -70,6 +70,44 @@ impl Cohort {
         self.batches.keys().map(|w| (w.aspect(), w.entity(), 0))
     }
 
+    /// Include both writers in a ranked handoff. Only inspect partitions
+    /// with pending ranked work and pools that are otherwise closing.
+    pub(super) fn ranked_contenders(
+        &self,
+        tx: &mut Tx,
+        work: &Work,
+        boundary: &Boundary,
+        earliest: &BTreeMap<u64, u64>,
+        writers: &mut BTreeSet<(PoolKey, EntityId)>,
+    ) -> Result<(), Error> {
+        let mut index = 0usize;
+        for (writer, batch) in &self.ranked {
+            let pool = (writer.aspect(), batch.owner);
+            if boundary.runs(pool) || !earliest.contains_key(&batch.at.cluster) {
+                continue;
+            }
+            writers.insert((pool, writer.entity()));
+            for (table, key) in batch.rows.rows.keys() {
+                let table = TableId::new(*table);
+                if tx.schema.address(table).is_none() {
+                    continue;
+                }
+                if index.is_multiple_of(1024) {
+                    work.checkpoint()?;
+                }
+                index += 1;
+                if let Some(holder) =
+                    address_holder(&tx.schema, &mut tx.rows, batch.at, batch.owner, table, key)?
+                {
+                    let prior =
+                        source(tx, holder)?.ok_or(Error::Corrupt("missing holder source"))?;
+                    writers.insert((pool, prior.subject));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn replacing(&self, writer: RowKey) -> bool {
         self.batches.contains_key(&writer) || self.ranked.contains_key(&writer)
     }
@@ -127,7 +165,7 @@ impl Cohort {
         // Ranked writers have already released their departures. A later
         // rank in the same pool can still give up an opening claim.
         let running =
-            |writer: &RowKey, batch: &Batch| boundary.runs((writer.aspect(), batch.owner));
+            |writer: &RowKey, batch: &Batch| boundary.keeps((writer.aspect(), batch.owner));
         let closed = self.ranked.iter().filter(|(w, b)| !running(w, b));
         for (&writer, batch) in self.batches.iter().chain(closed) {
             for local in batch.rows.rows.keys() {
@@ -181,8 +219,14 @@ impl Cohort {
                         let output = schema
                             .emitter(table)
                             .ok_or(Error::Corrupt("missing reference producer"))?;
-                        let running = boundary.runs((output, batch.owner));
-                        let present = if arrivals.contains_key(&(batch.owner, table, &key)) {
+                        // A ranked writer releases its values before its
+                        // address is final. Even a hit can still transfer.
+                        let pool = (output, batch.owner);
+                        let held = schema.ranked_stage(output).is_some() && boundary.keeps(pool);
+                        let running = held || boundary.runs(pool);
+                        let present = if held {
+                            false
+                        } else if arrivals.contains_key(&(batch.owner, table, &key)) {
                             true
                         } else if let Some(child) = address_holder(
                             &schema,

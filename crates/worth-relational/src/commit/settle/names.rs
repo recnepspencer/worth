@@ -21,10 +21,22 @@ impl Stages<'_> {
         names: &mut Pending,
         wakes: &mut Wakes,
     ) -> Result<(), Error> {
-        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
+        let boundary = names.boundary(
+            tx,
+            schema,
+            &self.state,
+            (&self.materialized.1, preview),
+            self.work,
+        )?;
         wakes.before(&self.state, names.settles(&boundary));
         self.advance(tx, |tx, s| names.close(tx, &boundary.provisional(), s.work))?;
-        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
+        let boundary = names.boundary(
+            tx,
+            schema,
+            &self.state,
+            (&self.materialized.1, preview),
+            self.work,
+        )?;
         // An imported link can precede a later terminal stage that places
         // its endpoint. Only settle_last can decide it will never arrive.
         self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
