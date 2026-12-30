@@ -11,6 +11,17 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("components: bridge through a prescribed root", "relational", "components.rs",
+     "        active && from_mobile && to_mobile\n", "        active && (from_mobile || to_mobile)\n"),
+    ("components: split a redundant ring edge", "relational", "components.rs",
+     "if together_before == together_after { PartitionChange::Preserve }",
+     "if together_before { PartitionChange::Split } else if !together_after { PartitionChange::Preserve }"),
+    ("components: reverse canonical slot order", "relational", "components.rs",
+     "{ candidate.1 < least.1 }", "{ candidate.1 > least.1 }"),
+    ("components: attach replacements before detaching", "relational", "components.rs",
+     "[EdgePhase::Remove, EdgePhase::Add]", "[EdgePhase::Add, EdgePhase::Remove]"),
+    ("components: rewrite unchanged labels", "relational", "components.rs",
+     "prefer_member(a, b) || prefer_member(b, a)", "true"),
     ("codec: span end overflows past the input", "value_codec", "mod.rs",
      "if at <= total && length <= total - at {", "if at <= total {"),
     ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",

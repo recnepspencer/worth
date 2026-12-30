@@ -1,11 +1,17 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects", "Components"],
   "theorems": [
     {"name":"GroupSubjects.occupancy_step_eq_cold","type":"open GroupSubjects in ∀ kept gone fresh : List Nat, step (kept ++ gone).length gone.length fresh.length = (kept ++ fresh).length"},
     {"name":"GroupSubjects.move_touches_two","type":"open GroupSubjects in ∀ old next : Nat, old ≠ next → touches old next = [old,next] ∧ (touches old next).length ≤ 2"},
     {"name":"GroupSubjects.retire_retracts_all","type":"open GroupSubjects in ∀ (n : Nat) (rows : List Nat), settle n n 0 rows = []"},
     {"name":"GroupSubjects.swap_continuous","type":"open GroupSubjects in ∀ prior added life : Nat, prior > 0 → epoch prior prior added life = life"},
     {"name":"GroupSubjects.group_vectors","type":"open GroupSubjects in [observe 0 0 1,observe 1 1 1,observe 1 0 1,observe 2 1 0,observe 1 1 0] = group_subject_vector"},
+    {"name": "Components.labels_eq_iff_connected", "type": "open Components in ∀ (g : Graph) (x y : Nat), x ∈ g.mobile → (label g x = label g y ↔ Connected g x y)"},
+    {"name": "Components.label_least_member", "type": "open Components in ∀ (g : Graph) (x l : Nat), label g x = some l ↔ Connected g x l ∧ ∀ y, Connected g x y → l ≤ y"},
+    {"name": "Components.prescribed_separate", "type": "open Components in ∀ (g : Graph) (p : Nat), p ∉ g.mobile → label g p = none ∧ ∀ x, ¬ Connected g x p"},
+    {"name": "Components.repair_eq_cold", "type": "open Components in ∀ (old next : Graph) (seeds : List Nat), Framed old next seeds → ∀ x, repair old next seeds x = label next x"},
+    {"name": "Components.cut_visits_within_component", "type": "open Components in ∀ (old next : Graph) (seeds : List Nat), (∀ u v, Edge next u v → Edge old u v) → (∀ s ∈ seeds, s ∈ old.mobile) → ∀ x s, seed next seeds x = some s → Connected old s x"},
+    {"name": "Components.vector_conforms", "type": "open Components in observe (label mounted) ++ observe (repair mounted joined [3,4]) ++ observe (repair joined moved [3,4,5,0]) ++ observe (repair moved removed [2,3]) = component_vector"},
     {"name": "ReferenceAdmission.closed", "type": "open ReferenceAdmission in ∀ d : Descriptor, accepts d = true ↔ ¬ escape d"},
     {"name": "ReferenceAdmission.union_table", "type": "open ReferenceAdmission in (flags.flatMap fun x => flags.map fun y => code (union x y)) = unionVector"},
     {"name": "ReferenceAdmission.admissions", "type": "open ReferenceAdmission in [accepts (imported true .label), accepts (imported true .opaque), accepts (imported false .scalar), accepts (imported true .unbound), accepts (imported true (.sequence true .scalar)), accepts (imported true (.sequence false .scalar))] = admissionVector"},

@@ -97,6 +97,11 @@ GROUP_INPUTS = (
     "crates/worth-relational/src/schema/occupancy.rs",
     "crates/worth-query-host/tests/suite/stockroom/waves.rs",
 )
+COMPONENT_INPUTS = (
+    "crates/worth-relational/src/components.rs",
+    "crates/worth-relational/src/kernel/components.rs",
+    "crates/worth-relational/tests/suite/components.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -365,6 +370,7 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
     if "relational" not in lean and touches(changed, (
+        *COMPONENT_INPUTS,
         "crates/worth-macros/src/key.rs",
         "crates/worth-query-decl/src/key.rs",
         "crates/worth-query-decl/src/pending.rs",
@@ -396,6 +402,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational group-reads")
+    if touches(changed, COMPONENT_INPUTS) and "relational" not in verus:
+        verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")
