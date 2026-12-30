@@ -164,22 +164,25 @@ fn text<const N: usize>(value: &str) -> BoundedString<N> {
     BoundedString::new(value).unwrap()
 }
 
-/// Emit `plan`, building each listed row from its key and length.
+/// Emit `plan`, building each listed row from its key and length. Answers
+/// the slots in plan order.
 fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
-) -> Result<(), Unproduced>
+) -> Result<Vec<worth_query_host::Slot<E>>, Unproduced>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::EmittedEntity<Key = PlanKey>,
     S: SplitsWith<Side, Target = E, Role = Role>,
 {
+    let mut slots = Vec::new();
     for entry in plan.split_whitespace() {
         let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
         let (head, origin) = entry.split_at(at);
         let (key, length) = head.split_once(':').unwrap();
         let slot = rows.put(PlanKey::word(key), row(key, length.parse().unwrap()))?;
+        slots.push(slot.clone());
         let name = if let Some(occurrence) = origin.strip_prefix('=') {
             NamePlan::birth::<S>(&PlanKey::word(occurrence))
         } else if let Some((parent, side)) =
@@ -199,7 +202,7 @@ where
         };
         rows.name(slot, name)?;
     }
-    Ok(())
+    Ok(slots)
 }
 
 /// The names member 1's layout and raise resolve; the raise lays `relay`

@@ -123,7 +123,7 @@ impl Split {
                     .remove(&PersistentNameId::from_bytes(parent))
                     .ok_or(Error::Corrupt("missing split history"))?;
                 for (_, local, id, record) in history.children.into_values() {
-                    returning.insert(local, (Candidate::Direct(id), Some(record)));
+                    returning.insert(local, (id.into(), Some(record)));
                 }
                 Ok(())
             }

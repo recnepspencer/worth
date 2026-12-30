@@ -231,20 +231,15 @@ pub(super) struct Set {
     /// A lender can recover its emitted fields and links if the borrower drops out.
     pub(super) image: Option<Box<super::Emissions>>,
     pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
-    pub(super) delayed: Option<Box<super::write::Delayed>>,
+    pub(super) renewals: Option<Box<super::write::Renewals>>,
 }
 
 impl Set {
-    /// Whether a sibling transfer still waits for the pool's departures.
-    pub(super) fn awaits_pool(&self) -> bool {
-        self.delayed.as_ref().is_some_and(|wait| wait.siblings)
-    }
-
     /// A delayed birth occupies its slot before it has a holder.
     fn has_slot(&self, local: &Local) -> bool {
         self.rows.contains_key(local)
             || self
-                .delayed
+                .renewals
                 .as_ref()
                 .is_some_and(|w| w.rows.rows.contains_key(local))
     }

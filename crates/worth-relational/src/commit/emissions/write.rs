@@ -1,5 +1,5 @@
-//! Bind independent slots first, tentative sibling transfers once every
-//! rank has released its priors, and renewable roots after consumption.
+//! Materialize independent slots first. Renewable roots and their links
+//! wait until the pool has settled every plan that consumes a parent.
 use super::handoff::Candidate;
 use super::names::{birth_name, Departing, Inputs, Lineage, Pool, Set};
 use super::{
@@ -15,31 +15,17 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 #[derive(Clone, Copy)]
-struct Context {
-    writer: RowKey,
+pub(super) struct Context {
+    pub(super) writer: RowKey,
     owner: EntityId,
-    at: DirectoryRow,
-    rank: Option<RootRank>,
+    pub(super) at: DirectoryRow,
+    pub(super) rank: Option<RootRank>,
 }
 
 #[derive(Clone)]
-pub(super) struct Delayed {
+pub(super) struct Renewals {
     context: Context,
     pub(super) rows: Emissions,
-    pub(super) siblings: bool,
-}
-
-impl Delayed {
-    pub(super) fn sibling_partition(&self) -> Option<u64> {
-        self.siblings.then_some(self.context.at.cluster)
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Pass<'a> {
-    Wave,
-    Siblings,
-    Renewals(&'a Departing),
 }
 
 /// Writes one subject's set. An omitted row is unclaimed until any set of
@@ -68,16 +54,13 @@ pub(in crate::commit) fn materialize(
         at,
         rank,
     };
-    let (ready, mut delayed) = context.partition(rows, &BTreeSet::new());
-    let (mut set, old, tentative) = context.write(tx, names, &ready, Pass::Wave)?;
-    if !tentative.is_empty() {
-        delayed = context.partition(rows, &tentative).1;
-    }
+    let (ready, renewals) = context.partition(rows);
+    let (mut set, old) = context.write(tx, names, &ready, None)?;
     if !decl.links.is_empty() {
         names
             .cohort
             .links
-            .insert(writer, (owner, rows.clone(), delayed.is_some()));
+            .insert(writer, (owner, rows.clone(), renewals.is_some()));
     }
     for (local, child) in old {
         // A delayed birth may retain its slot. A superseded holder must
@@ -93,7 +76,7 @@ pub(in crate::commit) fn materialize(
             names.depart(tx, writer, local, child)?;
         }
     }
-    set.delayed = delayed;
+    set.renewals = renewals;
     (names.lent).retain(|(from, local), _| *from != writer || rows.rows.contains_key(local));
     names.plan((writer, rank.map_or(0, |r| r.rank)), owner, set);
     Ok(())
@@ -114,10 +97,10 @@ impl Set {
             rows,
             image: _,
             plans,
-            delayed,
+            renewals,
         } = self;
-        let (bound, pending) =
-            crate::kernel::pending_plans(replacing, !plans.is_empty(), delayed.is_some());
+        let (bound, delayed) =
+            crate::kernel::pending_plans(replacing, !plans.is_empty(), renewals.is_some());
         if bound {
             for (local, plan) in plans {
                 let id = rows.get(local).copied();
@@ -126,10 +109,10 @@ impl Set {
                 })?)?;
             }
         }
-        if pending && let Some(waiting) = delayed {
+        if delayed && let Some(waiting) = renewals {
             let context = waiting.context;
             for (local, plan) in waiting.rows.names.iter() {
-                // Neither a proposed transfer nor a renewal owns a holder yet.
+                // A standing slot is not yet the renewal's chosen holder.
                 reserve(lineage.unbound_inputs(
                     tx,
                     (subject, local, None),
@@ -144,54 +127,32 @@ impl Set {
 }
 
 impl Context {
-    fn partition<'a>(
-        self,
-        rows: &'a Emissions,
-        tentative: &BTreeSet<super::Local>,
-    ) -> (Cow<'a, Emissions>, Option<Box<Delayed>>) {
-        let wait = |local: &_| {
-            tentative.contains(local)
-                || matches!(
-                    rows.names.get(local),
-                    Some(PlannedName::Birth((_, Occurrence::Renewable(_))))
-                )
+    fn partition(self, rows: &Emissions) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
+        let renewable = |local: &_| {
+            matches!(
+                rows.names.get(local),
+                Some(PlannedName::Birth((_, Occurrence::Renewable(_))))
+            )
         };
-        if !rows.names.keys().any(wait) {
+        if !rows.names.keys().any(renewable) {
             return (Cow::Borrowed(rows), None);
         }
-        let (early, delayed) = rows.rows.partition(wait);
-        let (names, plans) = rows.names.partition(wait);
-        let ready = Emissions {
-            rows: early,
-            names,
-            children: rows.children.clone(),
-            links: None,
-            disputes: None,
-            bound: Default::default(),
-        };
-        let later = Emissions {
-            rows: delayed,
-            names: plans,
-            ..Emissions::default()
-        };
+        let (ready, rows) = rows.split_off(renewable);
+        let context = self;
         (
             Cow::Owned(ready),
-            Some(Box::new(Delayed {
-                context: self,
-                rows: later,
-                siblings: !tentative.is_empty(),
-            })),
+            Some(Box::new(Renewals { context, rows })),
         )
     }
 
     /// Each row image is written exactly once, with a bound name plan.
-    fn write(
+    pub(super) fn write(
         self,
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
-        pass: Pass<'_>,
-    ) -> Result<(Set, Owned, BTreeSet<super::Local>), Error> {
+        departures: Option<&Departing>,
+    ) -> Result<(Set, Owned), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
@@ -200,18 +161,14 @@ impl Context {
             plans,
             ..Set::default()
         };
-        let tentative = self.claim(tx, names, rows, &mut set, pass)?;
+        self.claim(tx, names, rows, &mut set, departures)?;
         let mut old = slots(tx, writer, &mut names.settled)?;
         for (local, fields) in rows.rows.iter() {
-            if tentative.contains(local) {
-                set.plans.remove(local);
-                continue;
-            }
             let child = self.write_row(tx, names, local, fields, old.remove(local))?;
             set.rows.insert(local.clone(), child);
         }
 
-        Ok((set, old, tentative))
+        Ok((set, old))
     }
 
     fn write_row(
@@ -321,18 +278,14 @@ impl Context {
         names: &mut Pending,
         rows: &Emissions,
         set: &mut Set,
-        pass: Pass<'_>,
-    ) -> Result<BTreeSet<super::Local>, Error> {
-        let mut tentative = BTreeSet::new();
-        let departures = match pass {
-            Pass::Wave | Pass::Siblings => None,
-            Pass::Renewals(rows) => Some(rows),
-        };
+        departures: Option<&Departing>,
+    ) -> Result<(), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
         let mut held = previous(tx, writer)?;
-        if matches!(pass, Pass::Wave) {
+        if departures.is_none() {
+            names.withdraw_transfers(tx, (writer, owner), &mut held)?;
             names.withdraw_restored(tx, (writer, owner), &mut held)?;
         }
         let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
@@ -364,7 +317,7 @@ impl Context {
             let child = match birth
                 .or(imported)
                 .or(keeper)
-                .map(Candidate::Direct)
+                .map(Candidate::from)
                 .or_else(|| returning.as_ref().map(|(id, _)| *id))
             {
                 None if matches!(plan, Some(PlannedName::Split(..))) => None,
@@ -395,7 +348,7 @@ impl Context {
                         record.scopes == [at.scope],
                         id.table() == table,
                     )
-                    .then_some(Candidate::Direct(id)))
+                    .then_some(id.into()))
                 })?
             } else {
                 child
@@ -418,22 +371,7 @@ impl Context {
             } else {
                 child
             };
-            if let Some(candidate) = child {
-                // Keep only the request until the pool closes, never the ID.
-                let child = match candidate {
-                    Candidate::NamedSibling(_)
-                        if matches!(pass, Pass::Wave)
-                            && self.rank.is_some()
-                            && matches!(
-                                plan,
-                                Some(PlannedName::Split(..) | PlannedName::Merge(_))
-                            ) =>
-                    {
-                        tentative.insert(local.clone());
-                        continue;
-                    }
-                    Candidate::NamedSibling(id) | Candidate::Direct(id) => id,
-                };
+            if let Some(Candidate { id: child, from }) = child {
                 if child.table().get() != local.0 {
                     return Err(Error::Naming("restored name changed table"));
                 }
@@ -451,48 +389,12 @@ impl Context {
                     set.image.get_or_insert_with(|| Box::new(rows.clone()));
                 }
                 names.hold(tx, writer, local, child)?;
-            }
-        }
-        Ok(tentative)
-    }
-}
-
-impl Pending {
-    /// Re-run ordinary holder selection against the complete departure set
-    /// before any plan can consume a parent or choose a renewable root.
-    pub(super) fn bind_siblings(
-        &mut self,
-        tx: &mut Tx,
-        key: super::boundary::PoolKey,
-    ) -> Result<(), Error> {
-        let Some(pool) = self.pools.get_mut(&key) else {
-            return Ok(());
-        };
-        let mut ready = Vec::new();
-        for set in pool.plans.values_mut() {
-            let Some(wait) = set.delayed.as_ref().filter(|w| w.siblings) else {
-                continue;
-            };
-            let context = wait.context;
-            let (siblings, roots) = context.partition(&wait.rows, &BTreeSet::new());
-            ready.push((context, siblings.into_owned()));
-            set.delayed = roots;
-        }
-        for (context, rows) in ready {
-            let (bound, _, _) = context.write(tx, self, &rows, Pass::Siblings)?;
-            let writer = context.writer;
-            let set = self
-                .pools
-                .get_mut(&key)
-                .and_then(|pool| pool.plans.get_mut(&writer.entity()))
-                .ok_or(Error::Corrupt("missing sibling plan"))?;
-            set.rows.extend(bound.rows);
-            set.plans.extend(bound.plans);
-            if bound.image.is_some() {
-                set.image = bound.image;
-            }
-            if let Some((_, _, waiting)) = self.cohort.links.get_mut(&writer) {
-                *waiting = set.delayed.is_some();
+                if let (Some(from), Some(PlannedName::Split(..) | PlannedName::Merge(_))) =
+                    (from, plan)
+                {
+                    let key = (writer.aspect(), owner);
+                    (names.transfers).record(key, (self, rows), local, (child, from));
+                }
             }
         }
         Ok(())
@@ -505,12 +407,12 @@ impl Pool {
     pub(super) fn bind_renewals(&mut self, tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
         let mut claimed = BTreeSet::new();
         for (subject, set) in std::mem::take(&mut self.plans) {
-            let Some(waiting) = set.delayed else {
+            let Some(waiting) = set.renewals else {
                 continue;
             };
-            let Delayed { context, rows, .. } = *waiting;
+            let Renewals { context, rows } = *waiting;
             let writer = context.writer;
-            let (bound, _, _) = context.write(tx, names, &rows, Pass::Renewals(&self.departing))?;
+            let (bound, _) = context.write(tx, names, &rows, Some(&self.departing))?;
             if !self.departing.is_empty() {
                 claimed.extend(bound.rows.values().copied());
             }
@@ -562,7 +464,7 @@ impl Pending {
             let (_, decl) = schema
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing emitted writer"))?;
-            let linked = !decl.links.is_empty() && set.delayed.is_none();
+            let linked = !decl.links.is_empty() && set.renewals.is_none();
             let at = require(&mut tx.rows, subject)?;
             let rank = inherited(tx, subject, decl, at)?;
             self.unclaimed.remove(&child);

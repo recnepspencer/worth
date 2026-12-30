@@ -181,7 +181,7 @@ impl Pool {
             for (local, &id) in rows {
                 // A delayed birth has no parents to follow in the draft.
                 if set
-                    .delayed
+                    .renewals
                     .as_ref()
                     .is_some_and(|w| w.rows.names.contains_key(local))
                 {

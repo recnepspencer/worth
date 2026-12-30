@@ -38,9 +38,9 @@ mod withdrawal;
 pub(crate) use withdrawal::{
     accepted_correspondence, affected_holder, carry_reference, classify_import,
     correspondence_step, fresh_correspondence, import_source, merge_changed, opening_match,
-    pool_binds, ranked_loan, ranked_lookup, renews_holder, request_survives, role_admitted,
-    same_life, sibling_continues, sweep_permits_unlink, transport, Affected, Bridge,
-    Correspondence, HolderChange, ImportLife, Life, Transport, TransportDecision,
+    ranked_loan, ranked_lookup, renews_holder, request_survives, role_admitted, same_life,
+    sibling_continues, sweep_permits_unlink, transfer_step, transport, Affected, Bridge,
+    Correspondence, HolderChange, ImportLife, Life, TransferStep, Transport, TransportDecision,
 };
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};

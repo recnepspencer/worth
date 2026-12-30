@@ -135,19 +135,36 @@ verus_fn! {
     body { ranked && addressed && vacant }
 }
 
+verus_items! {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum TransferStep { Keep, Wait, Replace, Refuse }
+}
+
 verus_fn! {
-    /// The absence of a parent's departure proves that a sibling continues
-    /// its split or merge only once no writer can still add one. A running
-    /// pool has such a writer. A provisional close can wake one when the
-    /// group reads its own names, which only recursive rank cuts allow.
-    pub(crate) fn pool_binds(running: bool, provisional: bool, cuts: bool) -> (bind: bool);
+    /// A row that kept a sibling's holder rests on no declared parent
+    /// leaving its pool. While a writer runs, the parent can still return.
+    /// Until the pool closes for good, the row can move to a fresh holder.
+    /// A parent that leaves after that close has no such round, so the
+    /// settlement must refuse and never keep the old lineage.
+    pub(crate) fn transfer_step(running: bool, settled: bool, parent_departing: bool)
+        -> (step: TransferStep);
     ensures {
-        bind <==> !running && !(provisional && cuts),
-        running ==> !bind,
-        provisional && cuts ==> !bind,
-        !running && !provisional ==> bind,
+        step == TransferStep::Keep <==> !parent_departing,
+        step == TransferStep::Wait <==> parent_departing && running,
+        step == TransferStep::Replace <==> parent_departing && !running && !settled,
+        step == TransferStep::Refuse <==> parent_departing && !running && settled,
     }
-    body { !running && !(provisional && cuts) }
+    body {
+        if !parent_departing {
+            TransferStep::Keep
+        } else if running {
+            TransferStep::Wait
+        } else if settled {
+            TransferStep::Refuse
+        } else {
+            TransferStep::Replace
+        }
+    }
 }
 
 verus_fn! {

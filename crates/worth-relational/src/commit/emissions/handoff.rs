@@ -16,28 +16,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
 
-/// Only a named sibling needs the pool's final departure set to confirm
-/// a split or merge. Keep this evidence with the choice that established it.
+/// A holder a plan can reuse. A sibling's named row also says which subject
+/// it came from, since only the whole pool can confirm its lineage.
 #[derive(Clone, Copy)]
-pub(super) enum Candidate {
-    NamedSibling(EntityId),
-    Direct(EntityId),
+pub(super) struct Candidate {
+    pub(super) id: EntityId,
+    pub(super) from: Option<EntityId>,
+}
+
+impl From<EntityId> for Candidate {
+    fn from(id: EntityId) -> Self {
+        Self { id, from: None }
+    }
 }
 
 struct Sibling {
     reserved: bool,
     named: bool,
     continues: bool,
-}
-
-impl Sibling {
-    fn candidate(&self, child: EntityId) -> Candidate {
-        if self.named {
-            Candidate::NamedSibling(child)
-        } else {
-            Candidate::Direct(child)
-        }
-    }
 }
 
 type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
@@ -64,6 +60,7 @@ pub(in crate::commit) struct Pending {
     /// Only a tentative lender has a pending identity to take back.
     pub(super) lent: BTreeMap<(RowKey, Local), Option<EntityId>>,
     pub(super) settled: Settled,
+    pub(super) transfers: super::transfers::Transfers,
 }
 
 /// The merge each row's slot last settled, kept while the row may return to
@@ -229,8 +226,12 @@ impl Pending {
     ) -> Result<Option<Candidate>, Error> {
         let departures = self.pools.get(&pool).map(|p| &p.departing);
         let s = self.sibling(tx, pool, child, local, plan, departures)?;
-        Ok(crate::kernel::ranked_loan(s.reserved, s.named, s.continues)
-            .then_some(s.candidate(child)))
+        if !crate::kernel::ranked_loan(s.reserved, s.named, s.continues) {
+            return Ok(None);
+        }
+        let lender = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
+        let from = s.named.then_some(lender.subject);
+        Ok(Some(Candidate { id: child, from }))
     }
 
     /// A writer can reclaim its own slot after omitting it for one wave.
@@ -258,10 +259,10 @@ impl Pending {
                     return Ok(None);
                 }
             }
-            return Ok(Some(Candidate::Direct(child)));
+            return Ok(Some(child.into()));
         }
         if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
-            for &child in prior.values() {
+            for (&from, &child) in prior {
                 let s = self.sibling(tx, pool, child, local, plan, departures)?;
                 if crate::kernel::sibling_handoff(
                     self.withdrawn(&child),
@@ -269,7 +270,8 @@ impl Pending {
                     s.named,
                     s.continues,
                 ) {
-                    return Ok(Some(s.candidate(child)));
+                    let from = s.named.then_some(from);
+                    return Ok(Some(Candidate { id: child, from }));
                 }
             }
         }
@@ -406,6 +408,7 @@ impl Pending {
             .and_then(|s| s.rank)
             .map_or(0, |r| r.rank);
         self.outputs.insert(writer.aspect());
+        let lender = self.transfers.release(key, subject, (&local, child));
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;
         // An unrelated loan must not erase a lender's remaining images.
@@ -419,7 +422,15 @@ impl Pending {
             pool.plans.remove(&subject);
         }
         pool.ranks.insert(subject, rank);
-        if !self.fresh.remove(&child) {
+        let fresh = self.fresh.remove(&child);
+        if let Some(lender) = lender {
+            // The holder goes back to the slot it was transferred from,
+            // which may still list it.
+            let rows = pool.departing.entry(local).or_default();
+            if !rows.values().any(|&id| id == child) {
+                rows.insert(lender, child);
+            }
+        } else if !fresh {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
         if let Some(aspect) = tx.schema.address(child.table()).and_then(|k| k.digest)
@@ -472,12 +483,8 @@ impl Pending {
                 gone.extend(self.unclaimed.extract_if(rows, |_, _| true));
             }
         }
-        // A waiting sibling can still take any departure in its pool. Its
-        // own close decides, and the next sweep takes what that leaves.
-        for (key, pool) in &self.pools {
-            if boundary.includes(key.0)
-                && (boundary.running.contains(key) || pool.awaits_siblings())
-            {
+        for key in &boundary.running {
+            if let Some(pool) = self.pools.get(key) {
                 for child in pool.departing.values().flat_map(BTreeMap::values) {
                     self.unclaimed.extend(gone.remove_entry(child));
                 }

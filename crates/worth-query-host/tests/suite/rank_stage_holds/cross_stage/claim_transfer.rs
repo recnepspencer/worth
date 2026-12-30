@@ -2,7 +2,7 @@
 //! publishes into its empty probe. Neither rank 1 input is edited.
 use super::quint_traces::Observation;
 use super::*;
-use worth_query_host::Error;
+use worth_query_host::{Error, PrincipalId, Session};
 
 #[derive(WorthSchema)]
 #[worth(entity="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
@@ -17,16 +17,26 @@ pub struct Studs;
 
 #[derive(WorthProducer)]
 #[worth(producer="assembly.layout",evaluation=fresh,output=u64,reads(Member,Stud),
-    reads_earlier(Peg),required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+    reads_earlier(Peg),required,emits(Stud,Bears),rank=Member::POSITION,owner=Member::FRAME)]
 pub struct Layout;
+
+/// The studs a member's layout currently emits.
+#[derive(WorthSchema)]
+#[worth(relation = "assembly.bears", from = Member, to = Stud)]
+pub struct Bears;
 
 #[derive(WorthProducer)]
 #[worth(producer="assembly.raise",evaluation=fresh,output=u64,reads(Member,Stud,Peg),
     required,emits(Peg),rank=Member::POSITION,owner=Member::FRAME)]
 pub struct Raise;
 
+/// An authored tie to a derived peg. It outlives edits only with the peg.
+#[derive(WorthSchema)]
+#[worth(relation = "assembly.tether", from = Frame, to = Peg, on_delete = detach)]
+pub struct Tether;
+
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Frame, Member))]
+#[worth(action = "assembly.edit", writes(Frame, Member, Tether))]
 pub struct Edit {}
 
 #[derive(WorthNamingScheme)]
@@ -37,6 +47,7 @@ worth_program! {
     pub struct Assembly;
     name:"assembly.frame",
     entities:[Frame,Member,Stud,Peg],
+    relations:[Tether,Bears],
     indexes:[Lengths],
     actions:[Edit],
     producers:[Layout,Raise],
@@ -694,11 +705,202 @@ fn recursive_cuts_wait_for_a_supplier_woken_by_a_settling_name() {
 }
 
 #[test]
+fn a_parent_released_after_the_pool_closed_refuses_the_transfer() {
+    recursive_exchange(Wake::Omission, "q:3=old", "k:1<q#1 n:2<q#2", "q:4=new");
+    recursive_exchange(Wake::Omission, "a:3=a b:4=b", "k:1<a+b", "a:5=c b:6=d");
+}
+
+#[test]
 fn recursive_cuts_keep_a_siblings_holders_when_no_parent_leaves() {
-    for wake in [Wake::Edit, Wake::Raise, Wake::Name] {
+    for wake in [Wake::Edit, Wake::Raise, Wake::Name, Wake::Omission] {
         recursive_exchange(wake, "q:3=old", "k:1<q#1 n:2<q#2", "");
         recursive_exchange(wake, "a:3=a b:4=b", "k:1<a+b", "");
     }
+}
+
+/// One frame's members at the given ranks, all at step 0.
+fn crew<const N: usize>(
+    s: &Session<Assembly>,
+    who: PrincipalId,
+) -> (EntityRef<Frame>, [EntityRef<Member>; N]) {
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let frame = d.insert(Frame { revision: 0 })?;
+        let mut members = Vec::new();
+        for position in (0..).take(N) {
+            members.push(d.insert(Member {
+                frame,
+                position,
+                plan: text(""),
+                pegs: text(""),
+                host: None,
+                after: None,
+                bias: 0,
+            })?);
+        }
+        Ok((frame, members.try_into().unwrap()))
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+fn advance(s: &Session<Assembly>, who: PrincipalId, members: &[EntityRef<Member>], step: u64) {
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        for &member in members {
+            d.set(member, Member::BIAS, step)?;
+        }
+        Ok(())
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+}
+
+/// The stud at each position, with its name.
+fn standing(s: &Session<Assembly>) -> BTreeMap<u64, (EntityRef<Stud>, EntityName)> {
+    let pin = s.pin().unwrap();
+    let rows = pin.query(Studs).unwrap();
+    let studs = rows.rows().iter().map(|row| {
+        let id = row.id().unwrap();
+        let name = pin.name_of(id.id()).unwrap().unwrap();
+        (pin.row(id).unwrap().position, (id, name))
+    });
+    studs.collect()
+}
+
+/// Rank 1 first repeats rank 0's split of `q`. Rank 0's raise then runs it
+/// again with a split of `p`. The sides look alike, so a holder kept from
+/// the first request would carry the wrong parent.
+#[test]
+fn a_rewritten_request_does_not_keep_the_holders_of_its_first_parent() {
+    let watch = Arc::new(OnceLock::new());
+    let watched = watch.clone();
+    let runs = Arc::new(Mutex::new(Vec::new()));
+    let seen = runs.clone();
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (0, 0) => "q:3=old p:4=new",
+                (0, 1 | 2) => "k:1<q#1 n:2<q#2 p:4=new",
+                (1, 3) => {
+                    let frame = r.field(id, Member::FRAME)?;
+                    let raised = has_peg(r, frame, 4)?;
+                    seen.lock().unwrap().push(raised);
+                    if raised {
+                        "k:1<p#1 n:2<p#2"
+                    } else {
+                        "k:1<q#1 n:2<q#2"
+                    }
+                }
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(move |r, id, rows| {
+            // Editing the pegs subscribes this raise to `p`. After that only
+            // the layout's own change wakes it.
+            if r.field(id, Member::PEGS)?.as_str() == "watch"
+                && let Some(&stud) = watched.get()
+                && !r.exists(stud)?
+            {
+                rows.put(
+                    PlanKey::word("p"),
+                    NewPeg {
+                        key: text("p"),
+                        length: 4,
+                    },
+                )?;
+            }
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<2>(&s, who);
+    advance(&s, who, &members, 1);
+    let before = standing(&s);
+    watch.set(before[&4].0).unwrap();
+    // Subscribe the raise to `p`.
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(members[0], Member::PEGS, text("watch"))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    advance(&s, who, &members, 3);
+    let attempts = runs.lock().unwrap();
+    assert_eq!(
+        (attempts.first(), attempts.last()),
+        (Some(&false), Some(&true))
+    );
+    let after = standing(&s);
+    assert_eq!(after.len(), 2);
+    assert_ne!(after[&1], before[&1]);
+    assert_ne!(after[&2], before[&2]);
+    match (s.pin().unwrap())
+        .resolve_name(before[&4].1, NameSelection::AllDescendants)
+        .unwrap()
+    {
+        ResolvedName::Plural(mut live) => {
+            live.sort();
+            let mut sides = [after[&1].0.id(), after[&2].0.id()];
+            sides.sort();
+            assert_eq!(live, sides);
+        }
+        other @ (ResolvedName::Exact(_)
+        | ResolvedName::Retired { .. }
+        | ResolvedName::Ambiguous { .. }) => panic!("{other:?}"),
+    }
+}
+
+/// Rank 0's set also merges `c` and `d`, so it is still pending when rank 2
+/// releases them together with a new `q`. Rank 3 keeps the pool open there.
+#[test]
+fn a_pending_set_keeps_its_transfer_until_the_last_rank_has_run() {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (1, 0) => "q:3=old",
+                (1, 1) => "k:1<q#1 n:2<q#2",
+                (2, 1) => "q:4=new c:5=c d:6=d",
+                (0, 2) => "k:1<q#1 n:2<q#2 m:7<c+d",
+                (3, 2) => "z:9=z",
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<4>(&s, who);
+    advance(&s, who, &members, 1);
+    let before = standing(&s);
+    advance(&s, who, &members, 2);
+    let after = standing(&s);
+    assert_eq!(after.keys().copied().collect::<Vec<_>>(), [1, 2, 7, 9]);
+    assert_ne!(after[&1], before[&1]);
+    assert_ne!(after[&2], before[&2]);
+    let pin = s.pin().unwrap();
+    let live = |at| pin.resolve_name(before[&at].1, NameSelection::AllDescendants);
+    for at in [5, 6] {
+        assert_eq!(live(at).unwrap(), ResolvedName::Exact(after[&7].0.id()));
+    }
+    let ResolvedName::Plural(mut sides) = live(4).unwrap() else {
+        panic!("new parent lost its successors");
+    };
+    sides.sort();
+    let mut expected = [after[&1].0.id(), after[&2].0.id()];
+    expected.sort();
+    assert_eq!(sides, expected);
 }
 
 /// What makes the last rank drop the parents it supplies.
@@ -706,8 +908,11 @@ fn recursive_cuts_keep_a_siblings_holders_when_no_parent_leaves() {
 enum Wake {
     Edit,
     Raise,
-    /// The retirement of a sibling's name, seen only once names settle.
+    /// An explicit retirement of a sibling's name, seen once names settle.
     Name,
+    /// A sibling's name whose row was omitted. It retires only when the pool
+    /// closes, which leaves no round to write the transferred rows again.
+    Omission,
 }
 
 fn recursive_exchange(
@@ -718,6 +923,7 @@ fn recursive_exchange(
 ) {
     let watch = Arc::new(Mutex::new(None));
     let watched = watch.clone();
+    let named = matches!(wake, Wake::Name | Wake::Omission);
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
         .produce_rows::<Layout, Member>(move |r, id, rows| {
@@ -737,9 +943,13 @@ fn recursive_exchange(
                 (2, 3) if retired(r, *watched.lock().unwrap())? == Some(false) => parents,
                 _ => "",
             };
-            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            for slot in
+                lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?
+            {
+                rows.link::<Bears>(id.into(), slot.into())?;
+            }
             let beacon = match (r.field(id, Member::POSITION)?, step) {
-                (1, 0 | 1) if wake == Wake::Name => "z:9=z",
+                (1, 0 | 1) if named => "z:9=z",
                 (1, 2) if wake == Wake::Name => "z:9!",
                 _ => "",
             };
@@ -766,26 +976,7 @@ fn recursive_exchange(
         .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let (members, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position| Member {
-                frame,
-                position,
-                plan: text(""),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            Ok([
-                d.insert(member(0))?,
-                d.insert(member(1))?,
-                d.insert(member(2))?,
-            ])
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+    let (_, members) = crew::<3>(&s, who);
     let advance = |step| {
         s.act::<Edit, _>(Run::Fresh, who, None, |d| {
             // With an indirect wake, no edit schedules the supplier at
@@ -799,10 +990,9 @@ fn recursive_exchange(
             Ok(())
         })
         .and_then(Acted::executed)
-        .unwrap()
     };
-    advance(1);
-    if wake == Wake::Name {
+    advance(1).unwrap();
+    if named {
         let settled = s.pin().unwrap();
         let beacon = settled.query(Studs).unwrap().rows().last().unwrap().id();
         *watch.lock().unwrap() = settled.name_of(beacon.unwrap().id()).unwrap();
@@ -827,7 +1017,13 @@ fn recursive_exchange(
         prior.push(id.id());
     }
     assert_eq!(inputs.len(), parents.split_whitespace().count());
-    advance(2);
+    let outcome = advance(2);
+    if wake == Wake::Omission && !inputs.is_empty() {
+        assert_eq!(outcome.unwrap_err().spec().code, "REL_NAMING");
+        assert_eq!(s.pin().unwrap().commit(), before.commit());
+        return;
+    }
+    outcome.unwrap();
     let after = s.pin().unwrap();
     let mut ids: Vec<_> = after
         .query(Studs)
@@ -840,6 +1036,14 @@ fn recursive_exchange(
         .collect();
     assert_eq!(ids.len(), children.split_whitespace().count());
     ids.sort();
+    let mut borne: Vec<_> = after
+        .neighbors::<Bears>(members[0], 4)
+        .unwrap()
+        .rows()
+        .map(|row| row.id().unwrap().id())
+        .collect();
+    borne.sort();
+    assert_eq!(borne, ids);
     if inputs.is_empty() {
         prior.sort();
         assert_eq!(ids, prior);
@@ -861,6 +1065,92 @@ fn recursive_exchange(
             }
         }
     }
+}
+
+#[test]
+fn a_later_reader_keeps_its_linked_row_when_a_split_moves_to_an_earlier_rank() {
+    moved_under_a_reader("q:3=old", "k:1<q#1 n:2<q#2");
+}
+
+#[test]
+fn a_later_reader_keeps_its_linked_row_when_a_merge_moves_to_an_earlier_rank() {
+    moved_under_a_reader("a:3=a b:4=b", "k:1<a+b");
+}
+
+/// Rank 2 raises a peg only while the first stud exists. Moving the studs
+/// from rank 1 to rank 0 keeps their identity, so the peg must keep its own.
+fn moved_under_a_reader(roots: &'static str, children: &'static str) {
+    let watch = Arc::new(OnceLock::new());
+    let watched = watch.clone();
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (1, 0) => roots,
+                (1, 1 | 2) | (0, 3) => children,
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(move |r, id, rows| {
+            if r.field(id, Member::POSITION)? == 2
+                && r.field(id, Member::BIAS)? == 2
+                && r.exists(*watched.get().unwrap())?
+            {
+                rows.put(
+                    PlanKey::word("p"),
+                    NewPeg {
+                        key: text("p"),
+                        length: 4,
+                    },
+                )?;
+            }
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (frame, members) = crew::<3>(&s, who);
+    // The reader stays at step 2, so only the watched stud can wake it.
+    let studs = || {
+        let pin = s.pin().unwrap();
+        let rows = pin.query(Studs).unwrap();
+        rows.rows()
+            .iter()
+            .map(|row| row.id().unwrap())
+            .collect::<Vec<_>>()
+    };
+    advance(&s, who, &members[1..2], 1);
+    let held = studs();
+    assert_eq!(held.len(), children.split_whitespace().count());
+    watch.set(held[0]).unwrap();
+    advance(&s, who, &members[2..], 2);
+    let peg = || {
+        let pin = s.pin().unwrap();
+        let rows = pin.query(Pegs).unwrap();
+        assert_eq!(rows.rows().len(), 1);
+        rows.rows()[0].id().unwrap()
+    };
+    let raised = peg();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.relate::<Tether>(frame, raised))
+        .and_then(Acted::executed)
+        .unwrap();
+    advance(&s, who, &members[..2], 3);
+    assert_eq!(studs(), held);
+    assert_eq!(peg(), raised);
+    let links: Vec<_> = s
+        .pin()
+        .unwrap()
+        .neighbors::<Tether>(frame, 2)
+        .unwrap()
+        .rows()
+        .map(|row| row.id().unwrap())
+        .collect();
+    assert_eq!(links, [raised]);
 }
 
 #[test]
