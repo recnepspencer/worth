@@ -11,6 +11,11 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("components: drop weak incidence while the endpoint is absent", "relational", "components.rs",
+     "(authored, if present { authored } else { None })",
+     "if present { (authored, authored) } else { (None, None) }"),
+    ("components: validate the owner of an absent endpoint", "relational", "components.rs",
+     "(authored, if present { authored } else { None })", "(authored, authored)"),
     ("components: bridge through a prescribed root", "relational", "components.rs",
      "        active && from_mobile && to_mobile\n", "        active && (from_mobile || to_mobile)\n"),
     ("components: split a redundant ring edge", "relational", "components.rs",

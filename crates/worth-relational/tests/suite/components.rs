@@ -159,6 +159,30 @@ fn deleting_the_least_relabels_every_survivor_and_retracts_incidence() {
 }
 
 #[test]
+fn an_absent_weak_end_keeps_incidence_without_conducting() {
+    let mut graph = Components::default();
+    let (x, y) = (id(1), id(2));
+    let (posting, live) = kernel::link_endpoint(Some(x), false);
+    assert_eq!(live, None);
+    assert_eq!(kernel::link_endpoint(None::<EntityId>, false), (None, None));
+    let mount = Link(
+        row(1),
+        Some(ComponentLink {
+            from: posting,
+            to: Some(y),
+            participates: true,
+        }),
+    );
+    graph.apply([Mobile(x), Mobile(y), link(1, 1, 2, true)]);
+    graph.apply([Remove(x), mount]);
+    assert_eq!(graph.incidences(x).count(), 1);
+    assert_eq!(graph.label(x), None);
+    assert_eq!(graph.label(y), Some(y));
+    graph.apply([Mobile(x)]);
+    assert_eq!(graph.label(y), Some(x));
+}
+
+#[test]
 fn parallel_rows_keep_orientation_through_suppression_and_retargeting() {
     let mut graph = Components::default();
     graph.apply([

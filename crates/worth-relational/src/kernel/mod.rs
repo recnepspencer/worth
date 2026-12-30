@@ -36,7 +36,8 @@ mod split_lineage;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use components::{
-    conducts, edge_phases, partition_change, prefer_member, write_label, EdgePhase, PartitionChange,
+    conducts, edge_phases, link_endpoint, partition_change, prefer_member, write_label, EdgePhase,
+    PartitionChange,
 };
 pub(crate) use deadline::deadline_meet;
 pub(crate) use group_occupancy::{admit_group_birth, group_move, group_ready, group_step};

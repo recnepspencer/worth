@@ -3,6 +3,7 @@
 //! image and a posting under each end, including suppressed and fixed ends.
 use super::{Delta, GroupInputs, Tx};
 use crate::components::{ComponentEdit as Edit, ComponentLink, Components, Load};
+use crate::kernel::link_endpoint;
 use crate::rows::{cell, locate, out_key, sources, targets, Draft, RowKey, SystemCluster};
 use crate::schema::{ComponentInputs, LinkInputs};
 use crate::{Error, RelationEdge};
@@ -110,26 +111,25 @@ impl Frontier<'_> {
         };
         let parent = owner(self.rows, id, link.via)?;
         let mut end = |field| {
-            let Some(value) = self.rows.aspect_cell(id, field)? else {
-                return Ok(None);
+            let (authored, present) = match self.rows.aspect_cell(id, field)?.as_deref() {
+                None => (None, false),
+                Some([Value::Entity(member)]) if member.table() == self.group.row => {
+                    (Some(*member), locate(self.rows, *member)?.is_some())
+                }
+                _ => return Err(Error::Schema("invalid component endpoint")),
             };
-            let [Value::Entity(member)] = value.as_slice() else {
-                return Err(Error::Schema("invalid component endpoint"));
-            };
-            // A weak reference may outlive a deleted member, even when
-            // this link was rewritten in the same transaction.
-            if locate(self.rows, *member)?.is_none() {
-                return Ok(None);
-            };
-            if member.table() != self.group.row
-                || owner(self.rows, *member, self.group.via)? != parent
+            // A restored member must find even an unchanged weak link
+            // through its posting, then pass the owner check again.
+            let (posting, live) = link_endpoint(authored, present);
+            if let Some(member) = live
+                && owner(self.rows, member, self.group.via)? != parent
             {
                 return Err(Error::Law {
                     law: GraphBreach::SamePartition,
                     entity: id,
                 });
             }
-            Ok(Some(*member))
+            Ok(posting)
         };
         Ok(Some(ComponentLink {
             from: end(link.from)?,

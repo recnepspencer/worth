@@ -310,6 +310,42 @@ fn grounded_and_world_mounts_never_bridge_mobile_covers() {
 }
 
 #[test]
+fn reverting_a_bin_deletion_reconnects_its_unchanged_weak_mount() {
+    let (_home, s) = world(&RamDisk::new());
+    let (x, y) = edit(&s, |d| {
+        let depot = d.insert(Depot { number: 1 })?;
+        let bin = |number| Bin {
+            depot,
+            number,
+            grounded: false,
+        };
+        let x = d.insert(bin(1))?;
+        let y = d.insert(bin(2))?;
+        d.insert(Mount {
+            depot,
+            a: Some(x),
+            b: Some(y),
+            active: true,
+        })?;
+        Ok((x, y))
+    });
+    let check_pair = || {
+        let pin = s.pin().unwrap();
+        let island = pin.component_of::<Island>(x).unwrap().unwrap();
+        assert_eq!(pin.component_of::<Island>(y).unwrap(), Some(island));
+        assert_eq!(pin.produced::<Size>(&island).unwrap(), Some(2));
+    };
+    check_pair();
+    edit(&s, |d| d.delete(x));
+    let deleted = s.pin().unwrap();
+    assert_eq!(deleted.component_of::<Island>(x).unwrap(), None);
+    let alone = deleted.component_of::<Island>(y).unwrap().unwrap();
+    assert_eq!(deleted.produced::<Size>(&alone).unwrap(), Some(1));
+    s.branches().revert_commit(deleted.commit()).unwrap();
+    check_pair();
+}
+
+#[test]
 fn a_link_cannot_join_bins_of_another_owner() {
     let (_home, s) = world(&RamDisk::new());
     let a = chain(&s, 1, false)[0];
