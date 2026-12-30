@@ -104,6 +104,11 @@ REFUSAL_INPUTS = (
     "crates/worth-query-decl/src/verdict.rs",
     "crates/worth-relational/src/kernel/refusal_verdict.rs",
 )
+COMPONENT_INPUTS = (
+    "crates/worth-relational/src/components.rs",
+    "crates/worth-relational/src/kernel/components.rs",
+    "crates/worth-relational/tests/suite/components.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -379,6 +384,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         "crates/worth-ptree/src/folded.rs",
         "crates/worth-value/src/summary.rs",
         "crates/worth-value/src/summary/exact_sum/",
+        *COMPONENT_INPUTS,
         "crates/worth-macros/src/key.rs",
         "crates/worth-query-decl/src/key.rs",
         "crates/worth-query-decl/src/pending.rs",
@@ -418,7 +424,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
              if every_track or track in registered or touches(changed, claims)]
-    if touches(changed, REFUSAL_INPUTS) and "relational" not in verus:
+    if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS) and "relational" not in verus:
         verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:

@@ -27,6 +27,8 @@ DEAD_EXPORT_ALLOW = {
             "typed producer failures and disclosure for the pending host materialization cutover"),
         **dict.fromkeys(("FoldEvidence", "FoldLine", "FoldNode", "RelationFold"),
             "GU Spec 3 Phase 5B installs the relation fold driver on the question engine"),
+        **dict.fromkeys(("ComponentEdge", "ComponentEdit", "ComponentLink", "ComponentRepair", "Components"),
+            "GU Spec 3 Phase 6A partition engine for the Phase 6B component subject adapter"),
         **dict.fromkeys((
             "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),

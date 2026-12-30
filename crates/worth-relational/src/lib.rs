@@ -23,6 +23,7 @@
 mod approval;
 mod authors;
 mod commit;
+mod components;
 mod constraints;
 mod derived;
 mod effects;
@@ -56,6 +57,7 @@ pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
+pub use components::{ComponentEdge, ComponentEdit, ComponentLink, ComponentRepair, Components};
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
