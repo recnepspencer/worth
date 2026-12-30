@@ -23,6 +23,17 @@ LINE_MUTANTS = (
 )
 
 
+COMPOSITION_MUTANTS = (
+    ("drop an empty probe from the selection", "empty with probed := true", "empty with probed := false"),
+    ("record a different field", ".fields (· == i)", ".fields (· == i + 1)"),
+    ("forget a recorded column", "q.cells.find?", "q.cells.tail.find?"),
+    ("compare merge to target only", "edge q (head issued s) w", "edge q (head issued t) w"),
+    ("skip the asking edge", ".edit (edge q (head issued p) w)", ".edit (edge q w w)"),
+    ("collapse absence into zero", "| some n => n + 1", "| some n => n"),
+    ("omit area history", "| .region => .area", "| .region => .other"),
+)
+
+
 CASE_MUTANTS = (
     ("ignore changed output", "b.producer, b.diameter,", "b.producer, 0,"),
     ("include branch head", "b.producer, b.diameter,", "b.producer + b.head, b.diameter,"),
@@ -48,6 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for module, witness, mutants in (
         ("FrozenClass", "write_vector", MUTANTS),
         ("AnswerLine", "line_vector", LINE_MUTANTS),
+        ("AnswerComposition", "composition_vector", COMPOSITION_MUTANTS),
         ("ApprovedCase", "case_vector", CASE_MUTANTS),
     ):
         file = project / f"{module}.lean"
@@ -64,5 +76,5 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise SystemExit(f"{label} lacked a vector counterexample\n{log}")
             print(f"killed: {label}")
         file.write_text(original)
-    total = len(MUTANTS) + len(LINE_MUTANTS) + len(CASE_MUTANTS)
+    total = len(MUTANTS) + len(LINE_MUTANTS) + len(COMPOSITION_MUTANTS) + len(CASE_MUTANTS)
     print(f"{total}/{total} killed by counterexamples")

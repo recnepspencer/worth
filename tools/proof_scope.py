@@ -45,6 +45,7 @@ every file a track names exists, every kernel root exists with a resolvable
 module closure, and every `crates/worth-<name>` a proof names is a crate in
 the tree. Split tracks must agree with their runners on the part list, and
 the relational and store parts must cover each full-table call exactly once.
+Concrete Quint modules and witness predicates must have CI runner rows.
 Every proof must open with an `Assumptions & Code-Path Map` ledger, and every Rust
 file and item a proof cites must exist (`tools/proof_ledger.py`), so a change
 that moves or deletes modelled Rust must repair the proofs that name it.
@@ -170,7 +171,7 @@ MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/memo/stored.rs",
     "crates/worth-query-host/src/read/memo/",
     "crates/worth-query-host/src/memo/stored.rs",
-    "crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs",
     "crates/worth-query-host/tests/suite/footprint_memo/selection.rs",
 )
 MERGE_REVIEW_INPUTS = (
@@ -446,12 +447,69 @@ def composition_sources(project: str) -> list[pathlib.Path]:
             for lib in libs if "srcDir" in lib]
 
 
+def quint_calls(workflow: str) -> list[list[str]]:
+    """Read the actual workflow batches and the argument tables of invoked suites."""
+    from quint import run_batch
+    calls = []
+    for body in re.findall(r"^ +python3 (?:-B )?tools/quint/run_batch\.py <<'EOF'\n(.*?)\n +EOF", workflow, re.M | re.S):
+        calls.extend(run_batch.parse_calls(body))
+    for track, path in {**QUINT_RUNNERS, "async": "proofs/quint/check_models.py"}.items():
+        if re.search(rf"^ *(?:run: )?python3 (?:-B )?{re.escape(path)}\b", workflow, re.M):
+            suite = load_tool(f"{track}_calls", path)
+            calls.extend(suite.calls() if track == "async" else (row[3] for row in suite.rows()))
+    return calls
+
+
+def quint_coverage(models: dict[pathlib.Path, str], calls: list[list[str]]) -> list[str]:
+    """Every concrete configuration runs, and every witness runs on its own model.
+
+    A mutant is a configuration like production, with no naming convention.
+    Require a row for every leaf module. Follow imports for witnesses because
+    Host and Store instantiate their models in separate configuration files.
+    """
+    imports = {}
+    witnesses = set()
+    for path, source in models.items():
+        code = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.S)
+        modules = re.split(r"\bmodule\s+(\w+)\s*\{", code)
+        for name, body in zip(modules[1::2], modules[2::2]):
+            key = (path, name)
+            imports[key] = set()
+            for dep, origin in re.findall(
+                    r'\bimport\s+(\w+)(?:\s*\(.*?\))?\s*(?:\.\*|as\s+\w+)(?:\s+from\s+"([^"]+)")?',
+                    body, re.S):
+                target = (path.parent / (origin + ".qnt")).resolve() if origin else path
+                imports[key].add((target, dep))
+            for prop in re.findall(r"\bval\s+(witness\w+)\b", body):
+                witnesses.add((key, prop))
+
+    missing = set(imports).difference(*imports.values())
+    production = {(ROOT / row[1], row[2]) for row in calls if row[0] == "check"}
+    for mode, spec, module, *args in calls:
+        path = ROOT / spec
+        if mode == "trace":
+            module = args[args.index("--module") + 1] if "--module" in args else path.stem
+        key = (path, module)
+        if mode in ("check", "refute", "trace"):
+            missing.discard(key)
+        elif mode == "witness" and key in production:
+            for owner in {key} | imports.get(key, set()):
+                witnesses.discard((owner, args[0]))
+    return ([f"{p.relative_to(ROOT)}: module {m} lacks a CI check, refute or trace row"
+             for p, m in sorted(missing)] +
+            [f"{p.relative_to(ROOT)}: {m}.{w} lacks a CI witness row"
+             for (p, m), w in sorted(witnesses)])
+
+
 def drift() -> list[str]:
     """Every way the tree has drifted from this selector's tables."""
     problems: list[str] = []
     for path in RANKED_COHORT_INPUTS + SPLIT_INPUTS:
         if not (ROOT / path).is_file():
             problems.append(f"Settlement contract names missing `{path}`")
+    for path in MEMO_SELECTION_INPUTS:
+        if not (ROOT / path).exists():
+            problems.append(f"missing memo selection input `{path}`")
     claimed: dict[pathlib.Path, list[str]] = {}
     for track, claims in QUINT_TRACKS.items():
         for claim in claims:
@@ -468,6 +526,9 @@ def drift() -> list[str]:
             if len(owners) != 1:
                 problems.append(f"`{path.relative_to(ROOT)}` belongs to {len(owners)} Quint tracks "
                                 f"{owners}; add it to exactly one in QUINT_TRACKS")
+    texts = proof_texts()
+    models = {ROOT / p: text for p, text in texts.items() if p.endswith(".qnt")}
+    problems += quint_coverage(models, quint_calls((ROOT / WORKFLOW_INPUTS[0]).read_text(encoding="utf-8")))
     # Directory ownership alone cannot catch an ITF fixture omitted from
     # the Store replay table. Each trace must also reach the runner once.
     store = load_tool("store_models", "proofs/quint/store/check_models.py")
@@ -519,7 +580,7 @@ def drift() -> list[str]:
     for crate in sorted(named_crates(proof_files)):
         if not (ROOT / crate).is_dir():
             problems.append(f"a proof names `{crate}`, which is not a crate in the tree")
-    return problems + proof_ledger.ledger_drift(proof_texts(), proof_ledger.Tree.read(ROOT), traces)
+    return problems + proof_ledger.ledger_drift(texts, proof_ledger.Tree.read(ROOT), traces)
 
 
 def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]) -> bool:
@@ -564,8 +625,13 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
                 "crates/worth-query-host/src/read/group.rs",
             ))):
         lean.append("composition/reduced_disclosure")
-    if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
-        lean.append("HostSoundness")
+    if touches(changed, MEMO_SELECTION_INPUTS):
+        for project in ("HostSoundness", "composition/durable_answers"):
+            if project not in lean:
+                lean.append(project)
+    if touches(changed, COMPONENT_INPUTS + FOLD_INPUTS + ("crates/worth-query-host/tests/suite/stockroom/zones.rs",)):
+        if "composition/asked_answers" not in lean:
+            lean.append("composition/asked_answers")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
         lean.append("merge_candidate")
     if touches(changed, REFUSAL_INPUTS) and "composition/stopped_attempt" not in lean:

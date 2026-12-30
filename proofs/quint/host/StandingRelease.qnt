@@ -26,7 +26,7 @@ module StandingProtocol {
     s' = advance(s, op)
   }
   val NoMissedGate = s.event == "fastForward" implies s.admitted == not(s.broken)
-  val ColdRefusal = s.event == "fastForward" and s.cold and s.unrelated and not(s.admitted)
+  val witnessColdRefusal = s.event == "fastForward" and s.cold and s.unrelated and not(s.admitted)
 }
 module ChangedOnly {
   import StandingProtocol(FULL = false).*

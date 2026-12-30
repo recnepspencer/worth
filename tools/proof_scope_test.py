@@ -40,6 +40,24 @@ class ProofScope(unittest.TestCase):
             for source in scope.composition_sources(project):
                 self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
 
+    def test_missing_quint_rows_and_memo_paths_fail_drift(self):
+        workflow = (scope.ROOT / scope.WORKFLOW_INPUTS[0]).read_text()
+        calls = scope.quint_calls(workflow)
+        # Discovery also has a witnessWait. Keep it registered.
+        omitted = {"RedirectLease", "witnessCleanup", "witnessWait", "witnessWave"}
+        remaining = [row for row in calls if omitted.isdisjoint(row) or row[2] == "DeferredRefusal"]
+        # A mutant witnessing the same predicate must not satisfy production.
+        remaining.append(["witness", "proofs/quint/jobs/external_admission.qnt",
+                          "KeepOrphan", "witnessCleanup"])
+        stale = "crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs"
+        with patch.object(scope, "quint_calls", return_value=remaining), \
+             patch.object(scope, "MEMO_SELECTION_INPUTS", (*scope.MEMO_SELECTION_INPUTS, stale)), \
+             patch.object(scope.proof_ledger, "ledger_drift", return_value=[]):
+            problems = scope.drift()
+        self.assertEqual(len(problems), len(omitted) + 1, problems)
+        for name in omitted | {stale}:
+            self.assertTrue(any(name in problem for problem in problems), problems)
+
     def test_reference_imports_cover_the_shared_settlement_contracts(self):
         lean, verus, quint = scope.select(["crates/worth-relational/src/commit/emissions/import.rs"])
         self.assertTrue({"relational", "composition/reference_cohort", "merge_candidate"} <= set(lean))

@@ -16,3 +16,7 @@ srcDir = "../../relational"
 [[lean_lib]]
 name = "Reduction"
 srcDir = "../../relational"
+
+[[lean_lib]]
+name = "Components"
+srcDir = "../../relational"

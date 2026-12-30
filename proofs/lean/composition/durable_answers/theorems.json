@@ -2,9 +2,18 @@
   "imports": [
     "FrozenClass",
     "AnswerLine",
+    "AnswerComposition",
     "ApprovedCase"
   ],
   "theorems": [
+    {
+      "name": "AnswerComposition.current_answer_matches_question",
+      "type": "open AnswerComposition AnswerLine DynamicReads in ∀ (q : Question) (issued : Image) (h : History) (run : List (Option Nat) → Nat) (now deadline : Nat), verdict (project q issued h) now deadline = .current → now < deadline ∧ run (q.cells.map issued) = run (q.cells.map (head issued h))"
+    },
+    {
+      "name": "AnswerComposition.composition_vector",
+      "type": "open AnswerComposition AnswerLine in composed = lineVector ∧ differs (edge q startImage noProbe) = true"
+    },
     {
       "name": "FrozenClass.frozen_class_is_constant",
       "type": "open FrozenClass in ∀ (w : WriteKind) (a b : Image) (root : Nat), Step w a b → (a.frozen root = true ∨ b.frozen root = true) → Constant a b root"
