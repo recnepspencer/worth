@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::ReadView;
+use worth_authz::DisclosedOptional;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId};
 use worth_value::Value;
@@ -394,20 +395,25 @@ impl<'a, L: FoldDisclosure> RelationFold<'a, L> {
     }
 }
 
+/// `None` when the reader may not observe one of `fields`. A field it may
+/// observe always holds one value, so an empty one is a fault.
 fn projection(
     view: &ReadView,
     id: EntityId,
     fields: &[SchemaAspectId],
 ) -> Result<Option<Vec<Value>>, Error> {
-    let mut values = Vec::with_capacity(fields.len());
-    for &aspect in fields {
-        let row = view.get(id, aspect)?.ok_or(MISSING)?;
-        let Some(value) = row.field(0).and_then(|f| f.value()) else {
-            return Ok(None);
-        };
-        values.push(value.clone());
-    }
-    Ok(Some(values))
+    let (_, cells) = view.fields(id, fields)?.ok_or(MISSING)?;
+    cells
+        .into_iter()
+        .map(|cell| match cell {
+            DisclosedOptional::Present(values) => match values.as_ref() {
+                [value] => Ok(Some(value.clone())),
+                _ => Err(MISSING),
+            },
+            DisclosedOptional::Withheld => Ok(None),
+            DisclosedOptional::Absent => Err(MISSING),
+        })
+        .collect()
 }
 
 impl<S: WorthSummary> FoldEvidence<Vec<Value>, Vec<Value>, S> {
