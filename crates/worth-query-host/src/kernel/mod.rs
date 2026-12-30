@@ -18,7 +18,7 @@ use vstd::prelude::*;
 mod verus_macros;
 
 mod child_cutoff;
-pub(crate) use child_cutoff::{child_cutoff, stage_answer, Cut};
+pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
 mod frozen;
 mod pacer_kernel;
 pub(crate) use frozen::member_guard;

@@ -8,7 +8,7 @@ use super::super::{
     stats, Evidence, MemoDisclosure, PinnedCore, Reading,
 };
 use super::{charge, decode, encode, Error, Question, Reply, Work, WorthRecipe};
-use crate::kernel::{child_cutoff, stage_answer, Cut};
+use crate::kernel::{child_cutoff, retain_answer, Cut, Retention};
 use crate::memo::{
     stored::{self, Demand, MemoBinding},
     Cached, Demands, Reservation,
@@ -237,9 +237,9 @@ impl<'a> Engine<'a> {
                 Progress::Child(child) => child,
                 Progress::Done(answer) => {
                     active.remove(&id);
-                    if answer.covered {
-                        self.done.insert(id, answer.clone());
-                    }
+                    // Validation and a rerun share the same answer even when
+                    // it cannot leave this engine. Keep its coverage with it.
+                    self.done.insert(id, answer.clone());
                     returned = Some(answer);
                     continue;
                 }
@@ -386,15 +386,19 @@ impl<'a> Engine<'a> {
         req: &Request,
         cached: Arc<Cached>,
         origin: Origin,
-        mut covered: bool,
+        covered: bool,
     ) -> Result<Progress, Error> {
         let pin = &self.root.pinned;
         let view = self.disclosure.relying(pin, &cached)?;
         let authorized = view.is_some() && self.disclosure.current(pin)?;
         let stop = charge(self.work, 0, 0).err();
-        if child_cutoff(authorized, stop.is_some(), false, true, true, true) != Cut::Release {
-            return Err(stop.unwrap_or(Error::ReleaseUnavailable));
-        }
+        let step = child_cutoff(authorized, stop.is_some(), false, true, true, true);
+        let mut covered = match retain_answer(step, covered && !self.disclosure.fenced_by_another())
+        {
+            Retention::Discard => return Err(stop.unwrap_or(Error::ReleaseUnavailable)),
+            Retention::Local => false,
+            Retention::Covered => true,
+        };
         let view = view.ok_or(Error::ReleaseUnavailable)?;
         view.collect_selected(cached.deadline_rows.iter().copied())?;
         self.released.cached.push(view);
@@ -405,11 +409,7 @@ impl<'a> Engine<'a> {
             self.hits
                 .push((req.decl, req.question.clone(), cached.from));
         }
-        covered &= !self.disclosure.fenced_by_another();
-        if !matches!(origin, Origin::Current)
-            && !pin.is_attempt()
-            && stage_answer(stop.is_none(), covered)
-        {
+        if covered && !matches!(origin, Origin::Current) && !pin.is_attempt() {
             let reservation = pin.core.memo.lock()?.reserve(
                 cached.units(),
                 cached.answer_bytes(),

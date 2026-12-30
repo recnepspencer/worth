@@ -14,6 +14,12 @@ verus_items! {
         Rebuild,
         Release,
     }
+
+    pub(crate) enum Retention {
+        Discard,
+        Local,
+        Covered,
+    }
 }
 
 verus_fn! {
@@ -45,13 +51,22 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// The staging boundary. A child covered by this atomic batch is as
-    /// durable as one saved earlier. A failed settlement stages nothing.
-    pub(crate) fn stage_answer(answered: bool, children_covered: bool) -> (save: bool);
+    /// Every released answer can be recalled inside this settlement.
+    /// Only a covered answer may also be staged for other settlements.
+    /// Coverage includes children saved earlier or in the same batch.
+    pub(crate) fn retain_answer(step: Cut, covered: bool) -> (keep: Retention);
     ensures {
-        save <==> answered && children_covered,
+        keep != Retention::Discard <==> step == Cut::Release,
+        keep == Retention::Local <==> step == Cut::Release && !covered,
+        keep == Retention::Covered <==> step == Cut::Release && covered,
     }
     body {
-        answered && children_covered
+        if !matches!(step, Cut::Release) {
+            Retention::Discard
+        } else if covered {
+            Retention::Covered
+        } else {
+            Retention::Local
+        }
     }
 }

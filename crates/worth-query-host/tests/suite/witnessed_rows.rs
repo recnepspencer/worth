@@ -2,6 +2,7 @@
 //! all three. To anyone else every door answers as if it never settled.
 
 mod access_table;
+mod asked;
 mod authored;
 mod coverage;
 mod live_pages;

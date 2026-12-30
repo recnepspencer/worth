@@ -477,7 +477,9 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("query_host: keep asking after a change", "query_host", "child_cutoff.rs",
      "else if equal {", "else if true {"),
     ("query_host: store Stop as answer", "query_host", "child_cutoff.rs",
-     "        answered && children_covered\n", "        children_covered\n"),
+     "if !matches!(step, Cut::Release) {", "if !matches!(step, Cut::Release | Cut::Abort) {"),
     ("query_host: save parent before children", "query_host", "child_cutoff.rs",
-     "        answered && children_covered\n", "        answered\n"),
+     "else if covered {", "else if true {"),
+    ("query_host: require coverage for settlement-local recall", "query_host", "child_cutoff.rs",
+     "if !matches!(step, Cut::Release) {", "if !matches!(step, Cut::Release) || !covered {"),
 ]
