@@ -1,0 +1,232 @@
+//! A merge can emit a proposal that neither parent has ever indexed.
+use super::fixture::{config, principal, Ordinal, OWNER};
+use std::sync::{Arc, Mutex};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Acted, BranchProtection, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Value, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "example.definition")]
+pub struct Definition {
+    pub active: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="example.contribution", disclosed_with=Definition)]
+pub struct Contribution {
+    pub definition: EntityRef<Definition>,
+    pub left: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="example.proposal", disclosed_with=Definition, via=definition, local_key=Ordinal)]
+pub struct Proposal {
+    pub definition: EntityRef<Definition>,
+    pub posting: i64,
+    pub group: u64,
+    pub area: SpatialBox<2>,
+    pub tags: std::collections::BTreeSet<i64>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index="example.intervals", on=Proposal, interval(posting,posting))]
+pub struct Intervals;
+#[derive(WorthManagedIndex)]
+#[worth(index="example.starts", on=Proposal, ordered(posting,group))]
+pub struct Starts;
+#[derive(WorthMultikeyIndex)]
+#[worth(index="example.areas", on=Proposal, spatial(group; area))]
+pub struct Areas;
+#[derive(WorthManagedIndex)]
+#[worth(index="example.positions", on=Proposal, ordered(posting))]
+pub struct Positions;
+#[derive(WorthMultikeyIndex)]
+#[worth(index="example.tags", on=Proposal, each(tags))]
+pub struct Tags;
+
+#[derive(WorthProducer)]
+#[worth(producer="example.scatter", evaluation=fresh, output=bool, required,
+        reads(Contribution,Definition), emits(Proposal))]
+pub struct Scatter;
+#[derive(WorthProducer)]
+#[worth(producer="example.shared", evaluation=fresh, output=bool, required, reads(Definition,Proposal))]
+pub struct Shared;
+#[derive(WorthProducer)]
+#[worth(producer="example.agreement", evaluation=fresh, output=bool, required,
+        reads(Definition,Proposal), uses(Shared))]
+pub struct Agreement;
+#[derive(WorthAction)]
+#[worth(action = "example.edit", writes(Contribution, Definition))]
+pub struct Edit {}
+
+// Its footprint enables preview filtering even though this table is empty.
+#[derive(WorthSchema)]
+#[worth(entity="example.other", disclosed_with=Definition)]
+pub struct Other {
+    pub definition: EntityRef<Definition>,
+    pub rank: u64,
+}
+#[derive(WorthProducer)]
+#[worth(producer="example.extra", evaluation=fresh, output=u64, reads(Other), required,
+        rank=Other::RANK, owner=Other::DEFINITION)]
+pub struct Extra;
+
+worth_program! {
+    pub struct Buckets;
+    name:"buckets",
+    entities:[Other,Contribution,Definition,Proposal],
+    indexes:[Intervals,Starts,Areas,Positions,Tags],
+    actions:[Edit],
+    producers:[Extra,Scatter,Shared,Agreement],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Clone, Copy)]
+enum Probe {
+    Interval,
+    Ordered,
+    Spatial,
+    Position,
+    Tag,
+}
+
+fn review(probe: Probe) {
+    let peers = move |r: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Proposal>| {
+        let owner = r.field(id, Proposal::DEFINITION)?;
+        let posting = r.field(id, Proposal::POSTING)?;
+        match probe {
+            Probe::Interval => {
+                r.probe_owned::<Intervals>(owner, &IndexProbe::Stab(Value::Int(posting)))
+            }
+            Probe::Ordered => r.probe_owned::<Starts>(
+                owner,
+                &IndexProbe::pred([Value::Int(posting), Value::UInt(2)]),
+            ),
+            Probe::Position => {
+                r.probe_owned::<Positions>(owner, &IndexProbe::pred([Value::Int(posting + 1)]))
+            }
+            Probe::Tag => r.probe_owned::<Tags>(owner, &IndexProbe::Exact(Value::Int(posting))),
+            Probe::Spatial => {
+                let area = r.field(id, Proposal::AREA)?;
+                r.probe_owned::<Areas>(owner, &IndexProbe::overlapping_in(1u64, area).unwrap())
+            }
+        }
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let runs = calls.clone();
+    let disk = RamDisk::new();
+    let home = Home::<Buckets>::builder(RamMedia::new(&disk), config())
+        .footprint(Other::RANK, |rank| {
+            worth_query_decl::Footprint::Keys(vec![rank])
+        })
+        .produce::<Extra, Other>(|r, id| r.field(id, Other::RANK))
+        .produce_rows::<Scatter, Contribution>(|r, id, rows| {
+            let left = r.field(id, Contribution::LEFT)?;
+            let def = r.field(id, Contribution::DEFINITION)?;
+            // The right proposal moves from 9 to 7 only when both edits meet.
+            let posting = if left || r.field(def, Definition::ACTIVE)? {
+                7
+            } else {
+                9
+            };
+            // The left contribution also owns a disjoint bucket at 11.
+            for p in std::iter::once(posting).chain(left.then_some(11)) {
+                let x = f64::from(p);
+                let area = SpatialBox::new([x, 0.0], [x + 0.25, 1.0]).unwrap();
+                let posting = i64::from(p);
+                rows.put(
+                    Ordinal(posting),
+                    NewProposal {
+                        posting,
+                        group: 1,
+                        tags: [posting].into(),
+                        area,
+                    },
+                )?;
+            }
+            Ok(true)
+        })
+        .produce::<Shared, Proposal>(move |r, id| {
+            let shared = peers(r, id)?.len() > 1;
+            let posting = r.field(id, Proposal::POSTING)?;
+            runs.lock().unwrap().push((posting, shared));
+            Ok(shared)
+        })
+        .produce::<Agreement, Proposal>(move |r, id| {
+            let members = peers(r, id)?;
+            for &peer in &members {
+                assert_eq!(
+                    r.produced::<Shared, _>(peer)?,
+                    Some(members.len() > 1),
+                    "all members must agree on the current bucket"
+                );
+            }
+            Ok(true)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let actor = home.session(principal(&home, "author", OWNER)).unwrap();
+    home.governance()
+        .protect(MAIN, BranchProtection::open())
+        .unwrap();
+    let (definition, _) = actor
+        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
+            d.insert(Definition { active: false })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let source = actor.branches().create("other").unwrap();
+    for (branch, left) in [(MAIN, true), (source, false)] {
+        actor.branches().switch(branch).unwrap();
+        actor
+            .act::<Edit, _>(Run::Fresh, definition.id(), None, |d| {
+                if left {
+                    d.put(definition, Definition { active: true })?;
+                }
+                d.insert(Contribution { definition, left })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    }
+    actor.branches().switch(MAIN).unwrap();
+    assert!(calls.lock().unwrap().contains(&(11, false)));
+    calls.lock().unwrap().clear();
+    let plan = actor.branches().review(source).unwrap();
+    assert!(plan.conflicts().is_empty());
+    let calls = calls.lock().unwrap();
+    assert!(calls.contains(&(7, true)), "the merge must see both peers");
+    assert!(
+        !calls.iter().any(|&(p, _)| p == 11),
+        "an unchanged bucket must reuse its answer"
+    );
+}
+
+#[test]
+fn new_interval_peer_invalidates_an_existing_reader_during_merge_review() {
+    review(Probe::Interval);
+}
+
+#[test]
+fn new_ordered_tie_invalidates_an_existing_reader_during_merge_review() {
+    review(Probe::Ordered);
+}
+
+#[test]
+fn new_spatial_overlap_invalidates_an_existing_reader_during_merge_review() {
+    review(Probe::Spatial);
+}
+
+#[test]
+fn direct_ordered_keys_track_new_ties_during_merge_review() {
+    review(Probe::Position);
+}
+
+#[test]
+fn multikey_postings_track_new_peers_during_merge_review() {
+    review(Probe::Tag);
+}
