@@ -107,9 +107,9 @@ pub use program::{
     Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
     Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
     PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
-    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Relation, Rule, ScopeKind, Settled,
-    SettledDecl, SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthSettledRow,
+    QueryAccessPlan, QueryBound, QuerySource, Reach, Read, ReadAt, ReadSlot, ReadsField, Record,
+    Relation, Rule, ScopeKind, Settled, SettledDecl, SettledKey, SettledRef, ValueRange,
+    WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,
@@ -128,8 +128,8 @@ pub use worth_macros::{
     worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
     WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthReferenceGate, WorthSchema,
-    WorthSettledRow,
+    WorthProjection, WorthQuery, WorthReach, WorthReads, WorthRecord, WorthReferenceGate,
+    WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

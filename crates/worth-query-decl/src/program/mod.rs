@@ -2,6 +2,8 @@
 //! and accepts, assembled and checked as a whole.
 
 mod access;
+mod capabilities;
+pub use capabilities::{Read, ReadAt, ReadSlot, ReadsField, WorthReadSet};
 mod assemble;
 mod assembled;
 mod bounds;

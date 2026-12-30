@@ -42,6 +42,7 @@ mod suite {
     mod projected_reads;
     mod query_access;
     mod query_plan;
+    mod read_capabilities;
     mod reference_posture;
     mod relation_rule_assembly;
     mod relation_rules;

@@ -63,6 +63,7 @@ mod program;
 mod projection;
 mod query;
 mod reach;
+mod reads;
 mod record;
 
 /// A bounded reachability query over one precedence family.
@@ -231,4 +232,10 @@ pub fn worth_part(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
     emit(program::expand(input, program::Kind::Whole))
+}
+
+/// A reusable set of producer inputs.
+#[proc_macro_derive(WorthReads, attributes(worth))]
+pub fn worth_reads(input: TokenStream) -> TokenStream {
+    emit(reads::derive(parse_macro_input!(input as DeriveInput)))
 }
