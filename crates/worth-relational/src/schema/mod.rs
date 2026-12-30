@@ -87,6 +87,7 @@ struct Catalog {
     footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
     indexes: Vec<IndexDecl>,
+    named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
