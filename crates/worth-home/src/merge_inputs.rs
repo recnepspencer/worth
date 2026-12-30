@@ -35,6 +35,9 @@ pub(super) struct MergeInputs {
     pub(super) bases: Vec<RowSpace>,
     pub(super) source: RowSpace,
     pub(super) authored: BTreeSet<EntityId>,
+    /// Proposal and authority checks need the union against all bases,
+    /// including deletions. Slot import tests each reference against the
+    /// live source and every base before treating it as an arrival.
     pub(super) source_keys: BTreeSet<RowKey>,
     pub(super) keys: BTreeSet<RowKey>,
 }

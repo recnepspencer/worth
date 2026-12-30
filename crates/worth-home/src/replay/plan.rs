@@ -82,9 +82,12 @@ impl Home {
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
         let writes = node.writes.load()?;
-        let mut keys = (writes.iter().filter(|write| !write.restamped))
+        // Only the commit's own writes can bring an emitted row. Counter
+        // reconciliation and bundle choices can add keys for inspection.
+        let patch: BTreeSet<_> = (writes.iter().filter(|write| !write.restamped))
             .map(|write| write.key)
             .collect();
+        let mut keys = patch.clone();
         let shared = SharedCounters::replay(
             &root.graph,
             tx.opening_ref().head,
@@ -201,8 +204,7 @@ impl Home {
         let merged = self.three_way_on(
             &mut tx,
             Changes::from_bases(rows.0, rows.1),
-            // Replay selects only the patch. There are no target-only keys.
-            (&keys, &keys),
+            (&keys, &patch),
             (choices, &BTreeSet::new()),
             shared,
             crate::merge_inputs::Planning::Replay(cleanup),

@@ -45,7 +45,9 @@ pub(crate) use idempotency::{
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use name_batch::{admit_entity_batch, admit_entity_rebirth};
 pub(crate) use posture::{reach_step, window, Window};
-pub(crate) use settlement::{population_ready, record_departure, source_arrival, strict_input};
+pub(crate) use settlement::{
+    population_ready, reached_by_source, record_departure, source_arrival, strict_input,
+};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };

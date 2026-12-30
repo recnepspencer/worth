@@ -4,7 +4,7 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
-use crate::kernel::source_arrival;
+use crate::kernel::{reached_by_source, source_arrival};
 use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
@@ -21,8 +21,8 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
-    /// Slots reached from source writes, by writer and mapped child.
-    /// Target-only references need remapping but give no prior ownership.
+    /// Slots reached from live source assertions, by writer and mapped child.
+    /// Other references need remapping but give no prior ownership.
     arrived: BTreeSet<RowKey>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
@@ -85,10 +85,10 @@ impl Tx {
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         // Resolve source chains first. Otherwise a target-only reference
         // can cache an ancestor in ids before a source write reaches it.
-        let refs = references(keys, source_keys, source)?;
-        let written = refs.iter().filter(|(_, reached)| **reached);
-        let target_only = refs.iter().filter(|(_, reached)| !**reached);
-        for (&start, &from_source) in written.chain(target_only) {
+        let refs = references(keys, source_keys, (bases, source))?;
+        let arriving = refs.iter().filter(|(_, reached)| **reached);
+        let remapped = refs.iter().filter(|(_, reached)| !**reached);
+        for (&start, &from_source) in arriving.chain(remapped) {
             let mut id = start;
             let mut chain = Vec::new();
             while !self.imported.ids.contains_key(&id) {
@@ -249,26 +249,40 @@ fn superseded(
     Ok(true)
 }
 
+/// Evaluate arrival on the referencing row. An added edge can bring a
+/// child whose own slot has not changed. A removed edge still needs its
+/// endpoints translated, but cannot establish their ownership.
 fn references(
     keys: &BTreeSet<RowKey>,
-    source_keys: &BTreeSet<RowKey>,
-    source: &RowSpace,
+    patch: &BTreeSet<RowKey>,
+    (bases, source): (&[RowSpace], &RowSpace),
 ) -> Result<BTreeMap<EntityId, bool>, Error> {
     let mut refs = BTreeMap::new();
     for key in keys {
-        let source_written = source_keys.contains(key);
+        let owner = key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE;
+        let edge = Edge::from_row_or_name(key);
+        if !owner && edge.is_none() && !key.bundled() && !is_lineage_row(key) {
+            continue;
+        }
+        let row = source.get(key)?;
+        let mut differs = true;
+        for base in bases {
+            if row == base.get(key)? {
+                differs = false;
+                break;
+            }
+        }
+        let arrives = source_arrival(patch.contains(key), row.is_some(), differs);
         let mut record = |id| {
             let reached = refs.entry(id).or_default();
-            *reached = source_arrival(*reached, source_written);
+            *reached = reached_by_source(*reached, arrives);
         };
-        if key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE {
+        if owner {
             record(key.item());
-        } else if let Some(edge) = Edge::from_row_or_name(key) {
+        } else if let Some(edge) = edge {
             record(edge.from);
             record(edge.to);
-        } else if (key.bundled() || is_lineage_row(key))
-            && let Some(row) = source.get(key)?
-        {
+        } else if let Some(row) = row {
             for id in row.cell().entities() {
                 record(id);
             }
