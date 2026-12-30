@@ -8,8 +8,8 @@ use worth_query_decl::{
     WorthBranch, WorthBranchPolicy, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, DerivedChoice, Error, Home, MergeResolutions,
-    MergeReview, RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Ability, Acted, BranchId, BranchProtection, DerivedChoice, Error, Home, MergeReview, RamDisk,
+    RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
@@ -216,21 +216,18 @@ impl World {
     }
 
     fn review(&self) -> MergeReview<Policies> {
-        self.actor
-            .branches()
-            .preview_merge(self.source, None)
-            .unwrap()
+        self.actor.branches().review(self.source).unwrap()
     }
 }
 
 fn choose(
     review: &MergeReview<Policies>,
     choice: impl Into<DerivedChoice>,
-) -> MergeResolutions<Policies> {
-    let mut choices = review.resolutions();
+) -> MergeReview<Policies> {
+    let mut choices = review.clone();
     assert_eq!(review.derived_conflicts().len(), 1);
-    review
-        .choose_derived(&mut choices, &review.derived_conflicts()[0], choice)
+    choices
+        .choose_derived(&review.derived_conflicts()[0], choice)
         .unwrap();
     choices
 }
@@ -246,12 +243,11 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
     assert!(review.lifecycle_conflicts().is_empty());
     assert_eq!(
         review
-            .with_candidate(&review.resolutions(), |p| p
-                .produced::<EffectivePolicy, _>(w.reports))
+            .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
             .unwrap(),
         Some(Ambiguous)
     );
-    assert!(matches!(branches.merge_branch(w.source, None, None, None),
+    assert!(matches!(branches.merge_branch(w.source, None, None),
         Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::MergeConflicts { conflicts: 1 })));
     let preview = |side, winner, loser, action| {
         let choices = choose(&review, side);
@@ -265,25 +261,21 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
             ]
         );
         assert!(review
-            .choose_derived(
-                &mut review.resolutions(),
-                dispute,
-                DerivedChoice::FirstBeforeSecond
-            )
+            .clone()
+            .choose_derived(dispute, DerivedChoice::FirstBeforeSecond)
             .is_err());
         assert_eq!(dispute.alternative::<Precedes>(side), Some((winner, loser)));
         assert_eq!(
-            review
-                .with_candidate(&choices, |p| p.produced::<EffectivePolicy, _>(w.reports))
+            choices
+                .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
                 .unwrap(),
             Some(action)
         );
-        let chosen = branches.preview_merge(w.source, Some(&choices)).unwrap();
+        let chosen = choices.clone().refresh().unwrap().0;
         assert!(chosen.derived_conflicts().is_empty());
         assert_eq!(
             chosen
-                .with_candidate(&chosen.resolutions(), |p| p
-                    .produced::<EffectivePolicy, _>(w.reports))
+                .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
                 .unwrap(),
             Some(action)
         );
@@ -330,7 +322,7 @@ fn agreeing_or_disjoint_rules_land_without_any_decision() {
         assert!(review.derived_conflicts().is_empty());
         w.actor
             .branches()
-            .merge_branch(w.source, None, Some(review.digest()), None)
+            .merge_branch(w.source, Some(review.digest()), None)
             .unwrap();
         let pin = w.actor.pin().unwrap();
         assert_eq!(

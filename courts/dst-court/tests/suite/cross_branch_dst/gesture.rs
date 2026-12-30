@@ -142,7 +142,7 @@ fn confine(
 fn run(merger: &Session<Gov>, run: &Run) -> Result<Receipt, Error> {
     let branches = merger.branches();
     match *run {
-        Run::Merge(source) => branches.merge_branch(source, None, None, None),
+        Run::Merge(source) => branches.merge_branch(source, None, None),
         Run::Pick(commit) => branches.cherry_pick(commit),
         Run::Revert(commit) => branches.revert_commit(commit),
     }
@@ -175,7 +175,7 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
             if target == source {
                 return Ok(None);
             }
-            let preview = (world.on(world.admin, target).branches()).preview_merge(source, None);
+            let preview = (world.on(world.admin, target).branches()).review(source);
             let kind = usize::from(preview.is_ok_and(|review| review.fast_forward()));
             let facts = merger_facts(source, None);
             let sources = vec![source];

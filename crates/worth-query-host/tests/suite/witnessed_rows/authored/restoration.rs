@@ -78,7 +78,7 @@ fn refused(new_part: bool, pick: bool, diverge: bool) {
     let result = if pick {
         branches.cherry_pick(restored).map(|_| ())
     } else {
-        branches.merge_branch(source, None, None, None).map(|_| ())
+        branches.merge_branch(source, None, None).map(|_| ())
     };
     assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
     assert_eq!(w.author.pin().unwrap().commit(), before);
@@ -165,7 +165,7 @@ fn after_landing(insert: bool, route: Return) {
     w.author.branches().switch(MAIN).unwrap();
     branches.switch(MAIN).unwrap();
     let previous = supplier.pin().unwrap().commit();
-    branches.merge_branch(source, None, None, None).unwrap();
+    branches.merge_branch(source, None, None).unwrap();
     let landed = supplier.pin().unwrap().commit();
     assert!(!w.pin().exists(row).unwrap());
     let result = match route {
@@ -190,7 +190,7 @@ fn after_landing(insert: bool, route: Return) {
             if matches!(route, Return::Pick) {
                 branches.cherry_pick(restored).map(|_| ())
             } else {
-                branches.merge_branch(source, None, None, None).map(|_| ())
+                branches.merge_branch(source, None, None).map(|_| ())
             }
         }
     };
@@ -261,7 +261,7 @@ fn merge_retired(new_part: bool, undo: bool) {
     branches.switch(MAIN).unwrap();
     w.author.branches().switch(MAIN).unwrap();
     let before = w.pin();
-    branches.merge_branch(source, None, None, None).unwrap();
+    branches.merge_branch(source, None, None).unwrap();
     let landed = w.pin();
     assert!(landed.diff_from(&before).unwrap().is_empty());
     assert!(!landed.exists(row).unwrap());

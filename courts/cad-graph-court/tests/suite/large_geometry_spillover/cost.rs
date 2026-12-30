@@ -133,7 +133,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     .unwrap();
     branches.switch(MAIN).unwrap();
     edit(&session, |d| d.set(quotes[0], Quote::NAME, text("moved"))).unwrap();
-    branches.merge_branch(line, None, None, None).unwrap();
+    branches.merge_branch(line, None, None).unwrap();
     for (at, quote) in quotes.iter().enumerate().take(CHECKPOINTS) {
         let name = text(&format!("renamed_{at}"));
         edit(&session, |d| d.set(*quote, Quote::NAME, name.clone())).unwrap();

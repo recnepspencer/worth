@@ -112,7 +112,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
         mesh: InlineBytes::new(shell(MESH, 1 << 20)).unwrap(),
     };
     let sibling = edit(&session, |d| d.insert(bracket.clone())).unwrap();
-    branches.merge_branch(line, None, None, None).unwrap();
+    branches.merge_branch(line, None, None).unwrap();
     home.checkpoint().unwrap();
     drop(session);
     home.close().unwrap();

@@ -132,15 +132,13 @@ fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
 }
 
 fn merge(s: &Session<Schedule>, side: BranchId, tasks: Tasks) -> [u64; 5] {
-    let review = s.branches().preview_merge(side, None).unwrap();
+    let review = s.branches().review(side).unwrap();
     assert!(!review.fast_forward());
     assert!(review.conflicts().is_empty(), "{review:?}");
     assert!(review.field_conflicts().is_empty());
-    let preview = review
-        .with_candidate(&review.resolutions(), |pin| Ok(ranks(pin, tasks)))
-        .unwrap();
+    let preview = review.with_candidate(|pin| Ok(ranks(pin, tasks))).unwrap();
     s.branches()
-        .merge_branch(side, None, Some(review.digest()), None)
+        .merge_branch(side, Some(review.digest()), None)
         .unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), preview);
     preview
@@ -225,11 +223,11 @@ fn deleted_task_stays_deleted_when_an_unrelated_edge_displaces_it() {
         s.branches().switch(delete).unwrap();
         delete_task(&s, base, a);
         s.branches().switch(MAIN).unwrap();
-        let review = s.branches().preview_merge(side, None).unwrap();
+        let review = s.branches().review(side).unwrap();
         assert!(review.conflicts().is_empty(), "{review:?}");
         assert!(review.field_conflicts().is_empty());
         s.branches()
-            .merge_branch(side, None, Some(review.digest()), None)
+            .merge_branch(side, Some(review.digest()), None)
             .unwrap();
         let pin = s.pin().unwrap();
         assert!(pin.stamp(a).unwrap().is_none());
@@ -246,7 +244,7 @@ fn deleted_task_still_conflicts_with_an_authored_field_edit() {
     edit(&s, |w| w.set(a, Task::EFFORT, 2)).unwrap();
     s.branches().switch(MAIN).unwrap();
     delete_task(&s, base, a);
-    let review = s.branches().preview_merge(side, None).unwrap();
+    let review = s.branches().review(side).unwrap();
     assert_eq!(
         review
             .conflicts()
@@ -267,7 +265,7 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.relate::<Precedes>(a, b)).unwrap();
     let head = s.pin().unwrap().commit();
-    let review = s.branches().preview_merge(side, None).unwrap();
+    let review = s.branches().review(side).unwrap();
     assert_eq!(
         review
             .conflicts()
@@ -276,7 +274,7 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
             .collect::<Vec<_>>(),
         [ConflictKind::Law]
     );
-    assert!(s.branches().merge_branch(side, None, None, None).is_err());
+    assert!(s.branches().merge_branch(side, None, None).is_err());
     let error = edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap_err();
     assert_eq!(error.spec().code, "REL_TOPOLOGICAL_RANK_CYCLE");
     assert_eq!(s.pin().unwrap().commit(), head);
@@ -396,10 +394,8 @@ fn signed_trial_and_publication_keep_the_reviewed_order() {
         GrantTarget::Branch(side),
     );
     let refs = s.branches().ref_transaction().unwrap();
-    let review = refs.preview_merge(side, None).unwrap();
-    let preview = review
-        .with_candidate(&review.resolutions(), |pin| Ok(ranks(pin, tasks)))
-        .unwrap();
+    let review = refs.review(side).unwrap();
+    let preview = review.with_candidate(|pin| Ok(ranks(pin, tasks))).unwrap();
     assert_eq!(vector("crossed"), preview);
     let plan = refs
         .plan_signed_merge(&review, [1; 32], owner.id(), Sign {}, |w, _| {

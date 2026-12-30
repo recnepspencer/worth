@@ -83,7 +83,7 @@ impl Reader {
             .pin_at(head)?
             .diff_from(&session.pin_at(self.seen)?)?;
         self.seen = head;
-        let review = session.branches().preview_merge(feature, None)?;
+        let review = session.branches().review(feature)?;
         let conflicts: Vec<String> = (review.conflicts().iter())
             .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict.kind()))
             .collect();

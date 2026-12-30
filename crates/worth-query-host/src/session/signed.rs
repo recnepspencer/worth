@@ -12,7 +12,6 @@ use std::{
     sync::{Arc, Weak},
 };
 use worth_home::{CommitPreview, SignedLookup};
-use worth_id::BranchMergePair;
 use worth_query_decl::{Action, Declares, WorthAction, WorthProgram, WorthRow};
 use worth_relational::{Error::MergePlanChanged, Reader};
 use worth_value::{encode_column, Value};
@@ -97,10 +96,10 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
             ));
         }
         let session = self.door.session;
-        let choices = reviewed.resolutions();
-        let (BranchMergePair { target: _, source }, _) = choices.binding.branches()?;
-        if !Arc::ptr_eq(&reviewed.bound(&choices)?, &session.core)
+        let source = reviewed.source()?;
+        if !Arc::ptr_eq(&reviewed.core()?, &session.core)
             || !reviewed.conflicts().is_empty()
+            || !reviewed.derived_conflicts().is_empty()
             || session.branch()? != self.target
         {
             return Err(MergePlanChanged.into());
@@ -109,7 +108,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
         let work = session.core.review_work();
-        self.validate(source, &choices, &work)?;
+        self.validate(reviewed, &work)?;
         if reviewed.up_to_date() {
             return Err(Error::NoMergeContribution);
         }

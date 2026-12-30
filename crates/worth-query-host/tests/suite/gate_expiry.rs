@@ -211,14 +211,14 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                     .map(drop),
                 Pick => branches.cherry_pick(pick).map(drop),
                 Merge | Forward => {
-                    let review = branches.preview_merge(source, None).unwrap();
+                    let review = branches.review(source).unwrap();
                     // A table-wide gate over sensitive fields cannot disclose
                     // readiness, even when the mover reads this waiver.
                     assert_eq!(
                         review.readiness().gates,
                         vec![(CURRENT.id(), GateReadiness::Unknown)]
                     );
-                    branches.merge_branch(source, None, None, None).map(drop)
+                    branches.merge_branch(source, None, None).map(drop)
                 }
                 Revert => branches.revert_commit(before.head()).map(drop),
                 Undo => session.history().undo(&before).map(drop),

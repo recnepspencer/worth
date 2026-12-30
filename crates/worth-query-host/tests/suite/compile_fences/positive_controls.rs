@@ -336,13 +336,12 @@ fn inspected_revert_and_merge_keep_distinct_doors() {
         r.inspect_sides(|_, _, _| Ok(()))?;
         let (shown, ()) = r.inspect(|_| Ok(()))?;
         b.land_revert(shown)?;
-        let merge = b.preview_merge(source, None)?;
-        b.merge_branch(
-            source,
-            Some(&merge.resolutions()),
-            Some(merge.digest()),
-            None,
-        )?;
+        let mut merge: worth_query_host::MergeReview<P> = b.review(source)?;
+        if let Some(field) = merge.field_conflicts().first().cloned() {
+            merge.choose(&field, worth_query_host::Side::Target)?;
+        }
+        let _ = merge.digest();
+        b.land(merge, None)?;
         Ok(())
     }
     let _ = lawful::<move_scope_door::Records>;

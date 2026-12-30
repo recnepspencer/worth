@@ -715,7 +715,7 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                 s.branches().switch(branch).unwrap();
                 edit(&s, |d| d.set(child, Item::SKU, value));
                 s.branches().switch(MAIN).unwrap();
-                s.branches().merge_branch(branch, None, None, None).unwrap();
+                s.branches().merge_branch(branch, None, None).unwrap();
                 model.sku = value;
             }
             8 => {

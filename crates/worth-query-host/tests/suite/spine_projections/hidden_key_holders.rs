@@ -56,7 +56,7 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
             );
         }
         let review = (home.session(viewer).unwrap().branches())
-            .preview_merge(feature, None)
+            .review(feature)
             .unwrap();
         let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
         assert_eq!(kinds, [ConflictKind::Law]);

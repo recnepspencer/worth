@@ -45,8 +45,8 @@ fn supplier_sees(hidden: i64, inspected: bool) -> [(i64, Vec<usize>); 3] {
         (total, ran.take())
     };
     let before = read();
-    let review = supplier.branches().preview_merge(w.work, None).unwrap();
-    let shown = review.with_candidate(&review.resolutions(), |head| ran.previewed(head, &w.ids));
+    let review = supplier.branches().review(w.work).unwrap();
+    let shown = review.with_candidate(|head| ran.previewed(head, &w.ids));
     let shown = (shown.unwrap(), ran.take());
     w.merge();
     if inspected {
@@ -86,8 +86,8 @@ fn rights_withdrawn_after_the_preview_leave_its_answers_unused() {
 fn a_preview_withheld_at_its_release_keeps_nothing() {
     let w = World::new();
     w.set(w.work, 0, 10);
-    let review = w.maker.branches().preview_merge(w.work, None).unwrap();
-    let withheld = review.with_candidate(&review.resolutions(), |head| {
+    let review = w.maker.branches().review(w.work).unwrap();
+    let withheld = review.with_candidate(|head| {
         let total = w.ran.previewed(head, &w.ids)?;
         w.set(MAIN, 2, 30);
         Ok(total)

@@ -82,13 +82,13 @@ pub(super) fn beside(
         w.plan(plans).unwrap();
     }
     let before = w.s.pin().unwrap().commit();
-    let landed = match w.s.branches().preview_merge(draft, None) {
+    let landed = match w.s.branches().review(draft) {
         Ok(_) => {
             w.land(draft);
             Ok(())
         }
         previewed => {
-            let merged = w.s.branches().merge_branch(draft, None, None, None);
+            let merged = w.s.branches().merge_branch(draft, None, None);
             let previewed = refusal(previewed.map(drop));
             assert_eq!(previewed, refusal(merged));
             assert_eq!(w.s.pin().unwrap().commit(), before);

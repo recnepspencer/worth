@@ -72,7 +72,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         let approval = clerk.branches().approve(review.proposal()).unwrap();
         teller
             .branches()
-            .merge_branch(fork, None, Some(review.digest()), Some(&approval))
+            .merge_branch(fork, Some(review.digest()), Some(&approval))
             .unwrap();
 
         teller.branches().switch(fork).unwrap();

@@ -11,7 +11,7 @@ SELECTED = rf"{FIELDS}\s*(?:\[[^\]]+\]|\.\s*(?:first|last)\(\)\s*\?)"
 MEMBER = rf"\b({SELECTED}|\w+)\s*\.\s*(?:row|field)\b"
 COMPARE = re.compile(rf"{MEMBER}\s*[!=]=\s*{VALUE}|{VALUE}\s*[!=]=\s*{MEMBER}")
 CHOOSER = re.compile(r"\bchoose_field\s*\(")
-PUBLICATION = re.compile(r"(?:\b(?:ref_transaction|merge_branch|try_land)|\.\s*merge)\s*\(")
+PUBLICATION = re.compile(r"(?:\b(?:ref_transaction|merge_branch)|\.\s*(?:merge|land))\s*\(")
 
 
 def conflicts(app, source):
@@ -52,11 +52,11 @@ def conflict_ladder(app: App):
 
 
 def landing_door(app: App):
-    transactions = app.names("RefTransaction")
+    transactions = app.names("RefTransaction", "SessionBranches", "Intakes")
     for source in app.sources:
         if source.path in app.policy.landing_doors:
             continue
-        associated = transactions.finditer(source, r"\s*::\s*merge\s*\(")
+        associated = transactions.finditer(source, r"\s*::\s*(?:merge|land)\s*\(")
         for m in chain(PUBLICATION.finditer(source.code), associated):
             yield Finding(source.path, source.line(m.start()), "publish only in a declared landing_doors file")
 

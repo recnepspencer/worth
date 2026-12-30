@@ -43,7 +43,7 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
         let branches = w.actor.branches();
         for (target, source) in [(fork, MAIN), (MAIN, fork)] {
             branches.switch(target).unwrap();
-            let review = branches.preview_merge(source, None).unwrap();
+            let review = branches.review(source).unwrap();
             assert!(review.conflicts().is_empty());
             assert!(review.landed().is_none());
             assert_eq!(review.derived_conflicts().len(), 1);
@@ -59,12 +59,13 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
             );
             assert_eq!(dispute.alternative::<Precedes>(Side::Target), None);
             assert!(review
-                .choose_derived(&mut review.resolutions(), dispute, Side::Source)
+                .clone()
+                .choose_derived(dispute, Side::Source)
                 .is_err());
         }
-        let review = branches.preview_merge(fork, None).unwrap();
+        let review = branches.review(fork).unwrap();
         let choices = choose(&review, direction);
-        let ready = branches.preview_merge(fork, Some(&choices)).unwrap();
+        let ready = choices.clone().refresh().unwrap().0;
         let (winner, loser, opposite) = if direction == FirstBeforeSecond {
             (first, second, SecondBeforeFirst)
         } else {
@@ -76,11 +77,9 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
             && e.relation == "policy.precedes"));
         let digest = ready.digest();
         let other = choose(&review, opposite);
-        let alternate = branches.preview_merge(fork, Some(&other)).unwrap();
+        let alternate = other.clone().refresh().unwrap().0;
         assert_ne!(digest, alternate.digest());
-        branches
-            .save_merge_review_choices(fork, &choices, digest)
-            .unwrap();
+        branches.save_merge_review_choices(&choices).unwrap();
         let (who, reports) = (w.actor.principal(), w.reports);
         w.home.checkpoint().unwrap();
         drop(w);
@@ -88,15 +87,15 @@ fn shared_rules_offer_the_same_canonical_edges_in_either_merge_order_and_land_as
         let actor = home.session(who).unwrap();
         let branches = actor.branches();
         let draft = branches.resume_merge_review(fork).unwrap().unwrap();
-        let resumed = draft.resolutions();
+        let resumed = draft.clone();
         assert_eq!(
-            draft
-                .chosen_derived(&resumed, &draft.derived_conflicts()[0])
-                .unwrap(),
+            draft.chosen_derived(&draft.derived_conflicts()[0]).unwrap(),
             Some(direction)
         );
         branches
-            .merge_branch(fork, Some(&resumed), Some(digest), None)
+            .ref_transaction()
+            .unwrap()
+            .land(resumed.clone(), None)
             .unwrap();
         let pin = actor.pin().unwrap();
         let edges = pin.neighbors::<Precedes>(winner, 2).unwrap();
@@ -126,39 +125,36 @@ fn carry_reopens_only_changed_endpoint_inputs() {
         let w = World::new(&RamDisk::new(), "initial");
         let (fork, [a, b]) = converge(&w);
         let branches = w.actor.branches();
-        let initial = branches.preview_merge(fork, None).unwrap();
+        let initial = branches.review(fork).unwrap();
         let selected = choose(&initial, direction(prior));
-        let old = branches.preview_merge(fork, None).unwrap();
-        let first_carry = old.carry(&initial, &selected).unwrap();
-        assert!(first_carry.reopened.derived.is_empty());
-        let choices = first_carry.choices;
-        let digest = branches
-            .preview_merge(fork, Some(&choices))
-            .unwrap()
-            .digest();
+        let mut old = branches.review(fork).unwrap();
+        let first_carry = old.carry(&selected).unwrap();
+        assert!(first_carry.derived.is_empty());
+        let choices = old.clone();
+        let digest = choices.clone().refresh().unwrap().0.digest();
         if x != 5 {
             move_rule(&w, MAIN, a, x);
         }
         if y != 6 {
             move_rule(&w, fork, b, y);
         }
-        let current = branches.preview_merge(fork, None).unwrap();
-        let carried = current.carry(&old, &choices).unwrap();
+        let mut current = branches.review(fork).unwrap();
+        let carried = current.carry(&choices).unwrap();
         assert_eq!(current.derived_conflicts().len(), 1);
-        assert_eq!(carried.reopened.derived.len(), usize::from(expected == 0));
+        assert_eq!(carried.derived.len(), usize::from(expected == 0));
         assert_eq!(
             current
-                .chosen_derived(&carried.choices, &current.derived_conflicts()[0])
+                .chosen_derived(&current.derived_conflicts()[0])
                 .unwrap(),
             (expected != 0).then(|| direction(expected))
         );
-        let preview = branches
-            .preview_merge(fork, Some(&carried.choices))
-            .unwrap();
+        let preview = current.clone().refresh().unwrap().0;
         if expected == 0 {
             assert!(preview.landed().is_none());
             assert!(branches
-                .merge_branch(fork, Some(&choices), Some(digest), None)
+                .ref_transaction()
+                .unwrap()
+                .land(choices.clone(), None)
                 .is_err());
         } else {
             assert_eq!(preview.digest(), digest);
@@ -172,26 +168,30 @@ fn revoking_endpoint_disclosure_withholds_the_pair_and_blocks_old_and_carried_ch
     let w = World::new(&RamDisk::new(), "initial");
     let (fork, [a, b]) = converge(&w);
     let branches = w.other.branches();
-    let old = branches.preview_merge(fork, None).unwrap();
+    let old = branches.review(fork).unwrap();
     let choices = choose(&old, SecondBeforeFirst);
     let before = w.actor.pin().unwrap().commit();
     // Both rules share their owner's disclosure class.
     super::authority::hide_reports(&w);
-    let hidden = branches.preview_merge(fork, None).unwrap();
+    let mut hidden = branches.review(fork).unwrap();
     assert!(hidden.derived_conflicts().is_empty());
-    let carried = hidden.carry(&old, &choices).unwrap();
-    assert!(carried.reopened.derived.is_empty());
+    let carried = hidden.carry(&choices).unwrap();
+    assert!(carried.derived.is_empty());
     hidden
-        .with_candidate(&carried.choices, |pin| {
+        .with_candidate(|pin| {
             assert!(!pin.exists(a)? && !pin.exists(b)?);
             Ok(())
         })
         .unwrap();
     assert!(branches
-        .merge_branch(fork, Some(&choices), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(choices.clone(), None)
         .is_err());
     assert!(branches
-        .merge_branch(fork, Some(&carried.choices), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(hidden, None)
         .is_err());
     assert_eq!(w.actor.pin().unwrap().commit(), before);
 }

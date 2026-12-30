@@ -87,11 +87,9 @@ fn an_account_opened_unalike_on_two_branches_asks_only_about_its_disagreement() 
     assert_eq!(fields, [(ada().id(), "region")], "{conflicts:?}");
     let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
     assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = review.resolutions();
+    let mut resolutions = review.clone();
     assert_eq!(conflicts[0].is(Account::REGION), Some(ada()));
-    review
-        .choose(&mut resolutions, &conflicts[0], Side::Source)
-        .unwrap();
+    resolutions.choose(&conflicts[0], Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(
@@ -128,11 +126,9 @@ fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_st
     assert_eq!(fields, [(ada().id(), "balance")], "{conflicts:?}");
     let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
     assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = review.resolutions();
+    let mut resolutions = review.clone();
     assert_eq!(conflicts[0].is(Account::BALANCE), Some(ada()));
-    review
-        .choose(&mut resolutions, &conflicts[0], Side::Source)
-        .unwrap();
+    resolutions.choose(&conflicts[0], Side::Source).unwrap();
     merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(

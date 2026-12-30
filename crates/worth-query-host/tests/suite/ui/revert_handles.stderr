@@ -15,24 +15,20 @@ note: method defined here
   |            ^^^^^^^^^^^
 
 error[E0308]: mismatched types
- --> tests/suite/ui/revert_handles.rs:8:50
+ --> tests/suite/ui/revert_handles.rs:8:31
   |
-8 |     let _ = s.branches().merge_branch(MAIN, Some(&r), None, None);
-  |                                             ---- ^^ expected `&MergeResolutions<P>`, found `&RevertReview<P>`
-  |                                             |
-  |                                             arguments to this enum variant are incorrect
+8 |     let _ = s.branches().land(r, None);
+  |                          ---- ^ expected `MergeReview<P>`, found `RevertReview<P>`
+  |                          |
+  |                          arguments to this method are incorrect
   |
-  = note: expected reference `&MergeResolutions<P>`
-             found reference `&RevertReview<P>`
-help: the type constructed contains `&RevertReview<P>` due to the type of the argument passed
- --> tests/suite/ui/revert_handles.rs:8:45
+  = note: expected struct `MergeReview<P>`
+             found struct `RevertReview<P>`
+note: method defined here
+ --> src/session/landing.rs
   |
-8 |     let _ = s.branches().merge_branch(MAIN, Some(&r), None, None);
-  |                                             ^^^^^--^
-  |                                                  |
-  |                                                  this argument influences the type of `Some`
-note: tuple variant defined here
- --> $RUST/core/src/option.rs
+  |     pub fn land(
+  |            ^^^^
 
 error: lifetime may not live long enough
   --> tests/suite/ui/revert_handles.rs:11:46

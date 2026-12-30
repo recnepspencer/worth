@@ -29,7 +29,7 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
     .and_then(Acted::executed)
     .unwrap();
     let before = lines(&s);
-    let review = s.branches().preview_merge(fork, None).unwrap();
+    let review = s.branches().review(fork).unwrap();
     assert_eq!(
         review
             .conflicts()
@@ -39,7 +39,7 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
         [ConflictKind::Law]
     );
     assert!(review.landed().is_none());
-    let actual = s.branches().merge_branch(fork, None, None, None);
+    let actual = s.branches().merge_branch(fork, None, None);
     assert!(matches!(actual, Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::Law { law: worth_value::GraphBreach::Uniqueness, .. })));
     assert_eq!(lines(&s), before);
@@ -49,8 +49,8 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
 fn a_new_charge_refused_by_its_reader_blocks_preview_and_merge() {
     let (s, invoice, fork) = divergent();
     change(&s, invoice, Invoice::PRICE, 0).unwrap();
-    let preview = s.branches().preview_merge(fork, None).map(drop);
-    let actual = s.branches().merge_branch(fork, None, None, None).map(drop);
+    let preview = s.branches().review(fork).map(drop);
+    let actual = s.branches().merge_branch(fork, None, None).map(drop);
     for outcome in [preview, actual] {
         assert!(
             matches!(&outcome, Err(Error::ProducerRefused { reason }) if reason.contains("zero charge")),

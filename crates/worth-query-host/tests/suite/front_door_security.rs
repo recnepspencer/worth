@@ -215,7 +215,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             }
         }
         FrontDoorOp::PreviewMerge => {
-            let review = session.branches().preview_merge(*feature, None);
+            let review = session.branches().review(*feature);
             match review {
                 Ok(review) => {
                     Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))

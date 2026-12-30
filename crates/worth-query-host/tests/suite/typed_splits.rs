@@ -129,9 +129,9 @@ fn canonical_sides_survive_a_divergent_merge_checkpoint_and_reopen() {
         assert_eq!(children, [reversed[1], reversed[0]]);
         assert_ne!(children[0], children[1]);
         let branches = s.branches();
-        let review = branches.preview_merge(fork, None).unwrap();
+        let review = branches.review(fork).unwrap();
         assert!(!review.fast_forward());
-        branches.merge_branch(fork, None, None, None).unwrap();
+        branches.merge_branch(fork, None, None).unwrap();
         assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), None);
         home.checkpoint().unwrap();
         (s.principal(), parent, a, b, children)
@@ -447,7 +447,7 @@ fn stored_standing_matches_cold_resolution_across_history_and_both_merge_directi
             (other, drawing.branch)
         };
         s.branches().switch(target).unwrap();
-        s.branches().merge_branch(source, None, None, None).unwrap();
+        s.branches().merge_branch(source, None, None).unwrap();
         check(&s);
         home.checkpoint().unwrap();
         let who = s.principal();

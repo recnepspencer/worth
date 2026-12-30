@@ -327,9 +327,7 @@ fn read_only_surfaces(
     if let Some(feature) = feature {
         // A merge preview may be refused (the feature deleted, or
         // nothing to merge); it must still write nothing.
-        let _previewed = (world.editor.branches())
-            .preview_merge(feature, None)
-            .is_ok();
+        let _previewed = (world.editor.branches()).review(feature).is_ok();
     }
     Ok(())
 }
