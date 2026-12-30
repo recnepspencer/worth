@@ -4,13 +4,13 @@
 //! name has retired.
 use super::*;
 use worth_id::EntityId;
-use worth_query_host::{EntityName, NameSelection, ResolvedName};
+use worth_query_host::{EntityName, NameSelection, ProducerStop, ResolvedName};
 
 /// The cap whose name `Roll` reads, once armed, and each answer it got.
 static ARMED: Mutex<Option<(EntityId, EntityName)>> = Mutex::new(None);
 static ANSWERS: Mutex<Vec<Result<bool, String>>> = Mutex::new(Vec::new());
 
-fn answer(found: Result<bool, Unproduced>) {
+fn answer(found: Result<bool, ProducerStop>) {
     let found = found.map_err(|e| format!("{e:?}"));
     ANSWERS.lock().unwrap().push(found);
 }

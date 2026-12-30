@@ -6,7 +6,7 @@
 
 use worth_authz::{Ability, FieldPolicy};
 use worth_id::SchemaAspectId;
-use worth_relational::{AspectDecl, IndexDecl, Schema, MAIN};
+use worth_relational::{AspectDecl, IndexDecl, Schema, Stop, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -120,7 +120,10 @@ fn an_ordered_scan_charges_and_discloses_only_the_rows_it_shows() {
     let refused = batch
         .scan_fields(NODE, None, &[LEVEL], Some((&work, bytes)))
         .unwrap_err();
-    assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        refused.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     assert_eq!(
         (rows.len(), batch.rows_projected(), batch.rows_disclosed()),
         (1, 2, 1)

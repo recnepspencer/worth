@@ -22,9 +22,9 @@ pub enum Demanded<R> {
 
 impl<R> From<Error> for Demanded<R> {
     fn from(error: Error) -> Self {
-        match error.stop() {
-            Some(stop) => Self::Stopped(stop),
-            None => Self::Host(error),
+        match error.interruption() {
+            Some(crate::Stop::Execution(stop)) => Self::Stopped(stop),
+            Some(crate::Stop::Storage) | None => Self::Host(error),
         }
     }
 }

@@ -29,7 +29,7 @@ fn capped_as(catch: bool, declared: fn(DerivedDecl) -> DerivedDecl) -> Schema {
                     Ok(Some(fields)) => int_of(Some(&fields)),
                     Ok(_) => 0,
                     Err(_) if catch => 0,
-                    Err(error) => return Err(error),
+                    Err(stop) => return Err(stop.into()),
                 },
                 None => 0,
             };

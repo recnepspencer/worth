@@ -2,7 +2,6 @@
 //! length at its parents' cursors and publishes an indexed span. A terminal
 //! projection publishes a marker for each span after the ranks settle.
 use super::*;
-use worth_query_host::Unproduced;
 
 #[derive(WorthSchema)]
 #[worth(entity="document.revision",disclosed_with=Track)]
@@ -72,9 +71,7 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
         })
         .produce_rows::<Project>(move |r, id, rows| {
             projected.lock().unwrap().push(r.rank()?.unwrap());
-            let label = r
-                .output::<Transform>(id)?
-                .ok_or_else(|| Unproduced::refused("missing revision"))?;
+            let label = r.output::<Transform>(id)?.expect("a transformed revision");
             let start = r.field(id, Revision::START)?;
             rows.put(
                 Ordinal(0),
@@ -165,8 +162,13 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
     let back = s.act::<Revise, _>(Run::Fresh, who, None, |d| {
         d.set(base, Revision::PARENT, Some(join))
     });
-    assert!(matches!(back, Err(Error::ProducerRefused { reason })
-            if reason.as_ref() == "read outside the strict rank prefix"));
+    assert!(matches!(
+        back,
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
+    ));
     assert_eq!(s.pin()?.commit(), before);
 
     // The sibling now asks for the base alone. Moving left into the same
@@ -182,8 +184,13 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
         d.set(sibling, Revision::SCOPED, true)
     });
     assert!(
-        matches!(&scoped, Err(Error::ProducerRefused { reason })
-            if reason.contains("incorrect index partition")),
+        matches!(
+            &scoped,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutsideClass,
+                ..
+            })
+        ),
         "{scoped:?}"
     );
     assert_eq!(s.pin()?.commit(), before);

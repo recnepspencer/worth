@@ -344,27 +344,10 @@ fn exact_address(
     draft: &mut Draft,
     holder: EntityId,
 ) -> Result<(EntityId, InlineBytes), Error> {
-    use crate::rows::{ownership, source_record, targets, EmissionSource, OwnershipRow};
-    let invalid = Error::Corrupt("incomplete emitted key claim");
-    let table = holder.table();
-    let via = schema
-        .classes()
-        .child(table)
-        .ok_or_else(|| invalid.clone())?
-        .via;
-    let owners = targets(draft, holder, via)?;
-    let [owner] = owners.as_slice() else {
-        return Err(invalid);
-    };
-    let output = schema.emitter(table).ok_or_else(|| invalid.clone())?;
-    let source = draft
-        .get(&source_record(holder))?
-        .ok_or_else(|| invalid.clone())?;
-    let subject = EmissionSource::decode(&source)?.subject;
-    let slot = draft
-        .get(&ownership(subject, output).with_item(holder))?
-        .ok_or(invalid)?;
-    Ok((*owner, OwnershipRow::decode(&slot)?.key))
+    let output = schema
+        .emitter(holder.table())
+        .ok_or(Error::Corrupt("incomplete emitted key claim"))?;
+    super::withdrawal::emitted_address(schema, draft, holder, output)
 }
 
 /// The range read fences a miss as well as a hit. Never identify a row

@@ -8,7 +8,7 @@ use worth_value::{GraphBreach, PersistentNameId};
 
 use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
-use prose::{conflict_cause, Census, Holder, Name};
+use prose::{conflict_cause, Census, Holder, Name, Output};
 
 mod convert;
 mod prose;
@@ -261,13 +261,17 @@ pub enum Error {
     },
     /// A durable image failed to decode.
     Corrupt(&'static str),
-    /// A derived output producer refused.
-    Producer(String),
-    /// The producer of `subject`'s `output` broke a platform contract.
+    /// A derived output refused in its producer's own domain.
+    ProducerRefused(Box<crate::RefusedProducer>),
+    /// A derived output's producer or declaration broke a contract.
     ProducerDefect {
-        output: SchemaAspectId,
+        label: crate::ProducerLabel,
         subject: EntityId,
         defect: crate::ProducerDefect,
+    },
+    /// An index could not read the field it posts.
+    IndexSource {
+        index: &'static str,
     },
     /// The derived `output` of `entity` reads itself, through other
     /// outputs or directly: no settlement order exists.
@@ -415,8 +419,9 @@ impl fmt::Display for Error {
             Self::TopologicalRankCycle { owner } => write!(f, "cyclic rank constraints within owner {owner}"),
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
-            Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
-            Self::ProducerDefect { output, subject, defect } => write!(f, "the producer of derived output {} of {subject} broke its contract: {defect:?}", output.get()),
+            Self::ProducerRefused(refused) => write!(f, "derived output {} of {} refused", Output(refused.label), refused.subject),
+            Self::ProducerDefect { label, subject, defect } => write!(f, "derived output {} of {subject} broke its contract: {defect:?}", Output(*label)),
+            Self::IndexSource { index } => write!(f, "index {index} cannot read its source field"),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
@@ -446,16 +451,16 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Error {
-    /// The execution stop this refusal is, apart from any domain refusal:
-    /// a cancelled, timed-out or over-budget derived settlement is a stop,
-    /// never [`Error::Producer`].
-    pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+    /// What interrupted the attempt before it had an answer, apart from any
+    /// refusal: a stopped derived settlement is an interruption, never
+    /// [`Error::ProducerRefused`].
+    pub fn interruption(&self) -> Option<crate::Stop> {
         if let Self::Stage { cause, .. } = self {
-            return cause.stop();
+            return cause.interruption();
         }
-        let Self::Exec(error) = self else {
-            return None;
-        };
-        Some(error.stop())
+        if let Self::Exec(error) = self {
+            return Some(crate::Stop::Execution(error.stop()));
+        }
+        matches!(self, Self::Store(_) | Self::CorruptBlob { .. }).then_some(crate::Stop::Storage)
     }
 }

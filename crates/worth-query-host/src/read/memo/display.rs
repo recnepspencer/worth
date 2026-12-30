@@ -109,7 +109,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         if !pinned.origin().exists(subject.id())? {
             return Err(Error::NotFound(subject.id()));
         }
-        let work = pinned.core.review_work();
+        let work = pinned.core.admission_work();
         let question = asking::encoded::<Q>(&subject)?;
         let settled = engine::answer(held, &work, &question, Mode::Ask)?;
         let cached = covered(settled)?;
@@ -217,7 +217,7 @@ impl Question {
             Compared::Moved => (false, self.input.clone()),
             Compared::Same => (true, self.input.clone()),
             Compared::Asks => {
-                let work = pinned.core.review_work();
+                let work = pinned.core.admission_work();
                 match engine::given(held, &work, reads, Mode::Ask)? {
                     Some(given) => {
                         let input = given.answers.under(&self.input, disclosure.commit());

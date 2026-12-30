@@ -4,7 +4,7 @@ use worth_query_decl::{
     WorthReads, WorthSchema,
 };
 use worth_query_host::{
-    EntityName, HomeBuilder, IndexProbe, NameSelection, ProducerReads, Unproduced,
+    EntityName, HomeBuilder, IndexProbe, NameSelection, ProducerReads, ProducerStop,
 };
 
 #[derive(WorthSchema)]
@@ -104,7 +104,7 @@ pub fn lawful(
     (task, board): (EntityRef<Task>, EntityRef<Board>),
     probe: &IndexProbe,
     name: EntityName,
-) -> Result<(), Unproduced> {
+) -> Result<(), ProducerStop> {
     reads.exists(task)?;
     reads.field(task, Task::COST)?;
     reads.evaluated(task, Task::RULE)?;
@@ -137,13 +137,13 @@ pub fn lawful(
 pub fn position(
     reads: &mut ProducerReads<'_, Position>,
     task: EntityRef<Task>,
-) -> Result<u64, Unproduced> {
+) -> Result<u64, ProducerStop> {
     reads.field(task, Task::POSITION)
 }
 
 pub fn registers(builder: HomeBuilder<Jobs>) -> HomeBuilder<Jobs> {
     builder
-        .produce::<Cost>(|reads, task| reads.field(task, Task::COST))
+        .produce::<Cost>(|reads, task| Ok(reads.field(task, Task::COST)?))
         .produce_rows::<Lines>(|_, _, _| Ok(()))
         .recipe::<Price>(|c, task| Ok(c.field(*task, Task::COST)?.present().unwrap_or(0)))
         .recipe::<Bill>(|_, _| Ok(0))

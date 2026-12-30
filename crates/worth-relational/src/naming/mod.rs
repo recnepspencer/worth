@@ -41,7 +41,7 @@ pub(crate) use name::Discriminator;
 pub(crate) use ops::Naming;
 pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
-pub(crate) use record::{holder_key, SplitOrigin};
+pub(crate) use record::{holder_key, EmittedOrigin, MergeOrigin, SplitOrigin};
 pub use record::{is_lineage_row, lineage_key, NameState, Record};
 pub(crate) use resolve::{resolve_raw, resolve_selected, typed, Hidden, LineageSource};
 pub use standing::held_by;

@@ -2,9 +2,10 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Naming, Producer, Query,
-    Record, Relation, SplitsWith, WorthAspect, WorthEntity, WorthIndex, WorthNameDiscriminator,
-    WorthProducer, WorthProjection, WorthQuery, WorthRelation, WorthRow,
+    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, Naming,
+    Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
+    WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection, WorthQuery, WorthRelation,
+    WorthRow,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
@@ -195,6 +196,17 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
         P: Declares<Producer, W>,
     {
         self.source(sealed::ACCESS).produced::<W>(entity)
+    }
+
+    /// As [`PinnedSnapshot::check`].
+    fn check<W: WorthCheck>(
+        &self,
+        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+    ) -> Result<CheckVerdict, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.source(sealed::ACCESS).check::<W>(subject)
     }
 
     /// As [`PinnedSnapshot::project`].

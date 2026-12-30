@@ -48,6 +48,17 @@ RANKED_DEFECTS = {
     "CircularHoldMutant": "DeadlockFreeTransfer",
     "EarlyExposureMutant": "NoUnboundExposure",
 }
+IMPORT = HERE / "ImportCorrespondence.qnt"
+IMPORT_DEFECTS = {
+    "PatchBaseFreshnessMutant": "CertifiedSyncPreserved",
+    "OmitGestureHeadMutant": "NoSilentRebind",
+    "DropAcceptedEmptyBaseCheckMutant": "NoSilentRebind",
+    "EndpointOnlyEmptyBaseCheckMutant": "NoSilentRebind",
+    "DropBasePreservationMutant": "NoSilentRebind",
+    "FreshBridgeOnlyMutant": "CertifiedSyncPreserved",
+    "DropEmptyBasePriorCheckMutant": "NoSilentRebind",
+}
+HISTORY = HERE / "ReferenceHistory.qnt"
 REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
 SPLIT = HERE / "SplitLineage.qnt"
@@ -135,6 +146,11 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
     (RANKED, "RankedCloseTrace", HERE / "ranked_cohort_close.itf.json"),
+    (IMPORT, "ImportTrace", HERE / "import_correspondence.itf.json"),
+    (IMPORT, "ImportTrace", HERE / "import_pick.itf.json"),
+    (IMPORT, "ImportTrace", HERE / "import_restored_gesture.itf.json"),
+    (IMPORT, "ImportTrace", HERE / "import_fresh_gesture.itf.json"),
+    (HISTORY, "HistoryTrace", HERE / "reference_history.itf.json"),
     (REFERENCES, "ReferenceTrace", HERE / "reference_cohort.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
@@ -182,6 +198,12 @@ TRACES.extend([
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
+    (IMPORT, "Correspondence", tuple(IMPORT_DEFECTS),
+     ("Four", "Alternating", "Chain", "ForwardPick", "BackPick", "Withdrawal", "Keep",
+      "KeptPartner", "InheritedWithdrawal", "FirstPick", "WithdrawnPick",
+      "RestoredGesture", "FreshGesture")),
+    (HISTORY, "History", ("WatchIdOnly", "IgnoreLife", "LoseEdge"),
+     ("Transfer", "Withdrawal", "Recovery", "Release")),
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
      ("Cyclic", "Stopped")),
     (SPLIT, "Restores", (),
@@ -228,15 +250,16 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage", "import-correspondence")
 PART_MODELS = {
-    "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES),
+    "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES, HISTORY),
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
     "publication-time": (COMPLETION, TIME, DAG, REFINED, DISCOVERY, SCOPED),
     "ranked-cohort-close": (RANKED,),
     "split-lineage": (SPLIT,),
+    "import-correspondence": (IMPORT,),
 }
 
 
@@ -250,7 +273,9 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
-        if spec == REFERENCES:
+        if spec == IMPORT:
+            return "5000", "10", "10"
+        if spec in (REFERENCES, HISTORY):
             return "5000", "32", "12"
         if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
             return "10000", "24", "12"
@@ -267,6 +292,10 @@ def rows(groups_only: bool = False) -> list[Row]:
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
             prop = RANKED_DEFECTS[module] if spec == RANKED else "Safe"
+            if spec == IMPORT:
+                prop = IMPORT_DEFECTS[module]
+            if spec == HISTORY:
+                prop = "ColdEqualsSealed" if module == "LoseEdge" else "NoSilentRebind"
             args = ["refute", str(spec), module, prop, "--verify", bound]
             table.append(("refute", module, prop, args, "refuted", f"Apalache {bound} steps"))
     if not groups_only:
@@ -374,15 +403,24 @@ def main(argv: list[str]) -> int:
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
+        "import_correspondence.itf.json": [(6, "main", "3"), (9, "refused", False)],
+        "import_pick.itf.json": [(3, "refused", True)],
+        "import_restored_gesture.itf.json": [(4, "third", "0"), (7, "refused", False)],
+        "import_fresh_gesture.itf.json": [(5, "refused", True)],
+        "HistoryTrace": [(1, "refused", False), (2,"same",False), (4,"linked",False)],
         "HistoryHeadsTrace": [(3, "dstGen", "0"), (5, "dst", "0")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }
     for row in table:
-        for index, field, value in mutations.get(row[1], []):
+        key = pathlib.Path(row[3][2]).name if row[1] == "ImportTrace" else row[1]
+        for index, field, value in mutations.get(key, []):
             args = row[3].copy()
             observation = json.loads(pathlib.Path(args[2]).read_text())
-            observation["states"][index][field]["#bigint"] = value
+            if isinstance(value, bool):
+                observation["states"][index][field] = value
+            else:
+                observation["states"][index][field]["#bigint"] = value
             with tempfile.TemporaryDirectory() as scratch:
                 trace = pathlib.Path(scratch) / "tampered.itf.json"
                 trace.write_text(json.dumps(observation))

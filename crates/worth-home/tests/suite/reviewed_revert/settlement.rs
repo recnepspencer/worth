@@ -28,7 +28,7 @@ fn exercise(unrelated: usize) -> u64 {
                     return Ok(DerivedOutput::Absent);
                 };
                 if (*x, *y) == (2, 8) {
-                    return Err("invalid pair".into());
+                    return Err(crate::suite::fixture::refused("invalid pair"));
                 }
                 Ok(DerivedOutput::Inline(vec![Value::Int(x + y)]))
             },
@@ -65,10 +65,8 @@ fn exercise(unrelated: usize) -> u64 {
     put(NOTE, 8);
     let review = || home.review_revert(MAIN, selected, WHO.into()).unwrap();
     let start = home.last_lsn();
-    assert!(matches!(
-        review().inspect(&home, None),
-        Err(Error::Producer(_))
-    ));
+    let refused = review().inspect(&home, None).err().unwrap();
+    assert!(crate::suite::fixture::refused_for(&refused, "invalid pair"));
     assert_eq!(home.last_lsn(), start);
     put(NOTE, 9);
     let plan = review();

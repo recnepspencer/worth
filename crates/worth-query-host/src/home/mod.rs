@@ -1,7 +1,10 @@
 //! One lowered program and relational home. The spine owns holder counts
 //! and the close fence shared by all handles.
 
+mod answers;
 pub(crate) mod backup;
+pub(crate) use answers::{read_part, AnswerChecks, BoundPart};
+pub use answers::{AnswerRejection, UploadedParts};
 mod cases;
 pub(crate) use cases::{CaseProducer, Installed};
 mod enumeration;
@@ -449,7 +452,7 @@ impl<P> Home<P> {
 impl crate::home::Core {
     fn reset_producer_stats(self: &std::sync::Arc<Self>) -> Result<(), Error> {
         self.memo.lock()?.samples = crate::memo::Samples::new();
-        self.lowered.schema.reset_settlement_stats();
+        self.rel.schema().reset_settlement_stats();
         Ok(())
     }
 }

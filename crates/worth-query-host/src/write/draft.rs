@@ -205,6 +205,7 @@ impl crate::write::EditStageCore<'_> {
             | Placement::Child(_)
             | Placement::KeyedChild(_, _)
             | Placement::Witnessed(_, _)
+            | Placement::Part(_, _)
             | Placement::ByKey(_) => None,
         };
         let empty = vec![None; layout.fields.len()];
@@ -228,6 +229,7 @@ impl crate::write::EditStageCore<'_> {
             Placement::Witnessed(key, witnesses) => {
                 self.tx.insert_witnessed(layout.table, key, witnesses)?
             }
+            Placement::Part(owner, key) => self.tx.insert_part(layout.table, owner, key)?,
             Placement::ByKey(key) => self.tx.insert_keyed(layout.table, self.scope, key)?,
         };
         self.apply(layout, entity, prepared)?;
@@ -243,6 +245,7 @@ pub(super) enum Placement<'k> {
     KeyedChild(EntityId, &'k [u8]),
     Principal(EntityId),
     Witnessed(&'k [u8], &'k [EntityId]),
+    Part(EntityId, &'k [u8]),
     ByKey(&'k [u8]),
 }
 
@@ -300,7 +303,7 @@ impl crate::write::EditStageCore<'_> {
         {
             return Err(Error::unsupported(
                 layout.name,
-                "only Draft::ask publishes an answer",
+                "only Draft::ask and Draft::answer write an answer",
             ));
         }
         // Whether the writer wrote `field` of the row in this attempt, or

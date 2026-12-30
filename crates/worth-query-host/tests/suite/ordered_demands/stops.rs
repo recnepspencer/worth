@@ -2,6 +2,7 @@
 //! kept or served as an answer: not a child that carried on, not a parent
 //! that handled the refusal.
 use std::sync::{Arc, Mutex};
+use worth_query_host::Stop;
 
 use worth_query_host::{ChargedBytes, Confined, Error, ExecutionStop, Home, Session, Work};
 
@@ -95,11 +96,20 @@ fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
         let stopped = job.run(|ctx| {
             let answer = report(ctx, &Tolerant::fan());
             // The parent answered 0, which the stop overrides.
-            assert_eq!(answer.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+            assert_eq!(
+                answer.unwrap_err().interruption(),
+                Some(Stop::Execution(ExecutionStop::Cancelled))
+            );
             Ok(())
         });
-        assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-        assert_eq!(t.seen().stop(), Some(ExecutionStop::Cancelled));
+        assert_eq!(
+            stopped.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
+        );
+        assert_eq!(
+            t.seen().interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
+        );
         assert_eq!(t.home.memo_stats().unwrap().resident, 0);
         assert_eq!(t.afterwards(), (10, vec![1, 2, 3, 4]), "{count} workers");
     }
@@ -115,14 +125,14 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
         // The parent and the first two children fit, the third passes the
         // ceiling. It is ample for each child alone, so a worker may finish
         // the third one early. It still counts in asking order.
-        let stop = Some(ExecutionStop::BudgetExceeded);
+        let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
         let stopped = job(&t.s, 9).run(|ctx| {
             let answer = report(ctx, &Tolerant::fan());
-            assert_eq!(answer.unwrap_err().stop(), stop);
+            assert_eq!(answer.unwrap_err().interruption(), stop);
             Ok(())
         });
-        assert_eq!(stopped.unwrap_err().stop(), stop);
-        assert_eq!(t.seen().stop(), stop);
+        assert_eq!(stopped.unwrap_err().interruption(), stop);
+        assert_eq!(t.seen().interruption(), stop);
         assert_eq!(t.afterwards().0, 10, "the handled refusal was not kept");
         let spent = job(&t.s, 5).run(|ctx| report(ctx, &Tolerant::fan()));
         let (answer, ledger) = spent.unwrap();

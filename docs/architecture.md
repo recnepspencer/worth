@@ -66,7 +66,46 @@ order that the caller can observe on both heads wins. An entirely hidden
 failure gives the ordinary read denial. Probing an address polls for
 cancellation without debiting the caller for private work.
 
+A key belongs to its disclosure owner. A sibling subject can retain the
+holder’s slot and generation across ranks when the holder is unreserved and
+either unnamed or continuing its name. A split must repeat the same writer,
+parent key and typed side. A minted merge records the key of each parent in
+persistent name order, so the same writer can restate the exact set after
+the parents retire. The transferred row moves in its own wave, so later
+ranks never see it leave. Settlement remembers it and judges its lineage
+once the pool has no writer left to run. If any subject in the pool has
+released a parent under one of those keys by then, the plan consumes that
+life and only the rows that name it move to fresh holders. A parent that
+came back was not released, whether to its own subject, to a sibling or as a
+renewable birth that still waits for the close. A name whose row was omitted
+retires only in the pool’s final close. If a reader of that name then
+releases a declared parent, the transaction refuses, as no round is left to
+rewrite the rows.
+
+After the last name wake and claim movement, settlement
+compares the opening and final placements, owners, keys and lives. It
+opens the native incidence ranges of departing holders. The same rule
+covers a deleted authored endpoint. A clean posting that still requests
+a withdrawn lot refuses the transaction with `BrokenReference` and
+`Withdrawn`, even when a renewable name keeps the lot ID alive. The
+posting callback stays asleep. Its writer may explicitly replace or
+withdraw the request in the same transaction.
+
+Preview and landing settle the same merged candidate. An existing
+request can come from either opening head. Concurrent fresh holders of
+one address use the target ID after the import checks both bases and
+the inverse mapping. Authored fields and their edges follow that mapping.
+A computed failure refuses settlement. Only a competing authored field
+opens a choice, and changing its origin or life reopens the question.
+
 ### WAL receipts and recovery
+
+Replay applies each delta to its actual parent and checks departures
+against both images. It also resolves changed producer roles from the
+persisted complete sets and compares the resulting fields, adjacency and
+key associations with the stored rows. Checkpoints retain these requests
+and the ownership records needed by the next delta. No producer callback
+is needed to verify a replayed binding.
 
 Signed merge uses the existing branch lanes and one transaction delta.
 The target publication, approval account, action rows, attachment claims,
@@ -226,6 +265,7 @@ dependencies.
 20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
+packages/fund-workbench     ← (none yet: exact accounting and Monte Carlo risk)
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
@@ -286,17 +326,17 @@ digest. Payloads follow contiguously in directory order. The host
 materializes each as an independent custody ticket and registers the
 group as one attempt handle. The pack itself has no durable copy.
 
-A `FamilyJob` derives the expected coordinates, inline metadata and scope
-from the stored dispatch. Local and remote `complete_with` admission binds
+`FamilyAnswer::layout` derives the expected coordinates and inline metadata
+from the question the answer row asked. Local and remote `complete_with` admission binds
 the result and the handle list to one replay digest. The admission draft
 sorts the union by key, checks exact promised coverage, validates typed
-payloads and binds the tickets to `part_of` keyed class children. Its owner carries
+payloads and binds the tickets to `part_of` keyed rows beneath the answer. The answer row carries
 the directory and a commitment over the count and every key, blob digest
 and logical length. The v1 limit of 340 members keeps this directory under
 the inline spill threshold. An incomplete draft cannot finish the job.
 The same WAL transaction and retained branch roots govern the whole
 family, including on an intake. A missing or damaged required attachment
-refuses reliance. Retirement changes owner standing and optional release
+refuses reliance. The parts stand with their answer. Release after it retires
 clears payload references without erasing their identities. A pin projects
 the directory and standing, then checks owner-relative membership and
 disclosure before opening one blob. Metadata ranges open none. The same
@@ -352,7 +392,7 @@ digest. Either transition provisions a new principal and workload, so
 the job's signed agent continues to fence old attempts after recovery.
 Governance appends the signed declaration and standing to the plugin's
 history whenever it changes the current record. `PluginHost::serve_jobs` leases a lane's
-jobs only to the plugin's own principal: a job of that lane enqueued for
+jobs only to the plugin's own principal: a job of that lane dispatched for
 another agent ends refused. A `PluginSession` reads and acts as the
 plugin for its purpose and hands out no governance, home storage or raw
 home. `worth-devtools::check_admission_plugin` certifies a plugin: the
@@ -1813,6 +1853,9 @@ branch lands through the same governed fence as a human change:
   certified 12/12. When it needed a missing facade export, the export was
   added to the facade (`worth_sso::{MasterKey, SecretBinding}`,
   `PluginHost::audience`) rather than routed around the firewall.
+  `fund-workbench` is a fund's risk desk. So far it holds only the pure
+  arithmetic: exact ledgers, a deterministic value at risk simulation and
+  the metered check of its answers.
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.

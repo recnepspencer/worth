@@ -24,7 +24,8 @@ fn adjudicated() -> BTreeSet<&'static str> {
 /// One sample of every variant, from the arms of an exhaustive match, so a
 /// new variant does not compile here until it has a sample. The `unsampled`
 /// carry a recovery point, which only a real archive mints; restoring a home
-/// raises both before any principal can call it.
+/// raises both before any principal can call it. A producer's refusal comes
+/// only from the commit it stopped.
 macro_rules! every_variant {
     (unsampled: $unsampled:pat, $($pattern:pat => $sample:expr,)*) => {
         fn every_variant() -> Vec<Error> {
@@ -41,7 +42,7 @@ macro_rules! every_variant {
 }
 
 every_variant! {
-    unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_),
+    unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_) | Error::ProducerRefused(_),
     Error::ReachIncomplete { .. } => Error::ReachIncomplete { reach: "order", limit: worth_query_host::TraversalLimit::Rows },
     Error::UnlawfulSummary { .. } => Error::UnlawfulSummary { reduction:"stock",law:"identity" },
     Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
@@ -83,7 +84,8 @@ every_variant! {
     Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:SUBJECT,breach:worth_relational::ReferenceBreach::Missing }),
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },
     Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
-    Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
+    Error::ProducerDefect { .. } => Error::ProducerDefect { producer: "p", subject: SUBJECT, defect: worth_query_host::ProducerDefect::Codec },
+    Error::DerivedField { .. } => Error::DerivedField { row: "r", field: "f", cause: worth_query_decl::FormulaCause::Overflow },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
     Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },
     Error::OutsideFootprint { .. } => Error::OutsideFootprint { reading: "r", row: "w" },
@@ -96,12 +98,15 @@ every_variant! {
     Error::NoMergeContribution => Error::NoMergeContribution,
     Error::AccessDenied { .. } => Error::AccessDenied { record: "r" },
     Error::UnconfinedRead => Error::UnconfinedRead,
+    Error::AnswerClosed(_) => Error::AnswerClosed(SUBJECT),
+    Error::AnswerRefused(_) => super::supplied_answers::refusal(),
     Error::EffectHandler { .. } => Error::EffectHandler { reason: "r".into() },
 }
 
 #[test]
 fn every_safe_code_of_the_front_door_is_ruled_on() {
-    let samples = every_variant();
+    let mut samples = every_variant();
+    samples.push(super::tier_one_producers::an_empty_panel_refused());
     let safe: BTreeSet<&str> = samples
         .iter()
         .map(Error::spec)

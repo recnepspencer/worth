@@ -23,8 +23,6 @@ DEAD_EXPORT_ALLOW = {
         "MergePreview": _SIGNATURE,
     },
     "worth-relational": {
-        **dict.fromkeys(("RefusalReport", "report_refusal"),
-            "typed producer failures and disclosure for the pending host materialization cutover"),
         **dict.fromkeys((
             "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),

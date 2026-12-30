@@ -25,7 +25,7 @@ pub struct AnswerRef {
 pub struct CaseOutput<'read, C> {
     row: C,
     answers: Vec<AnswerRef>,
-    read: std::marker::PhantomData<&'read Call<'read>>,
+    read: std::marker::PhantomData<&'read ()>,
 }
 
 impl<'read, P, W> Confined<'read, P, W> {

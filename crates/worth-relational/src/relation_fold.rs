@@ -21,8 +21,7 @@ use crate::kernel::{
 };
 use crate::walks::{breadth_first, Adjacency};
 use crate::{
-    DerivedDecl, EdgeDirection, Error, FoldLine, FoldNode, RelationDecl, RowKey, Unproduced,
-    WalkLimit,
+    DerivedDecl, EdgeDirection, Error, FoldLine, FoldNode, RelationDecl, RowKey, WalkLimit,
 };
 
 /// A single installed question's observations and result. A line records
@@ -486,7 +485,7 @@ impl DerivedDecl {
         apply: impl Fn(
                 &RelationFold<'_, L>,
                 FoldNode<Vec<Value>, (Vec<Value>, Value)>,
-            ) -> Result<Value, Unproduced>
+            ) -> Result<Value, Error>
             + Send
             + Sync
             + 'static,
@@ -496,8 +495,7 @@ impl DerivedDecl {
             kind,
             (node, edge),
             move |relation, subject, node| {
-                let fold = RelationFold::<L>::new(relation, subject)
-                    .map_err(|_| Unproduced::refused("release unavailable"))?;
+                let fold = RelationFold::<L>::new(relation, subject)?;
                 apply(&fold, node)
             },
         )

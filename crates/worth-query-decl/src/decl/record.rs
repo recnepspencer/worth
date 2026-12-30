@@ -213,6 +213,14 @@ pub trait WorthRecord: WorthRow {
     type Expiry;
 }
 
+/// A keyed record a platform crate keeps about an application's own action,
+/// such as the state of a job the action dispatched. The action declares
+/// nothing of it: only the holder of the permit reads or writes it.
+// v2-guard: law-trait
+pub trait PlatformRecord: WorthRecord<Expiry = Permanent> {
+    type Permit;
+}
+
 /// A record that is an aspect of [`WorthAspect::Of`].
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an aspect of this entity",

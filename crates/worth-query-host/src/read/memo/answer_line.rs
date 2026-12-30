@@ -92,16 +92,20 @@ impl<P> PinnedSnapshot<P> {
         let pinned = self.pinned()?;
         pinned.read(|view| inspect(pinned, view, line, work))
     }
+}
 
+impl super::PinnedCore {
     /// What the answers `reads` was given read on this pin, all the way
     /// down. They are the recorded ones wherever its line stands.
-    pub(crate) fn rests_on(&self, reads: &RecordedReads) -> Result<Vec<Arc<RecordedReads>>, Error> {
+    pub(crate) fn rests_on(
+        &self,
+        reads: &RecordedReads,
+        work: &Work,
+    ) -> Result<Vec<Arc<RecordedReads>>, Error> {
         if !reads.asked() {
             return Ok(Vec::new());
         }
-        let pinned = &self.inner.pinned;
-        let work = pinned.core.review_work();
-        let given = engine::given(pinned, &work, reads, AGAIN)?;
+        let given = engine::given(&self.pinned, work, reads, AGAIN)?;
         given
             .map(|given| given.reads)
             .ok_or(Error::ReleaseUnavailable)

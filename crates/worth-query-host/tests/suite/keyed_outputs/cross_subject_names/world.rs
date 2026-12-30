@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{PinnedSnapshot, WorkspaceGesture};
+use worth_query_host::{PinnedSnapshot, ProducerStop, WorkspaceGesture};
 
 /// How often each shelf's parcel producer ran.
 pub(super) type Runs = Arc<Mutex<BTreeMap<EntityId, u64>>>;
@@ -42,7 +42,7 @@ pub(super) fn stow<W>(
     shelf: u64,
     plan: &str,
     crated: bool,
-) -> Result<u64, Unproduced>
+) -> Result<u64, ProducerStop>
 where
     W: WorthProducer + Emits<Parcel>,
 {
@@ -100,7 +100,12 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
             *counts.lock().unwrap().entry(id.id()).or_default() += 1;
             let crated = r.outgoing::<Holds>(id)?.into_iter().next().is_some();
             let plan = r.field(id, Shelf::PARCELS)?;
-            stow(rows, r.field(id, Shelf::NUMBER)?, plan.as_str(), crated)
+            Ok(stow(
+                rows,
+                r.field(id, Shelf::NUMBER)?,
+                plan.as_str(),
+                crated,
+            )?)
         })
         .open()
         .unwrap()

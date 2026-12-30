@@ -7,19 +7,22 @@ use std::sync::Arc;
 
 use worth_devtools::Error as Unchecked;
 use worth_jobs::{
-    Error, HybridWebhookVerifier, JobHost, PluginHost, PluginId, PluginManifest, SignedJobLease,
-    WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhookIngress,
+    dispatch, Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions,
+    PluginHost, PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig,
+    WebhookMount, WorthJob, WorthWebhookIngress,
 };
+use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
     Ability, Draft, EntityId, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope,
-    LocalKmsProvider, ManualClock, PrincipalId, RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
+    LocalKmsProvider, ManualClock, PinnedSnapshot, PrincipalId, RamDisk, RamMedia, Rights, Run,
+    Standing, Timestamp, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_value::MasterKey;
 
 use super::shop::{
-    config, key, manifest, Book, Events, Ledger, Ledgers, Mirror, Mirrors, Row, Shop, Status, Sync,
-    Synced, HOME, IDP, SCOPE, VAULT,
+    config, key, manifest, Book, Events, Item, Ledger, Ledgers, Mirror, Mirrors, Request, Row,
+    Shop, Status, Stock, Sync, Synced, Syncs, WriteMirror, HOME, IDP, JOB_ROW, LEASE, SCOPE, VAULT,
 };
 
 mod admission;
@@ -68,7 +71,7 @@ pub struct Shopfront {
     owner: EntityId,
     leases: Vec<SignedJobLease>,
     events: u64,
-    enqueued: u64,
+    asked: u64,
     _keep: (IdentityHome, WorthWebhookIngress<Shop>, Option<Home<Shop>>),
 }
 
@@ -87,15 +90,24 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
     }
 }
 
-fn land<A: worth_query_decl::Writes<Mirror>>(
-    d: &mut Draft<'_, Shop, A>,
-    out: &Row,
-) -> Result<(), Error> {
-    d.in_scope(SCOPE).insert(Mirror {
-        key: out.key,
-        seq: out.seq,
-    })?;
-    Ok(())
+/// The rows `pinned` shows mirrored: those written, and those a sync
+/// supplied, whether or not its item changed since.
+fn mirrored(pinned: &PinnedSnapshot<Shop>) -> Result<Vec<(u64, u64)>, Unchecked> {
+    let mut rows = Vec::new();
+    for row in pinned.query_all(Mirrors)? {
+        let mirror = row.decode()?;
+        rows.push((mirror.key, mirror.seq));
+    }
+    for row in pinned.query_all(Syncs)? {
+        let synced = match pinned.standing(row.id()?)? {
+            Some(Standing::Current(found)) => Some(found.value().clone()),
+            Some(Standing::Retired(found)) => found.historical().cloned(),
+            Some(Standing::Open | Standing::Expired { .. }) | None => None,
+        };
+        rows.extend(synced.map(|row| (row.key, row.seq)));
+    }
+    rows.sort_unstable();
+    Ok(rows)
 }
 
 /// Serves the sync jobs of `home` to the plugin, on a worker of its own.
@@ -116,7 +128,10 @@ impl Shopfront {
     /// A shop whose vault holds `secret`, the plugin installed.
     pub fn open(plugin: Plugin, secret: u64) -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
-        let (home, _) = Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config(HOME, &clock))
+        let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config(HOME, &clock))
+            .recipe::<super::shop::Due>(super::shop::Due::evaluate)
+            .admit_answer::<Synced>(|_, _, _, _| Ok(()))
+            .open()
             .expect("a home");
         let kms: Arc<dyn KeyProvider> = Arc::new(LocalKmsProvider::from_master_key(
             MasterKey::hybrid([29; 32]),
@@ -216,7 +231,7 @@ impl Shopfront {
             owner,
             leases: Vec::new(),
             events: 0,
-            enqueued: 0,
+            asked: 0,
             _keep: (idp, ingress, None),
         }
     }
@@ -239,7 +254,7 @@ impl Shopfront {
     fn around(&self, key: u64, seq: u64) -> Result<(), Unchecked> {
         let session = PluginHost::open_session(&self.home, &self.id).map_err(unchecked)?;
         session
-            .act::<Synced, _>(Run::Fresh, |d| {
+            .act::<WriteMirror, _>(Run::Fresh, |d| {
                 d.in_scope(SCOPE).insert(Mirror { key, seq })?;
                 Ok(())
             })
@@ -270,13 +285,35 @@ impl Shopfront {
     }
 
     fn mirrors(&self) -> Result<Vec<(u64, u64)>, Unchecked> {
-        let pinned = self.home.session(self.owner)?.pin()?;
-        let page = pinned.query(Mirrors)?;
-        let rows = page
-            .rows()
-            .iter()
-            .map(|row| row.decode().map(|m| (m.key, m.seq)));
-        Ok(rows.collect::<Result<_, _>>()?)
+        mirrored(&self.home.session(self.owner)?.pin()?)
+    }
+
+    /// The owner asks for the job row's item, known at `seq`, to be synced
+    /// by a job of kind `J` on `authority`.
+    fn ask<J>(&self, seq: u64, authority: JobAuthority) -> Result<(), Unchecked>
+    where
+        J: WorthJob<Answer = Synced>,
+        Shop: Declares<Effect, JobDispatch<J>>,
+    {
+        let session = self.home.session(self.owner)?;
+        let known = Row { key: JOB_ROW, seq };
+        let stocked = session.act::<Stock, _>(Run::Fresh, self.owner, None, |d| {
+            d.in_scope(SCOPE).insert(Item {
+                known: known.clone(),
+            })
+        });
+        let item = stocked?.executed()?.0;
+        let options = JobOptions {
+            authority,
+            timeout: LEASE,
+            max_attempts: 3,
+        };
+        let asked = session.try_act::<Request, _, Error>(Run::Fresh, item.id(), None, |d| {
+            let asked = d.ask::<Synced>(item)?;
+            dispatch::<J>(d, &asked, options)
+        });
+        asked.map_err(unchecked)?.executed()?;
+        Ok(())
     }
 }
 

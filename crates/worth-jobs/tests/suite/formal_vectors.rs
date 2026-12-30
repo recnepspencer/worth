@@ -8,7 +8,8 @@ use worth_jobs::{Error, GrantSpec, InboxStatus, PluginAdmission, PluginManifest,
 use worth_query_host::{Ability, BranchId, GrantTarget, Rights, ScopeKey, MAIN};
 
 use super::plugin_world::{key, spec, World as Mart, ERP};
-use super::world::{attach, Render, RenderOutput, Test, World, LEASE};
+use super::worker_control::{pack_of, SMALLEST};
+use super::world::{Render, Test, World, LEASE};
 
 const PLUGIN_S8: &str = include_str!("../../../../proofs/lean/AdmissionSoundness/PluginS8.lean");
 const INGRESS: &str =
@@ -157,14 +158,14 @@ fn a_one_entry_manifest_is_judged_as_the_lean_model_judges_it() -> Test {
     Ok(())
 }
 
-const OUT: RenderOutput = RenderOutput { pages: 2 };
+const OUT: u32 = 2;
 
 /// How an admission of `lease` answers, as the Lean model numbers it.
 fn verdict(w: &World, lease: &SignedJobLease) -> Test<u8> {
-    let answer = w.jobs.verify(lease).and_then(|token| {
-        w.jobs
-            .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))
-    });
+    let answer = w
+        .jobs
+        .verify(lease)
+        .and_then(|token| w.jobs.complete::<Render>(token, &OUT));
     Ok(match answer {
         Ok(_) => 1,
         Err(Error::LeaseRefused) => 2,
@@ -227,9 +228,10 @@ fn renewal_replaces_the_deadline_and_stops_at_the_lean_ceiling() -> Test {
         return Err("cancel".into());
     };
     let stale = u8::from(jobs.heartbeat(&old, None).is_ok());
+    let sample = pack_of(1, 7, SMALLEST)?;
     let check = |lease: &SignedJobLease| -> Test<u8> {
         let token = jobs.verify(lease)?;
-        Ok(match jobs.upload::<Export>(&token, b"sample") {
+        Ok(match jobs.upload::<Export>(&token, &sample) {
             Ok(_) => 1,
             Err(Error::StaleAttempt) => 4,
             Err(Error::LeaseExpired) => 3,
@@ -326,10 +328,11 @@ fn live_and_cancelled_results_stay_on_the_signed_branch_as_in_lean() -> Test {
 
 #[test]
 fn answer_fences_match_at_completion_and_on_the_merge_result() -> Test {
-    use super::answers::{direct, staged, Landing};
+    use super::answers::{direct, staged, Landing, Meanwhile};
     let observed = [
-        direct(false)?,
-        direct(true)?,
+        direct(Meanwhile::Nothing)?,
+        direct(Meanwhile::ThereAndBack)?,
+        direct(Meanwhile::EditedAndUndone)?,
         staged(Landing::Clean)?,
         staged(Landing::OriginChanged)?,
         staged(Landing::CandidateChanged)?,

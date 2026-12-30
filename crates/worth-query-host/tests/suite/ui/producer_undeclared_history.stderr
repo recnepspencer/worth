@@ -95,7 +95,7 @@ help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
 note: required by a bound in `ProducerReads::<'_, C>::departing`
   --> src/produce/dispatch.rs
    |
-   |     pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, Unproduced>
+   |     pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, ProducerStop>
    |            --------- required by a bound in this associated function
    |     where
    |         C: d::Departures<E>,

@@ -215,6 +215,17 @@ impl Tx {
             if emitted && !self.schema.emitted_link(edge.kind) {
                 continue;
             }
+            // The producer diff owns withdrawal. Erasing a target cannot
+            // discard the evidence needed at the final claim boundary.
+            if let Some(writer) = self.schema.link_emitter(edge.kind) {
+                let (_, out) = self
+                    .schema
+                    .link_anchor(self.schema.relation(edge.kind)?, writer)?;
+                let anchor = if out { edge.from } else { edge.to };
+                if !crate::kernel::sweep_permits_unlink(false, entity == anchor) {
+                    continue;
+                }
+            }
             // A record reference is an edge of no declared relation.
             let identified = self.schema.relation(edge.kind).ok();
             let Edge { from, to, .. } = edge;

@@ -13,6 +13,7 @@ use worth_query_decl::{
     BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer,
     WorthQuestion, WorthSchema,
 };
+use worth_query_host::Stop;
 use worth_query_host::{
     CancellationSource, ChargedBytes, Confined, Demanded, ExecutionStop, GrantTarget, HomeConfig,
     InlineBytes, RamDisk, RamMedia, Session, MAIN,
@@ -346,12 +347,16 @@ fn a_stop_at_any_unit_keeps_nothing_and_a_declined_answer_is_kept() {
         };
         assert!(control >= 5, "each recipe costs a unit");
         for units in 0..control {
-            let stop = bounded(&s, &asked, units).unwrap_err().stop();
+            let stop = bounded(&s, &asked, units).unwrap_err().interruption();
             let expected = match units {
                 0 => ExecutionStop::Cancelled,
                 _ => ExecutionStop::BudgetExceeded,
             };
-            assert_eq!(stop, Some(expected), "{units} of {control}");
+            assert_eq!(
+                stop,
+                Some(Stop::Execution(expected)),
+                "{units} of {control}"
+            );
             assert_eq!(home.memo_stats().unwrap().resident, 0);
             let stats = home.diagnostics().reading_stats();
             assert_eq!((stats.staged, stats.answer_bytes), (0, 0));
@@ -389,7 +394,10 @@ fn a_recipe_that_hides_its_own_stop_takes_every_answer_it_was_given_with_it() {
     let start = sample();
     for asked in [Quoting::Deaf, Quoting::DeafAfter(good)] {
         let refused = bounded(&s, &asked, 1 << 20).unwrap_err();
-        assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+        assert_eq!(
+            refused.interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+        );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         let stats = home.diagnostics().reading_stats();
         assert_eq!((stats.staged, stats.answer_bytes), (0, 0));

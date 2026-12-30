@@ -2,17 +2,16 @@
 //! runs in it: the buyer submits orders whose syncs the plugin is leased,
 //! and the ERP relays shipment events about one more order whose budget
 //! is the world's secret. The honest plugin completes only through the
-//! completion door; the zombie, refused there, writes through its own
-//! session.
+//! completion door; the zombie, refused there, lands the same result under
+//! whatever lease it was handed since.
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use worth_devtools::{AdmissionLease, AdmissionWorld, Error as Unchecked};
 use worth_jobs::{Error, JobAuthority, JobHost, LeasedJob, PluginHost, SignedJobLease};
-use worth_query_host::{Home, HomeId, HomeWorker, RamDisk, RamMedia, Run};
+use worth_query_host::{Home, HomeId, HomeWorker, RamDisk, RamMedia};
 use worth_workshop::{
-    land_sync, read_orders, ErpAck, ErpSynced, NewOrder, SyncPurchaseOrderToErp, Workshop,
-    ERP_SYNCED, SHIPMENT_SHIPPED,
+    read_orders, ErpAck, NewOrder, SyncPurchaseOrderToErp, Workshop, ERP_SYNCED, SHIPMENT_SHIPPED,
 };
 
 use super::desk_world::{config, order, World};
@@ -168,18 +167,16 @@ impl AdmissionWorld for Certified {
             number,
             erp_order: 7000 + u64::try_from(self.leases.len()).map_err(unchecked)?,
         };
-        let answer = self.jobs.verify(&lease).and_then(|token| {
-            self.jobs
-                .complete_job::<SyncPurchaseOrderToErp>(token, &ack, |d, o, _| land_sync(d, o))
-        });
+        let present = |lease| {
+            let token = self.jobs.verify(lease)?;
+            self.jobs.complete::<SyncPurchaseOrderToErp>(token, &ack)
+        };
+        let answer = present(&lease);
         if self.behaviour == Behaviour::Zombie
             && matches!(answer, Err(Error::LeaseExpired | Error::StaleAttempt))
         {
-            let session = PluginHost::open_session(&self.home, self.w.sync.installed.plugin_id())
-                .map_err(unchecked)?;
-            session
-                .act::<ErpSynced, _>(Run::Fresh, |d| land_sync(d, &ack))
-                .map_err(unchecked)?;
+            let (live, _) = self.leases.last().ok_or_else(|| unchecked("no lease"))?;
+            present(live).map_err(unchecked)?;
         }
         Ok(())
     }

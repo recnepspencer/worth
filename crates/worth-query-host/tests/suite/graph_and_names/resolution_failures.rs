@@ -6,10 +6,10 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_exec::{issue_root_work, CancellationSource, ExecutionRequestPolicy, ExecutionStop};
 use worth_home::{ForkNote, Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_host::{ChargedBytes, RamDisk, ScopeKey, Value, MAIN};
+use worth_query_host::{ChargedBytes, RamDisk, ScopeKey, Stop, Value, MAIN};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, NameSpec, NamingScheme,
-    Resolutions, ResolvedName, Schema, Unproduced,
+    Resolutions, ResolvedName, Schema,
 };
 
 use crate::suite::fixture::{budget, clock, FailingReads, HOME};
@@ -40,7 +40,7 @@ fn open(disk: &RamDisk, probe: &Arc<Mutex<Probe>>) -> (Home, FailingReads) {
         .derived(DerivedDecl::tracked(STATE, move |reads, id| {
             let input = reads.get(id, TARGET)?;
             let Some([Value::Name(name)]) = input.as_deref() else {
-                return Err(Unproduced::refused("missing target"));
+                panic!("missing target");
             };
             let mut probe = armed.lock().unwrap();
             reads.with_work(|_, work| Ok(work.charge(probe.spend, ChargedBytes::ZERO)?))?;
@@ -123,7 +123,10 @@ fn cancellation_and_exhaustion_inside_resolution_abort_the_preview() {
         home.preview_merge(MAIN, branch, &Resolutions::new(), &work)
     };
     let error = preview(true, 0).unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
     assert!(probe.lock().unwrap().refused);
 
     // Find the exact remaining allowance without pinning incidental
@@ -139,7 +142,10 @@ fn cancellation_and_exhaustion_inside_resolution_abort_the_preview() {
         }
     }
     let error = preview(false, low).unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     assert!(probe.lock().unwrap().refused);
     assert_eq!(home.branch(MAIN).unwrap().head, head);
     assert!(preview(false, 0).unwrap().conflicts.is_empty());

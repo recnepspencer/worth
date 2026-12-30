@@ -8,7 +8,7 @@ pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
 mod failure;
-pub use failure::{ProducerDefect, Stop};
+pub use failure::{ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 mod group;
 mod reduction;
 pub(crate) use reduction::{
@@ -50,12 +50,12 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, scalar, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local,
-    Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
-    RowStore, Standing, StoredDerivedOutput, Terminal,
+    row_layout, scalar, Author, Children, Disclosers, Emissions, EmittedRows, Fault, Fields,
+    Holder, Incoming, Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced,
+    ProducerFailure, RowStore, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{
-    DerivedReads, EmittedEndpoint, FoldLine, FoldNode, ProducerStop, Unproduced,
+    DerivedReads, EmittedEndpoint, FoldLine, FoldNode, ProducerStop, Refusal, Unproduced,
 };
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
@@ -67,13 +67,12 @@ pub use worth_schema::{
     StandingField, UniqueDecl, MAX_FOLLOW_NODES,
 };
 
-/// A validated, shareable schema.
+/// A validated, shareable schema, beside the counters of the home it is open in.
 #[derive(Clone)]
-pub struct Schema(Arc<Catalog>);
+pub struct Schema(Arc<Catalog>, Arc<stats::Counters>);
 
 #[derive(Default)]
 struct Catalog {
-    stats: stats::Counters,
     sensitive: bool,
     program_name: Option<&'static str>,
     profile_binding: Option<[u8; 32]>,
@@ -418,7 +417,7 @@ impl SchemaBuilder {
             .map(AspectDecl::id)
             .collect();
         catalog.isolated = isolated.iter().copied().collect();
-        let mut schema = Schema(Arc::new(catalog));
+        let mut schema = Schema(Arc::new(catalog), Arc::default());
         let digest = rollout::digest(&schema, &isolated)?;
         Arc::get_mut(&mut schema.0)
             .ok_or(Error::Schema("shared unfinished schema"))?

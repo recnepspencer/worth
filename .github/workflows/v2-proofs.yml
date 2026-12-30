@@ -504,6 +504,8 @@ jobs:
           witness proofs/quint/jobs/external_admission.qnt Bound witnessExpiredLand --samples 0 --verify 3
           witness proofs/quint/jobs/external_admission.qnt Bound witnessReask --samples 0 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Bound witnessRefusedMerge --samples 0 --verify 3
+          witness proofs/quint/jobs/external_admission.qnt Bound witnessThereAndBackRefused --samples 0 --verify 3
+          witness proofs/quint/jobs/external_admission.qnt Bound witnessUndoThenLands --samples 0 --verify 3
           refute proofs/quint/jobs/external_admission.qnt CheckedEarly RetiredAnswerNeverLands --verify 3
           refute proofs/quint/jobs/external_admission.qnt SkipLanding RetiredAnswerNeverLands --verify 3
           refute proofs/quint/jobs/external_admission.qnt IntakeHead LandedAnswerHeldAtItsCommit --verify 3

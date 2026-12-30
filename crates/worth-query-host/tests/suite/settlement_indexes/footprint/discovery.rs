@@ -3,10 +3,17 @@
 mod refusal;
 use super::*;
 use std::sync::OnceLock;
-use worth_query_host::{PreparedPreview, SnapshotRead};
+use worth_query_host::{PreparedPreview, ProducerDefect, SnapshotRead};
+
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
+#[worth(namespace = "document.unsummarized")]
+pub enum Unsummarized {
+    #[worth(say = "no predecessor spans")]
+    NoPredecessorSpans,
+}
 
 #[derive(WorthProducer)]
-#[worth(producer="document.summarize", subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
+#[worth(producer="document.summarize", refusal = Unsummarized, subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
 pub struct Summarize;
 
 worth_program! {
@@ -70,9 +77,7 @@ fn open_document(
                 }
             }
             if rank == 3 && value == 3 {
-                return Err(worth_query_host::Unproduced::refused(
-                    "no predecessor spans",
-                ));
+                return Err(Unsummarized::NoPredecessorSpans.into());
             }
             let start = r.field(id, Booking::START)?;
             rows.put(
@@ -313,8 +318,13 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
         d.insert(booking(doc, 1, 10, 11, 0.))
     });
     assert!(
-        matches!(&result, Err(Error::ProducerRefused {reason})
-        if reason.as_ref() == "read outside the strict rank prefix"),
+        matches!(
+            &result,
+            Err(Error::ProducerDefect {
+                defect: ProducerDefect::OutOfOrder,
+                ..
+            })
+        ),
         "{result:?}"
     );
     assert_eq!(s.pin()?.commit(), before);

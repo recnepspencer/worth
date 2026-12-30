@@ -1,11 +1,11 @@
 //! Installation and witnessed row emission shared by paths and pairs.
 use super::{
-    refusal, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install, ProducedOutput,
-    ProducerRegistry, TableId, Unproduced, Value,
+    codec, fetch, AspectDecl, DerivedDecl, EntityId, EntityLayout, InlineBytes, Install,
+    ProducedOutput, ProducerLabel, ProducerRegistry, TableId, Value,
 };
 use crate::schema::{UndecidedReason, WorkMeter};
 use std::{collections::BTreeSet, sync::Arc};
-use worth_relational::DerivedReads;
+use worth_relational::{DerivedReads, ProducerStop};
 
 impl ProducerRegistry {
     pub(super) fn install_settled(&mut self, name: &'static str, install: Install) {
@@ -19,7 +19,7 @@ pub(super) fn output(
     producer: &'static str,
     table: TableId,
     meter: Arc<WorkMeter>,
-    links: Vec<super::fetch::Link>,
+    links: Vec<fetch::Link>,
     mut derived: DerivedDecl,
 ) -> ProducedOutput {
     for (_, link) in links {
@@ -31,7 +31,10 @@ pub(super) fn output(
         producer,
         table,
         aspect: AspectDecl::field(derived.output(), table, worth_authz::FieldPolicy::Open),
-        derived,
+        derived: derived.labelled(ProducerLabel {
+            producer,
+            field: None,
+        }),
     }
 }
 
@@ -42,16 +45,17 @@ pub(super) fn emit_settled(
     ends: impl IntoIterator<Item = (usize, Value)>,
     answer: Result<Vec<Option<Value>>, UndecidedReason>,
     witnesses: BTreeSet<EntityId>,
-) -> Result<(), Unproduced> {
+) -> Result<(), ProducerStop> {
     let mut fields = Vec::new();
     let undecided = answer.is_err();
-    let mut slots = answer.unwrap_or_else(|reason| {
-        fields.push((
-            crate::schema::status_id(name),
-            vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
-        ));
-        vec![None; layout.slots.len()]
-    });
+    let mut slots = match answer {
+        Ok(slots) => slots,
+        Err(reason) => {
+            let status = [key.clone(), fetch::bytes(&reason)?].map(Value::Bytes);
+            fields.push((crate::schema::status_id(name), status.to_vec()));
+            vec![None; layout.slots.len()]
+        }
+    };
     for (side, (at, end)) in ends.into_iter().enumerate() {
         if undecided {
             fields.push((crate::schema::gap_id(name, side), vec![end.clone()]));
@@ -62,7 +66,7 @@ pub(super) fn emit_settled(
     }
     for (slot, value) in layout.slots.iter().zip(slots) {
         if let Some(value) = value {
-            fields.push((slot.aspect, slot.cell(&value).map_err(refusal)?));
+            fields.push((slot.aspect, slot.cell(&value).map_err(codec)?));
         }
     }
     reads.emit_witnessed(layout.table, key, fields, witnesses)

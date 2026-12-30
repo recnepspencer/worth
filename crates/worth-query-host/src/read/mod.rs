@@ -32,6 +32,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use job::JobContext;
 pub(crate) use memo::installed;
+pub(crate) use memo::{column_of, inspect_answer, Asking};
 pub use memo::{
     AnswerRef, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd,
     JobStanding, JobTicket, MemoWriter, RetiredAnswer, Standing,

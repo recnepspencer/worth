@@ -25,7 +25,7 @@ staged plugin's manifest installs only grants that pass that check
 Assumptions:
   A1 A staged result is admitted on the intake branch its job, attempt and
      result name, forked from `MAIN` under a fresh branch id, so never
-     `MAIN` itself: `complete_job` (crates/worth-jobs/src/admit.rs) and the
+     `MAIN` itself: `JobHost::complete` (crates/worth-jobs/src/admit.rs) and the
      intake fork in crates/worth-jobs/src/staging.rs. Mutant: the staged
      result written to `MAIN`.
   A2 Before each staged admission, `require_quarantined`

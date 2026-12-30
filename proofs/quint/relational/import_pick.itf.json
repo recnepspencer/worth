@@ -1,0 +1,10 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "main": { "#bigint": "0" }, "dev": { "#bigint": "0" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 1 }, "op": "dev", "main": { "#bigint": "0" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 2 }, "op": "main", "main": { "#bigint": "3" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "0" }, "refused": false },
+    { "#meta": { "index": 3 }, "op": "pickMain", "main": { "#bigint": "3" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "0" }, "refused": false }
+  ]
+}

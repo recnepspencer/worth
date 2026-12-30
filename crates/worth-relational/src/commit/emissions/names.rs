@@ -6,6 +6,7 @@
 use super::import::Remap;
 use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
+use crate::kernel::{consumes_input, prior_source, PlanInput, PriorSource};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
     NamingBatch, OfEntity, PersistentName,
@@ -13,7 +14,7 @@ use crate::naming::{
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_schema::SplitKey;
 use worth_value::{InlineBytes, PersistentNameId};
 
@@ -27,6 +28,134 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
 
 pub(super) fn birth_name(spec: &NameSpec) -> PersistentNameId {
     grammar_of(OfEntity::TAG, spec).mint()
+}
+
+/// A keeper-only rename moves the holder itself to the new key.
+pub(super) fn keeper_slot<B>(local: &Local, plan: &PlannedName<B>) -> Option<Local> {
+    let PlannedName::MergeKeeping(key, absorbed) = plan else {
+        return None;
+    };
+    absorbed.is_empty().then(|| (local.0, key.clone()))
+}
+
+/// Resolve all plans against one pool snapshot. Index the names of
+/// departures only if a birth needs to find its previous holder.
+pub(super) struct Lineage<'a> {
+    pool: &'a Pool,
+    settled: &'a Settled,
+    // Only the incoming wave's possible loans. They can be reserved
+    // before release but cannot supply a parent at settlement.
+    pub(super) lenders: BTreeMap<&'a Local, EntityId>,
+    holders: Option<BTreeMap<PersistentNameId, (&'a Local, EntityId)>>,
+}
+
+#[derive(Default)]
+pub(super) struct Inputs {
+    pub(super) wait: bool,
+    pub(super) priors: Vec<EntityId>,
+}
+
+impl Pool {
+    pub(super) fn lineage<'a>(&'a self, settled: &'a Settled) -> Lineage<'a> {
+        Lineage {
+            pool: self,
+            settled,
+            lenders: BTreeMap::new(),
+            holders: None,
+        }
+    }
+}
+
+impl Lineage<'_> {
+    /// Project a new request or a renewal still awaiting the final lineage.
+    pub(super) fn unbound_inputs(
+        &mut self,
+        tx: &mut Tx,
+        slot: (EntityId, &Local, Option<EntityId>),
+        plan: &PlannedName,
+        owner: EntityId,
+        scope: ScopeKey,
+    ) -> Result<Inputs, Error> {
+        self.inputs(tx, slot, plan, |tx, occurrence| {
+            Ok(birth_name(&super::birth::spec(
+                tx, owner, scope, occurrence,
+            )?))
+        })
+    }
+
+    /// Reservation and provisional settlement must agree on every input.
+    /// Before binding we project the birth occurrence. After binding we
+    /// use the exact specification already chosen for that row.
+    pub(super) fn inputs<B>(
+        &mut self,
+        tx: &mut Tx,
+        (subject, local, id): (EntityId, &Local, Option<EntityId>),
+        plan: &PlannedName<B>,
+        birth: impl FnOnce(&mut Tx, &B) -> Result<PersistentNameId, Error>,
+    ) -> Result<Inputs, Error> {
+        let named = id.map(|id| held(tx, id)).transpose()?.flatten().is_some();
+        let mut inputs = Inputs::default();
+        let mut take = |role, key: &InlineBytes, settled| {
+            if consumes_input(role, named, settled) {
+                // A missing or ambiguous key can still be resolved by
+                // another writer before the final naming pass.
+                let slot = (local.0, key.clone());
+                if let Ok(child) = self.pool.prior(subject, &slot) {
+                    inputs.priors.push(child);
+                } else {
+                    inputs.wait = true;
+                    inputs.priors.extend(self.lenders.get(&slot).copied());
+                }
+            }
+        };
+        match plan {
+            PlannedName::Birth(spec) => {
+                if !named && (!self.pool.departing.is_empty() || !self.lenders.is_empty()) {
+                    if self.holders.is_none() {
+                        let mut holders = BTreeMap::new();
+                        let departing = self.pool.departing.iter().flat_map(|(slot, rows)| {
+                            rows.values().map(move |&child| (slot, child))
+                        });
+                        for (slot, child) in
+                            departing.chain(self.lenders.iter().map(|(&slot, &id)| (slot, id)))
+                        {
+                            if let Some(name) = held(tx, child)? {
+                                holders.insert(name, (slot, child));
+                            }
+                        }
+                        self.holders = Some(holders);
+                    }
+                    let name = birth(tx, spec)?;
+                    if let Some(&(slot, child)) = self.holders.as_ref().and_then(|m| m.get(&name)) {
+                        // Repeating the same birth at the same empty slot
+                        // lets handoff retain that holder directly.
+                        let continues = id.is_none() && slot == local;
+                        if consumes_input(PlanInput::Birth, named, continues) {
+                            inputs.wait = true;
+                            inputs.priors.push(child);
+                        }
+                    }
+                }
+            }
+            PlannedName::Retire => {}
+            PlannedName::Split(parent, _) => take(PlanInput::SplitParent, parent, named),
+            PlannedName::Merge(keys) => {
+                for key in keys {
+                    take(PlanInput::MergeParent, key, named);
+                }
+            }
+            PlannedName::MergeKeeping(keeper, absorbed) => {
+                let stood = id.and_then(|id| self.settled.get(&id)).map(|s| &s.merge);
+                let settled = named
+                    && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)));
+                take(PlanInput::Keeper, keeper, settled);
+                for key in absorbed {
+                    take(PlanInput::Absorbed, key, settled);
+                }
+            }
+        }
+        Ok(inputs)
+    }
 }
 
 /// A split needs at least two sides with pairwise distinct labels.
@@ -186,8 +315,14 @@ impl Pool {
 
     pub(super) fn prior(&self, subject: EntityId, prior: &Local) -> Result<EntityId, Error> {
         let held = (self.departing.get(prior)).ok_or(Error::Naming("missing prior key"))?;
-        let only = held.values().next().filter(|_| held.len() == 1);
-        (held.get(&subject).or(only).copied()).ok_or(Error::Naming("ambiguous prior key"))
+        let own = held.get(&subject);
+        match prior_source(own.is_some(), held.len()) {
+            PriorSource::Own => own,
+            PriorSource::Sole => held.values().next(),
+            PriorSource::Ambiguous => None,
+        }
+        .copied()
+        .ok_or(Error::Naming("ambiguous prior key"))
     }
 
     /// Merges the rows one kept name joins, and answers what that settles. A
@@ -291,19 +426,36 @@ impl Pool {
                     _ => None,
                 };
                 if stands.as_ref() != stood {
-                    let (key, at) = (local.1.clone(), ownership(subject, output));
-                    let slot = OwnershipRow {
-                        key,
-                        settled: stands,
-                    };
-                    tx.rows.put(at.with_item(id), slot.cell())?;
+                    let at = ownership(subject, output).with_item(id);
+                    let cell = tx
+                        .rows
+                        .get(&at)?
+                        .ok_or(Error::Corrupt("missing named slot"))?;
+                    let mut slot = OwnershipRow::decode(&cell)?;
+                    slot.settled = stands;
+                    tx.rows.put(at, slot.cell())?;
                 }
                 let Some(plan) = plans.get(local) else {
                     continue;
                 };
                 let parents = plan.parents(local.0);
-                let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
-                let departs = !landed.rows.contains(&id) && gone.any(|h| h.contains_key(&subject));
+                // A later rank can supply a parent after the initial loan.
+                // Only the original slot can ignore a sibling's departure.
+                let departs = |tx: &mut Tx| -> Result<bool, Error> {
+                    if landed.rows.contains(&id) {
+                        return Ok(false);
+                    }
+                    let mut gone = parents.iter().filter_map(|key| self.departing.get(key));
+                    if gone.clone().any(|rows| rows.contains_key(&subject)) {
+                        return Ok(true);
+                    }
+                    Ok(gone.next().is_some()
+                        && tx.schema.address(id.table()).is_some()
+                        && tx
+                            .rows
+                            .get_committed(&ownership(subject, output).with_item(id))?
+                            .is_none())
+                };
                 match (plan, held(tx, id)?) {
                     (PlannedName::Birth(spec), None) => {
                         if !keep && !self.departing.is_empty() {
@@ -319,7 +471,7 @@ impl Pool {
                     }
                     (PlannedName::Retire, _) => retired.push(id),
                     (PlannedName::Split(..), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("split needs fresh holders"));
                         }
                     }
@@ -332,18 +484,21 @@ impl Pool {
                         }
                     }
                     (PlannedName::Merge(_), Some(name)) => {
-                        if departs || !continues(tx, name, local, plan, None)? {
+                        if departs(tx)? || !continues(tx, name, local, plan, None)? {
                             return Err(Error::Naming("merge needs a fresh holder"));
                         }
                     }
                     (PlannedName::Merge(_), None) if parents.len() < 2 => {
                         return Err(Error::Naming("merge needs distinct inputs"));
                     }
-                    (PlannedName::Merge(_), None) => {
+                    (PlannedName::Merge(keys), None) => {
                         let priors = parents.iter().map(|key| self.prior(subject, key));
                         let names = joined(tx, &mut used, priors.collect::<Result<_, _>>()?)?;
-                        let names: Vec<_> = names.into_iter().map(input).collect();
-                        batch.merge(&names, MergePosture::MintNew, id);
+                        let origin = crate::naming::MergeOrigin {
+                            output,
+                            parents: names.into_iter().zip(keys.iter().cloned()).collect(),
+                        };
+                        batch.merge_emitted(origin, id);
                     }
                     (PlannedName::MergeKeeping(..), _) => {}
                 }

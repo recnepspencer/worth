@@ -24,6 +24,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let reads = attrs.optional_names("reads")?;
     let labels = attrs.optional_names("labels")?;
     let probes = attrs.optional_names("probes")?;
+    let refusal = crate::producer::refusal(&mut attrs)?;
     let mut access = crate::reads::Permissions::default();
     for field in &reads {
         access.field(field, 0);
@@ -34,12 +35,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let grants = access.emit(ident)?;
     attrs.finish(
-        "paths, version, root, start, steps, inward, row, max_depth, reads(..), probes(..), labels(..), linked(..)",
+        "paths, version, root, start, steps, inward, row, refusal, max_depth, reads(..), probes(..), labels(..), linked(..)",
     )?;
     Ok(quote! {
         #grants
-        impl ::worth_query_decl::WorthPathProducer for #ident {
+        impl ::worth_query_decl::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
+            type Refusal = #refusal;
+        }
+        impl ::worth_query_decl::WorthPathProducer for #ident {
             const PATHS: ::worth_query_decl::PathDecl = ::worth_query_decl::PathDecl::new::<Self,#inward,_>(#start,#depth)
                 .with_version(#version).reads(&[#(#reads.id()),*])
                 .probes(&[#(<#probes as ::worth_query_decl::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);

@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Barrier;
+use worth_query_host::Stop;
 
 use worth_query_decl::Answer;
 use worth_query_host::{
@@ -183,8 +184,11 @@ fn overlapping(
             if overlaps {
                 hand.sync.wait();
             }
-            let stop = local.unwrap_err().stop();
-            assert_eq!(stop, Some(ExecutionStop::NestedBudgetExceeded));
+            let stop = local.unwrap_err().interruption();
+            assert_eq!(
+                stop,
+                Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded))
+            );
             Ok(0)
         }),
     }
@@ -250,12 +254,12 @@ impl Asker {
         let mut immediate = None;
         let run = job.run(|ctx| {
             let answer = quoted(ctx, typed, meets);
-            immediate = answer.as_ref().err().and_then(Error::stop);
+            immediate = answer.as_ref().err().and_then(Error::interruption);
             // The job stops however it goes on.
             Ok(answer.unwrap_or(0))
         });
-        assert_eq!(immediate, Some(stop), "typed: {typed}");
-        assert_eq!(run.unwrap_err().stop(), Some(stop));
+        assert_eq!(immediate, Some(Stop::Execution(stop)), "typed: {typed}");
+        assert_eq!(run.unwrap_err().interruption(), Some(Stop::Execution(stop)));
         assert_eq!(self.resident(), 0, "typed: {typed}");
     }
 
@@ -352,9 +356,9 @@ fn a_childs_refusal_replays_the_proved_memo_vector() {
             let token = asker.hand.cancel.token();
             let job = asker.session.compute_job(bytes(units), token).unwrap();
             let ended = job.run(|ctx| quoted(ctx, typed, meets));
-            observed.push(match ended.map_err(|refused| refused.stop()) {
+            observed.push(match ended.map_err(|refused| refused.interruption()) {
                 Ok(_) => 0,
-                Err(Some(ExecutionStop::NestedBudgetExceeded)) => 1,
+                Err(Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded))) => 1,
                 Err(Some(_)) => 2,
                 Err(None) => panic!("the child refused for no stop"),
             });
@@ -399,9 +403,9 @@ fn competing_job_stops_keep_the_first() {
             drop(ctx.charge(6, 0));
             Ok(())
         });
-        observed.push(match result.unwrap_err().stop() {
-            Some(ExecutionStop::BudgetExceeded) => 1,
-            Some(ExecutionStop::Cancelled) => 2,
+        observed.push(match result.unwrap_err().interruption() {
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded)) => 1,
+            Some(Stop::Execution(ExecutionStop::Cancelled)) => 2,
             other => panic!("unexpected stop {other:?}"),
         });
     }

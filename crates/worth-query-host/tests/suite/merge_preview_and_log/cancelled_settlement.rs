@@ -11,7 +11,7 @@ use worth_exec::{
 };
 use worth_home::{ForkNote, Home, HomeConfig, MergePreview};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_query_host::{RamDisk, RamMedia, ScopeKey, Value, MAIN};
+use worth_query_host::{RamDisk, RamMedia, ScopeKey, Stop, Value, MAIN};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Resolutions, Schema,
 };
@@ -119,8 +119,8 @@ fn a_cancel_during_preview_settlement_stops_it_and_returns_the_worker() {
 
         let refused = preview(&home, source, policy, &cancel).unwrap_err();
         assert_eq!(
-            refused.stop(),
-            Some(ExecutionStop::Cancelled),
+            refused.interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled)),
             "{refused:?}"
         );
         let ran = settling.ran.swap(0, Ordering::SeqCst);

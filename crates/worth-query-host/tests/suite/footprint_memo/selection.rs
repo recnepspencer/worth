@@ -6,6 +6,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthProjection, WorthQuestion,
     WorthSchema,
 };
+use worth_query_host::Stop;
 use worth_query_host::{
     Acted, CancellationSource, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, IndexProbe,
     Media, MemoBudget, RamDisk, RamMedia, Run, Session, MAIN,
@@ -653,7 +654,10 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                     ctx.ask::<Codes>(&Wanted::Interrupted(child, step))
                         .map(drop)
                 });
-                assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+                assert_eq!(
+                    stopped.unwrap_err().interruption(),
+                    Some(Stop::Execution(ExecutionStop::Cancelled))
+                );
             }
             7 => {
                 let branch = s.branches().create(&format!("fork-{step}")).unwrap();

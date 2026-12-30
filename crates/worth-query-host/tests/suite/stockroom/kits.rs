@@ -210,16 +210,20 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
             .run(|j| writer.fold_persisted::<Mass>(&pin, j.work(), root))
             .unwrap_err();
         assert_eq!(
-            error.stop(),
-            Some(worth_query_host::ExecutionStop::BudgetExceeded)
+            error.interruption(),
+            Some(worth_query_host::Stop::Execution(
+                worth_query_host::ExecutionStop::BudgetExceeded
+            ))
         );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         stop.cancel();
         assert_eq!(
             job.run(|j| writer.fold_persisted::<Mass>(&pin, j.work(), root))
                 .unwrap_err()
-                .stop(),
-            Some(worth_query_host::ExecutionStop::Cancelled)
+                .interruption(),
+            Some(worth_query_host::Stop::Execution(
+                worth_query_host::ExecutionStop::Cancelled
+            ))
         );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         let before = home.memo_stats().unwrap();
@@ -570,8 +574,10 @@ fn equal_child_answer_stops_the_wave_and_rewired_line_wakes_its_reader() {
     let job = pin.compute_job(budget(3, 10000000), stop.token()).unwrap();
     let error = job.run(|j| watch.poll(j.work())).unwrap_err();
     assert_eq!(
-        error.stop(),
-        Some(worth_query_host::ExecutionStop::BudgetExceeded)
+        error.interruption(),
+        Some(worth_query_host::Stop::Execution(
+            worth_query_host::ExecutionStop::BudgetExceeded
+        ))
     );
     assert_eq!(
         run(&pin, |w| watch.poll(w)),

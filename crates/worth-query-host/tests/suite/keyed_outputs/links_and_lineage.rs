@@ -8,7 +8,7 @@ mod reviews;
 use super::super::fixture::{OWNER, VIEWER};
 use super::*;
 use crate::suite::fixture::PlanKey;
-use worth_query_decl::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
+use worth_query_decl::{ProducerRefusal, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName, Rights};
 
 #[derive(WorthSchema)]
@@ -87,8 +87,15 @@ pub struct Names;
 #[worth(query="shipping.packages",from=Package,public,order_by(part))]
 pub struct Packages;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "shipping.unpacked")]
+pub enum Unpacked {
+    #[worth(say = "split requires a whole shipment")]
+    PartialShipment,
+}
+
 #[derive(WorthProducer)]
-#[worth(names(Names), producer="shipping.pack", subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
+#[worth(names(Names), producer="shipping.pack", refusal = Unpacked, subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
 pub struct Pack;
 
 #[derive(WorthProducer)]

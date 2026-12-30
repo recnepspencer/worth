@@ -1,7 +1,7 @@
 //! Compare Lean's admission and retirement decisions with actual stored rows.
 use super::{
-    field, lease, publish, release_parts, require_family, stage, wire, Attach, Body, Error, Field,
-    Fields, Parts, ReadPin, Run, SnapshotRead, Solve, Staging, Test, Tile, Tiles,
+    field, lease, publish, release_parts, require_family, solved, stage, wire, Body, Edit, Error,
+    Field, Flawed, Parts, Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
 use worth_query_host::{Derivation, Domain};
@@ -26,11 +26,7 @@ fn digest(entries: &[(u64, u64)]) -> Test<[u8; 32]> {
         );
     }
     let id = publish(&s, token, packs)?;
-    Ok(s.session(s.w.people.reader)?
-        .pin()?
-        .row(id)?
-        .manifest
-        .digest())
+    Ok(s.session(s.w.people.reader)?.pin()?.manifest(id)?.digest())
 }
 
 #[test]
@@ -54,14 +50,14 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
     observed.push(u8::from(replaced.is_ok()));
     assert!(matches!(replaced, Err(Error::PartsMismatch)));
     let reader = s.session(s.w.people.reader)?;
-    assert!(reader.pin()?.query_all(Fields)?.is_empty());
+    assert!(solved(&reader)?.is_empty());
     assert!(reader.pin()?.query_all(Tiles)?.is_empty());
     let result = jobs.complete_with::<Solve>(jobs.verify(&lease)?, &true, Parts::new(handles));
     observed.push(u8::from(result.is_ok()));
     result?;
     let id = field(&s)?;
     let pin = reader.pin()?;
-    let manifest = pin.row(id)?.manifest;
+    let manifest = pin.manifest(id)?;
     let root = manifest.digest();
     assert_eq!(root, digest(&[(1, 101), (2, 102)])?);
     observed.push(u8::from(root != digest(&[(1, 101)])?));
@@ -80,24 +76,27 @@ fn lean_family_vector_matches_atomic_publication_membership_and_shared_retiremen
         observed.push(u8::from(pin.part::<Tile>(id, k).is_ok()));
     }
     assert_eq!(root, expected.finish());
-    let actor = s.w.people.ana;
-    let writer = s.session(actor)?;
-    let premature =
-        writer.try_act::<Attach, _, Error>(Run::Fresh, actor, None, |d| release_parts(d, id, &[1]));
-    assert!(matches!(premature, Err(Error::PartsMismatch)));
+    let writer = s.session(s.w.people.ana)?;
+    let quote = pin.view(id)?;
+    let release = || {
+        writer
+            .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))
+            .and_then(|acted| Ok(acted.executed()?))
+    };
+    // Only an answer whose question was edited gives up its payloads.
+    assert!(matches!(release(), Err(Error::PartsMismatch)));
     writer
-        .try_act::<Attach, _, Error>(Run::Fresh, actor, None, |d| {
-            d.retire_family(id)?;
-            release_parts(d, id, &[1])
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
         })?
         .executed()?;
+    let last = reader.pin()?;
+    release()?;
     let retired = reader.pin()?;
-    assert_eq!(retired.row(id)?.manifest, manifest);
-    for key in [1u64, 2] {
-        let part = retired
-            .class_child_keyed::<Tile>(id, &key.to_le_bytes())?
-            .ok_or("missing identity")?;
+    for (key, entry) in [1u64, 2].into_iter().zip(manifest.entries()) {
+        let part = retired.part_ref::<Tile>(id, key)?;
         assert_eq!(retired.row(part)?.data.is_some(), key == 2);
+        assert_eq!(last.historical_part::<Tile>(id, key)?.identity, *entry);
         observed.push(u8::from(retired.part::<Tile>(id, key).is_ok()));
     }
     assert!(matches!(
@@ -141,7 +140,7 @@ fn duplicate_cross_pack_keys_and_replayed_handles_cannot_publish_or_spend_ticket
         assert!(matches!(refused, Err(Error::PartsMismatch)));
     }
     assert!(matches!(
-        jobs.complete_job::<Solve>(token, &true, |_, _, _| Ok(())),
+        jobs.complete::<Solve>(token, &true),
         Err(Error::PartsMismatch)
     ));
     assert!(s
@@ -153,21 +152,50 @@ fn duplicate_cross_pack_keys_and_replayed_handles_cannot_publish_or_spend_ticket
 }
 
 #[test]
-fn inactive_answer_and_ill_typed_payload_cannot_publish() -> Test {
+fn the_check_reads_the_uploaded_parts_and_its_refusal_reaches_only_the_requester() -> Test {
+    for (active, hollow, reason) in [
+        (false, false, Flawed::Inactive),
+        (true, true, Flawed::Hollow { key: 2 }),
+    ] {
+        let s = Staging::new()?;
+        let jobs = &s.w.jobs;
+        let token = jobs.verify(&lease(&s, &[1, 2])?)?;
+        let job = token.job();
+        let tile = |key, empty: bool| -> Test<_> {
+            Ok((key, Body::new(if empty { vec![] } else { vec![7] })?))
+        };
+        let pack = Parts::<Field>::pack(&[tile(1, false)?, tile(2, hollow)?])?;
+        let (pack, _) = jobs.upload::<Solve>(&token, &pack)?;
+        let refused = jobs.complete_with::<Solve>(token, &active, Parts::new(vec![pack]));
+        assert!(matches!(refused, Err(Error::AnswerRefused)), "{refused:?}");
+        let ana = s.session(s.w.people.ana)?;
+        assert_eq!(
+            s.status(job)?,
+            worth_jobs::JobStatus::AnswerRefused { attempt: 1 }
+        );
+        assert_eq!(jobs.refusal::<Solve>(&ana, job)?, Some(reason));
+        let reader = s.session(s.w.people.reader)?;
+        assert!(matches!(
+            jobs.refusal::<Solve>(&reader, job),
+            Err(Error::UnknownJob)
+        ));
+        assert!(solved(&reader)?.is_empty());
+        assert!(reader.pin()?.query_all(Tiles)?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_ill_typed_payload_publishes_no_part_of_its_answer() -> Test {
     let s = Staging::new()?;
-    let (token, packs) = stage(&s, &[1, 2], 2)?;
-    let result =
-        s.w.jobs
-            .complete_with::<Solve>(token, &false, Parts::new(packs));
-    assert!(matches!(result, Err(Error::PartsMismatch)));
     let jobs = &s.w.jobs;
     let token = jobs.verify(&lease(&s, &[3])?)?;
     let (pack, _) = jobs.upload::<Solve>(&token, &worth_jobs::pack_v1(&[(3, &[9; 20])])?)?;
     assert!(jobs
         .complete_with::<Solve>(token, &true, Parts::new(vec![pack]))
         .is_err());
-    let pin = s.session(s.w.people.reader)?.pin()?;
-    assert!(pin.query_all(Fields)?.is_empty());
-    assert!(pin.query_all(Tiles)?.is_empty());
+    let reader = s.session(s.w.people.reader)?;
+    assert!(solved(&reader)?.is_empty());
+    assert!(reader.pin()?.query_all(Tiles)?.is_empty());
     Ok(())
 }

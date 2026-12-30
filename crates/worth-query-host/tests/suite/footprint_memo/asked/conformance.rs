@@ -2,6 +2,7 @@
 use super::{ask, bounded, entries, goods, principal, weigh, world, Quote, Quoting, Ran};
 use super::{Answered, OWNER};
 use crate::suite::one_job::SaveOnce;
+use worth_query_host::Stop;
 use worth_query_host::{Error, ExecutionStop, RamDisk};
 
 #[test]
@@ -71,7 +72,12 @@ fn home_trace_matches_child_cutoff() {
         let value = match result {
             Ok(Answered(n)) => n as i64,
             Err(Error::CyclicProducerDependency) if op == "cycle" => -1,
-            Err(e) if op == "stop" && e.stop() == Some(ExecutionStop::BudgetExceeded) => -1,
+            Err(e)
+                if op == "stop"
+                    && e.interruption() == Some(Stop::Execution(ExecutionStop::BudgetExceeded)) =>
+            {
+                -1
+            }
             other => panic!("unexpected result {other:?}"),
         };
         let runs = ran.take().len();

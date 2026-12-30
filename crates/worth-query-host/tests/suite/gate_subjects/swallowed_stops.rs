@@ -8,7 +8,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, ScopeKey, Session,
-    MAIN,
+    Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
@@ -96,7 +96,10 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
 fn a_gate_that_hides_its_overcharge_ends_the_preview_with_the_stop() {
     for sound in [true, false] {
         let refused = previewed(EXCESS, sound).unwrap_err();
-        assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+        assert_eq!(
+            refused.interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+        );
         assert_eq!(refused.gate(), None, "a stop is not the gate's refusal");
     }
 }

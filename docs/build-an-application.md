@@ -227,7 +227,7 @@ pub struct Standing;
 fn in_good_standing(
     reads: &mut ProducerReads<'_, Standing>,
     account: EntityRef<Account>,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
 }
 
@@ -276,13 +276,65 @@ as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
 `AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
 evidence. Messages are for display. Implicit tags are zero-based in
 declaration order, so keep that order stable or declare explicit tags.
-The declaration names the type. Host callback and error delivery still
-use the existing producer protocol.
+Return it as `Err(HoldRefusal::AboveLimit { cents }.into())`.
 
-For stored checks, `Verdict<P, R>` carries proof or refusal evidence.
-`CheckVerdict::from_disclosed` maps a withheld answer to `NotRun`.
-Combine results with `worst` starting at `NotApplicable`. Only disclosed
-`Proved` evidence can supply a pass.
+A callback returns `Result<Output, Unproduced<HoldRefusal>>`. Its refusal is
+one half of `Unproduced`. The other is `ProducerStop`, which every read
+returns when the platform has no answer: the request was cancelled or over
+budget, storage failed, or the callback read what it did not declare. Pass
+it on with `?`. A callback cannot make one, and catching one changes
+nothing, because the commit still ends with the first stop it met. The one
+stop it may answer is a missing row, which reads alike whether the row is
+absent or hidden.
+
+The caller matches on the error:
+
+```rust,ignore
+match session.act::<PlaceHold, _>(Run::Fresh, account.id(), None, place) {
+    Err(Error::ProducerRefused(refused)) => match refused.of::<Hold>() {
+        Some(reason) => show(reason?),            // HoldRefusal, not text
+        None => show_other(refused.producer(), refused.subject()),
+    },
+    Err(error) if error.interruption().is_some() => retry_later(),
+    answered => finish(answered?),
+}
+```
+
+`Error::ProducerDefect` names a broken declaration or codec and
+`Error::DerivedField` a formula that could not be evaluated. A refusal keeps
+its author. A producer that reads the output of a refusing one fails under
+that producer's name, even if it catches the error and refuses for itself.
+An actor that may not see the author's output is told
+`Error::ReleaseUnavailable` and nothing else, also when that output stopped
+because storage could not be read or broke a key or reference law. The output
+of a pair or a path is seen by a reader of every row that witnesses it, and a
+failed `Detailed` answer by one that may read that field as well.
+
+Declare a check with `check(pass = P, fail = R)` in place of `output` and
+`refusal`. It returns a `Verdict<P, R>`:
+
+```rust,ignore
+#[derive(WorthProducer)]
+#[worth(
+    producer = "stock.check_count", subject = Room,
+    check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
+)]
+pub struct CheckCount;
+
+// In the callback: a failing verdict is stored, so the commit lands.
+Ok(Verdict::Refuted(CountReason::Short { by }))
+
+let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
+let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
+```
+
+`Verdict::Refuted` and `Verdict::Undecided` save the design beside their
+evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
+`Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
+own subject, an entity or a group, and any other does not compile. A verdict
+the reader may not see is `NotRun`. Combine several with
+`CheckVerdict::worst_of`, which answers `NotRun` for no checks at all. Only
+disclosed `Proved` evidence can supply a pass.
 
 Bump a required producer's `version` (default `1`) when its computation
 changes. Home binds that version to the stored declarations because recovery
@@ -2404,6 +2456,12 @@ split or absorbing merge consumes the name permanently, so the next
 birth starts a fresh lineage. Settlement includes consumed names brought
 in by a merge. The writer needs no history counter.
 
+A nonrecursive ranked writer can renew a root because its disclosure
+pool closes after all ranks finish. For example, rank 0 can move a
+renewable birth to a new key while rank 1 fills the old key with an
+unnamed row. The name follows the birth. Recursive ranked groups can
+read names between ranks, so they cannot use renewable births.
+
 A slot settles its kept merge once. Later commits may state the same keeper
 and absorbed keys, and nothing more is absorbed, even when another subject's
 row leaves under one of those keys. Any other plan is a new merge of rows
@@ -3033,8 +3091,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `home.diagnostics().question_stats::<W>(&pin, Some(&question))?` or use `None` for all
   readings of a fresh producer under that disclosure posture and relation epoch. For required
   producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
-  or `None` for all subjects. This latter measurement covers the installed
-  schema, including environment forks. Keep it private to operators.
+  or `None` for all subjects. This latter measurement covers this
+  open home alone: an environment fork counts apart, from zero. Keep it
+  private to operators.
   Sample before and after an edit and call `after.since(before)?`, which
   refuses samples of different homes, subjects or resets.
   Memo hits include persisted reuse. A reuse across commits counts as a
@@ -3256,6 +3315,44 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   the head can change who may see what older commits held.
   The seal rejects a draft that changes the inputs of an ask or reliance.
   The ordinary row view exposes only the subject.
+- **Answers a person gives.** Mark the value `#[worth(answer = person)]`.
+  The question's output is then what the person is told, and the row waits
+  as `Standing::Open` until somebody supplies the value:
+
+  ```rust
+  #[derive(WorthSchema)]
+  #[worth(entity = "floor.inspection", answers = Inspect)]
+  pub struct Inspection {
+      pub part: EntityRef<Part>,
+      #[worth(evidence)] pub asked: EvidenceRef<Inspect>,
+      #[worth(answer = person)] pub measured: Option<u64>,
+  }
+
+  let home = Home::<Floor>::builder(media, config)
+      .admit_answer::<Inspection>(|asked, measured, _parts, work| {
+          work.charge(1, ChargedBytes::new(0))?;
+          if measured > asked {
+              return Err(AnswerRejection::refused(Refused::TooLarge));
+          }
+          Ok(())
+      })
+      .open()?;
+
+  // In an action that writes Inspection, run on the row or its subject:
+  draft.answer(inspection, 41)?;
+  ```
+
+  The writer needs `Write` on the subject. The value lands only while the
+  question still stands on the head the commit reaches. An edit that was made
+  and restored in later commits closes the question with
+  `Error::AnswerClosed`. Ask again for a new row.
+  `admit_answer` is the one check a supplied value passes, whether a person
+  or a job supplies it. It sees the question's output, the value and the
+  uploads in custody, never a row or a clock. Return
+  `AnswerRejection::refused(reason)` with the refusal the producer declares
+  to reject the value. Charge the `Work` it is lent and use `?`, so a budget
+  or cancellation stops the check and leaves the question open. Opening
+  a home refuses a supplied answer with no check, or with two.
 - **Answer history.** Use `job.record_answer_line::<Recipe>(&question)?`
   with a reusable reading that names a dedicated `[u8; 32]` evidence field
   through the producer’s `publishes` declaration. It returns the result and an opaque `AnswerLine`.
@@ -3583,8 +3680,9 @@ match live.poll()? {
 
 - **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
   projection and reduction work per evaluation. The default is unlimited.
-  When `poll()` refuses with `error.stop() == Some(ExecutionStop::BudgetExceeded)`,
-  the last delivered frame remains valid and the next poll retries.
+  When `poll()` refuses and `error.interruption()` is
+  `Some(Stop::Execution(ExecutionStop::BudgetExceeded))`, the last
+  delivered frame remains valid and the next poll retries.
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
@@ -3712,7 +3810,14 @@ pub struct Near {
     pub right: EntityRef<Part>,
     pub load: i64,
     #[worth(sensitive)]
-    pub price: Detailed<i64>,
+    pub price: Detailed<i64, Unpriced>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
+#[worth(namespace = "floor.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "a part has no cost")]
+    NoCost,
 }
 
 #[derive(WorthReads)]
@@ -3753,12 +3858,13 @@ let (home, _) = Home::<Floor>::builder(media, config)
   answers as if that part did not exist.
 - **What a callback may read.** The declared open fields of its two ends, or of
   a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
-  `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
-  the commit. An undeclared read does.
+  the producer's declared refusal as `Err(reason.into())` to settle the pair
+  undecided. Neither stops the commit. An undeclared read does. A page's
+  `gap.refusal::<FindNear>()?` gives the reason back in its own type.
 - **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
-  refuses, the refusal is stored in that field, so a reader without the right
-  cannot tell. Use `produce_pairs` for a row without one.
+  refuses, `Detailed::Failed(reason)` is stored in that field, so a reader
+  without the right cannot tell. Use `produce_pairs` for a row without one.
 - **Two ways to meet.** Spatial indexes join boxes in one partition, no further
   apart than `pad`. Ordered indexes join equal keys. An index on a settled row
   can be joined too: placed paths against each other, or drawing views against
@@ -4248,12 +4354,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 ### Run a job on a feature branch
 
 The Home owner calls `home.fork_feature(&session, "design")?` and
-`session.branches().switch(branch)?` before the normal enqueue action.
+`session.branches().switch(branch)?` before the action that asks and dispatches.
 The source must permit the fork and already support dispatch. Give this
 authority only to a branch trusted with external effects and shared keyed
 records. Ordinary forks remain previews. Job identity binds the branch, kind and asking row.
-Keep the ID returned by enqueue. Asking again creates a fresh ID even for
-equal input. Use `jobs.status(&viewer, job)?` and `jobs.watch(job, &viewer,
+Keep the ID returned by `dispatch`. Asking again creates a fresh row and a
+fresh ID even when the question reads the same. After a lost reply, recover
+the ID from the answer row with `jobs.issued::<Solve>(&viewer, row)?`. Use
+`jobs.status(&viewer, job)?` and `jobs.watch(job, &viewer,
 wake)?` as the requester with current read and entry rights on the origin.
 Other viewers receive `UnknownJob` for either operation.
 
@@ -4266,37 +4374,67 @@ Home refuses to undo a dispatch that may already have been sent.
 Deletion or lost access fences admission. After recovery the worker needs
 a new lease. A replacement branch with the same name has a new identity.
 
-When `MAIN` already forbids direct writes, fork a feature first. Enqueue
+When `MAIN` already forbids direct writes, fork a feature first. Dispatch
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
 
-### Give a worker a version of a blob field
+### Ask a worker a question
 
-Set `WorthJob::MAX_INPUT_BLOBS` to enable input attachments (default zero,
-maximum 64). Bound each object with `MAX_INPUT_BLOB_BYTES` and their sum
-with `MAX_INPUT_BYTES` (both default to 64 MiB). Set
-`MAX_DOWNLOAD_CHUNK_BYTES` for one read (default 1 MiB, maximum 64 MiB).
+A job supplies the value of one answer row and writes nothing else. Mark
+the value `#[worth(answer = job)]`. The producer's output is everything the
+worker is told, including any `BlobField` it holds:
 
 ```rust,ignore
-let source = worth_query_host::EffectField::new(document, Document::DATA);
-let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
+#[derive(WorthSchema)]
+#[worth(entity = "desk.rendering", answers = Brief)]
+pub struct Rendering {
+    pub quote: EntityRef<Quote>,
+    #[worth(evidence)] pub asked: EvidenceRef<Brief>,
+    #[worth(answer = job)] pub pages: Option<u64>,
+}
+
+impl WorthJob for Render {
+    const DESTINATION: u64 = 71;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = RENDER_PURPOSE;
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    type Answer = Rendering;
+}
+
+// In an `effect = external` action that writes Rendering:
+let asked = draft.ask::<Rendering>(quote)?;
+let job = worth_jobs::dispatch::<Render>(draft, &asked, options)?;
 ```
 
-The requester and the agent acting for the job's purpose must both see
-the source. Changing or clearing a bound field retires the request even
-if you restore its original bytes. Workers receive `JobEnded` on a
-withdrawn question. Direct admission checks the origin through publication.
-Landing a staged result checks both origin history and the resolved merge
-under current authority, even after the worker lease expires.
+List `JobRun` among the program's records and `JobDispatch<Render>` among
+its effects, and register `admit_answer::<Rendering>` as above. No admission
+action is declared. `Draft::answer` does not compile for a job's answer,
+and no job can answer for a person.
 
-The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
-to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
-a work ledger. For HTTP, mount the same completion routes described below
-and POST an encoded `JobDownload` column to `/jobs/input` with the signed
-lease, input handle, byte offset and positive length. A 200 response carries
-raw bytes. Resume at the first byte still needed. A short response, including
-an empty response at the end, means EOF. Use the latest lease after renewal.
-A handle alone grants no access.
+The requester and the agent acting for the job's purpose must both see
+everything the question read. `dispatch` refuses a file the agent may not
+read with `Error::LeaseRefused`. Losing any other right on either side ends
+the job before the worker is told anything more. Changing any of it withdraws the question, even if
+you restore the original value in a later commit. Workers then receive
+`JobEnded`. Undoing the edit itself restores the question. Direct
+admission checks the question through publication. Landing a staged result
+checks both the origin history and the resolved merge under current
+authority, even after the worker lease expires.
+
+A local worker finishes with `jobs.complete::<Render>(token, &pages)?`. If the
+check refuses the value, nothing lands, the worker receives
+`Error::AnswerRefused` and the job ends. The requester reads the typed
+reason with `jobs.refusal::<Render>(&viewer, job)?`.
+
+The worker receives `LeasedJob::blobs` in the order they occur in the
+question. Pass one handle to
+`jobs.download::<Render>(&token, handle, offset, length)?` for at most
+`MAX_DOWNLOAD_BYTES` (1 MiB) and a work ledger. For HTTP, mount the same
+completion routes described below and POST an encoded `JobDownload` column to
+`/jobs/input` with the signed lease, input handle, byte offset and positive
+length. A 200 response carries raw bytes. Resume at the first byte still
+needed. A short response, including an empty response at the end, means EOF.
+Use the latest lease after renewal. A handle alone grants no access.
 
 The ledger releases the input references when the job ends. Branch history,
 snapshots and other live owners can still retain those objects.
@@ -4322,40 +4460,29 @@ with `Heartbeat::Cancelling`. Stop work and call
 `jobs.acknowledge_cancel(&token)?`. If the worker disappears, the first
 probe at or after expiry ends the job without another dispatch.
 
-For binary results, set `WorthJob::MAX_BLOB_CHUNK_BYTES` on the job kind
-(default zero, maximum 64 MiB). Call
-`let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
-for each object. An attempt defaults to 16 objects and 64 MiB in total.
-Set `WorthJob::LIMITS` with a `JobLimits` value based on `JobLimits::DEFAULT`.
-Override `max_staged_blobs` (up to 256) and `max_staged_bytes` there.
-Concurrent uploads reserve both limits before writing. Keep the returned `JobBlob` in
-the small `Solve::Output` descriptor. The admission callback receives
-the draft, output and the attempt's tickets. For example,
-
-```rust,ignore
-jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
-    let row = draft.insert(ResultRow { data: None })?;
-    draft.attach_blob(row, ResultRow::DATA, tickets.resolve(output.blob)?)?;
-    Ok(())
-})?;
-```
-
-For a packed output family, set `JobLimits::family` to
-`Some(FamilyLimits { max_parts: 256, max_part_bytes: 4 << 20, max_bytes: 1 << 30 })`.
-The lease signs these logical ceilings. Allow for framing separately in
-`max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
+Give a result too large for one value an answer that comes in parts. Set
+`JobLimits::family` to
+`Some(FamilyLimits { max_parts: 256, max_part_bytes: 4 << 20, max_bytes: 1 << 30 })`
+in `WorthJob::LIMITS`, based on `JobLimits::DEFAULT`. Only such a kind may
+upload, and a kind whose answer has parts is refused with
+`Error::InvalidConfig` without it, from dispatch to completion. An attempt defaults to 16 uploads, 64 MiB in total and 64 MiB each.
+Override `max_staged_blobs` (up to 256), `max_staged_bytes` and
+`max_upload_bytes` there. Concurrent uploads reserve these limits before
+writing. The lease signs the logical ceilings. Allow for framing separately
+in `max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
 `(1 << 30) + 65536` wire bytes fit 256 full 4 MiB parts in groups of 15.
 One pack takes one upload slot. Count the encoded column, including its
 type framing, against the logical limit.
 
-Declare a class root and its typed parts with `WorthSchema`.
+Declare the answer and its typed parts with `WorthSchema`.
 
 ```rust,ignore
 #[derive(WorthSchema)]
-#[worth(entity = "solver.field", family = Tile)]
+#[worth(entity = "solver.field", answers = Grid)]
 pub struct Field {
-    pub manifest: FamilyManifest,
-    pub active: bool,
+    pub model: EntityRef<Model>,
+    #[worth(evidence)] pub asked: EvidenceRef<Grid>,
+    #[worth(answer = job)] pub active: Option<bool>,
 }
 
 #[derive(WorthSchema)]
@@ -4368,21 +4495,29 @@ pub struct Tile {
     #[worth(payload)]
     pub data: Option<BlobField<StressField>>,
 }
+
+impl FamilyAnswer for Field {
+    type Part = Tile;
+    fn layout(cells: &Cells) -> Result<Vec<PartLayout<Tile>>, worth_query_decl::Error> {
+        Ok(cells.tiles.iter().map(|t| ((t.step, t.region), (t.nodes,))).collect())
+    }
+}
 ```
 
-Implement `worth_jobs::FamilyJob` for the job with `type Answer = Field`.
-The admission action declares writes to `JobRun`, `Field` and `Tile`.
-Derive `scope` and the sorted `layout` of `((step, region), (nodes,))` entries
-from the dispatched input. The `answer` function receives that input,
-the worker's output and the sealed manifest. Return the active owner with
-that manifest. A scalar key can be a `u32` or `u64`. A pair uses two `u32`
-fields in declaration order within `key(...)`.
+`layout` derives the parts the answer must have from the question's own
+output, in ascending key order. A completion with a missing, extra or
+repeated part is refused whole. A scalar key can be a `u32` or `u64`. A pair
+uses two `u32` fields in declaration order within `key(...)`. The parts are
+written with the answer, by the platform. No action declares them.
+The `admit_answer` check can inspect them while they are still in custody
+through `parts.entries()` and `parts.open(key, work)?`.
 
 Workers call `Parts::<Field>::pack(&[((step, region), payload)])?` for
-each sorted group of up to 256 entries. Upload through the ordinary job
-blob route and include every returned handle once. Finish locally with
-`jobs.complete_with::<Solve>(token, &output, Parts::new(handles))?`.
-For remote workers use `Parts::<Field>::new(handles).encode::<Solve>(&output)?`
+each sorted group of up to 256 entries. Upload each pack with
+`let (handle, charges) = jobs.upload::<Solve>(&token, &pack)?;` or through
+the blob route, and include every returned handle once. Finish locally with
+`jobs.complete_with::<Solve>(token, &active, Parts::new(handles))?`.
+For remote workers use `Parts::<Field>::new(handles).encode(&active)?`
 as the completion output and mount
 `jobs.completions().family::<Solve>()?.mount(&mut router)?`.
 
@@ -4390,13 +4525,14 @@ Import `worth_jobs::ReadPin` on a pin or shown review. Use
 `pin.parts::<Tile>(owner, (step, 0)..=(step, u32::MAX))?` for metadata
 and `pin.part::<Tile>(owner, (step, region))?` to decode one payload.
 Call `require_family(&pin, owner)?` before relying on the entire result.
-Use `draft.retire_family(owner)?` to retire the owner and its parts together.
-Keep selected payloads for `historical_part::<Tile>` inspection. Optional
-slots allow `release_parts(draft, owner, &keys)?` in sorted key order.
+`pin.manifest(owner)?` lists every coordinate, digest and length without
+opening a payload. The parts stand and retire with their answer. Those of
+a retired answer stay readable through `historical_part::<Tile>`. An
+action that writes `Tile` can call `release_parts(draft, owner, &keys)?` in sorted key order to clear them.
 The directory retains their identities. Earlier pins and retained history
 continue to hold the corresponding bytes.
 
-For ordinary jobs mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+For ordinary jobs mount `jobs.completions().kind::<Render>()?.mount(&mut router)?`.
 Before starting the server, set `HttpLimits::max_body_bytes` to at least
 `router.required_body_bytes()`. Startup rejects smaller budgets. This
 includes 8194 bytes of framing for the largest upload and a separate
@@ -4413,9 +4549,8 @@ encoded output. Set `JobLimits::max_completion_bytes` for a smaller limit.
 ### Quarantine AI and bulk intake on staging branches
 
 Declare `AdmissionMode::StagingBranch` to keep a job result on a separate
-intake until reviewed. Declare `basis = reviewed` on the staged admission
-action. Direct admission uses a latest action. The job targets the issuing branch. A staged webhook
-targets `MAIN`. The following example reviews a job issued on `MAIN`.
+intake until reviewed. The job targets the issuing branch. A staged webhook
+targets `MAIN`, and its admission action declares `basis = reviewed`. The following example reviews a job issued on `MAIN`.
 
 ```rust
 use worth_jobs::{AdmissionMode, StagingPolicy, WorthJob};
@@ -4428,14 +4563,14 @@ pub const AI_QUOTES: StagingPolicy = StagingPolicy {
 
 impl WorthJob for ExtractQuote {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(AI_QUOTES);
-    // DESTINATION, OPERATION, PURPOSE, Input, Output, Admit as for any job
+    // DESTINATION, OPERATION, PURPOSE and Answer as for any job
 }
 
 // Give the agent `Enter` and `Read` on `MAIN` and nothing more there;
 // its row rights come from scope or entity grants as usual.
 home.governance().protect(MAIN, BranchProtection::open().require_distinct_approver())?;
 
-let admitted = jobs.complete_job::<ExtractQuote>(token, &output, attach)?;
+let admitted = jobs.complete::<ExtractQuote>(token, &quote)?;
 let intake = admitted.intake.expect("a staged result names its intake");
 
 // Review and land: another principal approves, the lead merges.
@@ -4457,7 +4592,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   principal, only at the intake's fork head. It requires every fence a
   direct admission does: the lease, the live attempt, the original
   dispatch (`Draft::require_current_effect`), a named delegation, and the
-  agent's grant on the intake. It then writes the result's rows there. The
+  agent's grant on the intake. It then writes the answer there. The
   second records job state through home governance. Webhooks use the
   ingress action on `MAIN`. Each requires those fences again with
   the agent active, then ends the job `JobStatus::Quarantined { attempt,
@@ -4498,7 +4633,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   (or `Rejected` via `reject`) while retaining `intake_id` for idempotent
   worker retries. Preview an intake merge with `Intakes::preview_land` so
   reviewer approval digests bind the atomic close.
-- **Protected job targets.** Enqueue remains subject to the issuing
+- **Protected job targets.** Dispatch remains subject to the issuing
   action's normal authorization. Even if direct writes are forbidden at
   delivery or completion, job bookkeeping moves no target head.
   `JobAdmission.intake` and `JobStatus::Quarantined` identify the branch
@@ -5073,7 +5208,7 @@ let sso = WorthSso::open(identity, custody, sso)?;
 let step_up = sso.step_up_authenticator();
 let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
 let config = config.action_issuer::<AcceptPrice, _>(&issuer);
-let (home, _) = Home::<Workshop>::open(media, config)?;
+let (home, _) = workshop_home(media, config).open()?;
 step_up.bind(&home)?;
 let jobs = JobHost::open(home.clone(), lease_key)?;
 let ingress = WorthWebhookIngress::open(home.clone())?;
@@ -5082,16 +5217,26 @@ let ingress = WorthWebhookIngress::open(home.clone())?;
 An environment fork must bind the same issuer in its `HomeConfig`, or the
 fork refuses to open.
 
-**Least privilege by declared fields.** Each ERP admission names only the
-fields it writes. Whatever rows a plugin's grants open, the sync can change
-an order's ERP status and number and nothing else:
+**Least privilege by declaration.** The sync is a question about the
+order, and the ERP supplies its answer. Whatever rows a plugin's grants
+open, a sync job can write that acknowledgement and nothing else:
 
 ```rust
-#[derive(WorthAction)]
-#[worth(action = "workshop.erp_synced",
-    writes(PurchaseOrder::ERP_STATUS, PurchaseOrder::ERP_ORDER, JobRun))]
-pub struct ErpSynced {}
+#[derive(WorthSchema)]
+#[worth(entity = "workshop.erp_sync", answers = ErpHandoff)]
+pub struct ErpSync {
+    pub po: EntityRef<PurchaseOrder>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<ErpHandoff>,
+    #[worth(answer = job)]
+    pub ack: Option<ErpAck>,
+}
 ```
+
+`ErpHandoff` reads the order's number alone, so later edits to the order do
+not withdraw its sync. The desk shows an order as synced while its
+acknowledgement stands. `workshop_home` registers the check that the
+acknowledgement names the order it was asked about.
 
 Grants close what declared fields leave open. Orders and their lines are
 keyed in two scopes, `ORDERS` and `LINES`. The sync plugin's manifest
@@ -5106,8 +5251,8 @@ manifest grants `ReadSensitive`, so neither ever reads them, over HTTP or
 through its own session.
 
 **Submit and sync in one commit.** The buyer's submission checks the
-order's status inside the draft that writes it, then enqueues the sync
-there too. No pre-flight read can race it:
+order's status inside the draft that writes it, then asks for the sync
+and dispatches it there too. No pre-flight read can race it:
 
 ```rust
 buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
@@ -5119,7 +5264,8 @@ buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
         Err(e) => return Err(e.into()),
     }
     d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-    Ok(enqueue::<SyncPurchaseOrderToErp>(d, &PoRef { number }, options)?)
+    let sync = d.ask::<ErpSync>(order)?;
+    Ok(dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
 })?
 ```
 
@@ -5161,7 +5307,7 @@ publisher key to `PluginHost::recover` on the owner home. Each change
 issues a fresh workload and principal. Existing feature forks retain inherited
 manifest grants capped by the new declaration. Inert forks and quarantine
 intakes receive no replacement grants. Rebind workers and mounts, and
-enqueue new jobs for the returned principal. Reissue any delegations
+dispatch new jobs for the returned principal. Reissue any delegations
 explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
 Read transitions with `PluginHost::audit` from 1 through the current
 `sequence()`. Each manifest's `signed_bytes()` can be verified again.
@@ -5258,7 +5404,7 @@ hand (`403`), an accepted delivery (`Rejected { Authority }`), new tokens
 and new dispatches. The sibling plugin and the buyer carry on. An
 environment fork dispatches nothing and refuses production's leases. A
 lease from another home is refused both ways, even when the homes share a
-lease key. An environment branch enqueues no sync.
+lease key. An environment branch dispatches no sync.
 
 **Certify.** The workshop's `AdmissionPluginBench` exercises the desk and a
 staged sync variant on its certification relay. The seven provider checks

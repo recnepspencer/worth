@@ -14,7 +14,7 @@ fn schema(runs: Runs) -> Schema {
         if let Some(named) = reads.follow(id, TAG, 0)? {
             reads
                 .get(named, WINNER)?
-                .ok_or_else(|| Unproduced::refused("missing named output"))?;
+                .ok_or(ProducerDefect::MissingRow)?;
         }
         let owner = reads.follow(id, OWNER, 0)?.unwrap();
         let [Value::Int(x)] = *reads.get(id, SCORE)?.unwrap() else {

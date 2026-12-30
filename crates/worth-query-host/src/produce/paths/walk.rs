@@ -4,6 +4,7 @@
 use super::*;
 use crate::schema::UndecidedReason;
 use worth_query_decl::WorthBinaryValue;
+use worth_relational::Refusal;
 use worth_value::InlineBytes;
 
 #[derive(Eq, PartialEq, WorthBinaryValue)]
@@ -19,7 +20,7 @@ pub(super) fn spawn_root(
     reads: &mut DerivedReads<'_, '_>,
     inputs: &Inputs,
     root: EntityId,
-) -> Result<(), Unproduced> {
+) -> Result<(), ProducerStop> {
     let cell = reads.path_field(root, inputs.start)?;
     let Some([Value::Entity(start)]) = cell.as_deref() else {
         return Ok(());
@@ -44,24 +45,8 @@ pub(super) fn settle_step<W: WorthPathProducer>(
     root: EntityId,
     raw_payload: &[u8],
     decide: &Decide<W>,
-) -> Result<(), Unproduced> {
+) -> Result<(), ProducerStop> {
     let spec: StepPayload = fetch::stored(raw_payload)?;
-    let Some(&step_id) = spec.trail.last() else {
-        return Err(Unproduced::refused("empty path step trail"));
-    };
-    let root_ref: EntityRef<W::Root> = EntityRef::new(root).map_err(refusal)?;
-    let step_ref: EntityRef<W::Step> = EntityRef::new(step_id).map_err(refusal)?;
-    let trail_refs: Vec<EntityRef<W::Step>> = spec
-        .trail
-        .iter()
-        .copied()
-        .map(|id| EntityRef::new(id).map_err(refusal))
-        .collect::<Result<_, _>>()?;
-    let parent_open: Option<OpenOf<W::Row>> = spec
-        .parent
-        .as_ref()
-        .map(|raw| fetch::stored(raw.as_bytes()))
-        .transpose()?;
     let witnesses: BTreeSet<_> = spec
         .containers
         .iter()
@@ -69,6 +54,24 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         .chain(spec.trail.iter().copied())
         .chain([root])
         .collect();
+    reads.disclosed_by(witnesses.clone(), false);
+    let Some(&step_id) = spec.trail.last() else {
+        return Err(ProducerDefect::Codec.into());
+    };
+    let root_ref: EntityRef<W::Root> = EntityRef::new(root).map_err(codec)?;
+    let step_ref: EntityRef<W::Step> = EntityRef::new(step_id).map_err(codec)?;
+    let trail_refs: Vec<EntityRef<W::Step>> = spec
+        .trail
+        .iter()
+        .copied()
+        .map(EntityRef::new)
+        .collect::<Result<_, _>>()
+        .map_err(codec)?;
+    let parent_open: Option<OpenOf<W::Row>> = spec
+        .parent
+        .as_ref()
+        .map(|raw| fetch::stored(raw.as_bytes()))
+        .transpose()?;
     let too_deep = spec.trail.len() > usize::from(inputs.path.max_depth);
     let declared = if !too_deep || inputs.terminal.is_some() {
         reads.path_inner(step_id, inputs.path.inward.kind().get())?
@@ -100,7 +103,7 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         };
         let evaluated = {
             let mut references = BTreeSet::new();
-            let result = dispatch::evaluate(
+            let answer = dispatch::evaluate(
                 &inputs.manifest,
                 Source::Path {
                     inputs,
@@ -109,29 +112,25 @@ pub(super) fn settle_step<W: WorthPathProducer>(
                     references: &mut references,
                 },
                 |access| decide(access, at),
-            );
-            match result {
+            )?;
+            match answer {
                 Ok(None) => Ok(None),
                 Ok(Some(reached)) => {
                     let below = match reached.below {
-                        Below::Declared => Ok(None),
-                        Below::Stop => Ok(Some(None)),
+                        Below::Declared => None,
+                        Below::Stop => Some(None),
                         Below::Substituted(id) if references.contains(&id.id()) => {
-                            Ok(Some(Some(id.id())))
+                            Some(Some(id.id()))
                         }
-                        Below::Substituted(_) => Err(reads.undisclosed_link()),
+                        Below::Substituted(_) => return Err(reads.undisclosed_link()),
                     };
-                    below.map(|b| Some((reached.row, b)))
+                    Ok(Some((reached.row, below)))
                 }
-                Err(error) => Err(error),
+                Err(refusal) => Err(Refusal::encode(&refusal)?),
             }
         };
-        let resolved = match evaluated {
-            Ok(reached) => Ok(reached),
-            Err(error) => Err(error.into_refusal()?),
-        };
         row.stats.executions = 1;
-        match resolved {
+        match evaluated {
             Ok(None) => {
                 inputs.meter.add(row.stats);
                 return Ok(());
@@ -142,7 +141,7 @@ pub(super) fn settle_step<W: WorthPathProducer>(
                 }
                 Ok(row)
             }
-            Err(reason) => Err(UndecidedReason::Refused(reason)),
+            Err(refusal) => Err(UndecidedReason::Refused(refusal)),
         }
     };
     // Stopping descent keeps this step's target. Substitution replaces it.
@@ -180,12 +179,12 @@ pub(super) fn settle_step<W: WorthPathProducer>(
     row.emit::<W>(reads, terminal, answer)
 }
 
-fn step_key(root: EntityId, trail: &[EntityId]) -> Result<InlineBytes, Unproduced> {
+fn step_key(root: EntityId, trail: &[EntityId]) -> Result<InlineBytes, ProducerStop> {
     let key = std::iter::once(root)
         .chain(trail.iter().copied())
         .flat_map(|id| id.to_le_bytes())
         .collect::<Vec<_>>();
-    InlineBytes::try_new(key).map_err(refusal)
+    Ok(InlineBytes::try_new(key).map_err(codec)?)
 }
 
 /// The one row a step settles, and what settling it cost.
@@ -203,7 +202,7 @@ impl SettledStep<'_> {
         reads: &mut DerivedReads<'_, '_>,
         terminal: Option<EntityId>,
         mut answer: Result<OpenOf<W::Row>, UndecidedReason>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let inputs = self.inputs;
         let owner = inputs.terminal.zip(terminal).map(|(at, id)| {
             self.witnesses.insert(id);
@@ -215,7 +214,7 @@ impl SettledStep<'_> {
         self.stats.undecided = u64::from(answer.is_err());
         inputs.meter.add(self.stats);
         let slots = match answer {
-            Ok(open) => Ok(W::Row::open_slots(open).map_err(refusal)?),
+            Ok(open) => Ok(W::Row::open_slots(open).map_err(codec)?),
             Err(reason) => Err(reason),
         };
         let root = (usize::from(inputs.partition), Value::Entity(self.root));

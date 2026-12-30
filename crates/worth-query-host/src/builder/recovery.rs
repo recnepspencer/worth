@@ -41,8 +41,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     fn archived(&mut self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
         self.bindings.installed.admit(&program)?;
-        let bound = (&self.bindings.producers, &self.bindings.rules);
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, bound)?;
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
     }

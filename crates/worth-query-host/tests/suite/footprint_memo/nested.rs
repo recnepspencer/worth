@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use worth_query_decl::EntityRef;
+use worth_query_host::Stop;
 use worth_query_host::{
     Ability, Acted, Demanded, Error, ExecutionStop, Grant, GrantTarget, Home, MemoBudget,
     PinnedSnapshot, RamDisk, RamMedia, Rights, Run, Session,
@@ -298,9 +299,15 @@ fn cycles_and_ever_new_questions_stop_before_stack_exhaustion() {
     );
     let endless = Count::Slots(0, 0);
     let stop = pin.once::<PartCount>(endless.clone()).unwrap_err();
-    assert_eq!(stop.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     let translated = pin.demand::<PartAudit>(&endless.into()).unwrap_err();
-    assert_eq!(translated.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        translated.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     assert_eq!(home.memo_stats().unwrap().resident, 0);
 }
 

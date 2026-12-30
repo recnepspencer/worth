@@ -5,6 +5,7 @@ mod access_table;
 mod asked;
 mod authored;
 mod coverage;
+mod failures;
 mod live_pages;
 mod memos;
 mod neighbours;

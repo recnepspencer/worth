@@ -11,9 +11,10 @@ use worth_authz::FieldPolicy;
 use worth_exec::{ChargedBytes, ExecutionBudget, ExecutionStop};
 use worth_home::{CommitOutcome, Home};
 use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_relational::Stop;
 use worth_relational::{
     AspectDecl, ChangeInputs, DerivedDecl, DerivedOutput, Error, InvariantDecl, InvariantRefusal,
-    InvariantScope, Schema, SchemaBuilder, Unproduced, MAIN,
+    InvariantScope, Schema, SchemaBuilder, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
@@ -97,7 +98,7 @@ fn schema(callback: Callback, script: Script) -> SchemaBuilder {
                 if script.overrun(|units| {
                     reads.with_work(|_, work| Ok(work.charge(units, ChargedBytes::ZERO)?))
                 }) {
-                    return Err(Unproduced::refused("told to refuse"));
+                    return Err(super::fixture::refused("told to refuse"));
                 }
                 let output = |size: Arc<[Value]>| DerivedOutput::Inline(size.to_vec());
                 Ok(size.map_or(DerivedOutput::Absent, output))
@@ -144,11 +145,13 @@ fn hidden_overcharges_replay_the_proved_callback_vector() {
                 script.set(units, fails);
                 let schema = schema(callback, script).build().unwrap();
                 let home = Home::open(RamMedia::new(&RamDisk::new()), schema, config(&clock()));
-                observed.push(match insert(&home.unwrap().0).map_err(|e| e.stop()) {
-                    Ok(()) => 0,
-                    Err(None) => 1,
-                    Err(Some(_)) => 2,
-                });
+                observed.push(
+                    match insert(&home.unwrap().0).map_err(|e| e.interruption()) {
+                        Ok(()) => 0,
+                        Err(None) => 1,
+                        Err(Some(_)) => 2,
+                    },
+                );
             }
         }
     }
@@ -167,16 +170,18 @@ fn a_commit_whose_callback_hides_an_overcharge_has_no_effect_but_the_stop() {
             script.set(EXCESS, fails);
             let refused = insert(&home).unwrap_err();
             assert_eq!(
-                refused.stop(),
-                Some(ExecutionStop::BudgetExceeded),
+                refused.interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded)),
                 "{callback:?} fails={fails}: {refused:?}"
             );
         }
         // Its own failure stands when the charge fits, and so does its pass.
         script.set(1, true);
         let refused = insert(&home).unwrap_err();
-        assert_eq!(refused.stop(), None, "{callback:?}: {refused:?}");
-        assert!(refused.to_string().contains("told to refuse"), "{refused}");
+        assert_eq!(refused.interruption(), None, "{callback:?}: {refused:?}");
+        let told = super::fixture::refused_for(&refused, "told to refuse")
+            || refused.to_string().contains("told to refuse");
+        assert!(told, "{refused}");
         script.set(1, false);
         insert(&home).unwrap();
     }
@@ -301,8 +306,8 @@ fn cancellation_inside_an_invariant_rolls_back_even_when_the_rule_passes() {
     tx.limit_settlement(limit(CEILING), source.token());
     tx.limit_settlement(limit(CEILING), CancellationSource::new().token());
     assert_eq!(
-        home.commit(tx).into_result().unwrap_err().stop(),
-        Some(ExecutionStop::Cancelled)
+        home.commit(tx).into_result().unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
     );
     assert_eq!(home.branch_head(MAIN).unwrap(), head);
     assert!(home.commit(first(&home)).into_result().unwrap().changed());

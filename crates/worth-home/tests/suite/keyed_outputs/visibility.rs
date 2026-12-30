@@ -7,7 +7,7 @@ use worth_authz::{Grant, GrantTarget, Rights};
 use worth_home::{ApprovalReadiness, ForkNote, MergeLanding};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, NameSpec, NamingScheme, Resolutions, UniqueDecl, Unproduced,
+    ConflictKind, DurabilityPolicy, NameSpec, NamingScheme, Resolutions, UniqueDecl,
 };
 
 const PRICE: SchemaAspectId = SchemaAspectId::new(4);
@@ -41,7 +41,7 @@ fn billing() -> Home {
     .emits(RECEIPT);
     let tax = DerivedDecl::tracked(TAX, |r, receipt| {
         if r.get(receipt, TOTAL)?.as_deref() == Some(&[Value::UInt(0)]) {
-            return Err(Unproduced::refused("zero charge"));
+            return Err(crate::suite::fixture::refused("zero charge"));
         }
         Ok(DerivedOutput::Absent)
     });
@@ -106,7 +106,10 @@ fn review(
     let choices = Resolutions::new();
     let trusted = home.preview_merge(MAIN, source, &choices, &unbounded_work());
     match price {
-        0 => assert!(matches!(trusted, Err(Error::Producer(_)))),
+        0 => assert!(crate::suite::fixture::refused_for(
+            &trusted.err().unwrap(),
+            "zero charge"
+        )),
         1 => assert_eq!(trusted.unwrap().conflicts.len(), 1),
         _ => assert!(trusted.unwrap().conflicts.is_empty()),
     }

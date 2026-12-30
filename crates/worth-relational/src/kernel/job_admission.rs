@@ -68,9 +68,9 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// The digest's preimage preserves the full asking-row identity. Digest
+    /// The digest's preimage preserves the full answer-row identity. Digest
     /// collision resistance is an assumption outside the decision kernel.
-    pub fn job_identity(branch: u64, destination: u64, operation: u64, row: [u8; 32]) -> (key: (u64, u64, u64, [u8; 32]));
+    pub fn job_identity(branch: u64, destination: u64, operation: u64, row: [u8; 16]) -> (key: (u64, u64, u64, [u8; 16]));
     ensures {
         key.0 == branch, key.1 == destination, key.2 == operation, key.3 == row,
     }

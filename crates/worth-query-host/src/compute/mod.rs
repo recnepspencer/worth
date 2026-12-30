@@ -67,14 +67,10 @@ pub fn detached_compute<R>(
 
 impl Core {
     pub(crate) fn admission_work(&self) -> Work {
-        self.config
-            .engine
-            .worker_pool()
-            .issue_root_work(
-                self.config.execution.managed_jobs,
-                CancellationSource::new().token(),
-            )
-            .reporting(&self.lowered.settlement.helpers)
+        self.issue_work(
+            self.config.execution.managed_jobs,
+            CancellationSource::new().token(),
+        )
     }
 
     /// The work of one merge review. No caller holds a job to charge it to,
@@ -129,18 +125,5 @@ impl<P> PreviewSnapshot<'_, P> {
             context.check_stop()?;
             answer
         })
-    }
-}
-impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
-    /// Run structural admission under the home's managed job ceiling.
-    /// A swallowed stop still outranks the checker result.
-    pub fn check_admission<E: From<Error>>(
-        &self,
-        check: impl FnOnce(&crate::Work) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let work = self.admission_work();
-        let answer = check(&work);
-        work.require_running().map_err(Error::from)?;
-        answer
     }
 }

@@ -1,6 +1,7 @@
 use worth_query_decl::{
-    decode_admitted, encode_column, CheckVerdict, DecodeBudget, NoRefusal, ProducerRefusal,
-    ValueError, Verdict, WorthBinaryValue, WorthProducer, WorthSchema,
+    decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed, FormulaCause, NoRefusal,
+    ProducerRefusal, SettledProducer, StoredField, ValueError, Verdict, WorthBinaryValue,
+    WorthCheck, WorthProducer, WorthSchema,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -119,6 +120,21 @@ fn verdict_never_launders_to_pass() {
         assert_eq!(CheckVerdict::from_verdict(answer), expected);
         assert_eq!(CheckVerdict::from_disclosed(Some(answer)), expected);
     }
+    // Every fold is as bad as its worst member, and an empty one proves
+    // nothing. Only checks that ran can conclude Pass.
+    assert_eq!(CheckVerdict::worst_of([]), NotRun);
+    assert_eq!(
+        CheckVerdict::worst_of([NotApplicable, NotApplicable]),
+        NotApplicable
+    );
+    for (left, middle, right) in states
+        .into_iter()
+        .flat_map(|l| states.map(|m| (l, m)))
+        .flat_map(|(l, m)| states.map(|r| (l, m, r)))
+    {
+        let worst = CheckVerdict::worst_of([left, middle, right]);
+        assert_eq!(Some(worst), [left, middle, right].into_iter().max());
+    }
     let withheld = CheckVerdict::from_disclosed::<u32, u32>(None);
     assert_eq!(withheld, NotRun);
     assert_ne!(withheld.worst(Pass), Pass);
@@ -153,4 +169,103 @@ fn disclosed_checks_replay_the_proved_vector() {
         CheckVerdict::Fail => 5,
     });
     assert_eq!(actual.as_slice(), proved.collect::<Vec<_>>());
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.covered", subject = Account, check(pass = i64, fail = HoldRefusal), reads(Account::TOTAL))]
+struct Covered;
+
+#[test]
+fn a_check_stores_its_verdict_and_refuses_with_its_reason() {
+    fn stored<W>()
+    where
+        W: WorthCheck<Pass = i64, Refusal = HoldRefusal, Subject = Account>
+            + SettledProducer<Output = Verdict<i64, HoldRefusal>>,
+    {
+    }
+    stored::<Covered>();
+    assert!(Covered::PRODUCER.is_required());
+    assert_eq!(
+        Covered::PRODUCER.output(),
+        Verdict::<i64, HoldRefusal>::FINGERPRINT
+    );
+}
+
+/// Evidence keeps the storage facts of both of its sides, so a verdict
+/// cannot smuggle a reference or opaque bytes into a structural row.
+#[test]
+fn a_verdict_is_classified_by_its_proof_and_its_reason() {
+    use worth_query_decl::{
+        EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, WorthEntity,
+    };
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.list", structural)]
+    struct List {
+        count: u64,
+    }
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.line", disclosed_with = List)]
+    struct Line {
+        list: EntityRef<List>,
+    }
+    #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+    #[worth(namespace = "stock.miscounted", structural)]
+    enum Miscounted {
+        #[worth(say = "the count is off by {by}")]
+        Off { by: u64 },
+    }
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.counted", subject = Line, check(pass = u64, fail = Miscounted), reads(Line::LIST))]
+    struct Counted;
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.labelled", subject = Line, check(pass = String, fail = Miscounted), reads(Line::LIST))]
+    struct Labelled;
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.held", subject = Line, check(pass = u64, fail = HoldRefusal), reads(Line::LIST))]
+    struct Held;
+    let parts = ProgramParts::new().entities(&[Line::ENTITY, List::ENTITY]);
+    let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
+    assemble(&[Counted::PRODUCER]).unwrap();
+    for ordinary in [&[Labelled::PRODUCER], &[Held::PRODUCER]] {
+        let error = assemble(ordinary).unwrap_err().to_string();
+        assert!(error.contains("non-structural producer output"), "{error}");
+    }
+    fn references<T>() -> References
+    where
+        Detailed<T, HoldRefusal>: StoredField,
+    {
+        FieldDecl::of::<Detailed<T, HoldRefusal>>("evidence").references()
+    }
+    assert_eq!(references::<Verdict<i64, HoldRefusal>>(), References::None);
+    let entities = [
+        references::<Verdict<EntityRef<Account>, u32>>(),
+        references::<Verdict<u32, EntityRef<Account>>>(),
+    ];
+    assert_eq!(entities, [References::Entities; 2]);
+}
+
+#[test]
+fn formula_causes_keep_their_wire_tags() {
+    use FormulaCause::*;
+    let causes = [
+        NotAdmitted,
+        Cycle,
+        AbsentOperand,
+        DivisionByZero,
+        Overflow,
+        OutsideDomain,
+        OutOfBounds,
+        ResourceExceeded,
+        WrongKind,
+    ];
+    for (tag, cause) in (0u8..).zip(causes) {
+        let mut bytes = encode_column(&cause).unwrap().into_vec();
+        assert_eq!(&bytes[8..], &[tag]);
+        assert_eq!(
+            decode_admitted::<FormulaCause>(&bytes, DecodeBudget::STORED).unwrap(),
+            cause
+        );
+        bytes[8] = 9;
+        assert!(decode_admitted::<FormulaCause>(&bytes, DecodeBudget::STORED).is_err());
+    }
 }

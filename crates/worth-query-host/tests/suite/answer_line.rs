@@ -9,6 +9,7 @@ use worth_query_decl::{
     Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthBinaryValue,
     WorthFold, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthRecipe, WorthSchema,
 };
+use worth_query_host::Stop;
 use worth_query_host::{
     Acted, AnswerLine, CancellationSource, Draft, EntityId, Error, ExecutionStop, GrantTarget,
     Home, IndexProbe, ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
@@ -225,8 +226,8 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
     }
     home.checkpoint().unwrap();
     assert_eq!(
-        check(&s, &mut line, 12).unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        check(&s, &mut line, 12).unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     let cancel = CancellationSource::new();
     let job = s
@@ -238,7 +239,10 @@ fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
             ctx.snapshot().answer_standing(&mut line, ctx.work())
         })
         .unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
     let (state, cold) = check(&s, &mut line, 1_000_000).unwrap();
     assert_eq!(state, Current);
     assert!(cold > count);

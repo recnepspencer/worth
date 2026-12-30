@@ -1,4 +1,4 @@
-//! A job from enqueue to admission: one commit enqueues it with its
+//! A job from question to admission: one commit asks it and enqueues its
 //! dispatch, a claimed dispatch issues a leased attempt, and the result
 //! lands once, in one fenced commit.
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
+    dispatch, AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
 };
 use worth_query_host::{EffectState, PurposeId, Run};
 
-use super::world::{attach, Attach, Render, RenderInput, RenderOutput, Request, Test, World};
+use super::world::{quoted, Quote, Render, Rendering, Request, Test, World};
 
 #[test]
 fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
@@ -24,7 +24,7 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     assert_eq!(w.renderings()?, 0);
     worker.drain_due()?;
     let leased = leases.try_recv()?;
-    assert_eq!(leased.input.quote, 1);
+    assert_eq!(leased.question.quote, 1);
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
@@ -43,9 +43,7 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
         (w.home.home_id(), w.home.recovery_epoch())
     );
     let effect = token.effect();
-    let admitted =
-        w.jobs
-            .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    let admitted = w.jobs.complete::<Render>(token, &4)?;
     assert_eq!((admitted.job, admitted.attempt), (job, 1));
     assert!(admitted.stamp.is_some());
     assert_eq!(
@@ -62,18 +60,14 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
 
     // The same attempt presenting the same result again lands nothing new.
     let again = w.jobs.verify(&leased.lease)?;
-    let replayed =
-        w.jobs
-            .complete_job::<Render>(again, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    let replayed = w.jobs.complete::<Render>(again, &4)?;
     assert_eq!(
         (replayed.job, replayed.attempt, replayed.stamp),
         (job, 1, None)
     );
     // Another result for the ended job is refused.
     let other = w.jobs.verify(&leased.lease)?;
-    let refused = w
-        .jobs
-        .complete_job::<Render>(other, &RenderOutput { pages: 9 }, |d, o, _| attach(d, o));
+    let refused = w.jobs.complete::<Render>(other, &9);
     assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
     assert_eq!(w.renderings()?, 1);
     worker.drain_due()?;
@@ -103,21 +97,20 @@ fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> T
         Err(Error::UnknownJob)
     ));
 
-    // Another job's enqueue writes only that job's record.
+    // Another job's dispatch writes only that job's record.
     w.request(2, w.workload())?;
     assert_eq!(woken.load(Ordering::Relaxed), 0);
     assert!(!watch.changed()?);
 
     worker.drain_due()?;
     let mine = [leases.try_recv()?, leases.try_recv()?];
-    let mine = (mine.into_iter()).find(|leased| leased.input.quote == 1);
+    let mine = (mine.into_iter()).find(|leased| leased.question.quote == 1);
     let mine = mine.ok_or("the watched job was never leased")?;
     assert_eq!(woken.load(Ordering::Relaxed), 1, "one attempt was leased");
     assert!(watch.changed()?);
 
     let token = w.jobs.verify(&mine.lease)?;
-    w.jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &4)?;
     assert_eq!(woken.load(Ordering::Relaxed), 2, "its result landed");
     assert!(watch.changed()?);
     assert_eq!(
@@ -129,21 +122,19 @@ fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> T
 }
 
 #[test]
-fn a_job_lands_only_with_the_commit_that_enqueues_it() -> Test {
+fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
     let w = World::new()?;
     let session = w.home.session(w.people.ana)?;
-    let input = RenderInput {
-        quote: 2,
-        template: 1,
-    };
+    let quote = quoted(&session, Quote::of(2))?;
     let options = JobOptions {
         authority: w.workload(),
         timeout: Duration::from_secs(5),
         max_attempts: 2,
     };
     let mut aborted = None;
-    let rolled_back = session.try_act::<Request, (), Error>(Run::Fresh, w.people.ana, None, |d| {
-        aborted = Some(enqueue::<Render>(d, &input, options)?);
+    let rolled_back = session.try_act::<Request, (), Error>(Run::Fresh, quote.id(), None, |d| {
+        let asked = d.ask::<Rendering>(quote)?;
+        aborted = Some(dispatch::<Render>(d, &asked, options)?);
         Err(Error::InvalidConfig)
     });
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
@@ -153,21 +144,17 @@ fn a_job_lands_only_with_the_commit_that_enqueues_it() -> Test {
         Err(Error::UnknownJob)
     ));
     assert!(w.home.effects().due_effects(8)?.is_empty());
-    let first = w.request_with(&input, options)?;
+    let first = w.request_with(2, options)?;
     assert_eq!(w.home.effects().due_effects(8)?.len(), 1);
-    let second = w.request_with(&input, options)?;
+    let second = w.request_with(2, options)?;
     assert_ne!(first, second);
     assert_eq!(w.home.effects().due_effects(8)?.len(), 2);
     Ok(())
 }
 
 #[test]
-fn options_out_of_range_enqueue_nothing() -> Test {
+fn options_out_of_range_dispatch_nothing() -> Test {
     let w = World::new()?;
-    let input = RenderInput {
-        quote: 3,
-        template: 1,
-    };
     let authority = w.workload();
     for (timeout, max_attempts) in [
         (Duration::ZERO, 1),
@@ -181,9 +168,10 @@ fn options_out_of_range_enqueue_nothing() -> Test {
             timeout,
             max_attempts,
         };
+        let refused = w.request_with(3, options).err().ok_or("dispatched")?;
         assert!(matches!(
-            w.request_with(&input, options),
-            Err(Error::InvalidConfig)
+            refused.downcast_ref::<Error>(),
+            Some(Error::InvalidConfig)
         ));
     }
     assert!(w.home.effects().due_effects(8)?.is_empty());
@@ -199,9 +187,7 @@ impl WorthJob for Proof {
     const OPERATION: u64 = Render::OPERATION;
     const PURPOSE: PurposeId = PurposeId::new(9);
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = RenderInput;
-    type Output = RenderOutput;
-    type Admit = Attach;
+    type Answer = Rendering;
 }
 
 #[test]
@@ -212,9 +198,7 @@ fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {
     worker.drain_due()?;
     let leased = leases.try_recv()?;
     let token = w.jobs.verify(&leased.lease)?;
-    let crossed = w
-        .jobs
-        .complete_job::<Proof>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o));
+    let crossed = w.jobs.complete::<Proof>(token, &4);
     assert!(matches!(crossed, Err(Error::LeaseRefused)), "{crossed:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
@@ -226,8 +210,7 @@ fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {
     );
     // The lease still lands the kind it was signed for.
     let token = w.jobs.verify(&leased.lease)?;
-    w.jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &4)?;
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -239,25 +222,18 @@ fn raced(w: &World, mine: u32, theirs: u32) -> Test<Result<JobAdmission, Error>>
     w.request(6, w.workload())?;
     worker.drain_due()?;
     let lease = leases.try_recv()?.lease;
-    let mut racer = None;
-    let result = w.jobs.complete_job::<Render>(
-        w.jobs.verify(&lease)?,
-        &RenderOutput { pages: mine },
-        |d, output, _| {
-            if racer.is_none() {
-                let token = w.jobs.verify(&lease)?;
-                let out = RenderOutput { pages: theirs };
-                racer = Some(
-                    w.jobs
-                        .complete_job::<Render>(token, &out, |d, o, _| attach(d, o)),
-                );
-            }
-            attach(d, output)
+    let present = |pages: u32| w.jobs.complete::<Render>(w.jobs.verify(&lease)?, &pages);
+    let result = w.hold.racing(
+        || present(mine),
+        || {
+            assert!(present(theirs)?.stamp.is_some());
+            Ok(())
         },
+    )?;
+    assert_eq!(
+        super::world::rendered(&w.home.session(w.people.ana)?)?,
+        [theirs]
     );
-    let landed = racer.ok_or("the racer never ran")??;
-    assert!(landed.stamp.is_some());
-    assert_eq!(w.renderings()?, 1);
     Ok(result)
 }
 

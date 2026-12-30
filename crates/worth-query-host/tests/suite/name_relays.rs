@@ -19,7 +19,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, EntityName, Error, Home, NameInput, NamePlan, NameSelection, NamingBatch, ProducerReads,
-    RamDisk, RamMedia, ResolvedName, Run, Unproduced,
+    ProducerStop, RamDisk, RamMedia, ResolvedName, Run,
 };
 
 #[derive(WorthSchema)]
@@ -116,7 +116,7 @@ fn leg_of(names: &Names, leg: u64) -> (Option<EntityName>, Option<EntityRef<Flag
 fn retired(
     r: &mut ProducerReads<'_, impl worth_query_decl::ReadsNames<BatonNames>>,
     name: EntityName,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     let resolved = r.resolve_name::<BatonNames>(name, NameSelection::Exact)?;
     Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }

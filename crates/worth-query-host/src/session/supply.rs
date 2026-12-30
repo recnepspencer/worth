@@ -1,0 +1,35 @@
+//! The commit through which an external answerer supplies an asked value.
+//! No program declares it: only the holder of the answer's permit runs it,
+//! and it acts on the answer row alone.
+use worth_query_decl::{EntityRef, WorthAction, WorthAnswer, Writes};
+
+use super::Session;
+use crate::{Acted, Draft, Error, Run};
+
+impl<P: worth_query_decl::WorthProgram> Session<P> {
+    /// Runs `write` as platform action `S` on `row`, on the latest head.
+    #[doc(hidden)]
+    pub fn try_supply<A, S, R, E>(
+        &self,
+        _: &A::Supplier,
+        row: EntityRef<A>,
+        mut write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
+    ) -> Result<Acted<R>, E>
+    where
+        A: WorthAnswer,
+        S: WorthAction + Writes<A>,
+        E: From<Error>,
+    {
+        let target = (self.branch()?, self.inner.actor);
+        let claim = (row.id(), None, None);
+        crate::write::act(
+            &self.inner.core,
+            target,
+            claim,
+            None,
+            Run::Fresh,
+            &mut write,
+            None,
+        )
+    }
+}

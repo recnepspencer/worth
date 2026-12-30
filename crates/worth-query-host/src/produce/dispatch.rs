@@ -2,7 +2,7 @@
 //! submit operations to the same dispatch closure.
 mod fields;
 mod manifest;
-use super::{pairs, paths, Departing, Evaluation};
+use super::{pairs, paths, refusal::Engine, Departing, Evaluation, ProducerStop, Unproduced};
 pub(super) use manifest::Manifest;
 use manifest::ReadOp as Op;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc};
@@ -12,9 +12,7 @@ use worth_query_decl::{
     self as d, EntityRef, IndexProbe, SettledProducer, WorthEntity, WorthIndex, WorthNamingScheme,
     WorthReadSet, WorthRelation,
 };
-use worth_relational::{
-    DerivedReads, EntityName, NameSelection, ProducerStop, ResolvedName, Unproduced,
-};
+use worth_relational::{DerivedReads, EntityName, NameSelection, ProducerDefect, ResolvedName};
 
 pub(super) enum Source<'a, 'p, 'r, 'g> {
     Ordinary(&'a mut Evaluation<'p, 'r, 'g>),
@@ -31,54 +29,51 @@ pub(super) enum Source<'a, 'p, 'r, 'g> {
         references: &'a mut std::collections::BTreeSet<EntityId>,
     },
 }
-impl<'g> Source<'_, '_, '_, 'g> {
-    /// What every kind of evaluation reads through.
-    fn tracked<T>(&mut self, act: impl FnOnce(&mut DerivedReads<'_, 'g>) -> T) -> T {
+impl<'r, 'g> Source<'_, '_, 'r, 'g> {
+    fn reads<T>(&mut self, f: impl FnOnce(&mut DerivedReads<'r, 'g>) -> T) -> T {
         match self {
-            Self::Ordinary(r) => act(&mut r.reads.borrow_mut()),
-            Self::Pair { reads, .. } | Self::Path { reads, .. } => act(reads),
+            Self::Ordinary(r) => f(&mut r.reads.borrow_mut()),
+            Self::Pair { reads, .. } | Self::Path { reads, .. } => f(reads),
         }
     }
-    /// Refuses this evaluation even if the callback catches the error. A
-    /// settled pair or path names no reason: its inputs cross classes.
-    fn refuse(&mut self, reason: &'static str) -> Unproduced {
+
+    /// Stops this evaluation even if the callback catches it. A settled pair
+    /// or path names no defect: its inputs cross classes.
+    fn refuse(&mut self, defect: ProducerDefect) -> worth_relational::ProducerStop {
         match self {
-            Self::Ordinary(r) => r.reads.borrow_mut().refuse_standing(reason),
+            Self::Ordinary(r) => r.reads.borrow_mut().defect(defect),
             Self::Pair { reads, .. } | Self::Path { reads, .. } => reads.undisclosed_link(),
         }
     }
 }
 
-type Request<'a> = dyn FnMut(&mut Source<'_, '_, '_, '_>) -> Result<(), Unproduced> + 'a;
-type DirectRead<'a> =
-    dyn FnMut(Op, Option<EntityId>, &mut Request<'_>) -> Result<(), Unproduced> + 'a;
+type Request<'a> = dyn FnMut(&mut Source<'_, '_, '_, '_>) -> Engine<()> + 'a;
+type DirectRead<'a> = dyn FnMut(Op, Option<EntityId>, &mut Request<'_>) -> Engine<()> + 'a;
+
+/// The first defect of the prior rows one evaluation reads.
+type Failed = Rc<Cell<Option<ProducerDefect>>>;
 
 /// The tracked operations granted to a producer or named helper.
 pub struct ProducerReads<'a, C> {
     read: &'a mut DirectRead<'a>,
     work: &'a Work,
     set: PhantomData<fn() -> C>,
-    departures: &'a Cell<Option<Rc<Cell<bool>>>>,
+    departures: &'a Cell<Option<Failed>>,
 }
 /// Strict prefix of this ranked evaluation.
 pub struct EarlierReads<'a, C>(ProducerReads<'a, C>);
 
-const UNDECLARED: &str = "undeclared producer input";
-const UNDISCLOSED: &str =
-    "producer read a row other than its subject; it reads only rows disclosed with its output";
-
-fn denied() -> Unproduced {
-    Unproduced::refused(UNDECLARED)
-}
-
-pub(super) fn evaluate<C, T>(
+/// Runs one callback to its answer or its own refusal. A stop is neither.
+pub(super) fn evaluate<C, T, R>(
     manifest: &Manifest,
     mut source: Source<'_, '_, '_, '_>,
-    run: impl FnOnce(&mut ProducerReads<'_, C>) -> Result<T, Unproduced>,
-) -> Result<T, Unproduced> {
+    run: impl FnOnce(&mut ProducerReads<'_, C>) -> Result<T, Unproduced<R>>,
+) -> Engine<Result<T, R>> {
     let mut refused = false;
+    // The first stop no answer survives, though the callback caught it.
+    let mut stopped = None;
     let departures = Cell::new(None);
-    let work = source.tracked(|reads| reads.work());
+    let work = source.reads(|reads| reads.work());
     let mut dispatch = |op: Op, row: Option<EntityId>, request: &mut Request<'_>| {
         let declared = manifest.contains(op);
         let disclosed = match &source {
@@ -90,26 +85,36 @@ pub(super) fn evaluate<C, T>(
         let strict =
             !op.earlier() || (manifest.contains(Op::Rank) && matches!(source, Source::Ordinary(_)));
         refused = crate::kernel::read_refused(refused, declared, disclosed, op.earlier(), strict);
-        if refused {
-            return Err(match &mut source {
+        let answer = if refused {
+            Err(match &mut source {
                 // A linked read crosses classes, so its refusal names nothing.
                 Source::Ordinary(r) if matches!(op, Op::Linked(..)) => {
                     r.reads.borrow_mut().undisclosed_link()
                 }
-                Source::Ordinary(r) if declared && disclosed => r.reads.borrow_mut().out_of_order(),
-                source @ (Source::Ordinary(_) | Source::Pair { .. } | Source::Path { .. }) => {
-                    source.refuse(if declared { UNDISCLOSED } else { UNDECLARED })
+                Source::Ordinary(_) | Source::Pair { .. } | Source::Path { .. } => {
+                    source.refuse(match (declared, disclosed) {
+                        (false, _) => ProducerDefect::Undeclared,
+                        (true, false) => ProducerDefect::OutsideClass,
+                        (true, true) => ProducerDefect::OutOfOrder,
+                    })
                 }
-            });
-        }
-        source.tracked(|reads| reads.admit_read())?;
-        if op.earlier()
-            && let Some(id) = row
-            && let Source::Ordinary(r) = &mut source
-        {
-            r.reads.borrow_mut().require_earlier(id)?;
-        }
-        request(&mut source)
+            })
+        } else {
+            let running = source.reads(|reads| reads.admit_read());
+            let earlier =
+                running.and_then(|()| match (&mut source, row.filter(|_| op.earlier())) {
+                    (Source::Ordinary(r), Some(id)) => r.reads.borrow_mut().require_earlier(id),
+                    (Source::Ordinary(_) | Source::Pair { .. } | Source::Path { .. }, _) => Ok(()),
+                });
+            earlier.and_then(|()| request(&mut source))
+        };
+        answer.map_err(|stop| {
+            let stop = source.reads(|reads| reads.hold(stop));
+            if stop.answerable() {
+                return stop;
+            }
+            *stopped.get_or_insert(stop)
+        })
     };
     let result = run(&mut ProducerReads {
         read: &mut dispatch,
@@ -117,17 +122,25 @@ pub(super) fn evaluate<C, T>(
         set: PhantomData,
         departures: &departures,
     });
-    if refused || departures.take().is_some_and(|l| l.get()) {
-        return Err(denied());
+    if let Some(defect) = departures.take().and_then(|failed| failed.get()) {
+        let stop = source.reads(|reads| reads.defect(defect));
+        stopped.get_or_insert(stop);
     }
-    result
+    match stopped {
+        Some(stop) => Err(stop),
+        None => match result {
+            Ok(answer) => Ok(Ok(answer)),
+            Err(Unproduced::Refused(refusal)) => Ok(Err(refusal)),
+            Err(Unproduced::Stopped(ProducerStop(stop))) => Err(stop),
+        },
+    }
 }
 
 /// A prior image can outlive the temporary reader borrow but shares its
 /// refusal bit. Only declared columns are materialized by the spine.
 pub(super) struct Departure<C> {
     allowed: Arc<[Op]>,
-    failed: Rc<Cell<bool>>,
+    failed: Failed,
     set: PhantomData<fn() -> C>,
 }
 impl<C> Clone for Departure<C> {
@@ -140,19 +153,26 @@ impl<C> Clone for Departure<C> {
     }
 }
 impl<C> Departure<C> {
-    pub(super) fn admit(&self, field: d::FieldId) -> Result<(), Unproduced> {
-        self.failed.set(crate::kernel::read_refused(
-            self.failed.get(),
+    pub(super) fn admit(&self, field: d::FieldId) -> Result<(), ProducerStop> {
+        let refused = crate::kernel::read_refused(
+            self.failed.get().is_some(),
             self.allowed.binary_search(&Op::Departing(field)).is_ok(),
             true,
             false,
             false,
-        ));
-        if self.failed.get() {
-            Err(denied())
-        } else {
-            Ok(())
+        );
+        if refused {
+            return Err(self.fail(ProducerDefect::Undeclared));
         }
+        Ok(())
+    }
+
+    /// The evaluation stops for its first defect whatever the callback makes
+    /// of the stop.
+    pub(super) fn fail(&self, defect: ProducerDefect) -> ProducerStop {
+        let first = self.failed.get().unwrap_or(defect);
+        self.failed.set(Some(first));
+        ProducerStop::defect(first)
     }
 }
 
@@ -182,25 +202,32 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         op: Op,
         row: Option<EntityId>,
-        f: impl FnOnce(&mut Source<'_, '_, '_, '_>) -> Result<T, Unproduced>,
-    ) -> Result<T, Unproduced> {
+        f: impl FnOnce(&mut Source<'_, '_, '_, '_>) -> Engine<T>,
+    ) -> Result<T, ProducerStop> {
         let mut answer = None;
         let mut f = Some(f);
+        // The dispatcher admits one request at most once.
+        let missed = || ProducerStop::defect(ProducerDefect::Undeclared);
         (self.read)(op, row, &mut |source| {
-            answer = Some(f.take().ok_or_else(denied)?(source)?);
+            if let Some(f) = f.take() {
+                answer = Some(f(source)?);
+            }
             Ok(())
-        })?;
-        answer.ok_or_else(denied)
+        })
+        .map_err(ProducerStop)?;
+        answer.ok_or_else(missed)
     }
     fn ordinary<T>(
         &mut self,
         op: Op,
         row: Option<EntityId>,
-        f: impl FnOnce(&mut Evaluation<'_, '_, '_>) -> Result<T, Unproduced>,
-    ) -> Result<T, Unproduced> {
+        f: impl FnOnce(&mut Evaluation<'_, '_, '_>) -> Engine<T>,
+    ) -> Result<T, ProducerStop> {
         self.call(op, row, |source| match source {
             Source::Ordinary(r) => f(r),
-            source @ (Source::Pair { .. } | Source::Path { .. }) => Err(source.refuse(UNDECLARED)),
+            source @ (Source::Pair { .. } | Source::Path { .. }) => {
+                Err(source.refuse(ProducerDefect::Undeclared))
+            }
         })
     }
     /// Lends the work of the commit or preview settling this output, for the
@@ -229,23 +256,23 @@ impl<C> ProducerReads<'_, C> {
     {
         self.lent(|reads| reads.enter_work())?;
         let work = self.work;
-        let answer = run(&mut self.reborrow(), work);
+        let answer = run(&mut self.reborrow(), work).map_err(|ProducerStop(stop)| stop);
         self.lent(|reads| reads.leave_work(answer))
     }
 
     fn lent<T>(
         &mut self,
-        act: impl FnOnce(&mut DerivedReads<'_, '_>) -> Result<T, ProducerStop>,
+        act: impl FnOnce(&mut DerivedReads<'_, '_>) -> Engine<T>,
     ) -> Result<T, ProducerStop> {
-        self.call(Op::Work, None, |source| Ok(source.tracked(act)))?
+        self.call(Op::Work, None, |source| source.reads(act))
     }
-    pub fn rank(&mut self) -> Result<Option<u64>, Unproduced>
+    pub fn rank(&mut self) -> Result<Option<u64>, ProducerStop>
     where
         C: d::Ranked,
     {
         self.ordinary(Op::Rank, None, |r| r.rank())
     }
-    pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced>
+    pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
     where
         C: d::ReadsPresence<E>,
     {
@@ -254,7 +281,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn output<P: SettledProducer<Subject: WorthEntity>>(
         &mut self,
         id: EntityRef<P::Subject>,
-    ) -> Result<Option<P::Output>, Unproduced>
+    ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::Uses<P>,
     {
@@ -263,7 +290,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn outgoing<R: WorthRelation>(
         &mut self,
         id: EntityRef<R::From>,
-    ) -> Result<Vec<EntityRef<R::To>>, Unproduced>
+    ) -> Result<Vec<EntityRef<R::To>>, ProducerStop>
     where
         C: d::ReadsOutgoing<R>,
     {
@@ -274,7 +301,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn incoming<R: WorthRelation>(
         &mut self,
         id: EntityRef<R::To>,
-    ) -> Result<Vec<EntityRef<R::From>>, Unproduced>
+    ) -> Result<Vec<EntityRef<R::From>>, ProducerStop>
     where
         C: d::ReadsIncoming<R>,
     {
@@ -286,7 +313,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::Probes<I>,
     {
@@ -298,14 +325,14 @@ impl<C> ProducerReads<'_, C> {
                 visible,
                 ..
             } => inputs.probe::<I>(reads, visible, owner.id(), probe),
-            source @ Source::Pair { .. } => Err(source.refuse(UNDECLARED)),
+            source @ Source::Pair { .. } => Err(source.refuse(ProducerDefect::Undeclared)),
         })
     }
     pub fn probe_first<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Option<EntityRef<I::On>>, Unproduced>
+    ) -> Result<Option<EntityRef<I::On>>, ProducerStop>
     where
         C: d::Probes<I>,
     {
@@ -317,7 +344,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         id: EntityRef<R::To>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::ReadsPredecessor<R> + d::Probes<I>,
     {
@@ -330,7 +357,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         id: EntityRef<R::To>,
         name: EntityName,
-    ) -> Result<Option<EntityRef<E>>, Unproduced>
+    ) -> Result<Option<EntityRef<E>>, ProducerStop>
     where
         C: d::ReadsPredecessor<R> + d::ReadsPresence<E>,
     {
@@ -342,7 +369,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         a: EntityRef<R::From>,
         b: EntityRef<R::To>,
-    ) -> Result<(), Unproduced>
+    ) -> Result<(), ProducerStop>
     where
         C: d::Disputes<R>,
     {
@@ -355,18 +382,13 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         a: EntityRef<R::Over>,
         b: EntityRef<R::Over>,
-    ) -> Result<bool, crate::Error>
+    ) -> Result<bool, ProducerStop>
     where
         C: d::Reaches<R>,
     {
-        self.ordinary(Op::Reaches(R::REACH.name()), None, |r| {
-            Ok(r.reaches::<R>(a, b))
-        })
-        .map_err(|_| crate::Error::Undeclared {
-            name: R::REACH.name(),
-        })?
+        self.ordinary(Op::Reaches(R::REACH.name()), None, |r| r.reaches::<R>(a, b))
     }
-    pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, Unproduced>
+    pub fn departing<E: d::EmittedEntity>(&mut self) -> Result<Vec<Departing<E, C>>, ProducerStop>
     where
         C: d::Departures<E>,
     {
@@ -385,7 +407,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn members<G: d::MemberAddress>(
         &mut self,
         group: &G,
-    ) -> Result<Vec<EntityRef<G::Row>>, Unproduced>
+    ) -> Result<Vec<EntityRef<G::Row>>, ProducerStop>
     where
         C: SettledProducer<Subject: d::WorthSubject<Ref = G>>,
     {
@@ -396,7 +418,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn reduced<R: d::WorthReduction>(
         &mut self,
         at: &d::GroupRef<R::Group>,
-    ) -> Result<R::Summary, Unproduced>
+    ) -> Result<R::Summary, ProducerStop>
     where
         C: d::ReadsReduction<R>,
     {
@@ -405,7 +427,7 @@ impl<C> ProducerReads<'_, C> {
     pub fn name_of<S: WorthNamingScheme>(
         &mut self,
         id: EntityId,
-    ) -> Result<Option<EntityName>, Unproduced>
+    ) -> Result<Option<EntityName>, ProducerStop>
     where
         C: d::ReadsNames<S>,
     {
@@ -415,7 +437,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         name: EntityName,
         selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Unproduced>
+    ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
         C: d::ReadsNames<S>,
     {
@@ -427,7 +449,7 @@ impl<C> ProducerReads<'_, C> {
         &mut self,
         name: [u8; 32],
         selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Unproduced>
+    ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
         C: d::ReadsNames<S>,
     {
@@ -443,7 +465,7 @@ impl<C> ProducerReads<'_, C> {
         name: EntityName,
         role: S::Role,
         side: &D,
-    ) -> Result<ResolvedName<EntityId>, Unproduced>
+    ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
         C: d::ReadsNames<S>,
     {
@@ -453,7 +475,7 @@ impl<C> ProducerReads<'_, C> {
     }
 }
 impl<C> EarlierReads<'_, C> {
-    pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced>
+    pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
     where
         C: d::EarlierPresence<E>,
     {
@@ -463,7 +485,7 @@ impl<C> EarlierReads<'_, C> {
             })
     }
     /// This producer's own subjects at strictly earlier ranks, in order.
-    pub fn subjects(&mut self) -> Result<Vec<EntityRef<C::Subject>>, Unproduced>
+    pub fn subjects(&mut self) -> Result<Vec<EntityRef<C::Subject>>, ProducerStop>
     where
         C: SettledProducer<Subject: WorthEntity>,
     {
@@ -473,7 +495,7 @@ impl<C> EarlierReads<'_, C> {
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop>
     where
         C: d::ProbesEarlier<I>,
     {
@@ -485,7 +507,7 @@ impl<C> EarlierReads<'_, C> {
     pub fn output<P: SettledProducer<Subject: WorthEntity>>(
         &mut self,
         id: EntityRef<P::Subject>,
-    ) -> Result<Option<P::Output>, Unproduced>
+    ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::UsesEarlier<P>,
     {

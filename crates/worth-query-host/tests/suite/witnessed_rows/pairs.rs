@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Acted, Confined, Draft, EntityId, Error, Gap, GrantTarget, Home, HomeConfig,
-    PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, Unproduced, MAIN,
+    PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, MAIN,
 };
 
 use super::{APART, DENIED, OWNERS};
@@ -69,7 +69,7 @@ pub struct Near {
     pub right: EntityRef<Block>,
     pub load: i64,
     #[worth(sensitive)]
-    pub price: Detailed<i64>,
+    pub price: Detailed<i64, Unpriced>,
 }
 
 /// The open load may be read again beside the cost it does not disclose.
@@ -77,9 +77,23 @@ pub struct Near {
 #[worth(reads(Block::COST, Block::LOAD))]
 pub struct FindNearDetail;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "floor.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "no price")]
+    NoPrice,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "floor.unloaded")]
+pub enum Unloaded {
+    #[worth(say = "no load")]
+    NoLoad,
+}
+
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    pairs = "floor.find_near", refusal = Unloaded, left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Block::LOAD, Block::AREA), detail = FindNearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
@@ -203,7 +217,7 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                     reads.field(block, Block::AREA)?;
                     let own = reads.field(block, Block::LOAD)?;
                     if own < 0 {
-                        return Err(Unproduced::refused("no load"));
+                        return Err(Unloaded::NoLoad.into());
                     }
                     let weight = reads.linked_field::<MadeBy, _, _>(block, Recipe::WEIGHT)?;
                     load += own + weight.unwrap_or(0);
@@ -217,7 +231,7 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                     reads.field(right, Block::COST)?,
                 ];
                 if cost.iter().any(|cost| *cost < 0) {
-                    return Err(Unproduced::refused("no price"));
+                    return Err(Unpriced::NoPrice.into());
                 }
                 Ok(cost.iter().sum::<i64>() * open.load)
             },

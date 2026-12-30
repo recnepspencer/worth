@@ -8,13 +8,10 @@ use worth_query_decl::{
     decode_atomic, EntityDecl, EntityRef, FieldType, IndexDecl, IndexProbe, LinkedInput, Read,
     RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
 };
-use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
+use worth_relational::{DerivedReads, EdgeDirection, ProducerDefect, ProducerStop};
 
-use super::refusal;
+use super::refusal::codec;
 use crate::schema::EntityLayout;
-
-/// A same-named twin of a declared row is not that row.
-pub(super) const OTHER_DECLARATION: &str = "producer read a different row declaration";
 
 pub(super) struct Inputs {
     pub(super) reductions:
@@ -46,7 +43,6 @@ pub(super) struct Inputs {
 pub(super) struct Evaluation<'p, 'r, 'g> {
     pub(super) reads: &'p std::cell::RefCell<&'p mut DerivedReads<'r, 'g>>,
     pub(super) inputs: &'p Inputs,
-    pub(super) producer: &'static str,
     pub(super) subject: EntityId,
     pub(super) group: Option<(
         std::any::TypeId,
@@ -60,12 +56,11 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn new(
         reads: &'p std::cell::RefCell<&'p mut DerivedReads<'r, 'g>>,
         inputs: &'p Inputs,
-        (producer, subject): (&'static str, EntityId),
+        subject: EntityId,
     ) -> Self {
         Self {
             reads,
             inputs,
-            producer,
             subject,
             group: None,
         }
@@ -75,28 +70,23 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn reduced<R: worth_query_decl::WorthReduction>(
         &self,
         at: &worth_query_decl::GroupRef<R::Group>,
-    ) -> Result<R::Summary, Unproduced> {
+    ) -> Result<R::Summary, ProducerStop> {
         use worth_query_decl::GroupKey;
+        let declared = self.inputs.reductions.get(R::NAME);
+        let (_, aspect) = declared
+            .filter(|(decl, _)| *decl == worth_query_decl::ReductionDecl::of::<R>())
+            .ok_or(ProducerDefect::Undeclared)?;
+        let key = at.key().values().map_err(codec)?;
         let mut reads = self.reads.borrow_mut();
-        let Some((decl, aspect)) = self.inputs.reductions.get(R::NAME) else {
-            return Err(reads.out_of_order());
-        };
-        if *decl != worth_query_decl::ReductionDecl::of::<R>() {
-            return Err(reads.out_of_order());
-        }
-        reads.reduced(
-            *aspect,
-            at.owner().id(),
-            &at.key().values().map_err(refusal)?,
-        )
+        reads.reduced(*aspect, at.owner().id(), &key)
     }
 
     /// The complete membership of the current group, ordered by member id.
     pub(super) fn members<G: worth_query_decl::MemberAddress>(
         &self,
         group: &G,
-    ) -> Result<Vec<EntityRef<G::Row>>, Unproduced> {
-        let address = group.address().map_err(refusal)?;
+    ) -> Result<Vec<EntityRef<G::Row>>, ProducerStop> {
+        let address = group.address().map_err(codec)?;
         if let Some((subject, owner, key, ids)) = &self.group
             && *subject == address.0
             && *owner == address.1
@@ -105,9 +95,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         {
             return entities(ids.clone());
         }
-        Err(Unproduced::refused(
-            "membership belongs to the current group",
-        ))
+        Err(ProducerDefect::OutsideClass.into())
     }
 
     /// The layout of `id`'s entity, refused unless the producer's `reads`
@@ -115,21 +103,15 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn layout<E: WorthEntity>(
         &self,
         id: EntityRef<E>,
-    ) -> Result<&'p EntityLayout, Unproduced> {
+    ) -> Result<&'p EntityLayout, ProducerStop> {
         let layout = self
             .inputs
             .layouts
             .get(&E::ENTITY.table())
-            .ok_or_else(|| self.reads.borrow_mut().out_of_order())?;
-        if !self.declares::<E>() {
-            return Err(self.reads.borrow_mut().refuse_standing(OTHER_DECLARATION));
-        }
+            .filter(|_| self.declares::<E>())
+            .ok_or(ProducerDefect::Undeclared)?;
         if id.id() != self.subject && !self.reads.borrow_mut().shares_class(id.id().table()) {
-            return Err(Unproduced::refused(format!(
-                "producer `{}` read a `{}` row other than its subject; its output is disclosed with the subject row, so it reads only rows disclosed with it",
-                self.producer,
-                E::ROW_NAME
-            )));
+            return Err(ProducerDefect::OutsideClass.into());
         }
         Ok(layout)
     }
@@ -139,7 +121,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn output_owner<E: WorthEntity>(
         &self,
         id: EntityRef<E>,
-    ) -> Result<EntityId, Unproduced> {
+    ) -> Result<EntityId, ProducerStop> {
         let Some(class) = self
             .inputs
             .subject
@@ -148,10 +130,11 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         else {
             return Ok(id.id());
         };
-        let aspect = self.layout(id)?.aspect_of(class.via()).map_err(refusal)?;
+        let aspect = self.layout(id)?.aspect_of(class.via());
+        let aspect = aspect.map_err(|_| ProducerDefect::Undeclared)?;
         match self.reads.borrow_mut().get(id.id(), aspect)?.as_deref() {
             Some([worth_value::Value::Entity(owner)]) => Ok(*owner),
-            _ => Err(Unproduced::refused("missing disclosure owner")),
+            _ => Err(ProducerDefect::MissingRow.into()),
         }
     }
 
@@ -162,13 +145,16 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
 
     /// Whether row `id` exists on the branch: the subject, or a row
     /// disclosed with the subject's owner.
-    pub(super) fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
+    pub(super) fn exists<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+    ) -> Result<bool, ProducerStop> {
         self.layout(id)?;
         self.reads.borrow_mut().exists(id.id())
     }
 
     /// The authored rank of this subject or its emitting root, if ranked.
-    pub(super) fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
+    pub(super) fn rank(&mut self) -> Result<Option<u64>, ProducerStop> {
         self.reads.borrow_mut().rank()
     }
 
@@ -182,7 +168,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         entities(
             self.reads
@@ -198,7 +184,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         entities(
             self.reads
@@ -213,7 +199,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         predecessor: EntityRef<R::To>,
         probe: &IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let kind = self.dependency::<R>(Read::Predecessor(&R::RELATION))?;
         let p = self.predicate::<I>(probe)?;
         entities(self.reads.borrow_mut().probe_predecessor(
@@ -229,31 +215,31 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         predecessor: EntityRef<R::To>,
         name: worth_relational::EntityName,
-    ) -> Result<Option<EntityRef<E>>, Unproduced> {
+    ) -> Result<Option<EntityRef<E>>, ProducerStop> {
         let kind = self.dependency::<R>(Read::Predecessor(&R::RELATION))?;
         if !self.declares::<E>() || !self.inputs.layouts.contains_key(&E::ENTITY.table()) {
-            return Err(Unproduced::refused("undeclared name input"));
+            return Err(ProducerDefect::Undeclared.into());
         }
         self.reads
             .borrow_mut()
             .predecessor_named(kind, predecessor.id(), E::ENTITY.table(), name)?
-            .map(|id| EntityRef::new(id).map_err(refusal))
+            .map(|id| Ok(EntityRef::new(id).map_err(codec)?))
             .transpose()
     }
-    fn admit_relation<R: WorthRelation>(&self, operation: Read) -> Result<(), Unproduced> {
+    fn admit_relation<R: WorthRelation>(&self, operation: Read) -> Result<(), ProducerStop> {
         if !crate::kernel::graph_admitted(
             self.inputs.relations.contains(&operation),
             R::RELATION.matches_endpoints::<R>(),
         ) {
-            return Err(self.reads.borrow_mut().out_of_order());
+            return Err(ProducerDefect::Undeclared.into());
         }
         Ok(())
     }
 
-    fn dependency<R: WorthRelation>(&self, operation: Read) -> Result<u32, Unproduced> {
+    fn dependency<R: WorthRelation>(&self, operation: Read) -> Result<u32, ProducerStop> {
         self.admit_relation::<R>(operation)?;
         if !self.declares::<R::To>() || !self.inputs.layouts.contains_key(&R::To::ENTITY.table()) {
-            return Err(Unproduced::refused("undeclared dependency"));
+            return Err(ProducerDefect::Undeclared.into());
         }
         Ok(R::RELATION.kind().get())
     }
@@ -263,47 +249,36 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
-    ) -> Result<Option<EntityRef<I::On>>, Unproduced> {
+    ) -> Result<Option<EntityRef<I::On>>, ProducerStop> {
         let p = self.predicate::<I>(probe)?;
         self.reads
             .borrow_mut()
             .probe_owned_first(owner.id(), p.aspect, p.query)?
-            .map(|id| EntityRef::new(id).map_err(refusal))
+            .map(|id| Ok(EntityRef::new(id).map_err(codec)?))
             .transpose()
     }
 
     fn predicate<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         probe: &IndexProbe,
-    ) -> Result<crate::schema::Predicate, Unproduced> {
+    ) -> Result<crate::schema::Predicate, ProducerStop> {
         let name = I::INDEX.name();
-        let index = self
-            .inputs
-            .indexes
-            .get(name)
-            .ok_or_else(|| self.reads.borrow_mut().out_of_order())?;
-        let (_, index) = Some(index)
-            .filter(|(decl, index)| {
-                *decl == I::INDEX
-                    && index.table == I::On::ENTITY.table()
-                    && self.declares::<I::On>()
-            })
-            .ok_or_else(|| {
-                Unproduced::refused("probe requires a declared index on a declared input")
-            })?;
-        if !I::INDEX.labels_declared(I::On::ENTITY.field_decls(), self.inputs.labels) {
-            return Err(Unproduced::refused(
-                "declare labels(Entity::FIELD) for a label index probe",
-            ));
-        }
-        crate::schema::Predicate::new(name, index.plan, probe).map_err(refusal)
+        let index = self.inputs.indexes.get(name).filter(|(decl, index)| {
+            *decl == I::INDEX
+                && index.table == I::On::ENTITY.table()
+                && self.declares::<I::On>()
+                && decl.labels_declared(I::On::ENTITY.field_decls(), self.inputs.labels)
+        });
+        let (_, index) = index.ok_or(ProducerDefect::Undeclared)?;
+        let predicate = crate::schema::Predicate::new(name, index.plan, probe);
+        Ok(predicate.map_err(codec)?)
     }
 
     /// Subjects of this producer strictly before its authored rank, in
     /// rank order within this owner. Even an empty prefix is tracked.
-    pub(super) fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
+    pub(super) fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, ProducerStop> {
         if E::ENTITY != self.inputs.subject {
-            return Err(self.reads.borrow_mut().refuse_standing(OTHER_DECLARATION));
+            return Err(ProducerDefect::Undeclared.into());
         }
         entities(self.reads.borrow_mut().earlier()?)
     }
@@ -314,7 +289,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         input: LinkedInput,
         exact: bool,
         key: Option<&[u8]>,
-    ) -> Result<Option<T>, Unproduced> {
+    ) -> Result<Option<T>, ProducerStop> {
         let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
         let Some((_, lowered)) = declared.filter(|_| {
             exact
@@ -336,7 +311,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         a: EntityRef<R::From>,
         b: EntityRef<R::To>,
-    ) -> Result<(), Unproduced> {
+    ) -> Result<(), ProducerStop> {
         let kind = self.dependency::<R>(Read::Disputes(&R::RELATION))?;
         self.layout(a)?;
         self.reads
@@ -346,28 +321,18 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
 
     /// A registered precedence query over a declared co-disclosed input.
     /// Any identifiable relation in the union refuses the output, even
-    /// when the callback catches the error.
+    /// when the callback catches the stop.
     #[must_use = "an incomplete traversal cannot establish absence"]
     pub(super) fn reaches<R: worth_query_decl::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
-    ) -> Result<bool, crate::Error> {
-        let plan = crate::schema::reach::<R>(&self.inputs.reaches).inspect_err(|_| {
-            self.reads
-                .borrow_mut()
-                .refuse_standing("required producer used an undeclared reach");
-        })?;
-        if self.layout(from).and_then(|_| self.layout(to)).is_err() {
-            self.reads
-                .borrow_mut()
-                .refuse_standing("reach endpoints outside the required producer's footprint");
-            return Err(crate::Error::OutsideFootprint {
-                reading: self.producer,
-                row: R::REACH.over().name(),
-            });
-        }
-        Ok(self.reads.borrow_mut().reaches(&plan, from.id(), to.id())?)
+    ) -> Result<bool, ProducerStop> {
+        let plan = crate::schema::reach::<R>(&self.inputs.reaches);
+        let plan = plan.map_err(|_| ProducerDefect::Undeclared)?;
+        self.layout(from)?;
+        self.layout(to)?;
+        self.reads.borrow_mut().reaches(&plan, from.id(), to.id())
     }
 
     /// Direct targets in entity order. Declare `outgoing(R)` so a writer
@@ -375,7 +340,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn outgoing<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
-    ) -> Result<Vec<EntityRef<R::To>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<R::To>>, ProducerStop> {
         self.admit_relation::<R>(Read::Outgoing(&R::RELATION))?;
         self.layout(from)?;
         self.adjacent::<R, R::To>(from.id(), EdgeDirection::Out)
@@ -385,7 +350,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn incoming<R: WorthRelation>(
         &mut self,
         to: EntityRef<R::To>,
-    ) -> Result<Vec<EntityRef<R::From>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<R::From>>, ProducerStop> {
         self.admit_relation::<R>(Read::Incoming(&R::RELATION))?;
         self.layout(to)?;
         self.adjacent::<R, R::From>(to.id(), EdgeDirection::In)
@@ -395,15 +360,14 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         &mut self,
         id: EntityId,
         direction: EdgeDirection,
-    ) -> Result<Vec<EntityRef<E>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<E>>, ProducerStop> {
         let relation = R::RELATION;
-        if relation.is_identifiable() {
-            return Err(Unproduced::refused(
-                "producer adjacency requires a declared relation without an independent edge row",
-            ));
-        }
-        if !self.inputs.layouts.contains_key(&E::ENTITY.table()) || !self.declares::<E>() {
-            return Err(self.reads.borrow_mut().out_of_order());
+        // An identifiable edge is a row of its own, which adjacency would skip.
+        if relation.is_identifiable()
+            || !self.inputs.layouts.contains_key(&E::ENTITY.table())
+            || !self.declares::<E>()
+        {
+            return Err(ProducerDefect::Undeclared.into());
         }
         entities(
             self.reads
@@ -418,21 +382,15 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn output<W: WorthProducer, E: WorthEntity>(
         &mut self,
         id: EntityRef<E>,
-    ) -> Result<Option<W::Output>, Unproduced> {
+    ) -> Result<Option<W::Output>, ProducerStop> {
         self.layout(id)?;
-        if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>())) {
-            return Err(self.reads.borrow_mut().out_of_order());
-        }
         // Forwarding a display computation must not discard its declared
         // label inputs on the way to an addressing producer.
-        if W::PRODUCER
-            .label_fields()
-            .iter()
-            .any(|id| !self.inputs.labels.contains(id))
+        let labels = W::PRODUCER.label_fields();
+        if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>()))
+            || labels.iter().any(|id| !self.inputs.labels.contains(id))
         {
-            return Err(Unproduced::refused(
-                "declare labels for the upstream producer's label inputs",
-            ));
+            return Err(ProducerDefect::Undeclared.into());
         }
         let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
         match self
@@ -442,14 +400,14 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
             .as_deref()
         {
             None => Ok(None),
-            Some([value]) => decode_atomic(value).map(Some).map_err(refusal),
-            Some(_) => Err(Unproduced::refused("invalid required output")),
+            Some([value]) => Ok(Some(decode_atomic(value).map_err(codec)?)),
+            Some(_) => Err(ProducerDefect::Codec.into()),
         }
     }
 }
 
-fn entities<E: WorthEntity>(ids: Vec<EntityId>) -> Result<Vec<EntityRef<E>>, Unproduced> {
+fn entities<E: WorthEntity>(ids: Vec<EntityId>) -> Result<Vec<EntityRef<E>>, ProducerStop> {
     ids.into_iter()
-        .map(|id| EntityRef::new(id).map_err(refusal))
+        .map(|id| Ok(EntityRef::new(id).map_err(codec)?))
         .collect()
 }

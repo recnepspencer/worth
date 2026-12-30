@@ -56,7 +56,7 @@ fn split(
     r: &mut worth_query_host::ProducerReads<'_, Split>,
     id: EntityRef<Booking>,
     rows: &mut worth_query_host::RowSet<Split>,
-) -> Result<u64, worth_query_host::Unproduced> {
+) -> Result<u64, worth_query_host::Unproduced<worth_query_decl::NoRefusal>> {
     let position = r.field(id, Booking::POSITION)?;
     let start = r.field(id, Booking::START)?;
     if r.field(id, Booking::MARKER)? {

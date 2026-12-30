@@ -17,7 +17,7 @@ pub use report::{
 };
 
 /// One home with the plugin installed from a manifest without webhooks,
-/// its jobs enqueued under `JobAuthority::Workload` and staged. Each call
+/// its jobs dispatched under `JobAuthority::Workload` and staged. Each call
 /// is the plugin doing its part through whatever doors it uses. A refusal
 /// the platform answers the plugin with is no error; an error says the
 /// world itself failed.

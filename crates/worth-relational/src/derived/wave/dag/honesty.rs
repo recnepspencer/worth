@@ -34,7 +34,6 @@ struct Writer {
     root: EntityId,
     partition: u64,
 }
-const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
     let (rank, root) = if schema.inherits_rank(id.table()) {
@@ -60,26 +59,42 @@ pub(crate) struct Discoveries {
     /// The edges found since the prefix last looked.
     pub(crate) fresh: Vec<(Item, Item)>,
     retry: Vec<Target>,
+    /// The first reader found to rest on a rank that is not strictly earlier.
+    pub(crate) out_of_order: Option<Target>,
 }
 
 impl Discoveries {
+    /// `target`, settled at `reader`, rests on `writer`. It runs again once,
+    /// or has broken its order if `writer` is not strictly earlier.
     pub(crate) fn record(
         &mut self,
         writer: Item,
         reader: Item,
-        retry: Option<Target>,
+        target: Target,
         work: &Work,
     ) -> Result<(), Error> {
         if writer.0 >= reader.0 {
-            return Err(Error::Producer(STRICT_PREFIX.into()));
+            self.out_of_order.get_or_insert(target);
+        } else if self.follow(writer, reader, work)? {
+            self.retry.push(target);
         }
-        if self.edges.insert((writer, reader)) {
+        Ok(())
+    }
+
+    /// Orders `reader` after the strictly earlier `writer`. Whether that is new.
+    pub(crate) fn follow(
+        &mut self,
+        writer: Item,
+        reader: Item,
+        work: &Work,
+    ) -> Result<bool, Error> {
+        let new = self.edges.insert((writer, reader));
+        if new {
             let bytes = std::mem::size_of::<(Item, Item)>();
             work.charge(1, ChargedBytes::new(worth_id::usize_to_u64(bytes)))?;
             self.fresh.push((writer, reader));
-            self.retry.extend(retry);
         }
-        Ok(())
+        Ok(new)
     }
 
     pub(crate) fn retry(&mut self, state: &mut DerivedState) -> Result<bool, Error> {
@@ -183,7 +198,7 @@ impl DerivedState {
                 if r >= rank
                     || (at >= stage && !self.footprints.covers(schema, layers, id, root)?)
                 {
-                    discovered.record((r, id), reader, Some(target), work)?;
+                    discovered.record((r, id), reader, target, work)?;
                 }
                 Ok(())
             };
@@ -279,7 +294,7 @@ impl DerivedState {
             } in conflicts
             {
                 if id != root && c == home {
-                    discovered.record((r, id), reader, Some(target), work)?;
+                    discovered.record((r, id), reader, target, work)?;
                 }
             }
         }

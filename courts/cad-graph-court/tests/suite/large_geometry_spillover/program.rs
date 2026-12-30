@@ -15,7 +15,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
     HomeBuilder, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, Unproduced, MAIN,
+    Session, Timestamp, MAIN,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
@@ -153,18 +153,16 @@ pub fn shell(len: usize, seed: u64) -> Vec<u8> {
     bytes
 }
 
-fn payload(len: usize, seed: u64, face_count: u32) -> Result<SolidPayload, Unproduced> {
-    let shell_bytes = InlineBytes::new(shell(len, seed))
-        .map_err(|_| Unproduced::refused("a shell past its bound"))?;
-    Ok(SolidPayload {
-        shell_bytes,
+fn payload(len: usize, seed: u64, face_count: u32) -> SolidPayload {
+    SolidPayload {
+        shell_bytes: InlineBytes::new(shell(len, seed)).expect("a shell within its bound"),
         face_count,
-    })
+    }
 }
 
 /// What the sweep solver derives from a sweep of `lumens` at `revision`.
 pub fn sweep_solid(lumens: u32, revision: u32) -> SolidPayload {
-    payload(SWEEP, seed(1, lumens, revision), lumens * 6).unwrap()
+    payload(SWEEP, seed(1, lumens, revision), lumens * 6)
 }
 
 /// What the wrap-cut solver derives from `slots` at `revision`.
@@ -174,7 +172,7 @@ pub fn wrap_cut_solid(slots: u32, revision: u32) -> SolidPayload {
 
 /// [`wrap_cut_solid`] with a shell of `len` bytes.
 pub fn wrap_cut_solid_of(len: usize, slots: u32, revision: u32) -> SolidPayload {
-    payload(len, seed(2, slots, revision), slots * FACES_PER_SLOT).unwrap()
+    payload(len, seed(2, slots, revision), slots * FACES_PER_SLOT)
 }
 
 fn seed(kind: u64, count: u32, revision: u32) -> u64 {
@@ -193,13 +191,13 @@ pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuild
         .produce::<SweepSolver>(move |reads, id| {
             let lumens = reads.field(id, SweepFeature::LUMENS)?;
             let revision = reads.field(id, SweepFeature::REVISION)?;
-            payload(sweep, seed(1, lumens, revision), lumens * 6)
+            Ok(payload(sweep, seed(1, lumens, revision), lumens * 6))
         })
         .produce::<WrapCutSolver>(move |reads, id| {
             let slots = reads.field(id, WrapCutFeature::SLOT_COUNT)?;
             let revision = reads.field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;
-            payload(cut, seed(2, slots, revision), faces)
+            Ok(payload(cut, seed(2, slots, revision), faces))
         })
 }
 

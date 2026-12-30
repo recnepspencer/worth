@@ -77,13 +77,12 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         mut self,
         home: &crate::Home<P>,
         question: crate::EffectQuestion,
+        row: crate::EntityId,
     ) -> Result<Self, Error> {
         if self.target_in(home) != Some(question.origin) {
             return Err(Error::ForeignView);
         }
-        let fence = home.govern_read(|g| {
-            Ok::<_, Error>(g.tx.effect_fence(question, g.now()?, &home.core.admission_work())?)
-        })?;
+        let fence = home.govern_read(|g| home.core.effect_fence(g.tx, question, row))?;
         self.refs = self.refs.require_effect(fence);
         Ok(self)
     }

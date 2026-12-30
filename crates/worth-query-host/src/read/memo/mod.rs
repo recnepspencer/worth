@@ -2,6 +2,7 @@
 //! recipe and its operands. The answer rests on the reads the recipe made
 //! itself, and on the digest of every answer it was given.
 mod answer;
+pub(crate) use answer::{column_of, inspect as inspect_answer, Asking};
 pub use answer::{CurrentAnswer, RetiredAnswer, Standing};
 mod answer_line;
 mod approved_case;

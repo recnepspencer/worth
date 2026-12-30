@@ -14,7 +14,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{PurposeId, ScopeKey};
 
-use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp};
+use crate::erp::{ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
 use crate::gate::{Main, PriceReview};
 
 /// The scope every order is keyed in.
@@ -33,9 +33,10 @@ pub const ERP_PRICING: PurposeId = PurposeId::new(52);
 
 /// An order the buyer is still drafting.
 pub const ERP_DRAFT: u64 = 0;
-/// Submitted: its sync to the ERP is enqueued.
+/// Submitted: its sync to the ERP is asked for.
 pub const ERP_SUBMITTED: u64 = 1;
-/// The ERP acknowledged it under its own order number.
+/// The ERP acknowledged it under its own order number. No order stores it:
+/// it is read off the order's [`ErpSync`].
 pub const ERP_SYNCED: u64 = 2;
 
 /// Shipment states, in the order an ERP reports them.
@@ -53,7 +54,6 @@ pub struct PurchaseOrder {
     pub buyer: Principal,
     pub supplier: BoundedString<64>,
     pub erp_status: u64,
-    pub erp_order: u64,
     pub shipment: u64,
     pub shipment_seq: u64,
     #[worth(sensitive)]
@@ -98,22 +98,19 @@ pub struct PoLines;
 #[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
 pub struct DraftOrder {}
 
+/// The [`ErpSync`]s a reader may see, each for the order it is about.
+#[derive(WorthQuery)]
+#[worth(query = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
+pub struct ErpSyncs;
+
 /// The buyer submits an order: its status and its ERP sync, one commit.
 #[derive(WorthAction)]
 #[worth(
     action = "workshop.submit_order",
-    writes(PurchaseOrder::ERP_STATUS, JobRun),
+    writes(PurchaseOrder::ERP_STATUS, ErpSync, JobRun),
     effect = external
 )]
 pub struct SubmitOrder {}
-
-/// The ERP's acknowledgement of a sync lands its order number.
-#[derive(WorthAction)]
-#[worth(
-    action = "workshop.erp_synced",
-    writes(PurchaseOrder::ERP_STATUS, PurchaseOrder::ERP_ORDER, JobRun)
-)]
-pub struct ErpSynced {}
 
 /// A shipment event lands its state and sequence.
 #[derive(WorthAction)]
@@ -169,14 +166,15 @@ worth_program! {
     pub struct Workshop;
     name: "workshop",
     version: 1,
-    entities: [PurchaseOrder, PoLine],
+    entities: [PurchaseOrder, PoLine, ErpSync],
     relations: [LineOf],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [PurchaseOrders, PoLines],
+    queries: [PurchaseOrders, PoLines, ErpSyncs],
     actions: [
-        DraftOrder, SubmitOrder, ErpSynced, ShipmentUpdate, SupplierPrice, AcceptPrice,
-        RevisePrice, AppendWebhook
+        DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
+        AppendWebhook
     ],
+    producers: [ErpHandoff],
     branches: [Main],
     policies: [PriceReview],
     effects: [

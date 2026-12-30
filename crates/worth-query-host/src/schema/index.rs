@@ -122,7 +122,11 @@ pub(super) fn lower_indexes(
                     let keys: Vec<_> = fields.iter().map(|&f| usize::from(f)).collect();
                     let policy = derived_policy(index, layout, &keys)?;
                     builder = Projection::Ordered(layout.slots_of(&keys)?)
-                        .install_index(builder, AspectDecl::field(aspect, table, policy))
+                        .install_index(
+                            index.name(),
+                            builder,
+                            AspectDecl::field(aspect, table, policy),
+                        )
                         .index(IndexDecl::Ordered { aspect, field: 0 });
                     aspect
                 };
@@ -139,7 +143,11 @@ pub(super) fn lower_indexes(
                 let policy = derived_policy(index, layout, &[start, end])?;
                 let bounds = Projection::Interval([layout.slot(start)?, layout.slot(end)?]);
                 builder = bounds
-                    .install_index(builder, AspectDecl::fields(aspect, table, &[policy; 2]))
+                    .install_index(
+                        index.name(),
+                        builder,
+                        AspectDecl::fields(aspect, table, &[policy; 2]),
+                    )
                     .index(IndexDecl::Interval {
                         aspect,
                         low: 0,
@@ -173,8 +181,11 @@ pub(super) fn lower_indexes(
                     (None, _) => {
                         let aspect = aspect_id(layout.name, "text", position);
                         let joined = Projection::Joined(layout.slots_of(&fields)?);
-                        builder =
-                            joined.install_index(builder, AspectDecl::field(aspect, table, policy));
+                        builder = joined.install_index(
+                            index.name(),
+                            builder,
+                            AspectDecl::field(aspect, table, policy),
+                        );
                         aspect
                     }
                     (Some(_), _) => {
@@ -183,7 +194,7 @@ pub(super) fn lower_indexes(
                 };
                 builder = builder.index(IndexDecl::Text { aspect, field: 0 });
                 if let Some(extractor) = extractor {
-                    builder = extract(aspect, extracting(extractor), builder)?;
+                    builder = extract(aspect, extracting(index.name(), extractor), builder)?;
                 }
                 IndexPlan::Text { aspect, rank }
             }
@@ -192,7 +203,7 @@ pub(super) fn lower_indexes(
                 derived_policy(index, layout, &[field])?;
                 let aspect = layout.aspect_of(field)?;
                 builder = builder.index(IndexDecl::Multikey { aspect });
-                builder = extract(aspect, extracting(extractor), builder)?;
+                builder = extract(aspect, extracting(index.name(), extractor), builder)?;
                 IndexPlan::Postings {
                     aspect,
                     key: extractor.key(),
@@ -211,6 +222,7 @@ pub(super) fn lower_indexes(
                 let width = 6 + usize::from(partition.is_some());
                 builder = Projection::Corners { fields, axes }
                     .install_index(
+                        index.name(),
                         builder,
                         AspectDecl::fields(aspect, table, &vec![policy; width]),
                     )
@@ -232,7 +244,7 @@ pub(super) fn lower_indexes(
                 let members = layout.slots.get(field).and_then(|slot| slot.members);
                 let posted = match members {
                     Some(_) => Extractor::new(|input| Ok(input.fields().to_vec())),
-                    None => elements(keys),
+                    None => elements(index.name(), keys),
                 };
                 builder = builder.index(IndexDecl::Multikey { aspect });
                 builder = extract(aspect, posted.with_binding(keys.binding()), builder)?;
@@ -351,18 +363,18 @@ fn derived_policy(
 }
 
 /// The relational extractor posting each element of a stored collection.
-fn elements(keys: ElementKeys) -> Extractor {
+fn elements(index: &'static str, keys: ElementKeys) -> Extractor {
     Extractor::new(move |input| match input.fields().first() {
         Some(value) => keys
             .keys(value)
-            .map_err(|refused| worth_relational::Error::Producer(refused.to_string())),
+            .map_err(|_| worth_relational::Error::IndexSource { index }),
         None => Ok(Vec::new()),
     })
 }
 
 /// The relational extractor running a declared one over the stored text,
 /// bytes or blob of the derived aspect.
-fn extracting(extractor: ExtractorDecl) -> Extractor {
+fn extracting(index: &'static str, extractor: ExtractorDecl) -> Extractor {
     Extractor::new(move |input| {
         let content = match input.fields().first() {
             Some(Value::Text(text)) => text.as_bytes().to_vec(),
@@ -372,7 +384,7 @@ fn extracting(extractor: ExtractorDecl) -> Extractor {
         };
         extractor
             .extract(&content)
-            .map_err(|refused| worth_relational::Error::Producer(refused.to_string()))
+            .map_err(|_| worth_relational::Error::IndexSource { index })
     })
     .with_binding(extractor.binding())
 }

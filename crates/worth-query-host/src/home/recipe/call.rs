@@ -97,7 +97,7 @@ impl<'c> Call<'c> {
     }
 
     fn refused(&self, error: &Error) {
-        if let Some(stop) = error.stop() {
+        if let Some(crate::Stop::Execution(stop)) = error.interruption() {
             return self.stopped(stop);
         }
         // Refused before observing the requested data. An answer around it

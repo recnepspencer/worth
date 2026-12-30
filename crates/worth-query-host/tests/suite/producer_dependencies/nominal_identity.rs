@@ -9,11 +9,13 @@
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, RebacPolicy,
-    WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow, WorthSchema,
+    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, NoRefusal,
+    RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
+    Acted, Error, Home, IndexProbe, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run,
+    Unproduced, Value,
 };
 
 #[derive(WorthSchema)]
@@ -174,7 +176,7 @@ type Reads<'a, 'b> = &'a mut ProducerReads<'b, Heaviest>;
 /// The drawer's heaviest card, read through the declared types or a twin.
 fn heaviest(
     twin: Twin,
-) -> impl Fn(Reads, EntityRef<Drawer>) -> Result<i64, Unproduced> + Send + Sync {
+) -> impl Fn(Reads, EntityRef<Drawer>) -> Result<i64, Unproduced<NoRefusal>> + Send + Sync {
     move |r, drawer| {
         let probe = IndexProbe::pred([Value::Int(i64::MAX)]);
         let hit = if twin == Twin::Probe {
@@ -190,15 +192,14 @@ fn heaviest(
                 .map(EntityRef::id)
         };
         let Some(card) = hit else { return Ok(0) };
-        let refused = |e: worth_query_decl::Error| Unproduced::refused(e.to_string());
         if twin == Twin::Read {
-            let card = EntityRef::<TwinCard>::new(card).map_err(refused)?;
+            let card = EntityRef::<TwinCard>::new(card).unwrap();
             // Catching the refusal must not publish a default.
             Ok(r.scoped::<Attempt>()
                 .field(card, TwinCard::WEIGHT)
                 .unwrap_or_default())
         } else {
-            r.field(EntityRef::<Card>::new(card).map_err(refused)?, Card::WEIGHT)
+            Ok(r.field(EntityRef::<Card>::new(card).unwrap(), Card::WEIGHT)?)
         }
     }
 }
@@ -264,13 +265,13 @@ fn a_twin_read_probe_or_emission_refuses_the_commit() {
     assert_eq!(ProxyByWeight::INDEX.name(), ByWeight::INDEX.name());
     assert_ne!(ProxyByWeight::INDEX, ByWeight::INDEX);
     let outcomes = [
-        (Twin::Read, "different row declaration"),
-        (Twin::Probe, "declared index on a declared input"),
-        (Twin::Proxy, "declared index on a declared input"),
-        (Twin::Emit, "wrong emitted row layout"),
+        (Twin::Read, ProducerDefect::Undeclared),
+        (Twin::Probe, ProducerDefect::Undeclared),
+        (Twin::Proxy, ProducerDefect::Undeclared),
+        (Twin::Emit, ProducerDefect::InvalidEmission),
     ]
-    .map(|(twin, refusal)| match file(&open(twin)) {
-        Err(Error::ProducerRefused { reason }) if reason.contains(refusal) => Ok(twin),
+    .map(|(twin, expected)| match file(&open(twin)) {
+        Err(Error::ProducerDefect { defect, .. }) if defect == expected => Ok(twin),
         other => Err((twin, other)),
     });
     assert_eq!(

@@ -1,5 +1,6 @@
 //! A staged writer learns nothing from a partition it may not see.
 use super::*;
+use worth_query_decl::NoRefusal;
 
 /// What a tile learns when its writer also probes another owner.
 fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
@@ -23,7 +24,7 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         }
         Ok(result)
     })
-    .produce_rows::<Seal>(move |r, id, rows| seal(&capped, r, id, rows))
+    .produce_rows::<Seal>(move |r, id, rows| Ok(seal(&capped, r, id, rows)?))
     .open()
     .unwrap()
     .0;
@@ -58,7 +59,7 @@ fn terminals_with(
             &mut ProducerReads<'_, Fill>,
             EntityRef<Tile>,
             &mut RowSet<Fill>,
-        ) -> Result<Vec<u64>, Unproduced>
+        ) -> Result<Vec<u64>, Unproduced<NoRefusal>>
         + Send
         + Sync
         + 'static,

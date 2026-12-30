@@ -184,7 +184,10 @@ pub(super) struct Decisions {
 }
 
 pub(super) enum Planning<'a> {
-    Replay(BTreeSet<RowKey>),
+    Replay {
+        selected: CommitId,
+        cleanup: BTreeSet<RowKey>,
+    },
     Compute,
     Capture(&'a mut Option<Decisions>),
     Reuse(Box<Decisions>),

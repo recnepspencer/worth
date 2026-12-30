@@ -290,6 +290,14 @@ impl<P: WorthProgram> Intakes<P> {
         }
     }
 
+    /// Whether the one commit an intake takes is on it, which only its
+    /// agent can make.
+    pub(crate) fn has_landed(&self, intake: &Intake) -> Result<bool, Error> {
+        let steward = self.session()?;
+        steward.branches().switch(intake.branch)?;
+        Ok(steward.branches().divergence(intake.origin)?.ahead > 0)
+    }
+
     /// Runs `commit`, as `agent` on `intake`, only at the intake's fork
     /// head: the head is read before it is found unmoved, so a commit that
     /// landed there since, which only the agent can make, is never made
@@ -300,11 +308,9 @@ impl<P: WorthProgram> Intakes<P> {
         agent: &Session<P>,
         mut commit: impl FnMut(&ReviewedHead) -> Result<Acted<()>, Error>,
     ) -> Result<IntakeWrite, Error> {
-        let steward = self.session()?;
-        steward.branches().switch(intake.branch)?;
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let shown = agent.durable_shown()?;
-            if steward.branches().divergence(intake.origin)?.ahead > 0 {
+            if self.has_landed(intake)? {
                 return Ok(IntakeWrite::Settled);
             }
             match commit(shown.head()) {

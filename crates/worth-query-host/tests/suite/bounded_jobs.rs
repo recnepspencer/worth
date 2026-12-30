@@ -6,7 +6,7 @@
 //! unbounded budget back out of the platform-owned work an action runs on.
 
 use worth_query_host::{
-    ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Session, Work,
+    ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Session, Stop, Work,
 };
 
 use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
@@ -28,8 +28,8 @@ fn ceilings(work: &Work) -> (Option<u64>, Option<u64>) {
     )
 }
 
-fn stop<R: std::fmt::Debug>(run: Result<R, Error>) -> Option<ExecutionStop> {
-    run.unwrap_err().stop()
+fn stop<R: std::fmt::Debug>(run: Result<R, Error>) -> Option<Stop> {
+    run.unwrap_err().interruption()
 }
 
 #[test]
@@ -58,7 +58,10 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
         "{refused:?}"
     );
     let bytes = job.run(|ctx| ctx.charge(1, 65));
-    assert_eq!(stop(bytes), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop(bytes),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     // A caller budget tighter than the ceiling is kept as it is.
     let tight = session
         .compute_job(
@@ -85,7 +88,10 @@ fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
         let _ignored = ctx.charge(10, 0);
         Ok(42)
     });
-    assert_eq!(stop(direct), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop(direct),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     let nested = job.run(|ctx| {
         let tried = ctx.work().map_ordered(&[3u64, 3], |piece, &units| {
             Ok::<_, Error>(piece.charge(units, ChargedBytes::ZERO).is_ok())
@@ -93,7 +99,10 @@ fn a_run_whose_callback_swallows_a_budget_refusal_still_refuses() {
         assert_eq!(tried, [true, false], "the second item was refused");
         Ok(42)
     });
-    assert_eq!(stop(nested), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop(nested),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     let within = job.run(|ctx| ctx.charge(5, 0).map(|()| 42)).unwrap();
     assert_eq!((within.0, within.1.work_units()), (42, 5));
 }
@@ -110,7 +119,10 @@ fn a_run_whose_callback_swallows_a_cancel_still_refuses() {
         let _ignored = ctx.check_stop();
         Ok(42)
     });
-    assert_eq!(stop(swallowed), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        stop(swallowed),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
 }
 
 #[test]
@@ -145,9 +157,12 @@ fn detached_work_settles_and_cannot_hide_a_stop() {
         })
     };
     assert_eq!(run(3).unwrap().1.work_units(), 3);
-    assert_eq!(stop(run(4)), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        stop(run(4)),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     source.time_out();
-    assert_eq!(stop(run(0)), Some(ExecutionStop::TimedOut));
+    assert_eq!(stop(run(0)), Some(Stop::Execution(ExecutionStop::TimedOut)));
 }
 
 #[test]
@@ -171,7 +186,10 @@ fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
         assert_eq!(ctx.work().ledger().work_units(), 2);
         Ok(42)
     });
-    assert_eq!(stop(result), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        stop(result),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
 }
 
 #[test]

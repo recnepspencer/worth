@@ -301,3 +301,65 @@ fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
         "{next:?}"
     );
 }
+
+#[test]
+fn a_corrupted_middle_posting_refuses_open_and_a_repaired_log_replays_without_callbacks() {
+    use super::fixture::OWNER;
+    use super::stock_ledger::world::{self, Book, Issue, Lots, Postings, ReceiptRow, Reserved};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    const WAL: &str = "wal/0000000000000001.wal";
+    let disk = RamDisk::new();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let home = world::open(&disk, config(), &calls);
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let (book, _) = s
+        .act::<world::Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            d.insert(ReceiptRow {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            Ok(book)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let start = disk.contents(WAL).unwrap().len();
+    s.act::<world::Edit, _>(Run::Fresh, who, None, |d| {
+        d.insert(Issue {
+            book,
+            number: 1,
+            count: 1,
+            bound: false,
+        })
+    })
+    .unwrap();
+    let bytes = disk.contents(WAL).unwrap();
+    let offset = usize::midpoint(start, bytes.len());
+    s.act::<world::Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
+        .unwrap();
+    let head = s.pin().unwrap().commit();
+    drop((s, home));
+    disk.crash();
+    assert!(disk.corrupt(WAL, offset, &[bytes[offset] ^ 1]));
+    for _ in 0..2 {
+        let result = world::try_open(RamMedia::new(&disk), config(), &calls);
+        assert!(
+            matches!(&result,Err(Error::Store(e)) if matches!(**e,worth_store::Error::Corrupt{..})),
+            "{:?}",
+            result.err()
+        );
+    }
+    assert!(disk.corrupt(WAL, offset, &[bytes[offset]]));
+    let home = world::open(&disk, config(), &calls);
+    let pin = home.session(who).unwrap().pin().unwrap();
+    assert_eq!(pin.commit(), head);
+    let lot = pin.query(Lots).unwrap().rows()[0].id().unwrap();
+    let posting = pin.query(Postings).unwrap().rows()[0].id().unwrap();
+    assert!(pin.edge::<Reserved>(posting, lot).unwrap());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

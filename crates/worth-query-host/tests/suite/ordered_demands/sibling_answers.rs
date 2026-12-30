@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::Stop;
 
 use worth_query_host::{
     ChargedBytes, Confined, Demanded, Error, ExecutionStop, Home, MemoBudget, MeterReading,
@@ -40,9 +41,10 @@ const fn child(own: u64, shares: bool, refuses: bool) -> Child {
 }
 
 /// How the request ended, and what the parent had spent by then.
-type Outcome = (Result<u64, Option<ExecutionStop>>, u64);
+type Outcome = (Result<u64, Option<Stop>>, u64);
 
-const REFUSED: Result<u64, Option<ExecutionStop>> = Err(Some(ExecutionStop::BudgetExceeded));
+const REFUSED: Result<u64, Option<Stop>> =
+    Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)));
 
 /// Waits for a sibling, but not forever: a serial request has none.
 fn await_sibling(ready: impl Fn() -> bool) {
@@ -80,7 +82,10 @@ fn ended(
         spent = ctx.work().ledger().work_units();
         answer
     });
-    (ran.map(|(answer, _)| answer).map_err(|e| e.stop()), spent)
+    (
+        ran.map(|(answer, _)| answer).map_err(|e| e.interruption()),
+        spent,
+    )
 }
 
 /// Runs `children` in `units`. On several workers all of them start, and the
@@ -256,6 +261,9 @@ fn a_shared_loan_declined_without_spending_still_needs_its_question_to_fit() {
         ended(&home, &s, 9, 3, false).0
     };
     let serial = run(0);
-    assert_eq!(serial, Err(Some(ExecutionStop::BudgetExceeded)));
+    assert_eq!(
+        serial,
+        Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)))
+    );
     assert_eq!(run(3), serial);
 }

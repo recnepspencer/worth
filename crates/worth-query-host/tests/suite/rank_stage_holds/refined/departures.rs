@@ -52,7 +52,7 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
                 key: text(key),
                 length,
             })?;
-            r.field(id, Member::POSITION)
+            Ok(r.field(id, Member::POSITION)?)
         })
         .produce::<Raise>(move |r, id| {
             if r.field(id, Member::BIAS)? == 0 {
@@ -69,7 +69,7 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
                     let seen =
                         r.resolve_side::<StudNames, _>(name, Role::Side, &Side { index: 1 })?;
                     let ResolvedName::Exact(x) = seen else {
-                        return Err(Unproduced::refused("missing split side"));
+                        panic!("missing split side: {seen:?}");
                     };
                     assert!(r.name_of(x)?.is_some(), "unnamed split side");
                 }

@@ -3,13 +3,15 @@ System guarantee: twin_worlds_agree. Candidates may arrive in any order.
 crates/worth-relational/src/commit/settle/materialize.rs observes_output supplies opening and candidate
 visibility. crates/worth-relational/src/commit/emissions/cohort.rs Cohort::judge chooses the least
 disclosed diagnostic, Work::checkpoint never spends for private probes.
-A hidden-only breach has the single generic denial. The bit that a commit
+A hidden-only breach has the single generic denial, the one a hidden producer
+refusal has. The bit that a commit
 failed is public. The model assumes equal public actions and tests the
 diagnostic, successful wakes and binding cost, excluding callback scheduling.
 Mutants skip one head, leak the first encounter, or charge hidden work.
 Rust witnesses:
   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::disclosure_twins_choose_the_visible_failure_in_either_order
   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::disclosure_twins_foreign_keys_are_absent
+  crates/worth-query-host/tests/suite/keyed_outputs/ranked_keys.rs::disclosure_twins_hide_the_ranked_keys_contest_in_both_orders
 -/
 import Std
 namespace CohortDisclosure

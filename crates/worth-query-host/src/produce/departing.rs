@@ -1,8 +1,11 @@
 //! The row image owned by one terminal writer before replacement.
-use super::{refusal, Evaluation};
+use super::{
+    refusal::{codec, Engine},
+    Evaluation, ProducerStop,
+};
 use crate::schema::EntityLayout;
 use worth_query_decl::{EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
-use worth_relational::{DepartingRow, EntityLineage, Unproduced};
+use worth_relational::{DepartingRow, EntityLineage, ProducerDefect};
 use worth_value::Value;
 
 /// One prior slot. Its key is local to this subject and table. The entity
@@ -28,19 +31,18 @@ impl<E: EmittedEntity, C> Departing<E, C> {
     pub fn field<T: FieldType, const I: u16>(
         &self,
         field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced>
+    ) -> Result<T, ProducerStop>
     where
         C: worth_query_decl::ReadsDeparting<E, I>,
     {
         self.access.admit(field.id())?;
         if T::CONTENT.labels && !self.labels.contains(&field.id()) {
-            return Err(Unproduced::refused(
-                "declare labels(Entity::FIELD) for a departing label",
-            ));
+            return Err(self.access.fail(ProducerDefect::Undeclared));
         }
         let value = self.fields.get(field.index()).and_then(Option::as_ref);
-        let value = value.ok_or_else(|| Unproduced::refused("expected an emitted field"))?;
-        T::read_slot(value.as_ref(), field.name()).map_err(refusal)
+        let value = value.ok_or_else(|| self.access.fail(ProducerDefect::Undeclared))?;
+        let value = T::read_slot(value.as_ref(), field.name());
+        value.map_err(|_| self.access.fail(ProducerDefect::Codec))
     }
 }
 
@@ -52,14 +54,14 @@ impl Evaluation<'_, '_, '_> {
     pub(super) fn departing<E: EmittedEntity, C>(
         &mut self,
         access: &super::dispatch::Departure<C>,
-    ) -> Result<Vec<Departing<E, C>>, Unproduced> {
+    ) -> Engine<Vec<Departing<E, C>>> {
         let table = E::ENTITY.table();
         let layout = self
             .inputs
             .emitted
             .get(&table)
             .filter(|_| self.declares::<E>())
-            .ok_or_else(|| Unproduced::refused("undeclared emitted table"))?;
+            .ok_or(ProducerDefect::Undeclared)?;
         let aspects: Vec<_> = layout
             .slots
             .iter()
@@ -81,8 +83,8 @@ fn decode<E: EmittedEntity, C>(
     row: DepartingRow,
     labels: &'static [worth_query_decl::FieldId],
     access: super::dispatch::Departure<C>,
-) -> Result<Departing<E, C>, Unproduced> {
-    let entity = EntityRef::new(row.entity).map_err(refusal)?;
+) -> Engine<Departing<E, C>> {
+    let entity = EntityRef::new(row.entity).map_err(codec)?;
     let lineage = row.lineage.map(|lineage| lineage.of(entity));
     let mut cells = row.fields.into_iter();
     let mut fields = Vec::with_capacity(layout.slots.len());
@@ -90,16 +92,15 @@ fn decode<E: EmittedEntity, C>(
         fields.push(match field.is_derived() {
             true => None,
             false => {
-                let missing = || Unproduced::refused("missing emitted field");
-                let cell = cells.next().ok_or_else(missing)?;
-                Some(slot.value(&cell).map_err(refusal)?)
+                let cell = cells.next().ok_or(ProducerDefect::MissingRow)?;
+                Some(slot.value(&cell).map_err(codec)?)
             }
         });
     }
     Ok(Departing {
         access,
         labels,
-        key: E::Key::decode_key(&row.key).map_err(refusal)?,
+        key: E::Key::decode_key(&row.key).map_err(codec)?,
         entity,
         lineage,
         fields,

@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::Stop;
 
 use worth_query_host::{ChargedBytes, Confined, Demanded, Error, ExecutionStop, Work};
 
@@ -79,13 +80,13 @@ fn a_run_ahead_that_did_not_count_leaves_no_grandchild_to_find_for_free() {
                 false => report(ctx, &fan),
             });
             ran.map(|(answer, ledger)| (answer, ledger.work_units()))
-                .map_err(|error| error.stop())
+                .map_err(|error| error.interruption())
         };
         for units in FULL - 4..=FULL + 1 {
             let serial = run(0, units);
             let expected = match units {
                 FULL.. => Ok((7, FULL)),
-                _ => Err(Some(ExecutionStop::BudgetExceeded)),
+                _ => Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded))),
             };
             assert_eq!(serial, expected, "batch {batch} in {units} units");
             assert_eq!(run(2, units), serial, "batch {batch} in {units} units");
@@ -163,8 +164,8 @@ fn an_answer_over_a_scopes_spent_budget_is_not_kept() {
                     let spent = work.nested(scope, |work| metered(work, 5));
                     match (spent, by) {
                         (Err(error), Handler::Child) => {
-                            let stop = Some(ExecutionStop::NestedBudgetExceeded);
-                            assert_eq!(error.stop(), stop);
+                            let stop = Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded));
+                            assert_eq!(error.interruption(), stop);
                             Ok(0)
                         }
                         (spent, _) => Ok(spent?),
@@ -202,7 +203,7 @@ fn an_answer_over_the_requests_spent_budget_is_not_kept_for_the_next() {
     let measure = |c: &Confined<'_, Assembly, Measure>, _: &Gauge| charged(c, 5);
     let (_home, s) = rigged(0, measure, |c, fan| Ok(brought(c, fan).unwrap_or(0)));
     let ask = |units| job(&s, units).run(|ctx| report(ctx, &Fan::keys([1])));
-    let stop = Some(ExecutionStop::BudgetExceeded);
-    assert_eq!(ask(4).unwrap_err().stop(), stop);
+    let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
+    assert_eq!(ask(4).unwrap_err().interruption(), stop);
     assert_eq!(ask(9).unwrap().0, 5);
 }

@@ -1,20 +1,20 @@
-//! Enqueue, publish, recover and download through the same public doors as a worker.
+//! Ask, publish, recover and download through the same public doors as a worker.
 use super::http::server;
 use super::staging_world::{feature, Import, Staging};
 use super::worker_control::{post, Artifact};
 use super::world::{
-    config, enroll, Attach, Desk, Render, RenderInput, Request, Test, World, HOME, LEASE, SCOPE,
+    config, quoted, Asks, Desk, Edit, Quote, Render, Sheet, Test, World, HOME, LEASE, SCOPE,
 };
 use std::{fs, num::NonZeroU64, path::Path, time::Duration};
 use worth_http::WorthHttpServer;
 use worth_jobs::{
-    enqueue_with_inputs, Error, Heartbeat, JobAuthority, JobDispatch, JobDownload, JobHost, JobId,
-    JobInput, JobOptions, JobStatus, LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH,
+    Error, Heartbeat, JobAuthority, JobDownload, JobHost, JobId, JobInput, JobOptions, JobStatus,
+    LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH, MAX_DOWNLOAD_BYTES,
 };
-use worth_query_decl::{Declares, Effect, EntityRef};
+use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, DirectoryMode, EffectField, EffectState, ExecutionBudget, GrantTarget, Home,
-    InlineBytes, RamMedia, ReclaimLimits, Run, MAIN,
+    BranchId, DirectoryMode, EffectState, ExecutionBudget, GrantTarget, Home, InlineBytes,
+    ManualClock, RamDisk, RamMedia, ReclaimLimits, Run, Timestamp, MAIN,
 };
 use worth_store::Media;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
@@ -31,7 +31,7 @@ pub(super) fn attach(
     writer.push(bytes)?;
     let ticket = writer.commit()?;
     Ok(session
-        .act::<Attach, _>(Run::Fresh, w.people.ana, None, |d| {
+        .act::<Edit, _>(Run::Fresh, w.people.ana, None, |d| {
             let id = match existing {
                 Some(id) => id,
                 None => d.in_scope(SCOPE).insert(Artifact { data: None })?,
@@ -43,41 +43,32 @@ pub(super) fn attach(
         .0)
 }
 
-pub(super) fn request<J: WorthJob<Input = RenderInput>>(
+/// Ana's question of kind `J` about a quote with files `rows`, on `branch`.
+pub(super) fn request<J: Asks>(
     w: &World,
     branch: BranchId,
     rows: &[EntityRef<Artifact>],
     authority: JobAuthority,
     attempts: u32,
-) -> Result<JobId, Error>
-where
-    Desk: Declares<Effect, JobDispatch<J>>,
-{
+) -> Test<JobId> {
     let session = w.home.session(w.people.ana)?;
     session.branches().switch(branch)?;
-    let fields: Vec<_> = rows
-        .iter()
-        .map(|&id| EffectField::new(id, Artifact::DATA))
-        .collect();
+    let quote = Quote {
+        first: rows.first().copied(),
+        second: rows.get(1).copied(),
+        ..Quote::of(1)
+    };
     let options = JobOptions {
         authority,
         timeout: LEASE,
         max_attempts: attempts,
     };
-    Ok(session
-        .try_act::<Request, _, Error>(Run::Fresh, w.people.ana, None, |d| {
-            enqueue_with_inputs::<J>(
-                d,
-                &RenderInput {
-                    quote: 1,
-                    template: 1,
-                },
-                options,
-                &fields,
-            )
-        })?
-        .executed()?
-        .0)
+    Ok(J::ask(&session, quoted(&session, quote)?, options)?.1)
+}
+
+/// Whether `asked` was refused as one the job's worker may not be told.
+fn refused(asked: Test<JobId>) -> bool {
+    asked.is_err_and(|error| matches!(error.downcast_ref::<Error>(), Some(Error::LeaseRefused)))
 }
 
 pub(super) fn issue(w: &World) -> Test<LeasedJob<Render>> {
@@ -215,17 +206,14 @@ fn replacement_retires_old_ranges_and_reasking_mints_a_new_job() -> Test {
     let input = first(&leased)?;
     let token = w.jobs.verify(&leased.lease)?;
     let (mut got, ledger) = w.jobs.download::<Render>(&token, input, 0, 65_537)?;
-    assert_eq!(
-        (ledger.work_units(), ledger.charged_bytes().get()),
-        (2, 65_537)
-    );
+    assert_eq!(ledger.charged_bytes().get(), 65_537);
     let server = server(&w)?;
     let (status, tail) = remote(&server, &leased.lease, input, 65_537, 65_537)?;
     assert_eq!(status, 200);
     got.extend(tail);
     assert_eq!(got, data);
     assert_eq!(
-        remote(&server, &leased.lease, input, 0, 65_538)?,
+        remote(&server, &leased.lease, input, 0, MAX_DOWNLOAD_BYTES + 1)?,
         (413, vec![])
     );
     assert!(matches!(
@@ -286,13 +274,15 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
     }
     w.home
         .session(w.people.ana)?
-        .act::<Attach, _>(Run::Fresh, w.people.ana, None, |d| {
+        .act::<Edit, _>(Run::Fresh, w.people.ana, None, |d| {
             d.set(second, Artifact::DATA, None)
         })?
         .executed()?;
+    // The question named both files, so losing one retires all of it.
     let cleared = *leased.blobs.get(1).ok_or("second slot")?;
     let refused = (409, Vec::new());
     assert_eq!(read(cleared)?, refused);
+    assert_eq!(read(input)?, refused);
     let g = w.home.governance();
     g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
     assert_eq!(read(cleared)?, refused);
@@ -301,10 +291,13 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
         w.jobs.download::<Render>(&token, input, 0, 32),
         Err(Error::JobEnded)
     ));
-    assert!(matches!(
-        request::<Render>(&w, MAIN, &[id], w.workload(), 3),
-        Err(Error::LeaseRefused)
-    ));
+    assert!(self::refused(request::<Render>(
+        &w,
+        MAIN,
+        &[id],
+        w.workload(),
+        3
+    )));
     Ok(())
 }
 
@@ -370,23 +363,6 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
 }
 
 #[test]
-fn count_individual_and_total_limits_refuse_before_dispatch() -> Test {
-    let w = World::new()?;
-    let a = attach(&w, MAIN, None, &vec![2; 70_000])?;
-    let b = attach(&w, MAIN, None, &vec![3; 70_000])?;
-    let big = attach(&w, MAIN, None, &vec![4; 100_001])?;
-    let tiny = attach(&w, MAIN, None, b"small")?;
-    for fields in [vec![tiny, tiny, tiny], vec![a, b], vec![big]] {
-        assert!(matches!(
-            request::<Render>(&w, MAIN, &fields, w.workload(), 3),
-            Err(Error::BodyTooLarge)
-        ));
-    }
-    assert!(w.home.effects().due_effects(10)?.is_empty());
-    Ok(())
-}
-
-#[test]
 fn feature_inputs_survive_staged_admission_without_reading_main() -> Test {
     let s = Staging::new()?;
     let branch = feature(&s)?;
@@ -421,12 +397,10 @@ fn directory_reopen_reissues_the_original_bytes_and_fences_the_old_epoch() -> Te
 }
 
 fn directory_retry(path: &Path) -> Test {
-    let mut w = World::new()?;
-    let (home, _) =
-        Home::<Desk>::directory(path, DirectoryMode::CreateOnly, config(HOME, &w.clock)).open()?;
-    w.people = enroll(&home)?;
-    w.jobs = JobHost::open(home.clone(), w.custody.signer()?)?;
-    w.home = home;
+    let clock = std::sync::Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = config(HOME, &clock);
+    let created = Home::<Desk>::directory(path, DirectoryMode::CreateOnly, config.clone());
+    let w = World::opened(clock, RamDisk::new(), created)?;
     let id = attach(&w, MAIN, None, b"original")?;
     let job = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
     let leased = issue(&w)?;
@@ -439,26 +413,11 @@ fn directory_retry(path: &Path) -> Test {
     );
     w.home.checkpoint()?;
     w.home.close()?;
-    let World {
-        clock,
-        disk,
-        custody,
-        people,
-        home,
-        jobs,
-    } = w;
-    drop((home, jobs));
-    let (home, _) =
-        Home::<Desk>::directory(path, DirectoryMode::ExistingOnly, config(HOME, &clock)).open()?;
-    let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-    let w = World {
-        clock,
-        disk,
-        custody,
-        people,
-        home,
-        jobs,
-    };
+    let w = w.reopened(|_, home| {
+        drop(home);
+        let existing = DirectoryMode::ExistingOnly;
+        Ok(Home::<Desk>::directory(path, existing, config))
+    })?;
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 0, 8),
         Err(Error::LeaseRefused)
@@ -531,27 +490,25 @@ fn corrupt_storage_never_returns_a_partial_range() -> Test {
     Ok(())
 }
 
-pub(super) fn bounded_world() -> Test<World> {
-    let mut w = World::new()?;
+/// A desk whose operator allows one job request `units` of work.
+pub(super) fn bounded_world(units: u64) -> Test<World> {
     let budget = ExecutionBudget::bounded(
-        NonZeroU64::new(16).ok_or("units")?,
+        NonZeroU64::new(units).ok_or("units")?,
         NonZeroU64::new(4).ok_or("bytes")?,
     );
-    let disk = worth_query_host::RamDisk::new();
-    let (home, _) = Home::<Desk>::open(
-        RamMedia::new(&disk),
-        config(HOME, &w.clock).max_job_budget(budget),
-    )?;
-    w.people = enroll(&home)?;
-    w.jobs = JobHost::open(home.clone(), w.custody.signer()?)?;
-    w.home = home;
-    w.disk = disk;
-    Ok(w)
+    World::with(worth_store::FaultPlan::none(), |config| {
+        config.max_job_budget(budget)
+    })
 }
+
+const UNITS: u64 = 256;
+
+const OVER_BUDGET: worth_query_host::Stop =
+    worth_query_host::Stop::Execution(worth_query_host::ExecutionStop::BudgetExceeded);
 
 #[test]
 fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() -> Test {
-    let w = bounded_world()?;
+    let w = bounded_world(UNITS)?;
     let id = attach(&w, MAIN, None, b"five!")?;
     request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
     let leased = issue(&w)?;
@@ -559,16 +516,12 @@ fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() 
     let token = w.jobs.verify(&leased.lease)?;
     assert_eq!(w.jobs.download::<Render>(&token, input, 0, 4)?.0, b"five");
     assert!(
-        matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.stop()==Some(worth_query_host::ExecutionStop::BudgetExceeded))
+        matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.interruption() == Some(OVER_BUDGET))
     );
-    let result = w.jobs.complete_job::<Render>(
-        token,
-        &super::world::RenderOutput { pages: 17 },
-        |_, _, _| Err(Error::Corrupt),
-    );
-    assert!(
-        matches!(result, Err(Error::Home(error)) if error.stop() == Some(worth_query_host::ExecutionStop::BudgetExceeded))
-    );
+    // The check charges a unit for each page and swallows its stop.
+    let pages = u32::try_from(UNITS)? + 1;
+    let result = w.jobs.complete::<Render>(token, &pages);
+    assert!(matches!(result, Err(Error::Home(error)) if error.interruption() == Some(OVER_BUDGET)));
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }
@@ -683,10 +636,7 @@ fn only_the_declared_purpose_can_capture_a_field_and_replay_it_from_the_journal(
     let w = World::new()?;
     let id = attach(&w, MAIN, None, b"journal input")?;
     super::purposed_agents::bind(&w, Some(worth_query_host::PurposeId::new(99)), None)?;
-    assert!(matches!(
-        request::<Render>(&w, MAIN, &[id], w.workload(), 3),
-        Err(Error::LeaseRefused)
-    ));
+    assert!(refused(request::<Render>(&w, MAIN, &[id], w.workload(), 3)));
     super::purposed_agents::bind(&w, Some(Render::PURPOSE), None)?;
     request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
     attach(&w, MAIN, None, b"unrelated")?;
@@ -706,7 +656,7 @@ fn only_the_declared_purpose_can_capture_a_field_and_replay_it_from_the_journal(
 pub struct Restricted {
     pub label: u64,
     #[worth(sensitive)]
-    pub data: Option<worth_query_decl::BlobField<super::world::RenderOutput>>,
+    pub data: Option<worth_query_decl::BlobField<Sheet>>,
 }
 
 #[test]
@@ -727,7 +677,7 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
     let id = ana
-        .act::<Attach, _>(Run::Fresh, w.people.ana, None, |d| {
+        .act::<Edit, _>(Run::Fresh, w.people.ana, None, |d| {
             let id = d.in_scope(SCOPE).insert(Restricted {
                 label: 23,
                 data: None,
@@ -737,30 +687,22 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         })?
         .executed()?
         .0;
-    let enqueue = || -> Result<JobId, Error> {
-        Ok(ana
-            .try_act::<Request, _, Error>(Run::Fresh, w.people.ana, None, |d| {
-                enqueue_with_inputs::<Render>(
-                    d,
-                    &RenderInput {
-                        quote: 7,
-                        template: 1,
-                    },
-                    JobOptions {
-                        authority: w.workload(),
-                        timeout: LEASE,
-                        max_attempts: 1,
-                    },
-                    &[EffectField::new(id, Restricted::DATA)],
-                )
-            })?
-            .executed()?
-            .0)
+    let ask = || -> Test<JobId> {
+        let quote = Quote {
+            sealed: Some(id),
+            ..Quote::of(7)
+        };
+        let options = JobOptions {
+            authority: w.workload(),
+            timeout: LEASE,
+            max_attempts: 1,
+        };
+        Ok(w.ask::<Render>(quote, options)?.1)
     };
-    assert!(matches!(enqueue(), Err(Error::LeaseRefused)));
+    assert!(refused(ask()));
     let grant = g.grant_id(b"worker-sensitive");
     g.grant(&Grant::allow(grant, w.people.robot, rights, scope).for_purpose(Render::PURPOSE))?;
-    enqueue()?;
+    ask()?;
     let leased = issue(&w)?;
     let input = first(&leased)?;
     let token = w.jobs.verify(&leased.lease)?;

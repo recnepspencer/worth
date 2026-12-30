@@ -6,7 +6,7 @@ use super::Schema;
 use crate::Error;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use worth_id::{EntityId, SchemaAspectId};
 
 /// One sample of a selection's counters. Only [`attempts`](Self::attempts)
@@ -19,7 +19,7 @@ pub struct SettlementStats {
 }
 
 /// Which counter a sample was taken from. Two samples compare only within
-/// one installed schema, between two resets, for one selection.
+/// one open home, between two resets, for one selection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SampleOrigin {
     run: u64,
@@ -62,18 +62,24 @@ pub(super) struct Counters {
 }
 
 impl Schema {
-    /// Begin counting a declaration or one subject on this installed schema.
+    /// The same declarations with counters of their own, all at zero. Every
+    /// open home takes one, so no other home of the program counts in it.
+    pub fn counting_apart(&self) -> Self {
+        Self(self.0.clone(), Arc::default())
+    }
+
+    /// Begin counting a declaration or one subject in this open home.
     /// Subsequent calls sample the same counter.
     pub fn settlement_stats(
         &self,
         output: SchemaAspectId,
         subject: Option<EntityId>,
     ) -> Result<SettlementStats, Error> {
-        if self.0.stats.failed.load(Ordering::Relaxed) {
-            return Err(Error::Producer("settlement statistics unavailable".into()));
+        if self.1.failed.load(Ordering::Relaxed) {
+            return Err(Error::Corrupt("settlement statistics"));
         }
         let (number, _) = self.producer(output).ok_or(Error::UnknownAspect(output))?;
-        let stats = &self.0.stats;
+        let stats = &*self.1;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         stats.active.store(true, Ordering::Release);
         let selection = (number, subject);
@@ -92,24 +98,24 @@ impl Schema {
 
     /// Range reads attempted after reduction disclosure checks.
     pub fn reduction_reads(&self) -> u64 {
-        self.0.stats.reduction_reads.load(Ordering::Relaxed)
+        self.1.reduction_reads.load(Ordering::Relaxed)
     }
     pub(crate) fn record_reduction_read(&self) {
-        self.0.stats.reduction_reads.fetch_add(1, Ordering::Relaxed);
+        self.1.reduction_reads.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Rank cells examined by normalization, including speculative attempts.
     pub fn rank_reads(&self) -> u64 {
-        self.0.stats.rank_reads.load(Ordering::Relaxed)
+        self.1.rank_reads.load(Ordering::Relaxed)
     }
 
     pub(crate) fn record_rank_read(&self) {
-        self.0.stats.rank_reads.fetch_add(1, Ordering::Relaxed);
+        self.1.rank_reads.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Rows entered and disclosed edges consumed by bounded searches.
     pub fn reach_visits(&self) -> (u64, u64) {
-        let stats = &self.0.stats;
+        let stats = &*self.1;
         (
             stats.reach_rows.load(Ordering::Relaxed),
             stats.reach_edges.load(Ordering::Relaxed),
@@ -117,7 +123,7 @@ impl Schema {
     }
 
     pub(crate) fn record_reach(&self, rows: usize, edges: usize) {
-        let stats = &self.0.stats;
+        let stats = &*self.1;
         stats
             .reach_rows
             .fetch_add(worth_id::usize_to_u64(rows), Ordering::Relaxed);
@@ -128,16 +134,13 @@ impl Schema {
 
     pub(crate) fn record_directory_scans(&self, count: u64) {
         if count != 0 {
-            self.0
-                .stats
-                .directory_scans
-                .fetch_add(count, Ordering::Relaxed);
+            self.1.directory_scans.fetch_add(count, Ordering::Relaxed);
         }
     }
 
     /// Remove all selections and stop diagnostic spatial walks.
     pub fn reset_settlement_stats(&self) {
-        let stats = &self.0.stats;
+        let stats = &*self.1;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         counters.clear();
         stats.resets.fetch_add(1, Ordering::Relaxed);
@@ -147,11 +150,11 @@ impl Schema {
     }
 
     pub(crate) fn stats_unavailable(&self) {
-        self.0.stats.failed.store(true, Ordering::Relaxed);
+        self.1.failed.store(true, Ordering::Relaxed);
     }
 
     pub(crate) fn tracing_settlement(&self) -> bool {
-        self.0.stats.active.load(Ordering::Acquire)
+        self.1.active.load(Ordering::Acquire)
     }
 
     /// Transitions belong to the partition as a whole. Visits are
@@ -164,12 +167,7 @@ impl Schema {
         visits: &BTreeMap<EntityId, usize>,
     ) {
         use worth_id::usize_to_u64;
-        let mut entries = self
-            .0
-            .stats
-            .entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut entries = (self.1.entries.lock()).unwrap_or_else(PoisonError::into_inner);
         if let Some(stats) = entries.get_mut(&(number, None)) {
             stats.component_splits += usize_to_u64(splits);
             stats.component_joins += usize_to_u64(joins);
@@ -185,7 +183,7 @@ impl Schema {
     pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementCounts)) {
         let (number, id) = target;
         if self.tracing_settlement() {
-            let stats = &self.0.stats;
+            let stats = &*self.1;
             let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
             for key in [(number, None), (number, Some(id))] {
                 if let Some(counts) = counters.get_mut(&key) {
@@ -204,7 +202,7 @@ impl Schema {
     }
 }
 
-/// No two installed schemas of a process share a run.
+/// No two open homes of a process share a run.
 fn next_run() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)

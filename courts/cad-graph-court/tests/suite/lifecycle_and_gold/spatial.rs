@@ -31,7 +31,7 @@ fn schema(calls: Arc<AtomicUsize>) -> Schema {
         let [Some([Value::Int(at)])] = inputs else {
             return Ok(DerivedOutput::Absent);
         };
-        let low = f64::from(i32::try_from(*at).map_err(|_| "far origin")?);
+        let low = f64::from(i32::try_from(*at).expect("a near origin"));
         let cover = Aabb::quantize([low; 3], [low + 2.0; 3]).unwrap();
         let cells = cover.min().into_iter().chain(cover.max());
         Ok(DerivedOutput::Inline(cells.map(Value::Int).collect()))

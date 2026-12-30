@@ -1,6 +1,7 @@
 //! A measured projection is a reserved output, never an application callback.
 use super::ReductionPlan;
-use super::{Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, SchemaBuilder, Unproduced};
+use super::{Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, SchemaBuilder};
+use crate::schema::ProducerDefect;
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{usize_to_u64, Derivation, SchemaAspectId, TableId};
@@ -76,12 +77,12 @@ pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
                 for &source in &sources {
                     let cell = reads.get(row, source)?;
                     let Some([v]) = cell.as_deref() else {
-                        return Err(Unproduced::refused("missing reduction input"));
+                        return Err(reads.defect(ProducerDefect::MissingRow).into());
                     };
                     values.push(v.clone());
                 }
                 if !matches!(values.first(),Some(Value::Entity(id)) if id.table()==owner) {
-                    return Err(Unproduced::refused("invalid disclosure owner"));
+                    return Err(reads.defect(ProducerDefect::OutsideClass).into());
                 }
                 Ok(DerivedOutput::Inline(values))
             }));

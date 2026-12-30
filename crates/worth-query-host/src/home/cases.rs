@@ -23,6 +23,7 @@ pub(crate) struct Cases {
 /// The code this home answers questions and approval cases with.
 #[derive(Default, Clone)]
 pub(crate) struct Installed {
+    pub(crate) answers: super::AnswerChecks,
     pub(crate) cases: Cases,
     pub(crate) recipes: Recipes,
 }
@@ -32,6 +33,7 @@ impl Installed {
     /// exactly one implementation here.
     pub(crate) fn admit(&mut self, program: &ProgramDecl) -> Result<(), Error> {
         self.cases.admit(program)?;
+        self.answers.admit(program)?;
         self.recipes.admit(program)
     }
 }

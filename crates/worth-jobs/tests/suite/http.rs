@@ -9,7 +9,7 @@ use worth_jobs::{Error, JobCompletion, JobCompletionReceipt, JobStatus, COMPLETE
 use worth_query_host::{InlineBytes, Timestamp};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
-use super::world::{attach, Desk, Render, RenderOutput, Test, World, LEASE};
+use super::world::{Desk, Render, Test, World, LEASE};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -24,15 +24,9 @@ impl HttpAuthenticator for Nobody {
 
 pub(super) fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
     let mut routes = WorthHttpRouter::<Desk>::new();
-    let completions = w
-        .jobs
-        .completions()
-        .kind::<Render>(|d, o, _| attach(d, o))?;
+    let completions = w.jobs.completions().kind::<Render>()?;
     assert!(matches!(
-        w.jobs
-            .completions()
-            .kind::<Render>(|d, o, _| attach(d, o))?
-            .kind::<Render>(|d, o, _| attach(d, o)),
+        w.jobs.completions().kind::<Render>()?.kind::<Render>(),
         Err(Error::InvalidConfig)
     ));
     completions.mount(&mut routes)?;
@@ -103,7 +97,7 @@ fn answered(out: &[u8]) -> bool {
     out.len() >= at + 4 + length
 }
 
-fn completion(lease: &[u8], output: &RenderOutput) -> Test<Vec<u8>> {
+fn completion(lease: &[u8], output: &u32) -> Test<Vec<u8>> {
     let body = JobCompletion {
         lease: InlineBytes::try_new(lease.to_vec())?,
         output: InlineBytes::try_new(encode_column(output)?.into_vec())?,
@@ -120,7 +114,7 @@ fn a_remote_completion_lands_once_and_each_refusal_answers_its_status() -> Test 
     worker.drain_due()?;
     let leased = leases.try_recv()?;
     let lease = leased.lease.as_bytes();
-    let output = RenderOutput { pages: 6 };
+    let output = 6;
 
     assert_eq!(post(&server, b"not a completion")?.0, 400);
     let mut forged = lease.to_vec();
@@ -150,10 +144,7 @@ fn a_remote_completion_lands_once_and_each_refusal_answers_its_status() -> Test 
     let (status, body) = post(&server, &completion(lease, &output)?)?;
     assert_eq!(status, 200);
     assert!(decode_admitted::<JobCompletionReceipt>(&body, DecodeBudget::STORED)?.replayed);
-    assert_eq!(
-        post(&server, &completion(lease, &RenderOutput { pages: 7 })?)?.0,
-        409
-    );
+    assert_eq!(post(&server, &completion(lease, &7)?)?.0, 409);
     w.advance(LEASE)?;
     assert_eq!(post(&server, &completion(lease, &output)?)?.0, 409);
     assert_eq!(w.renderings()?, 1);
@@ -169,7 +160,7 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
     worker.drain_due()?;
     let leased = leases.try_recv()?;
     w.home.governance().deactivate_principal(w.people.ana)?;
-    let body = completion(leased.lease.as_bytes(), &RenderOutput { pages: 1 })?;
+    let body = completion(leased.lease.as_bytes(), &1)?;
     assert_eq!(post(&server, &body)?.0, 409);
     assert!(matches!(
         w.jobs.status(&w.home.session(w.people.ana)?, job),
@@ -189,11 +180,10 @@ fn landed_replay_hides_later_input_edits_from_the_supplier() -> Test {
         let row = source(&w, MAIN, None, b"A")?;
         let job = request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
         let leased = issue(&w)?;
-        let output = RenderOutput { pages: 6 };
+        let output = 6;
         let complete = || {
             let token = w.jobs.verify(&leased.lease)?;
-            w.jobs
-                .complete_job::<Render>(token, &output, |d, o, _| attach(d, o))
+            w.jobs.complete::<Render>(token, &output)
         };
         let first = complete()?;
         assert_eq!(first.job, job);
@@ -214,5 +204,35 @@ fn landed_replay_hides_later_input_edits_from_the_supplier() -> Test {
         Ok(body)
     };
     assert_eq!(twin(false)?, twin(true)?);
+    Ok(())
+}
+
+/// The supplier learns that its job ended, never that the customer changed
+/// what it was asked about.
+#[test]
+fn a_solver_that_returns_late_hears_only_that_its_job_ended() -> Test {
+    use super::input_blobs::{attach, issue, request};
+    use worth_query_host::MAIN;
+
+    let late = |edited: bool| -> Test<(u16, Vec<u8>)> {
+        let w = World::new()?;
+        let row = attach(&w, MAIN, None, b"A")?;
+        let job = request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
+        let leased = issue(&w)?;
+        if edited {
+            attach(&w, MAIN, Some(row), b"B")?;
+            attach(&w, MAIN, Some(row), b"A")?;
+        } else {
+            w.jobs.cancel(w.people.ana, job)?;
+            let token = w.jobs.verify(&leased.lease)?;
+            w.jobs.acknowledge_cancel(&token)?;
+        }
+        let reply = post(&server(&w)?, &completion(leased.lease.as_bytes(), &6)?)?;
+        assert_eq!(w.renderings()?, 0);
+        Ok(reply)
+    };
+    let edited = late(true)?;
+    assert_eq!(edited.0, 409);
+    assert_eq!(edited, late(false)?);
     Ok(())
 }

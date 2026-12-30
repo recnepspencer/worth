@@ -1,5 +1,5 @@
 //! `POST /jobs/complete`: a remote worker's result, admitted exactly as
-//! [`JobHost::complete_job`] admits a local one. The body is a
+//! [`JobHost::complete`] admits a local one. The body is a
 //! [`JobCompletion`]; the lease names the job's kind, which picks the
 //! admission mounted for it.
 use std::collections::BTreeMap;
@@ -8,12 +8,12 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::{Action, Declares, Effect, Entity, WorthBinaryValue, WorthProgram, Writes};
-use worth_query_host::{CancellationToken, Draft};
+use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, WorthBinaryValue, WorthProgram};
+use worth_query_host::CancellationToken;
 use worth_value::{decode_admitted, DecodeBudget, InlineBytes};
 
 use crate::{
-    Error, JobAdmission, JobDispatch, JobHost, JobLeaseToken, JobProgram, JobRun, SignedJobLease,
+    Error, JobAdmission, JobDispatch, JobHost, JobLeaseToken, JobProgram, SignedJobLease, ValueOf,
     WorthJob,
 };
 
@@ -94,7 +94,6 @@ struct Lane<P> {
     download: Downloader<P>,
     complete: Box<Completer<P>>,
     limits: crate::JobLimits,
-    chunk: usize,
 }
 
 /// The admissions one completion route serves, one per job kind.
@@ -114,39 +113,31 @@ impl<P: JobProgram> JobHost<P> {
 }
 
 impl<P: JobProgram> JobCompletions<P> {
-    /// Admits completions of kind `J` through `admit`. Refused for a kind
-    /// mounted twice or whose staging policy is invalid. The signed origin
-    /// determines which protection applies when the result arrives.
-    pub fn kind<J: WorthJob>(
-        self,
-        admit: impl Fn(&mut Draft<'_, P, J::Admit>, &J::Output, &crate::JobBlobs) -> Result<(), Error>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Result<Self, Error>
+    /// Admits the values of kind `J`. Refused for a kind mounted twice,
+    /// whose limits or staging policy are invalid, or whose answer comes in
+    /// parts. The
+    /// signed origin determines which protection applies when the result
+    /// arrives.
+    pub fn kind<J: WorthJob>(self) -> Result<Self, Error>
     where
-        P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
     {
-        self.host.require_admissible::<J>()?;
-        let completer = move |host: &JobHost<P>, token, output: &[u8]| {
-            let output = decode_admitted::<J::Output>(output, DecodeBudget::STORED)?;
-            host.complete_job::<J>(token, &output, |d, o, b| admit(d, o, b))
-        };
-        self.register::<J>(false, Box::new(completer))
+        self.register::<J>(
+            false,
+            Box::new(|host, token, output| {
+                let value: ValueOf<J> = decode_admitted(output, DecodeBudget::STORED)?;
+                host.complete::<J>(token, &value)
+            }),
+        )
     }
 
     /// Serve typed packed results through the same lease and admission as local workers.
-    pub fn family<J: crate::FamilyJob>(self) -> Result<Self, Error>
+    pub fn family<J: WorthJob<Answer: FamilyAnswer>>(self) -> Result<Self, Error>
     where
-        P: Declares<Action, J::Admit>
-            + Declares<Effect, JobDispatch<J>>
+        P: Declares<Effect, JobDispatch<J>>
             + Declares<Entity, J::Answer>
-            + Declares<Entity, <J::Answer as crate::FamilyAnswer>::Part>,
-        J::Admit:
-            Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as crate::FamilyAnswer>::Part>,
+            + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
     {
-        self.host.require_admissible::<J>()?;
         self.register::<J>(true, Box::new(JobHost::complete_packed::<J>))
     }
 
@@ -155,7 +146,7 @@ impl<P: JobProgram> JobCompletions<P> {
         packed: bool,
         completer: Box<Completer<P>>,
     ) -> Result<Self, Error> {
-        let limits = crate::JobLimits::of::<J>()?;
+        let limits = self.host.require_admissible::<J>()?;
         if !crate::kernel::completion_mode(true, limits.family.is_some(), packed) {
             return Err(Error::InvalidConfig);
         }
@@ -177,7 +168,6 @@ impl<P: JobProgram> JobCompletions<P> {
                         Ok(Bytes::from(bytes))
                     },
                     limits,
-                    chunk: J::MAX_BLOB_CHUNK_BYTES,
                 },
             )
             .is_some()
@@ -227,9 +217,9 @@ impl<P: JobProgram> JobCompletions<P> {
         let (lease, bytes) = rest.split_at_checked(len).ok_or(Error::LeaseRefused)?;
         let token = self.host.verify(&SignedJobLease::from_bytes(lease))?;
         let lane = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
-        let (blob, _) =
-            self.host
-                .stage_bytes(&token, bytes, lane.limits, lane.chunk, Some(stop))?;
+        let (blob, _) = self
+            .host
+            .stage_bytes(&token, bytes, lane.limits, Some(stop))?;
         Ok(Bytes::from(worth_value::encode_column(&blob)?.into_vec()))
     }
 
@@ -256,7 +246,8 @@ impl<P: JobProgram> JobCompletions<P> {
     }
 
     fn mount_upload(self: &Arc<Self>, router: &mut WorthHttpRouter<P>) -> Result<(), Error> {
-        let max = self.kinds.values().map(|l| l.chunk).max().unwrap_or(0);
+        let uploads = self.kinds.values().map(|lane| lane.limits.upload_bytes());
+        let max = uploads.max().unwrap_or(0);
         if max > 0 {
             let uploads = self.clone();
             router

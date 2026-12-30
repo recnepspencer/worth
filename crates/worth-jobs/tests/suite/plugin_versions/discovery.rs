@@ -18,9 +18,13 @@ fn isolated_discovery_keeps_the_opening_installations_while_the_writer_advances(
 
 fn inspect_while_writing(path: &Path) -> Test {
     let w = World::new()?;
-    let (writer, _) =
-        Home::<Mart>::directory(path, DirectoryMode::CreateOnly, config(HOME, &w.clock)).open()?;
-    let open = || Home::<Mart>::open_read_only(path, config(HOME, &w.clock));
+    let created = Home::<Mart>::directory(path, DirectoryMode::CreateOnly, config(HOME, &w.clock));
+    let (writer, _) = super::checked(created).open()?;
+    let open = || {
+        let config = config(HOME, &w.clock);
+        let home = Home::<Mart>::directory(path, DirectoryMode::ExistingOnly, config);
+        super::checked(home).open_read_only()
+    };
     let worker = key("worker")?;
     let version = |v| verified("solver", v, &worker, &w.publisher);
     let first = PluginHost::install(&writer, &w.idp, version(1)?)?;

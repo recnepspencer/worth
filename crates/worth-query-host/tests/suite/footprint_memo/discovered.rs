@@ -8,6 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
     WorthProducer, WorthQuestion, WorthSchema,
 };
+use worth_query_host::Stop;
 use worth_query_host::{
     Acted, Demanded, Draft, Error, ExecutionStop, GrantTarget, Home, PinnedSnapshot, RamDisk,
     RamMedia, Run, ScopeKey, Session, SnapshotRead,
@@ -407,8 +408,8 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     let pin = home.session(actor).unwrap().pin().unwrap();
     let refused = pin.once::<Total>(Tally::Drawing(id, 3));
     assert_eq!(
-        refused.unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        refused.unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     // A bound it was never asked under, so that it runs.
     let opened = || pin.once::<Total>(Tally::Drawing(id, 5));

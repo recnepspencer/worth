@@ -8,17 +8,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
+    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
     SignedJobLease, StagingPolicy, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, WorthAction,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, BranchId, BranchProtection, CursorKey, Draft, EntityId, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Ability, BranchId, BranchProtection, Confined, CursorKey, EntityId, Grant, GrantTarget, Home,
+    HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock,
+    PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Standing, Timestamp, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{Clock, MasterKey, SecretBinding, SecretEnvelope};
@@ -27,9 +27,9 @@ use super::super::coverage::Coverage;
 
 mod program;
 pub use program::{
-    attach, Attach, Custody, Desk, Job, Kind, Leased, Live, People, Render, RenderInput,
-    RenderOutput, Renderings, Request, Staged, State, Who, FORK, HOME, INTAKE, LEASE, MAX_ATTEMPTS,
-    MOST_JOBS, RETRY_CAP, SCOPE,
+    desk, Custody, Desk, Edit, Job, Kind, Leased, Live, People, Quote, Render, Rendering,
+    Renderings, Request, Staged, State, Who, FORK, HOME, INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS,
+    RETRY_CAP, SCOPE,
 };
 
 pub struct World {
@@ -90,8 +90,9 @@ impl World {
     pub fn create() -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let disk = RamDisk::new();
-        let (home, _) =
-            Home::<Desk>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a home");
+        let (home, _) = desk(RamMedia::new(&disk), config(HOME, &clock))
+            .open()
+            .expect("a home");
         let people = enroll(&home);
         let protection = BranchProtection::open().require_distinct_approver();
         home.governance()
@@ -132,7 +133,8 @@ impl World {
     pub fn crash(&mut self) {
         self.live = None;
         self.disk.crash();
-        let (home, _) = Home::<Desk>::open(RamMedia::new(&self.disk), config(HOME, &self.clock))
+        let (home, _) = desk(RamMedia::new(&self.disk), config(HOME, &self.clock))
+            .open()
             .expect("the home reopens");
         self.live = Some(serve(&home, self.custody.signer()));
         self.epoch += 1;
@@ -143,7 +145,7 @@ impl World {
     }
 
     pub fn request_on(&mut self, kind: Kind, branch: BranchId) {
-        let quote = self.jobs.len() as u64 + 1;
+        let number = self.jobs.len() as u64 + 1;
         let authority = match kind {
             Kind::Delegated => JobAuthority::Delegated {
                 agent: self.people.bot,
@@ -161,17 +163,24 @@ impl World {
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
         session.branches().switch(branch).expect("origin");
-        let acted = session.try_act::<Request, _, Error>(Run::Fresh, clerk, None, |d| {
-            let input = RenderInput { quote };
+        let quoted = session.act::<Edit, _>(Run::Fresh, clerk, None, |d| {
+            d.in_scope(SCOPE).insert(Quote { number })
+        });
+        let quote = quoted.expect("a quote").executed().expect("committed").0;
+        let acted = session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
+            let asked = d.ask::<Rendering>(quote)?;
             match kind {
-                Kind::Staged => enqueue::<Staged>(d, &input, options),
-                Kind::Workload | Kind::Delegated => enqueue::<Render>(d, &input, options),
+                Kind::Staged => dispatch::<Staged>(d, &asked, options),
+                Kind::Workload | Kind::Delegated => dispatch::<Render>(d, &asked, options),
             }
         });
-        let id = acted.expect("an enqueue").executed().expect("committed").0;
+        let id = acted.expect("a dispatch").executed().expect("committed").0;
         self.jobs.push(Job {
             id,
             kind,
+            quote,
+            origin: branch,
+            edited: false,
             intake: None,
             closed: false,
             settled: None,
@@ -183,6 +192,22 @@ impl World {
             landed: None,
             fenced_by: None,
         });
+    }
+
+    /// Edits what job `i` was asked about, and `back` to what it said.
+    pub fn edit(&mut self, i: usize, back: bool) {
+        let (quote, origin, number) = (self.jobs[i].quote, self.jobs[i].origin, i as u64 + 1);
+        let clerk = self.people.clerk;
+        let session = self.live().home.session(clerk).expect("a session");
+        session.branches().switch(origin).expect("origin");
+        let there = number + 100;
+        for number in [there, if back { number } else { there + 1 }] {
+            let edited = session.act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+                d.set(quote, Quote::NUMBER, number)
+            });
+            edited.expect("an edit").executed().expect("committed");
+        }
+        self.jobs[i].edited = true;
     }
 
     /// Deactivates `who`, as the oracle records it.
@@ -203,7 +228,7 @@ impl World {
         } = false;
     }
 
-    /// Whether `job`'s authority stands on the home clock now.
+    /// Whether `job`'s question and authority stand on the home clock now.
     pub fn stands(&self, job: &Job) -> bool {
         self.stands_at(job, self.now())
     }
@@ -220,7 +245,9 @@ impl World {
     /// A pump may advance across a delegation deadline after dispatch.
     pub fn stands_at(&self, job: &Job, issued: i64) -> bool {
         let live = self.lapses.is_none_or(|at| issued < at);
-        self.can_enter(job) && (job.kind != Kind::Delegated || (self.ana && !self.revoked && live))
+        !job.edited
+            && self.can_enter(job)
+            && (job.kind != Kind::Delegated || (self.ana && !self.revoked && live))
     }
 
     /// Delegates the scope's rows to the bot again, until `until`.
@@ -249,19 +276,25 @@ impl World {
         self.renderings_on(MAIN).len()
     }
 
-    /// The pages of every rendering `branch` holds, as the reader reads.
+    /// The pages of every rendering that came back to `branch`, whether or
+    /// not its quote was edited since, as the reader reads them.
     pub fn renderings_on(&mut self, branch: BranchId) -> Vec<u32> {
         let reader = self.people.reader;
         let session = self.live().home.session(reader).expect("a session");
         session.branches().switch(branch).expect("the branch");
-        let page = session
-            .pin()
-            .expect("a pin")
-            .query(Renderings)
-            .expect("rows");
-        let rows = page.rows().iter();
-        rows.map(|row| row.decode().expect("a rendering").pages)
-            .collect()
+        let pin = session.pin().expect("a pin");
+        let rows = pin.query_all(Renderings).expect("rows");
+        let landed = rows.iter().filter_map(|row| {
+            let row = row.id().expect("a rendering");
+            match pin.standing(row).expect("its standing").expect("a row") {
+                Standing::Current(found) => Some(*found.value()),
+                Standing::Retired(found) => found.historical().copied(),
+                Standing::Open | Standing::Expired { .. } => None,
+            }
+        });
+        let mut landed: Vec<u32> = landed.collect();
+        landed.sort_unstable();
+        landed
     }
 
     /// The intakes a staged job's result waits on, as the oracle holds them.
@@ -334,8 +367,10 @@ pub(super) fn enroll(home: &Home<Desk>) -> People {
     let [importer, rev, lead] = staff;
     g.grant(&Grant::allow(g.grant_id(b"ana"), ana, rows, scope).delegable())
         .expect("a grant");
-    g.grant(&Grant::allow(g.grant_id(b"robot"), robot, rows, scope))
-        .expect("a grant");
+    for (label, who) in [(&b"robot"[..], robot), (b"clerk", clerk)] {
+        g.grant(&Grant::allow(g.grant_id(label), who, rows, scope))
+            .expect("a grant");
+    }
     // The bot's own rights on the scope: a job it runs on Ana's
     // delegation still stands or falls with that delegation alone.
     g.grant(&Grant::allow(g.grant_id(b"bot"), bot, rows, scope))

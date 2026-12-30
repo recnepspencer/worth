@@ -69,6 +69,7 @@ fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settle
             || heads.unaffected(&schema, tx.branch, tx.reference.head, &changes)?)
     {
         tx.detach_unplaced()?;
+        Pending::default().cohort.judge_departures(tx, work, None)?;
         tx.require_handovers()?;
         return Ok(None);
     }
@@ -201,12 +202,15 @@ fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settle
         }
         stages.ingest_ready(&mut ready, &schema, preview)?;
     }
-    tx.require_handovers()?;
     stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
         stages.materialized.0 = tx.rows.changes()?;
     }
+    names
+        .cohort
+        .judge_departures(tx, work, Some(&stages.state))?;
+    tx.require_handovers()?;
     report.footprint_updates += stages.finish_footprints(tx)?;
     let scans = stages.state.footprints.take_directory_scans();
     report.footprint_directory_scans += scans;

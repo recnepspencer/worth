@@ -63,7 +63,7 @@ worth_part! {
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
     builder
-        .produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
+        .produce::<Height>(|reads, id| Ok(reads.field(id, Body::HEIGHT)?))
         .recipe::<Total>(|assembly, id| {
             let width = answered(assembly.part::<Model>().ask::<Measure>(id)?);
             Ok(width + assembly.produced::<Height, _>(*id)?.unwrap())

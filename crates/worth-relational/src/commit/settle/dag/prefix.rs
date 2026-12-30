@@ -5,6 +5,8 @@
 use super::front::{Front, Moved};
 use super::{preview_sees, Error, NodeId, Observes, Order, Publication, Stages, Work};
 use crate::commit::settle::ready::Ranked;
+use crate::schema::ProducerDefect;
+use crate::schema::{Author, Disclosers, Fault, ProducerFailure};
 use std::ops::Bound::{Excluded, Unbounded};
 
 #[derive(Default)]
@@ -50,11 +52,37 @@ impl Publication<'_> {
             let writer = state.item(schema, rows, other)?;
             if writer.0 < reader.0 {
                 // Retry the refused node once, even for an existing edge.
-                discovered.record(writer, reader, None, work)?;
+                discovered.follow(writer, reader, work)?;
                 pending = true;
             }
         }
         Ok(pending)
+    }
+
+    /// A settled reader that rests on a rank not strictly before its own has
+    /// broken its declared order, as if the read itself had been refused.
+    pub(super) fn require_order(
+        &mut self,
+        discovered: &mut super::Discoveries,
+        work: &Work,
+    ) -> Result<(), Error> {
+        let Some(target) = discovered.out_of_order.take() else {
+            return Ok(());
+        };
+        let author = Author {
+            subject: target.1,
+            output: self.tx.schema.numbered(target.0)?.output(),
+        };
+        let fault = Fault::Defect(ProducerDefect::OutOfOrder);
+        let cohort = &mut self.names.cohort;
+        let failure = ProducerFailure {
+            author,
+            disclosers: Disclosers::default(),
+            fault,
+        };
+        cohort.fail(author, failure);
+        cohort.judge(self.tx, work, None)?;
+        Err(Error::ReleaseUnavailable)
     }
 
     /// The stage to dispatch, and the nodes of every root of the prefix

@@ -1,9 +1,11 @@
 //! The scalar is a separate consumer, with no explicit stage or lookup pass.
 use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
+use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, ProgramDecl, RebacPolicy,
+    ReductionDecl, ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer, WorthProgram,
+    WorthQuery, WorthReduction, WorthSchema,
 };
 use worth_query_host::{
     Acted, EntityId, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run,
@@ -62,8 +64,15 @@ pub struct Edges;
 #[derive(WorthProducer)]
 #[worth(producer="rim.uses", subject = Definition, output=u64, emits(BoundaryUse), targets(CellEdge), reads(Definition::REVERSE))]
 pub struct Uses;
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "rim.uninspected")]
+pub enum Uninspected {
+    #[worth(say = "half-bound rim")]
+    HalfBound,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer="rim.inspect", subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
+#[worth(producer="rim.inspect", refusal = Uninspected, subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
 pub struct Inspect;
 #[derive(WorthAction)]
 #[worth(action = "rim.make", writes(Definition))]
@@ -162,9 +171,9 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
                 || r.outgoing::<First>(edge)? != [first]
                 || r.outgoing::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
             {
-                return Err(worth_query_host::Unproduced::refused("half-bound rim"));
+                return Err(Uninspected::HalfBound.into());
             }
-            r.field(first, BoundaryUse::NUMBER)
+            Ok(r.field(first, BoundaryUse::NUMBER)?)
         })
         .open()
         .unwrap()
@@ -180,9 +189,13 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         })
         .and_then(Acted::executed);
     if catch {
-        assert!(
-            matches!(created,Err(worth_query_host::Error::ProducerRefused{reason}) if &*reason == "undeclared producer input")
-        );
+        assert!(matches!(
+            created,
+            Err(worth_query_host::Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            })
+        ));
         assert_eq!(session.pin().unwrap().commit(), head);
         assert_eq!(live.poll(), Seen::Quiet);
         return vec![];
@@ -282,6 +295,41 @@ fn a_cohort_cannot_contain_a_scalar_dependency() {
         error.contains("value read uses")
             && error.contains("rim.edges")
             && error.contains("rim.uses"),
+        "{error}"
+    );
+}
+
+#[derive(WorthGroup)]
+#[worth(group = "rim.by_number", groups(BoundaryUse by (BoundaryUse::NUMBER)))]
+struct ByNumber;
+#[derive(WorthReduction)]
+#[worth(reduction = "rim.largest", group = ByNumber, leaf(BoundaryUse::NUMBER), summary = Latest)]
+struct Largest;
+impl ReductionLeaf<u64> for Latest {
+    fn leaf(number: u64) -> Self {
+        Self::leaf(i64::try_from(number).unwrap())
+    }
+}
+
+/// A fold is a value read of every row it covers.
+#[test]
+fn a_cohort_cannot_fold_the_rows_of_a_peer() {
+    const LARGEST: ReductionDecl = ReductionDecl::of::<Largest>();
+    const FOLDED: &[ReductionDecl] = &[LARGEST];
+    const FOLDING: &[worth_query_decl::ProducerDecl] = &[
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Reduces(&LARGEST)]),
+        Uses::PRODUCER,
+        Inspect::PRODUCER,
+    ];
+    let mut parts = Rim::PARTS;
+    parts.reductions = FOLDED;
+    assert!(ProgramDecl::assemble("rim.world", 1, &parts).is_ok());
+    parts.producers = FOLDING;
+    let error = ProgramDecl::assemble("rim.world", 1, &parts)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cohort cycle") && error.contains("value read rim.boundary"),
         "{error}"
     );
 }

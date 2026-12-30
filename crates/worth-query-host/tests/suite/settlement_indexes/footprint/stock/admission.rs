@@ -61,7 +61,10 @@ fn only_a_strict_predecessor_can_supply_a_later_stage_output() {
     ));
     assert!(matches!(
         attempt(2, 3, true),
-        Err(Error::ProducerRefused { .. })
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
     ));
 }
 

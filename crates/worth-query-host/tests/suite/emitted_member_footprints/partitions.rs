@@ -197,7 +197,7 @@ fn a_foreign_writer_learns_nothing_of_a_tracer_asking_its_studs_name() {
 /// `hidden_edit`.
 fn previewed(hidden_edit: bool) -> String {
     let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
-    let home = home.produce::<Trace>(|r, id| r.field(id, Member::BIAS));
+    let home = home.produce::<Trace>(|r, id| Ok(r.field(id, Member::BIAS)?));
     let w = setup_in(home.open().unwrap().0, &["a:1=a"]);
     let who = w.s.principal();
     let ((hidden, other), _) =

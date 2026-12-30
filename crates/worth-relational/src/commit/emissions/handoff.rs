@@ -6,6 +6,9 @@ use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
 use crate::kernel::record_departure;
+use crate::naming::{
+    held_record, Discriminator, EmittedOrigin, NameHolder, NameKind, OfEntity, SplitOrigin,
+};
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -13,6 +16,26 @@ use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
+
+/// A holder a plan can reuse. A sibling's named row also says which subject
+/// it came from, since only the whole pool can confirm its lineage.
+#[derive(Clone, Copy)]
+pub(super) struct Candidate {
+    pub(super) id: EntityId,
+    pub(super) from: Option<EntityId>,
+}
+
+impl From<EntityId> for Candidate {
+    fn from(id: EntityId) -> Self {
+        Self { id, from: None }
+    }
+}
+
+struct Sibling {
+    reserved: bool,
+    named: bool,
+    continues: bool,
+}
 
 type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
 
@@ -36,6 +59,7 @@ pub(in crate::commit) struct Pending {
     /// Only a tentative lender has a pending identity to take back.
     pub(super) lent: BTreeMap<(RowKey, Local), Option<EntityId>>,
     pub(super) settled: Settled,
+    pub(super) transfers: super::transfers::Transfers,
 }
 
 /// The merge each row's slot last settled, kept while the row may return to
@@ -58,6 +82,7 @@ pub(super) fn slot_key(
     let OwnershipRow {
         key,
         settled: merge,
+        ..
     } = OwnershipRow::decode(cell)?;
     let local = (at.item().table().get(), key.clone());
     settled.extend(merge.map(|merge| (at.item(), Standing { at, key, merge })));
@@ -99,7 +124,15 @@ impl Pending {
         let stood = stood.filter(|stood| (stood.at, &stood.key) == (at, &key));
         let settled = stood.as_ref().map(|stood| stood.merge.clone());
         self.settled.extend(stood.map(|stood| (child, stood)));
-        tx.rows.put(at, OwnershipRow { key, settled }.cell())
+        tx.rows.put(
+            at,
+            OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            }
+            .cell(),
+        )
     }
 
     pub(super) fn unclaimed_slot(
@@ -110,8 +143,91 @@ impl Pending {
         rows.get(&subject).filter(|id| self.withdrawn(id)).copied()
     }
 
-    /// The unclaimed row that last left the slot `local` of `writer`, if it
-    /// may settle under `plan`: the slot was empty for some waves only.
+    pub(super) fn departing_keeper(
+        &self,
+        writer: RowKey,
+        owner: EntityId,
+        prior: &Local,
+    ) -> Option<EntityId> {
+        let pool = self.pools.get(&(writer.aspect(), owner))?;
+        self.unclaimed_slot(pool.departing.get(prior)?, writer.entity())
+    }
+
+    /// A key shared by siblings conveys no authority over a live name.
+    /// Both a released slot and a loan must use the same lineage evidence.
+    /// A declared parent that has left so far can still return, so only
+    /// `judge_transfers` decides on departures.
+    fn sibling(
+        &self,
+        tx: &mut Tx,
+        pool: (SchemaAspectId, EntityId),
+        child: EntityId,
+        local: &Local,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
+    ) -> Result<Sibling, Error> {
+        let held = held_record(&mut tx.rows, NameHolder::Entity(child))?;
+        let continues = if let (Some(record), Some(plan)) = (&held, plan) {
+            // A sibling's slot supplies no implicit parent identity. Check
+            // the recorded mint.
+            let restates = |matches: bool| {
+                matches
+                    && record.owner == Some(pool.1)
+                    && record.verifies(OfEntity::TAG, record.name)
+            };
+            match plan {
+                PlannedName::Split(parent, side) => restates(
+                    record.discriminator == Discriminator::Typed(side.clone())
+                        && record.split_origin()
+                            == Some(&SplitOrigin {
+                                output: pool.0,
+                                parent: parent.clone(),
+                            }),
+                ),
+                PlannedName::Merge(keys) => restates(matches!(&record.origin,
+                    Some(EmittedOrigin::Merge(origin)) if origin.output == pool.0
+                        && origin.parents.keys().eq(&record.parents)
+                        && origin.parents.len() == keys.len()
+                        && origin.parents.values().all(|key| keys.contains(key))
+                )),
+                PlannedName::Birth(_) | PlannedName::MergeKeeping(..) | PlannedName::Retire => {
+                    let merge = self.settled.get(&child).map(|s| &s.merge);
+                    continues(tx, record.name, local, plan, merge)?
+                }
+            }
+        } else {
+            false
+        };
+        let reserved = self.cohort.reserved.contains(&child)
+            || self
+                .pools
+                .get(&pool)
+                .is_some_and(|p| p.reservations.contains(child));
+        Ok(Sibling {
+            reserved,
+            named: held.is_some(),
+            continues,
+        })
+    }
+
+    pub(super) fn loan(
+        &self,
+        tx: &mut Tx,
+        pool: (SchemaAspectId, EntityId),
+        child: EntityId,
+        local: &Local,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
+    ) -> Result<Option<Candidate>, Error> {
+        let s = self.sibling(tx, pool, child, local, plan)?;
+        if !crate::kernel::ranked_loan(s.reserved, s.named, s.continues) {
+            return Ok(None);
+        }
+        let lender = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
+        let from = s.named.then_some(lender.subject);
+        Ok(Some(Candidate { id: child, from }))
+    }
+
+    /// A writer can reclaim its own slot after omitting it for one wave.
+    /// Only owner-addressed keys may move between subjects.
     pub(super) fn left(
         &self,
         tx: &mut Tx,
@@ -119,33 +235,70 @@ impl Pending {
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
         departures: Option<&Departing>,
-    ) -> Result<Option<EntityId>, Error> {
-        let departures = departures.or_else(|| {
-            self.pools
-                .get(&(writer.aspect(), owner))
-                .map(|p| &p.departing)
-        });
-        let left = departures.and_then(|rows| {
-            let prior = rows.get(local)?;
-            // Only owner-addressed keys may move between subjects. Split
-            // sibling evidence still uses the requesting subject alone.
-            if !prior.contains_key(&writer.entity())
-                && tx.schema.address(worth_id::TableId::new(local.0)).is_some()
-            {
-                prior.values().find(|id| self.withdrawn(id)).copied()
-            } else {
-                self.unclaimed_slot(prior, writer.entity())
-            }
-        });
-        let Some(child) = left else {
+    ) -> Result<Option<Candidate>, Error> {
+        let pool = (writer.aspect(), owner);
+        let departures = departures.or_else(|| self.pools.get(&pool).map(|p| &p.departing));
+        let Some(prior) = departures.and_then(|rows| rows.get(local)) else {
             return Ok(None);
         };
-        Ok(match (plan, held(tx, child)?) {
-            (Some(plan), Some(name)) => {
+        if prior.contains_key(&writer.entity()) {
+            let Some(child) = self.unclaimed_slot(prior, writer.entity()) else {
+                return Ok(None);
+            };
+            if let (Some(plan), Some(name)) = (plan, held(tx, child)?) {
                 let merge = self.settled.get(&child).map(|s| &s.merge);
-                continues(tx, name, local, plan, merge)?.then_some(child)
+                if !continues(tx, name, local, plan, merge)? {
+                    return Ok(None);
+                }
             }
-            _ => Some(child),
+            return Ok(Some(child.into()));
+        }
+        if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
+            for (&from, &child) in prior {
+                let s = self.sibling(tx, pool, child, local, plan)?;
+                if crate::kernel::sibling_handoff(
+                    self.withdrawn(&child),
+                    s.reserved,
+                    s.named,
+                    s.continues,
+                ) {
+                    let from = s.named.then_some(from);
+                    return Ok(Some(Candidate { id: child, from }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether a split or merge at an empty slot takes over a named row, by
+    /// the same choice its claim makes. Like a standing row, that one
+    /// carries its lineage and consumes no parent. Only `judge_transfers`
+    /// can still decide otherwise.
+    pub(super) fn keeps(
+        &self,
+        tx: &mut Tx,
+        (writer, owner): (RowKey, EntityId),
+        local: &Local,
+        plan: &PlannedName,
+        lender: Option<EntityId>,
+    ) -> Result<bool, Error> {
+        let plan = match plan {
+            PlannedName::Split(parent, side) => PlannedName::Split(parent.clone(), side.clone()),
+            PlannedName::Merge(keys) => PlannedName::Merge(keys.clone()),
+            PlannedName::Birth(_) | PlannedName::MergeKeeping(..) | PlannedName::Retire => {
+                return Ok(false)
+            }
+        };
+        if tx.imported.slot(writer, local).is_some() {
+            return Ok(false);
+        }
+        let mut kept = self.left(tx, (writer, owner), local, Some(&plan), None)?;
+        if let (None, Some(lender)) = (kept, lender) {
+            kept = self.loan(tx, (writer.aspect(), owner), lender, local, Some(&plan))?;
+        }
+        Ok(match kept {
+            Some(row) => held(tx, row.id)?.is_some(),
+            None => false,
         })
     }
 
@@ -286,6 +439,7 @@ impl Pending {
         let has_live_name = held(tx, child)?.is_some();
         let was_committed = tx.rows.get_committed(&at)?.is_some();
         self.outputs.insert(writer.aspect());
+        let lender = self.transfers.release(key, subject, (&local, child));
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;
         // A completed wave consumed its plan, even for an unnamed row.
@@ -302,7 +456,14 @@ impl Pending {
         };
         let settled_earlier = pending != Some(child);
         pool.ranks.insert(subject, rank);
-        if record_departure(has_live_name, was_committed, settled_earlier) {
+        if let Some(lender) = lender {
+            // The holder goes back to the slot it was transferred from,
+            // which may still list it.
+            let rows = pool.departing.entry(local).or_default();
+            if !rows.values().any(|&id| id == child) {
+                rows.insert(lender, child);
+            }
+        } else if record_departure(has_live_name, was_committed, settled_earlier) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         } else {
             pool.tentative.insert((child, subject));
@@ -414,12 +575,21 @@ impl Pending {
         }
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {
-                if anonymous(tx, edge.kind)
-                    && gone.contains_key(&edge.from)
-                    && gone.contains_key(&edge.to)
-                {
-                    tx.drop_edge(edge)?;
+                if !anonymous(tx, edge.kind) {
+                    continue;
                 }
+                if let Some(writer) = tx.schema.link_emitter(edge.kind) {
+                    let (_, out) = tx
+                        .schema
+                        .link_anchor(tx.schema.relation(edge.kind)?, writer)?;
+                    let anchor = if out { edge.from } else { edge.to };
+                    if !crate::kernel::sweep_permits_unlink(false, gone.contains_key(&anchor)) {
+                        continue;
+                    }
+                } else if !gone.contains_key(&edge.from) || !gone.contains_key(&edge.to) {
+                    continue;
+                }
+                tx.drop_edge(edge)?;
             }
         }
         for &row in gone.keys() {

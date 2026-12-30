@@ -14,6 +14,14 @@ MUTANTS = [
 ]
 
 
+REFERENCES = [
+    ("carry stale life", "a.life = b.life ∧", ""),
+    ("carry hidden input", "left && right && decide", "left && decide"),
+    ("ignore imported key", "if i.requested = i.address ∧", "if"),
+    ("lose import inverse", "i.fresh = true ∧ i.inverse = some i.source)) then", "i.fresh = true)) then"),
+    ("land the source life", "then some (rows.map Import.target)", "then some (rows.map Import.source)"),
+]
+
 DIRECTED = [
     ("omit signed action", "(readRows (preview p) fs).map action", "readRows (preview p) fs"),
     ("swap selected and parent", "reconcile (r.selected k) (r.current k) (r.before k)",
@@ -59,7 +67,7 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS + DIRECTED + CARRY + REFRESH:
+        for name, before, after in MUTANTS + DIRECTED + CARRY + REFRESH + REFERENCES:
             if (name, before, after) in CARRY + REFRESH:
                 section = base.split("def transfer", 1)[1].split("def approved", 1)[0]
                 if (name, before, after) in REFRESH:
@@ -69,6 +77,9 @@ def main():
                     # A vector failure alone must never kill a carry mutant.
                     changed = base.split("-- Host fixture:", 1)[0].replace(before, after, 1)
                     changed += "end MergeCandidate\n"
+            elif (name, before, after) in REFERENCES:
+                section = base
+                changed = base.replace(before, after, 1)
             elif (name, before, after) in DIRECTED:
                 # Mutate only the implementation, leaving the law intact.
                 section = base.split("theorem revert_applies_only_selected_change", 1)[0]

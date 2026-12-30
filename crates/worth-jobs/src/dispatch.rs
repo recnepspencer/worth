@@ -1,20 +1,25 @@
-//! The effect that carries a job to its worker: an ordinary inline message
-//! of the home effect ledger, committed with the enqueue and claimed,
-//! retried, probed and dead-lettered by the ledger like any other.
+//! The effect that carries an asked question to its worker: an ordinary
+//! inline message of the home effect ledger, committed with the ask and
+//! claimed, retried, probed and dead-lettered by the ledger like any other.
 use std::marker::PhantomData;
 
-use worth_query_decl::{Declares, Effect, Record, WorthAction, WorthProgram, Writes};
-use worth_query_host::{Draft, EffectField, EffectInput, PrincipalId, WorthEffect};
-use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
+use worth_query_decl::{Declares, Effect, Entity, QuestionOf, Record, WorthAction, WorthProgram};
+use worth_query_host::{Asked, Draft, WorthEffect};
+use worth_value::{
+    decode_admitted, ColumnReader, ColumnWriter, DecodeBudget, InlineBytes, TypeFingerprint,
+    WorthBinaryValue,
+};
 
+use crate::job::PERMIT;
 use crate::record::Origin;
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
 
 /// The dispatch of one job of kind `J`. The program lists
-/// `JobDispatch<J>` in its `effects` for each kind it enqueues.
+/// `JobDispatch<J>` in its `effects` for each kind it dispatches.
 pub struct JobDispatch<J: WorthJob> {
     job: [u8; 32],
-    input: J::Input,
+    /// The question's output column, exactly as the ask recorded it.
+    question: InlineBytes,
     kind: PhantomData<fn() -> J>,
 }
 
@@ -23,27 +28,31 @@ impl<J: WorthJob> JobDispatch<J> {
         JobId::from_bytes(self.job)
     }
 
-    pub(crate) fn input(&self) -> &J::Input {
-        &self.input
+    pub(crate) fn asked(&self) -> &[u8] {
+        self.question.as_bytes()
+    }
+
+    pub(crate) fn question(&self) -> Result<QuestionOf<J::Answer>, Error> {
+        Ok(decode_admitted(self.asked(), DecodeBudget::STORED)?)
     }
 }
 
 impl<J: WorthJob> WorthBinaryValue for JobDispatch<J> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.jobs.dispatch", 1)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.jobs.dispatch", 2)
         .__derived_field("job", <[u8; 32]>::FINGERPRINT)
-        .__derived_field("input", <J::Input>::FINGERPRINT);
+        .__derived_field("question", <QuestionOf<J::Answer>>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize =
-        <[u8; 32]>::MIN_WIRE_BYTES.saturating_add(<J::Input>::MIN_WIRE_BYTES);
+        <[u8; 32]>::MIN_WIRE_BYTES.saturating_add(InlineBytes::MIN_WIRE_BYTES);
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
         out.write(&self.job)?;
-        out.write(&self.input)
+        out.write(&self.question)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
         Ok(Self {
             job: input.read()?,
-            input: input.read()?,
+            question: input.read()?,
             kind: PhantomData,
         })
     }
@@ -54,105 +63,69 @@ impl<J: WorthJob> WorthEffect for JobDispatch<J> {
     const OPERATION: u64 = J::OPERATION;
 }
 
-/// A draft that may enqueue jobs of kind `J`: its program keeps job runs
-/// and declares their dispatch, and its action writes them.
+/// A draft that may dispatch jobs of kind `J`: its program keeps job runs
+/// and declares their dispatch. Its action declares `effect = external`.
 #[diagnostic::on_unimplemented(
-    message = "this draft cannot enqueue `{J}`",
-    note = "list `worth_jobs::JobRun` among the program's records, `JobDispatch<{J}>` among its effects, and declare `writes(worth_jobs::JobRun)` and `effect = external` on the action"
+    message = "this draft cannot dispatch `{J}`",
+    note = "list `worth_jobs::JobRun` among the program's records and `JobDispatch<{J}>` among its effects, and declare `effect = external` on the action"
 )]
 // v2-guard: law-trait
-pub trait EnqueuesJob<J: WorthJob> {
+pub trait DispatchesJob<J: WorthJob> {
     #[doc(hidden)]
-    fn origin(&self) -> Origin;
-    #[doc(hidden)]
-    fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error>;
-    #[doc(hidden)]
-    fn stage(
-        &mut self,
-        inputs: Vec<EffectInput>,
-        run: JobRun,
-        dispatch: &JobDispatch<J>,
-        max_attempts: u32,
-    ) -> Result<(), Error>;
+    fn dispatch(&mut self, asked: &Asked<J::Answer>, options: JobOptions) -> Result<JobId, Error>;
 }
 
-impl<P, A, J> EnqueuesJob<J> for Draft<'_, P, A>
+impl<P, W, J> DispatchesJob<J> for Draft<'_, P, W>
 where
     J: WorthJob,
-    P: WorthProgram + Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
-    A: WorthAction + Writes<JobRun>,
+    P: WorthProgram
+        + Declares<Record, JobRun>
+        + Declares<Effect, JobDispatch<J>>
+        + Declares<Entity, J::Answer>,
+    W: WorthAction,
 {
-    fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error> {
-        self.effect_input(field, agent, J::PURPOSE)
-            .map_err(|_| Error::LeaseRefused)
-    }
-    fn origin(&self) -> Origin {
+    fn dispatch(&mut self, asked: &Asked<J::Answer>, options: JobOptions) -> Result<JobId, Error> {
+        J::ADMISSION.staging()?;
+        let attempt = crate::JobLimits::of::<P, J>()?.attempt(options)?;
+        let agent = options.authority.agent();
+        let inputs = (self.asked_inputs(asked, agent, J::PURPOSE)).map_err(Error::undelivered)?;
         let (branch, ordinal) = self.effect_origin();
-        let (row, purpose, basis) = self.effect_row();
-        (branch, ordinal, self.principal(), row, purpose, basis)
-    }
-    fn stage(
-        &mut self,
-        inputs: Vec<EffectInput>,
-        run: JobRun,
-        dispatch: &JobDispatch<J>,
-        max_attempts: u32,
-    ) -> Result<(), Error> {
-        if let Some(existing) = self.record::<JobRun>(&dispatch.job().key()?)? {
+        let row = asked.row().id();
+        let job = JobId::for_row::<J>(branch, row);
+        if let Some(existing) = self.platform_record::<JobRun>(&PERMIT, &job.key()?)? {
             existing.validate_state()?;
             return Err(Error::JobExists);
         }
-        self.put_record(run)?;
-        Ok(self.send_with_inputs(dispatch, max_attempts, inputs)?)
+        let origin = Origin {
+            branch,
+            ordinal,
+            requester: self.principal(),
+            requested_for: self.purpose(),
+            row,
+        };
+        let question = asked.question().clone();
+        let run =
+            JobRun::pending::<J>(job, origin, question.as_bytes(), options.authority, attempt)?;
+        self.put_platform_record(&PERMIT, run)?;
+        let message = JobDispatch::<J> {
+            job: job.to_bytes(),
+            question,
+            kind: PhantomData,
+        };
+        self.send_with_inputs(&message, options.max_attempts, inputs)?;
+        Ok(job)
     }
 }
 
-/// Enqueues `input` as a job of kind `J` in `draft`'s own commit: its
-/// record lands pending and its dispatch effect lands with it, so the job
-/// exists exactly when the action's commit does. The worker never sees a
-/// transaction; its result comes back through a fenced admission.
-pub fn enqueue<J: WorthJob>(
-    draft: &mut impl EnqueuesJob<J>,
-    input: &J::Input,
+/// Sends the question `draft` just asked to a worker of kind `J`, in the
+/// commit that asks it, so the job exists exactly when the question does.
+/// The worker is given the question's output and nothing else; every blob it
+/// holds is handed over under the job's own lease, once both the asker and
+/// the job's agent may read it. Asking again is another row and another job.
+pub fn dispatch<J: WorthJob>(
+    draft: &mut impl DispatchesJob<J>,
+    asked: &Asked<J::Answer>,
     options: JobOptions,
 ) -> Result<JobId, Error> {
-    enqueue_with_inputs::<J>(draft, input, options, &[])
-}
-
-/// Enqueue ordered source fields. Each slot is resolved under the requester
-/// and the job audience in this commit. Workers receive job-scoped handles.
-pub fn enqueue_with_inputs<J: WorthJob>(
-    draft: &mut impl EnqueuesJob<J>,
-    input: &J::Input,
-    options: JobOptions,
-    fields: &[EffectField],
-) -> Result<JobId, Error> {
-    J::ADMISSION.staging()?;
-    let limits = crate::JobLimits::of::<J>()?;
-    if fields.len() > J::MAX_INPUT_BLOBS {
-        return Err(Error::BodyTooLarge);
-    }
-    let mut inputs = Vec::with_capacity(fields.len());
-    let mut total = 0_u64;
-    for &field in fields {
-        let source = draft.resolve(field, options.authority.agent())?;
-        let size = source.blob().length();
-        total = total.checked_add(size).ok_or(Error::BodyTooLarge)?;
-        if size > J::MAX_INPUT_BLOB_BYTES || total > J::MAX_INPUT_BYTES {
-            return Err(Error::BodyTooLarge);
-        }
-        inputs.push(source);
-    }
-    let attempt = limits.attempt(options)?;
-    let encoded = worth_value::encode_column(input)?;
-    let origin = draft.origin();
-    let job = JobId::for_row::<J>(origin.0, origin.3);
-    let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, attempt)?;
-    let dispatch = JobDispatch {
-        job: job.to_bytes(),
-        input: input.clone(),
-        kind: PhantomData,
-    };
-    draft.stage(inputs, run, &dispatch, options.max_attempts)?;
-    Ok(job)
+    draft.dispatch(asked, options)
 }

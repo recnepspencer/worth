@@ -56,6 +56,7 @@ mod tx_scope;
 mod tx_standing;
 mod tx_stored;
 mod witnessed;
+pub use witnessed::part_row;
 
 pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;
@@ -65,7 +66,7 @@ pub use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit_prepared;
 pub use fields::{FieldReader, FieldWrites};
 pub use fresh_auth::{FreshAuthSpend, PendingSpends};
-pub use governed::with_bypass;
+pub use governed::{with_bypass, SupplyRight};
 pub(crate) use governed::{ActionQuorum, CaseSeal};
 pub use logged::{LoggedDelta, PreparedLog};
 pub use movement::{sharing_fields, sharing_of, Move};

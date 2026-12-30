@@ -104,10 +104,7 @@ fn a_no_op_transfer_self_absorption_or_duplicate_input_is_malformed() {
         "m<<right+l+l",
     ] {
         let refused = format!("{:?}", w.plan(&[(0, plan)]).unwrap_err());
-        assert!(
-            refused.contains("a merge needs distinct prior keys"),
-            "{refused}"
-        );
+        assert!(refused.contains("InvalidEmission"), "{refused}");
     }
     assert_eq!(w.s.pin().unwrap().commit(), before);
 }

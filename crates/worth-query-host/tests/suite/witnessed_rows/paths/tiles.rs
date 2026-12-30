@@ -56,8 +56,7 @@ pub(super) fn drawing(home: HomeBuilder<Assembly>, drawn: Drawn) -> HomeBuilder<
         let probe = IndexProbe::overlapping_in(tile.root, area(tile.at))?;
         let (hits, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
         if let Some(gap) = gaps.first() {
-            let refused = UndecidedReason::Refused("missing pose".into());
-            assert_eq!(gap.reason, refused);
+            assert_eq!(gap.refusal::<PlacePaths>()?, Some(Unplaced::MissingPose));
             return Ok(None);
         }
         Ok(Some(!hits.is_empty()))

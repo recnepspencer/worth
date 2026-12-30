@@ -1,7 +1,8 @@
 //! One stage allots every booking. Each allotment resolves the spans that
 //! the same stage already published for strictly lower positions.
 use super::*;
-use worth_query_host::{ProducerReads, RowSet, Unproduced};
+use worth_query_decl::NoRefusal;
+use worth_query_host::{ProducerReads, ProducerStop, RowSet, Unproduced};
 
 #[derive(WorthProducer)]
 #[worth(producer="allotment.allot", subject = Booking, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
@@ -22,7 +23,7 @@ fn neighbors(
     r: &mut ProducerReads<'_, Allot>,
     track: EntityRef<Track>,
     (start, area): (i64, SpatialBox<2>),
-) -> Result<Vec<u64>, Unproduced> {
+) -> Result<Vec<u64>, ProducerStop> {
     let covering = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(start)))?;
     let overlap = IndexProbe::overlapping(area).unwrap();
     let mut result = vec![
@@ -48,7 +49,7 @@ fn allot(
     r: &mut ProducerReads<'_, Allot>,
     id: EntityRef<Booking>,
     rows: &mut RowSet<Allot>,
-) -> Result<Vec<u64>, Unproduced> {
+) -> Result<Vec<u64>, ProducerStop> {
     let track = r.field(id, Booking::TRACK)?;
     let start = r.field(id, Booking::START)?;
     let area = r.field(id, Booking::AREA)?;
@@ -72,7 +73,7 @@ fn open_with(
             &mut ProducerReads<'_, Allot>,
             EntityRef<Booking>,
             &mut RowSet<Allot>,
-        ) -> Result<Vec<u64>, Unproduced>
+        ) -> Result<Vec<u64>, Unproduced<NoRefusal>>
         + Send
         + Sync
         + 'static,
@@ -109,7 +110,7 @@ fn reopen(disk: &RamDisk, workers: usize, calls: &Calls) -> Home<Allotment> {
     let calls = calls.clone();
     open_with(disk, workers, move |r, id, rows| {
         calls.lock().unwrap().push(r.rank()?.unwrap());
-        allot(r, id, rows)
+        Ok(allot(r, id, rows)?)
     })
 }
 

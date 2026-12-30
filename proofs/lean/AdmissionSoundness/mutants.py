@@ -38,6 +38,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("expose an unmerged intake", A, "landing true intake = main ∨ merged", "True"),
     ("leave intake unsettled", F, "then (true, true, true)", "then (true, true, false)"),
     ("ignore intermediate retirement", F, "f.history.all id &&", "true &&"),
+    ("an undone edit still retires", F, "history := f.history.dropLast", "history := f.history"),
     ("judge the intake", F, "&& f.candidate &&", "&& f.intake &&"),
     ("drop authority", F, "&& f.authority", "&& true"),
     ("require expired transport", F, "waiting && approved", "_transport && waiting && approved"),

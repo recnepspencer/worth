@@ -14,18 +14,19 @@ use worth_devtools::{
     WorkloadAdmissionStatus as Status, WorkloadAdmissionWorld,
 };
 use worth_jobs::{
-    enqueue, Error, Heartbeat, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions,
-    LeasedJob, PluginHost, SignedJobLease,
+    Error, Heartbeat, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, LeasedJob,
+    PluginHost, SignedJobLease,
 };
 use worth_query_decl::BoundedString;
 use worth_query_host::{
     Ability, BranchId, EntityId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia,
-    Rights, Run, ScopeKey, MAIN,
+    Rights, ScopeKey, Standing, MAIN,
 };
-use worth_workshop::{order_scope, ErpAck, PoRef, PRICE_INTAKES, SYNC_LEASE};
+use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
-    install_staged, protected_main, reviewers, Parcel, Parcels, Receive, Relay, ReviewedSync, Ship,
+    ask, install_staged, protected_main, relay, reviewers, Parcel, Parcels, Receive, Relay,
+    ReviewedSync, Syncs,
 };
 use super::desk_world::{config, Test, World};
 
@@ -76,7 +77,8 @@ impl Site {
         })
     }
 
-    /// The labels `reader` sees on `MAIN` and on every open intake.
+    /// What `reader` sees on `MAIN` and on every open intake: each parcel's
+    /// label, and the ERP's number for each order the plugin synced.
     fn labels(&self, reader: EntityId) -> Test<Vec<(BranchId, Vec<String>)>> {
         let intakes = self.jobs.intakes().open_intakes(PRICE_INTAKES)?;
         let branches = std::iter::once(MAIN).chain(intakes.into_iter().map(|(_, branch)| branch));
@@ -84,10 +86,15 @@ impl Site {
         for branch in branches {
             let session = self.home.session(reader)?;
             session.branches().switch(branch)?;
-            let page = session.pin()?.query(Parcels)?;
+            let pin = session.pin()?;
             let mut labels = Vec::new();
-            for row in page.rows() {
+            for row in pin.query(Parcels)?.rows() {
                 labels.push(row.decode()?.label.to_string());
+            }
+            for sync in pin.query_all(Syncs)? {
+                if let Some(Standing::Current(found)) = pin.standing(sync.id()?)? {
+                    labels.push(found.value().erp_order.to_string());
+                }
             }
             found.push((branch, labels));
         }
@@ -121,7 +128,7 @@ impl Certified {
     fn open(behaviour: Plugin, secret: u64) -> Test<Self> {
         let w = World::open()?;
         let media = RamMedia::new(&RamDisk::new());
-        let (home, _) = Home::<Relay>::open(media, config(RELAY, &w.clock))?;
+        let home = relay(media, config(RELAY, &w.clock))?;
         let plugin = install_staged(&w, &home)?;
         let (buyer, _) = reviewers(&home)?;
         let vault = ScopeKey::named("relay.vault");
@@ -166,21 +173,13 @@ impl Certified {
 
     fn request(&mut self) -> Test<bool> {
         self.requested += 1;
-        let input = PoRef {
-            number: self.requested,
-        };
         let options = JobOptions {
             authority: JobAuthority::Workload(self.plugin.principal()),
             timeout: SYNC_LEASE,
             max_attempts: 3,
         };
-        self.site
-            .home
-            .session(self.buyer)?
-            .try_act::<Ship, _, Error>(Run::Fresh, self.buyer, None, |d| {
-                enqueue::<ReviewedSync>(d, &input, options)
-            })?
-            .executed()?;
+        let buyer = self.site.home.session(self.buyer)?;
+        ask(&buyer, self.requested, options)?;
         self.drain()
     }
 
@@ -209,13 +208,8 @@ impl Certified {
             erp_order: 7000 + self.completions,
         };
         let jobs = &self.site.jobs;
-        let answer = jobs.verify(lease).and_then(|token| {
-            jobs.complete_job::<ReviewedSync>(token, &ack, |d, o, _| {
-                let label = BoundedString::new(o.erp_order.to_string())?;
-                d.in_scope(order_scope()).insert(Parcel { label })?;
-                Ok(())
-            })
-        });
+        let answer =
+            (jobs.verify(lease)).and_then(|token| jobs.complete::<ReviewedSync>(token, &ack));
         let Err(refused) = answer else {
             return Ok(());
         };

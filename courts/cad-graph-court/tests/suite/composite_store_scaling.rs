@@ -16,7 +16,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, Rights, Run, ScopeKey, Session, Timestamp, Unproduced, MAIN,
+    HomeConfig, HomeId, ManualClock, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
@@ -107,7 +107,7 @@ fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
                 .iter()
                 .fold(0u64, |acc, &b| acc.wrapping_add(u64::from(b)));
             let summary = BoundedString::new(format!("ok:{}:{}", name.as_str(), sum))
-                .map_err(|_| Unproduced::refused("summary overflow"))?;
+                .expect("a short summary");
             Ok(PartMetrics {
                 checksum: sum,
                 summary,

@@ -1,7 +1,7 @@
 //! Forks are inert to the ERP: an environment fork of the desk dispatches
 //! no sync it inherited or was asked for and refuses production's lease,
 //! a lease of one home is refused by another however alike their keys,
-//! and an environment branch enqueues nothing at all.
+//! and an environment branch asks nothing of it at all.
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,12 +51,8 @@ fn an_environment_fork_dispatches_nothing_and_refuses_production_leases() -> Tes
     }
     assert!(forked.try_recv().is_err(), "the fork dispatched nothing");
     let buyer = fork.session(w.buyer.principal)?;
-    let pinned = buyer.pin()?;
-    assert_eq!(
-        pinned.view(order_ref(ORDER))?.erp_order,
-        0,
-        "nor landed production's"
-    );
+    let inherited = w.desk.order(&buyer, ORDER)?.ok_or("the fork's order")?;
+    assert_eq!(inherited.erp_order, 0, "nor landed production's");
     Ok(())
 }
 
@@ -84,7 +80,7 @@ fn a_lease_of_one_home_is_refused_by_another_both_ways() -> Test {
 }
 
 #[test]
-fn an_environment_branch_enqueues_no_sync() -> Test {
+fn an_environment_branch_asks_for_no_sync() -> Test {
     let w = World::open()?;
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;

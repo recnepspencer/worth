@@ -110,6 +110,7 @@ mod suite {
     mod graph_and_names;
     mod graph_walks;
     mod head_token_disclosure;
+    mod hidden_refusals;
     mod history_tree;
     mod history_vectors;
     mod home_reads_and_nonces_in_actions;
@@ -172,6 +173,7 @@ mod suite {
     mod readiness_disclosure;
     mod record_expiry;
     mod records_and_home_rows;
+    mod refusal_audience;
     mod refusal_kinds;
     mod refusal_rulings;
     mod refused_insertions;
@@ -210,8 +212,11 @@ mod suite {
     mod standing_races;
     mod steward_fences;
     mod steward_governance;
+    mod stock_ledger;
     mod stock_movement;
     mod stockroom;
+    mod stored_checks;
+    mod supplied_answers;
     mod tier_one_producers;
     mod topological_ranks;
     mod transition_gates;

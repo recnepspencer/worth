@@ -12,8 +12,7 @@ use std::sync::{
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Acted, Below, ChargedBytes, Draft, EntityId, Error, Grant, GrantTarget, Home,
-    HomeConfig, PinnedSnapshot, RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session,
-    Unproduced, MAIN,
+    HomeConfig, PinnedSnapshot, RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session, MAIN,
 };
 
 use crate::suite::fixture::config;
@@ -74,9 +73,16 @@ pub struct PlacedAreas;
 #[worth(index = "plant.placed_in", on = PlacedPath, ordered(product))]
 pub struct PlacedIn;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "plant.unplaced")]
+pub enum Unplaced {
+    #[worth(say = "no shape")]
+    NoShape,
+}
+
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "plant.place", root = Product, start = Product::DEFINITION, inward = Shape,
+    paths = "plant.place", refusal = Unplaced, root = Product, start = Product::DEFINITION, inward = Shape,
     steps = Members, row = PlacedPath, max_depth = 8,
     reads(Member::X, Member::Y, Member::Z),
     linked(Shape, Definition::EXTENT), linked(Shape, Definition::SOLID)
@@ -158,10 +164,10 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn cuboid(at: [i64; 3], size: [f64; 3]) -> Result<SpatialBox<3>, Unproduced> {
+fn cuboid(at: [i64; 3], size: [f64; 3]) -> SpatialBox<3> {
     let min = at.map(|at| at as f64);
     let max = [min[0] + size[0], min[1] + size[1], min[2] + size[2]];
-    SpatialBox::new(min, max).map_err(|_| Unproduced::refused("no box"))
+    SpatialBox::new(min, max).unwrap()
 }
 
 /// Opens the plant, counting every callback in `runs`.
@@ -192,9 +198,9 @@ fn open_charging(
     Home::<Plant>::builder(RamMedia::new(disk), config)
         .produce_paths::<Place>(move |reads, at| {
             placed();
-            drop(reads.with_work(|_, work| {
+            let _ = reads.with_work(|_, work| {
                 Ok(work.charge(path.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
-            }));
+            });
             let (x, y, z) = at
                 .parent
                 .map_or((0, 0, 0), |above| (above.x, above.y, above.z));
@@ -203,8 +209,8 @@ fn open_charging(
             let z = z + reads.field(at.step, Member::Z)?;
             let extent = reads.linked_field::<Shape, _, _>(at.step, Definition::EXTENT)?;
             let solid = reads.linked_field::<Shape, _, _>(at.step, Definition::SOLID)?;
-            let extent = extent.ok_or_else(|| Unproduced::refused("no shape"))?;
-            let area = cuboid([x, y, z], extent.max())?;
+            let extent = extent.ok_or(Unplaced::NoShape)?;
+            let area = cuboid([x, y, z], extent.max());
             let solid = solid.unwrap_or(false);
             let row = PlacedPathOpen {
                 x,
@@ -220,9 +226,9 @@ fn open_charging(
         })
         .produce_pairs::<FindNear>(move |reads, left, right| {
             met();
-            drop(reads.with_work(|_, work| {
+            let _ = reads.with_work(|_, work| {
                 Ok(work.charge(pair.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
-            }));
+            });
             // An assembly's own box always meets its parts.
             if !reads.field(left, PlacedPath::SOLID)? || !reads.field(right, PlacedPath::SOLID)? {
                 return Ok(None);
@@ -233,7 +239,7 @@ fn open_charging(
             );
             let min = [0, 1, 2].map(|axis| left.min()[axis].min(right.min()[axis]));
             let max = [0, 1, 2].map(|axis| left.max()[axis].max(right.max()[axis]));
-            let area = SpatialBox::new(min, max).map_err(|_| Unproduced::refused("no box"))?;
+            let area = SpatialBox::new(min, max).unwrap();
             Ok(Some(NearPairOpen { area }))
         })
         .produce_pairs::<Project>(move |reads, _, path| {
@@ -243,8 +249,7 @@ fn open_charging(
             }
             let area = reads.field(path, PlacedPath::AREA)?;
             let flat = |corner: [f64; 3]| [corner[0], corner[1]];
-            let area = SpatialBox::new(flat(area.min()), flat(area.max()));
-            let area = area.map_err(|_| Unproduced::refused("no box"))?;
+            let area = SpatialBox::new(flat(area.min()), flat(area.max())).unwrap();
             Ok(Some(ProjectedAreaOpen { area }))
         })
         .open()

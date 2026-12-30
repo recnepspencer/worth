@@ -31,6 +31,7 @@ pub use signed::{
     SignedMergePlan, SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus,
     StagedSignedMerge,
 };
+mod supply;
 mod tags;
 mod undo;
 mod watches;

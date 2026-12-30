@@ -7,6 +7,7 @@ use crate::suite::one_job::AskOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use worth_query_host::Stop;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
@@ -117,7 +118,10 @@ fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>
 
 /// The run's refusal, if it refused.
 fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
-    run.err().and_then(|refusal| refusal.stop())
+    match run.err()?.interruption()? {
+        Stop::Execution(stop) => Some(stop),
+        Stop::Storage => None,
+    }
 }
 
 #[test]

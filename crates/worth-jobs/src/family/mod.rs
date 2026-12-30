@@ -1,4 +1,4 @@
-//! One manifest on the owner and one independently attached blob per class child.
+//! One directory on the answer and one independently attached blob per part.
 use crate::{kernel, Error, PartIdentity};
 use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{Derivation, Domain};

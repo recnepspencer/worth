@@ -16,6 +16,8 @@ mod fold;
 mod names;
 mod pairs;
 mod paths;
+mod refusal;
+pub use refusal::{ProducerStop, Unproduced};
 mod settled;
 pub use paths::{Below, PathStep, Reached};
 mod ranks;
@@ -31,11 +33,14 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityDecl, EntityRef, ProducerDecl, ProgramDecl, SettledProducer, WorthEntity, WorthSubject,
 };
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
+use worth_relational::{
+    AspectDecl, DerivedDecl, DerivedOutput, ProducerDefect, ProducerLabel, Refusal,
+};
 use worth_value::{encode_column, InlineBytes, Value};
 
 pub use dispatch::{EarlierReads, ProducerReads};
 use reads::Evaluation;
+use refusal::codec;
 
 use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
@@ -49,7 +54,10 @@ type Install = Box<
 
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
-    dyn Fn(&mut Evaluation<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
+    dyn Fn(
+            &mut Evaluation<'_, '_, '_>,
+            EntityId,
+        ) -> Result<DerivedOutput, worth_relational::Unproduced>
         + Send
         + Sync,
 >;
@@ -95,7 +103,7 @@ impl ProducerRegistry {
         produce: impl Fn(
                 &mut ProducerReads<'_, W>,
                 <W::Subject as WorthSubject>::Ref,
-            ) -> Result<W::Output, Unproduced>
+            ) -> Result<W::Output, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -110,7 +118,7 @@ impl ProducerRegistry {
                 &mut ProducerReads<'_, W>,
                 <W::Subject as WorthSubject>::Ref,
                 &mut RowSet<W>,
-            ) -> Result<W::Output, Unproduced>
+            ) -> Result<W::Output, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -122,20 +130,19 @@ impl ProducerRegistry {
         let run: Run = Arc::new(move |reads, entity| {
             let (id, owner) = if W::Subject::GROUP.is_some() {
                 let (owner, key, members) = reads.reads.borrow_mut().group_subject()?;
-                let id = W::Subject::bind(owner, &key).map_err(refusal)?;
+                let id = W::Subject::bind(owner, &key).map_err(codec)?;
                 reads.group = Some((TypeId::of::<W::Subject>(), owner, key, members));
                 (id, owner)
             } else {
                 let owner = reads.output_owner(
-                    EntityRef::<<W::Subject as WorthSubject>::Input>::new(entity)
-                        .map_err(refusal)?,
+                    EntityRef::<<W::Subject as WorthSubject>::Input>::new(entity).map_err(codec)?,
                 )?;
-                (W::Subject::bind(entity, &[]).map_err(refusal)?, owner)
+                (W::Subject::bind(entity, &[]).map_err(codec)?, owner)
             };
             let (tracked, inputs) = (reads.reads, reads.inputs);
             let admit = move |table: TableId, id: EntityId| {
                 if id.table() != table || !inputs.layouts.contains_key(&table) {
-                    return Err(Unproduced::refused("undeclared key origin"));
+                    return Err(ProducerDefect::Undeclared.into());
                 }
                 tracked.borrow_mut().admit_origin(id)
             };
@@ -144,10 +151,21 @@ impl ProducerRegistry {
                 &inputs.manifest,
                 dispatch::Source::Ordinary(reads),
                 |access| produce(access, id, &mut rows),
-            )?;
+            );
+            if let Some(stop) = rows.failure() {
+                return Err(stop.into());
+            }
+            let value = match value? {
+                Ok(value) => value,
+                Err(refusal) => {
+                    return Err(worth_relational::Unproduced::Refused(Refusal::encode(
+                        &refusal,
+                    )?))
+                }
+            };
             rows.finish(reads)?;
-            let bytes = encode_column(&value).map_err(refusal)?.into_vec();
-            let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
+            let bytes = encode_column(&value).map_err(codec)?.into_vec();
+            let inline = InlineBytes::try_new(bytes).map_err(codec)?;
             Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });
         let registration = Registration {
@@ -495,8 +513,14 @@ impl ProducerRegistry {
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let tracked = std::cell::RefCell::new(reads);
-            let mut reads = Evaluation::new(&tracked, &read, (name, entity));
-            settlement.confine(refusal, || run(&mut reads, entity))
+            let mut reads = Evaluation::new(&tracked, &read, entity);
+            // An untracked snapshot read is an input nothing declared.
+            let undeclared = |_| ProducerDefect::Undeclared.into();
+            settlement.confine(undeclared, || run(&mut reads, entity))
+        })
+        .labelled(ProducerLabel {
+            producer: name,
+            field: None,
         })
         .with_version(decl.version());
         for (_, input) in linked {
@@ -619,18 +643,6 @@ impl ProducerRegistry {
             aspect: AspectDecl::fields(aspect, table, &[policy]),
             derived,
         })
-    }
-}
-
-fn refusal(error: impl std::fmt::Display) -> Unproduced {
-    Unproduced::refused(error.to_string())
-}
-
-/// A producer propagates host read refusals with `?`. The relational
-/// reader retains the original stop, wait or traversal exhaustion.
-impl From<Error> for Unproduced {
-    fn from(error: Error) -> Self {
-        refusal(error)
     }
 }
 

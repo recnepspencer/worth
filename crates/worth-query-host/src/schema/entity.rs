@@ -252,10 +252,12 @@ impl EntityLayout {
             Self::fields_of(program, (name, table), fields, decl.is_partition_isolated())?;
         if decl.answers().is_some() {
             // No field address, projection or row decoder for the payload.
-            aspects.push(AspectDecl::field(
+            // The directory of a family has a field of its own, so it stays
+            // inline however long the question is.
+            aspects.push(AspectDecl::fields(
                 answer_aspect(name),
                 table,
-                FieldPolicy::Open,
+                &[FieldPolicy::Open, FieldPolicy::Open],
             ));
         }
         let owner = decl.owner().map(|_| Owner {
@@ -318,7 +320,7 @@ impl EntityLayout {
         {
             let unique = UniqueDecl::new(key.aspect, 0);
             builder = builder.unique(if global { unique.global() } else { unique });
-            builder = builder.derived(key.key.clone().settled_into(key.aspect));
+            builder = builder.derived(key.key.clone().settled_into(self.name, key.aspect));
         }
         if let (Some(owner), Some(parent)) = (self.owner, parent) {
             builder = builder.owned_by(self.table, parent, owner.relation);

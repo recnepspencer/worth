@@ -11,15 +11,15 @@ use std::time::Duration;
 use worth_id::HomeId;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Declares, Detailed, EntityRef, FieldRef,
-    InlineBytes, OpenOf, PairProducer, RebacPolicy, Settled, Violation, WorthAction,
+    InlineBytes, NoRefusal, OpenOf, PairProducer, RebacPolicy, Settled, Violation, WorthAction,
     WorthBinaryValue, WorthPairProducer, WorthProgram, WorthSchema, WorthSettledRow,
 };
 use worth_query_host::{
     Ability, AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch,
     Draft, DriverOutcome, EffectDriver, EffectIntent, EntityId, Error, ExecutionBudget, Grant,
     GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PrincipalId, Probe, ProducerReads,
-    RamDisk, RamMedia, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey, Session,
-    Timestamp, Unproduced, VerifiedBase, VerifiedPrefix, MAIN,
+    ProducerStop, RamDisk, RamMedia, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture,
+    ScopeKey, Session, Timestamp, VerifiedBase, VerifiedPrefix, MAIN,
 };
 use worth_store::{Durability, Store, StoreConfig};
 
@@ -380,7 +380,7 @@ fn positive_controls_compile_for_pair_producers() {
         pub right: EntityRef<Part>,
         pub gap: u64,
         #[worth(sensitive)]
-        pub price: Detailed<i64>,
+        pub price: Detailed<i64, NoRefusal>,
     }
 
     fn reads_each_side<
@@ -389,7 +389,7 @@ fn positive_controls_compile_for_pair_producers() {
         reads: &mut ProducerReads<'_, W>,
         (left, right): (EntityRef<Part>, EntityRef<Part>),
         size: FieldRef<Part, u64, 0>,
-    ) -> Result<u64, Unproduced> {
+    ) -> Result<u64, ProducerStop> {
         Ok(reads.field(left, size)? + reads.field(right, size)?)
     }
 

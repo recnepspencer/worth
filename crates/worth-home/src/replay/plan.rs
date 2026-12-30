@@ -204,7 +204,10 @@ impl Home {
             &keys,
             (choices, &BTreeSet::new()),
             shared,
-            crate::merge_inputs::Planning::Replay(cleanup),
+            crate::merge_inputs::Planning::Replay {
+                selected: node.id,
+                cleanup,
+            },
         );
         if !matches!(&merged, Ok(conflicts) if conflicts.is_empty())
             && let Some(by) = by

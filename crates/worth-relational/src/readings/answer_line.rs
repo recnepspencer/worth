@@ -248,6 +248,41 @@ impl ReadView {
         ))
     }
 
+    /// Whether this view still holds `line`, already walked in full through
+    /// `from`: at that commit, or at the single commit after it whose writes
+    /// must leave everything the question read alone.
+    pub(crate) fn holds_onward(
+        &self,
+        line: &AnswerLine,
+        from: CommitId,
+        below: &[Arc<RecordedReads>],
+    ) -> Result<bool, Error> {
+        let stamped = match self.visible_authored_field(line.evidence.0, line.evidence.1)? {
+            Some((_, cell)) => line.matches_stamp(&cell)?,
+            None => false,
+        };
+        let mut history = self.history();
+        if history.position() == Some(from) {
+            return Ok(stamped);
+        }
+        let Some(step) = history.step()? else {
+            return Ok(false);
+        };
+        let Some(before) = step.parent.as_ref().filter(|parent| parent.id == from) else {
+            return Ok(false);
+        };
+        // The commit was metered as it sealed; its writer waits on nothing.
+        let moved = before.relation_epoch != step.commit.relation_epoch;
+        for reads in std::iter::once(&line.reads).chain(below) {
+            let routes = Held::recording(reads);
+            let crossed = step.crossed(self, before, &routes, |_| Ok(()))?;
+            if !line_seals(stamped, crossed, line_epoch(moved, reads.whole_relation())) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn walk_answer<E: From<Error>>(
         &self,
         line: &AnswerLine,
@@ -310,7 +345,10 @@ impl ReadView {
             let source = origin == LineOrigin::Source;
             let crossed = |held: &Held| -> Result<bool, Error> {
                 let forced = source || epoch != LineEpoch::Same || retired;
-                Ok(!forced && step.crossed(self, &before, held, work)?)
+                Ok(!forced
+                    && step.crossed(self, &before, held, |rows| {
+                        Ok(work.charge(rows, ChargedBytes::ZERO)?)
+                    })?)
             };
             let own = crossed(routes.get_or_insert_with(|| Held::recording(&line.reads)))?;
             let mut given = false;
@@ -413,11 +451,11 @@ impl HistoryStep {
         view: &ReadView,
         before: &CommitNode,
         routes: &Held,
-        work: &Work,
+        charge: impl Fn(u64) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         let rows = (&before.snapshot.rows, &self.commit.snapshot.rows);
         for page in self.writes.chunks(64) {
-            work.charge(usize_to_u64(page.len()), ChargedBytes::ZERO)?;
+            charge(usize_to_u64(page.len()))?;
             let mut changes = Vec::new();
             for w in page.iter().filter(|w| line_write(w.restamped)) {
                 changes.push(crate::RowChange {
@@ -451,7 +489,7 @@ impl crate::Tx {
     /// covers `below` too, all that the answers the line was given rest on
     /// at the parent.
     pub fn require_answer_line(&mut self, line: AnswerLine, below: Vec<Arc<RecordedReads>>) {
-        self.fence_head();
+        self.fence_parent();
         if let Some(end) = line.deadline {
             self.require_before(end);
         }

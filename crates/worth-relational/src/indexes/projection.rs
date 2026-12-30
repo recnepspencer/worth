@@ -37,9 +37,9 @@ pub(crate) fn index_images(
         }
         IndexSource::Fixed(inputs) => inputs,
     };
-    let project = schema
+    let (decl, project) = schema
         .producer(index.id())
-        .and_then(|(_, d)| d.fixed.as_ref())
+        .and_then(|(_, d)| Some((d, d.fixed.as_ref()?)))
         .ok_or(Error::Schema("missing index projection"))?;
     let mut sides = [
         Vec::with_capacity(inputs.len()),
@@ -52,7 +52,7 @@ pub(crate) fn index_images(
     }
     let image = |cells: Vec<Option<Arc<[Value]>>>| -> Result<_, Error> {
         let fields = cells.iter().map(Option::as_deref).collect::<Vec<_>>();
-        let cell = match project(id, &fields).map_err(Error::Producer)? {
+        let cell = match project(id, &fields).map_err(|_| decl.unindexed())? {
             DerivedOutput::Inline(values) => Some(StoredCell::from_values(values)?),
             DerivedOutput::Absent => None,
         };
