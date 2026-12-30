@@ -1,0 +1,14 @@
+[package]
+name = "fund-workbench"
+description = "A fund's risk desk: exact minor-unit accounting and a deterministic, correlated Monte Carlo VaR and expected shortfall whose answers are checked before they are admitted."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[lints]
+workspace = true

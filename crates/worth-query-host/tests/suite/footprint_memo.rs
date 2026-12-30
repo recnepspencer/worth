@@ -5,6 +5,7 @@
 //! reading that reads outside its footprint refuses, and a reading through
 //! a commit whose edges differ from the head's is never served at the head.
 
+use crate::suite::one_job::DemandOnce;
 use std::num::NonZeroUsize;
 
 use worth_query_decl::EntityRef;
@@ -48,7 +49,7 @@ fn readings(
             let reading = Reading::for_rows(&key, &rows);
             observed(home, || {
                 snapshot
-                    .produce::<PartCount>(reading, |reads| Ok(reads.view(*id)?.x as u64))
+                    .ask_once::<PartCount>(reading, |reads, _| Ok(reads.view(*id)?.x as u64))
                     .unwrap()
             })
         })
@@ -74,7 +75,8 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     let delta = home
         .reading_stats::<PartCount>(&pin, None)
         .unwrap()
-        .since(start);
+        .since(start)
+        .unwrap();
     assert_eq!(
         (delta.executions, delta.memo_hits, delta.footprint_skips),
         (1, 199, 199)
@@ -103,7 +105,7 @@ fn self_contained_untracked_reuses_only_matching_inputs_across_row_edits() {
         let pin = editor.pin().unwrap();
         let inputs = [side];
         observed(&home, || {
-            pin.produce::<PartCount>(Reading::self_contained_untracked(&inputs), |_| {
+            pin.ask_once::<PartCount>(Reading::self_contained_untracked(&inputs), |_, _| {
                 Ok(u64::from(side).pow(2))
             })
             .unwrap()
@@ -127,7 +129,7 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     let count = |snapshot: &PinnedSnapshot<Cad>| {
         observed(&home, || {
             snapshot
-                .produce::<PartCount>(Reading::whole_tables(b"all"), |reads| {
+                .ask_once::<PartCount>(Reading::whole_tables(b"all"), |reads, _| {
                     let page = reads.query(super::fixture::PartsByName)?;
                     Ok(page.rows().len() as u64)
                 })
@@ -180,30 +182,36 @@ fn confined_full_reads_distinguish_hidden_rows_from_reads_outside_the_footprint(
     let rows = [doc.id()];
     let reading = Reading::for_rows(b"size", &rows);
     let pin = reader.pin().unwrap();
-    let size = pin.produce::<SeenSize>(reading, |reads| {
+    let size = pin.ask_once::<SeenSize>(reading, |reads, _| {
         assert_eq!(reads.get(doc)?.map(|row| row.size), Some(7));
         Ok(reads.row(doc)?.size)
     });
     assert_eq!(size.unwrap(), 7);
 
-    pin.produce::<SeenSize>(Reading::self_contained_untracked(b"excluded"), |reads| {
-        assert!(matches!(
-            reads.get(doc),
-            Err(Error::OutsideFootprint { .. })
-        ));
-        assert!(matches!(
-            reads.row(doc),
-            Err(Error::OutsideFootprint { .. })
-        ));
-        Ok(0)
-    })
+    pin.ask_once::<SeenSize>(
+        Reading::self_contained_untracked(b"excluded"),
+        |reads, _| {
+            assert!(matches!(
+                reads.get(doc),
+                Err(Error::OutsideFootprint { .. })
+            ));
+            assert!(matches!(
+                reads.row(doc),
+                Err(Error::OutsideFootprint { .. })
+            ));
+            Ok(0)
+        },
+    )
     .unwrap();
 
     refile(&editor, doc, (first, second));
-    let hidden = reader.pin().unwrap().produce::<SeenSize>(reading, |reads| {
-        assert!(reads.get(doc)?.is_none());
-        Ok(reads.row(doc)?.size)
-    });
+    let hidden = reader
+        .pin()
+        .unwrap()
+        .ask_once::<SeenSize>(reading, |reads, _| {
+            assert!(reads.get(doc)?.is_none());
+            Ok(reads.row(doc)?.size)
+        });
     assert!(matches!(hidden, Err(Error::NotFound(id)) if id == doc.id()));
 }
 
@@ -217,7 +225,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         .unwrap();
     let snapshot = editor.pin().unwrap();
     let rows = [ids[0].id()];
-    let other_row = snapshot.produce::<PartCount>(Reading::for_rows(b"a", &rows), |reads| {
+    let other_row = snapshot.ask_once::<PartCount>(Reading::for_rows(b"a", &rows), |reads, _| {
         Ok(reads.view(ids[1])?.x as u64)
     });
     assert!(
@@ -230,7 +238,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         ),
         "{other_row:?}"
     );
-    let other_entity = snapshot.produce::<PartCount>(Reading::whole_tables(b"b"), |reads| {
+    let other_entity = snapshot.ask_once::<PartCount>(Reading::whole_tables(b"b"), |reads, _| {
         Ok(u64::from(reads.exists(vault)?))
     });
     assert!(
@@ -275,7 +283,7 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
     let part = parts(&editor, 1)[0];
     let rows = [part.id()];
     let count = |pin: &PinnedSnapshot<Cad>| {
-        pin.produce::<PartCount>(Reading::for_rows(b"count", &rows), |r| {
+        pin.ask_once::<PartCount>(Reading::for_rows(b"count", &rows), |r, _| {
             Ok(u64::from(r.exists(part)?))
         })
         .unwrap()
@@ -324,20 +332,22 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
         let other = Reading::whole_tables(b"other");
         for r in [key, other, key] {
             let count = pin
-                .produce::<PartCount>(r, |reads| Ok(reads.query(PartsByName)?.rows().len() as u64))
+                .ask_once::<PartCount>(r, |reads, _| {
+                    Ok(reads.query(PartsByName)?.rows().len() as u64)
+                })
                 .unwrap();
             assert_eq!(count, 0);
         }
         let editor_pin = editor.pin().unwrap();
         readings(&home, &editor_pin, &ids);
         let visible = editor_pin
-            .produce::<PartCount>(key, |reads| {
+            .ask_once::<PartCount>(key, |reads, _| {
                 Ok(reads.query(PartsByName)?.rows().len() as u64)
             })
             .unwrap();
         assert_eq!(visible, hidden.min(2) as u64);
-        let exact = sample(Some(key)).since(start);
-        let total = sample(None).since(all);
+        let exact = sample(Some(key)).since(start).unwrap();
+        let total = sample(None).since(all).unwrap();
         assert_eq!(
             (exact.executions, exact.memo_hits, exact.memo_misses),
             (1, 1, 1)

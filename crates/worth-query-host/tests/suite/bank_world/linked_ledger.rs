@@ -4,9 +4,10 @@ use crate::suite::lean_vectors::{definition, items, numbers};
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthQuery, WorthSchema,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, ReferenceBreach, Run};
+use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, ReferenceBreach, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "ledger.book")]
@@ -165,6 +166,15 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
+    let dispute = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(first, Payment::ACTIVE, false)
+    });
+    assert!(
+        matches!(dispute.as_ref().err(), Some(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Withdrawn && b.row=="ledger.entry" && b.field=="payment" && b.subject==invoice.id()),
+        "{:?}",
+        dispute.err()
+    );
+    assert_eq!(s.pin().unwrap().commit(), head);
     let duplicate = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(Payment {
             book,
@@ -389,7 +399,7 @@ fn disclosure_twins_foreign_keys_are_absent() {
 #[test]
 fn disclosure_twins_choose_the_visible_failure_in_either_order() {
     use crate::suite::fixture::{grant, EDITED_ELSEWHERE, SCOPE};
-    use worth_query_host::{Ability, GrantTarget, MAIN};
+    use worth_query_host::GrantTarget;
     let world = |order: &[bool]| {
         let disk = RamDisk::new();
         let home = open(&disk);
@@ -439,12 +449,7 @@ fn disclosure_twins_choose_the_visible_failure_in_either_order() {
             );
             3
         } else {
-            let denial = worth_authz::Error::RowsOutOfReach {
-                ability: Ability::Read,
-                branch: MAIN,
-                unreachable: 1,
-            };
-            assert!(matches!(&error,Error::Authz(e) if **e==denial), "{error:?}");
+            assert!(matches!(error, Error::ReleaseUnavailable), "{error:?}");
             0
         }
     };
@@ -540,50 +545,79 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
     }
 }
 
-#[test]
-fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
-    use worth_query_decl::{WorthNameRole, WorthNamingScheme};
-    use worth_query_host::NamePlan;
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "ledger.roles")]
+#[repr(u16)]
+pub enum Role {
+    Entry = 1,
+}
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-    #[worth(namespace = "ledger.roles")]
-    #[repr(u16)]
-    pub enum Role {
-        Entry = 1,
-    }
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "ledger.names", entity = Entry, role = Role, split(Entry=Side))]
+pub struct Names;
 
-    #[derive(WorthNamingScheme)]
-    #[worth(scheme = "ledger.names", entity = Entry, role = Role)]
-    pub struct Names;
+worth_program! {
+    pub struct NamedLedger;
+    name:"ledger.named",entities:[Book,Invoice,Payment,Entry,Settlement,Period],
+    relations:[SettledBy,Settles,InPeriod,Posted],producers:[PostInvoice,PostPayment],
+    actions:[Edit],queries:[Entries],naming:[Names],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
 
-    worth_program! {
-        pub struct NamedLedger;
-        name:"ledger.named",entities:[Book,Invoice,Payment,Entry,Settlement,Period],
-        relations:[SettledBy,Settles,InPeriod,Posted],producers:[PostInvoice,PostPayment],
-        actions:[Edit],queries:[Entries],naming:[Names],
-        authorization:BranchAuthorization::all_from(RebacPolicy::new()),
-    }
-    let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<PostInvoice>(|reads, invoice, rows| {
-            let number = reads.field(invoice, Invoice::NUMBER)?;
-            let payment = rows.target::<Settlement>(Number(1))?.into();
-            let entry = rows.put(Number(number), NewEntry { cents: 54, payment })?;
-            let plan = if number == 1 {
-                NamePlan::birth::<Names>(&Number(1))
-            } else {
-                NamePlan::merge_keeping(Number(1), &[])
-            };
-            rows.name(entry, plan)?;
-            Ok(number)
+// The invoice amount identifies the original key. The entry amount
+// distinguishes the retained row from an arrival at a vacated key.
+fn named_ledger(mutual: bool) -> Home<NamedLedger> {
+    Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<PostInvoice>(move |reads, invoice, rows| {
+            let origin = reads.field(invoice, Invoice::CENTS)?;
+            let key = reads.field(invoice, Invoice::NUMBER)?;
+            let payment = rows.target::<Settlement>(Number(origin))?.into();
+            let entry = rows.put(
+                Number(key),
+                NewEntry {
+                    cents: origin,
+                    payment,
+                },
+            )?;
+            if origin == 1 || mutual {
+                let plan = if origin == key {
+                    NamePlan::birth::<Names>(&Number(origin))
+                } else {
+                    NamePlan::merge_keeping(Number(origin), &[])
+                };
+                rows.name(entry, plan)?;
+            }
+            if mutual && key != origin {
+                let payment = rows.target::<Settlement>(Number(origin))?.into();
+                rows.put(
+                    Number(4 - origin),
+                    NewEntry {
+                        cents: origin + 10,
+                        payment,
+                    },
+                )?;
+            }
+            Ok(key)
         })
         .produce_rows::<PostPayment>(|reads, payment, rows| {
-            let number = reads.field(payment, Payment::NUMBER)?;
-            let entry = rows.target::<Entry>(Number(number))?.into();
-            rows.put(Number(1), NewSettlement { entry })?;
-            Ok(number)
+            let key = reads.field(payment, Payment::NUMBER)?;
+            let origin = if reads.field(payment, Payment::ACTIVE)? {
+                1
+            } else {
+                3
+            };
+            let entry = rows.target::<Entry>(Number(key))?.into();
+            rows.put(Number(origin), NewSettlement { entry })?;
+            Ok(key)
         })
         .open()
-        .unwrap();
+        .unwrap()
+        .0
+}
+
+#[test]
+fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
+    let home = named_ledger(false);
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
     let ((invoice, payment), _) = s
@@ -592,7 +626,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
             let invoice = d.insert(Invoice {
                 book,
                 number: 1,
-                cents: 54,
+                cents: 1,
             })?;
             let payment = d.insert(Payment {
                 book,
@@ -625,4 +659,482 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
         matches!(stale, Err(Error::BrokenReference(b)) if b.breach == ReferenceBreach::Missing)
     );
     assert_eq!(s.pin().unwrap().commit(), after.commit());
+}
+
+fn rename_and_refill(mutual: bool, allocation: [u64; 2]) -> (bool, Result<(), Error>) {
+    let home = named_ledger(mutual);
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let (mut pairs, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            let mut pairs = Vec::new();
+            for number in allocation {
+                let invoice = d.insert(Invoice {
+                    book,
+                    number,
+                    cents: number,
+                })?;
+                let payment = d.insert(Payment {
+                    book,
+                    number,
+                    active: number == 1,
+                })?;
+                pairs.push((number, invoice, payment));
+            }
+            Ok(pairs)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    pairs.sort_by_key(|p| p.0);
+    let sibling_first = pairs[1].1.id() < pairs[0].1.id();
+    let before = s.pin().unwrap();
+    let old: Vec<_> = before
+        .query(Entries)
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|r| r.id().unwrap())
+        .collect();
+    assert_eq!(old.len(), 2);
+    let moved = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            for &(number, invoice, payment) in &pairs {
+                let target = if number == 1 || mutual { number + 1 } else { 1 };
+                d.set(invoice, Invoice::NUMBER, target)?;
+                d.set(payment, Payment::NUMBER, target)?;
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed);
+    if let Err(error) = moved {
+        return (sibling_first, Err(error));
+    }
+    let after = s.pin().unwrap();
+    let current: Vec<_> = after
+        .query(Entries)
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|r| r.id().unwrap())
+        .collect();
+    assert_eq!(current.len(), if mutual { 4 } else { 2 });
+    for (i, &id) in old.iter().enumerate() {
+        let settlement = before.row(id).unwrap().payment;
+        assert_eq!(after.row(settlement).unwrap().entry, current[i]);
+        assert!(after.edge::<SettledBy>(current[i], settlement).unwrap());
+        if i == 0 || mutual {
+            assert_eq!(current[i], id);
+            let name = before.name_of(id.id()).unwrap().unwrap();
+            assert_eq!(after.name_of(id.id()).unwrap(), Some(name));
+        }
+    }
+    for &arrival in &current[if mutual { 2 } else { 1 }..] {
+        assert!(!old.contains(&arrival));
+        assert_eq!(after.name_of(arrival.id()).unwrap(), None);
+    }
+    (sibling_first, Ok(()))
+}
+
+fn check_both_orders(mutual: bool) {
+    // Slot allocation is permuted. Check the actual materialization order.
+    let mut cases = [[1, 3], [3, 1]].map(|allocation| rename_and_refill(mutual, allocation));
+    cases.sort_by_key(|&(sibling_first, _)| sibling_first);
+    assert!(
+        matches!(cases, [(false, Ok(())), (true, Ok(()))]),
+        "{cases:?}"
+    );
+}
+
+#[test]
+fn a_sibling_cannot_take_the_keeper_of_a_renamed_entry() {
+    check_both_orders(false);
+}
+
+#[test]
+fn two_keepers_can_refill_each_others_vacated_keys() {
+    check_both_orders(true);
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace="ledger.side", role=Role)]
+pub struct Side {
+    key: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    MoveBirth,
+    RenewBirth,
+    SameKey,
+    OmitBirth,
+    Absorb,
+    Merge,
+    Split,
+    Transfer,
+}
+
+fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
+    // A consumes a prior, B refills its address, C supplies the cross-writer
+    // prior. On a second edit C takes B's row while A repeats the same plan.
+    let refilled = match change {
+        Change::Absorb | Change::Merge => 3,
+        Change::Split
+        | Change::Transfer
+        | Change::MoveBirth
+        | Change::RenewBirth
+        | Change::SameKey
+        | Change::OmitBirth => 1,
+    };
+    let result = if matches!(change, Change::Absorb | Change::SameKey | Change::OmitBirth) {
+        1
+    } else {
+        2
+    };
+    let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<PostInvoice>(move |reads, invoice, rows| {
+            let writer = reads.field(invoice, Invoice::NUMBER)?;
+            let step = reads.field(invoice, Invoice::CENTS)?;
+            let mut emit = |key, plan| {
+                let payment = rows.target::<Settlement>(Number(7))?.into();
+                let entry = rows.put(
+                    Number(key),
+                    NewEntry {
+                        cents: key,
+                        payment,
+                    },
+                )?;
+                if let Some(plan) = plan {
+                    rows.name(entry, plan)
+                } else {
+                    Ok(())
+                }
+            };
+            let birth = |n| {
+                Some(if change == Change::RenewBirth {
+                    NamePlan::renewable_birth::<Names>(&Number(n))
+                } else {
+                    NamePlan::birth::<Names>(&Number(n))
+                })
+            };
+            match (writer, step) {
+                (1, 0) if change != Change::Transfer => {
+                    emit(1, birth(1))?;
+                    if refilled == 3 {
+                        emit(3, birth(3))?;
+                    }
+                }
+                (3, 0) if change == Change::Transfer => emit(1, birth(1))?,
+                (2, 0) => emit(5, None)?,
+                (2, 1) if matches!(change, Change::SameKey | Change::OmitBirth) => {
+                    emit(1, birth(1))?
+                }
+                (3, 2) if change == Change::SameKey => emit(1, birth(1))?,
+                (2, 1) | (3, 2) => emit(refilled, None)?,
+                (1, 1 | 2) => match change {
+                    Change::Absorb => {
+                        emit(1, Some(NamePlan::merge_keeping(Number(1), &[Number(3)])))?
+                    }
+                    Change::Merge => emit(2, Some(NamePlan::merge(&[Number(1), Number(3)])))?,
+                    Change::Split => {
+                        for key in [2, 4] {
+                            emit(
+                                key,
+                                Some(NamePlan::split::<Names, _>(
+                                    Number(1),
+                                    Role::Entry,
+                                    Side { key },
+                                )),
+                            )?;
+                        }
+                    }
+                    Change::SameKey | Change::OmitBirth => {}
+                    Change::MoveBirth | Change::RenewBirth => emit(2, birth(1))?,
+                    Change::Transfer => emit(2, Some(NamePlan::merge_keeping(Number(1), &[])))?,
+                },
+                _ => {}
+            }
+            Ok(step)
+        })
+        .produce_rows::<PostPayment>(|reads, payment, rows| {
+            let key = reads.field(payment, Payment::NUMBER)?;
+            let entry = rows.target::<Entry>(Number(key))?.into();
+            rows.put(Number(7), NewSettlement { entry })?;
+            Ok(key)
+        })
+        .open()
+        .unwrap();
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who)?;
+    let ((writers, payment), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            let mut writers = Vec::new();
+            for number in order {
+                writers.push(d.insert(Invoice {
+                    book,
+                    number,
+                    cents: 0,
+                })?);
+            }
+            let payment = d.insert(Payment {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            Ok((writers, payment))
+        })
+        .and_then(Acted::executed)?;
+    let entries = || {
+        let view = s.pin().unwrap();
+        view.query(Entries)
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| {
+                let id = row.id().unwrap();
+                (view.row(id).unwrap().cents, id)
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let opening = entries();
+    let name = s.pin()?.name_of(opening[&1].id())?.unwrap();
+    let advance = |step| {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            for &writer in &writers {
+                d.set(writer, Invoice::CENTS, step)?;
+            }
+            d.set(payment, Payment::NUMBER, result)
+        })
+        .and_then(Acted::executed)
+    };
+    advance(1)?;
+    let current = entries();
+    let arrival = current[&refilled];
+    let after = s.pin()?;
+    if !matches!(change, Change::SameKey | Change::OmitBirth) {
+        assert!(!opening.values().any(|&id| id == arrival));
+        assert_eq!(after.name_of(arrival.id())?, None);
+    }
+    assert_eq!(
+        after.row(after.row(arrival)?.payment)?.entry,
+        current[&result]
+    );
+    let kept = after.name_of(current[&result].id())?.unwrap();
+    match change {
+        Change::Absorb => {
+            assert_eq!(opening[&1], current[&1]);
+            assert_eq!(name, kept);
+        }
+        Change::SameKey | Change::OmitBirth => {
+            assert_eq!(name, kept);
+            assert_eq!(opening[&1], arrival);
+        }
+        Change::MoveBirth => {
+            assert_eq!(name, kept);
+            assert_ne!(opening[&1], current[&2]);
+        }
+        Change::RenewBirth => {
+            assert_eq!(name, kept);
+            assert_eq!(opening[&1], current[&2]);
+        }
+        Change::Transfer => assert_eq!(name, kept),
+        Change::Merge => assert_ne!(name, kept),
+        Change::Split => {
+            assert_ne!(name, kept);
+            assert_ne!(after.name_of(current[&4].id())?.unwrap(), kept);
+        }
+    }
+    if change == Change::OmitBirth {
+        // The unchanged settlement still pins the named entry. A sibling
+        // that only repeats its address cannot redirect that reference.
+        assert!(matches!(
+            advance(2),
+            Err(Error::BrokenReference(b)) if b.breach == ReferenceBreach::Withdrawn
+                && b.subject == payment.id() && b.field == "entry" && b.row == "ledger.settlement"
+        ));
+        assert_eq!(s.pin()?.commit(), after.commit());
+        assert_eq!(entries(), current);
+        return Ok(());
+    }
+    advance(2)?;
+    assert_eq!(
+        entries(),
+        current,
+        "a settled plan must allow ordinary handoff"
+    );
+    Ok(())
+}
+
+fn check_refills(change: Change) {
+    let cases = [
+        [1, 2, 3],
+        [3, 2, 1],
+        [2, 1, 3],
+        [3, 1, 2],
+        [1, 3, 2],
+        [2, 3, 1],
+    ]
+    .map(|order| (order, consume_and_refill(change, order)));
+    assert!(cases.iter().all(|(_, r)| r.is_ok()), "{cases:?}");
+}
+
+#[test]
+fn a_sibling_can_refill_an_absorbed_key() {
+    check_refills(Change::Absorb);
+}
+
+#[test]
+fn a_sibling_can_refill_a_merge_parent() {
+    check_refills(Change::Merge);
+}
+
+#[test]
+fn a_sibling_can_refill_a_split_parent() {
+    check_refills(Change::Split);
+}
+
+#[test]
+fn a_sibling_can_refill_a_keeper_supplied_by_another_writer() {
+    check_refills(Change::Transfer);
+}
+
+#[test]
+fn a_sibling_can_refill_the_old_key_of_a_moved_birth() {
+    check_refills(Change::MoveBirth);
+}
+
+#[test]
+fn a_sibling_can_refill_the_old_key_of_a_moved_renewable_birth() {
+    check_refills(Change::RenewBirth);
+}
+
+#[test]
+fn a_sibling_repeating_the_same_birth_at_the_same_key_keeps_the_holder() {
+    check_refills(Change::SameKey);
+}
+
+#[test]
+fn an_unnamed_sibling_cannot_redirect_a_posted_reference() {
+    check_refills(Change::OmitBirth);
+}
+
+#[test]
+fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
+    let home = open(&RamDisk::new());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((book, invoice, payment), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            Ok((
+                book,
+                d.insert(Invoice {
+                    book,
+                    number: 2,
+                    cents: 54,
+                })?,
+                d.insert(Payment {
+                    book,
+                    number: 2,
+                    active: true,
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let dispute = branches.create("dispute").unwrap();
+    branches.switch(dispute).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.delete(invoice)?;
+        d.set(payment, Payment::ACTIVE, false)
+    })
+    .unwrap();
+    branches.switch(worth_query_host::MAIN).unwrap();
+    let (posted, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.insert(Payment {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            d.insert(Invoice {
+                book,
+                number: 1,
+                cents: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let head = s.pin().unwrap().commit();
+    for result in [
+        branches.review(dispute).map(drop),
+        branches.merge_branch(dispute, None, None).map(drop),
+    ] {
+        assert!(
+            matches!(&result,Err(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Withdrawn && b.subject==posted.id() && b.field=="verification.posted"),
+            "{result:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+    }
+}
+
+#[test]
+fn cyclic_settlement_survives_history_moves_and_cold_replay() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let (book, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(Book { year: 2026 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let draft = branches.create("post").unwrap();
+    let pick = branches.create("pick").unwrap();
+    branches.switch(draft).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.insert(Invoice {
+            book,
+            number: 7,
+            cents: 54,
+        })?;
+        d.insert(Payment {
+            book,
+            number: 7,
+            active: true,
+        })
+    })
+    .unwrap();
+    let pin = s.pin().unwrap();
+    let entry = pin.query(Entries).unwrap().rows()[0].id().unwrap();
+    let payment = pin.row(entry).unwrap().payment;
+    let commit = pin.commit();
+    drop(pin);
+    let check = |s: &worth_query_host::Session<Ledger>| {
+        let p = s.pin().unwrap();
+        assert_eq!(p.row(entry).unwrap().payment, payment);
+        assert_eq!(p.row(payment).unwrap().entry, entry);
+        assert!(p.edge::<Settles>(payment, entry).unwrap());
+        assert!(p.edge::<SettledBy>(entry, payment).unwrap());
+        assert!(p.edge::<Posted>(entry, payment).unwrap());
+    };
+    branches.switch(pick).unwrap();
+    branches.cherry_pick(commit).unwrap();
+    check(&s);
+    let landed = s.pin().unwrap().commit();
+    branches.revert_commit(landed).unwrap();
+    assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
+    branches.switch(worth_query_host::MAIN).unwrap();
+    assert!(branches.review(draft).unwrap().fast_forward());
+    branches.merge_branch(draft, None, None).unwrap();
+    check(&s);
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    check(&s);
+    drop((s, home));
+    let home = open(&disk);
+    check(&home.session(who).unwrap());
 }

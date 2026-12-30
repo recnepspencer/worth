@@ -1,49 +1,32 @@
 //! What pages of settled rows report beside their hits: the canonical reason
-//! stored with an undecided row, and where its producer's inputs come from. Callback text
-//! always carries its own tag, including text that names a structural gap.
+//! stored with an undecided row, and where its producer's inputs come from.
 use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{IndexDecl, IndexKind, ProgramParts, SettledDecl, SettledKey};
-use worth_relational::{AspectDecl, IndexDecl as IndexRow, SchemaBuilder};
+use worth_query_decl::{
+    IndexDecl, IndexKind, ProgramParts, SettledDecl, SettledKey, WorthBinaryValue,
+};
+use worth_relational::{AspectDecl, IndexDecl as IndexRow, Refusal, SchemaBuilder};
 
 use super::{aspect_id, EntityLayout};
 use crate::Error;
 
 /// Why a settled row has no value.
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "worth.settled.status", version = 2)]
+#[repr(u8)]
 pub enum UndecidedReason {
-    Refused(String),
-    Ancestor,
-    Input,
-    Cycle,
-    TooDeep,
-    MissingTerminal,
-}
-
-impl UndecidedReason {
-    pub(crate) fn stored(self) -> String {
-        match self {
-            Self::Refused(reason) => format!("refused:{reason}"),
-            Self::Ancestor => "ancestor".into(),
-            Self::Input => "input".into(),
-            Self::Cycle => "cycle".into(),
-            Self::TooDeep => "depth".into(),
-            Self::MissingTerminal => "missing-terminal".into(),
-        }
-    }
-
-    pub(crate) fn decode(reason: &str) -> Option<Self> {
-        Some(match reason {
-            "ancestor" => Self::Ancestor,
-            "input" => Self::Input,
-            "cycle" => Self::Cycle,
-            "depth" => Self::TooDeep,
-            "missing-terminal" => Self::MissingTerminal,
-            text => Self::Refused(text.strip_prefix("refused:")?.to_owned()),
-        })
-    }
+    /// A step above this one on its path is undecided.
+    Ancestor = 0,
+    /// An end of this pair is undecided.
+    Input = 1,
+    Cycle = 2,
+    TooDeep = 3,
+    MissingTerminal = 4,
+    /// Its producer refused. [`Gap::refusal`](crate::Gap::refusal) opens the
+    /// evidence.
+    Refused(Refusal) = 5,
 }
 
 /// The rows one producer settles, and what it takes to tell a reader which

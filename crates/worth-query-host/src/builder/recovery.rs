@@ -32,7 +32,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             program,
             Arc::new(lowered),
             self.config,
-            self.bindings.cases,
+            self.bindings.installed,
         )?;
         Ok(IsolatedHome::new(core))
     }
@@ -40,7 +40,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// The program as a home that runs none of its handlers installs it.
     fn archived(&self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
-        self.bindings.cases.admit(&program)?;
+        self.bindings.installed.admit(&program)?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
@@ -94,7 +94,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             program,
-            self.bindings.cases,
+            self.bindings.installed,
             (source, self.later),
         )?;
         Ok((IsolatedHome::new(core), report))
@@ -115,7 +115,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             program,
             Arc::new(lowered),
             self.config,
-            self.bindings.cases,
+            self.bindings.installed,
         )?;
         Ok(IsolatedHome::new(core))
     }
@@ -146,7 +146,7 @@ fn restore(
     destination: StoreSource,
     home: HomeConfig,
     recovery: RecoveryProgram,
-    cases: crate::home::Cases,
+    installed: crate::home::Installed,
     (source, later): (VerifiedPrefix<'_>, LaterAuthority),
 ) -> Result<(Arc<Core>, RestoreReport), Error> {
     let RecoveryProgram {
@@ -174,7 +174,7 @@ fn restore(
         destination_epoch: rel.epoch().get(),
         release: identity.2,
     };
-    let core = Core::attach(rel, program, Arc::new(lowered), home, cases)?;
+    let core = Core::attach(rel, program, Arc::new(lowered), home, installed)?;
     Ok((core, report))
 }
 

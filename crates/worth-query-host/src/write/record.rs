@@ -16,8 +16,8 @@ use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_home::{RecordKey, RecordPage};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    AdmitsReader, Declares, Entity, EntityRef, Expiring, Permanent, Record, RowScope, WorthAspect,
-    WorthEntity, WorthRecord, Writes,
+    AdmitsReader, Declares, Entity, EntityRef, Expiring, Permanent, PlatformRecord, Record,
+    RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
 };
 use worth_value::{Timestamp, Value};
 
@@ -61,6 +61,34 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<R>,
     {
         self.inner.put_record::<R>(record)
+    }
+
+    /// Writes the platform's own record of what this action did. It asks no
+    /// `Write` on the branch and no declaration of the action: it says only
+    /// what the rest of the commit already may.
+    #[doc(hidden)]
+    pub fn put_platform_record<R: PlatformRecord>(
+        &mut self,
+        _: &R::Permit,
+        record: R,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+    {
+        self.inner.put_platform_record::<R>(record)
+    }
+
+    /// The platform's own record under `key`, tracked like any other read.
+    #[doc(hidden)]
+    pub fn platform_record<R: PlatformRecord>(
+        &mut self,
+        _: &R::Permit,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        self.inner.record::<R>(key)
     }
 
     /// Writes declared expiring keyed record `record` with explicit expiry
@@ -205,6 +233,16 @@ impl crate::write::DraftCore<'_> {
         record: R,
     ) -> Result<(), Error> {
         let home = self.home(R::ROW_NAME)?;
+        let (key, row) = home.keyed(record.into_slots()?)?;
+        self.keyed(&home, &key, Some(row))
+    }
+
+    pub(super) fn put_platform_record<R: PlatformRecord>(
+        &mut self,
+        record: R,
+    ) -> Result<(), Error> {
+        let home = self.core.lowered.home(R::ROW_NAME)?.clone();
+        self.admit_durable_place(R::ROW_NAME, home.key.is_some())?;
         let (key, row) = home.keyed(record.into_slots()?)?;
         self.keyed(&home, &key, Some(row))
     }
@@ -394,6 +432,11 @@ impl crate::write::DraftCore<'_> {
     /// branch, or by a writer without `Write` on the branch from now until
     /// the commit seals.
     pub(super) fn admit_durable(&mut self, name: &'static str, keyed: bool) -> Result<(), Error> {
+        self.admit_durable_place(name, keyed)?;
+        self.require_tracked(Ability::Write)
+    }
+
+    fn admit_durable_place(&mut self, name: &'static str, keyed: bool) -> Result<(), Error> {
         if self.tx.is_merging() {
             return Err(Error::unsupported(
                 name,
@@ -408,7 +451,7 @@ impl crate::write::DraftCore<'_> {
         {
             self.core.require_live(branch)?;
         }
-        self.require_tracked(Ability::Write)
+        Ok(())
     }
 }
 

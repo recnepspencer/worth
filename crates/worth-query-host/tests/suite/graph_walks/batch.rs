@@ -1,4 +1,5 @@
 //! One projection per distinct visible target, with per-source attribution.
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_decl::{BoundedString, WorthProjection, WorthRelation};
 use worth_query_host::{Error, Reading, ScopeKey};
 
@@ -176,7 +177,7 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
         reader
             .pin()
             .unwrap()
-            .produce::<Degree>(Reading::whole_tables(b"degree"), |c| {
+            .ask_once::<Degree>(Reading::whole_tables(b"degree"), |c, _| {
                 let batch = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
                 Ok(u64::try_from(c.project_many::<Label>(batch.unique_targets())?.len()).unwrap())
             })
@@ -195,12 +196,12 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
     let pin = reader.pin().unwrap();
     let rows = [v[0].id()];
     let limited = Reading::for_rows(b"named", &rows);
-    let refused = pin.produce::<Degree>(limited, |c| {
+    let refused = pin.ask_once::<Degree>(limited, |c, _| {
         c.project_many::<Label>(&v)?;
         Ok(0)
     });
     assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
-    let refused = pin.produce::<Degree>(limited, |c| {
+    let refused = pin.ask_once::<Degree>(limited, |c, _| {
         c.neighbors_in_many::<Link, Label>(&[v[0]], 1)?;
         Ok(0)
     });
@@ -216,7 +217,7 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
         let ids = [v[0].id()];
         let reading = Reading::for_relation_owners(Link::RELATION, &ids).inputs(b"degree");
         let pin = reader.pin().unwrap();
-        let refused = home.produce_persisted::<Degree>(&pin, reading, |c| {
+        let refused = home.save::<Degree>(&pin, reading, |c, _| {
             c.neighbors_many::<Link, Label>(&[v[0], v[1]], 5)?;
             Ok(0)
         });
@@ -224,7 +225,7 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
         let calls = std::cell::Cell::new(0);
         let read = || {
             let value = home
-                .produce_persisted::<Degree>(&reader.pin().unwrap(), reading, |c| {
+                .save::<Degree>(&reader.pin().unwrap(), reading, |c, _| {
                     calls.set(calls.get() + 1);
                     let out = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
                     let incoming = c.neighbors_in_many::<Link, Label>(&[v[0]], 5)?;
@@ -292,7 +293,7 @@ fn a_high_degree_projection_moves_its_owners() {
         reader
             .pin()
             .unwrap()
-            .produce::<Degree>(Reading::for_rows(b"direct", &ids), |c| {
+            .ask_once::<Degree>(Reading::for_rows(b"direct", &ids), |c, _| {
                 Ok(u64::from(c.exists(owner)?))
             })
             .unwrap()
@@ -302,19 +303,22 @@ fn a_high_degree_projection_moves_its_owners() {
         reader
             .pin()
             .unwrap()
-            .produce::<Degree>(Reading::for_relation_owners(Link::RELATION, &ids), |c| {
-                runs.set(1);
-                Ok(c.neighbors::<Link>(loner, 1)?.len() as u64)
-            })
+            .ask_once::<Degree>(
+                Reading::for_relation_owners(Link::RELATION, &ids),
+                |c, _| {
+                    runs.set(1);
+                    Ok(c.neighbors::<Link>(loner, 1)?.len() as u64)
+                },
+            )
             .unwrap();
         runs.get()
     };
     assert_eq!(alone(), 1);
     let projected = || {
-        home.produce_persisted::<Degree>(
+        home.save::<Degree>(
             &reader.pin().unwrap(),
             Reading::for_relation_owners(Link::RELATION, &ids),
-            |c| {
+            |c, _| {
                 let batch = c.neighbors_many::<Link, Label>(&[owner], 1)?;
                 Ok(u64::from(
                     batch.target(hub).unwrap().label.as_str() == "after",
@@ -345,16 +349,16 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
             let pin = reader.pin().unwrap();
             let reading = Reading::for_relation_owners(Link::RELATION, &ids);
             if batch {
-                pin.produce::<Degree>(reading, |c| {
+                pin.ask_once::<Degree>(reading, |c, _| {
                     Ok(u64::from(
                         c.neighbors_many::<Link, Label>(&[v[0]], 1)?.truncated(),
                     ))
                 })
                 .unwrap()
             } else {
-                pin.produce::<Degree>(
+                pin.ask_once::<Degree>(
                     Reading::for_relation_owners(Link::RELATION, &[v[0].id(), v[2].id()]),
-                    |c| Ok(c.neighbors::<Link>(v[0], 1)?.len() as u64),
+                    |c, _| Ok(c.neighbors::<Link>(v[0], 1)?.len() as u64),
                 )
                 .unwrap()
             }
@@ -378,7 +382,7 @@ fn a_named_answer_is_caused_by_the_neighbours_projected_in_either_direction() {
     });
     let pin = reader.pin().unwrap();
     let reading = Reading::whole_tables(b"named").publishes(v[3], Node::LABEL);
-    home.produce_persisted::<Degree>(&pin, reading, |c| {
+    home.save::<Degree>(&pin, reading, |c, _| {
         c.neighbors_many::<Link, Label>(&v[..1], 5)?;
         c.neighbors_in_many::<Link, Label>(&v[..1], 5)?;
         Ok(2)

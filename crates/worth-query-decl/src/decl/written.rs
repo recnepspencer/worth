@@ -41,7 +41,7 @@ pub fn admit_written(
     })?;
     if cycle {
         let name = fields.get(field).map_or("", FieldDecl::name);
-        return Err(FormulaRefusal::whole(format!(
+        return Err(FormulaRefusal::cycle(format!(
             "a cycle: the formula of `{name}` reads its own value through other formulas"
         )));
     }

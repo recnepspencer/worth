@@ -214,6 +214,15 @@ where
     type Ref = <R::Kind as sealed::Reference<R>>::Handle;
 }
 
+/// A producer whose undecided rows stay visible as gaps, with its refusal.
+// v2-guard: law-trait
+pub trait WitnessedProducer: 'static {
+    const NAME: &'static str;
+    /// Why the callback leaves a row undecided.
+    type Refusal: crate::ProducerRefusal;
+}
+
 pub type EndRef<E> = <E as JoinEnd>::Ref;
 pub type OpenOf<R> = <R as WorthSettledRow>::Open;
-pub type DetailOf<R> = <R as WorthSettledRow>::Detail;
+pub type DetailOf<R> = <<R as WorthSettledRow>::Detail as DetailPayload>::Computed;
+pub type DetailRefusalOf<R> = <<R as WorthSettledRow>::Detail as DetailPayload>::Refusal;

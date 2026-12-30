@@ -1,7 +1,7 @@
 //! A price that cannot be computed, and the price itself, are told only to
 //! who may read prices.
 use super::*;
-use worth_query_host::{Disclosed, UndecidedReason};
+use worth_query_host::Disclosed;
 
 /// A shop with one pair, and readers of its owners with and without the
 /// right to sensitive fields.
@@ -17,7 +17,7 @@ fn priced(cost: i64) -> (Shop, Vec<EntityRef<Block>>, [Session<Floor>; 2]) {
     (shop, ids, readers)
 }
 
-fn price(session: &Session<Floor>, block: EntityRef<Block>) -> Disclosed<Detailed<i64>> {
+fn price(session: &Session<Floor>, block: EntityRef<Block>) -> Disclosed<Detailed<i64, Unpriced>> {
     let page = session.pin().unwrap().pairs_of::<FindNear>(block).unwrap();
     let rows = page.complete().unwrap();
     rows[0].value(Near::PRICE).unwrap()
@@ -33,7 +33,7 @@ fn a_reader_without_the_right_sees_one_row_whether_its_price_failed_or_not() {
     assert_eq!(price(&paid.2[0], paid.1[0]), Disclosed::Withheld);
     let of = |shop: &(Shop, Vec<_>, [Session<Floor>; 2])| price(&shop.2[1], shop.1[0]);
     assert_eq!(of(&paid), Disclosed::Present(Detailed::Computed(14)));
-    let failed = Detailed::Failed("no price".into());
+    let failed = Detailed::Failed(Unpriced::NoPrice);
     assert_eq!(of(&unpaid), Disclosed::Present(failed));
 }
 
@@ -59,7 +59,7 @@ fn a_pair_that_cannot_be_decided_is_a_gap_and_its_commit_lands() {
             panic!("{gaps:?}")
         };
         assert_eq!(gap.producer, FindNear::NAME);
-        assert_eq!(gap.reason, UndecidedReason::Refused("no load".into()));
+        assert_eq!(gap.refusal::<FindNear>().unwrap(), Some(Unloaded::NoLoad));
     }
     edit(&shop.author, |d| d.set(ids[0], Block::LOAD, 4));
     let (rows, gaps) = near(&reader.pin().unwrap(), ids[1]);
@@ -105,4 +105,53 @@ fn every_reader_is_told_exactly_what_lean_tells_it() {
             "{world:?}"
         );
     }
+}
+
+/// What a reader without the right is told while the price of its one pair
+/// goes through `costs`: every page and frame, each wake, and the work its
+/// own reads are charged.
+fn told_through(costs: [i64; 3]) -> (Vec<String>, usize) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use worth_query_host::CancellationSource;
+    let (shop, ids, [reader, buyer]) = priced(costs[0]);
+    let mut changes = reader.changes().unwrap();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let woken = wakes.clone();
+    changes
+        .on_dirty(move || {
+            woken.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+    let job = reader
+        .compute_job(
+            crate::suite::fixture::budget(1 << 20, 1 << 20),
+            CancellationSource::new().token(),
+        )
+        .unwrap();
+    let mut told = Vec::new();
+    for cost in costs {
+        edit(&shop.author, |d| d.set(ids[0], Block::COST, cost));
+        let expected = match cost {
+            cost if cost < 0 => Detailed::Failed(Unpriced::NoPrice),
+            cost => Detailed::Computed((cost + 2) * 2),
+        };
+        assert_eq!(price(&buyer, ids[0]), Disclosed::Present(expected));
+        let page = near(&reader.pin().unwrap(), ids[0]);
+        assert_eq!((page.0.len(), page.1.len()), (1, 0));
+        let (read, work) = job
+            .run(|ctx| Ok(near(ctx.snapshot(), ids[0]).0.len()))
+            .unwrap();
+        told.push(format!(
+            "{page:?} {:?} {read} {work:?}",
+            changes.poll().unwrap()
+        ));
+    }
+    (told, wakes.load(Ordering::Relaxed))
+}
+
+#[test]
+fn a_hidden_refusal_says_nothing_beside_the_open_row_it_details() {
+    let computed = told_through([5, 6, 7]);
+    assert_eq!(told_through([-1, -2, -3]), computed);
+    assert_eq!(told_through([5, -1, 7]), computed);
 }

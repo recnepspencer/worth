@@ -186,8 +186,13 @@ fn reverse_edge_on_an_unranked_owner_exposes_the_sibling_write() {
 fn a_reverse_range_cannot_admit_a_later_writer() {
     let result = exercise(Read::Later, false, false);
     assert!(
-        matches!(&result, Err(Error::ProducerRefused { reason })
-        if reason.as_ref() == "read outside the strict rank prefix"),
+        matches!(
+            &result,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutOfOrder,
+                ..
+            })
+        ),
         "{result:?}"
     );
 }

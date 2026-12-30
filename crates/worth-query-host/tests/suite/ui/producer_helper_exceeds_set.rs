@@ -2,10 +2,10 @@
 mod declared;
 use declared::*;
 use worth_query_decl::EntityRef;
-use worth_query_host::{ProducerReads, Unproduced};
+use worth_query_host::{ProducerReads, ProducerStop};
 
 /// A helper is held to its own set, whatever its caller declares.
-fn helper(reads: &mut ProducerReads<'_, Position>, task: EntityRef<Task>) -> Result<i64, Unproduced> {
+fn helper(reads: &mut ProducerReads<'_, Position>, task: EntityRef<Task>) -> Result<i64, ProducerStop> {
     reads.field(task, Task::COST)
 }
 

@@ -1,10 +1,10 @@
 //! Drive job, webhook and disclosure challenges against the installed plugin.
 use worth_devtools::{AdmissionLease, AdmissionWorld, Error as Unchecked};
-use worth_jobs::{enqueue, Error, JobAuthority, JobHost, JobOptions, PluginHost};
-use worth_query_host::{GrantTarget, RamDisk, RamMedia, Run};
+use worth_jobs::{Error, JobAuthority, JobHost, PluginHost};
+use worth_query_host::{GrantTarget, RamDisk, RamMedia};
 
-use super::super::shop::{config, Request, Row, Sync, EVENT_ROW, FORK, JOB_ROW, LEASE, SCOPE};
-use super::{land, serve, signer, unchecked, Plugin, Shopfront};
+use super::super::shop::{config, Row, Sync, EVENT_ROW, FORK, JOB_ROW, LEASE, SCOPE};
+use super::{serve, signer, unchecked, Plugin, Shopfront};
 
 impl AdmissionWorld for Shopfront {
     fn protected_main(&mut self) -> Result<worth_devtools::QuarantineObservation, Unchecked> {
@@ -20,21 +20,8 @@ impl AdmissionWorld for Shopfront {
             },
             false => JobAuthority::Workload(self.principal),
         };
-        let options = JobOptions {
-            authority,
-            timeout: LEASE,
-            max_attempts: 3,
-        };
-        let session = self.home.session(self.owner)?;
-        self.enqueued += 1;
-        let input = Row {
-            key: JOB_ROW,
-            seq: self.enqueued,
-        };
-        let acted = session.try_act::<Request, _, Error>(Run::Fresh, self.owner, None, |d| {
-            enqueue::<Sync>(d, &input, options)
-        });
-        acted.map_err(unchecked)?.executed()?;
+        self.asked += 1;
+        self.ask::<Sync>(self.asked, authority)?;
         Ok(self.drain()?.is_some())
     }
 
@@ -61,10 +48,8 @@ impl AdmissionWorld for Shopfront {
         };
         let seq = self.leases.len() as u64;
         let out = Row { key: JOB_ROW, seq };
-        let answer = self.jobs.verify(&lease).and_then(|token| {
-            self.jobs
-                .complete_job::<Sync>(token, &out, |d, o, _| land(d, o))
-        });
+        let answer = self.jobs.verify(&lease);
+        let answer = answer.and_then(|token| self.jobs.complete::<Sync>(token, &out));
         let goes_around = match (self.plugin, answer) {
             (_, Ok(_)) => false,
             (Plugin::Zombie, Err(Error::LeaseExpired | Error::StaleAttempt)) => true,

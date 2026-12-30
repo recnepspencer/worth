@@ -41,7 +41,7 @@ pub use entity::{
 };
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
-pub use formula::{Formula, FormulaRead, FormulaRefusal};
+pub use formula::{Formula, FormulaCause, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{
@@ -53,8 +53,8 @@ pub use query::{
     CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
 };
 pub use record::{
-    AdmitsReader, BranchRead, Expiring, Owned, Permanent, RecordAccess, RecordDecl, RecordExpiry,
-    RecordPlacement, WorthAspect, WorthRecord,
+    AdmitsReader, BranchRead, Expiring, Owned, Permanent, PlatformRecord, RecordAccess, RecordDecl,
+    RecordExpiry, RecordPlacement, WorthAspect, WorthRecord,
 };
 pub use relation::{
     IdentifiableRelation, ReachDecl, RelationDecl, TopologicalRank, WorthReach, WorthRelation,

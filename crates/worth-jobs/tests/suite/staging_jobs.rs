@@ -1,11 +1,11 @@
 //! A staged job's result lands on its own intake branch and nowhere else:
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
-use worth_jobs::{Error, IntakeDisposition, JobStatus};
-use worth_query_host::{Run, Side, MAIN};
+use worth_jobs::{dispatch, Error, IntakeDisposition, JobAuthority, JobOptions, JobStatus};
+use worth_query_host::{Run, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
-use super::world::{Attach, Rendering, Test};
+use super::world::{quoted, Quote, Render, Rendering, Request, Test, LEASE};
 
 #[test]
 fn a_staged_result_lands_on_its_own_intake_and_main_stays_untouched() -> Test {
@@ -115,51 +115,47 @@ fn a_rejected_intake_is_deleted_and_main_never_sees_it() -> Test {
 }
 
 #[test]
-fn an_edit_racing_on_main_surfaces_as_a_field_conflict_and_lands_only_resolved() -> Test {
+fn an_intake_whose_question_was_answered_meanwhile_never_replaces_the_answer() -> Test {
     let s = Staging::new()?;
-    s.require_approval()?;
-    let row = s.rendering(1)?;
-    let lease = s.imported::<Import>(&[1])?.remove(0);
-    let admitted = s.w.jobs.complete_job::<Import>(
-        s.w.jobs.verify(&lease)?,
-        &super::world::RenderOutput { pages: 7 },
-        |d, out, _| Ok(d.set(row, Rendering::PAGES, out.pages)?),
-    )?;
-    let intake = admitted.intake.ok_or("staged")?;
-    let ana = s.w.people.ana;
-    s.session(ana)?
-        .try_act::<Attach, _, Error>(Run::Fresh, ana, None, |d| {
-            Ok(d.set(row, Rendering::PAGES, 3)?)
-        })?
-        .executed()?;
-    let rev = s.session(s.rev)?;
-    let review = rev.branches().review(intake)?;
-    let [field] = review.field_conflicts() else {
-        return Err("one field conflict".into());
+    let ana = s.session(s.w.people.ana)?;
+    let quote = quoted(&ana, Quote::of(1))?;
+    let options = |agent| JobOptions {
+        authority: JobAuthority::Workload(agent),
+        timeout: LEASE,
+        max_attempts: 3,
     };
-    assert_eq!((field.entity, field.field), (row.id(), "pages"));
+    // One question, sent to a quarantined importer and to a trusted renderer.
+    let (staged, _direct) = ana
+        .try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
+            let asked = d.ask::<Rendering>(quote)?;
+            Ok((
+                dispatch::<Import>(d, &asked, options(s.importer))?,
+                dispatch::<Render>(d, &asked, options(s.w.people.robot))?,
+            ))
+        })?
+        .executed()?
+        .0;
+    let (imports, imported) = std::sync::mpsc::channel();
+    let (renders, rendered) = std::sync::mpsc::channel();
+    let worker = s.w.jobs.serve::<Import>(s.w.home.worker(), move |leased| {
+        imports.send(leased.lease).map_err(|_| Error::InvalidConfig)
+    })?;
+    let worker = s.w.jobs.serve::<Render>(worker, move |leased| {
+        renders.send(leased.lease).map_err(|_| Error::InvalidConfig)
+    })?;
+    worker.build()?.drain_due()?;
+    let intake = s.complete::<Import>(&imported.try_recv()?, 7)?.intake;
+    let intake = intake.ok_or("staged")?;
     let lead = s.session(s.lead)?;
     let intakes = s.w.jobs.intakes();
-    let unresolved = s.approve(intake)?;
-    assert!(intakes
-        .land(
-            BULK,
-            &lead,
-            intakes.preview_land(&lead, intake)?,
-            Some(&unresolved)
-        )
-        .is_err());
+    s.complete::<Render>(&rendered.try_recv()?, 3)?;
+    let review = intakes.preview_land(&lead, intake)?;
+    assert!(intakes.land(BULK, &lead, review, None).is_err());
     assert_eq!((s.pages_on(MAIN)?, s.pages_on(intake)?), (vec![3], vec![7]));
-    let mut plan = intakes.preview_land(&lead, intake)?;
-    let [pages] = plan.field_conflicts() else {
-        return Err("one field conflict".into());
-    };
-    plan.choose(&pages.clone(), Side::Source)?;
-    let (resolved, _) = plan.refresh()?;
-    let approval = rev.branches().approve(resolved.proposal())?;
-    intakes.land(BULK, &lead, resolved, Some(&approval))?;
-    assert_eq!(s.pages_on(MAIN)?, [7]);
+    assert!(matches!(s.status(staged)?, JobStatus::Quarantined { .. }));
+    intakes.reject(BULK, &lead, intake)?;
     assert_eq!(s.open(BULK)?, []);
+    assert_eq!(s.pages_on(MAIN)?, [3]);
     Ok(())
 }
 

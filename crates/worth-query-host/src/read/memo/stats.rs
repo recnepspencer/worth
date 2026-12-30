@@ -47,6 +47,7 @@ impl crate::home::Core {
         snapshot: &crate::read::PinnedCore,
         reading: Option<Reading<'_>>,
     ) -> Result<ProducerStats, Error> {
+        self.lowered.settlement.check()?;
         let decl = super::keys::fresh_producer(W::PRODUCER)?;
         let pinned = snapshot.pinned()?;
         if !Arc::ptr_eq(self, &pinned.core) {
@@ -54,7 +55,7 @@ impl crate::home::Core {
         }
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = selection(pinned, decl, &disclosure, reading.as_ref())?;
-        Ok(*self.memo.lock()?.samples.entry(key).or_default())
+        Ok(self.memo.lock()?.samples.sample(key))
     }
 }
 
@@ -65,20 +66,45 @@ pub(super) fn record(
     reading: &Reading<'_>,
     from: Option<CommitId>,
 ) -> Result<(), Error> {
+    let hit = from.is_some();
+    let skipped = from.is_some_and(|commit| commit != pinned.commit());
+    count(pinned, decl, disclosure, reading, |stats| {
+        stats.executions += u64::from(!hit);
+        stats.memo_misses += u64::from(!hit && !decl.requires_fresh_occurrence());
+        stats.memo_hits += u64::from(hit);
+        stats.footprint_skips += u64::from(skipped);
+    })
+}
+
+fn count(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    disclosure: &MemoDisclosure,
+    reading: &Reading<'_>,
+    event: impl Fn(&mut ProducerStats),
+) -> Result<(), Error> {
     let mut memo = pinned.core.memo.lock()?;
     if memo.samples.is_empty() {
         return Ok(());
     }
-    let hit = from.is_some();
-    let skipped = from.is_some_and(|commit| commit != pinned.commit());
     let key = selection(pinned, decl, disclosure, Some(reading))?;
     for digest in [None, key.3] {
         if let Some(stats) = memo.samples.get_mut(&(key.0, key.1, key.2, digest)) {
-            stats.executions += u64::from(!hit);
-            stats.memo_misses += u64::from(!hit && !decl.requires_fresh_occurrence());
-            stats.memo_hits += u64::from(hit);
-            stats.footprint_skips += u64::from(skipped);
+            event(stats);
         }
     }
     Ok(())
+}
+
+/// Counts a callback a preview completed. It takes up and leaves no counted
+/// answer of the home.
+pub(super) fn previewed(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    disclosure: &MemoDisclosure,
+    reading: &Reading<'_>,
+) -> Result<(), Error> {
+    count(pinned, decl, disclosure, reading, |stats| {
+        stats.preview_executions += 1;
+    })
 }

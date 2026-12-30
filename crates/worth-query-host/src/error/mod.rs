@@ -1,19 +1,24 @@
 //! The one refusal type of the front door. Every dependency's refusal is
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
+mod answer;
 mod convert;
 mod kind;
+mod refused;
 mod spec;
 mod unknown;
 
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId};
+use worth_relational::Stop;
 
+pub use answer::AnswerRefusal;
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
 
 pub use kind::CursorRefusal;
+pub use refused::RefusedProducer;
 
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
@@ -53,6 +58,9 @@ pub enum Error {
     Authz(Box<worth_authz::Error>),
     /// Work stopped: cancelled, timed out or over budget.
     Exec(worth_exec::Error),
+    /// A stop ended a demand this caller passed on. The job or commit it
+    /// ran under answers with the stop's own ceiling.
+    DemandStopped(worth_exec::ExecutionStop),
     /// The program declares something this front door cannot lower yet.
     Unsupported {
         item: &'static str,
@@ -156,9 +164,21 @@ pub enum Error {
     /// The canonical encoding of a question exceeds 4096 bytes.
     QuestionTooLarge,
     /// A required producer refused the inputs a commit gave it, so the
-    /// whole commit was refused.
-    ProducerRefused {
-        reason: Box<str>,
+    /// whole commit was refused. [`RefusedProducer::of`] opens the evidence.
+    ProducerRefused(Box<RefusedProducer>),
+    /// A producer broke its declaration or the platform's contract, which no
+    /// change of the batch answers. `producer` is the row for a field the
+    /// platform derives.
+    ProducerDefect {
+        producer: &'static str,
+        subject: EntityId,
+        defect: crate::ProducerDefect,
+    },
+    /// The formula of a derived field has no value over the committed row.
+    DerivedField {
+        row: &'static str,
+        field: &'static str,
+        cause: worth_query_decl::FormulaCause,
     },
     /// No receipt answers a keyed run's key, and the key was issued before
     /// the retention watermark: a retired receipt may have, so the run is
@@ -199,6 +219,12 @@ pub enum Error {
     EffectHandler {
         reason: Box<str>,
     },
+    /// The question behind this answer row no longer stands, or its value
+    /// was already supplied. A reader who may not see the row is told
+    /// [`Self::NotFound`] instead.
+    AnswerClosed(EntityId),
+    /// The answer's installed check refused the supplied value.
+    AnswerRefused(Box<AnswerRefusal>),
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -223,6 +249,7 @@ impl fmt::Display for Error {
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
+            Self::DemandStopped(stop) => write!(f, "execution stopped: {stop:?}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
             Self::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
@@ -233,6 +260,8 @@ impl fmt::Display for Error {
             Self::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
             Self::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
+            Self::AnswerClosed(row) => write!(f, "{row} no longer waits for this answer; ask the question again"),
+            Self::AnswerRefused(refusal) => refusal.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::ReleaseUnavailable => f.write_str("release unavailable"),
@@ -259,7 +288,9 @@ impl fmt::Display for Error {
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
             Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
-            Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
+            Self::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with RefusedProducer::of", refused.producer(), refused.subject()),
+            Self::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {subject}: {defect:?}"),
+            Self::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
@@ -304,15 +335,20 @@ impl std::error::Error for Error {
 }
 
 impl Error {
-    /// The execution stop this refusal is, apart from any domain refusal.
-    pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+    /// What interrupted the attempt before it had an answer, apart from any
+    /// refusal: a request cancelled, timed out or over budget, or storage
+    /// that could not be read.
+    pub fn interruption(&self) -> Option<Stop> {
         if let Self::Exec(error) = self {
-            return Some(error.stop());
+            return Some(Stop::Execution(error.stop()));
+        }
+        if let Self::DemandStopped(stop) = self {
+            return Some(Stop::Execution(*stop));
         }
         if let Self::Relational(error) = self {
-            return error.stop();
+            return error.interruption();
         }
-        None
+        matches!(self, Self::Store(_)).then_some(Stop::Storage)
     }
 
     pub(crate) fn unsupported(item: &'static str, why: &'static str) -> Self {

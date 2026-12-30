@@ -64,7 +64,7 @@ pub struct FitCheck {
     pub right: EntityRef<PartnerPart>,
     pub margin_um: i64,
     #[worth(sensitive)]
-    pub mitigation_cost: Detailed<i64>,
+    pub mitigation_cost: Detailed<i64, NoRefusal>,
 }
 
 #[derive(worth_query_decl::WorthReads)]

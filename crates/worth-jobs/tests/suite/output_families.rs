@@ -1,23 +1,73 @@
-//! Real packed admission, keyed class children, storage and crash recovery.
+//! Real packed admission, keyed part rows, storage and crash recovery.
 mod limits;
 mod manifest;
+use super::input_blobs::Restricted;
 use super::staging_world::{Staging, BULK};
-use super::world::{Attach, RenderInput, Request, StageAttach, Test, LEASE, RENDER_PURPOSE, SCOPE};
+use super::worker_control::Artifact;
+use super::world::{files, Desk, Edit, Quote, Sheet, Test, LEASE, RENDER_PURPOSE, SCOPE};
 use worth_jobs::{
-    enqueue, pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyJob, FamilyLimits,
-    FamilyManifest, JobBlob, JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease,
-    WorthJob,
+    pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits, JobBlob,
+    JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{BlobField, EntityRef, InlineBytes, WorthQuery, WorthSchema};
-use worth_query_host::{PurposeId, ReclaimLimits, Run, ScopeKey, SnapshotRead};
+use worth_query_decl::{
+    BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
+    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    AnswerQuestion, AnswerRejection, Confined, PurposeId, ReclaimLimits, Run, Session, Standing,
+    UploadedParts, Work,
+};
 
-type Body = InlineBytes<4194304>;
+pub(super) type Body = InlineBytes<4194304>;
 
+/// What a solver is told: the tiles to solve, over the quote's files.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "desk.cells")]
+pub struct Cells {
+    pub keys: Vec<u64>,
+    pub files: Vec<BlobField<Sheet>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "desk.solve_refusal")]
+pub enum Flawed {
+    #[worth(say = "the solution is inactive")]
+    Inactive,
+    #[worth(say = "tile {key} holds nothing")]
+    Hollow { key: u64 },
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.grid", evaluation = fresh, output = Cells, refusal = Flawed,
+        reads(Quote::{WANTED, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
+        memo(Quote::WANTED, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
+        Restricted::DATA))]
+pub struct Grid;
+
+impl AnswerQuestion<Desk> for Grid {
+    type Subject = Quote;
+    fn evaluate(
+        r: &Confined<'_, Desk>,
+        quote: EntityRef<Quote>,
+    ) -> Result<Cells, worth_query_host::Error> {
+        let wanted = r.field(quote, Quote::WANTED)?.present();
+        let wanted = wanted.ok_or(worth_query_host::Error::NotFound(quote.id()))?;
+        Ok(Cells {
+            files: files(r, quote)?,
+            keys: wanted.tiles,
+        })
+    }
+}
+
+/// A solved field, whose tiles come with it.
 #[derive(WorthSchema)]
-#[worth(entity = "desk.field", family = Tile)]
+#[worth(entity = "desk.field", answers = Grid)]
 pub struct Field {
-    pub manifest: FamilyManifest,
-    pub active: bool,
+    pub quote: EntityRef<Quote>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Grid>,
+    #[worth(answer = job)]
+    pub active: Option<bool>,
 }
 
 #[derive(WorthSchema)]
@@ -29,8 +79,34 @@ pub struct Tile {
     pub data: Option<BlobField<Body>>,
 }
 
+impl FamilyAnswer for Field {
+    type Part = Tile;
+    fn layout(cells: &Cells) -> Result<Vec<PartLayout<Tile>>, worth_query_decl::Error> {
+        Ok(cells.keys.iter().map(|&key| (key, ())).collect())
+    }
+}
+
+/// The desk's check of a field: it is active and no tile of it is hollow.
+pub(super) fn tiled(
+    active: bool,
+    parts: &UploadedParts<'_, Field>,
+    work: &Work,
+) -> Result<(), AnswerRejection<Flawed>> {
+    if !active {
+        return Err(AnswerRejection::refused(Flawed::Inactive));
+    }
+    // Only the shortest payloads can be empty, so only those are opened.
+    for (key, _) in parts.entries().filter(|(_, bytes)| *bytes < 16) {
+        let tile = parts.open(key, work)?;
+        if tile.is_none_or(|tile| tile.as_bytes().is_empty()) {
+            return Err(AnswerRejection::refused(Flawed::Hollow { key }));
+        }
+    }
+    Ok(())
+}
+
 #[derive(WorthQuery)]
-#[worth(query = "desk.fields", from = Field, ability = Read, order_by(active))]
+#[worth(query = "desk.fields", from = Field, ability = Read, order_by(quote))]
 pub struct Fields;
 
 #[derive(WorthQuery)]
@@ -43,7 +119,6 @@ impl WorthJob for Solve {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const MAX_BLOB_CHUNK_BYTES: usize = 64 << 20;
     const LIMITS: JobLimits = JobLimits {
         max_staged_blobs: 40,
         max_staged_bytes: (1 << 30) + 65536,
@@ -54,9 +129,7 @@ impl WorthJob for Solve {
         }),
         ..JobLimits::DEFAULT
     };
-    type Input = Vec<u64>;
-    type Output = bool;
-    type Admit = Attach;
+    type Answer = Field;
 }
 
 pub struct ImportField;
@@ -65,9 +138,8 @@ impl WorthJob for ImportField {
     const OPERATION: u64 = 2;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(BULK);
-    const MAX_INPUT_BLOBS: usize = 1;
-    const MAX_BLOB_CHUNK_BYTES: usize = 4096;
     const LIMITS: JobLimits = JobLimits {
+        max_upload_bytes: 4096,
         family: Some(FamilyLimits {
             max_parts: 3,
             max_part_bytes: 20,
@@ -75,71 +147,43 @@ impl WorthJob for ImportField {
         }),
         ..JobLimits::DEFAULT
     };
-    type Input = RenderInput;
-    type Output = bool;
-    type Admit = StageAttach;
-
-    fn admit_answer(
-        _: &RenderInput,
-        active: &bool,
-        _: &worth_jobs::JobBlobs,
-        _: &worth_query_host::Work,
-    ) -> Result<(), Error> {
-        if !active {
-            return Err(Error::ManifestRefused);
-        }
-        Ok(())
-    }
+    type Answer = Field;
 }
 
-impl FamilyJob for Solve {
+/// Asks for a field, whose tiles come with it, and sets no limits for them.
+pub struct Unlimited;
+impl WorthJob for Unlimited {
+    const DESTINATION: u64 = Solve::DESTINATION;
+    const OPERATION: u64 = 3;
+    const PURPOSE: PurposeId = RENDER_PURPOSE;
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     type Answer = Field;
-    fn scope(_: &Vec<u64>) -> ScopeKey {
-        SCOPE
-    }
-    fn layout(keys: &Vec<u64>) -> Result<Vec<(u64, ())>, Error> {
-        Ok(keys.iter().map(|&key| (key, ())).collect())
-    }
-    fn answer(_: &Vec<u64>, active: &bool, manifest: FamilyManifest) -> Result<Field, Error> {
-        Ok(Field {
-            manifest,
-            active: *active,
-        })
-    }
 }
 
-impl FamilyJob for ImportField {
-    type Answer = Field;
-    fn scope(_: &RenderInput) -> ScopeKey {
-        SCOPE
-    }
-    fn layout(input: &RenderInput) -> Result<Vec<(u64, ())>, Error> {
-        Ok(vec![(input.quote, ()), (input.quote + 1, ())])
-    }
-    fn answer(_: &RenderInput, active: &bool, manifest: FamilyManifest) -> Result<Field, Error> {
-        Ok(Field {
-            manifest,
-            active: *active,
-        })
+/// A quote asking for the tiles `keys`.
+fn grid(keys: &[u64]) -> Quote {
+    Quote {
+        wanted: keys.to_vec().into(),
+        ..Quote::of(1)
     }
 }
 
 fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
-    let who = s.w.people.ana;
-    let options = JobOptions {
-        authority: s.w.workload(),
-        timeout: LEASE,
-        max_attempts: 3,
-    };
-    let input = keys.to_vec();
-    s.session(who)?
-        .try_act::<Request, _, Error>(Run::Fresh, who, None, |draft| {
-            enqueue::<Solve>(draft, &input, options)
-        })?
-        .executed()?;
-    let (mut worker, received) = s.worker::<Solve>()?;
-    worker.drain_due()?;
-    Ok(received.try_recv()?)
+    Ok(s.attempted::<Solve>([grid(keys)], s.w.workload(), 3)?
+        .remove(0))
+}
+
+/// The fields solved on `session`'s branch whose question still stands.
+pub(super) fn solved(session: &Session<Desk>) -> Test<Vec<EntityRef<Field>>> {
+    let pin = session.pin()?;
+    let mut fields = Vec::new();
+    for row in pin.query_all(Fields)? {
+        let row = row.id()?;
+        if matches!(pin.standing(row)?, Some(Standing::Current(_))) {
+            fields.push(row);
+        }
+    }
+    Ok(fields)
 }
 
 fn wire(keys: &[u64]) -> Test<Vec<u8>> {
@@ -157,12 +201,8 @@ fn publish(s: &Staging, token: JobLeaseToken, packs: Vec<JobBlob>) -> Test<Entit
 }
 
 fn field(s: &Staging) -> Test<EntityRef<Field>> {
-    Ok(s.session(s.w.people.reader)?
-        .pin()?
-        .query_all(Fields)?
-        .first()
-        .ok_or("no owner")?
-        .id()?)
+    let fields = solved(&s.session(s.w.people.reader)?)?;
+    Ok(*fields.first().ok_or("no owner")?)
 }
 
 fn intake(
@@ -176,15 +216,7 @@ fn intake(
     let branch = receipt.intake.ok_or("no intake")?;
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(branch)?;
-    Ok((
-        branch,
-        reader
-            .pin()?
-            .query_all(Fields)?
-            .first()
-            .ok_or("no owner")?
-            .id()?,
-    ))
+    Ok((branch, *solved(&reader)?.first().ok_or("no owner")?))
 }
 
 fn stage(s: &Staging, keys: &[u64], per_pack: usize) -> Test<(JobLeaseToken, Vec<JobBlob>)> {
@@ -208,10 +240,8 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
     let pin = s.session(s.w.people.reader)?.pin()?;
     let storage = s.w.home.storage();
     let before = storage.blob_reads();
-    let field = pin.row(id)?;
     assert_eq!(
-        field
-            .manifest
+        pin.manifest(id)?
             .entries()
             .iter()
             .map(|p| p.key)
@@ -247,37 +277,70 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
         let pack = jobs
             .upload::<ImportField>(&jobs.verify(&lease)?, &wire(&[1, 2])?)?
             .0;
-        let complete = |active| {
-            jobs.complete_with::<ImportField>(jobs.verify(&lease)?, &active, Parts::new(vec![pack]))
+        let complete = || {
+            jobs.complete_with::<ImportField>(jobs.verify(&lease)?, &true, Parts::new(vec![pack]))
         };
         let reader = s.session(s.w.people.reader)?;
         assert!(matches!(jobs.status(&reader, job), Err(Error::UnknownJob)));
         if change_before_completion {
             attach(&s.w, MAIN, Some(row), b"changed")?;
-            assert!(matches!(complete(true), Err(Error::JobEnded)));
+            assert!(matches!(complete(), Err(Error::JobEnded)));
             assert!(matches!(s.status(job)?, JobStatus::RefusedAuthority { .. }));
-            assert!(reader.pin()?.query_all(Fields)?.is_empty());
+            assert!(solved(&reader)?.is_empty());
             assert!(reader.pin()?.query_all(Tiles)?.is_empty());
         } else {
-            assert!(matches!(complete(false), Err(Error::ManifestRefused)));
-            let first = complete(true)?;
+            let first = complete()?;
             let intake = first.intake.ok_or("no intake")?;
             let lead = s.session(s.lead)?;
             let intakes = jobs.intakes();
             intakes.land(BULK, &lead, intakes.preview_land(&lead, intake)?, None)?;
+            assert_eq!(solved(&reader)?.len(), 1);
             attach(&s.w, MAIN, Some(row), b"changed")?;
             assert_eq!(
-                complete(true)?,
+                complete()?,
                 JobAdmission {
                     stamp: None,
                     ..first
                 }
             );
-            assert_eq!(reader.pin()?.query_all(Fields)?.len(), 1);
+            assert!(solved(&reader)?.is_empty(), "the edit retired the field");
             assert_eq!(reader.pin()?.query_all(Tiles)?.len(), 2);
         }
         assert!(s.open(BULK)?.is_empty());
     }
+    Ok(())
+}
+
+#[test]
+fn family_answer_job_without_family_limits_is_refused() -> Test {
+    let s = Staging::new()?;
+    let jobs = &s.w.jobs;
+    let options = JobOptions {
+        authority: s.w.workload(),
+        timeout: LEASE,
+        max_attempts: 3,
+    };
+    let asked = s.w.ask::<Unlimited>(grid(&[1]), options);
+    let refused = asked
+        .is_err_and(|error| matches!(error.downcast_ref::<Error>(), Some(Error::InvalidConfig)));
+    assert!(refused, "dispatched");
+    let reader = s.session(s.w.people.reader)?;
+    assert!(reader.pin()?.query_all(Fields)?.is_empty());
+
+    let mounted = jobs.completions().kind::<Unlimited>();
+    assert!(matches!(mounted, Err(Error::InvalidConfig)));
+    let served = jobs.serve::<Unlimited>(s.w.home.worker(), |_| Ok(()));
+    assert!(matches!(served, Err(Error::InvalidConfig)));
+
+    // A live lease does not open the door, and the refusal costs it nothing.
+    let lease = lease(&s, &[1])?;
+    let token = || jobs.verify(&lease);
+    let pack = jobs.upload::<Solve>(&token()?, &wire(&[1])?)?.0;
+    let landed = jobs.complete::<Unlimited>(token()?, &true);
+    assert!(matches!(landed, Err(Error::InvalidConfig)), "{landed:?}");
+    assert!(solved(&reader)?.is_empty());
+    let id = publish(&s, token()?, vec![pack])?;
+    require_family(&reader.pin()?, id)?;
     Ok(())
 }
 
@@ -299,7 +362,7 @@ fn staged_limits_apply_after_unpack_and_survive_landing() -> Test {
     ));
     let (intake, id) = intake(&s, token, pair)?;
     let reader = s.session(s.w.people.reader)?;
-    assert!(!reader.pin()?.exists(id)?);
+    assert!(solved(&reader)?.is_empty());
     let lead = s.session(s.lead)?;
     let intakes = jobs.intakes();
     intakes.land(BULK, &lead, intakes.preview_land(&lead, intake)?, None)?;
@@ -399,9 +462,7 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(intake)?;
     let pin = reader.pin()?;
-    let one = pin
-        .class_child_keyed::<Tile>(id, &1u64.to_le_bytes())?
-        .ok_or("no tile")?;
+    let one = pin.part_ref::<Tile>(id, 1)?;
     let hold = pin.open_blob(one, Tile::DATA)?.ok_or("no blob")?;
     drop(pin);
     drop(reader);
@@ -441,13 +502,13 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     let token = jobs.verify(&signed)?;
     let pack = jobs.upload::<Solve>(&token, &wire(&[1, 2])?)?.0;
     assert!(matches!(
-        jobs.completions().kind::<Solve>(|_, _, _| Ok(())),
+        jobs.completions().kind::<Solve>(),
         Err(Error::InvalidConfig)
     ));
     let routes = jobs.completions().family::<Solve>()?;
     let body = worth_jobs::JobCompletion {
         lease: InlineBytes::try_new(signed.as_bytes().to_vec())?,
-        output: InlineBytes::try_new(Parts::<Field>::new(vec![pack]).encode::<Solve>(&true)?)?,
+        output: InlineBytes::try_new(Parts::<Field>::new(vec![pack]).encode(&true)?)?,
     };
     let bytes = encode_column(&body)?;
     assert!(routes.complete(bytes.as_bytes())?.stamp.is_some());

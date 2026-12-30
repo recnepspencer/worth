@@ -3,6 +3,7 @@
 //! home narrows to its operator ceiling, and a job that ignores a refused
 //! charge still fails. A reading over the rows it names survives an edit
 //! of another row; a whole-table reading of the same table does not.
+use crate::suite::one_job::DemandOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Ability, Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant,
     GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run,
-    ScopeKey, Session, Timestamp, Work, MAIN,
+    ScopeKey, Session, Stop, Timestamp, Work, MAIN,
 };
 
 use super::desk_world::Test;
@@ -88,7 +89,10 @@ fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>
 
 /// The run's refusal, if it refused.
 fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
-    run.err().and_then(|refusal| refusal.stop())
+    match run.err()?.interruption()? {
+        Stop::Execution(stop) => Some(stop),
+        Stop::Storage => None,
+    }
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     };
     let runs = AtomicU64::new(0);
     let read = |reading: Reading<'_>| -> Result<u64, Error> {
-        session.pin()?.produce::<Weight>(reading, |reads| {
+        session.pin()?.ask_once::<Weight>(reading, |reads, _| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(reads.view(named)?.weight)
         })

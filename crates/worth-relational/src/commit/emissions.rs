@@ -10,9 +10,11 @@ mod import;
 pub use import::Remap;
 mod landing;
 mod links;
+pub(super) use links::check_replayed_requests;
 mod names;
 mod reservations;
 mod split;
+mod transfers;
 mod write;
 pub(super) use write::materialize;
 pub(super) mod witnessed;
@@ -42,15 +44,25 @@ fn previous(tx: &mut Tx, writer: RowKey) -> Result<Owned, Error> {
 
 /// The previous complete set, noting the merges its slots have settled.
 fn slots(tx: &mut Tx, writer: RowKey, settled: &mut Settled) -> Result<Owned, Error> {
+    owned_rows(&mut tx.rows, writer, settled)
+}
+
+fn owned_rows(
+    rows: &mut crate::rows::Draft,
+    writer: RowKey,
+    settled: &mut Settled,
+) -> Result<Owned, Error> {
     let mut owned = Owned::new();
-    tx.rows
-        .scan_while(&writer.items_range(), false, |key, cell| {
-            let slot = slot_key(*key, cell, settled)?;
-            if owned.insert(slot, key.item()).is_some() {
-                return Err(Error::Corrupt("duplicate emitted key"));
-            }
-            Ok(true)
-        })?;
+    rows.scan_while(&writer.items_range(), false, |key, cell| {
+        if key.item() == crate::rows::NO_ITEM {
+            return Ok(true);
+        }
+        let slot = slot_key(*key, cell, settled)?;
+        if owned.insert(slot, key.item()).is_some() {
+            return Err(Error::Corrupt("duplicate emitted key"));
+        }
+        Ok(true)
+    })?;
     Ok(owned)
 }
 

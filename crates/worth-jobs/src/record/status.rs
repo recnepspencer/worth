@@ -1,18 +1,23 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{BranchId, CommitId, Derivation, Domain, Value};
+use worth_query_host::{BranchId, CommitId, Derivation, Domain, EntityId, Value};
 
 use crate::{Error, WorthJob};
 
-/// A job's identity binds the origin, kind and unique asking row.
+/// A job's identity binds the origin, its kind and the answer row it was
+/// asked through, so asking again is always another job.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {
-    pub(crate) fn for_row<J: WorthJob>(branch: BranchId, row: [u8; 32]) -> Self {
-        let (branch, destination, operation, row) =
-            worth_query_host::job_identity(branch.get(), J::DESTINATION, J::OPERATION, row);
+    pub(crate) fn for_row<J: WorthJob>(branch: BranchId, row: EntityId) -> Self {
+        let (branch, destination, operation, row) = worth_query_host::job_identity(
+            branch.get(),
+            J::DESTINATION,
+            J::OPERATION,
+            row.to_le_bytes(),
+        );
         Self(
             Derivation::new(Domain::Effect)
                 .fixed(b"worth.jobs.job\0")
@@ -24,7 +29,7 @@ impl JobId {
         )
     }
 
-    /// Persist these bytes to recover the same job, including its input bindings.
+    /// Persist these bytes to recover the same job.
     pub const fn to_bytes(self) -> [u8; 32] {
         self.0
     }
@@ -63,7 +68,7 @@ pub enum IntakeDisposition {
 /// Where a job stands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JobStatus {
-    /// Enqueued; no attempt has been issued a lease.
+    /// Dispatched; no attempt has been issued a lease.
     Pending,
     /// Attempt `attempt` holds the live lease.
     Running {
@@ -97,6 +102,11 @@ pub enum JobStatus {
     RefusedAuthority {
         attempt: u64,
     },
+    /// The answer's check refused attempt `attempt`'s value, for the reason
+    /// [`JobHost::refusal`](crate::JobHost::refusal) tells. No result landed.
+    AnswerRefused {
+        attempt: u64,
+    },
     /// Every attempt or question allowed was spent; inspect `effect_id`
     /// in the home's dead letters.
     DeadLettered {
@@ -117,6 +127,7 @@ impl JobStatus {
             | Self::Cancelled { .. }
             | Self::Completed { .. }
             | Self::RefusedAuthority { .. }
+            | Self::AnswerRefused { .. }
             | Self::DeadLettered { .. } => None,
         }
     }

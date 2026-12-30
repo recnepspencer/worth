@@ -181,7 +181,6 @@ pub(super) fn reconstruct(
     let replay = replay_prefix(
         (base, cut.authority_floor),
         selected,
-        schema,
         &Declarations::installed(schema)?,
         true,
         Some(cut.through),

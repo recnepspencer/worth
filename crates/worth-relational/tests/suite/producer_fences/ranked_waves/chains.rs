@@ -67,7 +67,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
             // Its consumers may start only after it becomes current.
             reads
                 .get(*base, WINNER)?
-                .ok_or_else(|| Unproduced::refused("missing base plan"))?;
+                .ok_or(ProducerDefect::MissingRow)?;
         }
         let owner = reads.get(id, OWNER)?.unwrap();
         let score = reads.get(id, SCORE)?.unwrap();
@@ -88,7 +88,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         if rank != 1 {
             let hits = reads.probe_earlier(owner, GRID, unit_cube(x).0)?;
             if hits.is_empty() {
-                return Err(Unproduced::refused("missing stock"));
+                return Err(refused("missing stock"));
             }
             for hit in hits {
                 let [Value::Int(v), _] = *reads.get(hit, SPAN)?.unwrap() else {

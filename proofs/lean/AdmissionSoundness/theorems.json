@@ -5,6 +5,7 @@
     {"name":"FencedAdmission.landed_intake_answer_holds","type":"∀ (w a live : Bool) (f : FencedAdmission.Frame), FencedAdmission.land w a live f = true → w = true ∧ a = true ∧ FencedAdmission.holds f"},
     {"name":"FencedAdmission.quarantineAtomic","type":"∀ (w a live : Bool) (f : FencedAdmission.Frame), FencedAdmission.publication w a live f = (FencedAdmission.land w a live f, FencedAdmission.land w a live f, FencedAdmission.land w a live f)"},
     {"name":"FencedAdmission.transport_independent","type":"∀ (w a : Bool) (f : FencedAdmission.Frame), FencedAdmission.land w a false f = FencedAdmission.land w a true f"},
+    {"name":"FencedAdmission.an_undone_edit_is_forgotten","type":"∀ (f : FencedAdmission.Frame) (step : Bool), FencedAdmission.applicable (FencedAdmission.undo { f with history := f.history ++ [step] }) = FencedAdmission.applicable f"},
     {"name":"FencedAdmission.answer_vector","type":"FencedAdmission.answerObservations = FencedAdmission.answerVector.toList"},
     {"name":"PluginS8.signed_extension_tamper_rejected","type":"∀ (body signed received : List UInt8), signed ≠ received → PluginS8.verifies body signed received = false"},
     {"name":"PluginS8.extension_vector","type":"[PluginS8.verifies [7] [42] [42], PluginS8.verifies [7] [42] [43]].map Bool.toUInt8 = PluginS8.extensionVector.toList"},

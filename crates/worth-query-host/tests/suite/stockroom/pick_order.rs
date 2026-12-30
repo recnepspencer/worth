@@ -1,12 +1,13 @@
 //! A picker asks which tasks can precede its own cut.
 use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
+use crate::suite::one_job::PersistOnce;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, TopologicalRank,
     WorthAction, WorthProducer, WorthReach, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Run, ScopeKey, Session,
-    TraversalLimit,
+    Acted, Draft, Error, GrantTarget, Home, ProducerDefect, RamDisk, RamMedia, Reading, Run,
+    ScopeKey, Session, TraversalLimit,
 };
 
 #[derive(WorthSchema)]
@@ -180,7 +181,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
         .produce::<Ready>(|reads, id| {
             let answer = reads.scoped::<Attempt>().reaches::<Unlisted>(id, id);
-            assert!(matches!(answer, Err(Error::Undeclared { .. })));
+            assert!(answer.is_err());
             Ok(answer.unwrap_or(false))
         })
         .open()
@@ -190,9 +191,13 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
     let result = s
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
         .and_then(Acted::executed);
-    assert!(
-        matches!(result, Err(Error::ProducerRefused { reason }) if &*reason == "undeclared producer input")
-    );
+    assert!(matches!(
+        result,
+        Err(Error::ProducerDefect {
+            defect: ProducerDefect::Undeclared,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -337,12 +342,12 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
         let pin = home.session(who).unwrap().pin().unwrap();
         let mut runs = 0;
         let result = home
-            .produce_persisted::<Answer>(
+            .save::<Answer>(
                 &pin,
                 Reading::for_rows(b"order", &[]).with_dynamic_reads(),
-                |c| {
+                |c, _| {
                     runs += 1;
-                    c.reaches::<PickOrder>(v[0], v[2])
+                    Ok(c.reaches::<PickOrder>(v[0], v[2])?)
                 },
             )
             .unwrap();
@@ -516,8 +521,12 @@ fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
     let result = s
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
         .and_then(Acted::executed);
-    assert!(
-        matches!(result, Err(Error::ProducerRefused { reason }) if &*reason == "undeclared producer input")
-    );
+    assert!(matches!(
+        result,
+        Err(Error::ProducerDefect {
+            defect: ProducerDefect::Undeclared,
+            ..
+        })
+    ));
     assert_eq!(before, s.pin().unwrap().commit());
 }

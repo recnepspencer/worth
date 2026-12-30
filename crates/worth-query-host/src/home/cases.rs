@@ -20,8 +20,23 @@ pub(crate) struct Cases {
     pub(crate) invalid: Option<&'static str>,
 }
 
-impl Cases {
+/// Everything the opened home runs that its program only declares and no
+/// lowered schema carries.
+#[derive(Default, Clone)]
+pub(crate) struct Installed {
+    pub(crate) cases: Cases,
+    pub(crate) answers: super::AnswerChecks,
+}
+
+impl Installed {
     pub(crate) fn admit(&self, program: &ProgramDecl) -> Result<(), Error> {
+        self.cases.admit(program)?;
+        self.answers.admit(program)
+    }
+}
+
+impl Cases {
+    fn admit(&self, program: &ProgramDecl) -> Result<(), Error> {
         if let Some(name) = self.invalid {
             return Err(Error::unsupported(
                 name,
@@ -74,6 +89,7 @@ impl Core {
         check: bool,
     ) -> Result<CaseReview, Error> {
         let (_, produce) = self
+            .installed
             .cases
             .producers
             .get(action.name())
@@ -88,6 +104,7 @@ impl Core {
         check: bool,
     ) -> Result<CaseReview, Error> {
         let (decl, produce) = self
+            .installed
             .cases
             .producers
             .get(prior.action().name())

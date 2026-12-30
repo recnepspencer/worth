@@ -1,5 +1,6 @@
 //! A warehouse's reorder signal stays public to clerks. Cost never does.
 use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
+use crate::suite::one_job::DemandOnce;
 use std::cell::Cell;
 use worth_query_decl::{
     encode_column, worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Reduced,
@@ -193,9 +194,9 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
         assert_eq!(outside.pin()?.reduced::<OnHand>(&at)?, Reduced::Undisclosed);
         let pin = clerk.pin()?;
         assert_eq!(
-            pin.produce::<CostReading>(Reading::for_rows(b"cost", &[owner.id()]), |c| {
+            pin.ask_once::<CostReading>(Reading::for_rows(b"cost", &[owner.id()]), |c, _| {
                 calls.set(calls.get() + 1);
-                c.reduced::<StockValue>(&at)
+                Ok(c.reduced::<StockValue>(&at)?)
             })?,
             Reduced::Undisclosed
         );
@@ -367,11 +368,11 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
             .executed()?;
         }
         let offer = offered(&mut display);
-        let cost = offer.shown().pin().produce::<CostReading>(
+        let cost = offer.shown().pin().ask_once::<CostReading>(
             Reading::for_rows(b"cost", &[owner.id()]),
-            |c| {
+            |c, _| {
                 calls.set(calls.get() + 1);
-                c.reduced::<StockValue>(&at)
+                Ok(c.reduced::<StockValue>(&at)?)
             },
         )?;
         assert_eq!(cost, Reduced::Complete(ExactSum::of(50)));
@@ -433,9 +434,9 @@ fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
     for end in [1_000_004, 1_000_002] {
         receipt(&s, owner, end)?;
         let offer = offered(&mut display);
-        let below = offer.shown().pin().produce::<ReorderBadge>(
+        let below = offer.shown().pin().ask_once::<ReorderBadge>(
             Reading::for_rows(b"badge", &[owner.id()]),
-            |c| {
+            |c, _| {
                 calls.set(calls.get() + 1);
                 Ok(c.produced::<BelowReorder, _>(owner)?.unwrap())
             },

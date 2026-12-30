@@ -1,7 +1,7 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
 use worth_query_decl::{Action, Declares, Emits, Entity, Producer, WorthProgram};
-use worth_query_host::{ProducerReads, RowSet, Unproduced};
+use worth_query_host::{ProducerReads, ProducerStop, RowSet};
 
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
@@ -51,7 +51,7 @@ pub(super) fn reserve<
     rows: &mut RowSet<W>,
     area: SpatialBox<2>,
     calls: &Visits,
-) -> Result<u64, Unproduced> {
+) -> Result<u64, ProducerStop> {
     let track = r.field(id, Booking::TRACK)?;
     let mut label = r.field(id, Booking::END)? as u64;
     let rank = r.rank()?.unwrap();
@@ -79,11 +79,11 @@ fn staged(disk: &RamDisk, workers: usize, calls: Visits) -> Home<Schedule> {
     let builder = Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .stage_footprint::<Reserve>(1, |b| spatial(b).into())
-        .produce::<ResolveArea>(|r, id| r.field(id, Booking::AREA));
+        .produce::<ResolveArea>(|r, id| Ok(r.field(id, Booking::AREA)?));
     builder
         .produce_rows::<Reserve>(move |r, id, rows| {
             let area = r.output::<ResolveArea>(id)?.unwrap();
-            reserve(r, id, rows, area, &calls)
+            Ok(reserve(r, id, rows, area, &calls)?)
         })
         .open()
         .unwrap()
@@ -106,7 +106,7 @@ pub(super) fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
     builder
         .produce_rows::<Pocket>(move |r, id, rows| {
             let area = r.field(id, Booking::AREA)?;
-            reserve(r, id, rows, area, &calls)
+            Ok(reserve(r, id, rows, area, &calls)?)
         })
         .open()
         .unwrap()

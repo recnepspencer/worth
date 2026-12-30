@@ -4,7 +4,7 @@ use super::{
     STOP_AFTER_CHILD,
 };
 use crate::suite::fixture::{budget, OWNER};
-use worth_query_host::{CancellationSource, Error, ExecutionStop, RamDisk};
+use worth_query_host::{CancellationSource, Error, ExecutionStop, RamDisk, Stop};
 
 #[test]
 fn ordered_cutoff_matches_the_proved_vectors() {
@@ -91,7 +91,12 @@ fn home_trace_matches_child_cutoff() {
         let value = match result {
             Ok(Answered(n)) => n as i64,
             Err(Error::CyclicProducerDependency) if op == "cycle" => -1,
-            Err(e) if op == "stop" && e.stop() == Some(ExecutionStop::BudgetExceeded) => -1,
+            Err(e)
+                if op == "stop"
+                    && e.interruption() == Some(Stop::Execution(ExecutionStop::BudgetExceeded)) =>
+            {
+                -1
+            }
             other => panic!("unexpected result {other:?}"),
         };
         let runs = runs(&log).len();

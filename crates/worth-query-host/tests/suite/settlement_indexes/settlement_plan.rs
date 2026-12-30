@@ -51,7 +51,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
         builder = match n {
             0 => builder.produce::<A>(move |r, id| {
                 meet();
-                r.field(id, Source::SUPPORT)
+                Ok(r.field(id, Source::SUPPORT)?)
             }),
             1 => builder.produce::<B>(move |r, id| {
                 meet();
@@ -59,7 +59,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
             }),
             2 => builder.produce::<X>(move |r, id| {
                 meet();
-                r.field(id, Source::CALENDAR)
+                Ok(r.field(id, Source::CALENDAR)?)
             }),
             _ => builder.produce::<Y>(move |r, id| {
                 meet();
@@ -132,7 +132,7 @@ fn a_clean_bridge_still_waits() {
             Ok(x + r.output::<B>(id)?.unwrap())
         })
         .produce::<B>(|r, id| Ok(2 * r.output::<A>(id)?.unwrap()))
-        .produce::<A>(|r, id| r.field(id, Source::SUPPORT))
+        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
         .open()
         .unwrap()
         .0;
@@ -318,7 +318,7 @@ fn emitting_cone(workers: usize) -> String {
     let seen = Arc::new(Mutex::new(None));
     let emitted = seen.clone();
     let home = Home::<Parallel>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<A>(|r, id| r.field(id, Source::SUPPORT))
+        .produce::<A>(|r, id| Ok(r.field(id, Source::SUPPORT)?))
         .produce::<B>(move |r, id| {
             if workers == 2 {
                 gate.rendezvous(2);
@@ -343,7 +343,7 @@ fn emitting_cone(workers: usize) -> String {
                 peer.rendezvous(2);
             }
             assert!(emitted.lock().unwrap().replace(id).is_none());
-            r.field(id, Span::LABEL)
+            Ok(r.field(id, Span::LABEL)?)
         })
         .open()
         .unwrap()
@@ -445,7 +445,13 @@ fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
         d.insert(booking(track, 1, 0, 12, 0.1))
     });
     assert!(
-        matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == "undeclared producer input"),
+        matches!(
+            &result,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            })
+        ),
         "{result:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());

@@ -20,8 +20,7 @@ pub struct JobBlob {
     handle: [u8; 32],
 }
 
-/// A transport slot. An ordinary upload has one ticket and no directory.
-/// A pack has exactly one independently held ticket per directory entry.
+/// One staged pack: an independently held ticket per directory entry.
 #[derive(Clone, WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.upload")]
 pub(crate) struct Upload {
@@ -41,25 +40,15 @@ impl Upload {
 }
 
 /// Only the tickets registered by this attempt, read by the admitting draft.
-pub struct JobBlobs {
-    pub(crate) uploads: Vec<Upload>,
+pub(crate) struct JobBlobs {
+    pub uploads: Vec<Upload>,
 }
 
 impl JobBlobs {
-    pub(crate) fn tickets(&self) -> Vec<StagedBlobId> {
+    pub fn tickets(&self) -> Vec<StagedBlobId> {
         self.uploads
             .iter()
             .flat_map(|u| u.tickets.iter().copied())
             .collect()
-    }
-
-    /// Resolve an ordinary upload. Packed tickets can only be spent together.
-    pub fn resolve(&self, blob: JobBlob) -> Result<StagedBlobId, Error> {
-        for upload in &self.uploads {
-            if upload.parts.is_empty() && upload.handle()? == blob {
-                return upload.tickets.first().copied().ok_or(Error::Corrupt);
-            }
-        }
-        Err(Error::LeaseRefused)
     }
 }

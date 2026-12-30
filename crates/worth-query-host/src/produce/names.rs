@@ -7,7 +7,7 @@
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole};
-use worth_relational::{EntityName, NameSelection, ResolvedName, Unproduced};
+use worth_relational::{EntityName, NameSelection, ProducerDefect, ProducerStop, ResolvedName};
 
 use super::reads::Evaluation;
 use worth_query_decl::WorthNamingScheme;
@@ -18,10 +18,10 @@ impl Evaluation<'_, '_, '_> {
     pub(super) fn name_of<S: WorthNamingScheme>(
         &mut self,
         entity: EntityId,
-    ) -> Result<Option<EntityName>, Unproduced> {
+    ) -> Result<Option<EntityName>, ProducerStop> {
         let declared = entity.table() == TableId::derive(S::SCHEME.entity())
             && self.inputs.declared.contains_key(&entity.table());
-        admitted(declared, self.producer)?;
+        admitted(declared)?;
         self.reads.borrow_mut().name_of(entity)
     }
 
@@ -33,7 +33,7 @@ impl Evaluation<'_, '_, '_> {
         &mut self,
         name: EntityName,
         selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Unproduced> {
+    ) -> Result<ResolvedName<EntityId>, ProducerStop> {
         self.resolve_stored_name::<S>(name.id().to_bytes(), selection)
     }
 
@@ -44,14 +44,11 @@ impl Evaluation<'_, '_, '_> {
         &mut self,
         bytes: [u8; 32],
         selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Unproduced> {
+    ) -> Result<ResolvedName<EntityId>, ProducerStop> {
         let name = worth_value::PersistentNameId::from_bytes(bytes);
-        let (declared, producer) = (&self.inputs.declared, self.producer);
+        let declared = &self.inputs.declared;
         let admit = |table: TableId| {
-            admitted(
-                table == TableId::derive(S::SCHEME.entity()) && declared.contains_key(&table),
-                producer,
-            )
+            admitted(table == TableId::derive(S::SCHEME.entity()) && declared.contains_key(&table))
         };
         self.reads
             .borrow_mut()
@@ -66,7 +63,7 @@ impl Evaluation<'_, '_, '_> {
         name: EntityName,
         role: S::Role,
         side: &D,
-    ) -> Result<ResolvedName<EntityId>, Unproduced>
+    ) -> Result<ResolvedName<EntityId>, ProducerStop>
     where
         S: SplitsWith<D>,
         S::Target: WorthEntity,
@@ -75,13 +72,7 @@ impl Evaluation<'_, '_, '_> {
         let scheme = crate::schema::admit_scheme::<S>(&self.inputs.schemes)
             .ok()
             .filter(|_| self.declares::<S::Target>())
-            .ok_or_else(|| {
-                Unproduced::refused(format!(
-                    "producer `{}` resolved a side of naming scheme `{}`, which it does not declare for an entity it reads",
-                    self.producer,
-                    S::SCHEME.name()
-                ))
-            })?;
+            .ok_or(ProducerDefect::Undeclared)?;
         let label = self
             .reads
             .borrow_mut()
@@ -91,11 +82,6 @@ impl Evaluation<'_, '_, '_> {
 }
 
 /// A producer reads names only of rows whose entity it may read.
-fn admitted(declared: bool, producer: &str) -> Result<(), Unproduced> {
-    if declared {
-        return Ok(());
-    }
-    Err(Unproduced::refused(format!(
-        "producer `{producer}` read the name of a row whose entity its `reads` does not declare"
-    )))
+fn admitted(declared: bool) -> Result<(), ProducerDefect> {
+    declared.then_some(()).ok_or(ProducerDefect::Undeclared)
 }

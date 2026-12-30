@@ -1,8 +1,8 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
+    worth_program, BranchAuthorization, EntityRef, NoRefusal, RebacPolicy, WorthAction, WorthProducer,
     WorthSchema,
 };
-use worth_query_host::{Confined, Error, Reading, Work};
+use worth_query_host::{Confined, Demanded, Reading, Work};
 
 #[derive(WorthSchema)]
 #[worth(entity = "fence.part")]
@@ -32,7 +32,7 @@ fn lawful(
     parent: &Confined<'_, Store>,
     work: &Work,
     parts: &[(EntityRef<Part>, [u8; 1])],
-) -> Result<Vec<u64>, Error> {
+) -> Result<Vec<u64>, Demanded<NoRefusal>> {
     parent.produce_ordered::<Count, _>(
         work,
         parts,
@@ -46,7 +46,7 @@ fn parent_reads(
     parent: &Confined<'_, Store>,
     work: &Work,
     parts: &[(EntityRef<Part>, [u8; 1])],
-) -> Result<Vec<u64>, Error> {
+) -> Result<Vec<u64>, Demanded<NoRefusal>> {
     parent.produce_ordered::<Count, _>(
         work,
         parts,

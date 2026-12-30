@@ -4,8 +4,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home,
+    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp,
+    MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -67,13 +68,20 @@ fn marking_one_of_4096_readings() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let pin = editor.pin().unwrap();
-    for &id in ids.iter().take(4096) {
-        pin.produce::<Measure>(Reading::for_rows(b"size", &[id.id()]), |c| {
-            Ok(c.view(id)?.size)
-        })
+    let all = std::num::NonZeroU64::MAX;
+    let stop = CancellationSource::new().token();
+    let job = editor
+        .compute_job(ExecutionBudget::bounded(all, all), stop)
         .unwrap();
-    }
+    job.run(|job| {
+        for &id in ids.iter().take(4096) {
+            let rows = [id.id()];
+            let size = Reading::for_rows(b"size", &rows);
+            job.produce::<Measure>(size, |c, _| Ok(c.view(id)?.size))?;
+        }
+        Ok(())
+    })
+    .unwrap();
     let diag = home.diagnostics();
     assert_eq!(diag.reading_stats().nodes, 4096);
     let before = diag.reading_stats();

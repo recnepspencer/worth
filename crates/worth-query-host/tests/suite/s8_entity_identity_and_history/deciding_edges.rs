@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::DemandOnce;
 use worth_query_decl::WorthProducer;
 use worth_query_host::Reading;
 
@@ -35,7 +36,7 @@ fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
         let pin = reader.pin().unwrap();
         let mut runs = 0;
         let output = pin
-            .produce::<Visible>(Reading::for_rows(b"row", &[row.id()]), |r| {
+            .ask_once::<Visible>(Reading::for_rows(b"row", &[row.id()]), |r, _| {
                 runs += 1;
                 Ok(u64::from(r.get(row)?.is_some()))
             })

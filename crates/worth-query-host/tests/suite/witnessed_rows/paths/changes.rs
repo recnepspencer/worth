@@ -1,5 +1,6 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
+use crate::suite::one_job::DemandOnce;
 use worth_query_host::{Ability, Draft, Error, GrantTarget, Session, MAIN};
 
 fn edit<T>(
@@ -297,9 +298,9 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     let missing = || {
         s.pin()
             .unwrap()
-            .produce::<Missing>(
+            .ask_once::<Missing>(
                 Reading::for_rows(b"coverage", &[]).with_queries(),
-                |reads| {
+                |reads, _| {
                     Ok(worth_id::usize_to_u64(
                         reads
                             .settled::<ProjectedAreas>(&probe)?

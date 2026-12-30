@@ -58,8 +58,8 @@ tables and relations.
 ```rust
 let owners = [assembly.id()];
 let members = Reading::for_relation_owners(Member::RELATION, &owners);
-let total = pin.produce::<Summary>(Reading::for_rows(&assembly.id().to_le_bytes(), &[]), |parent| {
-    parent.produce::<Mass, _, _>(members, |child| {
+let total = job.produce::<Summary>(Reading::for_rows(&assembly.id().to_le_bytes(), &[]), |parent, _| {
+    parent.produce::<Mass>(members, |child, _| {
         let batch = child.neighbors_in_many::<Member, Weight>(&[assembly], 500)?;
         Ok(batch.unique_targets().iter()
             .filter_map(|&id| batch.target(id))
@@ -184,20 +184,20 @@ one stable posture can be cached. A hit requires that exact posture again.
 ## Independent demands on many workers
 
 A parent whose children do not depend on each other can demand them as one
-batch. Inside a compute job, pass the job's `Work`:
+batch, passing the `Work` its callback was handed:
 
 ```rust
 let job = session.compute_job(budget, stop)?;
 let (clashes, _) = job.run(|ctx| {
-    ctx.snapshot().produce::<Report>(Reading::for_rows(b"report", &[]), |parent| {
+    Ok(ctx.produce::<Report>(Reading::for_rows(b"report", &[]), |parent, work| {
         let hits = parent.produce_ordered::<Clash, _>(
-            ctx.work(),
+            work,
             &pairs,
             |pair| Reading::for_rows(&pair.key, &pair.rows),
             |child, _work, pair| clash(child, pair),
         )?;
         Ok(hits.into_iter().sum())
-    })
+    })?)
 })?;
 ```
 
@@ -231,17 +231,35 @@ gives over that is kept.
 
 ## Domain refusals and persistence
 
-For a callback returning `Result<W::Output, E>`, use `try_produce::<W, E>`
-on a pin, preview or confined reader, or `try_produce_persisted::<W, E>`
-on a home or memo writer. A failed release or a read failure observed by
-the typed callback returns `ProduceError::Host`, even if translated or caught.
-An ordinary child can handle its own read errors. Only failures escaping
-that child reach the typed parent.
-A domain refusal returns `ProduceError::Callback(E)` and leaves no resident
-or persisted entry. Nested work inside a typed callback contributes to
-the parent evidence without publishing independently.
+Every demand runs in a compute job, and its callback is handed that job's
+`Work`. Get the job from `pin.compute_job(budget, stop)?`, or from
+`preview.with_job(|job| ..)` for a head that is not published. A demand
+without an answer returns `Demanded<W::Refusal>`:
 
-Ordinary `MemoWriter::produce_persisted` propagates persistence to nested demands.
+- `Refused(refusal)`: the producer declared `refusal = R` and declined its
+  question. The caller may answer around it. A refusal is never kept, so the
+  producer runs again when asked again.
+- `Stopped(stop)`: the job met its budget or was cancelled. This ends every
+  demand around it, including one that caught it and answered anyway, and
+  nothing around it is kept.
+- `Host(error)`: the home refused, or a read did.
+
+A producer that declares no refusal returns `Demanded<NoRefusal>`, which `?`
+turns into the host's `Error`. In a callback that declares its own, pass such a
+child's failure on with `.map_err(Demanded::widen)`.
+
+A failed release, or a read that failed inside a callback whose producer
+declares a refusal, returns `Host` even if the callback translated or caught
+it. A producer without one can handle its own read errors. Only
+failures escaping that child reach the parent. Nested work inside a
+producer that may refuse contributes to the parent's evidence without
+publishing independently.
+
+`confined.with_work(|confined, work| ..)` lends the same `Work` to a helper
+that was given only the reader. A stop inside it ends the demand whatever the
+helper returns.
+
+`MemoWriter::produce_persisted` propagates persistence to nested demands.
 A plain pin, an isolated home and a preview never write durable entries, but
 answer from one that is still valid for their reader. An isolated home's
 `produce_persisted` keeps a miss in memory. A preview runs only the producers
@@ -260,11 +278,12 @@ producer, inputs and reading:
 ```rust
 let review = branches.review(work)?;
 let seen = review.with_candidate(|head| {
-    head.produce::<Mass>(reading, compute)
+    head.with_job(|job| Ok(job.produce::<Mass>(reading, compute)?))
 })?;
 let outcome = branches.land(review, None)?;
 // Saves the previewed answer without calling `compute` again.
-let mass = home.produce_persisted::<Mass>(&session.pin()?, reading, compute)?;
+let job = session.compute_job(budget, stop)?;
+let (mass, _) = job.run(|job| Ok(home.produce_persisted::<Mass>(job, reading, compute)?))?;
 ```
 
 There is nothing to pass from one to the other. The same holds for a reviewed
@@ -287,18 +306,18 @@ lands leaves nothing to retire. Reading again runs the producer when
 - another principal or purpose asks, or a grant changed in between;
 - the merge moves a placement or relation that decides who may see a row that
   was already there;
-- a typed ancestor (`try_produce`) refused, for everything below it.
+- an ancestor that declares a refusal refused, for everything below it.
 
 `produce_persisted` saves nested answers the same way whenever it finds an
-answer that was only in memory: one a plain `produce` left there, or one a
+answer that was only in memory: one `JobContext::produce` left there, or one a
 preview reused. An answer is saved only if everything it demanded is saved
 already or with it. If a nested answer is gone from memory and disk, the
 producer that demanded it runs again. On a new branch every producer that
 demanded others runs again too, and the others only where their reads differ,
 since each branch saves its own.
 
-`try_produce_persisted` keeps what it demanded in memory until it can no longer
-refuse. If `MemoBudget` has no room for that, or a refusal it handled dropped
+A producer that declares a refusal keeps what it demanded in memory until it
+can no longer refuse. If `MemoBudget` has no room for that, or a refusal it handled dropped
 an answer, it returns its output and saves nothing, so it runs again next time.
 
 ## Reopening a memo

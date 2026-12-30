@@ -139,7 +139,7 @@ fn a_producer_with_keyed_children_refuses_a_row_its_root_emits() {
             if swallowed {
                 return Ok(());
             }
-            emitted
+            Ok(emitted?)
         }));
         let mut tx = db.begin(&db.genesis, 1);
         let team = tx.create_owner(TEAM, PLACE).unwrap();
@@ -155,9 +155,9 @@ fn a_producer_with_keyed_children_refuses_a_row_its_root_emits() {
             &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
         );
         let refused = sealed.map(drop);
-        assert!(
-            matches!(refused, Err(Error::Producer(_))),
-            "a root's row was accepted: {refused:?}"
+        assert_eq!(
+            defect(&refused.unwrap_err()),
+            ProducerDefect::InvalidEmission
         );
     }
 }

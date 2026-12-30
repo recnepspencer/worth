@@ -308,7 +308,7 @@ pub(super) fn output_key(
     }
     let atom = rows.get(&aspect_key(place, entity, field))?;
     let Some([Value::UInt(rank)]) = atom.as_ref().and_then(|a| a.cell().inline()) else {
-        return Err(Error::Producer("missing or invalid authored rank".into()));
+        return Err(Error::Schema("missing or invalid authored rank"));
     };
     Ok(RowKey::rank_key(
         place.cluster,

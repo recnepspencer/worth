@@ -3,7 +3,7 @@
 //! that handled the refusal.
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use worth_query_host::{Confined, Error, ExecutionStop, JobContext, Reading, Session, Work};
+use worth_query_host::{Confined, Error, ExecutionStop, JobContext, Reading, Session, Stop, Work};
 
 use super::program::{assembly, report, request, workers, Assembly, Measure, Report};
 use crate::suite::fixture::budget;
@@ -16,21 +16,21 @@ fn tolerant(
     seen: &mut Option<Error>,
     child: impl Fn(&Confined<'_, Assembly>, &Work, u64) -> Result<u64, Error> + Sync,
 ) -> Result<u64, Error> {
-    ctx.snapshot().produce::<Report>(report(), |c| {
+    Ok(ctx.produce::<Report>(report(), |c, _| {
         let answers = c.produce_ordered::<Measure, _>(
             ctx.work(),
             &KEYS,
             |key| Reading::for_rows(key, &[]),
-            |c, work, key| child(c, work, u64::from(key[0])),
+            |c, work, key| Ok(child(c, work, u64::from(key[0]))?),
         );
         match answers {
             Ok(answers) => Ok(answers.iter().sum()),
             Err(error) => {
-                *seen = Some(error);
+                *seen = Some(error.into());
                 Ok(0)
             }
         }
-    })
+    })?)
 }
 
 /// The same parent on an unhurried request, with the children it ran.
@@ -66,11 +66,20 @@ fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
                 Ok(99)
             });
             // The parent answered 0, which the stop overrides.
-            assert_eq!(answer.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+            assert_eq!(
+                answer.unwrap_err().interruption(),
+                Some(Stop::Execution(ExecutionStop::Cancelled))
+            );
             Ok(())
         });
-        assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-        assert_eq!(seen.unwrap().stop(), Some(ExecutionStop::Cancelled));
+        assert_eq!(
+            stopped.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
+        );
+        assert_eq!(
+            seen.unwrap().interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
+        );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         assert_eq!(afterwards(&s), (10, vec![1, 2, 3, 4]), "{count} workers");
     }
@@ -88,17 +97,17 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
             )
             .unwrap();
         let mut seen = None;
-        let stop = Some(ExecutionStop::BudgetExceeded);
+        let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
         let stopped = job.run(|ctx| {
             let answer = tolerant(ctx, &mut seen, |_, work, key| {
                 let _ignored = work.charge(2, worth_query_host::ChargedBytes::ZERO);
                 Ok(key)
             });
-            assert_eq!(answer.unwrap_err().stop(), stop);
+            assert_eq!(answer.unwrap_err().interruption(), stop);
             Ok(())
         });
-        assert_eq!(stopped.unwrap_err().stop(), stop);
-        assert_eq!(seen.unwrap().stop(), stop);
+        assert_eq!(stopped.unwrap_err().interruption(), stop);
+        assert_eq!(seen.unwrap().interruption(), stop);
         assert_eq!(afterwards(&s).0, 10, "the handled refusal was not kept");
         // Ample for each child alone, so a worker may finish the third one
         // early. It still counts in demand order.
@@ -157,7 +166,7 @@ fn a_panicking_child_refuses_the_batch_and_releases_everyone_waiting_on_it() {
         assert!(
             matches!(
                 seen,
-                Some(Error::Exec(worth_exec::Error::WorkerPanicked { index: 1 }))
+                Some(Error::DemandStopped(ExecutionStop::WorkerPanicked))
             ),
             "{seen:?}"
         );

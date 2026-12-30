@@ -2,18 +2,17 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Naming, Producer, Query,
-    Record, Relation, SplitsWith, WorthAspect, WorthEntity, WorthIndex, WorthNameDiscriminator,
-    WorthProducer, WorthProjection, WorthQuery, WorthRelation, WorthRow,
+    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, Naming,
+    Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
+    WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection, WorthQuery, WorthRelation,
+    WorthRow,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
 use worth_store::BlobReader;
 
-use super::{
-    Confined, NeighborBatch, PinnedSnapshot, PreviewSnapshot, ProduceError, Reading, Walk,
-};
+use super::{NeighborBatch, PinnedSnapshot, PreviewSnapshot, Walk};
 use crate::disclose::{DisclosedEntity, IndexProbe};
 use crate::query::{Cursor, QueryPage, Ranked};
 use crate::Error;
@@ -135,20 +134,6 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
             .resolve_side::<S, D>(name, role, side)
     }
 
-    /// Run the same [`Confined`] callback as [`PinnedSnapshot::produce`].
-    /// A preview answers this reading and nested demands from a committed
-    /// memo its changes leave valid, and records nothing in the home.
-    fn produce<W: WorthProducer>(
-        &self,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
-    where
-        P: Declares<Producer, W>,
-    {
-        self.source(sealed::ACCESS).produce::<W>(reading, produce)
-    }
-
     /// As [`PinnedSnapshot::get`].
     fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
@@ -211,6 +196,17 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
         P: Declares<Producer, W>,
     {
         self.source(sealed::ACCESS).produced::<W>(entity)
+    }
+
+    /// As [`PinnedSnapshot::check`].
+    fn check<W: WorthCheck>(
+        &self,
+        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+    ) -> Result<CheckVerdict, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.source(sealed::ACCESS).check::<W>(subject)
     }
 
     /// As [`PinnedSnapshot::project`].
@@ -395,19 +391,6 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
         P: Declares<Query, Q>,
     {
         self.source(sealed::ACCESS).query_all(query)
-    }
-
-    /// As [`PinnedSnapshot::try_produce`]. Preview demands never publish.
-    fn try_produce<W: WorthProducer, E>(
-        &self,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
-    ) -> Result<W::Output, ProduceError<E>>
-    where
-        P: Declares<Producer, W>,
-    {
-        self.source(sealed::ACCESS)
-            .try_produce::<W, E>(reading, produce)
     }
 }
 impl<P> SnapshotRead<P> for PinnedSnapshot<P> {}

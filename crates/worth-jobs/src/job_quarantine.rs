@@ -3,67 +3,74 @@
 //! attempt and result name, as the job's agent for its purpose, only at
 //! the intake's fork head: it requires every fence of a direct admission,
 //! the original dispatch live included, and the agent's grant on the
-//! intake, and writes the result's rows there. The second, through
+//! intake, and writes the answer there. The second, through
 //! home governance, requires them all again with the agent active and its
 //! intake grant standing, and ends the job quarantined on that intake. A
 //! retry after a crash between them finds the intake ahead of its fork and
-//! goes straight to the second; a racing retry that loses the first meets
-//! a moved head and does the same, so the result is written once. Nothing
-//! reaches the origin before a governed merge, and an intake whose second
-//! commit is refused, or whose job another attempt or result ended, is
-//! retired. So is an older attempt's that a crash cut off before its
+//! goes straight to the second; a racing retry that loses the first drafts
+//! again, finds that commit or the job's record and answers the same, so
+//! the result is written once. Nothing reaches the origin before a governed
+//! merge, and an intake whose second commit is refused, or whose job another
+//! attempt or result ended, is retired. So is an older attempt's that a crash cut off before its
 //! record, before a later attempt forks its own, and every unrecorded one
 //! once the ledger closes its attempt or ends the job; the recorded one
 //! each such retirement seals again, so a crash after the record cannot
 //! leave its agent a grant there.
-use worth_query_decl::{Action, Declares, WorthAction, Writes};
-use worth_query_host::{Draft, GrantTarget, Stamp};
+use worth_query_decl::{Declares, Entity, WorthAction, Writes};
+use worth_query_host::{Draft, GrantTarget, Stamp, Supplying};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
-use crate::staging::{Intake, IntakeWrite};
+use crate::job::PERMIT;
+use crate::staging::Intake;
+use crate::uploads::JobBlobs;
 use crate::{
     Error, JobAdmission, JobAuthority, JobId, JobProgram, JobRun, StagingPolicy, WorthJob,
 };
 
 impl<P: JobProgram> Inner<P> {
-    /// Lands `admit` of the fenced attempt on its intake under `policy`,
+    /// Lands `write` of the fenced attempt on its intake under `policy`,
     /// then ends the job quarantined there.
-    pub(crate) fn quarantine<J: WorthJob>(
+    pub(crate) fn quarantine<J: WorthJob, S>(
         &self,
         policy: StagingPolicy,
-        fence: Fence<'_>,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
+        fence: &Fence<'_, J>,
+        write: &mut impl FnMut(
+            &mut Draft<'_, P, S>,
+            Supplying<J::Answer>,
+            &JobBlobs,
+        ) -> Result<(), Error>,
     ) -> Result<JobAdmission, Error>
     where
-        P: Declares<Action, J::Admit>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Entity, J::Answer>,
+        S: WorthAction + Writes<J::Answer>,
     {
-        let (token, (attempt, _), digest) = fence;
+        let (token, attempt) = (fence.token, fence.attempt);
         self.intakes
             .require_quarantined(policy, token.agent(), token.origin())?;
         self.retire(policy, token.job(), |older| older < attempt.generation)?;
-        let name = job_intake(policy, token.job(), attempt.generation, digest);
+        let name = job_intake(policy, token.job(), attempt.generation, fence.digest);
         let intake = self
             .intakes
             .intake(policy, token.agent(), token.origin(), name)?;
-        let acted = match self.stage::<J>(fence, &intake, admit) {
-            Ok(IntakeWrite::Busy) => {
-                return Err(worth_query_host::Error::Contended { attempts: 1 }.into())
-            }
-            Ok(IntakeWrite::Settled) => self.record(fence, &intake),
-            // A concurrent revocation or completion can withhold the
-            // agent's entire reply. Only report what governance can
-            // establish independently on the current job record.
-            Err(error @ Error::Home(worth_query_host::Error::ReleaseUnavailable)) => {
+        let acted = match self.stage::<J, S>(fence, &intake, write) {
+            Ok(()) => self.record(fence, &intake),
+            // A retry that recorded this same result meanwhile closed the
+            // intake to its agent, so only the job's record can say that the
+            // refusal is that landing. When the agent's entire reply was
+            // withheld, the record's own refusal is told instead.
+            Err(error) => {
+                let withheld = matches!(
+                    error,
+                    Error::Home(worth_query_host::Error::ReleaseUnavailable)
+                );
                 match self.home.govern_read(|d| Self::pending(d, fence, &intake)) {
                     Ok(None) => Ok(None),
-                    Ok(Some(_)) => return Err(error),
-                    Err(current) => Err(current),
+                    Err(current) if withheld => Err(current),
+                    Ok(Some(_)) | Err(_) => Err(error),
                 }
             }
-            Err(error) => Err(error),
         };
         if acted.is_err() {
             self.intakes
@@ -101,63 +108,69 @@ impl<P: JobProgram> Inner<P> {
     }
 
     /// The intake commit, at the intake's fork head; nothing when an
-    /// earlier call's landed there already.
-    fn stage<J: WorthJob>(
+    /// earlier call's landed there already. The answer line lets the draft
+    /// commit only on the head it opened at, so an intake found unmoved
+    /// after that is still at its fork head when the commit lands.
+    fn stage<J: WorthJob, S>(
         &self,
-        (token, (attempt, authority), digest): Fence<'_>,
+        fence: &Fence<'_, J>,
         intake: &Intake,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
-    ) -> Result<IntakeWrite, Error>
+        write: &mut impl FnMut(
+            &mut Draft<'_, P, S>,
+            Supplying<J::Answer>,
+            &JobBlobs,
+        ) -> Result<(), Error>,
+    ) -> Result<(), Error>
     where
-        P: Declares<Action, J::Admit>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Entity, J::Answer>,
+        S: WorthAction + Writes<J::Answer>,
     {
+        let token = fence.token;
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(intake.branch)?;
         let on = GrantTarget::Branch(intake.branch);
-        self.intakes.at_fork_head(intake, &session, |expected| {
-            let purpose = Some(token.purpose());
-            <<J::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<J::Admit>>::stage(
-                &session,
-                expected,
-                token.job().to_bytes(),
-                digest,
-                |d| {
-                    if let Some(run) = opened(d, token, (attempt, authority), digest)? {
-                        d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
-                        admit(d, &run)?;
-                    }
-                    Ok(())
-                },
-            )
-        })
+        let purpose = Some(token.purpose());
+        let acted = session.try_supply::<J::Answer, S, _, Error>(&PERMIT, fence.row, |d| {
+            if self.intakes.has_landed(intake)? {
+                return Ok(());
+            }
+            if let Some(run) = opened(d, fence)? {
+                d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
+                fence.supply(d, &run, write)?;
+            }
+            Ok(())
+        })?;
+        acted.executed()?;
+        Ok(())
     }
 
     /// Check the same job and authority for a read or the recording commit.
-    fn pending<const WRITE: bool>(
+    fn pending<J: WorthJob, const WRITE: bool>(
         d: &mut worth_query_host::GovernanceTx<'_, P, WRITE>,
-        (token, (attempt, authority), digest): Fence<'_>,
+        fence: &Fence<'_, J>,
         intake: &Intake,
     ) -> Result<Option<JobRun>, Error> {
+        let (token, attempt) = (fence.token, fence.attempt);
         let on = GrantTarget::Branch(intake.branch);
         d.require_before(attempt.expires_at)?;
         let run = d
             .record::<JobRun>(&token.job().key()?)?
             .ok_or(Error::UnknownJob)?;
         run.validate_state()?;
-        if run.replays(attempt, digest) {
+        if run.replays(attempt, fence.digest) {
             return Ok(None);
         }
         run.require_live(attempt)?;
-        d.require_effect_question(run.question(token.effect(), false)?)?;
+        let (question, row) = run.asked(token.effect(), false)?;
+        d.require_effect_question(question, row)?;
         token.require_generation(d.require_current_effect(
             token.effect(),
             run.origin(),
             token.agent(),
             token.purpose(),
         )?)?;
-        if let JobAuthority::Delegated { grant, target, .. } = authority {
+        if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
             d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
         }
         d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
@@ -165,15 +178,18 @@ impl<P: JobProgram> Inner<P> {
     }
 
     /// Settle only the home record. No branch head moves in this commit.
-    fn record(&self, fence: Fence<'_>, intake: &Intake) -> Result<Option<Stamp>, Error> {
-        let (token, _, digest) = fence;
+    fn record<J: WorthJob>(
+        &self,
+        fence: &Fence<'_, J>,
+        intake: &Intake,
+    ) -> Result<Option<Stamp>, Error> {
         let (fresh, receipt) = self.home.govern_with_receipt(|d| {
             let Some(mut run) = Self::pending(d, fence, intake)? else {
                 return Ok::<_, Error>(false);
             };
             run.release_uploads(d)?;
-            run.complete(digest, Some(intake.branch))?;
-            d.release_effect_inputs(token.effect())?;
+            run.complete(fence.digest, Some(intake.branch))?;
+            d.release_effect_inputs(fence.token.effect())?;
             d.put_record(run)?;
             Ok(true)
         })?;

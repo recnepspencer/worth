@@ -1,9 +1,15 @@
 // Assumptions & Code-Path Map
 // BoundAnswers projects the interval from issue through publication. An edit
-// is a change observed by ReadView::holds_line, and resolve changes the
-// privately spliced candidate checked by EffectFence::check, both in
-// crates/worth-relational/src/view/effect_line.rs. Authority abstracts
-// both audiences and the named delegation. Issuing rows are numbered in
+// is a commit since the ask that crossed something the question read, which
+// Core::effect_fence and Draft::open_question
+// (crates/worth-query-host/src/write/answer.rs) find by walking the answer
+// line (crates/worth-relational/src/readings/answer_line.rs), and undo
+// takes the newest such commit off that line again. Evict forgets the
+// walk's remembered prefix, which no verdict may notice. Resolve changes
+// the privately spliced candidate, judged by EffectFence::check
+// (crates/worth-relational/src/readings/effect_line.rs) through
+// ReadView::holds_onward. Authority abstracts both audiences and the named
+// delegation. Issuing rows are numbered in
 // lieu of the digest in crates/worth-jobs/src/record/status.rs. Hidden
 // observations model denied status and watch in crates/worth-jobs/src/host.rs.
 // crates/worth-jobs/tests/suite/answers.rs::a_foreign_job_and_progress_are_as_quiet_as_absence
@@ -55,7 +61,8 @@
 // crates/worth-jobs/src/control.rs and JobRun in crates/worth-jobs/src/record/control.rs.
 // This abstracts progress to one report and overapproximates runtime by
 // allowing any number of renewals. FencedAdmission.lean checks the cap.
-// Blob contents and custody are checked by crates/worth-jobs/tests/suite/worker_control.rs.
+// Blob contents and custody are checked by
+// crates/worth-jobs/tests/suite/worker_control.rs::remote_parts_spend_only_their_attempts_ticket_and_survive_reopen.
 // Assumptions, each after the mutant that drops it:
 // - NoGenerationFence: an admission requires the lease's generation to be
 //   the job's live, unfenced attempt and the ledger's current claim.
@@ -115,11 +122,11 @@
 // whenever it runs.
 //
 // Modeled Rust paths:
-// - crates/worth-jobs/src/dispatch.rs: enqueue, EnqueuesJob::stage;
+// - crates/worth-jobs/src/dispatch.rs: dispatch, DispatchesJob::dispatch;
 // - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
 // - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
 //   replays, complete, refuse;
-// - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
+// - crates/worth-jobs/src/admit.rs: JobHost::complete, opened,
 //   Inner::gate, Inner::admitted;
 // - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign;
 // - crates/worth-jobs/src/ingress.rs: WebhookMount::receive, Mount::append;
@@ -153,7 +160,7 @@
 //   crates/worth-jobs/tests/suite/epochs.rs::a_lease_expiring_before_its_admission_seals_lands_nothing
 //   crates/worth-jobs/tests/suite/epochs.rs::a_fence_landing_while_an_admission_is_drafted_refuses_that_admission
 //   crates/worth-jobs/tests/suite/epochs.rs::a_dispatch_settled_while_its_admission_is_drafted_lands_nothing
-//   crates/worth-jobs/tests/suite/worker_control.rs::remote_blob_spends_only_its_attempt_ticket_and_survives_reopen
+//   crates/worth-jobs/tests/suite/worker_control.rs::remote_parts_spend_only_their_attempts_ticket_and_survive_reopen
 //   crates/worth-jobs/tests/suite/lifecycle.rs::the_same_result_landing_while_its_admission_is_drafted_is_answered_landed
 //   crates/worth-jobs/tests/suite/lifecycle.rs::another_result_landing_while_an_admission_is_drafted_ends_that_admission
 //   crates/worth-jobs/tests/suite/authority.rs::revoking_the_delegation_while_its_admission_is_drafted_lands_nothing
@@ -277,7 +284,7 @@ module ExternalAdmission {
   // The fork's worker: its posture is inert, so nothing is ever claimed.
   pure def forkDriven(w: St): St = call(w, "forkDrive", 0, "inert")
 
-  // `complete_job`, in the order a worker is told why it was refused.
+  // `complete`, in the order a worker is told why it was refused.
   pure def admission(w: St, l: Lease, home: int, epoch: int, j: Job, c: Claim): str =
     if (l.home != home or (defect != "no-epoch" and l.epoch != epoch)) "lease-refused"
     else if (w.clock >= l.expires) "expired"
@@ -671,7 +678,7 @@ module StagedAdmission {
     BRANCHES.forall(b => w.written.get(b) <= 1),
     REQUESTS.map(jobOf).forall(k => w.recordings.get(k) <= 1),
   }
-  // `complete_job` of a staged job's result, as one call runs it through.
+  // `complete` of a staged job's result, as one call runs it through.
   pure def completedStaged(w: St, r: int): St = {
     val a = checked(w, r)
     val b = if (a.phase.get(r) == "checked") forked(a, r) else a
@@ -755,19 +762,20 @@ module StrandedSettlement {
   import StagedAdmission(defect="stranded-settlement", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
 }
 
-// An issued answer occupies one row. An edit retires that row permanently,
-// even when another edit restores its value. Only ask can bind a new row.
+// An issued answer occupies one row. An edit retires that row, even when
+// another edit restores its value: only an undo, which takes the edit out of
+// the branch's history, gives it back. Only ask can bind a new row.
 // A staged result may change the input itself during merge. The worker has
 // already surrendered the lease when that result comes up for review.
 module BoundAnswers {
   const defect: str
   type Frame = {
-    retired: bool, equal: bool, standing: bool, lease: bool, staged: bool,
+    since: int, undone: bool, equal: bool, standing: bool, lease: bool, staged: bool,
     changed: bool, checked: bool, finished: bool, row: int, job: int,
     outcome: str, held: bool, progress: int, watched: bool, wakes: int,
   }
   pure val opened: Frame = {
-    retired: false, equal: true, standing: true, lease: true, staged: false,
+    since: 0, undone: false, equal: true, standing: true, lease: true, staged: false,
     changed: false, checked: false, finished: false, row: 1, job: 1,
     outcome: "open", held: true, progress: 0, watched: false, wakes: 0,
   }
@@ -781,7 +789,9 @@ module BoundAnswers {
       progress: if (sees) w.progress else 0, wakes: if (present) w.wakes else 0 }
   }
   pure def quiet(w: Frame): bool = observeJob(w, true, false) == observeJob(w, false, false)
-  pure def holds(w: Frame): bool = not(w.retired) and w.standing
+  // `since` counts the commits after the ask that crossed what it read.
+  pure def retired(w: Frame): bool = w.since > 0
+  pure def holds(w: Frame): bool = not(retired(w)) and w.standing
   pure def advance(w: Frame, op: str): Frame = {
     val merge = op == "land"
     val current = holds(w) and not(merge and w.changed)
@@ -789,10 +799,13 @@ module BoundAnswers {
       else if (merge and defect == "skip") true
       else if (merge and defect == "head") holds(w)
       else current
-    if (op == "ask" and w.retired and w.equal)
+    if (op == "ask" and retired(w) and w.equal)
       { ...opened, row: w.row + 1, job: if (defect == "reuse") w.job else w.job + 1 }
     else if (w.finished) w
-    else if (op == "edit") { ...w, retired: true, equal: not(w.equal) }
+    else if (op == "edit") { ...w, since: w.since + 1, equal: not(w.equal) }
+    else if (op == "undo" and retired(w))
+      { ...w, since: w.since - 1, equal: not(w.equal), undone: true }
+    else if (op == "evict") { ...w, checked: false }
     else if (op == "revoke") { ...w, standing: false }
     else if (op == "expire") { ...w, lease: false }
     else if (op == "check") { ...w, checked: current }
@@ -803,22 +816,28 @@ module BoundAnswers {
     else if (op == "resolve" and w.staged) { ...w, changed: true }
     else if ((merge and w.staged) or (op == "complete" and not(w.staged) and w.lease))
       { ...w, finished: true, held: current,
-        outcome: if (allowed) "ok" else if (defect == "error" and w.retired) "retired" else "ended" }
+        outcome: if (allowed) "ok" else if (defect == "error" and retired(w)) "retired" else "ended" }
     else w
   }
 
   var s: Frame
   action init = s' = opened
   action step = {
-    nondet op = Set("ask", "edit", "revoke", "expire", "check", "stage", "resolve",
+    nondet op = Set("ask", "edit", "undo", "evict", "revoke", "expire", "check", "stage", "resolve",
                     "complete", "land", "progress", "watch").oneOf()
     s' = advance(s, op)
   }
-  val RetiredAnswerNeverLands = not(s.retired and s.outcome == "ok")
+  val RetiredAnswerNeverLands = not(retired(s) and s.outcome == "ok")
   val LandedAnswerHeldAtItsCommit = s.outcome != "ok" or s.held
   val AskAgainIsANewJob = s.job == s.row
   val HiddenQuiet = quiet(s) and (not(s.finished) or s.held or s.outcome == "ended")
-  val Safe = RetiredAnswerNeverLands and LandedAnswerHeldAtItsCommit and AskAgainIsANewJob and HiddenQuiet
+  val RefusedOnlyOnceWithdrawn = s.outcome != "ended" or not(s.held)
+  val Safe = and {
+    RetiredAnswerNeverLands, LandedAnswerHeldAtItsCommit, AskAgainIsANewJob, HiddenQuiet,
+    RefusedOnlyOnceWithdrawn,
+  }
+  val witnessThereAndBackRefused = s.since > 1 and s.equal and s.standing and s.outcome == "ended"
+  val witnessUndoThenLands = s.undone and s.outcome == "ok"
   val witnessExpiredLand = s.staged and not(s.lease) and s.outcome == "ok"
   val witnessReask = s.row > 1 and s.job > 1 and s.outcome == "ok"
   val witnessRefusedMerge = s.changed and s.outcome == "ended"
@@ -842,12 +861,13 @@ module ExternalAdmissionTrace {
 
   // Each bound probe runs on a fresh real host alongside the long-lived
   // admission desk. Compute its expected outcome from the same transitions.
-  pure def bound(op: str): bool = Set("direct", "aba", "expiredLand", "changedOrigin", "changedMerge", "withdrawn", "hiddenProbe").contains(op)
+  pure def bound(op: str): bool = Set("direct", "aba", "undone", "expiredLand", "changedOrigin", "changedMerge", "withdrawn", "hiddenProbe").contains(op)
   pure def probe(op: str): str = {
     val issued = Binding::opened
     val stagedJob = Binding::advance(Binding::advance(issued, "stage"), "expire")
-    val base = if (op == "direct" or op == "aba") issued else stagedJob
+    val base = if (Set("direct", "aba", "undone").contains(op)) issued else stagedJob
     val frame = if (op == "aba" or op == "changedOrigin") Binding::advance(Binding::advance(base, "edit"), "edit")
+      else if (op == "undone") Binding::advance(Binding::advance(base, "edit"), "undo")
       else if (op == "changedMerge") Binding::advance(base, "resolve")
       else if (op == "withdrawn") Binding::advance(base, "revoke")
       else base

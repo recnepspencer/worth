@@ -1,9 +1,12 @@
 //! One lowered program and relational home. The spine owns holder counts
 //! and the close fence shared by all handles.
 
+mod answers;
 pub(crate) mod backup;
+pub(crate) use answers::{read_part, AnswerChecks, BoundPart};
+pub use answers::{AnswerRejection, UploadedParts};
 mod cases;
-pub(crate) use cases::{CaseProducer, Cases};
+pub(crate) use cases::{CaseProducer, Installed};
 mod enumeration;
 mod face;
 mod fenced;
@@ -64,7 +67,7 @@ use crate::Error;
 /// Everything one open home shares across its sessions and snapshots.
 pub(crate) struct Core {
     pub(crate) rel: worth_home::Home,
-    pub(crate) cases: Cases,
+    pub(crate) installed: Installed,
     pub(crate) program: ProgramDecl,
     pub(crate) lowered: Arc<Lowered>,
     pub(crate) config: HomeConfig,
@@ -223,17 +226,17 @@ impl<P: WorthProgram> Home<P> {
         source: StoreSource,
         config: HomeConfig,
         bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
-        (schedules, cases): (ScheduleRegistry, Cases),
+        (schedules, installed): (ScheduleRegistry, Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = ProgramDecl::of::<P>()?;
-        cases.admit(&program)?;
+        installed.admit(&program)?;
         let (core, report) = Core::open(
             source,
             program,
             P::authorization(),
             config,
-            (bound, cases),
+            (bound, installed),
             owner,
         )?;
         Ok((Self::from_core(core, Arc::new(schedules)), report))
@@ -260,7 +263,7 @@ impl Core {
             self.program.clone(),
             self.lowered.clone(),
             config,
-            self.cases.clone(),
+            self.installed.clone(),
         )?;
         Ok((core, report))
     }
@@ -269,7 +272,7 @@ impl Core {
         program: ProgramDecl,
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
-        (bound, cases): ((&ProducerRegistry, &crate::rules::RuleRegistry), Cases),
+        (bound, installed): ((&ProducerRegistry, &crate::rules::RuleRegistry), Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
         let lowered = backup::lower(&program, &authorization, &config, bound)?;
@@ -282,7 +285,7 @@ impl Core {
             owner,
         )?;
         Ok((
-            Self::attach(rel, program, Arc::new(lowered), config, cases)?,
+            Self::attach(rel, program, Arc::new(lowered), config, installed)?,
             report,
         ))
     }
@@ -292,7 +295,7 @@ impl Core {
         program: ProgramDecl,
         lowered: Arc<Lowered>,
         config: HomeConfig,
-        cases: Cases,
+        installed: Installed,
     ) -> Result<Arc<Self>, Error> {
         let readings = Arc::default();
         let core = Self {
@@ -312,7 +315,7 @@ impl Core {
             program,
             lowered,
             config,
-            cases,
+            installed,
             occupied: Occupancy::default(),
         };
         // The main branch is born with the protection the program's rules
@@ -442,8 +445,8 @@ impl<P> Home<P> {
 
 impl crate::home::Core {
     fn reset_producer_stats(self: &std::sync::Arc<Self>) -> Result<(), Error> {
-        self.memo.lock()?.samples.clear();
-        self.lowered.schema.reset_settlement_stats();
+        self.memo.lock()?.samples = crate::memo::Samples::new();
+        self.rel.schema().reset_settlement_stats();
         Ok(())
     }
 }

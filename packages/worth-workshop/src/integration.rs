@@ -12,8 +12,7 @@ use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;
 use crate::erp::{
-    admit_price, admit_shipment, land_sync, ErpPrices, ErpShipments, SyncPurchaseOrderToErp,
-    PRICE_INTAKES,
+    admit_price, admit_shipment, ErpPrices, ErpShipments, SyncPurchaseOrderToErp, PRICE_INTAKES,
 };
 use crate::program::Workshop;
 use crate::Error;
@@ -47,12 +46,9 @@ impl PurchaseDesk {
         )?)
     }
 
-    /// The completion route's admissions: a sync lands its ERP order.
+    /// The kinds the completion route answers: an order's sync.
     pub fn completions(&self) -> Result<JobCompletions<Workshop>, Error> {
-        Ok(self
-            .jobs()
-            .completions()
-            .kind::<SyncPurchaseOrderToErp>(|d, o, _| land_sync(d, o))?)
+        Ok(self.jobs().completions().kind::<SyncPurchaseOrderToErp>()?)
     }
 
     /// The shipment provider `plugin` owns, verified under `key`.

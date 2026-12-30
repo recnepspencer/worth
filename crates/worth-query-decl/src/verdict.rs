@@ -66,6 +66,21 @@ verus_fn! {
     }
 }
 
+verus_fn! {
+    /// An empty set of checks proves nothing: none of them ran.
+    fn concluded(worst: Option<CheckVerdict>) -> (answer: CheckVerdict);
+    ensures {
+        worst is None ==> answer == CheckVerdict::NotRun,
+        worst matches Some(v) ==> answer == v,
+    }
+    body {
+        match worst {
+            Some(verdict) => verdict,
+            None => CheckVerdict::NotRun,
+        }
+    }
+}
+
 impl CheckVerdict {
     #[cfg(not(verus_keep_ghost))]
     pub fn from_verdict<P, R>(verdict: &Verdict<P, R>) -> Self {
@@ -76,6 +91,14 @@ impl CheckVerdict {
     #[cfg(not(verus_keep_ghost))]
     pub fn from_disclosed<P, R>(verdict: Option<&Verdict<P, R>>) -> Self {
         check(verdict)
+    }
+
+    /// The worst of several checks. No checks at all have not run, while
+    /// checks that all do not apply conclude `NotApplicable`.
+    #[cfg(not(verus_keep_ghost))]
+    #[must_use]
+    pub fn worst_of(verdicts: impl IntoIterator<Item = Self>) -> Self {
+        concluded(verdicts.into_iter().reduce(Self::worst))
     }
 
     verus_fn! {

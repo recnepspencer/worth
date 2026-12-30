@@ -249,12 +249,15 @@ pub(crate) fn seal(
     tx.retain_references(blobs, &writes, &home)?;
     let gesture = tx.gesture_evidence(settled.as_ref())?;
     let (state, report, settled, materialized) = match settled {
-        Some(result) => (
-            Some(result.state),
-            result.report,
-            result.targets,
-            Some(result.materialized),
-        ),
+        Some(result) => {
+            result.attempt.keep();
+            (
+                Some(result.state),
+                result.report,
+                result.targets,
+                Some(result.materialized),
+            )
+        }
         None => (None, DerivedReport::default(), BTreeSet::new(), None),
     };
     let effects = std::mem::take(&mut tx.effects);

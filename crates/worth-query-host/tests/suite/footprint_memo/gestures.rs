@@ -1,5 +1,6 @@
 use super::*;
 use crate::suite::fixture::VIEWER;
+use crate::suite::one_job::PersistOnce;
 use worth_query_host::{RamDisk, RamMedia};
 
 fn persisted_x(
@@ -10,7 +11,7 @@ fn persisted_x(
 ) -> (u64, bool) {
     let mut ran = false;
     let value = home
-        .produce_persisted::<PartCount>(pin, Reading::for_rows(key, &[id.id()]), |reads| {
+        .save::<PartCount>(pin, Reading::for_rows(key, &[id.id()]), |reads, _| {
             ran = true;
             Ok(reads.view(id)?.x as u64)
         })
@@ -108,7 +109,7 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let cost = |pin: &PinnedSnapshot<Cad>| {
         let mut ran = false;
         let value = home
-            .produce_persisted::<PartCount>(pin, Reading::for_rows(b"cost", &[id.id()]), |reads| {
+            .save::<PartCount>(pin, Reading::for_rows(b"cost", &[id.id()]), |reads, _| {
                 ran = true;
                 Ok(reads.field(id, Part::COST)?.present().unwrap_or_default() as u64)
             })
@@ -138,7 +139,7 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let seen = |pin: &PinnedSnapshot<Cad>| {
         let mut ran = false;
         let result = home
-            .produce_persisted::<PartCount>(pin, Reading::for_rows(b"seen", &[id.id()]), |reads| {
+            .save::<PartCount>(pin, Reading::for_rows(b"seen", &[id.id()]), |reads, _| {
                 ran = true;
                 Ok(u64::from(reads.exists(id)?))
             })
@@ -164,9 +165,9 @@ fn adoption_saves_a_nested_reading_with_its_child() {
     .unwrap();
     let twice = Reading::for_rows(b"twice", &[]);
     let result = home
-        .produce_persisted::<PartCount>(&drag.pin().unwrap(), twice, |reads| {
+        .save::<PartCount>(&drag.pin().unwrap(), twice, |reads, _| {
             let x = reads
-                .produce::<PartCount, _, _>(Reading::for_rows(b"x", &[id.id()]), |child| {
+                .produce::<PartCount>(Reading::for_rows(b"x", &[id.id()]), |child, _| {
                     Ok(child.view(id)?.x as u64)
                 })?;
             Ok(x * 2)
@@ -177,7 +178,7 @@ fn adoption_saves_a_nested_reading_with_its_child() {
     let pin = editor.pin().unwrap();
     assert_eq!(persisted_x(&home, &pin, id, b"x"), (21, false));
     assert_eq!(
-        home.produce_persisted::<PartCount>(&pin, twice, |_| panic!("recomputed parent"))
+        home.save::<PartCount>(&pin, twice, |_, _| panic!("recomputed parent"))
             .unwrap(),
         42
     );
@@ -197,14 +198,10 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
         let size = |pin: &PinnedSnapshot<Drive>| {
             let mut ran = false;
             let result = home
-                .produce_persisted::<SeenSize>(
-                    pin,
-                    Reading::for_rows(b"size", &[doc.id()]),
-                    |reads| {
-                        ran = true;
-                        Ok(reads.get(doc)?.map_or(-1, |row| row.size))
-                    },
-                )
+                .save::<SeenSize>(pin, Reading::for_rows(b"size", &[doc.id()]), |reads, _| {
+                    ran = true;
+                    Ok(reads.get(doc)?.map_or(-1, |row| row.size))
+                })
                 .unwrap();
             (result, ran)
         };

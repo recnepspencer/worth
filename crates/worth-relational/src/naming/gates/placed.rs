@@ -59,7 +59,7 @@ impl Placed {
             Ok([scope]) => Some(scope),
             Err(_) => None,
         };
-        let side = match (&record.split_origin, &record.discriminator, record.owner) {
+        let side = match (record.split_origin(), &record.discriminator, record.owner) {
             (Some(origin), crate::naming::Discriminator::Typed(side), Some(owner))
                 if !record.state.is_live() && record.successors.is_empty() =>
             {

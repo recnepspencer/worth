@@ -1,4 +1,5 @@
 //! Domain code names its own declarations even when another part calls it.
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::time::Duration;
 use worth_query_decl::{
     worth_part, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
@@ -59,7 +60,7 @@ worth_part! {
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-    builder.produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
+    builder.produce::<Height>(|reads, id| Ok(reads.field(id, Body::HEIGHT)?))
 }
 
 worth_program! {
@@ -184,11 +185,11 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
         let answer = home
             .memo_writer()
             .part::<Assembly>()
-            .produce_persisted::<Total>(&pin.program_part::<Assembly>(), total, |assembly| {
+            .save::<Total>(&pin.program_part::<Assembly>(), total, |assembly, _| {
                 parent_runs += 1;
                 let width = assembly
                     .part::<Model>()
-                    .produce::<Measure, _, _>(leaf, |model| {
+                    .produce::<Measure>(leaf, |model, _| {
                         child_runs += 1;
                         Ok(model.produced::<Width, _>(id)?.unwrap())
                     })?;
@@ -198,13 +199,13 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
         assert_eq!((answer, parent_runs, child_runs), (expected, runs, runs));
         // Demand both entries from other scopes, including the child alone.
         assert_eq!(
-            pin.produce::<Total>(total, |_| panic!("lost parent"))
+            pin.ask_once::<Total>(total, |_, _| panic!("lost parent"))
                 .unwrap(),
             expected
         );
         let width = home
             .part::<Model>()
-            .produce_persisted::<Measure>(&pin.program_part::<Model>(), leaf, |_| {
+            .save::<Measure>(&pin.program_part::<Model>(), leaf, |_, _| {
                 panic!("lost child")
             })
             .unwrap();
@@ -242,7 +243,7 @@ fn supplier_bytes_hide_cost_on_the_pin_and_inside_the_part_footprint() {
                 |length: i64, cost: Disclosed<i64>| format!("{length}:{cost:?}").into_bytes();
             let direct = offer(body.length, body.cost);
             let confined =
-                pin.produce::<Offer>(Reading::for_rows(b"quote", &[id.id()]), |reads| {
+                pin.ask_once::<Offer>(Reading::for_rows(b"quote", &[id.id()]), |reads, _| {
                     let body = reads.view(id)?;
                     assert_eq!(reads.part::<Model>().field(id, Body::COST)?, allowed);
                     Ok(offer(body.length, body.cost))

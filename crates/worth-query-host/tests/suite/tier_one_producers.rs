@@ -5,12 +5,13 @@
 //! produced output is disclosed like the fields it reads.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, ProgramDecl,
-    RebacPolicy, SecretField, WorthAction, WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError,
+    ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction, WorthProducer,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, Disclosed, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder,
-    ProducerReads, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
+    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
@@ -33,14 +34,28 @@ pub struct Area;
 #[worth(producer = "sheet.measure", evaluation = fresh, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct Measure;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "sheet.unbounded")]
+pub enum Unbounded {
+    #[worth(say = "a negative perimeter")]
+    NegativePerimeter,
+}
+
 /// A panel's perimeter; a negative one refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.perimeter", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
+#[worth(producer = "sheet.perimeter", refusal = Unbounded, subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Perimeter;
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "sheet.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "an empty panel has no unit price")]
+    EmptyPanel,
+}
 
 /// A panel's cost per unit of area; an empty panel refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.unit_price", subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[worth(producer = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct UnitPrice;
 
 /// Edits panels.
@@ -114,7 +129,7 @@ fn extent<
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Panel>,
-) -> Result<(i64, i64), Unproduced> {
+) -> Result<(i64, i64), ProducerStop> {
     Ok((
         reads.field(id, Panel::WIDTH)?,
         reads.field(id, Panel::HEIGHT)?,
@@ -130,7 +145,7 @@ pub(super) fn builder() -> HomeBuilder<Sheet> {
         .produce::<Perimeter>(|reads, id| {
             let (width, height) = extent(reads, id)?;
             match 2 * (width + height) {
-                perimeter if perimeter < 0 => Err(Unproduced::refused("a negative perimeter")),
+                perimeter if perimeter < 0 => Err(Unbounded::NegativePerimeter.into()),
                 perimeter => Ok(perimeter),
             }
         })
@@ -140,7 +155,7 @@ pub(super) fn complete() -> HomeBuilder<Sheet> {
     builder().produce::<UnitPrice>(|reads, id| {
         let (width, height) = extent(reads, id)?;
         match width * height {
-            0 => Err(Unproduced::refused("an empty panel has no unit price")),
+            0 => Err(Unpriced::EmptyPanel.into()),
             area => Ok(reads.field(id, Panel::COST)? / area),
         }
     })
@@ -202,6 +217,18 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     );
 }
 
+/// The error of a commit its unit price refused.
+pub fn an_empty_panel_refused() -> Error {
+    let (_home, editor) = sheet();
+    let id = insert(&editor, (3, 4));
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(id, Panel::WIDTH, 0)
+        })
+        .and_then(Acted::executed)
+        .unwrap_err()
+}
+
 #[test]
 fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_state() {
     let (_home, editor) = sheet();
@@ -220,7 +247,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
         .err()
         .unwrap();
     assert!(
-        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("no unit price")),
+        matches!(&refused, Error::ProducerRefused(refused) if refused.of::<UnitPrice>().unwrap().unwrap() == Unpriced::EmptyPanel),
         "{refused}"
     );
     assert_eq!(refused.spec().code, "HOST_PRODUCER_REFUSED");
@@ -259,7 +286,7 @@ fn required_outputs_settle_together_or_not_at_all() {
         .err()
         .unwrap();
     assert!(
-        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("negative perimeter")),
+        matches!(&refused, Error::ProducerRefused(refused) if refused.of::<Perimeter>().unwrap().unwrap() == Unbounded::NegativePerimeter),
         "{refused}"
     );
     let after = editor.pin().unwrap();
@@ -334,7 +361,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     // would be disclosed with the panel, under the panel's scope alone.
     let media = RamMedia::new(&RamDisk::new());
     let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice>(|reads, id| reads.field(id, Panel::WIDTH))
+        .produce::<ListPrice>(|reads, id| Ok(reads.field(id, Panel::WIDTH)?))
         .open()
         .err()
         .unwrap();
@@ -353,9 +380,8 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     let neighbour = builder().produce::<UnitPrice>(|reads, id| {
         let subject = id.id();
         let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
-        let other =
-            EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
-        reads.field(other, Panel::COST)
+        let other = EntityRef::<Panel>::new(other).unwrap();
+        Ok(reads.field(other, Panel::COST)?)
     });
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
@@ -371,7 +397,13 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
         .err()
         .unwrap();
     assert!(
-        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("other than its subject")),
+        matches!(
+            &refused,
+            Error::ProducerDefect {
+                defect: ProducerDefect::OutsideClass,
+                ..
+            }
+        ),
         "{refused}"
     );
 }

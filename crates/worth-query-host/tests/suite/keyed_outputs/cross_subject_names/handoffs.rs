@@ -120,7 +120,12 @@ impl Depot for Waves {
             .produce_rows::<Shelve>(|r, id, rows| {
                 let crated = !r.outgoing::<Stands>(id)?.is_empty();
                 let plan = r.field(id, Bay::PARCELS)?;
-                stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), crated)
+                Ok(stow(
+                    rows,
+                    r.field(id, Bay::HEIGHT)?,
+                    plan.as_str(),
+                    crated,
+                )?)
             })
             .open()
             .unwrap()
@@ -136,7 +141,7 @@ impl Depot for Heights {
             })
             .produce_rows::<Climb>(|r, id, rows| {
                 let plan = r.field(id, Bay::PARCELS)?;
-                stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)
+                Ok(stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)?)
             })
             .open()
             .unwrap()

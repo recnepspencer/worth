@@ -24,7 +24,7 @@ struct CompileFailCase {
     expected_snippets: &'static [&'static str],
 }
 
-const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
+const COMPILE_FAIL_CASES: [CompileFailCase; 11] = [
     CompileFailCase {
         crate_name: "ui_invalid_family",
         path: "tests/suite/ui/invalid_family.rs",
@@ -35,18 +35,48 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
             "no field `m`",
             "a part requires one EntityRef",
             "a part requires one #[worth(payload)]",
-            "part_of supplies the sole owner and disclosure link",
+            "part_of supplies the sole owner and its disclosure",
         ],
     },
     CompileFailCase {
         crate_name: "ui_bypass_family",
         path: "tests/suite/ui/bypass_family.rs",
         expected_snippets: &[
-            "WritableField",
-            "Packed<worth_jobs::PackedPart>: Unpacked",
-            "WritableField<_>` is not implemented for `valid::Answer`",
-            "private fields",
+            "field _ of `valid::Page` is derived",
+            "`Packed<JobAnswered>: Unpacked` is not satisfied",
+            "action `valid::Ask` does not declare that it writes `valid::Page`",
+            "tuple struct which contains private fields",
+            "ByJob<JobAnswered>>: Unpacked` is not satisfied",
         ],
+    },
+    CompileFailCase {
+        crate_name: "ui_unanswerable_jobs",
+        path: "tests/suite/ui/unanswerable_jobs.rs",
+        expected_snippets: &[
+            "<Artifact as WorthEntity>::Origin == AnswerOrigin",
+            "expected `JobAnswered`, found `Person`",
+        ],
+    },
+    CompileFailCase {
+        crate_name: "ui_undeclared_dispatch",
+        path: "tests/suite/ui/undeclared_dispatch.rs",
+        expected_snippets: &[
+            "`Desk` does not declare `JobDispatch<Stray>`",
+            "expected `&u64`, found `&Pages`",
+        ],
+    },
+    CompileFailCase {
+        crate_name: "ui_native_answer",
+        path: "tests/suite/ui/native_answer.rs",
+        expected_snippets: &[
+            "expected `Person`, found `JobAnswered`",
+            "action `Attach` does not declare that it writes `valid::Approval`",
+        ],
+    },
+    CompileFailCase {
+        crate_name: "ui_unseen_status",
+        path: "tests/suite/ui/unseen_status.rs",
+        expected_snippets: &["argument #1 of type `&Session<Desk>` is missing"],
     },
     CompileFailCase {
         crate_name: "ui_unverified_sections",
@@ -60,11 +90,6 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
         crate_name: "ui_unleased_blob",
         path: "tests/suite/ui/unleased_blob.rs",
         expected_snippets: &["expected `StagedBlobId`, found `JobBlob`"],
-    },
-    CompileFailCase {
-        crate_name: "ui_forged_custody",
-        path: "tests/suite/ui/forged_custody.rs",
-        expected_snippets: &["field `uploads` of struct `JobBlobs` is private"],
     },
     CompileFailCase {
         crate_name: "ui_forged_token",
@@ -81,14 +106,6 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
         expected_snippets: &[
             "error[E0308]: mismatched types",
             "expected `JobLeaseToken`, found `SignedJobLease`",
-        ],
-    },
-    CompileFailCase {
-        crate_name: "ui_undeclared_admission",
-        path: "tests/suite/ui/undeclared_admission.rs",
-        expected_snippets: &[
-            "error[E0277]: `Desk` does not declare `Stray` as `worth_query_decl::Action`",
-            "ListedIn<Desk, worth_query_decl::Action>",
         ],
     },
     CompileFailCase {

@@ -1,5 +1,6 @@
 //! The case producer receives the references issued by the asking session.
 use super::super::fixture::{budget, config_at};
+use crate::suite::one_job::on_pin;
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
@@ -154,23 +155,21 @@ pub(super) fn edit<T>(
 pub(super) fn ask(user: &User, row: Row) -> AnswerRef {
     let ids = [row.id()];
     let reading = Reading::for_rows(b"inspection", &ids).publishes(row, Part::EVIDENCE);
-    let (_, line) = user
-        .pin()
-        .unwrap()
-        .record_answer_line::<Analyze>(reading, |reads| {
+    let (_, line) = on_pin(&user.pin().unwrap(), |job| {
+        job.record_answer_line::<Analyze>(reading, |reads, _| {
             Ok(reads.field(row, Part::ANALYSIS)?.present().unwrap())
         })
-        .unwrap();
+    })
+    .unwrap();
     publish(user, row, line)
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> AnswerRef {
     let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
-    let (_, line) = user
-        .pin()
-        .unwrap()
-        .record_answer_line::<Links>(reading, |_| Ok(1))
-        .unwrap();
+    let (_, line) = on_pin(&user.pin().unwrap(), |job| {
+        job.record_answer_line::<Links>(reading, |_, _| Ok(1))
+    })
+    .unwrap();
     publish(user, row, line)
 }
 

@@ -195,18 +195,22 @@ impl<C: WorthComponents> Eq for ComponentRef<C> {}
 /// A managed address accepted by a producer's membership read.
 // v2-guard: law-trait
 pub trait MemberAddress: sealed::Members {
+    /// The declared subject this address names.
+    type Subject: WorthSubject;
     type Row: ClassChild;
     #[doc(hidden)]
     fn address(&self) -> Result<(TypeId, EntityId, Vec<Value>), Error>;
 }
 
 impl<G: WorthGroup> MemberAddress for GroupRef<G> {
+    type Subject = G;
     type Row = G::Row;
     fn address(&self) -> Result<(TypeId, EntityId, Vec<Value>), Error> {
         Ok((TypeId::of::<G>(), self.owner.id(), self.key.values()?))
     }
 }
 impl<C: WorthComponents> MemberAddress for ComponentRef<C> {
+    type Subject = C;
     type Row = C::Member;
     fn address(&self) -> Result<(TypeId, EntityId, Vec<Value>), Error> {
         Ok((

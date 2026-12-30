@@ -6,7 +6,43 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, subject, output, case, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, subject, output, case, refusal, check(pass = P, fail = R), reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
+/// The declared refusal type, or the one no producer can construct.
+pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {
+    Ok(match attrs.take("refusal")? {
+        Some(entry) => {
+            let ty = entry.path()?;
+            quote!(#ty)
+        }
+        None => quote!(::worth_query_decl::NoRefusal),
+    })
+}
+
+/// The proof and the reason of `check(pass = P, fail = R)`.
+fn check(attrs: &mut Attrs, settled: bool) -> Result<Option<(syn::Path, syn::Path)>> {
+    let Some(mut check) = attrs.group("check")? else {
+        return Ok(None);
+    };
+    for key in ["output", "refusal", "emits"] {
+        if let Some(entry) = attrs.take(key)? {
+            return Err(Error::new(
+                entry.span(),
+                format!("a check stores its `Verdict<P, R>` and refuses with R: remove `{key}`"),
+            ));
+        }
+    }
+    if !settled {
+        return Err(Error::new(
+            attrs.span(),
+            "a check is stored evidence: add `subject = Entity`",
+        ));
+    }
+    let pass = check.required("pass", "a check")?.path()?.clone();
+    let fail = check.required("fail", "a check")?.path()?.clone();
+    check.finish("pass, fail")?;
+    Ok(Some((pass, fail)))
+}
+
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     if !named_fields(&input, "producer")?.is_empty() {
@@ -87,18 +123,22 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             evaluation
         }
     };
-    let refusal = match attrs.take("refusal")? {
-        Some(entry) => {
-            let ty = entry.path()?;
-            quote!(#ty)
+    let check = check(&mut attrs, subject.is_some())?;
+    let (output, refusal) = match &check {
+        Some((pass, fail)) => (
+            quote!(::worth_query_decl::Verdict<#pass, #fail>),
+            quote!(#fail),
+        ),
+        None => {
+            let output = match attrs.take("output")? {
+                Some(output) => {
+                    let ty = output.path()?;
+                    quote!(#ty)
+                }
+                None => quote!(()),
+            };
+            (output, refusal(&mut attrs)?)
         }
-        None => quote!(::worth_query_decl::NoRefusal),
-    };
-    let output = if let Some(output) = attrs.take("output")? {
-        let ty = output.path()?;
-        quote!(#ty)
-    } else {
-        quote!(())
     };
     let mut decl = quote! {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
@@ -236,9 +276,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
     });
+    let check = check.map(
+        |(pass, _)| quote!(impl ::worth_query_decl::WorthCheck for #ident { type Pass = #pass; }),
+    );
     Ok(quote! {
         #reads
         #binding
+        #check
         #label_checks
         #check_memo
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*

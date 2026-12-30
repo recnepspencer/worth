@@ -8,8 +8,8 @@ mod ranked_targets;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
-use worth_query_decl::{Action, Producer, Relation, WorthManagedIndex, WorthProgram};
-use worth_query_host::{Acted, HomeBuilder, IndexProbe, Run, Value};
+use worth_query_decl::{Action, NoRefusal, Producer, Relation, WorthManagedIndex, WorthProgram};
+use worth_query_host::{Acted, HomeBuilder, IndexProbe, ProducerStop, Run, Value};
 
 #[derive(WorthSchema)]
 #[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
@@ -194,7 +194,7 @@ fn scout(
     r: &mut ProducerReads<'_, Scout>,
     id: EntityRef<Member>,
     rows: &mut RowSet<Scout>,
-) -> Result<u64, Unproduced> {
+) -> Result<u64, Unproduced<NoRefusal>> {
     let at = r.field(id, Member::BIAS)?;
     let frame = r.field(id, Member::FRAME)?;
     // The first layout wakes only after stage zero publishes its size.
@@ -222,7 +222,7 @@ fn has_peg<C: worth_query_decl::Ranked + worth_query_decl::ProbesEarlier<Lengths
     r: &mut ProducerReads<'_, C>,
     frame: EntityRef<Frame>,
     at: u64,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     Ok(!r
         .earlier()
         .probe::<Lengths>(frame, &at_length(at))?
@@ -256,11 +256,11 @@ trait LayoutChoice:
         frame: EntityRef<Frame>,
         change: Change,
         peg: Option<&EntityName>,
-    ) -> Result<bool, Unproduced>;
+    ) -> Result<bool, ProducerStop>;
     fn size(
         r: &mut ProducerReads<'_, Self>,
         frame: EntityRef<Frame>,
-    ) -> Result<Option<u64>, Unproduced>;
+    ) -> Result<Option<u64>, ProducerStop>;
 }
 impl LayoutChoice for Layout {
     fn keep(
@@ -269,7 +269,7 @@ impl LayoutChoice for Layout {
         frame: EntityRef<Frame>,
         change: Change,
         peg: Option<&EntityName>,
-    ) -> Result<bool, Unproduced> {
+    ) -> Result<bool, ProducerStop> {
         Ok(match change {
             Change::ScoutedMove => unreachable!(),
             _ if r.field(id, Member::BIAS)? == 0 => true,
@@ -287,7 +287,7 @@ impl LayoutChoice for Layout {
     fn size(
         _r: &mut ProducerReads<'_, Self>,
         _frame: EntityRef<Frame>,
-    ) -> Result<Option<u64>, Unproduced> {
+    ) -> Result<Option<u64>, ProducerStop> {
         Ok(None)
     }
 }
@@ -298,13 +298,13 @@ impl LayoutChoice for ScoutedLayout {
         _frame: EntityRef<Frame>,
         _change: Change,
         _peg: Option<&EntityName>,
-    ) -> Result<bool, Unproduced> {
+    ) -> Result<bool, ProducerStop> {
         Ok(r.output::<Scout>(id)?.unwrap() == 1)
     }
     fn size(
         r: &mut ProducerReads<'_, Self>,
         frame: EntityRef<Frame>,
-    ) -> Result<Option<u64>, Unproduced> {
+    ) -> Result<Option<u64>, ProducerStop> {
         let larger = !r.probe::<Sizes>(frame, &at_length(2))?.is_empty();
         Ok(Some(if larger { 2 } else { 1 }))
     }

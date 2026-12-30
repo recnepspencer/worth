@@ -2,10 +2,11 @@
 //! Test just the edge to this owner. Foreign and absent children then
 //! give identical answers and neither subscribes to foreign changes.
 
+use crate::schema::ProducerDefect;
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId};
 
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProducerStop};
 use crate::rows::{out_key, out_range, NO_ITEM};
 
 impl DerivedReads<'_, '_> {
@@ -15,11 +16,14 @@ impl DerivedReads<'_, '_> {
         from: EntityId,
         kind: u32,
         to: EntityId,
-    ) -> Result<bool, Unproduced> {
+    ) -> Result<bool, ProducerStop> {
         Ok(self.tracked(&out_key(from, kind, to))?.is_some())
     }
 
-    pub(crate) fn disclosed_with_subject(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
+    pub(crate) fn disclosed_with_subject(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<bool, ProducerStop> {
         if entity == self.subject {
             return Ok(true);
         }
@@ -37,11 +41,9 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Only a classed subject may scan its own cluster.
-    pub(super) fn admit_cluster(&mut self, cluster: u64) -> Result<bool, Unproduced> {
+    pub(super) fn admit_cluster(&mut self, cluster: u64) -> Result<bool, ProducerStop> {
         if self.subject_discloser()?.is_none() {
-            return Err(Unproduced::refused(
-                "a derived output scans its cluster only when its table is disclosed with an owner",
-            ));
+            return Err(self.defect(ProducerDefect::OutsideClass));
         }
         let subject = self.subject;
         Ok(self.placement(subject)?.map(|placement| placement.cluster) == Some(cluster))
@@ -49,7 +51,11 @@ impl DerivedReads<'_, '_> {
 
     /// Every output policy must dominate each input policy. Even a
     /// zero-field output discloses existence.
-    pub(super) fn admit_fields(&self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
+    pub(super) fn admit_fields(&mut self, aspect: SchemaAspectId) -> Result<(), ProducerStop> {
+        self.field_admitted(aspect).map_err(|d| self.defect(d))
+    }
+
+    pub(super) fn field_admitted(&self, aspect: SchemaAspectId) -> Result<(), ProducerDefect> {
         // A measured output may read its source fields, but no producer
         // can address the internal projection as an input.
         let input = self
@@ -58,9 +64,7 @@ impl DerivedReads<'_, '_> {
             .ok()
             .filter(|a| a.group_slot().is_none());
         let (Some(read), Ok(output)) = (input, self.schema.aspect(self.output)) else {
-            return Err(Unproduced::refused(
-                "a derived output read an undeclared aspect",
-            ));
+            return Err(ProducerDefect::Undeclared);
         };
         let output = match output.policies() {
             [] => &[FieldPolicy::Open][..],
@@ -71,9 +75,8 @@ impl DerivedReads<'_, '_> {
         });
         match dominated {
             true => Ok(()),
-            false => Err(Unproduced::refused(
-                "a derived output read a field its own field policies would disclose more widely",
-            )),
+            // The output's own policies would disclose the field more widely.
+            false => Err(ProducerDefect::OutsideClass),
         }
     }
 
@@ -83,7 +86,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         link: Option<SchemaAspectId>,
         scheme: u32,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         let Some(aspect) = link else {
             return self.subject_scope().map(Some);
         };
@@ -120,7 +123,7 @@ impl DerivedReads<'_, '_> {
         id: EntityId,
         owner: EntityId,
         field: SchemaAspectId,
-    ) -> Result<bool, Unproduced> {
+    ) -> Result<bool, ProducerStop> {
         self.admit_table_order(id.table())?;
         let Some(class) = self.schema.classes().child(id.table()) else {
             return Ok(false);
@@ -137,11 +140,11 @@ impl DerivedReads<'_, '_> {
     }
 
     /// The name gate and index scope, falling back to self outside a class.
-    pub(crate) fn subject_scope(&mut self) -> Result<EntityId, Unproduced> {
+    pub(crate) fn subject_scope(&mut self) -> Result<EntityId, ProducerStop> {
         Ok(self.subject_discloser()?.unwrap_or(self.subject))
     }
 
-    pub(super) fn subject_discloser(&mut self) -> Result<Option<EntityId>, Unproduced> {
+    pub(super) fn subject_discloser(&mut self) -> Result<Option<EntityId>, ProducerStop> {
         if let Some(known) = self.discloser_of_subject {
             return Ok(known);
         }
@@ -165,7 +168,7 @@ impl DerivedReads<'_, '_> {
 
 impl DerivedReads<'_, '_> {
     /// Stable key origins are fresh authored births in this exact class.
-    pub fn admit_origin(&mut self, id: EntityId) -> Result<(), Unproduced> {
+    pub fn admit_origin(&mut self, id: EntityId) -> Result<(), ProducerStop> {
         if id.generation() != 0
             && self.schema.key_origin_table(id.table())
             && self.disclosed_with_subject(id)?
@@ -176,6 +179,6 @@ impl DerivedReads<'_, '_> {
         {
             return Ok(());
         }
-        Err(Unproduced::refused("unavailable authored key origin"))
+        Err(self.defect(ProducerDefect::OutsideClass))
     }
 }

@@ -10,9 +10,11 @@ use worth_query_host::{
     RamMedia, ReconcileOutcome,
 };
 
-use super::world::{attach, config, RenderOutput, Test, World, LEASE};
+use super::output_families::Solve;
+use super::staging_world::Staging;
+use super::world::{config, Render, Test, World, LEASE};
 
-const OUT: RenderOutput = RenderOutput { pages: 2 };
+const OUT: u32 = 2;
 
 #[test]
 fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
@@ -44,14 +46,11 @@ fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
     );
     let zombie = w.jobs.verify(&first.lease)?;
     assert_eq!(zombie.attempt(), 1);
-    let refused = w
-        .jobs
-        .complete_job::<super::world::Render>(zombie, &OUT, |d, o, _| attach(d, o));
+    let refused = w.jobs.complete::<Render>(zombie, &OUT);
     assert!(matches!(refused, Err(Error::LeaseExpired)), "{refused:?}");
     let token = w.jobs.verify(&second.lease)?;
     assert_eq!(token.attempt(), 2);
-    w.jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Completed { attempt: 2 }
@@ -64,16 +63,12 @@ fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
 fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
-    let input = super::world::RenderInput {
-        quote: 5,
-        template: 1,
-    };
     let options = worth_jobs::JobOptions {
         authority: w.workload(),
         timeout: LEASE,
         max_attempts: 1,
     };
-    let job = w.request_with(&input, options)?;
+    let job = w.request_with(5, options)?;
     worker.drain_due()?;
     let only = leases.try_recv()?;
     w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
@@ -97,10 +92,7 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
         .iter()
         .any(|row| row.id() == effect));
     let late = w.jobs.verify(&only.lease)?;
-    assert!(w
-        .jobs
-        .complete_job::<super::world::Render>(late, &OUT, |d, o, _| attach(d, o))
-        .is_err());
+    assert!(w.jobs.complete::<Render>(late, &OUT).is_err());
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }
@@ -126,8 +118,7 @@ fn a_lease_issued_before_a_crash_is_refused_after_reopen() -> Test {
     let after = leases.try_recv()?;
     let token = w.jobs.verify(&after.lease)?;
     assert_eq!(token.recovery_epoch(), w.home.recovery_epoch());
-    w.jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Completed { attempt: 2 }
@@ -152,7 +143,7 @@ fn a_fork_dispatches_nothing_and_neither_home_admits_the_others_lease() -> Test 
     let forked = JobHost::open(fork.clone(), w.custody.signer()?)?;
     let (sent, fork_leases) = std::sync::mpsc::channel();
     let mut fork_worker = forked
-        .serve::<super::world::Render>(fork.worker(), move |leased| {
+        .serve::<Render>(fork.worker(), move |leased| {
             sent.send(leased).map_err(|_| Error::InvalidConfig)
         })?
         .build()?;
@@ -171,8 +162,7 @@ fn a_fork_dispatches_nothing_and_neither_home_admits_the_others_lease() -> Test 
     ));
     // Production leases still land in production only.
     let token = w.jobs.verify(&production.lease)?;
-    w.jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -213,10 +203,15 @@ fn a_lease_not_signed_by_this_host_is_refused_alike() -> Test {
         other.jobs.heartbeat(&token, None),
         Err(Error::LeaseRefused)
     ));
+    let s = Staging::on(w)?;
+    let solving = s.leases::<Solve>(&[2], s.w.workload())?.remove(0);
+    let token = s.w.jobs.verify(&solving)?;
+    let pack = worth_jobs::pack_v1(&[(2, b"x")])?;
     assert!(matches!(
-        other.jobs.upload::<super::world::Render>(&token, b"x"),
+        other.jobs.upload::<Solve>(&token, &pack),
         Err(Error::LeaseRefused)
     ));
+    assert!(s.w.jobs.upload::<Solve>(&token, &pack).is_ok());
     Ok(())
 }
 
@@ -227,21 +222,13 @@ fn a_fence_landing_while_an_admission_is_drafted_refuses_that_admission() -> Tes
     let job = w.request(1, w.workload())?;
     worker.drain_due()?;
     let token = w.jobs.verify(&leases.try_recv()?.lease)?;
-    let mut raced = false;
-    let result = w
-        .jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, output, _| {
-            if !raced {
-                raced = true;
-                // The lease expires and the ledger fences and reissues the
-                // attempt before this admission commits. A fence only follows
-                // an expiry, so the seal's own expiry fence refuses it first.
-                let fence = w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62));
-                fence.map_err(|_| Error::InvalidConfig)?;
-            }
-            attach(d, output)
-        });
-    assert!(raced);
+    // The lease expires and the ledger fences and reissues the attempt
+    // before this admission commits. A fence only follows an expiry, so the
+    // seal's own expiry fence refuses it first.
+    let result = w.hold.racing(
+        || w.jobs.complete::<Render>(token, &OUT),
+        || w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62)),
+    )?;
     assert!(matches!(result, Err(Error::LeaseExpired)), "{result:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
@@ -251,7 +238,7 @@ fn a_fence_landing_while_an_admission_is_drafted_refuses_that_admission() -> Tes
             progress: Default::default()
         }
     );
-    assert_eq!(leases.try_recv()?.input.quote, 1);
+    assert_eq!(leases.try_recv()?.question.quote, 1);
     Ok(())
 }
 
@@ -262,14 +249,12 @@ fn a_lease_expiring_before_its_admission_seals_lands_nothing() -> Test {
     let job = w.request(1, w.workload())?;
     worker.drain_due()?;
     let token = w.jobs.verify(&leases.try_recv()?.lease)?;
-    let result = w
-        .jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, output, _| {
-            attach(d, output)?;
-            // The lease runs out after every check the admission made before
-            // its commit, and before the commit seals.
-            w.advance(LEASE).map_err(|_| Error::InvalidConfig)
-        });
+    // The lease runs out after every check the admission made before its
+    // commit, and before the commit seals.
+    let result = w.hold.racing(
+        || w.jobs.complete::<Render>(token, &OUT),
+        || w.advance(LEASE),
+    )?;
     assert!(matches!(result, Err(Error::LeaseExpired)), "{result:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
@@ -304,21 +289,16 @@ fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
     let lease = leases.try_recv()?.lease;
     let token = w.jobs.verify(&lease)?;
     let effect = token.effect();
-    let mut raced = false;
-    let result = w
-        .jobs
-        .complete_job::<super::world::Render>(token, &OUT, |d, output, _| {
-            if !raced {
-                raced = true;
-                // The ledger asks another driver, which confirms the
-                // dispatch, while the lease is still live.
-                w.advance(Duration::from_secs(1))
-                    .map_err(|_| Error::InvalidConfig)?;
-                w.home.effects().drive_effects(&Confirms, 1)?;
-            }
-            attach(d, output)
-        });
-    assert!(raced);
+    // The ledger asks another driver, which confirms the dispatch, while the
+    // lease is still live.
+    let result = w.hold.racing(
+        || w.jobs.complete::<Render>(token, &OUT),
+        || {
+            w.advance(Duration::from_secs(1))?;
+            w.home.effects().drive_effects(&Confirms, 1)?;
+            Ok(())
+        },
+    )?;
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
     assert!(w.home.effects().effect(effect)?.state().is_terminal());
     assert_eq!(w.renderings()?, 0);
@@ -330,11 +310,7 @@ fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
         }
     );
     // Presented again, the settled dispatch refuses it before it drafts.
-    let again =
-        w.jobs
-            .complete_job::<super::world::Render>(w.jobs.verify(&lease)?, &OUT, |d, o, _| {
-                attach(d, o)
-            });
+    let again = w.jobs.complete::<Render>(w.jobs.verify(&lease)?, &OUT);
     assert!(matches!(again, Err(Error::JobEnded)), "{again:?}");
     assert_eq!(w.renderings()?, 0);
     Ok(())

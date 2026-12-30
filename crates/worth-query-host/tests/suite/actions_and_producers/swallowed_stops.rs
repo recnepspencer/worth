@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
+    WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
+    Acted, BranchId, ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session,
+    Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
@@ -20,8 +21,15 @@ pub struct Bay {
     pub pallets: u64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "stock.uncounted")]
+pub enum Uncounted {
+    #[worth(say = "nobody counted")]
+    NobodyCounted,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "stock.count", subject = Bay, output = u64, reads(Bay::PALLETS))]
+#[worth(producer = "stock.count", refusal = Uncounted, subject = Bay, output = u64, reads(Bay::PALLETS))]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -76,10 +84,12 @@ fn world() -> World {
     let (home, _) = Home::<Stock>::builder(RamMedia::new(&RamDisk::new()), config)
         .produce::<Count>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);
-            drop(reads.charge(told.units.load(Ordering::SeqCst)));
+            let _ = reads.with_work(|_, work| {
+                Ok(work.charge(told.units.load(Ordering::SeqCst), ChargedBytes::ZERO)?)
+            });
             match told.refuses.load(Ordering::SeqCst) {
-                true => Err(Unproduced::refused("nobody counted")),
-                false => reads.field(bay, Bay::PALLETS),
+                true => Err(Uncounted::NobodyCounted.into()),
+                false => Ok(reads.field(bay, Bay::PALLETS)?),
             }
         })
         .open()
@@ -125,8 +135,8 @@ fn a_producer_that_hides_its_overcharge_ends_the_preview_and_keeps_nothing() {
         world.script.refuses.store(refuses, Ordering::SeqCst);
         let before = world.script.runs.load(Ordering::SeqCst);
         assert_eq!(
-            world.preview().unwrap_err().stop(),
-            Some(ExecutionStop::BudgetExceeded),
+            world.preview().unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded)),
             "refuses: {refuses}"
         );
         // Nothing the stopped producer answered is found again.

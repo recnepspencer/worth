@@ -1,5 +1,5 @@
-//! The market plugins sync: orders, the jobs that sync and ship them,
-//! and the ERP's status events.
+//! The market plugins sync: what is due, the jobs that ask a plugin to sync
+//! or ship it, and the ERP's status events.
 use std::time::Duration;
 
 use worth_jobs::{
@@ -8,10 +8,10 @@ use worth_jobs::{
     WorthWebhook,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, RebacPolicy,
+    WorthAction, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Draft, HomeId, PurposeId, ScopeKey};
+use worth_query_host::{AnswerQuestion, Confined, Draft, HomeBuilder, HomeId, PurposeId, ScopeKey};
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
@@ -32,6 +32,59 @@ pub struct Order {
     pub seq: u64,
 }
 
+/// An order the market owes its customer, which a plugin is asked about.
+#[derive(WorthSchema)]
+#[worth(entity = "mart.due")]
+pub struct Due {
+    pub order: u64,
+}
+
+/// What a plugin is told of an order that is due.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "mart.order_ref")]
+pub struct OrderRef {
+    pub order: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "mart.ticketing", evaluation = fresh, output = OrderRef, reads(Due::ORDER),
+        memo(Due::ORDER))]
+pub struct Ticketing;
+
+impl AnswerQuestion<Mart> for Ticketing {
+    type Subject = Due;
+    fn evaluate(
+        r: &Confined<'_, Mart>,
+        due: EntityRef<Due>,
+    ) -> Result<OrderRef, worth_query_host::Error> {
+        let order = r.field(due, Due::ORDER)?.present();
+        let order = order.ok_or(worth_query_host::Error::NotFound(due.id()))?;
+        Ok(OrderRef { order })
+    }
+}
+
+/// An order a plugin synced or shipped, under the sequence it answered.
+#[derive(WorthSchema)]
+#[worth(entity = "mart.filing", answers = Ticketing)]
+pub struct Filing {
+    pub due: EntityRef<Due>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Ticketing>,
+    #[worth(answer = job)]
+    pub seq: Option<u64>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "mart.filings", from = Filing, ability = Read, order_by(due))]
+pub struct Filings;
+
+/// `builder` with the market's check of a filing: every sequence will do.
+pub fn checked<P: WorthProgram + Declares<Entity, Filing>>(
+    builder: HomeBuilder<P>,
+) -> HomeBuilder<P> {
+    builder.admit_answer::<Filing>(|_, _, _, _| Ok(()))
+}
+
 #[derive(WorthSchema)]
 #[worth(entity = "mart.vault")]
 pub struct Vault {
@@ -45,12 +98,12 @@ pub struct Vault {
 pub struct Orders;
 
 #[derive(WorthAction)]
-#[worth(action = "mart.request", writes(JobRun), effect = external)]
+#[worth(action = "mart.request", writes(Filing, JobRun), effect = external)]
 pub struct Request {}
 
-/// A synced or shipped order lands as an `Order` row.
+/// A plugin's own session files an order.
 #[derive(WorthAction)]
-#[worth(action = "mart.sync", writes(Order, Vault, JobRun))]
+#[worth(action = "mart.sync", writes(Order, Vault, Due))]
 pub struct Synced {}
 
 /// An ERP status event lands as an `Order` row.
@@ -65,18 +118,13 @@ worth_program! {
     pub struct Mart;
     name: "mart",
     version: 1,
-    entities: [Order, Vault],
+    entities: [Order, Vault, Due, Filing],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Orders],
+    queries: [Orders, Filings],
     actions: [Request, Synced, Status, AppendWebhook],
+    producers: [Ticketing],
     effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "mart.order_ref")]
-pub struct OrderRef {
-    pub order: u64,
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
@@ -94,9 +142,7 @@ macro_rules! kind {
             const OPERATION: u64 = 1;
             const PURPOSE: PurposeId = $purpose;
             const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-            type Input = OrderRef;
-            type Output = OrderSeq;
-            type Admit = Synced;
+            type Answer = Filing;
         }
     };
 }

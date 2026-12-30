@@ -1,5 +1,12 @@
 use worth_query_decl::*;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "floor.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "no price")]
+    NoPrice,
+}
+
 #[derive(WorthSchema)]
 #[worth(entity = "floor.part")]
 pub struct Part {
@@ -28,7 +35,7 @@ pub struct Near {
     pub right: EntityRef<Part>,
     pub gap: i64,
     #[worth(sensitive)]
-    pub cost: Detailed<i64>,
+    pub cost: Detailed<i64, Unpriced>,
 }
 #[derive(WorthManagedIndex)]
 #[worth(index = "floor.near_by_left", on = Near, ordered(left))]
@@ -79,7 +86,7 @@ fn refused(pairs: &'static [PairDecl], why: &str) {
 #[test]
 fn a_pair_declares_its_ends_versions_pad_and_separate_payload() {
     fn detail<R: WorthSettledRow<Detail = D, Key = K>, D, K>() {}
-    detail::<Near, i64, (EntityRef<Part>, EntityRef<Part>)>();
+    detail::<Near, Detailed<i64, Unpriced>, (EntityRef<Part>, EntityRef<Part>)>();
     detail::<Cluster, NoDetail, (SettledRef<Near>, SettledRef<Near>)>();
     let program = ProgramDecl::of::<Floor>().unwrap();
     let [near, clusters] = program.parts().pair_producers else {
@@ -97,15 +104,17 @@ fn a_pair_declares_its_ends_versions_pad_and_separate_payload() {
 fn a_failed_detail_is_a_value_of_the_payload_field() {
     for (answer, stored) in [
         (Ok(4), Detailed::Computed(4)),
-        (
-            Err("no price".to_owned()),
-            Detailed::Failed("no price".into()),
-        ),
+        (Err(Unpriced::NoPrice), Detailed::Failed(Unpriced::NoPrice)),
     ] {
-        let value = <i64 as DetailPayload>::stored(answer).unwrap().unwrap();
-        assert_eq!(Detailed::<i64>::from_value(&value).unwrap(), stored);
+        let value = <Detailed<i64, Unpriced> as DetailPayload>::stored(answer);
+        let value = value.unwrap().unwrap();
+        assert_eq!(
+            Detailed::<i64, Unpriced>::from_value(&value).unwrap(),
+            stored
+        );
+        // The refusal type is part of the stored identity.
+        assert!(Detailed::<i64, NoRefusal>::from_value(&value).is_err());
     }
-    assert!(NoDetail::stored(Err("unused".into())).unwrap().is_none());
 }
 
 #[test]

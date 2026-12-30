@@ -57,6 +57,73 @@ verus_fn! {
 }
 
 verus_items! {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum PlanInput { Birth, Keeper, Absorbed, MergeParent, SplitParent }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum PriorSource { Own, Sole, Ambiguous }
+}
+
+verus_fn! {
+    /// A replacement supersedes both halves of the old complete set.
+    /// An earlier wave can have only deferred roots and no bound plans.
+    pub(crate) fn pending_plans(replacing: bool, bound: bool, renewals: bool) -> (keep: (bool, bool));
+    ensures {
+        keep.0 <==> !replacing && bound,
+        keep.1 <==> !replacing && renewals,
+        !replacing && !bound && renewals ==> keep.1,
+    }
+    body { (!replacing && bound, !replacing && renewals) }
+}
+
+verus_fn! {
+    /// A named split or merge output already carries its lineage. An
+    /// in-place keeper can still absorb new inputs until the plan settles.
+    pub(crate) fn consumes_input(role: PlanInput, named: bool, settled: bool) -> (reserve: bool);
+    ensures {
+        reserve <==> !settled && (!named || role == PlanInput::Absorbed),
+        settled ==> !reserve,
+        role == PlanInput::Birth ==> (reserve <==> !settled && !named),
+        !settled && role == PlanInput::Absorbed ==> reserve,
+    }
+    body {
+        !settled && match role {
+            PlanInput::Birth => !named,
+            PlanInput::Keeper => !named,
+            PlanInput::Absorbed => true,
+            PlanInput::MergeParent => !named,
+            PlanInput::SplitParent => !named,
+        }
+    }
+}
+
+verus_fn! {
+    /// Reservation and final consumption use the same source selection.
+    pub(crate) fn prior_source(own: bool, holders: usize) -> (source: PriorSource);
+    ensures {
+        source == PriorSource::Own <==> own,
+        source == PriorSource::Sole <==> !own && holders == 1,
+        source == PriorSource::Ambiguous <==> !own && holders != 1,
+    }
+    body {
+        if own { PriorSource::Own }
+        else if holders == 1 { PriorSource::Sole }
+        else { PriorSource::Ambiguous }
+    }
+}
+
+verus_fn! {
+    /// Siblings can inherit a vacant slot's row only if its writer released the identity too.
+    pub(crate) fn sibling_handoff(available: bool, reserved: bool, named: bool, continues: bool) -> (take: bool);
+    ensures {
+        take <==> available && !reserved && (!named || continues),
+        reserved ==> !take,
+        named && !continues ==> !take,
+    }
+    body { available && !reserved && (!named || continues) }
+}
+
+verus_items! {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub(crate) enum CloseStep { Resume, Sweep, Done }
 }

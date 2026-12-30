@@ -6,13 +6,13 @@ mod receipts;
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Acted, Below, Draft, Error, Gap, GrantTarget, Home, RamDisk, RamMedia, Reached, Run,
-    ScopeKey, Session, UndecidedReason, Unproduced, MAIN,
+    ScopeKey, Session, UndecidedReason, MAIN,
 };
 
 use super::neighbours::{Placed, Review, ReviewPaths, Reviewed, ReviewedOpen, Reviews};
 use super::paths::{
     Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
-    ProjectedAreas, Root, Step, Supply,
+    ProjectedAreas, Root, Step, Supply, Unplaced,
 };
 use super::{DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -88,9 +88,16 @@ pub struct Assigned {
     pub grade: i64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "assembly.unassigned")]
+pub enum Unassigned {
+    #[worth(say = "no grade")]
+    NoGrade,
+}
+
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.assign", left = Inspectors, right = Reviews, row = Assigned,
+    pairs = "assembly.assign", refusal = Unassigned, left = Inspectors, right = Reviews, row = Assigned,
     reads(Inspector::GRADE)
 )]
 pub struct Assign;
@@ -160,11 +167,10 @@ fn open(disk: &RamDisk) -> (Home<Approving>, Session<Approving>) {
         .produce_paths::<PlacePaths>(|reads, at| {
             let offset = reads.field(at.step, Step::OFFSET)?;
             if offset < 0 {
-                return Err(Unproduced::refused("missing pose"));
+                return Err(Unplaced::MissingPose.into());
             }
             let pose = at.parent.map_or(0, |above| above.pose) + offset;
-            let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]);
-            let area = area.map_err(|_| Unproduced::refused("no box"))?;
+            let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]).unwrap();
             Ok(Some(Reached {
                 row: PlacedPathOpen { pose, area },
                 below: Below::Declared,
@@ -181,7 +187,7 @@ fn open(disk: &RamDisk) -> (Home<Approving>, Session<Approving>) {
         .produce_pairs::<Assign>(|reads, inspector, _| {
             let grade = reads.field(inspector, Inspector::GRADE)?;
             if grade < 0 {
-                return Err(Unproduced::refused("no grade"));
+                return Err(Unassigned::NoGrade.into());
             }
             Ok(Some(AssignedOpen { grade }))
         })
@@ -268,8 +274,8 @@ fn told(gaps: &[Gap]) -> Vec<(&'static str, UndecidedReason)> {
     told
 }
 
-fn refused(reason: &str) -> UndecidedReason {
-    UndecidedReason::Refused(reason.into())
+fn refused(reason: &impl ProducerRefusal) -> UndecidedReason {
+    UndecidedReason::Refused(worth_relational::Refusal::encode(reason).unwrap())
 }
 
 #[test]
@@ -286,7 +292,10 @@ fn an_end_keyed_by_two_fields_is_told_only_of_partners_with_both() {
     let (rows, gaps) = of(1).into_parts();
     assert!(rows.is_empty());
     let input = (Countersign::NAME, UndecidedReason::Input);
-    assert_eq!(told(&gaps), [(Assign::NAME, refused("no grade")), input]);
+    assert_eq!(
+        told(&gaps),
+        [(Assign::NAME, refused(&Unassigned::NoGrade)), input]
+    );
     assert!(of(2).complete().unwrap().is_empty());
 }
 
@@ -301,7 +310,7 @@ fn an_undecided_end_tells_what_it_was_itself_waiting_for() {
     };
     assert_eq!(of(0), (3, vec![]));
     let approved = (ApprovePaths::NAME, UndecidedReason::Input);
-    let missing = (PlacePaths::NAME, refused("missing pose"));
+    let missing = (PlacePaths::NAME, refused(&Unplaced::MissingPose));
     let reviewed = (ReviewPaths::NAME, UndecidedReason::Input);
     let waiting = vec![approved.clone(), missing.clone(), reviewed.clone()];
     assert_eq!(of(1), (0, waiting));

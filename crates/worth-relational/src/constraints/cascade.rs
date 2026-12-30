@@ -54,6 +54,9 @@ pub(crate) fn deletion_set(
                     visit(child, EdgeRule::Owned)?;
                 }
             }
+            // Producer links may be withdrawn by the same edit. Their
+            // surviving anchors are mandatory inputs to withdrawal::withdrawn
+            // after claims close. Tx::unlink preserves target-only edges.
             if decl.to() == id.table() && !decl.owned() && !schema.emitted_link(decl.kind()) {
                 let rule = match decl.on_delete() {
                     DeleteRule::Block => EdgeRule::Block,

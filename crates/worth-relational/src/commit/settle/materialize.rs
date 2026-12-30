@@ -2,7 +2,7 @@ use crate::commit::{emissions, Tx};
 use crate::constraints::{check_shape, move_claims, sync_isolated_refs, Held, Observation};
 use crate::derived::{signal, DerivedState};
 use crate::rows::{aspect_key, locate, Scope};
-use crate::schema::ProducerFailure;
+use crate::schema::Author;
 use crate::Error;
 use std::cell::RefCell;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
@@ -14,7 +14,8 @@ use worth_signal::NodeId;
 /// unique claims the outputs move are moved together, every release before
 /// any claim ([`move_claims`]), so outputs exchanging values in one commit
 /// never collide. A producer refusal refuses the commit (a preview, only
-/// where its reader observes the output). Nothing is stored here: a long
+/// where its reader observes the output), under the output that refused
+/// first, never a reader of it. Nothing is stored here: a long
 /// field is already its reference, and sealing stores its bytes.
 pub(super) fn materialize(
     tx: &mut Tx,
@@ -29,6 +30,7 @@ pub(super) fn materialize(
     let mut waiting = settled.to_vec();
     while !waiting.is_empty() {
         let mut later = Vec::new();
+        let mut ranked = Vec::new();
         for node in &waiting {
             let Some(target) = state.target_of(*node) else {
                 continue;
@@ -52,25 +54,20 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            let result =
-                produced.ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
+            let result = produced.ok_or(Error::Corrupt("a settled output is missing"))?;
             let (output, emitted) = match result.as_ref() {
                 Ok(value) => value,
-                Err(error) => {
-                    let refusal = match error {
-                        ProducerFailure::ReachIncomplete(reach, limit) => Error::ReachIncomplete {
-                            reach,
-                            limit: *limit,
-                        },
-                        ProducerFailure::Stopped(stop) => return Err(Error::Exec(*stop)),
-                        ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
-                        ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
-                        ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
-                        ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
+                Err(failure) => {
+                    let reader = Author {
+                        subject: entity,
+                        output: aspect,
                     };
-                    names
-                        .cohort
-                        .refuse(entity.table(), entity, aspect, "", refusal);
+                    let latched = names.cohort.latched(tx, failure)?;
+                    names.cohort.fail(reader, failure.clone());
+                    // The first latched stop ends the attempt.
+                    if latched.is_some() {
+                        names.cohort.judge(tx, work, latched)?;
+                    }
                     continue;
                 }
             };
@@ -98,16 +95,18 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            if declared.references()
-                && names.cohort.collect(
+            if declared.references() {
+                if let Some(batch) = names.cohort.collect(
                     tx,
                     entity,
                     declared,
                     placement,
                     (output.cell().cloned(), emitted.clone()),
-                )?
-            {
-                names.outputs.insert(aspect);
+                )? {
+                    ranked.push(batch);
+                } else {
+                    names.outputs.insert(aspect);
+                }
                 continue;
             }
             if declared.keyed() && declared.occupancy.is_none() && !declared.has_children() {
@@ -115,6 +114,7 @@ pub(super) fn materialize(
             }
             outputs.push((entity, placement, aspect, output.cell().cloned()));
         }
+        names.write_batches(tx, ranked, &mut outputs, work)?;
         if later.len() == waiting.len() {
             break;
         }

@@ -10,7 +10,8 @@
 //! for a later member's layout, while a member's raise still waits for its
 //! own layout. Every producer after the first one held waits too: it may
 //! read what that one publishes. A plan lists `key:length=occurrence` births,
-//! `key:length<parent#side` splits, `key:length<a+b` merges and `key:length!` retirements.
+//! `key:length~occurrence` renewable births, `key:length<parent#side` splits,
+//! `key:length<a+b` merges and `key:length!` retirements.
 mod braces;
 mod cross_stage;
 mod departures;
@@ -35,8 +36,8 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, RamDisk,
-    RamMedia, ResolvedName, RowSet, Unproduced,
+    EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, ProducerStop,
+    RamDisk, RamMedia, ResolvedName, RowSet, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -159,24 +160,29 @@ fn text<const N: usize>(value: &str) -> BoundedString<N> {
     BoundedString::new(value).unwrap()
 }
 
-/// Emit `plan`, building each listed row from its key and length.
+/// Emit `plan`, building each listed row from its key and length. Answers
+/// the slots in plan order.
 fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
-) -> Result<(), Unproduced>
+) -> Result<Vec<worth_query_host::Slot<E>>, ProducerStop>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::EmittedEntity<Key = PlanKey>,
     S: SplitsWith<Side, Target = E, Role = Role>,
 {
+    let mut slots = Vec::new();
     for entry in plan.split_whitespace() {
-        let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
+        let at = entry.find(['=', '~', '<', '!']).unwrap_or(entry.len());
         let (head, origin) = entry.split_at(at);
         let (key, length) = head.split_once(':').unwrap();
         let slot = rows.put(PlanKey::word(key), row(key, length.parse().unwrap()))?;
+        slots.push(slot.clone());
         let name = if let Some(occurrence) = origin.strip_prefix('=') {
             NamePlan::birth::<S>(&PlanKey::word(occurrence))
+        } else if let Some(occurrence) = origin.strip_prefix('~') {
+            NamePlan::renewable_birth::<S>(&PlanKey::word(occurrence))
         } else if let Some((parent, side)) =
             origin.strip_prefix('<').and_then(|o| o.split_once('#'))
         {
@@ -194,7 +200,7 @@ where
         };
         rows.name(slot, name)?;
     }
-    Ok(())
+    Ok(slots)
 }
 
 /// A name read through the scheme of the row that holds it.
@@ -232,7 +238,7 @@ struct Shared {
 fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::ReadsNames<S>>(
     r: &mut ProducerReads<'_, C>,
     name: EntityName,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     let resolved = r.resolve_name::<S>(name, NameSelection::Exact)?;
     Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }
@@ -297,7 +303,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            r.field(id, Member::BIAS)
+            Ok(r.field(id, Member::BIAS)?)
         })
         .produce_rows::<Mark>(move |r, id, rows| {
             let key = r.field(id, Stud::KEY)?;
@@ -306,7 +312,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            r.field(id, Stud::LENGTH)
+            Ok(r.field(id, Stud::LENGTH)?)
         })
         .open()
         .unwrap()

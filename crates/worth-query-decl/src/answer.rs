@@ -6,9 +6,26 @@ use std::marker::PhantomData;
 /// constructor, field codec, or writable field handle.
 pub struct EvidenceRef<Q: WorthProducer>(PhantomData<Q>, std::convert::Infallible);
 
-/// The origin of a branch row produced by an ask.
+/// The origin of a branch row produced by an ask. `M` says who supplies
+/// its value.
 #[doc(hidden)]
-pub struct AnswerOrigin<Q, S, V>(PhantomData<(Q, S, V)>);
+pub struct AnswerOrigin<Q, S, V, M>(PhantomData<(Q, S, V, M)>);
+
+/// The question's own output is the value: `#[worth(answer)]`.
+pub struct Computed(std::convert::Infallible);
+
+/// A person supplies the value through the host's `Draft::answer`:
+/// `#[worth(answer = person)]`.
+pub struct Person(std::convert::Infallible);
+
+/// An external job supplies the value: `#[worth(answer = job)]`. Only the
+/// crate that runs jobs can construct the permit `K`.
+pub struct ByJob<K>(PhantomData<K>, std::convert::Infallible);
+
+/// What the question of answer `A` tells whoever answers it.
+pub type QuestionOf<A> = <<A as WorthAnswer>::Question as WorthProducer>::Output;
+/// The typed reason a value of answer `A` is refused.
+pub type RefusalOf<A> = <A as WorthAnswer>::Refusal;
 
 mod sealed {
     // Only the producer's declared output may supply the value. A producer
@@ -28,9 +45,37 @@ mod sealed {
         }
     }
 
+    // Who may supply `V` for a question answered with `O`.
+    // v2-guard: law-trait
+    pub trait Source<O, V> {
+        type Permit;
+        fn supplied(output: O) -> Option<V>;
+    }
+    impl<O: Supply<V>, V> Source<O, V> for super::Computed {
+        type Permit = super::Computed;
+        fn supplied(output: O) -> Option<V> {
+            output.supplied()
+        }
+    }
+    impl<O, V> Source<O, V> for super::Person {
+        type Permit = super::Person;
+        fn supplied(_: O) -> Option<V> {
+            None
+        }
+    }
+    impl<O, V, K> Source<O, V> for super::ByJob<K> {
+        type Permit = K;
+        fn supplied(_: O) -> Option<V> {
+            None
+        }
+    }
+
     // v2-guard: law-trait
     pub trait Answer {}
-    impl<A, Q, S, V> Answer for A where A: super::WorthEntity<Origin = super::AnswerOrigin<Q, S, V>> {}
+    impl<A, Q, S, V, M> Answer for A where
+        A: super::WorthEntity<Origin = super::AnswerOrigin<Q, S, V, M>>
+    {
+    }
 }
 
 /// An independent witnessed branch entity declared with
@@ -61,15 +106,18 @@ pub trait WorthAnswer: WorthEntity + sealed::Answer {
     type Question: WorthProducer<Refusal = Self::Refusal>;
     type Refusal: ProducerRefusal;
     type Value: WorthBinaryValue + 'static;
+    /// Who may supply the value once the question is asked: [`Person`],
+    /// a job's private permit, or nobody when the question computes it.
+    type Supplier;
     #[doc(hidden)]
     fn supplied(output: <Self::Question as WorthProducer>::Output) -> Option<Self::Value>;
 }
 
-impl<A, Q, S, V> WorthAnswer for A
+impl<A, Q, S, V, M> WorthAnswer for A
 where
-    A: WorthEntity<Origin = AnswerOrigin<Q, S, V>>,
+    A: WorthEntity<Origin = AnswerOrigin<Q, S, V, M>>,
     Q: WorthProducer,
-    Q::Output: sealed::Supply<V>,
+    M: sealed::Source<Q::Output, V>,
     S: WorthEntity,
     V: WorthBinaryValue + 'static,
 {
@@ -77,7 +125,8 @@ where
     type Question = Q;
     type Refusal = Q::Refusal;
     type Value = V;
+    type Supplier = M::Permit;
     fn supplied(output: Q::Output) -> Option<V> {
-        sealed::Supply::supplied(output)
+        M::supplied(output)
     }
 }

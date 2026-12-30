@@ -6,7 +6,6 @@ use worth_signal::NodeId;
 use super::{fence_reads, materialize, DerivedReport, Error, Pending, Stages, Target, Tx};
 
 use crate::rows::{RowChange, RowSpace};
-use crate::schema::ProducerFailure;
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -34,14 +33,16 @@ impl Publication<'_> {
             .iter()
             .filter(|node| retry.as_ref().is_none_or(|set| !set.contains(node)));
         self.report.cut_off += worth_id::usize_to_u64(accepted.count());
-        if retry.is_some() {
+        if let Some(retry) = &retry {
+            stages.attempt.rerun(state, retry.iter());
             return Ok(false);
         }
         // Hydrate the entire attempt first. A refused read can be
         // missing a cold binding or a posting from a successful peer.
         if let Some(deferred) = refusals {
             touched.retain(|&node| {
-                if let Ok(Some(Err(ProducerFailure::Refused(_)))) = state.graph.peek(node)
+                if let Ok(Some(Err(failure))) = state.graph.peek(node)
+                    && failure.revisable()
                     && let Some(target) = state.target_of(node)
                 {
                     deferred.push(target);
@@ -81,7 +82,7 @@ impl Publication<'_> {
             self.report.phases += 1;
             stages.phase = next_phase(stages.phase)?;
         }
-        let canonical = stages.canonical;
+        let canonical = stages.attempt.canonical();
         stages.advance(self.tx, |tx, s| {
             let schema = tx.schema.clone();
             let mut retracted_by_decl = std::collections::BTreeMap::<u32, u64>::new();

@@ -4,6 +4,7 @@
 //! with `ReleaseUnavailable` and leaves no memo or cache behind; a
 //! zero-write action is judged on what it read like any other.
 
+use crate::suite::one_job::PersistOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -135,19 +136,18 @@ fn a_persisted_answer_revoked_mid_compute_is_refused_and_never_cached() {
     let (home, editor, reader, (first, second, doc)) = drive();
     let pin = reader.pin().unwrap();
     let mut after_refile = None;
-    let produced =
-        home.produce_persisted::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads| {
-            let size = reads.row(doc)?.size;
-            refile(&editor, doc, (first, second));
-            after_refile = Some(home.media_counters());
-            Ok(size)
-        });
+    let produced = home.save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads, _| {
+        let size = reads.row(doc)?.size;
+        refile(&editor, doc, (first, second));
+        after_refile = Some(home.media_counters());
+        Ok(size)
+    });
     unavailable(produced);
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     let writes = home.media_counters().since(&after_refile.unwrap()).writes;
     assert_eq!(writes, 0, "nothing reaches the persistent cache");
     let pin = reader.pin().unwrap();
-    let again = home.produce_persisted::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads| {
+    let again = home.save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads, _| {
         Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
     });
     assert_eq!(again.unwrap(), -1, "recomputed under the reader's rights");

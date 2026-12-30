@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use worth_query_host::{
-    ChargedBytes, Confined, Error, ExecutionStop, Home, JobContext, Reading, Work,
+    ChargedBytes, Confined, Demanded, Error, ExecutionStop, Home, JobContext, Reading, Stop, Work,
 };
 
 use super::program::{assembly, report, request, workers, Assembly, Measure, Report};
@@ -41,11 +41,13 @@ fn grandchildren(
             work,
             &keys,
             |key| Reading::for_rows(key, &[]),
-            |_, work, key| run(work, key),
+            |_, work, key| Ok(run(work, key)?),
         )?,
         Below::Loop => keys
             .iter()
-            .map(|key| c.produce::<Measure, _, _>(Reading::for_rows(key, &[]), |_| run(work, key)))
+            .map(|key| {
+                c.produce::<Measure>(Reading::for_rows(key, &[]), |_, _| Ok(run(work, key)?))
+            })
             .collect::<Result<_, _>>()?,
     };
     Ok(answers.iter().sum())
@@ -59,7 +61,7 @@ fn family(
     count: usize,
 ) -> Result<u64, Error> {
     let first = AtomicBool::new(false);
-    let parent = |c: &Confined<'_, Assembly>| {
+    let parent = |c: &Confined<'_, Assembly>, _: &Work| {
         let answers = c.produce_ordered::<Measure, _>(
             ctx.work(),
             &[[1u8], [2]],
@@ -73,16 +75,16 @@ fn family(
                         }
                         std::thread::sleep(Duration::from_millis(5));
                     }
-                    metered(work, 1)
+                    Ok(metered(work, 1)?)
                 }
-                _ => grandchildren(c, work, below, &first),
+                _ => Ok(grandchildren(c, work, below, &first)?),
             },
         )?;
         Ok(answers.iter().sum())
     };
     match keeper {
-        Some(home) => home.produce_persisted::<Report>(ctx.snapshot(), report(), parent),
-        None => ctx.snapshot().produce::<Report>(report(), parent),
+        Some(home) => Ok(home.produce_persisted::<Report>(ctx, report(), parent)?),
+        None => Ok(ctx.produce::<Report>(report(), parent)?),
     }
 }
 
@@ -104,13 +106,13 @@ fn a_run_ahead_that_did_not_count_leaves_no_grandchild_to_find_for_free() {
                 .unwrap();
             let ran = job.run(|ctx| family(ctx, durable.then_some(&home), below, count));
             ran.map(|(answer, ledger)| (answer, ledger.work_units()))
-                .map_err(|error| error.stop())
+                .map_err(|error| error.interruption())
         };
         for units in [5, 6, 7, 8] {
             let serial = run(0, units);
             let expected = match units {
                 7.. => Ok((7, 7)),
-                _ => Err(Some(ExecutionStop::BudgetExceeded)),
+                _ => Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded))),
             };
             assert_eq!(serial, expected, "{below:?} in {units} units");
             assert_eq!(run(2, units), serial, "{below:?} in {units} units");
@@ -130,7 +132,7 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
             )
             .unwrap();
         let ran = job.run(|ctx| {
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 let batch = |work: &Work, keys: &[[u8; 1]]| {
                     c.produce_ordered::<Measure, _>(
                         work,
@@ -144,12 +146,12 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
                                     }
                                     std::thread::sleep(Duration::from_millis(5));
                                 }
-                                Err(Error::UnknownBookmark)
+                                Err(Error::UnknownBookmark.into())
                             }
                             _ => {
                                 let below = Reading::for_rows(b"below", &[]);
                                 let answer =
-                                    c.produce::<Measure, _, _>(below, |_| metered(work, 3));
+                                    c.produce::<Measure>(below, |_, _| Ok(metered(work, 3)?));
                                 ahead.store(true, Ordering::SeqCst);
                                 answer
                             }
@@ -158,7 +160,10 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
                 };
                 let work = ctx.work();
                 let refused = batch(work, &[[1], [2]]);
-                assert!(matches!(refused, Err(Error::UnknownBookmark)));
+                assert!(matches!(
+                    refused,
+                    Err(Demanded::Host(Error::UnknownBookmark))
+                ));
                 // A scope that cannot pay settles nothing.
                 let scope = budget(1, 1 << 20);
                 let refused = work.nested(scope, |work| batch(work, &[[2]]));
@@ -167,7 +172,7 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
                 assert_eq!(batch(work, &[[2]])?, [3]);
                 // Paid for once, it is free again.
                 Ok(batch(work, &[[2], [3]])?.iter().sum())
-            })
+            })?)
         });
         let (answer, ledger) = ran.unwrap();
         (answer, ledger.work_units())
@@ -195,7 +200,7 @@ fn scoped(
     runs: &AtomicU64,
 ) -> Result<u64, Error> {
     let cost = 5;
-    ctx.snapshot().produce::<Report>(report(), |c| {
+    Ok(ctx.produce::<Report>(report(), |c, _| {
         runs.fetch_add(1, Ordering::SeqCst);
         let reading = Reading::for_rows(b"scoped", &[]);
         let scope = budget(ceiling, 1 << 20);
@@ -208,7 +213,7 @@ fn scoped(
                         |()| reading,
                         |_, work, ()| match (metered(work, cost), by) {
                             (Err(_), Handler::Child) => Ok(0),
-                            (answer, _) => answer,
+                            (answer, _) => Ok(answer?),
                         },
                     )
                 });
@@ -222,12 +227,12 @@ fn scoped(
                 }
             }
             Handler::AroundDemand => Ok(c
-                .produce::<Measure, _, _>(reading, |_| {
-                    ctx.work().nested(scope, |work| metered(work, cost))
+                .produce::<Measure>(reading, |_, _| {
+                    Ok(ctx.work().nested(scope, |work| metered(work, cost))?)
                 })
                 .unwrap_or(0)),
         }
-    })
+    })?)
 }
 
 #[test]
@@ -257,16 +262,16 @@ fn an_answer_over_the_requests_spent_budget_is_not_kept_for_the_next() {
             )
             .unwrap();
         job.run(|ctx| {
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 let child = Reading::for_rows(b"plain", &[]);
                 Ok(
-                    c.produce::<Measure, _, _>(child, |_| metered(ctx.work(), 5))
+                    c.produce::<Measure>(child, |_, _| Ok(metered(ctx.work(), 5)?))
                         .unwrap_or(0),
                 )
-            })
+            })?)
         })
     };
-    let stop = Some(ExecutionStop::BudgetExceeded);
-    assert_eq!(ask(2).unwrap_err().stop(), stop);
+    let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
+    assert_eq!(ask(2).unwrap_err().interruption(), stop);
     assert_eq!(ask(9).unwrap().0, 5);
 }

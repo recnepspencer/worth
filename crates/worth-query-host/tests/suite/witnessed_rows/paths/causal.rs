@@ -1,6 +1,7 @@
 //! `why_derived` follows a settled row through the keyed children that led
 //! to it, up to the root of its producer.
 use super::*;
+use crate::suite::one_job::PersistOnce;
 use std::collections::BTreeSet;
 use worth_query_host::{
     Ability, CausalBudget, EntityId, Grant, GrantTarget, Reading, Rights, ScopeKey,
@@ -50,7 +51,7 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
         .publishes(summary, Container::SIZE);
     let explained = |who: EntityId, hits: u64| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let found = home.produce_persisted::<Missing>(&pin, asked, |reads| {
+        let found = home.save::<Missing>(&pin, asked, |reads, _| {
             let (rows, _) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
             Ok(worth_id::usize_to_u64(rows.len()))
         });

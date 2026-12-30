@@ -11,7 +11,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, answers, family, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
+const ENTITY_KEYS: &str = "entity, answers, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -24,7 +24,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         if let Some(question) = attrs.take("answers")? {
             return crate::answer::derive(ident, &name, version, question.path()?, attrs, fields);
         }
-        let packed = attrs.has("part_of") || attrs.has("family");
+        let packed = attrs.has("part_of");
         let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         pair_names(
@@ -37,7 +37,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             (
                 new_entity(ident, &input.vis, &fields, &mut attrs)?,
                 if packed {
-                    quote!(Packed<::worth_jobs::PackedPart>)
+                    quote!(Packed<::worth_jobs::JobAnswered>)
                 } else {
                     quote!(Authored)
                 },
@@ -377,6 +377,13 @@ fn entity(
     let (disclosed, class_check) = crate::class::disclosed_with(ident, attrs, fields)?;
     let frozen = crate::class::frozen_when(attrs, fields, !disclosed.is_empty())?;
     let witnessed = attrs.flag("witnessed")?.then(|| quote!(.witnessed()));
+    let part_of = match attrs.take("part_of")? {
+        Some(entry) => {
+            let answer = entry.path()?;
+            quote!(.__part_of::<#answer>())
+        }
+        None => TokenStream::new(),
+    };
     let isolated = match attrs.flag("partition_isolated")? {
         true => quote!(.partition_isolated()),
         false => TokenStream::new(),
@@ -407,6 +414,7 @@ fn entity(
             #field_indexes
             #owned_by
             #witnessed
+            #part_of
             #isolated
             #principal
             #key_decl

@@ -1,0 +1,22 @@
+{
+  "imports": ["ProducerSettlement"],
+  "theorems": [
+    {"name": "ProducerSettlement.producer_release_refines_serial",
+     "type": "open Lending ProducerSettlement in ∀ (now old proposed : Nat) (cap ledger : Cost) (turns : List Turn), (∀ t ∈ turns, honest now t) → let actual := settleAll (settleTurn now) cap ledger turns; let serial := settleAll serialTurn cap ledger turns; release old proposed actual.1 = release old proposed serial.1 ∧ actual.2 = serial.2"},
+    {"name": "ProducerSettlement.schedules_never_show",
+     "type": "open Lending ProducerSettlement in ∀ (now : Nat) (cap ledger : Cost) (a b : List Turn), a.map Turn.callback = b.map Turn.callback → (∀ t ∈ a, honest now t) → (∀ t ∈ b, honest now t) → settleAll (settleTurn now) cap ledger a = settleAll (settleTurn now) cap ledger b"},
+    {"name": "ProducerSettlement.stopped_release_publishes_nothing",
+     "type": "open ProducerSettlement in ∀ (old proposed : Nat) (outputs : List StoppedAttempt.Produced) (stop : StoppedAttempt.Stop), StoppedAttempt.Produced.stopped stop ∈ outputs → ∃ first, release old proposed outputs = Release.mk old [] (some (StoppedAttempt.Failure.stopped first))"},
+    {"name": "ProducerSettlement.nothing_settles_after_a_stop",
+     "type": "open Lending ProducerSettlement in ∀ (turn : Cost → Turn → Outcome) (cap : Cost) (first rest : List Turn) (stop : StoppedAttempt.Stop) (ledger : Cost), StoppedAttempt.Produced.stopped stop ∈ (settleAll turn cap ledger first).1 → settleAll turn cap ledger (first ++ rest) = settleAll turn cap ledger first"},
+    {"name": "ProducerSettlement.a_bill_is_spent_once",
+     "type": "open Lending ProducerSettlement in ∀ (now : Nat) (balance : Cost) (t : Turn), honest now t → settleTurn now balance t = serialTurn balance t"},
+    {"name": "ProducerSettlement.turns_are_honest",
+     "type": "open ProducerSettlement in ∀ (kept : Nat), honest 1 (turn kept)"},
+    {"name": "ProducerSettlement.a_strangers_bill_is_wrong",
+     "type": "open ProducerSettlement in settleTurn 0 (13,108) (turn 2) ≠ serialTurn (13,108) (turn 2)"},
+    {"name": "ProducerSettlement.settlement_vector",
+     "type": "ProducerSettlement.settlementObservations = ProducerSettlement.settlementVector"}
+  ],
+  "allowed_axioms": []
+}

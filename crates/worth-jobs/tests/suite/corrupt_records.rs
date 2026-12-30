@@ -6,29 +6,29 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost,
+    dispatch, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost,
     JobOptions, PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthRecord};
 use worth_query_host::{
-    Ability, CursorKey, Derivation, Domain, Grant, GrantTarget, Home, HomeConfig, ManualClock,
-    RamDisk, RamMedia, Rights, Run, Timestamp, Value, MAIN,
+    Ability, CursorKey, Derivation, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
+    ManualClock, RamDisk, RamMedia, Rights, Run, Timestamp, Value, MAIN,
 };
 
-use super::attempt_custody::{Published, Worker};
+use super::attempt_custody::Worker;
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
-use super::output_families::{Field, Fields, ImportField, Solve, Tile, Tiles};
+use super::output_families::{Field, Fields, Grid, ImportField, Solve, Tile, Tiles};
 use super::plugin_mart::{
-    ErpEvents, Mart, Order, OrderRef, Orders, Request as MartRequest, ShipOrder, Status, SyncOrder,
-    Synced, Vault,
+    self, Due, ErpEvents, Filing, Filings, Mart, Order, Orders, Request as MartRequest, ShipOrder,
+    Status, SyncOrder, Synced, Ticketing, Vault,
 };
 use super::plugin_world::{self, ERP};
 use super::staging_world::{Extract, Import, Single};
-use super::worker_control::{Artifact, Export};
+use super::worker_control::{Archive, Artifact, Export, Scan};
 use super::world::{
-    self, attach, Attach, Desk, Render, RenderOutput, Rendering, Renderings, Request, Test, World,
-    HOME, LEASE,
+    checked, Briefing, Desk, Edit, Hold, Quote, Render, Rendering, Renderings, Request, Test,
+    World, LEASE,
 };
 
 const CORRUPT_STATE: u64 = 0xFE;
@@ -45,8 +45,7 @@ pub(super) struct RawJobRun {
     ordinal: u64,
     requester: InlineBytes<16>,
     requested_for: Option<u32>,
-    answer_row: InlineBytes<32>,
-    basis: InlineBytes<32>,
+    answer_row: InlineBytes<16>,
     purpose: u32,
     runtime: u64,
     until: Timestamp,
@@ -58,7 +57,7 @@ pub(super) struct RawJobRun {
     staged_payload: u64,
     destination: u64,
     operation: u64,
-    input: InlineBytes<32>,
+    question: InlineBytes<32>,
     agent: InlineBytes<16>,
     grant: Option<InlineBytes<16>>,
     target: Option<InlineBytes<17>>,
@@ -69,6 +68,7 @@ pub(super) struct RawJobRun {
     expires_at: Timestamp,
     fenced: u64,
     result: Option<InlineBytes<32>>,
+    refusal: Option<InlineBytes<65536>>,
     intake: Option<u64>,
     pub(super) intake_disposition: u64,
     merge_commit: Option<InlineBytes<32>>,
@@ -95,12 +95,13 @@ worth_program! {
     pub(super) struct TamperDesk;
     name: "desk",
     version: 1,
-    entities: [Rendering, Artifact, Restricted, Worker, Published, Field, Tile],
+    entities: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile],
     records: [RawJobRun],
     queries: [Renderings, Fields, Tiles],
-    actions: [Request, Attach],
+    actions: [Request, Edit],
+    producers: [Briefing, Grid],
     effects: [
-        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
+        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -110,25 +111,35 @@ worth_program! {
     struct TamperMart;
     name: "mart",
     version: 1,
-    entities: [Order, Vault],
+    entities: [Order, Vault, Due, Filing],
     records: [RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Orders],
+    queries: [Orders, Filings],
     actions: [MartRequest, Synced, Status, AppendWebhook],
+    producers: [Ticketing],
     effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-/// Rewrites `job`'s stored run on `disk` as `change` leaves it.
-pub(super) fn tamper_job<
-    P: worth_query_decl::WorthProgram
-        + worth_query_decl::Declares<worth_query_decl::Record, RawJobRun>,
->(
+/// Rewrites `job`'s stored run on the desk's `disk` as `change` leaves it.
+pub(super) fn tamper_desk(
     disk: &RamDisk,
     cfg: HomeConfig,
     job: worth_jobs::JobId,
     change: impl Fn(&mut RawJobRun),
 ) -> Test {
-    let (tamper, _) = Home::<P>::open(RamMedia::new(disk), cfg)?;
+    let desk = Home::<TamperDesk>::builder(RamMedia::new(disk), cfg);
+    tamper_job(checked(desk, &Hold::default()), job, change)
+}
+
+fn tamper_job<
+    P: worth_query_decl::WorthProgram
+        + worth_query_decl::Declares<worth_query_decl::Record, RawJobRun>,
+>(
+    stored: HomeBuilder<P>,
+    job: worth_jobs::JobId,
+    change: impl Fn(&mut RawJobRun),
+) -> Test {
+    let (tamper, _) = stored.open()?;
     let key = [Value::Bytes(worth_value::InlineBytes::try_new(
         job.to_bytes().to_vec(),
     )?)];
@@ -152,34 +163,12 @@ fn unknown_job_status_byte_is_refused_never_decoded_as_dead_lettered_or_closed()
     worker.drain_due()?;
     drop((leases.try_recv()?, worker, leases));
 
-    let World {
-        clock,
-        disk,
-        custody,
-        home,
-        jobs,
-        people,
-    } = w;
-    drop(jobs);
-    home.close()?;
-    drop(home);
-    tamper_job::<TamperDesk>(&disk, world::config(HOME, &clock), job, corrupt)?;
-
-    let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), world::config(HOME, &clock))?;
-    let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-    let status = jobs.status(&home.session(people.ana)?, job);
+    let w = w.changed(|disk, cfg| tamper_desk(disk, cfg, job, corrupt))?;
+    let status = w.jobs.status(&w.home.session(w.people.ana)?, job);
     assert!(
         matches!(status, Err(worth_jobs::Error::Corrupt)),
         "unknown job state 0xFE must refuse as Corrupt, got {status:?}"
     );
-    let w = World {
-        clock,
-        disk,
-        custody,
-        home,
-        jobs,
-        people,
-    };
     let (mut worker, leases) = w.worker()?;
     w.clock.advance(LEASE + Duration::from_secs(10))?;
     worker.drain_due()?;
@@ -196,7 +185,8 @@ fn open_mart_with_erp() -> Test<(RamDisk, HomeConfig, Home<Mart>, PluginId)> {
     )));
     let disk = RamDisk::new();
     let cfg = HomeConfig::new(plugin_world::HOME, clock, CursorKey::new([5; 32]));
-    let (home, _) = Home::<Mart>::open(RamMedia::new(&disk), cfg.clone())?;
+    let (home, _) =
+        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg.clone())).open()?;
     let publisher = plugin_world::key("publisher")?;
     let plugin_key = plugin_world::key("plugin")?;
     let manifest_spec = plugin_world::spec("erp", &plugin_key, ERP, 0x4552_5001);
@@ -215,7 +205,8 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
     drop(home);
 
     // Overwrite slot 0 of the stored PluginRecord with unknown state 0xFE.
-    let (tamper, _) = Home::<TamperMart>::open(RamMedia::new(&disk), cfg.clone())?;
+    let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());
+    let (tamper, _) = plugin_mart::checked(stored).open()?;
     let digest = Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.plugin_id\0")
         .fixed(b"erp")
@@ -235,7 +226,8 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
     tamper.close()?;
     drop(tamper);
 
-    let (home, _) = Home::<Mart>::open(RamMedia::new(&disk), cfg)?;
+    let (home, _) =
+        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg)).open()?;
     let read = PluginHost::record(&home, &plugin_id);
     assert!(
         matches!(read, Err(worth_jobs::Error::Corrupt)),
@@ -262,6 +254,25 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
     let requester = g.register_principal(b"requester")?;
     let other_agent = g.register_principal(b"other-agent")?;
     g.grant(&Grant::allow(
+        g.grant_id(b"requester:scope"),
+        requester,
+        Rights::of(&[Ability::Read, Ability::Write]),
+        GrantTarget::Scope(plugin_mart::SCOPE),
+    ))?;
+    g.grant(&Grant::allow(
+        g.grant_id(b"other-agent:scope"),
+        other_agent,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(plugin_mart::SCOPE),
+    ))?;
+    // It may be told the question, but the lane is another principal's.
+    g.grant(&Grant::allow(
+        g.grant_id(b"other-agent"),
+        other_agent,
+        Rights::of(&[Ability::Enter, Ability::Read]),
+        GrantTarget::Branch(MAIN),
+    ))?;
+    g.grant(&Grant::allow(
         g.grant_id(b"requester"),
         requester,
         Rights::of(&[
@@ -277,17 +288,25 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         timeout: LEASE,
         max_attempts: 2,
     };
-    let (job, _) = home
-        .session(requester)?
-        .try_act::<MartRequest, _, worth_jobs::Error>(Run::Fresh, requester, None, |d| {
-            enqueue::<SyncOrder>(d, &OrderRef { order: 77 }, options)
+    let session = home.session(requester)?;
+    let filed = session.act::<Synced, _>(Run::Fresh, requester, None, |d| {
+        d.in_scope(plugin_mart::SCOPE).insert(Due { order: 77 })
+    })?;
+    let due = filed.executed()?.0;
+    let (job, _) = session
+        .try_act::<MartRequest, _, worth_jobs::Error>(Run::Fresh, due.id(), None, |d| {
+            let asked = d.ask::<Filing>(due)?;
+            dispatch::<SyncOrder>(d, &asked, options)
         })?
         .executed()?;
+    drop(session);
     home.close()?;
     drop(home);
-    tamper_job::<TamperMart>(&disk, cfg.clone(), job, corrupt)?;
+    let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());
+    tamper_job(plugin_mart::checked(stored), job, corrupt)?;
 
-    let (home, _) = Home::<Mart>::open(RamMedia::new(&disk), cfg)?;
+    let (home, _) =
+        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg)).open()?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (tx, rx) = mpsc::channel();
     let mut worker = PluginHost::serve_jobs::<Mart, SyncOrder>(
@@ -315,51 +334,27 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
 
 #[test]
 fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
-    // Disk 1: enqueue + lease at epoch 1, tamper state = 0xFE at epoch 2, reopen at epoch 3.
+    // Disk 1: ask and lease at epoch 1, tamper state = 0xFE at epoch 2, reopen at epoch 3.
     let w1 = World::new()?;
     let (mut worker1, leases1) = w1.worker()?;
     let job = w1.request(1, w1.workload())?;
     worker1.drain_due()?;
     let _leased1 = leases1.try_recv()?;
     drop((worker1, leases1));
-    let World {
-        clock,
-        disk,
-        custody,
-        home,
-        jobs,
-        ..
-    } = w1;
-    drop(jobs);
-    home.close()?;
-    drop(home);
-    tamper_job::<TamperDesk>(&disk, world::config(HOME, &clock), job, corrupt)?;
+    let w1 = w1.changed(|disk, cfg| tamper_desk(disk, cfg, job, corrupt))?;
+    let corrupt_jobs = &w1.jobs;
 
-    let (corrupt_home, _) = Home::<Desk>::open(RamMedia::new(&disk), world::config(HOME, &clock))?;
-    let target_epoch = corrupt_home.recovery_epoch();
-    let corrupt_jobs = JobHost::open(corrupt_home.clone(), custody.signer()?)?;
-
-    // Disk 2: advance to `target_epoch` and mint a valid signed lease with the same signer.
+    // Disk 2: reach the same epoch and mint a valid signed lease with the same signer.
     let w2 = World::new()?;
     assert_eq!(w2.request(1, w2.workload())?, job);
-    drop(w2.jobs);
-    w2.home.close()?;
-    drop(w2.home);
-    let (h2, _) = Home::<Desk>::open(RamMedia::new(&w2.disk), world::config(HOME, &w2.clock))?;
-    let _ = h2.governance().register_principal(b"epoch-bump")?;
-    h2.close()?;
-    drop(h2);
-    let (home2, _) = Home::<Desk>::open(RamMedia::new(&w2.disk), world::config(HOME, &w2.clock))?;
-    assert_eq!(home2.recovery_epoch(), target_epoch);
-    let jobs2 = JobHost::open(home2.clone(), custody.signer()?)?;
-    let w2 = World {
-        clock: w2.clock,
-        disk: w2.disk,
-        custody,
-        home: home2,
-        jobs: jobs2,
-        people: w2.people,
-    };
+    let mut w2 = w2.changed(|disk, cfg| {
+        let desk = Home::<Desk>::builder(RamMedia::new(disk), cfg);
+        let (home, _) = checked(desk, &Hold::default()).open()?;
+        let _ = home.governance().register_principal(b"epoch-bump")?;
+        Ok(home.close()?)
+    })?;
+    assert_eq!(w2.home.recovery_epoch(), w1.home.recovery_epoch());
+    w2.jobs = JobHost::open(w2.home.clone(), w1.custody.signer()?)?;
     let (mut worker2, leases2) = w2.worker()?;
     worker2.drain_due()?;
     let token = corrupt_jobs.verify(&leases2.try_recv()?.lease)?;
@@ -371,8 +366,7 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
         matches!(ack, Err(worth_jobs::Error::Corrupt)),
         "got {ack:?}"
     );
-    let done = corrupt_jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 1 }, |d, o, _| attach(d, o));
+    let done = corrupt_jobs.complete::<Render>(token, &1);
     assert!(
         matches!(done, Err(worth_jobs::Error::Corrupt)),
         "got {done:?}"

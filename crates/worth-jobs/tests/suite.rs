@@ -24,6 +24,7 @@ mod suite {
     mod plugin_versions;
     mod plugin_world;
     mod purposed_agents;
+    mod retired_questions;
     mod sealed_surface;
     mod staging_jobs;
     mod staging_races;

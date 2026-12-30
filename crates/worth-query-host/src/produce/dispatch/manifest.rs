@@ -20,7 +20,7 @@ pub(in crate::produce) enum ReadOp {
     Disputes(Name),
     Reaches(Name),
     Rank,
-    Charge,
+    Work,
     Departures(Name),
     Presence(Name),
     EarlierPresence(Name),
@@ -51,7 +51,7 @@ pub(in crate::produce) struct Manifest(pub(super) Arc<[Op]>);
 impl Manifest {
     /// A group or component subject also grants its own membership.
     pub(in crate::produce) fn lower(reads: &[Read], grouped: bool) -> Self {
-        let mut ops = vec![Op::Charge];
+        let mut ops = vec![Op::Work];
         if grouped {
             ops.push(Op::Members);
         }
@@ -94,7 +94,7 @@ impl Manifest {
         links: &[LinkedInput],
         probes: &[IndexDecl],
     ) -> Self {
-        let mut ops = vec![Op::Charge];
+        let mut ops = vec![Op::Work];
         ops.extend(fields.iter().copied().map(Op::Field));
         ops.extend(links.iter().map(Op::link));
         ops.extend(probes.iter().map(|i| Op::Probe(i.name())));

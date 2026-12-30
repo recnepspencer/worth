@@ -64,7 +64,7 @@ pub use commit::{
 };
 
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
+pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -79,7 +79,6 @@ pub use git::{
     HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
-pub use kernel::{report_refusal, RefusalReport};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
     HomeStageSpec, ProtectionCheck, SourceRead,
@@ -100,12 +99,16 @@ pub use schema::{
     FollowHop, GateDecl, GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges,
     InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
     LinkInputs, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme,
-    Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove,
-    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel,
-    StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, ProducerStop,
+    Reach, RefMove, Refusal, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
+    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
+pub use schema::{
+    AttemptScope, AttemptStats, Attempts, RelationEnds, SampleOrigin, SettlementCounts,
+    SettlementStats,
+};
+pub use schema::{ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 pub use schema::{ReductionPlan, ReductionSource};
-pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,
@@ -120,11 +123,12 @@ pub use worth_value::RankedFootprint;
 
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, keep_spills, lanes_of,
-    moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
-    splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
-    Destination, EffectFence, EffectQuestion, Expectation, GateFence, LogPosition, LoggedDelta,
-    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Rehearsal, Remap, ReplayReview,
-    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    moves_relation, part_row, record_id, record_key, resplice, settle_unsealed, sharing_fields,
+    sharing_of, splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot,
+    DeclarationBinding, Destination, EffectFence, EffectQuestion, Expectation, GateFence,
+    LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp,
+    Rehearsal, Remap, ReplayReview, RootDelta, SnapshotPin, SnapshotPins, Staged, Step,
+    SupplyRight, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -145,9 +149,9 @@ pub use indexes::text_policy;
 pub use kernel::{stands_with, StandingVerdict};
 pub use reader::Reader;
 pub use readings::{
-    AnswerLine, Candidate, CheckedPrefix, LineKey, PageRoutes, ReadSession, ReadSource, ReadingId,
-    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
-    Standing,
+    AnswerLine, Candidate, CheckedPrefix, EffectEvidence, LineKey, PageRoutes, ReadSession,
+    ReadSource, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp,
+    RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

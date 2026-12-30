@@ -149,7 +149,7 @@
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
 //   crates/worth-relational/src/commit/relation.rs: relation_epoch
 //   crates/worth-query-host/src/disclose/pinned.rs: Pinned::posture, view
-//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce
+//   crates/worth-query-host/src/read/memo/mod.rs: JobContext::produce
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
 //   crates/worth-query-host/src/live/admitted.rs: Admitted::update
 //   crates/worth-query-host/src/live/fold.rs: Fold

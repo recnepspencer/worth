@@ -4,18 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
+    dispatch, AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
     InboxStatus, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, JobStatus,
     OutOfOrderPolicy, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookInbox, WebhookReply,
     WorthJob, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, PurposeId, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
+    RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Rights, Run, Timestamp, MAIN,
+    Ability, AnswerQuestion, Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
 };
 
 use super::signing_key;
@@ -34,13 +34,41 @@ struct Entry {
     tag: BoundedString<32>,
 }
 
-#[derive(WorthAction)]
-#[worth(action = "mixed.request", writes(JobRun), effect = external)]
-struct RequestJob {}
+#[derive(WorthProducer)]
+#[worth(producer = "mixed.reading", evaluation = fresh, output = Payload, reads(Entry::TAG),
+        memo(Entry::TAG))]
+struct Reading;
+
+impl AnswerQuestion<Mixed> for Reading {
+    type Subject = Entry;
+    fn evaluate(
+        r: &Confined<'_, Mixed>,
+        entry: EntityRef<Entry>,
+    ) -> Result<Payload, worth_query_host::Error> {
+        let tag = r.field(entry, Entry::TAG)?.present();
+        let tag = tag.ok_or(worth_query_host::Error::NotFound(entry.id()))?;
+        let seq = u64::try_from(tag.as_str().len()).unwrap_or(u64::MAX);
+        Ok(Payload { seq })
+    }
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "mixed.verdict", answers = Reading)]
+struct Verdict {
+    entry: EntityRef<Entry>,
+    #[worth(evidence)]
+    asked: EvidenceRef<Reading>,
+    #[worth(answer = job)]
+    seq: Option<u64>,
+}
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.admit_job", basis = reviewed, writes(Entry, JobRun))]
-struct AdmitJob {}
+#[worth(action = "mixed.file", writes(Entry))]
+struct File {}
+
+#[derive(WorthAction)]
+#[worth(action = "mixed.request", writes(Verdict, JobRun), effect = external)]
+struct RequestJob {}
 
 #[derive(WorthAction)]
 #[worth(
@@ -61,9 +89,7 @@ impl WorthJob for StagedJob {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = SHARED_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(SHARED_POLICY);
-    type Input = Payload;
-    type Output = Payload;
-    type Admit = AdmitJob;
+    type Answer = Verdict;
 }
 
 struct StagedHook;
@@ -89,9 +115,10 @@ worth_program! {
     struct Mixed;
     name: "mixed.ownership",
     version: 1,
-    entities: [Entry],
+    entities: [Entry, Verdict],
     records: [JobRun, WebhookInbox, ExternalCursor, WebhookReply],
-    actions: [RequestJob, AdmitJob, AdmitHook, AppendWebhook],
+    actions: [File, RequestJob, AdmitHook, AppendWebhook],
+    producers: [Reading],
     effects: [JobDispatch<StagedJob>, InboxDelivery<StagedHook>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -102,14 +129,16 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(
         1_700_000_000_000_000,
     )));
-    let (home, _) = Home::<Mixed>::open(
+    let (home, _) = Home::<Mixed>::builder(
         RamMedia::new(&disk),
         HomeConfig::new(
             HomeId::from_bytes([91; 16]),
             clock,
             CursorKey::new([91; 32]),
         ),
-    )?;
+    )
+    .admit_answer::<Verdict>(|_, _, _, _| Ok(()))
+    .open()?;
     let keys = World::new()?;
     let signer = signing_key(&keys, "mixed-jobs")?;
     let jobs = JobHost::open(home.clone(), signer)?;
@@ -145,12 +174,14 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             GrantTarget::Branch(MAIN),
         ))?;
     }
-    g.grant(&Grant::allow(
-        g.grant_id(b"wrk-scope"),
-        worker,
-        Rights::of(&[Ability::Read, Ability::Write]),
-        GrantTarget::Scope(scope),
-    ))?;
+    for (id, who) in [(&b"wrk-scope"[..], worker), (b"req-scope", requester)] {
+        g.grant(&Grant::allow(
+            g.grant_id(id),
+            who,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(scope),
+        ))?;
+    }
 
     let (tx, rx) = std::sync::mpsc::channel();
     let mut runner = jobs
@@ -159,30 +190,27 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         })?
         .build()?;
     let req = home.session(requester)?;
+    let filed = req.act::<File, _>(Run::Fresh, requester, None, |d| {
+        let tag = BoundedString::new("staged-job")?;
+        d.in_scope(scope).insert(Entry { tag })
+    })?;
+    let entry = filed.executed()?.0;
+    let options = JobOptions {
+        authority: JobAuthority::Workload(worker),
+        timeout: Duration::from_secs(60),
+        max_attempts: 3,
+    };
     let job = req
-        .try_act::<RequestJob, _, Error>(Run::Fresh, requester, None, |d| {
-            enqueue::<StagedJob>(
-                d,
-                &Payload { seq: 1 },
-                JobOptions {
-                    authority: JobAuthority::Workload(worker),
-                    timeout: Duration::from_secs(60),
-                    max_attempts: 3,
-                },
-            )
+        .try_act::<RequestJob, _, Error>(Run::Fresh, entry.id(), None, |d| {
+            let asked = d.ask::<Verdict>(entry)?;
+            dispatch::<StagedJob>(d, &asked, options)
         })?
         .executed()?
         .0;
     runner.drain_due()?;
     let lease = rx.try_recv()?;
     let token = jobs.verify(&lease)?;
-    jobs.complete_job::<StagedJob>(token, &Payload { seq: 1 }, |d, _, _| {
-        d.in_scope(scope);
-        d.insert(Entry {
-            tag: BoundedString::new("staged-job")?,
-        })?;
-        Ok(())
-    })?;
+    jobs.complete::<StagedJob>(token, &1)?;
     let JobStatus::Quarantined { branch, .. } = jobs.status(&req, job)? else {
         return Err("expected Quarantined job".into());
     };

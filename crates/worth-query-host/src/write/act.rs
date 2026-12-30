@@ -122,8 +122,8 @@ fn fresh<P, A, R, E: From<Error>>(
                 let view = tx.view().map_err(Error::from)?;
                 let result = (|| -> Result<(R, bool, CommitOutcome), E> {
                     let answer = action.draft(core, (&mut tx, &view), &mut **write)?;
-                    let fenced = tx.head_fenced();
-                    Ok((answer, fenced, core.rel.commit(tx)))
+                    let named = tx.names_head();
+                    Ok((answer, named, core.rel.commit(tx)))
                 })();
                 let deadline = action.deadline(&[&view])?;
                 (vec![view], deadline, result)
@@ -133,8 +133,8 @@ fn fresh<P, A, R, E: From<Error>>(
             Ok((answer, _, CommitOutcome::Committed(receipt))) => {
                 Ok(Acted::Executed(answer, landed(branch, receipt, attempts)))
             }
-            Ok((_, fenced, CommitOutcome::ProvenNoEffect(error))) => {
-                if !fenced && error.is_lost_race() {
+            Ok((_, named, CommitOutcome::ProvenNoEffect(error))) => {
+                if !named && error.is_lost_race() {
                     continue;
                 }
                 if error.is_fatal() {

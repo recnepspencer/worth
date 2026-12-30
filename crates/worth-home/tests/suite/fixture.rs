@@ -15,8 +15,8 @@ use worth_home::{CommitNotice, ForkNote, Home, HomeConfig, MergeOptions, Subscri
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, IndexDecl, InvariantDecl,
-    InvariantRefusal, InvariantScope, NamingScheme, RelationDecl, Schema, Sharing, Tx, UniqueDecl,
-    MAIN,
+    InvariantRefusal, InvariantScope, NamingScheme, Refusal, RelationDecl, Schema, Sharing, Tx,
+    UniqueDecl, Unproduced, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
@@ -311,6 +311,17 @@ pub(crate) fn as_actor() -> MergeOptions<'static> {
         actor: Some(principal(ACTOR)),
         ..MergeOptions::default()
     }
+}
+
+/// A producer's own refusal, with `reason` as its evidence.
+pub fn refused(reason: &str) -> Unproduced {
+    Refusal::encode(&reason.to_owned()).map_or_else(Unproduced::Stopped, Unproduced::Refused)
+}
+
+/// Whether `error` is the refusal a producer made for `reason`.
+pub fn refused_for(error: &Error, reason: &str) -> bool {
+    matches!(error, Error::ProducerRefused(refused)
+        if refused.refusal.decode::<String>().unwrap() == reason)
 }
 
 /// A home whose derived producer runs `race` once, while the next armed

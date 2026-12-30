@@ -154,7 +154,7 @@ pub fn restore_name(
             && record.occurrence == now.occurrence
             && record.roles == now.roles
             && record.discriminator == now.discriminator
-            && record.split_origin == now.split_origin
+            && record.origin == now.origin
             && record.successors == now.successors
             && record.members == now.members
             && record.anchor == now.anchor,

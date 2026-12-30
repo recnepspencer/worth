@@ -7,6 +7,7 @@ use worth_id::{Derivation, Domain, EntityId, TableId};
 
 use super::{
     emissions::witnessed::{forget, PLACE},
+    governed::{Supplied, SupplyRight},
     FieldWrites, Tx,
 };
 use crate::rows::{
@@ -76,7 +77,76 @@ impl FieldWrites<'_> {
     }
 }
 
+impl FieldWrites<'_> {
+    /// Inserts the row `key` names among the parts of `owner`, a witnessed
+    /// row whose value this attempt supplies. It carries the owner's exact
+    /// subject and witnesses, so the two are disclosed and retired alike.
+    pub fn insert_part(
+        &mut self,
+        table: TableId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        let tx = &mut *self.tx;
+        let supplied = *(tx.governed.supplies.get(&owner)).ok_or(Error::UnknownEntity(owner))?;
+        if !tx.schema.authored_witnesses(table) {
+            return Err(Error::Schema("a part requires an authored witnessed table"));
+        }
+        let list = (tx.rows.get(&witness_list(owner))?).ok_or(Error::UnknownEntity(owner))?;
+        let (subject, witnesses) = witness_basis(&list)?;
+        let subject = subject.ok_or(Error::Corrupt("missing witness subject"))?;
+        let index = witnesses
+            .binary_search(&subject)
+            .map_err(|_| Error::Corrupt("action subject"))?;
+        let row = part_row(table, owner, key);
+        if tx.exists(row)? {
+            return Err(Error::Law {
+                law: worth_value::GraphBreach::Uniqueness,
+                entity: row,
+            });
+        }
+        tx.rows.place(row, None, PLACE)?;
+        for (key, record) in witness_records(row, &witnesses, Some(index)) {
+            tx.rows.put(key, record)?;
+        }
+        tx.governed.supplies.insert(row, supplied);
+        Ok(row)
+    }
+}
+
+/// The part of `owner` that `key` names. A new ask is a new owner, so its
+/// parts are new rows too.
+pub fn part_row(table: TableId, owner: EntityId, key: &[u8]) -> EntityId {
+    let slot = Derivation::new(Domain::Slot)
+        .fixed(b"authored-witnessed-part")
+        .fixed(&owner.to_le_bytes())
+        .framed(key)
+        .slot();
+    EntityId::new(table, slot, 0)
+}
+
 impl Tx {
+    /// Marks `row`, an asked witnessed row, as receiving its value from this
+    /// attempt on `right`. Answers the subject it was asked about.
+    pub fn supply_witnessed(
+        &mut self,
+        row: EntityId,
+        right: SupplyRight,
+    ) -> Result<EntityId, Error> {
+        let list = (self.rows.get(&witness_list(row))?).ok_or(Error::UnknownEntity(row))?;
+        let subject = (witness_basis(&list)?.0).ok_or(Error::Corrupt("missing witness subject"))?;
+        let supplied = Supplied { answer: row, right };
+        self.governed.supplies.insert(row, supplied);
+        Ok(subject)
+    }
+
+    /// Whether the outer action may write `row`, asked about `subject`: it
+    /// acts on that subject, or on the answer whose value or part `row` is.
+    fn acts_on(&self, row: EntityId, subject: Option<EntityId>) -> bool {
+        let supplied = self.governed.supplies.get(&row).map(|s| s.answer);
+        self.governed.subject == subject || supplied.is_some() && self.governed.subject == supplied
+    }
+
     /// Bind the outer action once, including through composed edits.
     pub fn bind_action_subject(&mut self, subject: EntityId) -> Result<(), Error> {
         if self.governed.subject.is_some_and(|prior| prior != subject) {
@@ -101,7 +171,7 @@ impl Tx {
             let prior = attempted.get(&list).and_then(Option::as_ref);
             let proposed = self.rows.get(&list)?;
             if let Some(record) = prior.or(proposed.as_ref())
-                && witness_basis(record)?.0 != self.governed.subject
+                && !self.acts_on(row, witness_basis(record)?.0)
             {
                 return Err(Error::UnknownEntity(row));
             }
@@ -127,8 +197,10 @@ impl Tx {
                 self.transition(),
                 crate::Transition::AdoptGesture | crate::Transition::ThreeWayMerge
             );
-        if (!landed && self.governed.subject != Some(subject))
-            || !self.permits(Ability::Write, subject)?
+        let right = self.governed.supplies.get(&row).map(|s| s.right);
+        let asked = right == Some(SupplyRight::Asked);
+        if (!landed && !self.acts_on(row, Some(subject)))
+            || (!asked && !self.permits(Ability::Write, subject)?)
         {
             return Err(Error::UnknownEntity(row));
         }

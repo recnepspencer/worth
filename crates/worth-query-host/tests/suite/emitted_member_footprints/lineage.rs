@@ -8,7 +8,7 @@ mod order;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use worth_query_host::{EntityName, NameSelection, ProducerReads, ResolvedName};
+use worth_query_host::{EntityName, NameSelection, ProducerReads, ProducerStop, ResolvedName};
 
 #[derive(Clone, Copy)]
 enum Selection {
@@ -41,7 +41,7 @@ impl Tracer {
         &self,
         r: &mut ProducerReads<'_, C>,
         id: EntityRef<Member>,
-    ) -> Result<u64, Unproduced> {
+    ) -> Result<u64, ProducerStop> {
         // The bias is read only so that editing it runs the tracer.
         r.field(id, Member::BIAS)?;
         let plan = self.plan.lock().unwrap().clone();
@@ -101,7 +101,7 @@ impl Tracer {
 fn traced(disk: &RamDisk, tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
     let home = builder(disk).produce_rows::<Layout>(layout);
-    let home = home.produce::<Trace>(move |r, id| tracer.trace(r, id));
+    let home = home.produce::<Trace>(move |r, id| Ok(tracer.trace(r, id)?));
     home.open().unwrap().0
 }
 
@@ -225,7 +225,7 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
             .unwrap();
             assert_eq!(tracer.runs(), runs, "{hidden}");
             let after = format!("{:?}", w.edit(&[(2, Edit::Bias(2))]).unwrap_err());
-            assert!(after.contains("never born"), "{after}");
+            assert!(after.contains("MissingRow"), "{after}");
             (before, after)
         })
         .collect();
@@ -279,8 +279,7 @@ fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
                 ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => Vec::new(),
             };
             for stud in held {
-                let stud =
-                    EntityRef::<Stud>::new(stud).map_err(|e| Unproduced::refused(e.to_string()))?;
+                let stud = EntityRef::<Stud>::new(stud).unwrap();
                 total += r.field(stud, Stud::LENGTH)?;
             }
         }

@@ -19,8 +19,12 @@ pub(crate) use parent::{Holder, Incoming, Opened, Parent, Parents, Standing, Ter
 mod path;
 mod rank;
 mod reach;
+mod refusal;
 mod stored;
+pub(crate) use refusal::{Author, Disclosers, Fault, ProducerFailure};
+pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use stored::StoredDerivedOutput;
+mod work;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -38,6 +42,7 @@ use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{
     aspect_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM, RESERVED_CLUSTERS,
 };
+use crate::schema::ProducerDefect;
 
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
@@ -47,20 +52,6 @@ pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFail
 /// The whole observation shared by scalar readers and their cutoff.
 pub(crate) fn scalar(value: &Produced) -> Result<&StoredDerivedOutput, &ProducerFailure> {
     value.as_ref().map(|(output, _)| output)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ProducerFailure {
-    /// The request was stopped or passed its budget while the producer ran.
-    /// The graph refuses the evaluation with the same stop, so no node ever
-    /// holds this and nothing stores it.
-    Stopped(worth_exec::Error),
-    ReachIncomplete(&'static str, crate::TraversalLimit),
-    Undisclosed,
-    Order(&'static str),
-    Refused(String),
-    /// An unreadable input. Keep the failure on its output until disclosure.
-    Store(Arc<worth_store::Error>),
 }
 
 pub(crate) enum ProbeRows<'a> {
@@ -78,39 +69,6 @@ type Probe<'a> = dyn FnMut(
     ) -> Result<crate::regions::RowRegion, crate::Error>
     + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, crate::regions::RowRegions>;
-
-/// Propagate waits with `?`. An explicit refusal rejects the commit.
-#[derive(Debug)]
-pub struct Unproduced(Fault);
-
-#[derive(Debug)]
-enum Fault {
-    Stopped(worth_exec::Error),
-    Pending(Pending),
-    Refused(String),
-}
-
-impl Unproduced {
-    /// The producer declines the inputs it read, for `reason`.
-    pub fn refused(reason: impl Into<String>) -> Self {
-        Self(Fault::Refused(reason.into()))
-    }
-
-    /// The graph resolves pending reads and records refusals as outputs.
-    pub(crate) fn into_output(self) -> Result<Produced, Pending> {
-        match self.0 {
-            Fault::Stopped(stop) => Ok(Err(ProducerFailure::Stopped(stop))),
-            Fault::Pending(pending) => Err(pending),
-            Fault::Refused(reason) => Ok(Err(ProducerFailure::Refused(reason))),
-        }
-    }
-}
-
-impl From<Pending> for Unproduced {
-    fn from(pending: Pending) -> Self {
-        Self(Fault::Pending(pending))
-    }
-}
 
 /// How the graph keys the row tree: each row by its logical key, an
 /// entity's aspects sharing its bundle entry, each stamped on its own.
@@ -147,14 +105,10 @@ pub struct DerivedReads<'r, 'g> {
     probe: Option<&'r mut Probe<'r>>,
     emitted: emission::Building,
     emission_failed: bool,
-    /// The first stop or storage fault survives even a callback that catches it.
-    failure: Option<ProducerFailure>,
+    latches: refusal::Latches,
+    disclosers: Disclosers,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
-    /// A refusal the callback cannot catch: the output refuses with it.
-    undisclosed: bool,
-    standing: Option<&'static str>,
-    pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
 }
 
@@ -184,11 +138,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             reduce: None,
             emitted: emission::Building::default(),
             emission_failed: false,
-            failure: None,
+            latches: Default::default(),
+            disclosers: Disclosers::default(),
             children_own_rows: false,
-            undisclosed: false,
-            standing: None,
-            pending: None,
             deferred,
         }
     }
@@ -208,58 +160,26 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     ) -> Result<Produced, Pending> {
         self.children_own_rows = child.is_none() && decl.has_children();
         let result = self.produce(decl, child);
-        if let Some(failure) = self.failure {
+        if let Some(failure) = std::mem::take(&mut self.latches).settle()? {
             return Ok(Err(failure));
         }
-        if self.undisclosed {
-            return Ok(Err(ProducerFailure::Undisclosed));
-        }
-        if let Some(wait) = self.pending {
-            return Err(wait);
-        }
-        if let Some(reason) = self.standing {
-            return Ok(Err(ProducerFailure::Order(reason)));
-        }
-        if self.emission_failed && result.is_ok() {
-            return Ok(Err(ProducerFailure::Refused(
-                "invalid emitted row set".into(),
-            )));
-        }
-        match result.map(StoredDerivedOutput::classify) {
-            Ok(Ok(output)) => Ok(Ok((output, self.emitted.freeze()))),
-            Ok(Err(_)) => Ok(Err(ProducerFailure::Refused(
-                "a produced field exceeds the stored budget".into(),
-            ))),
-            Err(error) => error.into_output(),
-        }
-    }
-
-    fn record<T>(&mut self, read: Result<T, Pending>) -> Result<T, Unproduced> {
-        read.map_err(|wait| {
-            self.pending.get_or_insert(wait);
-            wait.into()
-        })
-    }
-
-    /// Charges `units` of work to the commit or preview settling this
-    /// output. A refusal ends that settlement with the stop, whatever the
-    /// producer answers. Zero units only ask whether it was stopped.
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        // A later debit must not latch a graph-wide stop ahead of a failed input.
-        if matches!(self.failure, Some(ProducerFailure::Store(_))) {
-            return Err(Unproduced::refused("a producer input could not be loaded"));
-        }
-        let charged = self.reads.charge(units);
-        charged.map_err(|stop| self.stop(stop))
-    }
-
-    fn stop(&mut self, stop: worth_exec::Error) -> Unproduced {
-        self.failure.get_or_insert(ProducerFailure::Stopped(stop));
-        Unproduced(Fault::Stopped(stop))
+        let fault = match result {
+            Err(Unproduced::Stopped(stop)) => self.stopped(stop),
+            Ok(_) | Err(Unproduced::Refused(_)) if self.emission_failed => {
+                Fault::Defect(ProducerDefect::InvalidEmission)
+            }
+            Err(Unproduced::Refused(refusal)) => Fault::Refused(refusal),
+            Ok(output) => match StoredDerivedOutput::classify(output) {
+                Ok(output) => return Ok(Ok((output, self.emitted.freeze()))),
+                // A produced field passed the stored budget.
+                Err(_) => Fault::Defect(ProducerDefect::InvalidEmission),
+            },
+        };
+        Ok(Err(self.failure(fault)))
     }
 
     /// Whether `entity` exists on the branch.
-    pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
+    pub fn exists(&mut self, entity: EntityId) -> Result<bool, ProducerStop> {
         Ok(self.read_placement(entity, None)?.is_some())
     }
 
@@ -268,7 +188,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         self.admit_fields(aspect)?;
         let derived = self.position.is_some() && self.schema.produces(aspect);
         let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
@@ -284,11 +204,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         self.admit_fields(aspect)?;
-        let unproduced = || Unproduced::refused("no producer for this row aspect");
         if !self.schema.produces(aspect) {
-            return Err(unproduced());
+            return Err(self.defect(ProducerDefect::Undeclared));
         }
         let Some(place) = self.read_placement(entity, Some(aspect))? else {
             return Ok(None);
@@ -296,33 +215,20 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         self.produced_at(aspect_key(place, entity, aspect))
     }
 
-    fn produced_at(&mut self, key: RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        let unproduced = || Unproduced::refused("no producer for this row aspect");
+    fn produced_at(&mut self, key: RowKey) -> Result<Option<Arc<[Value]>>, ProducerStop> {
         let read = self.reads.producer_value(self.source, &key);
         match self.record(read)?.map(scalar) {
             Some(Ok(StoredDerivedOutput::Absent)) => Ok(None),
             Some(Ok(StoredDerivedOutput::Inline(fields))) => self.values(fields).map(Some),
-            Some(Err(ProducerFailure::ReachIncomplete(name, limit))) => {
-                Err(self.incomplete(name, *limit))
-            }
-            Some(Err(ProducerFailure::Stopped(stop))) => Err(self.stop(*stop)),
-            Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
-            Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
-            Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
-            Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable((**fault).clone())),
+            // The reader fails as its input did, under the input's name.
+            Some(Err(failure)) => Err(self.latch(failure.clone())),
             // A live producer always takes precedence over the reopen
             // snapshot. Only a disclosed, still undeclared target can fail here.
             None => match (self.deferred)(key) {
                 Some(fault) => Err(self.unavailable(fault)),
-                None => Err(unproduced()),
+                None => Err(self.defect(ProducerDefect::MissingRow)),
             },
         }
-    }
-
-    fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
-        self.failure
-            .get_or_insert_with(|| ProducerFailure::Store(Arc::new(fault)));
-        Unproduced::refused("a producer input could not be loaded")
     }
 
     /// The entity `aspect` of `entity` points to through its field
@@ -332,7 +238,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
         field: usize,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         Ok(self
             .get(entity, aspect)?
             .and_then(|fields| match fields.get(field) {
@@ -346,7 +252,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         &mut self,
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &StoredCell),
-    ) -> Result<u64, Unproduced> {
+    ) -> Result<u64, ProducerStop> {
         let start = range.start().physical();
         let mut rows = LogicalRows::default();
         let mut shown = |key: &RowKey, cell: &StoredCell| {
@@ -366,7 +272,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// A tracked read of the logical row at `key`, present or absent,
     /// consuming only that row of its tree entry.
-    pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Unproduced> {
+    pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<StoredCell>, ProducerStop> {
         let read = self.reads.row(self.source, key);
         let row = self.record(read)?;
         Ok(row.and_then(|row| row.cell_of(key.aspect()).cloned()))
@@ -379,7 +285,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         cluster: u64,
         aspect: SchemaAspectId,
         mut each: impl FnMut(EntityId, &[Value]),
-    ) -> Result<u64, Unproduced> {
+    ) -> Result<u64, ProducerStop> {
         self.scan_cluster_rows(cluster, aspect, &mut each)
     }
 
@@ -388,11 +294,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         cluster: u64,
         aspect: SchemaAspectId,
         each: &mut dyn FnMut(EntityId, &[Value]),
-    ) -> Result<u64, Unproduced> {
+    ) -> Result<u64, ProducerStop> {
         if cluster >= RESERVED_CLUSTERS {
-            return Err(Unproduced::refused(
-                "relational's own clusters are not scanned",
-            ));
+            return Err(self.defect(ProducerDefect::OutsideClass));
         }
         self.admit_fields(aspect)?;
         self.check_scan_order(aspect)?;
@@ -431,22 +335,24 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
 impl DerivedReads<'_, '_> {
     /// The tracked address and ordered member range of this invocation.
-    pub fn group_subject(&mut self) -> Result<(EntityId, Vec<Value>, Vec<EntityId>), Unproduced> {
+    pub fn group_subject(&mut self) -> Result<(EntityId, Vec<Value>, Vec<EntityId>), ProducerStop> {
         let subject = self.subject;
-        let bad = || Unproduced::refused("missing managed group");
-        let (_, group) = self
-            .schema
-            .groups()
-            .find(|(_, g)| g.table() == subject.table())
-            .ok_or_else(bad)?;
-        let owner = self.subject_discloser()?.ok_or_else(bad)?;
-        let key = self.get(subject, group.key)?.ok_or_else(bad)?;
+        let groups = self.schema.groups();
+        let group = groups
+            .map(|(_, g)| g)
+            .find(|g| g.table() == subject.table());
+        let (Some(group), Some(owner)) = (group, self.subject_discloser()?) else {
+            return Err(self.defect(ProducerDefect::MissingRow));
+        };
+        let Some(key) = self.get(subject, group.key)? else {
+            return Err(self.defect(ProducerDefect::MissingRow));
+        };
         let mut members = Vec::new();
         self.scan_keys(&group.members(subject).items_range(), |at, _| {
             members.push(at.item())
         })?;
         if members.is_empty() {
-            return Err(bad());
+            return Err(self.defect(ProducerDefect::MissingRow));
         }
         Ok((owner, key.to_vec(), members))
     }
@@ -460,11 +366,16 @@ impl DerivedReads<'_, '_> {
         aspect: SchemaAspectId,
         owner: EntityId,
         key: &[Value],
-    ) -> Result<S, Unproduced> {
+    ) -> Result<S, ProducerStop> {
         use crate::regions::{Extent, Lane, RowRegion};
         let schema = self.schema;
-        let bad = || Unproduced::refused("invalid reduction read");
-        let plan = schema.reduction(aspect).map_err(|_| bad())?;
+        let (Ok(plan), Ok(slot), Some(reduce)) = (
+            schema.reduction(aspect),
+            schema.group_slot(aspect),
+            self.reduce,
+        ) else {
+            return Err(self.defect(ProducerDefect::Undeclared));
+        };
         if plan.fingerprint != S::FINGERPRINT.wire_tag()
             || plan.keys != key.len()
             || self.subject_scope()? != owner
@@ -475,13 +386,13 @@ impl DerivedReads<'_, '_> {
         for &source in &plan.sources {
             self.admit_fields(source)?;
         }
-        let slot = schema.group_slot(aspect).map_err(|_| bad())?;
-        let key = super::key_bytes(key).map_err(|_| bad())?;
+        let key = super::key_bytes(key).map_err(|_| self.defect(ProducerDefect::Codec))?;
         let region = RowRegion::whole(Lane::Global(aspect), Extent::Reduction(owner, key.clone()));
         let read = self.reads.region(self.source, region);
         self.record(read)?;
-        let bytes = self.reduce.ok_or_else(bad)?(slot, owner, &key)
-            .map_err(|_| self.refuse_standing("unavailable reduction"))?;
-        worth_value::decode_admitted(&bytes, worth_value::DecodeBudget::STORED).map_err(|_| bad())
+        let bytes =
+            reduce(slot, owner, &key).map_err(|e| self.fault(e, ProducerDefect::OutOfOrder))?;
+        worth_value::decode_admitted(&bytes, worth_value::DecodeBudget::STORED)
+            .map_err(|_| self.defect(ProducerDefect::Codec))
     }
 }

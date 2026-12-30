@@ -165,8 +165,13 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
         d.set(second, Booking::MARKER, true)
     });
     assert!(
-        matches!(&result, Err(Error::ProducerRefused { reason })
-            if reason.contains("strict predecessor order")),
+        matches!(
+            &result,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutOfOrder,
+                ..
+            })
+        ),
         "{result:?}"
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());

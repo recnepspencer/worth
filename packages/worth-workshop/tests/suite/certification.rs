@@ -1,25 +1,25 @@
 //! The ERP plugin on the desk and a staged variant on the relay. The reference
 //! provider keeps the effect contract, and the plugin, installed from its
 //! signed manifest and landing work only through the fenced doors, passes
-//! all thirteen checks. A zombie variant that writes a superseded attempt's
-//! result through its own session fails the zombie check alone, so the
-//! checks bite on this desk too.
+//! all thirteen checks. A zombie variant that lands a superseded attempt's
+//! result under the lease that replaced it fails the zombie check alone, so
+//! the checks bite on this desk too.
 use super::desk_world::{config, Test, World};
 use worth_devtools::{
     check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionPluginBench, AdmissionReport,
     Error as Unchecked, SandboxProvider,
 };
 use worth_jobs::{
-    enqueue, AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun,
+    dispatch, AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun,
     PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery,
-    WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy,
+    WorthAction, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
-    RamMedia, Rights, Run, MAIN,
+    Ability, Acted, AnswerQuestion, Confined, EffectIntent, EffectPayload, Grant, GrantTarget,
+    Home, HomeConfig, InlineBytes, RamMedia, Rights, Run, Session, Standing, MAIN,
 };
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
@@ -38,18 +38,58 @@ pub struct Parcel {
 #[worth(query = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
 pub struct Parcels;
 
+/// An order the relay hands on.
+#[derive(WorthSchema)]
+#[worth(entity = "relay.handoff")]
+pub struct Handoff {
+    pub number: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "relay.handing", evaluation = fresh, reads(Handoff::NUMBER),
+        memo(Handoff::NUMBER), output = PoRef)]
+pub struct Handing;
+
+impl AnswerQuestion<Relay> for Handing {
+    type Subject = Handoff;
+    fn evaluate(
+        reads: &Confined<'_, Relay>,
+        handoff: EntityRef<Handoff>,
+    ) -> Result<PoRef, worth_query_host::Error> {
+        let number = reads.field(handoff, Handoff::NUMBER)?.present();
+        let number = number.ok_or(worth_query_host::Error::NotFound(handoff.id()))?;
+        Ok(PoRef { number })
+    }
+}
+
+/// The sync of one handoff, answered by the plugin under certification.
+#[derive(WorthSchema)]
+#[worth(entity = "relay.synced", answers = Handing)]
+pub struct Synced {
+    pub handoff: EntityRef<Handoff>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Handing>,
+    #[worth(answer = job)]
+    pub ack: Option<ErpAck>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
+pub struct Syncs;
+
 #[derive(WorthAction)]
-#[worth(action = "relay.ship", writes(Parcel, JobRun), effect = external)]
+#[worth(action = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
 pub struct Ship {}
 
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel],
+    entities: [Parcel, Handoff, Synced],
     records: [JobRun, PluginRecord],
-    queries: [Parcels],
+    queries: [Parcels, Syncs],
     actions: [Ship, Receive],
+    producers: [Handing],
     effects: [JobDispatch<ReviewedSync>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -73,7 +113,7 @@ impl AdmissionPluginBench for Bench {
         media: RamMedia,
         config: HomeConfig,
     ) -> Result<Home<Relay>, worth_query_host::Error> {
-        Ok(Home::<Relay>::open(media, config)?.0)
+        relay(media, config)
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
@@ -136,7 +176,7 @@ fn a_zombie_sync_plugin_fails_the_zombie_check_alone() -> Result<(), Unchecked> 
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.receive", basis = reviewed, writes(Parcel, JobRun))]
+#[worth(action = "relay.receive", basis = reviewed, writes(Parcel))]
 pub struct Receive {}
 
 pub struct ReviewedSync;
@@ -146,9 +186,47 @@ impl WorthJob for ReviewedSync {
     const OPERATION: u64 = worth_workshop::SyncPurchaseOrderToErp::OPERATION;
     const PURPOSE: worth_query_host::PurposeId = ERP_SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(PRICE_INTAKES);
-    type Input = PoRef;
-    type Output = ErpAck;
-    type Admit = Receive;
+    type Answer = Synced;
+}
+
+/// The relay's home, which takes whatever acknowledgement it is given.
+pub(super) fn relay(
+    media: RamMedia,
+    config: HomeConfig,
+) -> Result<Home<Relay>, worth_query_host::Error> {
+    let home = Home::<Relay>::builder(media, config).admit_answer::<Synced>(|_, _, _, _| Ok(()));
+    Ok(home.open()?.0)
+}
+
+/// Asks for the sync of order `number` as `buyer`.
+pub(super) fn ask(
+    buyer: &Session<Relay>,
+    number: u64,
+    options: JobOptions,
+) -> Test<EntityRef<Synced>> {
+    let handoff = buyer
+        .act::<Ship, _>(Run::Fresh, buyer.principal(), None, |d| {
+            d.in_scope(order_scope()).insert(Handoff { number })
+        })?
+        .executed()?
+        .0;
+    let asked = buyer
+        .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, handoff.id(), None, |d| {
+            let asked = d.ask::<Synced>(handoff)?;
+            dispatch::<ReviewedSync>(d, &asked, options)?;
+            Ok(asked.row())
+        })?
+        .executed()?
+        .0;
+    Ok(asked)
+}
+
+/// The acknowledgement `reader` finds standing at `row`.
+fn synced(reader: &Session<Relay>, row: EntityRef<Synced>) -> Test<Option<ErpAck>> {
+    Ok(match reader.pin()?.standing(row)? {
+        Some(Standing::Current(found)) => Some(found.value().clone()),
+        Some(Standing::Open | Standing::Retired(_) | Standing::Expired { .. }) | None => None,
+    })
 }
 
 pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::InstalledPlugin> {
@@ -166,12 +244,7 @@ pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::
     Ok(plugin)
 }
 
-pub(super) fn reviewers(
-    home: &Home<Relay>,
-) -> Test<(
-    worth_query_host::Session<Relay>,
-    worth_query_host::Session<Relay>,
-)> {
+pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Relay>)> {
     let g = home.governance();
     let buyer = g.register_principal(b"buyer")?;
     let lead = g.register_principal(b"lead")?;
@@ -205,21 +278,17 @@ pub(super) fn reviewers(
     Ok((buyer, lead))
 }
 
-fn dispatch(
+fn leased(
     jobs: &JobHost<Relay>,
-    buyer: &worth_query_host::Session<Relay>,
+    buyer: &Session<Relay>,
     plugin: &worth_jobs::InstalledPlugin,
-) -> Test<worth_jobs::JobLeaseToken> {
+) -> Test<(EntityRef<Synced>, worth_jobs::JobLeaseToken)> {
     let options = JobOptions {
         authority: JobAuthority::Workload(plugin.principal()),
         timeout: SYNC_LEASE,
         max_attempts: 1,
     };
-    buyer
-        .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, buyer.principal(), None, |d| {
-            enqueue::<ReviewedSync>(d, &PoRef { number: 1 }, options)
-        })?
-        .executed()?;
+    let row = ask(buyer, 1, options)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
         jobs,
@@ -232,43 +301,33 @@ fn dispatch(
     )?
     .build()?;
     worker.drain_due()?;
-    Ok(jobs.verify(&rx.try_recv()?)?)
+    Ok((row, jobs.verify(&rx.try_recv()?)?))
 }
 
 /// The desk declares direct sync only. Install the staged form on its
 /// certification relay with the same ERP key, purpose and order scope.
 pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObservation> {
     let id = worth_query_host::HomeId::from_bytes([89; 16]);
-    let (home, _) = Home::<Relay>::open(
+    let home = relay(
         RamMedia::new(&worth_query_host::RamDisk::new()),
         config(id, &w.clock),
     )?;
     let plugin = install_staged(w, &home)?;
     let jobs = JobHost::open(home.clone(), w.leases.open()?)?;
     let (buyer, lead) = reviewers(&home)?;
-    let token = dispatch(&jobs, &buyer, &plugin)?;
+    let (row, token) = leased(&jobs, &buyer, &plugin)?;
     let g = home.governance();
     g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
     let before = lead.durable_branch_head()?;
-    let mut parcel = None;
-    let receipt = jobs.complete_job::<ReviewedSync>(
-        token,
-        &ErpAck {
-            number: 1,
-            erp_order: 7001,
-        },
-        |d, o, _| {
-            parcel = Some(d.in_scope(order_scope()).insert(Parcel {
-                label: BoundedString::new(o.erp_order.to_string())?,
-            })?);
-            Ok(())
-        },
-    )?;
-    let parcel = parcel.ok_or("missing parcel")?;
+    let ack = ErpAck {
+        number: 1,
+        erp_order: 7001,
+    };
+    let receipt = jobs.complete::<ReviewedSync>(token, &ack)?;
     let intake = receipt.intake.ok_or("missing intake")?;
     let staged = home.session(buyer.principal())?;
     staged.branches().switch(intake)?;
-    let intake_has_result = staged.pin()?.get(parcel)?.is_some();
+    let intake_has_result = synced(&staged, row)? == Some(ack.clone());
     let staging_moved_main = lead.durable_branch_head()? != before;
     let quorum_refused = matches!(
         jobs.intakes().land(
@@ -290,7 +349,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
             jobs.intakes().preview_land(&lead, intake)?,
             Some(&approval),
         )?;
-        reviewed_result_on_main = lead.pin()?.get(parcel)?.is_some()
+        reviewed_result_on_main = synced(&lead, row)? == Some(ack)
             && jobs.intakes().open_intakes(PRICE_INTAKES)?.is_empty();
     }
     Ok(worth_devtools::QuarantineObservation {

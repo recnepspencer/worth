@@ -139,8 +139,13 @@ fn refused_assignment(dependency: Dependency) {
         d.set(booking, Booking::START, -1)
     });
     assert!(
-        matches!(&result, Err(Error::ProducerRefused { reason })
-            if reason.contains("strict predecessor order")),
+        matches!(
+            &result,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutOfOrder,
+                ..
+            })
+        ),
         "{result:?}, published count: {:?}",
         s.pin().unwrap().produced::<Count>(inspection)
     );

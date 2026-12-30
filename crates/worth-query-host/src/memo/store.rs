@@ -91,7 +91,7 @@ impl MemoStore {
             checked: Default::default(),
             tick: 0,
             stats: MemoStats::default(),
-            samples: BTreeMap::new(),
+            samples: super::stats::Samples::new(),
             swept: Swept::default(),
             gestures: BTreeMap::new(),
             backing: super::backing::Backing::new(budget.max_entries().get()),

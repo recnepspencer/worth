@@ -1,30 +1,37 @@
-//! A purchase desk whose quotes are rendered outside the home: a user
-//! requests a rendering, a worker renders it, and its page count lands as
-//! a `Rendering` row through the fenced admission.
+//! A purchase desk whose quotes are rendered outside the home: a user asks
+//! what a quote needs rendered, a worker renders it, and its page count lands
+//! as the value of that very question through the fenced admission.
 use std::error::Error as StdError;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
+    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
     LeasedJob, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
+    worth_program, BlobField, BranchAuthorization, Declares, EntityRef, EvidenceRef,
+    ProducerRefusal, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthQuery,
     WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Timestamp, MAIN,
+    Ability, AnswerQuestion, AnswerRejection, ChargedBytes, Confined, CursorKey, EntityId, Grant,
+    GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider,
+    ManualClock, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Standing, Timestamp,
+    MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
+use super::attempt_custody::Worker;
+use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
-use super::output_families::{Field, Fields, ImportField, Solve, Tile, Tiles};
+use super::output_families::{
+    tiled, Field, Fields, Grid, ImportField, Solve, Tile, Tiles, Unlimited,
+};
 use super::staging_world::{Extract, Import, Single};
+use super::worker_control::{Archive, Artifact, Export, Scan};
 
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
 
@@ -36,106 +43,228 @@ pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(3);
 pub const RENDER_PURPOSE: PurposeId = PurposeId::new(7);
 pub const LEASE: Duration = Duration::from_secs(60);
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering")]
-pub struct Rendering {
+/// What a file of the desk holds.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "desk.sheet")]
+pub struct Sheet {
     pub pages: u32,
 }
 
+/// The tiles a solver is asked for.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "desk.wanted")]
+pub struct Wanted {
+    pub tiles: Vec<u64>,
+}
+
+impl From<Vec<u64>> for Wanted {
+    fn from(tiles: Vec<u64>) -> Self {
+        Self { tiles }
+    }
+}
+
+/// A quote, with the files a worker needs to answer questions about it.
+#[derive(WorthSchema)]
+#[worth(entity = "desk.quote")]
+pub struct Quote {
+    pub number: u64,
+    pub wanted: Wanted,
+    #[worth(weak_ref = "a file the quote may name")]
+    pub first: Option<EntityRef<Artifact>>,
+    #[worth(weak_ref = "a file the quote may name")]
+    pub second: Option<EntityRef<Artifact>>,
+    #[worth(weak_ref = "a file the quote may name")]
+    pub sealed: Option<EntityRef<Restricted>>,
+}
+
+/// What a renderer is told: the quote's number and its files.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "desk.brief")]
+pub struct Brief {
+    pub quote: u64,
+    pub files: Vec<BlobField<Sheet>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "desk.render_refusal")]
+pub enum Refused {
+    #[worth(say = "quote {quote} was rendered as no pages")]
+    Blank { quote: u64 },
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.briefing", evaluation = fresh, output = Brief, refusal = Refused,
+        reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
+        memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
+        Restricted::DATA))]
+pub struct Briefing;
+
+/// The files `quote` names, in order.
+pub(super) fn files(
+    r: &Confined<'_, Desk>,
+    quote: EntityRef<Quote>,
+) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error> {
+    let mut files = Vec::new();
+    for name in [
+        r.field(quote, Quote::FIRST)?,
+        r.field(quote, Quote::SECOND)?,
+    ] {
+        if let Some(file) = name.present().flatten() {
+            files.extend(r.field(file, Artifact::DATA)?.present().flatten());
+        }
+    }
+    if let Some(file) = r.field(quote, Quote::SEALED)?.present().flatten() {
+        files.extend(r.field(file, Restricted::DATA)?.present().flatten());
+    }
+    Ok(files)
+}
+
+impl AnswerQuestion<Desk> for Briefing {
+    type Subject = Quote;
+    fn evaluate(
+        r: &Confined<'_, Desk>,
+        quote: EntityRef<Quote>,
+    ) -> Result<Brief, worth_query_host::Error> {
+        let number = r.field(quote, Quote::NUMBER)?.present();
+        Ok(Brief {
+            quote: number.ok_or(worth_query_host::Error::NotFound(quote.id()))?,
+            files: files(r, quote)?,
+        })
+    }
+}
+
+/// A rendering someone asked for, and its page count once it came back.
+#[derive(WorthSchema)]
+#[worth(entity = "desk.rendering", answers = Briefing)]
+pub struct Rendering {
+    pub quote: EntityRef<Quote>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Briefing>,
+    #[worth(answer = job)]
+    pub pages: Option<u32>,
+}
+
 #[derive(WorthQuery)]
-#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(pages))]
+#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
-/// Requests a rendering: enqueues the job in its own commit.
+/// Asks for a job's answer and dispatches it in the same commit.
 #[derive(WorthAction)]
-#[worth(action = "desk.request", writes(JobRun), effect = external)]
+#[worth(
+    action = "desk.request",
+    writes(Rendering, Field, Scan, JobRun),
+    effect = external
+)]
 pub struct Request {}
 
-/// Attaches a rendered quote: the job's admission.
+/// Edits the desk's own rows.
 #[derive(WorthAction)]
 #[worth(
-    action = "desk.attach",
-    writes(
-        Rendering, Artifact, Restricted, Worker, Published, Field, Tile, JobRun
-    )
+    action = "desk.edit",
+    writes(Quote, Artifact, Restricted, Worker, Tile)
 )]
-pub struct Attach {}
+pub struct Edit {}
 
-#[derive(WorthAction)]
-#[worth(
-    action = "desk.attach_staged", basis = reviewed,
-    writes(Rendering, Artifact, Field, Tile, JobRun)
-)]
-pub struct StageAttach {}
-
-use super::attempt_custody::{Published, Worker};
-use super::input_blobs::Restricted;
-use super::worker_control::{Archive, Artifact, Export};
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering,Artifact,Restricted,Worker,Published,Field,Tile],
+    entities: [Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile],
     records: [JobRun],
     queries: [Renderings,Fields,Tiles],
-    actions: [Request, Attach, StageAttach],
+    actions: [Request, Edit],
+    producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.render_input")]
-pub struct RenderInput {
-    pub quote: u64,
-    pub template: u32,
-}
-
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.render_output")]
-pub struct RenderOutput {
-    pub pages: u32,
 }
 
 pub struct Render;
 
 impl WorthJob for Render {
-    const MAX_INPUT_BLOBS: usize = 2;
-    const MAX_INPUT_BLOB_BYTES: u64 = 100_000;
-    const MAX_INPUT_BYTES: u64 = 120_000;
-    const MAX_DOWNLOAD_CHUNK_BYTES: usize = 65_537;
-    const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = RenderInput;
-    type Output = RenderOutput;
-    type Admit = Attach;
+    type Answer = Rendering;
+}
 
-    fn admit_answer(
-        _: &Self::Input,
-        value: &Self::Output,
-        _: &worth_jobs::JobBlobs,
-        work: &worth_query_host::Work,
-    ) -> Result<(), Error> {
-        // Even a validator that swallows the stop cannot publish.
-        let _ignored = work.charge(u64::from(value.pages), worth_query_host::ChargedBytes::ZERO);
-        Ok(())
+/// Where a test may hold the home's next check of an answer: inside the
+/// attempt's draft, after it opened the question and before it seals.
+#[derive(Clone, Default)]
+pub struct Hold(Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>);
+
+impl Hold {
+    /// Tells the holder the check was reached and waits to be let go.
+    pub fn pass(&self) {
+        let held = self.0.lock().ok().and_then(|mut held| held.take());
+        if let Some((reached, go)) = held {
+            let _told = reached.send(());
+            // Let go by a message, or by the holder giving up.
+            let _go = go.recv();
+        }
+    }
+
+    /// Runs `race` while the first check inside `attempt` is held, then lets
+    /// `attempt` finish. Fails when no check was reached.
+    pub fn racing<T: Send>(
+        &self,
+        attempt: impl FnOnce() -> T + Send,
+        race: impl FnOnce() -> Test,
+    ) -> Test<T> {
+        let (reached, arrived) = mpsc::channel();
+        let (go, wait) = mpsc::channel();
+        *self.0.lock().map_err(|_| "hold")? = Some((reached, wait));
+        std::thread::scope(|scope| {
+            let attempt = scope.spawn(|| {
+                let answer = attempt();
+                // An attempt refused before its check lets the race go too.
+                drop(self.0.lock().ok().and_then(|mut held| held.take()));
+                answer
+            });
+            let raced = arrived
+                .recv()
+                .map_err(|_| "no check was reached".into())
+                .and_then(|()| race());
+            drop(go);
+            let answer = attempt.join().map_err(|_| "the attempt panicked")?;
+            raced.map(|()| answer)
+        })
     }
 }
 
-/// The admission of a rendering: one `Rendering` row in the desk's scope.
-pub fn attach<A: worth_query_decl::Writes<Rendering>>(
-    d: &mut Draft<'_, Desk, A>,
-    output: &RenderOutput,
-) -> Result<(), Error> {
-    d.in_scope(SCOPE).insert(Rendering {
-        pages: output.pages,
-    })?;
-    Ok(())
+/// `builder` with the desk's checks: a rendering has pages, a field is active
+/// and each of its tiles holds something.
+pub(super) fn checked<P>(builder: HomeBuilder<P>, hold: &Hold) -> HomeBuilder<P>
+where
+    P: worth_query_decl::WorthProgram
+        + Declares<worth_query_decl::Entity, Rendering>
+        + Declares<worth_query_decl::Entity, Scan>
+        + Declares<worth_query_decl::Entity, Field>,
+{
+    let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
+    builder
+        .admit_answer::<Rendering>(move |brief, pages, parts, work| {
+            rendered.pass();
+            assert!(parts.is_empty());
+            // Even a check that swallows its stop cannot publish.
+            let _ignored = work.charge(u64::from(*pages), ChargedBytes::ZERO);
+            if *pages == 0 {
+                let quote = brief.quote;
+                return Err(AnswerRejection::refused(Refused::Blank { quote }));
+            }
+            Ok(())
+        })
+        .admit_answer::<Scan>(move |_, _, _, _| {
+            scanned.pass();
+            Ok(())
+        })
+        .admit_answer::<Field>(move |_, active, parts, work| {
+            solved.pass();
+            tiled(*active, parts, work)
+        })
 }
 
 /// The principals of the desk.
@@ -149,6 +278,12 @@ pub struct People {
     pub robot: EntityId,
     /// Reads the desk's rows and nothing more.
     pub reader: EntityId,
+}
+
+/// What outlives a closed home.
+pub struct Remains<'a> {
+    pub clock: &'a Arc<ManualClock>,
+    pub disk: &'a RamDisk,
 }
 
 /// Where the lease signing key's seeds are sealed.
@@ -192,6 +327,7 @@ pub struct World {
     pub home: Home<Desk>,
     pub jobs: JobHost<Desk>,
     pub people: People,
+    pub hold: Hold,
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
@@ -205,10 +341,29 @@ impl World {
 
     /// A world whose storage crashes where `plan` says.
     pub fn crashing(plan: worth_store::FaultPlan) -> Test<Self> {
+        Self::with(plan, |config| config)
+    }
+
+    /// As [`World::crashing`], opened as `configure` leaves its config.
+    pub fn with(
+        plan: worth_store::FaultPlan,
+        configure: impl FnOnce(HomeConfig) -> HomeConfig,
+    ) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let disk = RamDisk::new();
         let media = RamMedia::with_faults(&disk, plan);
-        let (home, _) = Home::<Desk>::open(media, config(HOME, &clock))?;
+        let builder = Home::<Desk>::builder(media, configure(config(HOME, &clock)));
+        Self::opened(clock, disk, builder)
+    }
+
+    /// The world of a new home `builder` opens.
+    pub fn opened(
+        clock: Arc<ManualClock>,
+        disk: RamDisk,
+        builder: HomeBuilder<Desk>,
+    ) -> Test<Self> {
+        let hold = Hold::default();
+        let (home, _) = checked(builder, &hold).open()?;
         let custody = Custody::new()?;
         let people = enroll(&home)?;
         let jobs = JobHost::open(home.clone(), custody.signer()?)?;
@@ -219,11 +374,40 @@ impl World {
             home,
             jobs,
             people,
+            hold,
         })
     }
 
     /// Crashes the home and opens it again, with a new recovery epoch.
     pub fn crash_and_reopen(self) -> Test<Self> {
+        self.reopened(|w, home| {
+            drop(home);
+            w.disk.crash();
+            Ok(Home::<Desk>::builder(
+                RamMedia::new(w.disk),
+                config(HOME, w.clock),
+            ))
+        })
+    }
+
+    /// Closes the home, lets `change` at what it stored, and opens it again.
+    pub fn changed(self, change: impl FnOnce(&RamDisk, HomeConfig) -> Test) -> Test<Self> {
+        self.reopened(|w, home| {
+            home.close()?;
+            drop(home);
+            change(w.disk, config(HOME, w.clock))?;
+            Ok(Home::<Desk>::builder(
+                RamMedia::new(w.disk),
+                config(HOME, w.clock),
+            ))
+        })
+    }
+
+    /// The same desk over the home `next` builds once this one is gone.
+    pub fn reopened(
+        self,
+        next: impl FnOnce(Remains<'_>, Home<Desk>) -> Test<HomeBuilder<Desk>>,
+    ) -> Test<Self> {
         let Self {
             clock,
             disk,
@@ -231,11 +415,14 @@ impl World {
             home,
             jobs,
             people,
+            hold,
         } = self;
         drop(jobs);
-        drop(home);
-        disk.crash();
-        let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), config(HOME, &clock))?;
+        let remains = Remains {
+            clock: &clock,
+            disk: &disk,
+        };
+        let (home, _) = checked(next(remains, home)?, &hold).open()?;
         let jobs = JobHost::open(home.clone(), custody.signer()?)?;
         Ok(Self {
             clock,
@@ -244,6 +431,7 @@ impl World {
             home,
             jobs,
             people,
+            hold,
         })
     }
 
@@ -251,24 +439,28 @@ impl World {
         Ok(self.clock.advance(by)?)
     }
 
-    /// Ana enqueues a rendering of `quote` on `authority`.
-    pub fn request(&self, quote: u64, authority: JobAuthority) -> Result<JobId, Error> {
+    /// Ana asks for a rendering of quote `quote`, dispatched on `authority`.
+    pub fn request(&self, quote: u64, authority: JobAuthority) -> Test<JobId> {
         let options = JobOptions {
             authority,
             timeout: LEASE,
             max_attempts: 3,
         };
-        let input = RenderInput { quote, template: 1 };
-        self.request_with(&input, options)
+        self.request_with(quote, options)
     }
 
-    pub fn request_with(&self, input: &RenderInput, options: JobOptions) -> Result<JobId, Error> {
-        let session = self.home.session(self.people.ana)?;
-        let acted =
-            session.try_act::<Request, _, Error>(Run::Fresh, self.people.ana, None, |d| {
-                enqueue::<Render>(d, input, options)
-            })?;
-        Ok(acted.executed()?.0)
+    pub fn request_with(&self, quote: u64, options: JobOptions) -> Test<JobId> {
+        Ok(self.ask::<Render>(Quote::of(quote), options)?.1)
+    }
+
+    /// Ana's question of kind `J` about `quote`, on `MAIN`.
+    pub fn ask<J: Asks>(
+        &self,
+        quote: Quote,
+        options: JobOptions,
+    ) -> Test<(EntityRef<J::Answer>, JobId)> {
+        let ana = self.home.session(self.people.ana)?;
+        Ok(J::ask(&ana, quoted(&ana, quote)?, options)?)
     }
 
     pub fn workload(&self) -> JobAuthority {
@@ -360,11 +552,99 @@ impl World {
         Ok(u64::try_from(self.home.clock()?.unix_micros())?)
     }
 
-    /// How many renderings `MAIN` holds.
+    /// How many renderings came back to `MAIN`, whether or not the question
+    /// they answered still stands.
     pub fn renderings(&self) -> Test<usize> {
-        let session = self.home.session(self.people.reader)?;
-        Ok(session.pin()?.query(Renderings)?.rows().len())
+        Ok(rendered(&self.home.session(self.people.reader)?)?.len())
     }
+}
+
+impl Quote {
+    /// Quote `number`, asking a solver for tiles `number` and the next.
+    pub fn of(number: u64) -> Self {
+        Self {
+            number,
+            wanted: vec![number, number + 1].into(),
+            first: None,
+            second: None,
+            sealed: None,
+        }
+    }
+}
+
+/// The desk's row of `quote`, filed once under everything it says.
+pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Quote>> {
+    let refs = [quote.first, quote.second].map(|file| file.map(|file| file.id()));
+    let named = (quote.number, quote.sealed.map(|file| file.id()));
+    let key = format!("{named:?}{refs:?}{:?}", quote.wanted.tiles);
+    let row = EntityRef::keyed(SCOPE, key.as_bytes());
+    if session.pin()?.exists(row)? {
+        return Ok(row);
+    }
+    let mut quote = Some(quote);
+    let acted = session.try_act::<Edit, _, Error>(Run::Fresh, session.principal(), None, |d| {
+        let quote = quote.take().ok_or(Error::InvalidConfig)?;
+        Ok(d.in_scope(SCOPE).insert_keyed(key.as_bytes(), quote)?)
+    })?;
+    Ok(acted.executed()?.0)
+}
+
+/// A kind asked about a quote.
+pub trait Asks: WorthJob {
+    /// Asks its question about `quote` as `session` and dispatches it.
+    fn ask(
+        session: &Session<Desk>,
+        quote: EntityRef<Quote>,
+        options: JobOptions,
+    ) -> Result<(EntityRef<Self::Answer>, JobId), Error>;
+}
+
+macro_rules! asks {
+    ($($kind:ty),*) => {$(
+        impl Asks for $kind {
+            fn ask(
+                session: &Session<Desk>,
+                quote: EntityRef<Quote>,
+                options: JobOptions,
+            ) -> Result<(EntityRef<Self::Answer>, JobId), Error> {
+                let acted =
+                    session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
+                        let asked = d.ask::<<$kind as WorthJob>::Answer>(quote)?;
+                        Ok((asked.row(), dispatch::<$kind>(d, &asked, options)?))
+                    })?;
+                Ok(acted.executed()?.0)
+            }
+        }
+    )*};
+}
+
+asks!(
+    Render,
+    Unlimited,
+    Proof,
+    Extract,
+    Import,
+    Single,
+    Solve,
+    ImportField,
+    Export,
+    Archive
+);
+
+/// The page count of every rendering that came back to `session`'s branch,
+/// whether or not the question it answered still stands.
+pub(super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
+    let pin = session.pin()?;
+    let mut pages = Vec::new();
+    for row in pin.query_all(Renderings)? {
+        match pin.standing(row.id()?)? {
+            Some(Standing::Current(found)) => pages.push(*found.value()),
+            Some(Standing::Retired(found)) => pages.extend(found.historical().copied()),
+            Some(Standing::Open | Standing::Expired { .. }) | None => {}
+        }
+    }
+    pages.sort_unstable();
+    Ok(pages)
 }
 
 /// Ana and the robot hold rights on the scope's rows; the bot holds them

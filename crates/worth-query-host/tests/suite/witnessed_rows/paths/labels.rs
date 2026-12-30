@@ -56,46 +56,48 @@ macro_rules! probe {
             .0;
         let who = principal(&home, "builder", EDITOR);
         let s = home.session(who).unwrap();
-        let (root, _) = s
-            .act::<TagStep, _>(Run::Fresh, who, None, |d| {
-                let container = d.insert(Container { size: 3 })?;
-                let root = d.insert(Root { container })?;
-                d.insert(Step {
-                    container,
-                    offset: 1,
-                    cost: 0,
-                })?;
-                d.insert(Tag {
-                    root,
-                    title: Label::new("Blue")?,
-                })?;
-                Ok(root)
-            })
-            .unwrap()
-            .executed()
-            .unwrap();
-        let query = IndexProbe::overlapping_in(root, area(7)).unwrap();
-        s.pin()
-            .unwrap()
-            .settled::<ProjectedAreas>(&query)
-            .unwrap()
-            .into_parts()
+        s.act::<TagStep, _>(Run::Fresh, who, None, |d| {
+            let container = d.insert(Container { size: 3 })?;
+            let root = d.insert(Root { container })?;
+            d.insert(Step {
+                container,
+                offset: 1,
+                cost: 0,
+            })?;
+            d.insert(Tag {
+                root,
+                title: Label::new("Blue")?,
+            })?;
+            Ok(root)
+        })
+        .and_then(worth_query_host::Acted::executed)
+        .map(|(root, _)| {
+            let query = IndexProbe::overlapping_in(root, area(7)).unwrap();
+            let pin = s.pin().unwrap();
+            pin.settled::<ProjectedAreas>(&query).unwrap().into_parts()
+        })
     }};
 }
 
 #[test]
 fn a_path_cannot_probe_an_undeclared_label_index() {
-    let (hits, gaps) = probe!(Unlisted);
-    assert!(hits.is_empty());
-    assert_eq!(gaps.len(), 1);
+    let refused = probe!(Unlisted).err().unwrap();
     assert!(
-        matches!(&gaps[0].reason, UndecidedReason::Refused(reason) if reason.contains("labels"))
+        matches!(
+            refused,
+            worth_query_host::Error::ProducerDefect {
+                producer: Unlisted::NAME,
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            }
+        ),
+        "{refused:?}"
     );
 }
 
 #[test]
 fn a_path_declaring_the_label_can_probe_its_index() {
-    let (hits, gaps) = probe!(ListedTitles);
+    let (hits, gaps) = probe!(ListedTitles).unwrap();
     assert!(gaps.is_empty());
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].decode().unwrap().pose, 7);

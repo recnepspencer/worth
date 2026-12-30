@@ -10,7 +10,8 @@ use worth_query_decl::{
     WorthBinaryValue, WorthQuestion, WorthRecipe,
 };
 use worth_query_host::{
-    CancellationSource, EntityId, ExecutionStop, RamDisk, RamMedia, RecipeContext, Session, MAIN,
+    CancellationSource, EntityId, ExecutionStop, RamDisk, RamMedia, RecipeContext, Session, Stop,
+    MAIN,
 };
 
 const BAND: u8 = 0;
@@ -273,12 +274,12 @@ fn cycle_and_stops_leave_no_partial_results() {
             .run(|job| job.ask::<PartCount>(price(row, 4)))
             .unwrap_err();
         assert_eq!(
-            error.stop(),
-            Some(if units == 0 {
+            error.interruption(),
+            Some(Stop::Execution(if units == 0 {
                 ExecutionStop::Cancelled
             } else {
                 ExecutionStop::BudgetExceeded
-            })
+            }))
         );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         assert_eq!(home.diagnostics().reading_stats().staged, 0);
@@ -315,7 +316,10 @@ fn a_stop_after_the_child_finishes_discards_the_entire_batch() {
         let error = job
             .run(|job| job.ask::<PartCount>(question.clone()))
             .unwrap_err();
-        assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+        assert_eq!(
+            error.interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+        );
         assert_eq!(home.memo_stats().unwrap().resident, 0);
         let stats = home.diagnostics().reading_stats();
         assert_eq!((stats.staged, stats.answer_bytes), (0, 0));

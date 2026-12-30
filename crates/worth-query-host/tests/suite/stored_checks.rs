@@ -1,0 +1,259 @@
+//! What a stockroom's checks conclude for whoever asks. A check that fails
+//! keeps the design it judged, and only a proof its reader may see passes:
+//! one that never ran, is undecided or is withheld never does.
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, CheckVerdict, EntityRef, ExactSum, ProducerRefusal,
+    RebacPolicy, Verdict, WorthAction, WorthGroup, WorthProducer, WorthReduction, WorthSchema,
+};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
+
+use super::fixture::{config, entrant, principal, OWNER, VIEWER};
+
+/// One room is counted against what it should hold.
+#[derive(WorthSchema)]
+#[worth(entity = "stock.room")]
+pub struct Room {
+    pub expected: i64,
+    pub counted: Option<i64>,
+    #[worth(sensitive)]
+    pub cost_cents: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.carton", disclosed_with = Room, via = room)]
+pub struct Carton {
+    pub room: EntityRef<Room>,
+    pub lot: i64,
+    pub units: i64,
+}
+
+#[derive(WorthGroup)]
+#[worth(group = "stock.by_lot", groups(Carton by (Carton::LOT)))]
+pub struct ByLot;
+
+#[derive(WorthReduction)]
+#[worth(reduction = "stock.lot_units", group = ByLot, leaf(Carton::UNITS), summary = ExactSum<i64>)]
+pub struct LotUnits;
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "stock.count_reason")]
+pub enum CountReason {
+    #[worth(say = "short by {by}")]
+    Short { by: i64 },
+    #[worth(say = "nobody has counted")]
+    NotCounted,
+    #[worth(say = "a count of {counted} is no count")]
+    Negative { counted: i64 },
+}
+
+#[derive(WorthProducer)]
+#[worth(
+    producer = "stock.check_count", subject = Room,
+    check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
+)]
+pub struct CheckCount;
+
+/// A whole lot holds at least [`FULL_LOT`] units.
+#[derive(WorthProducer)]
+#[worth(
+    producer = "stock.check_lot", subject = ByLot,
+    check(pass = i64, fail = CountReason), reductions(LotUnits)
+)]
+pub struct CheckLot;
+
+/// Its verdict shows what the room cost.
+#[derive(WorthProducer)]
+#[worth(
+    producer = "stock.check_cost", subject = Room,
+    check(pass = i64, fail = CountReason), reads(Room::COST_CENTS)
+)]
+pub struct CheckCost;
+
+#[derive(WorthAction)]
+#[worth(action = "stock.count", writes(Room, Carton))]
+pub struct Count {}
+
+worth_program! {
+    pub struct Stockroom;
+    name: "stock.checks",
+    entities: [Room, Carton], actions: [Count], reductions: [LotUnits],
+    producers: [CheckCount, CheckLot, CheckCost],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+const FULL_LOT: i64 = 10;
+
+fn against(expected: i64, counted: i64) -> Verdict<i64, CountReason> {
+    match expected.saturating_sub(counted) {
+        by if by > 0 => Verdict::Refuted(CountReason::Short { by }),
+        _ => Verdict::Proved(counted),
+    }
+}
+
+fn open() -> Home<Stockroom> {
+    Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<CheckCount>(|reads, room| {
+            let expected = reads.field(room, Room::EXPECTED)?;
+            Ok(match reads.field(room, Room::COUNTED)? {
+                _ if expected == 0 => Verdict::NotApplicable,
+                None => Verdict::Undecided(CountReason::NotCounted),
+                Some(counted) if counted < 0 => {
+                    return Err(CountReason::Negative { counted }.into())
+                }
+                Some(counted) => against(expected, counted),
+            })
+        })
+        .produce::<CheckLot>(|reads, lot| {
+            let (_, units) = reads.reduced::<LotUnits>(&lot)?.total().unwrap();
+            Ok(against(FULL_LOT, units.try_into().unwrap()))
+        })
+        .produce::<CheckCost>(|reads, room| {
+            Ok(Verdict::Proved(reads.field(room, Room::COST_CENTS)?))
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn act<R>(
+    session: &Session<Stockroom>,
+    write: impl FnMut(&mut Draft<'_, Stockroom, Count>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    session
+        .act::<Count, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(answer, _)| answer)
+}
+
+fn room(expected: i64, counted: Option<i64>) -> Room {
+    Room {
+        expected,
+        counted,
+        cost_cents: 900,
+    }
+}
+
+fn carton(room: EntityRef<Room>, lot: i64, units: i64) -> Carton {
+    Carton { room, lot, units }
+}
+
+fn world() -> (Home<Stockroom>, Session<Stockroom>) {
+    let home = open();
+    let keeper = home.session(principal(&home, "keeper", OWNER)).unwrap();
+    (home, keeper)
+}
+
+/// Every way a check can end short of a proof, asked through a real pin.
+#[test]
+fn a_verdict_never_launders_to_pass_however_its_reader_comes_by_it() {
+    let (home, keeper) = world();
+    let [full, short, uncounted, exempt] = act(&keeper, |d| {
+        Ok([
+            d.insert(room(5, Some(5)))?,
+            d.insert(room(5, Some(3)))?,
+            d.insert(room(5, None))?,
+            d.insert(room(0, None))?,
+        ])
+    })
+    .unwrap();
+    let clerk = home.session(principal(&home, "clerk", VIEWER)).unwrap();
+    let pin = clerk.pin().unwrap();
+    let count = |room| pin.check::<CheckCount>(room).unwrap();
+    assert_eq!(count(full), CheckVerdict::Pass);
+    assert_eq!(count(short), CheckVerdict::Fail);
+    assert_eq!(count(uncounted), CheckVerdict::Undecided);
+    assert_eq!(count(exempt), CheckVerdict::NotApplicable);
+    // The proof stands, but not for a reader it is withheld from.
+    let cost = |session: &Session<Stockroom>| session.pin().unwrap().check::<CheckCost>(full);
+    assert_eq!(cost(&keeper).unwrap(), CheckVerdict::Pass);
+    assert_eq!(cost(&clerk).unwrap(), CheckVerdict::NotRun);
+    // One of them is enough to keep a whole design from passing.
+    assert_eq!(
+        CheckVerdict::worst_of([count(full), count(exempt)]),
+        CheckVerdict::Pass
+    );
+    for short_of in [count(short), count(uncounted), cost(&clerk).unwrap()] {
+        let design = CheckVerdict::worst_of([count(full), short_of, count(exempt)]);
+        assert_eq!(design, short_of);
+    }
+    assert_eq!(CheckVerdict::worst_of([]), CheckVerdict::NotRun);
+}
+
+#[test]
+fn a_failing_check_saves_the_design_with_its_evidence_and_a_refusal_does_not() {
+    let (_home, keeper) = world();
+    let bay = act(&keeper, |d| d.insert(room(5, Some(5)))).unwrap();
+    act(&keeper, |d| d.set(bay, Room::COUNTED, Some(1))).unwrap();
+    let saved = keeper.pin().unwrap();
+    assert_eq!(saved.view(bay).unwrap().counted, Some(1));
+    assert_eq!(
+        saved.produced::<CheckCount>(bay).unwrap(),
+        Some(Verdict::Refuted(CountReason::Short { by: 4 }))
+    );
+    let refused = act(&keeper, |d| d.set(bay, Room::COUNTED, Some(-1))).unwrap_err();
+    let Error::ProducerRefused(refusal) = &refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(
+        (refusal.producer(), refusal.subject()),
+        ("stock.check_count", bay.id())
+    );
+    assert_eq!(
+        refusal.of::<CheckCount>().unwrap().unwrap(),
+        CountReason::Negative { counted: -1 }
+    );
+    assert!(refusal.of::<CheckLot>().is_none(), "another check's");
+    let after = keeper.pin().unwrap();
+    assert_eq!(after.commit(), saved.commit());
+    assert_eq!(
+        after.check::<CheckCount>(bay).unwrap(),
+        CheckVerdict::Fail,
+        "the refused commit left the last verdict alone"
+    );
+}
+
+/// The lots of one room are judged one by one, and a lot nobody stocked, or
+/// that was emptied, has no verdict to give.
+#[test]
+fn a_check_of_a_group_answers_for_that_group_alone() {
+    let (home, keeper) = world();
+    let (bay, other, last) = act(&keeper, |d| {
+        let (bay, other) = (d.insert(room(1, None))?, d.insert(room(1, None))?);
+        d.insert(carton(bay, 1, 6))?;
+        d.insert(carton(bay, 1, 4))?;
+        let last = d.insert(carton(bay, 2, 9))?;
+        d.insert(carton(other, 2, 10))?;
+        Ok((bay, other, last))
+    })
+    .unwrap();
+    let lot = |session: &Session<Stockroom>, room, lot| {
+        let pin = session.pin().unwrap();
+        pin.check::<CheckLot>(&ByLot::of(room, (lot,)))
+    };
+    assert_eq!(lot(&keeper, bay, 1).unwrap(), CheckVerdict::Pass);
+    assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
+    assert_eq!(lot(&keeper, other, 2).unwrap(), CheckVerdict::Pass);
+    assert_eq!(lot(&keeper, other, 1).unwrap(), CheckVerdict::NotRun);
+    // A preview answers for the draft, the pin for what is committed.
+    let filled = keeper
+        .preview_act::<Count, _, _>(
+            keeper.principal(),
+            None,
+            |d| d.set(last, Carton::UNITS, 10),
+            |(), preview| preview.check::<CheckLot>(&ByLot::of(bay, (2,))),
+        )
+        .unwrap();
+    assert_eq!(filled, CheckVerdict::Pass);
+    assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::Fail);
+    act(&keeper, |d| d.delete(last)).unwrap();
+    assert_eq!(lot(&keeper, bay, 2).unwrap(), CheckVerdict::NotRun);
+    // A room out of sight and one that is gone answer alike.
+    act(&keeper, |d| d.delete(other)).unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
+    for (session, room) in [(&stranger, bay), (&keeper, other)] {
+        assert!(matches!(lot(session, room, 1), Err(Error::NotFound(id)) if id == room.id()));
+        let count = session.pin().unwrap().check::<CheckCount>(room);
+        assert!(matches!(count, Err(Error::NotFound(id)) if id == room.id()));
+    }
+}

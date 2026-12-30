@@ -16,14 +16,19 @@ it.
 /- Assumptions & Code-Path Map
 The additional guarantees admitted_answer_holds and landed_intake_answer_holds
 compose the transport predicate with all observations since the asking write.
-Each observation denotes equality under both audiences (ReadView::holds_line,
-crates/worth-relational/src/view/effect_line.rs). EffectFence::check supplies the
-candidate and authority at publication. JobHost::complete_job and opened
+Each observation is one commit since the ask and says it crossed nothing the
+question read, under both audiences: Draft::open_question and
+Core::effect_fence (crates/worth-query-host/src/write/answer.rs) walk the
+answer line for it (crates/worth-relational/src/readings/answer_line.rs), and
+undo takes the newest off that line. EffectFence::check
+(crates/worth-relational/src/readings/effect_line.rs) supplies the candidate and
+authority at publication, by ReadView::holds_onward. JobHost::complete and opened
 (crates/worth-jobs/src/admit.rs) require live transport. attach_job_land
 (crates/worth-jobs/src/intake_records.rs) consumes the waiting disposition instead.
-The mutants drop history, use intake instead of candidate, omit authority or
-demand expired transport. answer_vector witnesses both successful paths, an
-ABA and two rejected merges, replayed in crates/worth-jobs/tests/suite/formal_vectors.rs.
+The mutants drop history, keep an undone edit, use intake instead of candidate,
+omit authority or demand expired transport. answer_vector witnesses the
+successful paths, an ABA, an undone edit and the rejected merges, replayed in
+crates/worth-jobs/tests/suite/formal_vectors.rs.
 This abstracts storage, grant evaluation, hash collisions and clock issuance.
 System guarantee: an admission that lands names this home at its present
 recovery epoch and the job's latest, unfenced, unexpired attempt
@@ -257,6 +262,13 @@ def holds (f : Frame) : Prop :=
 def applicable (f : Frame) : Bool :=
   f.history.all id && f.candidate && f.authority
 
+/-- An undo of the newest commit since the ask. -/
+def undo (f : Frame) : Frame := { f with history := f.history.dropLast }
+
+theorem an_undone_edit_is_forgotten (f : Frame) (step : Bool) :
+    applicable (undo { f with history := f.history ++ [step] }) = applicable f := by
+  simp [undo, applicable]
+
 def direct (h : Host) (r : Run) (l : Lease) (atTime : Nat) (f : Frame) : Bool :=
   admits h r l atTime && applicable f
 
@@ -284,11 +296,13 @@ theorem quarantineAtomic (w a live : Bool) (f : Frame) :
 theorem transport_independent (w a : Bool) (f : Frame) :
     land w a false f = land w a true f := by rfl
 
-def answerVector : Array UInt8 := #[1,0,1,0,0,0]
+def answerVector : Array UInt8 := #[1,0,1,1,0,0,0]
 def answerObservations : List UInt8 :=
   let clean : Frame := ⟨[true], true, true, true⟩
   let aba := { clean with history := [true, false, true] }
+  let undone := undo { clean with history := [true, false] }
   [direct host first.2 first.1 11 clean, direct host first.2 first.1 11 aba,
+   direct host first.2 first.1 11 undone,
    land true true false clean, land true true false aba,
    land true true false { clean with candidate := false },
    land true true false { clean with authority := false }].map Bool.toUInt8

@@ -8,15 +8,25 @@
 //! a settled or parked dispatch, a revocation or a deactivation moves what
 //! that commit read, so at most one result of a job ever lands, and only
 //! on authority that stood when it did. The effect ledger learns the job
-//! ended at its next status question. A staged job lands in two commits,
+//! ended at its next status question. The answer row the commit writes is
+//! judged there too, at the head it lands on. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
-use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
-use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Stamp};
+use worth_query_decl::{Declares, Effect, Entity, EntityRef, WorthAction, Writes};
+use worth_query_host::{
+    BranchId, Derivation, Domain, Draft, EffectPayload, PurposeId, RefusalKind, Stamp, Supplying,
+};
+
+use worth_value::InlineBytes;
 
 use crate::host::Inner;
+use crate::job::PERMIT;
 use crate::record::Attempt;
-use crate::WorthJob;
-use crate::{Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun};
+use crate::supply::SupplyAnswer;
+use crate::uploads::JobBlobs;
+use crate::{
+    Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, ValueOf,
+    WorthJob,
+};
 
 /// A result that landed.
 // v2-guard: plain-data
@@ -40,25 +50,41 @@ enum Gate {
     Landed(Attempt, Option<BranchId>),
 }
 
-/// What one admission commit is fenced on: the lease, the attempt it
-/// holds and the job's authority, and the result's digest.
-pub(crate) type Fence<'a> = (&'a JobLeaseToken, (&'a Attempt, JobAuthority), [u8; 32]);
+/// What one admission commit is fenced on.
+pub(crate) struct Fence<'a, J: WorthJob> {
+    pub token: &'a JobLeaseToken,
+    pub attempt: &'a Attempt,
+    pub authority: JobAuthority,
+    /// The result's digest.
+    pub digest: [u8; 32],
+    /// The question the effect ledger dispatched.
+    pub message: &'a JobDispatch<J>,
+    pub row: EntityRef<J::Answer>,
+}
 
 impl<P: JobProgram> JobHost<P> {
-    /// Admits `output` of the attempt `token` leased, through `admit`, in
-    /// one commit of `J::Admit` as the job's agent acting for
-    /// `J::PURPOSE`, which also ends the job completed. The same attempt
-    /// presenting the same output again lands nothing and is answered with
-    /// no stamp if the agent may still enter the origin. Any other result
-    /// of an ended job is refused.
+    /// Supplies `value` as the answer the attempt `token` leased was asked
+    /// for, in one commit as the job's agent acting for `J::PURPOSE`, which
+    /// also ends the job completed. The same attempt presenting the same
+    /// value again lands nothing and is answered with no stamp if the agent
+    /// may still enter the origin. Any other result of an ended job is
+    /// refused.
     ///
     /// Refused unless the lease is `J`'s and unexpired on the home clock
     /// until the commit seals, its attempt is the ledger's current claim and
     /// the job's live, unfenced attempt, and the job's authority stands
     /// until the commit seals: its agent active and, for a delegation, the
     /// grant standing for the agent and `J::PURPOSE` whatever other right
-    /// the agent holds. An authority that no longer stands ends the job
-    /// [`JobEnded`](Error::JobEnded) and lands nothing.
+    /// the agent holds. The question must stand at the very head the commit
+    /// lands on: one that was edited since, even back to the same content,
+    /// was withdrawn, or whose asker or agent may no longer see all it read
+    /// is told [`JobEnded`](Error::JobEnded) like any other ended job.
+    ///
+    /// The home's check of the answer judges the value first. One it refuses
+    /// lands nothing and ends the job: the worker is told
+    /// [`AnswerRefused`](Error::AnswerRefused), the requester the typed
+    /// reason ([`Self::refusal`]). A check stopped by its budget leaves the
+    /// job as it was.
     ///
     /// A job of a [staged](crate::AdmissionMode::StagingBranch) kind lands
     /// on the intake branch its job, attempt and result name, under every
@@ -70,50 +96,43 @@ impl<P: JobProgram> JobHost<P> {
     /// the origin beyond its quarantine, and with [`Error::StagingFull`] while
     /// the policy's intakes are all open. An intake whose job does not end
     /// quarantined on it is deleted again.
-    pub fn complete_job<J: WorthJob>(
+    pub fn complete<J: WorthJob>(
         &self,
         token: JobLeaseToken,
-        output: &J::Output,
-        mut admit: impl FnMut(
-            &mut Draft<'_, P, J::Admit>,
-            &J::Output,
-            &crate::JobBlobs,
-        ) -> Result<(), Error>,
+        value: &ValueOf<J>,
     ) -> Result<JobAdmission, Error>
     where
-        P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
     {
-        self.admit_result::<J>(
+        self.admit_result::<J, SupplyAnswer<J>>(
             token,
-            worth_value::encode_column(output)?.as_bytes(),
+            worth_value::encode_column(value)?.as_bytes(),
             false,
-            |draft, dispatch, tickets| {
-                draft.check_admission(|work| {
-                    J::admit_answer(dispatch.input(), output, tickets, work)
-                })?;
-                admit(draft, output, tickets)
+            |draft, open, _| {
+                Ok(draft.supply_answer(&PERMIT, open, value, InlineBytes::from_array(&[]))?)
             },
         )
     }
 
-    pub(crate) fn admit_result<J: WorthJob>(
+    /// Admits a result whose bytes are `encoded` through platform action
+    /// `S`; `write` supplies the opened question from the attempt's custody.
+    pub(crate) fn admit_result<J: WorthJob, S>(
         &self,
         token: JobLeaseToken,
         encoded: &[u8],
         packed: bool,
-        mut admit: impl FnMut(
-            &mut Draft<'_, P, J::Admit>,
-            &JobDispatch<J>,
-            &crate::JobBlobs,
+        mut write: impl FnMut(
+            &mut Draft<'_, P, S>,
+            Supplying<J::Answer>,
+            &JobBlobs,
         ) -> Result<(), Error>,
     ) -> Result<JobAdmission, Error>
     where
-        P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Effect, JobDispatch<J>> + Declares<Entity, J::Answer>,
+        S: WorthAction + Writes<J::Answer>,
     {
         let staging = J::ADMISSION.staging()?;
-        let limits = crate::JobLimits::of::<J>()?;
+        let limits = crate::JobLimits::of::<P, J>()?;
         let signed = token.family_limits() == limits.family;
         if !crate::kernel::completion_mode(signed, limits.family.is_some(), packed) {
             return Err(if signed {
@@ -135,7 +154,6 @@ impl<P: JobProgram> JobHost<P> {
             }
         };
         let effect = self.home().effects().effect(token.effect())?;
-        use worth_query_host::EffectPayload;
         let (EffectPayload::Inline(bytes) | EffectPayload::WithInputs(bytes, _)) =
             &effect.intent().payload
         else {
@@ -143,57 +161,87 @@ impl<P: JobProgram> JobHost<P> {
         };
         let message: JobDispatch<J> =
             worth_value::decode_admitted(bytes.as_bytes(), worth_value::DecodeBudget::STORED)?;
-        let fence = (&token, (&attempt, authority), digest);
-        let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
-            let tickets = crate::JobBlobs::read(run)?;
-            if message.job() != token.job()
-                || !run.matches_dispatch::<J>(message.job(), message.input())?
-            {
-                return Err(Error::JobEnded);
-            }
-            admit(d, &message, &tickets)?;
-            Ok(d.settle_uploads(&tickets.tickets())?)
+        let row = self.0.run(token.job())?.answer_row()?;
+        let fence = Fence {
+            token: &token,
+            attempt: &attempt,
+            authority,
+            digest,
+            message: &message,
+            row: EntityRef::new(row)?,
         };
         let Some(policy) = staging else {
-            let acted = self.0.land::<J>(fence, &mut admit).and_then(|acted| {
-                let (fresh, committed) = acted.executed()?;
-                Ok(fresh.then(|| committed.stamp()))
-            });
-            let admission = self.0.admitted(&token, &attempt, acted, None)?;
+            let landed = self.0.land::<J, S>(&fence, &mut write);
+            let admission = self.0.admitted(&token, &attempt, landed, None)?;
             self.0.confirm_effect(token.effect());
             return Ok(admission);
         };
-        self.0.quarantine::<J>(policy, fence, &mut admit)
+        self.0.quarantine::<J, S>(policy, &fence, &mut write)
     }
 }
 
 impl<P: JobProgram> Inner<P> {
     /// The admission commit of `J` on the origin, as the job's agent for
-    /// `J::PURPOSE`.
-    fn land<J: WorthJob>(
+    /// `J::PURPOSE`; `None` when the same result had already landed.
+    fn land<J: WorthJob, S>(
         &self,
-        (token, (attempt, authority), digest): Fence<'_>,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
-    ) -> Result<Acted<bool>, Error>
+        fence: &Fence<'_, J>,
+        write: &mut impl FnMut(
+            &mut Draft<'_, P, S>,
+            Supplying<J::Answer>,
+            &JobBlobs,
+        ) -> Result<(), Error>,
+    ) -> Result<Option<Stamp>, Error>
     where
-        P: Declares<Action, J::Admit>,
-        J::Admit: Writes<JobRun>,
+        P: Declares<Entity, J::Answer>,
+        S: WorthAction + Writes<J::Answer>,
     {
-        let session = self.home.session(token.agent())?;
+        let session = self.home.session(fence.token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
-        session.branches().switch(token.origin())?;
-        <<J::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<J::Admit>>::direct(
-            &session,
-            |d| {
-                let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
-                    return Ok(false);
-                };
-                admit(d, &run)?;
-                run.complete(digest, None)?;
-                d.put_record(run)?;
-                Ok(true)
-            },
-        )
+        session.branches().switch(fence.token.origin())?;
+        let acted = session.try_supply::<J::Answer, S, _, Error>(&PERMIT, fence.row, |d| {
+            let Some(mut run) = opened(d, fence)? else {
+                return Ok(false);
+            };
+            fence.supply(d, &run, write)?;
+            run.complete(fence.digest, None)?;
+            d.put_platform_record(&PERMIT, run)?;
+            Ok(true)
+        })?;
+        let (fresh, committed) = acted.executed()?;
+        Ok(fresh.then(|| committed.stamp()))
+    }
+}
+
+impl<J: WorthJob> Fence<'_, J> {
+    /// Opens the asked question on `d`'s own head and supplies it from
+    /// `run`'s custody, every upload of which it spends or releases.
+    pub(crate) fn supply<P, S>(
+        &self,
+        d: &mut Draft<'_, P, S>,
+        run: &JobRun,
+        write: &mut impl FnMut(
+            &mut Draft<'_, P, S>,
+            Supplying<J::Answer>,
+            &JobBlobs,
+        ) -> Result<(), Error>,
+    ) -> Result<(), Error>
+    where
+        P: JobProgram + Declares<Entity, J::Answer>,
+        S: WorthAction + Writes<J::Answer>,
+    {
+        let custody = JobBlobs::read(run)?;
+        let open = d.supplying(&PERMIT, self.row)?;
+        // The worker was told what the ledger sent. It answers only the
+        // question the row still asks.
+        if self.message.job() != self.token.job()
+            || self.message.asked() != open.question()
+            || !run.matches_dispatch::<J>(self.token.job(), open.question())?
+        {
+            return Err(Error::JobEnded);
+        }
+        write(d, open, &custody)?;
+        Ok(d.settle_uploads(&custody.tickets())?)
     }
 }
 
@@ -204,26 +252,34 @@ impl<P: JobProgram> Inner<P> {
 /// a racing admission of the attempt landed this same result first, and
 /// refused when it landed another. The agent's own standing is the
 /// action's: every action fences its actor's, whatever it writes.
-pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
-    d: &mut Draft<'_, P, A>,
-    token: &JobLeaseToken,
-    (attempt, authority): (&Attempt, JobAuthority),
-    digest: [u8; 32],
+pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
+    d: &mut Draft<'_, P, S>,
+    fence: &Fence<'_, J>,
 ) -> Result<Option<JobRun>, Error> {
+    let (token, attempt) = (fence.token, fence.attempt);
     d.require_before(attempt.expires_at)?;
     let key = token.job().key()?;
-    let run = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+    let run = d
+        .platform_record::<JobRun>(&PERMIT, &key)?
+        .ok_or(Error::UnknownJob)?;
     run.validate_state()?;
-    if run.replays(attempt, digest) {
+    if run.replays(attempt, fence.digest) {
         return Ok(None);
     }
     run.require_live(attempt)?;
-    d.require_effect_question(run.question(token.effect(), false)?)?;
+    let (question, row) = run.asked(token.effect(), false)?;
+    d.require_effect_question(question, row)?;
     token.require_generation(d.require_current_effect(token.effect(), run.origin())?)?;
-    if let JobAuthority::Delegated { grant, target, .. } = authority {
+    if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
         d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
     }
     Ok(Some(run))
+}
+
+/// Whether `error` says the caller may not enter a branch, or that it is
+/// gone, rather than that the home could not tell.
+fn denies_entry(error: &worth_query_host::Error) -> bool {
+    matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound)
 }
 
 fn output_digest(encoded: &[u8], limit: usize) -> Result<[u8; 32], Error> {
@@ -284,7 +340,13 @@ impl<P: JobProgram> Inner<P> {
                 .home
                 .session(token.agent())?
                 .with_purpose(Some(purpose));
-            let entered = agent.branches().switch(token.origin()).is_ok();
+            // Only a denial may read as an ended job. A home that cannot
+            // read its own storage says so, and the worker tries again.
+            let entered = match agent.branches().switch(token.origin()) {
+                Ok(()) => true,
+                Err(error) if denies_entry(&error) => false,
+                Err(fault) => return Err(fault.into()),
+            };
             if !worth_query_host::job_access(true, entered, None) {
                 return Err(Error::JobEnded);
             }
@@ -343,11 +405,14 @@ impl<P: JobProgram> Inner<P> {
         }
     }
 
-    /// Answers `refused`, first ending the job when its authority no longer
-    /// stands.
+    /// Answers `refused`, first ending the job when its value was judged
+    /// wrong or its question or authority no longer stands. A stop or a
+    /// storage fault decides neither, so the attempt may try again.
     fn refused<R>(&self, job: JobId, attempt: &Attempt, refused: Error) -> Result<R, Error> {
-        if refused.withdrawn() {
-            self.refuse(job, attempt)?;
+        if let Error::Home(worth_query_host::Error::AnswerRefused(refusal)) = &refused {
+            self.refuse(job, attempt, Some(refusal.as_bytes()))?;
+        } else if refused.withdrawn() {
+            self.refuse(job, attempt, None)?;
         }
         Err(refused.worker_refusal())
     }

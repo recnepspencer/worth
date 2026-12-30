@@ -119,7 +119,8 @@ impl<P: JobProgram> JobHost<P> {
             {
                 return Err(Error::LeaseRefused);
             }
-            d.require_effect_question(run.question(token.effect(), false)?)?;
+            let (question, row) = run.asked(token.effect(), false)?;
+            d.require_effect_question(question, row)?;
             token.require_generation(d.require_current_effect(
                 token.effect(),
                 run.origin(),

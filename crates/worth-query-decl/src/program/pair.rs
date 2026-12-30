@@ -81,8 +81,9 @@ impl PairDecl {
 }
 
 // v2-guard: law-trait
-pub trait WorthPairProducer: crate::WorthReadSet + Sized + 'static {
-    const NAME: &'static str;
+pub trait WorthPairProducer:
+    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+{
     const PAIRS: PairDecl;
     type Detail: crate::WorthReadSet;
     type Left: JoinEnd;

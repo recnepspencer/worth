@@ -14,6 +14,7 @@
 //! preview, the devtools dock, the reconciliation status and the effect
 //! posture, moves no durable byte and no head.
 
+use crate::suite::one_job;
 use std::collections::BTreeMap;
 
 use worth_query_decl::EntityRef;
@@ -215,14 +216,13 @@ pub(super) fn memo(
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
-    let memoized = pin
-        .produce::<Seen>(Reading::for_rows(b"seen", &rows), |reads| {
-            Ok(match reads.exists(doc)? {
-                true => reads.view(doc)?.size,
-                false => -1,
-            })
+    let memoized = one_job::ask::<_, Seen>(pin, Reading::for_rows(b"seen", &rows), |reads, _| {
+        Ok(match reads.exists(doc)? {
+            true => reads.view(doc)?.size,
+            false => -1,
         })
-        .map_err(e)?;
+    })
+    .map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
         true => pin.view(doc).map_err(e)?.size,
@@ -273,8 +273,8 @@ fn answers(
         let exists = pin.exists(doc).map_err(code);
         let size = pin.view(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
-        let memoized = pin
-            .produce::<Seen>(Reading::for_rows(b"seen", &rows), |reads| {
+        let memoized =
+            one_job::ask::<_, Seen>(pin, Reading::for_rows(b"seen", &rows), |reads, _| {
                 Ok(match reads.exists(doc)? {
                     true => reads.view(doc)?.size,
                     false => -1,

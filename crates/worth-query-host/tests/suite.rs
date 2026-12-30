@@ -25,6 +25,7 @@ mod suite {
     mod finite_floats;
     mod fixture;
     mod inert_rollout;
+    mod one_job;
 
     mod action_approvals;
     mod action_required_abilities;
@@ -109,6 +110,7 @@ mod suite {
     mod graph_and_names;
     mod graph_walks;
     mod head_token_disclosure;
+    mod hidden_refusals;
     mod history_tree;
     mod history_vectors;
     mod home_reads_and_nonces_in_actions;
@@ -123,6 +125,7 @@ mod suite {
     mod lapsing_reads;
     mod large_imports;
     mod lean_vectors;
+    mod lent_work;
     mod lifecycle;
     mod live_changes;
     mod live_footprints;
@@ -170,6 +173,7 @@ mod suite {
     mod readiness_disclosure;
     mod record_expiry;
     mod records_and_home_rows;
+    mod refusal_audience;
     mod refusal_kinds;
     mod refusal_rulings;
     mod refused_insertions;
@@ -194,6 +198,7 @@ mod suite {
     mod sealed_home_records;
     mod sealed_release_branches;
     mod secret_reveal;
+    mod settlement_attempts;
     mod settlement_indexes;
     mod shadow_row_types;
     mod shared_causal_graphs;
@@ -207,8 +212,11 @@ mod suite {
     mod standing_races;
     mod steward_fences;
     mod steward_governance;
+    mod stock_ledger;
     mod stock_movement;
     mod stockroom;
+    mod stored_checks;
+    mod supplied_answers;
     mod tier_one_producers;
     mod topological_ranks;
     mod transition_gates;

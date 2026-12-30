@@ -15,7 +15,10 @@ use worth_expr::{
     AdmittedExpression, ExpressionDraft, ExpressionSchema, ExpressionType, ExpressionTypeName,
     ExpressionValue,
 };
-use worth_value::{Value, ValueKind};
+use worth_value::{
+    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, ValueKind,
+    WorthBinaryValue,
+};
 
 use super::EntityDecl;
 use crate::filter::BoundExpression;
@@ -40,6 +43,7 @@ pub enum FormulaRead {
 pub struct FormulaRefusal {
     span: Option<(u32, u32)>,
     reason: String,
+    cause: FormulaCause,
 }
 
 impl FormulaRefusal {
@@ -47,7 +51,20 @@ impl FormulaRefusal {
         Self {
             span: None,
             reason: reason.into(),
+            cause: FormulaCause::NotAdmitted,
         }
+    }
+
+    pub(super) fn cycle(reason: String) -> Self {
+        Self {
+            cause: FormulaCause::Cycle,
+            ..Self::whole(reason)
+        }
+    }
+
+    /// What a settlement that meets this refusal reports.
+    pub fn cause(&self) -> FormulaCause {
+        self.cause
     }
 
     /// The `[start, end)` byte span of the source at fault.
@@ -57,6 +74,106 @@ impl FormulaRefusal {
 
     pub fn reason(&self) -> &str {
         &self.reason
+    }
+}
+
+/// Why an admitted formula has no value over the cells it read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FormulaCause {
+    /// The stored source no longer admits over the row as merged.
+    NotAdmitted,
+    /// The stored source reads its own value through other formulas.
+    Cycle,
+    AbsentOperand,
+    DivisionByZero,
+    Overflow,
+    OutsideDomain,
+    OutOfBounds,
+    ResourceExceeded,
+    /// An operand or the result is not of the declared kind.
+    WrongKind,
+}
+
+impl FormulaCause {
+    const ALL: [Self; 9] = [
+        Self::NotAdmitted,
+        Self::Cycle,
+        Self::AbsentOperand,
+        Self::DivisionByZero,
+        Self::Overflow,
+        Self::OutsideDomain,
+        Self::OutOfBounds,
+        Self::ResourceExceeded,
+        Self::WrongKind,
+    ];
+
+    const fn tag(self) -> u8 {
+        match self {
+            Self::NotAdmitted => 0,
+            Self::Cycle => 1,
+            Self::AbsentOperand => 2,
+            Self::DivisionByZero => 3,
+            Self::Overflow => 4,
+            Self::OutsideDomain => 5,
+            Self::OutOfBounds => 6,
+            Self::ResourceExceeded => 7,
+            Self::WrongKind => 8,
+        }
+    }
+}
+
+impl std::fmt::Display for FormulaCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotAdmitted => "its formula no longer admits",
+            Self::Cycle => "its formula reads its own value",
+            Self::AbsentOperand => "an operand is absent",
+            Self::DivisionByZero => "division by zero",
+            Self::Overflow => "arithmetic overflow",
+            Self::OutsideDomain => "an operation is undefined for its operands",
+            Self::OutOfBounds => "an index or width is out of bounds",
+            Self::ResourceExceeded => "evaluation exceeded a resource bound",
+            Self::WrongKind => "a value is not of the declared kind",
+        })
+    }
+}
+
+impl WorthBinaryValue for FormulaCause {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.formula_cause", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        out.write_tag_u8(self.tag());
+        Ok(())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        let tag = input.read_tag_u8()?;
+        let cause = Self::ALL.into_iter().find(|cause| cause.tag() == tag);
+        cause.ok_or(ValueError::UnknownTag { tag: tag.into() })
+    }
+}
+
+impl From<worth_expr::Error> for FormulaCause {
+    fn from(error: worth_expr::Error) -> Self {
+        use worth_expr::Error as Expr;
+        match error {
+            Expr::MissingOperand { .. } | Expr::AbsentValue { .. } => Self::AbsentOperand,
+            Expr::DivisionByZero { .. } => Self::DivisionByZero,
+            Expr::ArithmeticOverflow { .. } => Self::Overflow,
+            Expr::ArithmeticDomain { .. } => Self::OutsideDomain,
+            Expr::Bounds { .. } => Self::OutOfBounds,
+            Expr::ResourceExceeded { .. } => Self::ResourceExceeded,
+            Expr::TypeMismatch { .. } | Expr::InvalidValue { .. } => Self::WrongKind,
+            // Admission and compilation settle these before any evaluation.
+            Expr::Syntax { .. }
+            | Expr::UnsupportedFeature { .. }
+            | Expr::UnknownBinding { .. }
+            | Expr::AmbiguousBinding { .. }
+            | Expr::TypeRequired { .. }
+            | Expr::FunctionContractMismatch { .. }
+            | Expr::Invariant { .. } => Self::NotAdmitted,
+        }
     }
 }
 
@@ -139,7 +256,7 @@ impl Formula {
             )));
         }
         if uses(&admitted, target.name()) {
-            return Err(FormulaRefusal::whole(format!(
+            return Err(FormulaRefusal::cycle(format!(
                 "a cycle: the formula of `{}` reads its own value",
                 target.name()
             )));
@@ -204,31 +321,24 @@ impl Formula {
     }
 
     /// The formula's value over `values`, one per [`Formula::reads`]; an
-    /// absent operand or a failed evaluation is the reason it has none.
-    pub fn evaluate(&self, values: &[Option<Value>]) -> Result<Value, String> {
-        let operand = |name: &str, at: &usize| {
+    /// absent operand or a failed evaluation is the cause it has none.
+    pub fn evaluate(&self, values: &[Option<Value>]) -> Result<Value, FormulaCause> {
+        let operand = |at: &usize| {
             let value = values.get(*at).and_then(Option::as_ref);
-            let value = value.ok_or_else(|| {
-                worth_authz::Error::Expression(format!("operand `{name}` is absent"))
-            })?;
-            BoundExpression::scalar(name, value)
+            let value = value.ok_or(FormulaCause::AbsentOperand)?;
+            BoundExpression::scalar(value).ok_or(FormulaCause::WrongKind)
         };
-        let result = self
-            .expression
-            .evaluate(self.slots.iter().map(|(name, binding)| {
-                let value = match binding {
-                    Binding::Value(at) => operand(name, at),
-                    Binding::Record(ats) => ats
-                        .iter()
-                        .map(|at| operand(name, at))
-                        .collect::<Result<_, _>>()
-                        .map(ExpressionValue::record),
-                };
-                (name.as_ref(), value)
-            }))
-            .map_err(|e| e.to_string())?;
-        output(self.kind, &result)
-            .ok_or_else(|| format!("the formula's value is not a {:?}", self.kind))
+        let operands = self.slots.iter().map(|(name, binding)| {
+            let value = match binding {
+                Binding::Value(at) => operand(at),
+                Binding::Record(ats) => (ats.iter().map(operand))
+                    .collect::<Result<_, _>>()
+                    .map(ExpressionValue::record),
+            };
+            (name.as_ref(), value)
+        });
+        let result = self.expression.evaluate(operands, FormulaCause::from)?;
+        output(self.kind, &result).ok_or(FormulaCause::WrongKind)
     }
 }
 
@@ -244,6 +354,7 @@ impl From<worth_expr::Error> for FormulaRefusal {
         Self {
             span: error.span().map(|span| (span.start(), span.end())),
             reason: error.to_string(),
+            cause: FormulaCause::NotAdmitted,
         }
     }
 }

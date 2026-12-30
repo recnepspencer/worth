@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use worth_authz::GrantTarget;
 use worth_home::{BranchIntent, ForkNote, Home, MergeOptions};
 use worth_id::{EntityId, ScopeKey};
+use worth_relational::Stop;
 use worth_relational::{ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::GraphBreach;
 
@@ -256,7 +257,7 @@ fn cancelled_up_to_date_preview_refuses() {
     );
     let result = home.preview_merge(MAIN, source, &Default::default(), &work);
     assert_eq!(
-        result.err().unwrap().stop(),
-        Some(worth_exec::ExecutionStop::Cancelled)
+        result.err().unwrap().interruption(),
+        Some(Stop::Execution(worth_exec::ExecutionStop::Cancelled))
     );
 }

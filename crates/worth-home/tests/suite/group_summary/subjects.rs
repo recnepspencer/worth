@@ -82,7 +82,11 @@ fn a_producer_cannot_read_the_reserved_contribution() {
         .unwrap()
         .0;
     let result = home.act(MAIN, |tx| insert(tx, owner, 7, 100));
-    assert!(
-        matches!(result, Err(Error::Producer(reason)) if reason=="a derived output read an undeclared aspect")
-    );
+    assert!(matches!(
+        result,
+        Err(Error::ProducerDefect {
+            defect: worth_relational::ProducerDefect::Undeclared,
+            ..
+        })
+    ));
 }

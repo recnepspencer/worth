@@ -218,9 +218,7 @@ fn lots() -> Schema {
                 (Some([Value::Int(p)]), Some([Value::Int(n)])) if *p >= 0 => {
                     Ok(DerivedOutput::Inline(int(p * n)))
                 }
-                (Some([Value::Int(_)]), _) => {
-                    Err(worth_relational::Unproduced::refused("inactive"))
-                }
+                (Some([Value::Int(_)]), _) => Err(super::fixture::refused("inactive")),
                 _ => Ok(DerivedOutput::Absent),
             }
         }))
@@ -293,9 +291,10 @@ fn reparenting_survives_rollback_replay_checkpoint_and_removal() {
         tx.put(lot, SOURCE, vec![Value::Entity(second)])?;
         tx.put(lot, VALUE, int(3))
     };
-    assert!(
-        matches!(home.act(MAIN,reparent), Err(worth_relational::Error::Producer(reason)) if reason=="inactive")
-    );
+    assert!(super::fixture::refused_for(
+        &home.act(MAIN, reparent).unwrap_err(),
+        "inactive"
+    ));
     let update = |home: &Home, vendor, price| {
         home.act(MAIN, |tx| tx.put(vendor, PRICE, int(price)))
             .unwrap()

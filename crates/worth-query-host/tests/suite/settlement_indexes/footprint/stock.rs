@@ -6,10 +6,16 @@ mod reads;
 mod recovery;
 mod restart;
 use super::*;
-use worth_query_host::Unproduced;
+
+#[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
+#[worth(namespace = "stock.unplaced")]
+pub enum Unplaced {
+    #[worth(say = "nothing earlier holds the stock")]
+    NoStock,
+}
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
+#[worth(producer="shop.place", refusal = Unplaced, subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
 pub struct Place;
 
 #[derive(WorthProducer)]
@@ -69,18 +75,17 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                 };
                 return Ok(SpatialBox::new([-20., 0.], [-20. + local as f64, height]).unwrap());
             }
-            let stock = *r
-                .earlier()
-                .subjects()?
-                .first()
-                .ok_or_else(|| Unproduced::refused("missing stock"))?;
+            let stock = *r.earlier().subjects()?.first().ok_or(Unplaced::NoStock)?;
             let frame = r.earlier().output::<Machine>(stock)?.unwrap();
             let track = r.field(id, Booking::TRACK)?;
             let probe = IndexProbe::overlapping(area(-19.)).unwrap();
             let hits = r.earlier().probe::<Areas>(track, &probe)?;
-            if hits.len() != 1 || r.earlier().field(hits[0], Span::LABEL)? != frame {
-                return Err(Unproduced::refused("stock posting and dimension disagree"));
-            }
+            assert_eq!(hits.len(), 1);
+            assert_eq!(
+                r.earlier().field(hits[0], Span::LABEL)?,
+                frame,
+                "posting and dimension"
+            );
             let width = frame % 100;
             let offset = match local {
                 1 => {

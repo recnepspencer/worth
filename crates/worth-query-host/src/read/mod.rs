@@ -10,6 +10,7 @@ mod fields;
 mod graph;
 mod group;
 mod history;
+mod job;
 mod memo;
 mod pairs;
 mod picks;
@@ -26,14 +27,15 @@ pub use shown::{ReviewedHead, Shown};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_exec::{Refusals, Work};
 use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
+pub use job::JobContext;
+pub(crate) use memo::{column_of, inspect_answer, Asking};
 pub use memo::{
-    AnswerQuestion, AnswerRef, CaseOutput, Confined, CurrentAnswer, DisplayProducer,
-    DisplayQuestion, JobEnd, JobStanding, JobTicket, MemoWriter, PreparedOrdered, ProduceError,
-    Reading, RetiredAnswer, Standing,
+    AnswerQuestion, AnswerRef, CaseOutput, Confined, CurrentAnswer, Demanded, DisplayProducer,
+    DisplayQuestion, JobEnd, JobStanding, JobTicket, MemoWriter, PreparedOrdered, Reading,
+    RetiredAnswer, Standing,
 };
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;
@@ -60,8 +62,6 @@ pub struct PinnedSnapshot<P> {
 #[derive(Clone)]
 pub(crate) struct PinnedCore {
     pinned: Arc<Pinned>,
-    /// Refusals in the job piece executing this demand.
-    refusals: Option<Refusals>,
 }
 
 impl<P> Clone for PinnedSnapshot<P> {
@@ -115,12 +115,6 @@ impl<P> PinnedSnapshot<P> {
     #[inline]
     pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self::from_inner(crate::read::PinnedCore::from_view(core, disclosed, reader))
-    }
-
-    /// The same snapshot, read by the job running under `work`.
-    #[inline]
-    pub(crate) fn read_under(&self, work: &Work) -> Self {
-        Self::from_inner(self.inner.read_under(work))
     }
 
     /// Pins the settled head of a previewed commit, never published, its
@@ -262,14 +256,6 @@ impl crate::read::PinnedCore {
     pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
-            refusals: None,
-        }
-    }
-
-    pub(crate) fn read_under(&self, work: &Work) -> Self {
-        Self {
-            refusals: Some(work.refusals()),
-            ..self.clone()
         }
     }
 
@@ -280,14 +266,12 @@ impl crate::read::PinnedCore {
     ) -> Self {
         Self {
             pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
-            refusals: None,
         }
     }
 
     pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
-            refusals: None,
         }
     }
 

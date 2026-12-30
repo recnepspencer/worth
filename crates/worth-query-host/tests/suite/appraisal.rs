@@ -178,9 +178,10 @@ impl AnswerQuestion<Bank> for Filed {
 impl AnswerQuestion<Bank> for Quote {
     type Subject = Property;
     fn evaluate(r: &Confined<'_, Bank>, lot: Lot) -> Result<u64, Error> {
-        r.produce::<Price, _, _>(Reading::for_rows(b"price", &[lot.id()]), |r| {
-            Price::evaluate(r, lot)
-        })
+        let price = r.produce::<Price>(Reading::for_rows(b"price", &[lot.id()]), |r, _| {
+            Ok(Price::evaluate(r, lot)?)
+        })?;
+        Ok(price)
     }
 }
 

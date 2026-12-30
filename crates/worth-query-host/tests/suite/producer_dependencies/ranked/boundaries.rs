@@ -54,7 +54,13 @@ fn cross_boundary(read: Peer) {
     let moved =
         session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(other, Entry::POSITION, 20));
     assert!(
-        matches!(moved, Err(Error::ProducerRefused { .. })),
+        matches!(
+            moved,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::OutOfOrder,
+                ..
+            })
+        ),
         "{moved:?}"
     );
 }

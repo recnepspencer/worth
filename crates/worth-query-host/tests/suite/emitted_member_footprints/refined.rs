@@ -54,7 +54,7 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
             Ok(total)
         })
         .produce::<Trace>(|_, _| Ok(0))
-        .produce::<Offset>(|r, id| r.field(id, Line::POSITION))
+        .produce::<Offset>(|r, id| Ok(r.field(id, Line::POSITION)?))
         .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap_or_default()))
         .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
         .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())

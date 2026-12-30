@@ -1,0 +1,14 @@
+name = "producer_settlement"
+version = "0.1.0"
+defaultTargets = ["ProducerSettlement"]
+
+[[lean_lib]]
+name = "ProducerSettlement"
+
+[[lean_lib]]
+name = "ExecDeterminism"
+srcDir = "../../exec_determinism"
+
+[[lean_lib]]
+name = "StoppedAttempt"
+srcDir = "../stopped_attempt"

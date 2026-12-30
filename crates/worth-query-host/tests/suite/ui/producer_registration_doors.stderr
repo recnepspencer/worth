@@ -141,8 +141,8 @@ note: required by a bound in `HomeBuilder::<P>::produce`
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
    |         mut self,
-   |         produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced>
-   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HomeBuilder::<P>::produce`
+   |         produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced<W::Refusal>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HomeBuilder::<P>::produce`
 
 error[E0277]: expected an `FnOnce(&mut ProducerReads<'_, declared::Cost>, EntityRef<declared::Task>)` closure, found `declared::Task`
   --> tests/suite/ui/producer_registration_doors.rs:24:43
@@ -163,8 +163,8 @@ note: required by a bound in `HomeBuilder::<P>::produce`
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
    |         mut self,
-   |         produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced>
-   |                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HomeBuilder::<P>::produce`
+   |         produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced<W::Refusal>>
+   |                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `HomeBuilder::<P>::produce`
 
 error[E0308]: mismatched types
   --> tests/suite/ui/producer_registration_doors.rs:24:43

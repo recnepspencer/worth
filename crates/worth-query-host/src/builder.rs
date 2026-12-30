@@ -28,16 +28,16 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, ApprovalCase, Approves, Declares, DetailOf, EndRef, Entity, NoDetail, OpenOf,
-    PairProducer, Producer, ProgramDecl, Settled, WorthAction, WorthPairProducer, WorthProgram,
-    WorthSettledRow, WorthSubject,
+    Action, ApprovalCase, Approves, Declares, DetailOf, DetailRefusalOf, EndRef, Entity, NoDetail,
+    OpenOf, PairProducer, Producer, ProgramDecl, Settled, WorthAction, WorthPairProducer,
+    WorthProgram, WorthSettledRow, WorthSubject,
 };
-use worth_relational::{InitialOwner, Unproduced};
+use worth_relational::{InitialOwner, ProducerDefect};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
 use crate::home::{backup, Home, ScheduleRegistry};
-use crate::produce::{ProducerReads, ProducerRegistry};
+use crate::produce::{ProducerReads, ProducerRegistry, ProducerStop, Unproduced};
 use crate::rules::RuleRegistry;
 use crate::write::Draft;
 use crate::{Error, HomeId};
@@ -103,7 +103,7 @@ struct Bindings {
     producers: ProducerRegistry,
     rules: RuleRegistry,
     schedules: ScheduleRegistry,
-    cases: crate::home::Cases,
+    installed: crate::home::Installed,
 }
 
 /// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
@@ -216,7 +216,7 @@ registrations! {
         decide: impl Fn(
                 &mut ProducerReads<'_, W>,
                 crate::PathStep<'_, W>,
-            ) -> Result<Option<crate::Reached<W>>, Unproduced>
+            ) -> Result<Option<crate::Reached<W>>, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -243,7 +243,7 @@ registrations! {
                 &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
-            ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
+            ) -> Result<Option<OpenOf<W::Row>>, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -252,8 +252,9 @@ registrations! {
         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
+        // No pair spawns the detail node of a row without one.
         self.bindings().producers.pairs::<W>(decide, |_, _, _, _| {
-            Err(Unproduced::refused("the row has no restricted payload"))
+            Err(ProducerStop::defect(ProducerDefect::InvalidEmission).into())
         });
         self
     }
@@ -268,11 +269,11 @@ registrations! {
                 &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
-            ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
+            ) -> Result<Option<OpenOf<W::Row>>, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
-        detail: impl Fn(&mut ProducerReads<'_, W::Detail>, EndRef<W::Left>, EndRef<W::Right>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced>
+        detail: impl Fn(&mut ProducerReads<'_, W::Detail>, EndRef<W::Left>, EndRef<W::Right>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced<DetailRefusalOf<W::Row>>>
             + Send
             + Sync
             + 'static,
@@ -299,7 +300,7 @@ registrations! {
     #[must_use]
     pub fn produce<W>(
         mut self,
-        produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced>
+        produce: impl Fn(&mut ProducerReads<'_, W>, <W::Subject as WorthSubject>::Ref) -> Result<W::Output, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -321,7 +322,7 @@ registrations! {
                 &mut ProducerReads<'_, W>,
                 <W::Subject as WorthSubject>::Ref,
                 &mut crate::RowSet<W>,
-            ) -> Result<W::Output, Unproduced>
+            ) -> Result<W::Output, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -350,7 +351,7 @@ registrations! {
     where
         P: Declares<Action, A> + 'static,
     {
-        let cases = &mut self.bindings().cases;
+        let cases = &mut self.bindings().installed.cases;
         let name = A::ACTION.name();
         let Some((_, decl)) = A::ACTION
             .approval_case()
@@ -371,6 +372,36 @@ registrations! {
         if cases.producers.insert(name, (A::ACTION, run)).is_some() {
             cases.invalid = Some(name);
         }
+        self
+    }
+
+    /// Installs the one check of supplied answer `A`. It runs inside the
+    /// commit that would land a value, whether a person or a job supplies it,
+    /// and sees the question's own output, the value and the uploads bound to
+    /// it, never a row or a clock. [`AnswerRejection::refused`] lands nothing
+    /// and names the declared reason; charging `Work` lets a budget or a
+    /// cancellation stop it, which refuses nothing and leaves the question open.
+    /// Opening refuses a supplied answer with no check, or with two.
+    ///
+    /// [`AnswerRejection::refused`]: crate::AnswerRejection::refused
+    #[must_use]
+    pub fn admit_answer<A>(
+        mut self,
+        check: impl Fn(
+                &worth_query_decl::QuestionOf<A>,
+                &A::Value,
+                &crate::UploadedParts<'_, A>,
+                &crate::Work,
+            ) -> Result<(), crate::AnswerRejection<worth_query_decl::RefusalOf<A>>>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        A: worth_query_decl::WorthAnswer,
+        P: Declares<Entity, A>,
+    {
+        self.bindings().installed.answers.register::<A>(check);
         self
     }
 
@@ -411,7 +442,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             (&self.bindings.producers, &self.bindings.rules),
-            (self.bindings.schedules, self.bindings.cases),
+            (self.bindings.schedules, self.bindings.installed),
             self.owner?,
         )
     }

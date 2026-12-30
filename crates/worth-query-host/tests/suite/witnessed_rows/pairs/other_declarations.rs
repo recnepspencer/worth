@@ -54,8 +54,7 @@ fn a_caught_read_through_another_declaration_settles_no_pair() {
         let home = Home::<Stack>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_pairs::<Find>(move |reads, left, _| {
                 let load = if other {
-                    let left = EntityRef::<OtherBlock>::new(left.id())
-                        .map_err(|e| worth_query_host::Unproduced::refused(e.to_string()))?;
+                    let left = EntityRef::<OtherBlock>::new(left.id()).unwrap();
                     let read = reads.field(left, OtherBlock::LOAD);
                     assert!(read.is_err());
                     read.unwrap_or(0)

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    ChargedBytes, Confined, Error, ExecutionStop, Home, MemoBudget, MeterReading, RamDisk,
-    RamMedia, Reading, Usage, Work,
+    ChargedBytes, Confined, Demanded, Error, ExecutionStop, Home, MemoBudget, MeterReading,
+    RamDisk, RamMedia, Reading, Stop, Usage, Work,
 };
 
 use super::program::{
@@ -35,7 +35,7 @@ const fn child(own: u64, shares: bool, refuses: bool) -> Child {
 }
 
 /// How the request ended, and what the parent had spent by then.
-type Outcome = (Result<u64, Option<ExecutionStop>>, u64);
+type Outcome = (Result<u64, Option<Stop>>, u64);
 
 fn charge(work: &Work, units: u64) -> Result<(), Error> {
     Ok(work.charge(units, ChargedBytes::ZERO)?)
@@ -74,7 +74,7 @@ fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -
         )
         .unwrap();
     let ran = job.run(|ctx| {
-        let parent = |c: &Confined<'_, Assembly>| {
+        let parent = |c: &Confined<'_, Assembly>, _: &Work| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &demands,
@@ -90,7 +90,7 @@ fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -
                             await_sibling(|| asked.load(Ordering::SeqCst));
                         }
                         let shared = Reading::for_rows(b"shared", &[]);
-                        let answer = c.produce::<Measure, _, _>(shared, |_| {
+                        let answer = c.produce::<Measure>(shared, |_, _| {
                             charge(work, SHARED_COST)?;
                             Ok(7)
                         });
@@ -100,31 +100,31 @@ fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -
                         answer?;
                     }
                     if child.refuses {
-                        return Err(Error::UnknownBookmark);
+                        return Err(Error::UnknownBookmark.into());
                     }
                     Ok(1)
                 },
             );
             match answers {
-                Err(Error::UnknownBookmark) => Ok(0),
+                Err(Demanded::Host(Error::UnknownBookmark)) => Ok(0),
                 answers => Ok(answers?.iter().sum()),
             }
         };
         let answer = if kept {
-            home.produce_persisted::<Report>(ctx.snapshot(), report(), parent)
+            home.produce_persisted::<Report>(ctx, report(), parent)
         } else {
-            ctx.snapshot().produce::<Report>(report(), parent)
+            ctx.produce::<Report>(report(), parent)
         };
         spent = ctx.work().ledger().work_units();
-        answer
+        Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
 #[test]
 fn an_answer_a_later_sibling_ran_ahead_for_is_paid_for_by_the_first_to_need_it() {
-    let refused = Err(Some(ExecutionStop::BudgetExceeded));
+    let refused = Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)));
     let line = [
         child(1, false, false),
         child(3, true, true),
@@ -180,7 +180,7 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
             .unwrap();
         let ran = job.run(|ctx| {
             let work = ctx.work();
-            let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+            let answer = ctx.produce::<Report>(report(), |c, _| {
                 let batch = |work: &Work, keys: &[[u8; 1]]| {
                     c.produce_ordered::<Measure, _>(
                         work,
@@ -191,7 +191,7 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
                                 if count > 0 {
                                     await_sibling(|| ahead.load(Ordering::SeqCst));
                                 }
-                                return Err(Error::UnknownBookmark);
+                                return Err(Error::UnknownBookmark.into());
                             }
                             let paid = charge(work, SHARED_COST);
                             ahead.store(true, Ordering::SeqCst);
@@ -200,7 +200,10 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
                     )
                 };
                 let refused = batch(work, &[[1], [2]]);
-                assert!(matches!(refused, Err(Error::UnknownBookmark)));
+                assert!(matches!(
+                    refused,
+                    Err(Demanded::Host(Error::UnknownBookmark))
+                ));
                 let scoped = work.nested(budget(1, 1 << 20), |work| batch(work, &[[2]]));
                 assert_eq!(scoped?, [0], "the child handled its scope's refusal");
                 assert_eq!(batch(work, &[[2]])?, [7]);
@@ -208,11 +211,17 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
                 Ok(7)
             });
             spent = work.ledger().work_units();
-            answer
+            Ok(answer?)
         });
-        (ran.map(|(answer, _)| answer).map_err(|e| e.stop()), spent)
+        (
+            ran.map(|(answer, _)| answer).map_err(|e| e.interruption()),
+            spent,
+        )
     };
-    assert_eq!(run(0, 3), (Err(Some(ExecutionStop::BudgetExceeded)), 3));
+    assert_eq!(
+        run(0, 3),
+        (Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded))), 3)
+    );
     assert_eq!(run(2, 3), run(0, 3));
     assert_eq!(run(0, 4), (Ok(7), 4));
     assert_eq!(run(2, 4), run(0, 4));
@@ -244,7 +253,7 @@ fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
         )
         .unwrap();
     let ran = job.run(|ctx| {
-        let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+        let answer = ctx.produce::<Report>(report(), |c, _| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &[[1], [2]],
@@ -255,32 +264,32 @@ fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
                         await_sibling(evicted);
                     }
                     let shared = Reading::for_rows(b"shared", &[]);
-                    let answer = c.produce::<Measure, _, _>(shared, |_| {
+                    let answer = c.produce::<Measure>(shared, |_, _| {
                         charge(work, 1)?;
                         Ok(7)
                     })?;
                     if second {
-                        return Err(Error::UnknownBookmark);
+                        return Err(Error::UnknownBookmark.into());
                     }
                     Ok(answer)
                 },
             );
             match answers {
-                Err(Error::UnknownBookmark) => charge(ctx.work(), last)?,
+                Err(Demanded::Host(Error::UnknownBookmark)) => charge(ctx.work(), last)?,
                 answers => drop(answers?),
             }
             Ok(1)
         });
         spent = ctx.work().ledger().work_units();
-        answer
+        Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
 #[test]
 fn an_answer_computed_again_after_its_eviction_is_paid_for_again() {
-    let refused = Err(Some(ExecutionStop::BudgetExceeded));
+    let refused = Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)));
     assert_eq!(evicted_outcome(0, 2, 1), (refused, 2));
     assert_eq!(evicted_outcome(0, 3, 1), (Ok(1), 3));
     // In one unit, the second child's run ahead does not fit and runs again.
@@ -303,7 +312,7 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
     let (asked, gate) = (AtomicBool::new(false), Arc::new(Gate::default()));
     let computed = AtomicUsize::new(0);
     let shared = |c: &Confined<'_, Assembly>, work: &Work| {
-        c.produce::<Handoff, _, _>(Reading::for_rows(b"shared", &[]), |_| {
+        c.produce::<Handoff>(Reading::for_rows(b"shared", &[]), |_, _| {
             asked.store(true, Ordering::SeqCst);
             computed.fetch_add(1, Ordering::SeqCst);
             charge(work, 1)?;
@@ -318,7 +327,7 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
         )
         .unwrap();
     let ran = job.run(|ctx| {
-        let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+        let answer = ctx.produce::<Report>(report(), |c, _| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &[[1], [2], [3]],
@@ -330,12 +339,12 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
                             GATE.set(Some(gate.clone()));
                         }
                         shared(c, work)?;
-                        return Err(Error::UnknownBookmark);
+                        return Err(Error::UnknownBookmark.into());
                     }
                     if key[0] == 3 {
                         await_raised(&gate.answered);
                         for other in [b"x", b"y"] {
-                            c.produce::<Measure, _, _>(Reading::for_rows(other, &[]), |_| Ok(0))?;
+                            c.produce::<Measure>(Reading::for_rows(other, &[]), |_, _| Ok(0))?;
                         }
                     }
                     let answer = shared(c, work)?.0;
@@ -346,7 +355,7 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
                 },
             );
             match answers {
-                Err(Error::UnknownBookmark) => {}
+                Err(Demanded::Host(Error::UnknownBookmark)) => {}
                 answers => drop(answers?),
             }
             assert_eq!(computed.load(Ordering::SeqCst), 1 + usize::from(ahead));
@@ -356,9 +365,9 @@ fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
             Ok(1)
         });
         spent = ctx.work().ledger().work_units();
-        answer
+        Ok(answer?)
     });
-    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.interruption());
     (ended, spent)
 }
 
@@ -382,7 +391,7 @@ fn a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit() {
             )
             .unwrap();
         job.run(|ctx| {
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 let answers = c.produce_ordered::<Measure, _>(
                     ctx.work(),
                     &[[0u8], [1], [2]],
@@ -396,7 +405,7 @@ fn a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit() {
                             return Ok(2);
                         }
                         let shared = Reading::for_rows(b"shared", &[]);
-                        let answer = c.produce::<Measure, _, _>(shared, |_| {
+                        let answer = c.produce::<Measure>(shared, |_, _| {
                             // The meter declines all four units locally.
                             let asked = Usage {
                                 units: 4,
@@ -412,12 +421,15 @@ fn a_shared_loan_declined_without_spending_still_needs_its_demand_to_fit() {
                     },
                 )?;
                 Ok(answers.iter().sum())
-            })
+            })?)
         })
         .map(|(answer, _)| answer)
-        .map_err(|error| error.stop())
+        .map_err(|error| error.interruption())
     };
     let serial = run(0);
-    assert_eq!(serial, Err(Some(ExecutionStop::BudgetExceeded)));
+    assert_eq!(
+        serial,
+        Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded)))
+    );
     assert_eq!(run(3), serial);
 }

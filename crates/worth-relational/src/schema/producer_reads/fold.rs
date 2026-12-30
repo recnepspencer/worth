@@ -1,6 +1,6 @@
 //! The only tracked cross-row read for a released fold. Its constructor
 //! owns the callback. Ordinary producers never receive these operands.
-use super::{DerivedReads, Unproduced};
+use super::{DerivedReads, ProducerStop};
 use crate::rows::{aspect_key, named, out_range};
 use crate::schema::{DerivedDecl, DerivedOutput, EdgeDirection, Observed, Reach, RelationDecl};
 use worth_id::{EntityId, SchemaAspectId};
@@ -27,10 +27,6 @@ pub struct FoldLine<E> {
     pub row: E,
 }
 
-fn denied() -> Unproduced {
-    Unproduced::refused("release unavailable")
-}
-
 impl DerivedDecl {
     /// Settles `output` up `kind` from its own value at each target. Only
     /// the declared fields and that output are materialized, never an
@@ -43,14 +39,15 @@ impl DerivedDecl {
                 &RelationDecl,
                 EntityId,
                 FoldNode<Vec<Value>, (Vec<Value>, Value)>,
-            ) -> Result<Value, Unproduced>
+            ) -> Result<Value, crate::Error>
             + Send
             + Sync
             + 'static,
     ) -> Self {
         let observed = node.iter().chain(&edge).copied().collect::<Vec<_>>();
         let mut declaration = Self::tracked(output, move |reads, subject| {
-            let relation = reads.schema.relation(kind).map_err(|_| denied())?;
+            let schema = reads.schema;
+            let relation = (schema.relation(kind)).map_err(|_| reads.undisclosed_link())?;
             let inputs = reads.fold_inputs(relation, &node, &edge)?;
             let answer = apply(relation, subject, inputs).map_err(|_| reads.undisclosed_link())?;
             Ok(DerivedOutput::Inline(vec![answer]))
@@ -76,9 +73,9 @@ impl DerivedReads<'_, '_> {
         relation: &RelationDecl,
         node: &[SchemaAspectId],
         edge: &[SchemaAspectId],
-    ) -> Result<FoldNode<Vec<Value>, (Vec<Value>, Value)>, Unproduced> {
+    ) -> Result<FoldNode<Vec<Value>, (Vec<Value>, Value)>, ProducerStop> {
         let subject = self.subject;
-        self.charge(1)?;
+        self.step()?;
         self.check_link_order(relation.kind(), EdgeDirection::Out, Some(subject))?;
         let row = self.fold_fields(subject, node)?;
         let mut adjacent = Vec::new();
@@ -87,13 +84,13 @@ impl DerivedReads<'_, '_> {
         })?;
         let mut lines = Vec::with_capacity(adjacent.len());
         for (target, id) in adjacent {
-            self.charge(1)?;
-            let at = self.placement(target)?.ok_or_else(denied)?;
-            let child = self
-                .produced_at(aspect_key(at, target, self.output))?
-                .ok_or_else(denied)?;
-            let [answer] = child.as_ref() else {
-                return Err(denied());
+            self.step()?;
+            let Some(at) = self.placement(target)? else {
+                return Err(self.undisclosed_link());
+            };
+            let child = self.produced_at(aspect_key(at, target, self.output))?;
+            let Some([answer]) = child.as_deref() else {
+                return Err(self.undisclosed_link());
             };
             let fields = match id {
                 Some(line) => self.fold_fields(line, edge)?,
@@ -118,22 +115,25 @@ impl DerivedReads<'_, '_> {
         &mut self,
         id: EntityId,
         fields: &[SchemaAspectId],
-    ) -> Result<Vec<Value>, Unproduced> {
-        let at = self.placement(id)?.ok_or_else(denied)?;
+    ) -> Result<Vec<Value>, ProducerStop> {
+        let Some(at) = self.placement(id)? else {
+            return Err(self.undisclosed_link());
+        };
         let mut projected = Vec::with_capacity(fields.len());
         for &aspect in fields {
-            let field = self.schema.aspect(aspect).map_err(|_| denied())?;
-            if field.table() != id.table()
-                || field.policies().contains(&worth_authz::FieldPolicy::Secret)
-            {
-                return Err(denied());
+            let declared = self.schema.aspect(aspect).is_ok_and(|field| {
+                field.table() == id.table()
+                    && !field.policies().contains(&worth_authz::FieldPolicy::Secret)
+            });
+            if !declared {
+                return Err(self.undisclosed_link());
             }
-            let cell = self
-                .tracked(&aspect_key(at, id, aspect))?
-                .ok_or_else(denied)?;
+            let Some(cell) = self.tracked(&aspect_key(at, id, aspect))? else {
+                return Err(self.undisclosed_link());
+            };
             let values = self.values(&cell)?;
             let [value] = values.as_ref() else {
-                return Err(denied());
+                return Err(self.undisclosed_link());
             };
             projected.push(value.clone());
         }

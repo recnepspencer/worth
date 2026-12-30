@@ -80,7 +80,7 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
                         rows.put(*p.key(), package(p.field(Package::PART)?))?;
                     }
                 }
-                _ => return Err(Unproduced::refused("split requires a whole shipment")),
+                _ => return Err(Unpacked::PartialShipment.into()),
             }
             Ok(prior
                 .first()
@@ -94,7 +94,7 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
         })
         .produce::<Total>(move |r, id| {
             total.fetch_add(1, Ordering::Relaxed);
-            r.field(id, Order::MODE)
+            Ok(r.field(id, Order::MODE)?)
         })
         .open()
         .unwrap()

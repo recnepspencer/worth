@@ -1,6 +1,7 @@
 //! A point tile draws the frontmost line of the settled paths it sees.
 //! An unresolved projection leaves every tile of its root incomplete.
 use super::*;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_host::Reading;
 
 #[test]
@@ -35,18 +36,21 @@ fn hidden_line_tiles_follow_only_visible_moves_and_report_unresolved_parts() {
             let mut inputs = root.id().to_le_bytes().to_vec();
             inputs.extend(at.to_le_bytes());
             let probe = IndexProbe::overlapping_in(root, area(at)).unwrap();
-            pin.produce::<HiddenLines>(Reading::for_rows(&inputs, &[]).with_queries(), |reads| {
-                ran.borrow_mut().push(at);
-                let (hits, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
-                if !gaps.is_empty() {
-                    assert_eq!(
-                        gaps[0].reason,
-                        UndecidedReason::Refused("missing pose".into())
-                    );
-                    return Ok(None);
-                }
-                Ok(Some(!hits.is_empty()))
-            })
+            pin.ask_once::<HiddenLines>(
+                Reading::for_rows(&inputs, &[]).with_queries(),
+                |reads, _| {
+                    ran.borrow_mut().push(at);
+                    let (hits, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
+                    if !gaps.is_empty() {
+                        assert_eq!(
+                            gaps[0].refusal::<PlacePaths>().unwrap(),
+                            Some(Unplaced::MissingPose)
+                        );
+                        return Ok(None);
+                    }
+                    Ok(Some(!hits.is_empty()))
+                },
+            )
             .unwrap()
         });
         (tiles, ran.into_inner())
@@ -89,7 +93,7 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
     });
     let reading = Reading::for_rows(b"all partitions", &[]).with_queries();
     let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
-    let answer = home.produce_persisted::<Missing>(&editor.pin().unwrap(), reading, |reads| {
+    let answer = home.save::<Missing>(&editor.pin().unwrap(), reading, |reads, _| {
         let mut missing = reads
             .settled::<ProjectedAreas>(&probe)?
             .into_parts()
@@ -116,7 +120,7 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
     let writes = home.media_counters().writes;
     let pin = editor.pin().unwrap();
     assert_eq!(
-        pin.produce::<Missing>(reading, |_| panic!("cold hit"))
+        pin.ask_once::<Missing>(reading, |_, _| panic!("cold hit"))
             .unwrap(),
         1
     );
@@ -129,7 +133,7 @@ fn partitionless_coverage_survives_reopen_and_detects_a_gap_without_a_hit() {
         editor
             .pin()
             .unwrap()
-            .produce::<Missing>(reading, |reads| {
+            .ask_once::<Missing>(reading, |reads, _| {
                 Ok(reads
                     .settled::<ProjectedAreas>(&probe)?
                     .into_parts()
@@ -161,7 +165,7 @@ fn empty_coverage_tracks_gaps_only_in_its_own_partition() {
         editor
             .pin()
             .unwrap()
-            .produce::<Missing>(Reading::for_rows(name, &[]).with_queries(), |reads| {
+            .ask_once::<Missing>(Reading::for_rows(name, &[]).with_queries(), |reads, _| {
                 calls.set(calls.get() + 1);
                 Ok(reads
                     .settled::<ProjectedAreas>(&probe)?

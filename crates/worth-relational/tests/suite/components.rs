@@ -3,13 +3,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use worth_id::{EntityId, TableId};
 use worth_relational::{Error, RelationEdge};
 
-#[macro_use]
-#[path = "../../../../tools/verus/verus_macros.rs"]
-mod verus_macros;
 #[path = "../../src/components.rs"]
 mod engine;
-#[path = "../../src/kernel/components.rs"]
-mod kernel;
+// The suite compiles the kernel once, for both engines it drives.
+use super::holder_histories::kernel;
 
 use engine::{
     ComponentEdge,

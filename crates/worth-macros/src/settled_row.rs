@@ -96,7 +96,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     }
     let payload = match detail {
-        Some((_, ty)) => quote!(<#ty as ::worth_query_decl::DetailField>::Payload),
+        Some((_, ty)) => quote!(#ty),
         None => quote!(::worth_query_decl::NoDetail),
     };
     let with_detail = detail.map(|(at, _)| quote!(.with_detail(#at)));

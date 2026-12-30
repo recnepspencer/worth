@@ -116,6 +116,7 @@ mod suite {
     mod keyed_outputs;
     mod later_revocations;
     mod law_parity;
+    mod lent_work;
     mod live_and_naming;
     mod live_footprints;
     mod live_postures;
@@ -146,6 +147,7 @@ mod suite {
     mod rank_fence_locality;
     mod readiness_twins;
     mod recovery_scaling;
+    mod refusal_authors;
     mod refusal_twins;
     mod refused_reopen;
     mod reinstalled_rule_reconciliation;

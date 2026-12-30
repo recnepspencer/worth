@@ -157,7 +157,13 @@ fn condition_vector_survives_checkpoint_with_both_output_read_paths() {
     let edits = trace();
     assert!(!edits.is_empty());
     let counts = || {
-        [ACTIVE, SCALAR, FIELD].map(|key| db.schema.settlement_stats(key, None).unwrap().executions)
+        [ACTIVE, SCALAR, FIELD].map(|key| {
+            db.schema
+                .settlement_stats(key, None)
+                .unwrap()
+                .counts
+                .executions
+        })
     };
     for (clock, entry) in (1..).zip(edits) {
         let [pick, left, right, label, old_ex, old_ob, ex, ob, writer, runs, active, row, selector] =

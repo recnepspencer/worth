@@ -1,7 +1,9 @@
 //! Signed declarations and the boundary between generations of one plugin.
 mod discovery;
 
-use super::plugin_world::{config, key, spec, Mart, SyncOrder, Test, World, ERP, HOME, SHIPPING};
+use super::plugin_world::{
+    checked, config, key, spec, Mart, SyncOrder, Test, World, ERP, HOME, SHIPPING,
+};
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginSection, PluginState, SectionSchema};
 use worth_query_host::{Home, RamDisk, RamMedia};
 use worth_sso::HybridSigningKey;
@@ -143,7 +145,7 @@ fn upgrades_and_recoveries_never_reactivate_old_leases_sessions_or_workloads() -
             Err(Error::JobEnded)
         ));
         assert!(matches!(
-            w.complete::<SyncOrder>(&lease, order, 1),
+            w.complete::<SyncOrder>(&lease, 1),
             Err(Error::JobEnded)
         ));
         erp.installed = next;
@@ -152,7 +154,7 @@ fn upgrades_and_recoveries_never_reactivate_old_leases_sessions_or_workloads() -
     let (mut worker, leases, _) = w.workers(&erp, &ship)?;
     w.enqueue::<SyncOrder>(&erp, 3)?;
     worker.drain_due()?;
-    w.complete::<SyncOrder>(&leases.try_recv()?, 3, 1)?;
+    w.complete::<SyncOrder>(&leases.try_recv()?, 1)?;
     assert_eq!(w.orders()?, [(3, 1)]);
     Ok(())
 }
@@ -163,7 +165,14 @@ fn cold_discovery_crosses_audit_pages_and_returns_each_current_installation_once
 
     let w = World::new()?;
     let disk = RamDisk::new();
-    let open = || Home::<Mart>::open(RamMedia::new(&disk), config(HOME, &w.clock)).map(|x| x.0);
+    let open = || {
+        checked(Home::<Mart>::builder(
+            RamMedia::new(&disk),
+            config(HOME, &w.clock),
+        ))
+        .open()
+        .map(|x| x.0)
+    };
     let home = open()?;
     let mut found = Vec::new();
     PluginHost::visit_installations(&home, NonZeroU8::MIN, |p| found.push(p))?;
@@ -217,7 +226,14 @@ fn cold_discovery_crosses_audit_pages_and_returns_each_current_installation_once
 fn cold_history_pins_the_publisher_version_and_single_use_suspension() -> Test {
     let w = World::new()?;
     let disk = RamDisk::new();
-    let open = || Home::<Mart>::open(RamMedia::new(&disk), config(HOME, &w.clock)).map(|x| x.0);
+    let open = || {
+        checked(Home::<Mart>::builder(
+            RamMedia::new(&disk),
+            config(HOME, &w.clock),
+        ))
+        .open()
+        .map(|x| x.0)
+    };
     let home = open()?;
     let worker = key("worker")?;
     let version = |v| verified("solver", v, &worker, &w.publisher);

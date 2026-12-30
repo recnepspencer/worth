@@ -66,3 +66,15 @@ impl fmt::Display for Census {
         )
     }
 }
+
+pub(super) struct Output(pub(super) crate::ProducerLabel);
+
+impl fmt::Display for Output {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = self.0;
+        match label.field {
+            Some(field) => write!(f, "`{}.{field}`", label.producer),
+            None => write!(f, "`{}`", label.producer),
+        }
+    }
+}

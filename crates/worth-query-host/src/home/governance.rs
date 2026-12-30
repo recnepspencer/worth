@@ -28,11 +28,11 @@ pub type PrincipalId = EntityId;
 
 /// Governance of one home.
 pub struct Governance<'h> {
-    core: &'h Core,
+    core: &'h std::sync::Arc<Core>,
 }
 
 impl<'h> Governance<'h> {
-    pub(super) fn new(core: &'h Core) -> Self {
+    pub(super) fn new(core: &'h std::sync::Arc<Core>) -> Self {
         Self { core }
     }
 

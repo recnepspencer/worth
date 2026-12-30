@@ -4,7 +4,6 @@
 mod conformance;
 mod history;
 use super::*;
-use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.resolve", subject = Booking, output=i64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START}))]
@@ -80,7 +79,7 @@ fn layout(
                 result += r
                     .earlier()
                     .output::<Occupy>(previous)?
-                    .ok_or_else(|| Unproduced::refused("missing predecessor"))?;
+                    .expect("a settled predecessor");
             }
         }
         Ok(result)
@@ -200,7 +199,7 @@ fn underreported_intersection_waits_for_the_upstream_edit() {
 fn a_stage_projection_tracks_the_source_and_requires_registration() {
     let make = || {
         Home::<Layout>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<ResolveOffset>(|r, id| r.field(id, Booking::START))
+            .produce::<ResolveOffset>(|r, id| Ok(r.field(id, Booking::START)?))
             .produce::<Occupy>(|_, _| Ok(0))
     };
     assert!(make().open().is_err());

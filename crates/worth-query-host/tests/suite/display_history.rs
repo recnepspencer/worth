@@ -1,5 +1,6 @@
 //! Display readings on a personal branch, including a cold restart with redo pending.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::io::Read;
 use std::path::Path;
 use worth_query_decl::{
@@ -124,9 +125,9 @@ fn display(
         let inputs = scale.to_le_bytes();
         let reading = Reading::for_rows(&inputs, &rows);
         let bounds = home
-            .produce_persisted::<Outline>(pin, reading, |reads| {
+            .save::<Outline>(pin, reading, |reads, _| {
                 computed.push(i);
-                outline(reads, face, scale)
+                Ok(outline(reads, face, scale)?)
             })
             .unwrap();
         assert_eq!(
@@ -197,7 +198,7 @@ fn check_retained_edit(edited: &PinnedSnapshot<Sheet>, face: EntityRef<Face>) {
     let scale = 2_u32.to_le_bytes();
     let reading = Reading::for_rows(&scale, &rows);
     let old = edited
-        .produce::<Outline>(reading, |r| outline(r, face, 2))
+        .ask_once::<Outline>(reading, |r, _| Ok(outline(r, face, 2)?))
         .unwrap();
     assert_eq!(old, Bounds { right: 34, top: 2 });
 }

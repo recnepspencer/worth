@@ -53,7 +53,7 @@ fn a_new_charge_refused_by_its_reader_blocks_preview_and_merge() {
     let actual = s.branches().merge_branch(fork, None, None).map(drop);
     for outcome in [preview, actual] {
         assert!(
-            matches!(&outcome, Err(Error::ProducerRefused { reason }) if reason.contains("zero charge")),
+            matches!(&outcome, Err(Error::ProducerRefused(refused)) if refused.of::<Tax>().unwrap().unwrap() == Untaxed::ZeroCharge),
             "{outcome:?}"
         );
     }

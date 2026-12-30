@@ -107,7 +107,7 @@ fn open(probe: &Arc<Probe>) -> Home<Inspected> {
         .produce_rows::<Stow>(move |r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
             let number = r.field(id, Shelf::NUMBER)?;
-            stow(rows, number, plan.as_str(), false)
+            Ok(stow(rows, number, plan.as_str(), false)?)
         })
         .produce::<Inspector>(move |r, id| {
             let number = r.field(id, Shelf::NUMBER)?;
@@ -161,17 +161,29 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             .remove("pack")
             .unwrap()
             .starts_with("Err"));
-        s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
-            d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
+        let read = s
+            .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+                d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))
+            })
+            .and_then(Acted::executed);
         let answer = probe.answers.lock().unwrap().remove("inspector").unwrap();
+        // A scheme of the same name is another scheme, though the reader
+        // names it too.
+        let forged = matches!(ask, Ask::ForgedSide);
+        assert_eq!(answer.starts_with("Err"), forged, "{ask:?} {answer}");
         assert_eq!(
-            answer.contains("resolved a side of naming scheme"),
-            matches!(ask, Ask::ForgedSide),
-            "{ask:?} {answer}"
+            matches!(
+                read,
+                Err(worth_query_host::Error::ProducerDefect {
+                    producer: Inspector::NAME,
+                    defect: worth_query_host::ProducerDefect::Undeclared,
+                    ..
+                })
+            ),
+            forged,
+            "{ask:?} {read:?}"
         );
+        assert_eq!(read.is_err(), forged);
     }
 }
 

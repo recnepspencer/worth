@@ -90,7 +90,7 @@ impl Naming<'_> {
             }
             let grammar = parent.split_grammar(discriminator.clone());
             let mut child = Self::born(&grammar, *holder);
-            child.split_origin = origin.cloned();
+            child.origin = origin.cloned().map(super::EmittedOrigin::Split);
             names.push(child.name);
             minted.push(child.name);
             if typed {

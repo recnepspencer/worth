@@ -39,7 +39,7 @@
 //!
 //! ```
 //! use worth_query_decl::{EntityRef, WorthKey, WorthProducer, WorthSchema};
-//! use worth_query_host::{RowSet, Unproduced};
+//! use worth_query_host::{ProducerStop, RowSet};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "ledger.loan")]
 //! pub struct Loan { pub months: u64 }
@@ -59,7 +59,7 @@
 //! #[derive(WorthProducer)]
 //! #[worth(producer = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
 //! pub struct Schedule;
-//! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), Unproduced> {
+//! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), ProducerStop> {
 //!     let last = rows.target::<Payment>(Month(loan, 2))?;
 //!     rows.put(Month(loan, 1), NewPayment { next: Some(last.into()) })?;
 //!     rows.put(Month(loan, 2), NewPayment { next: None })?;
@@ -93,7 +93,7 @@ mod session;
 mod write;
 
 pub use builder::{HomeBuilder, PartBuilder};
-pub use compute::{detached_compute, JobContext, ManagedComputeJob};
+pub use compute::{detached_compute, ManagedComputeJob};
 pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy};
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
@@ -101,7 +101,7 @@ pub use diagnostics::{
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
-pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind};
+pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{
@@ -119,26 +119,30 @@ pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
 pub use worth_relational::{
-    BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
+    AttemptStats, Attempts, BrokenReference, DependencyStep, OrderProblem, ProducerDefect,
+    ReferenceBreach, RelationalLimits, Stop,
 };
 
+pub use error::AnswerRefusal;
+pub use home::{AnswerRejection, UploadedParts};
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
     FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
     LiveDelivery, LiveDisplay, LiveFold, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats, SampleOrigin};
 pub use produce::{
-    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, Reached, RowSet,
-    Slot, Target,
+    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, ProducerStop,
+    Reached, RowSet, Slot, Target, Unproduced,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer,
-    DisplayQuestion, Gap, Incomplete, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch,
-    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, RetiredAnswer,
-    ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
+    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, Demanded,
+    DisplayProducer, DisplayQuestion, Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket,
+    MemoWriter, NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, Reading,
+    RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk,
+    WalkRelation,
 };
 pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
@@ -154,7 +158,7 @@ pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
-    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Transition,
+    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying, Transition,
 };
 
 pub use worth_authz::{
@@ -201,8 +205,8 @@ pub use worth_relational::{
     Birth, BranchHead, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
     ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire, HolderCensus,
     MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity,
-    ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, Unproduced, WalkLimit,
-    AUDIT_DESTINATION, HEAD_WIRE_BYTES, MAIN,
+    ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, WalkLimit, AUDIT_DESTINATION,
+    HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,

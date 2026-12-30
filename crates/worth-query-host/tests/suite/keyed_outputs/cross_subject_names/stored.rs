@@ -1,6 +1,7 @@
 //! Only the stored reference crosses the callback boundary.
 use super::*;
 use crate::suite::fixture::grant;
+use crate::suite::one_job::PersistOnce;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -109,7 +110,12 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
     Home::<Inventory>::builder(RamMedia::new(disk), config())
         .produce_rows::<Place>(|r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
-            stow(rows, r.field(id, Shelf::NUMBER)?, plan.as_str(), false)
+            Ok(stow(
+                rows,
+                r.field(id, Shelf::NUMBER)?,
+                plan.as_str(),
+                false,
+            )?)
         })
         .produce::<Follow>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);
@@ -142,9 +148,9 @@ fn lookup(
     let mut calls = 0;
     let child = reading.inputs(b"child");
     let value = home
-        .produce_persisted::<Lookup>(&pin, reading, |outer| {
+        .save::<Lookup>(&pin, reading, |outer, _| {
             calls += 1;
-            outer.produce::<Lookup, _, _>(child, |r| {
+            outer.produce::<Lookup>(child, |r, _| {
                 calls += 1;
                 let row = r.row(ticket)?;
                 let key = row
@@ -162,7 +168,7 @@ fn lookup(
                         assert_eq!(id.to_bytes(), key);
                         Ok(missing())
                     }
-                    Err(e) => Err(e),
+                    Err(e) => Err(e.into()),
                 }
             })
         })

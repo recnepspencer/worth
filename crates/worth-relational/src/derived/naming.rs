@@ -2,6 +2,7 @@
 //! holder table before reading lineage, including for retired holders.
 //! Withheld successors expose only liveness, preserving split ambiguity.
 
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, TableId};
 use worth_value::PersistentNameId;
 
@@ -11,48 +12,47 @@ use crate::naming::{
     ResolvedName,
 };
 use crate::rows::NameHolderRow;
-use crate::schema::{DerivedReads, Unproduced};
+use crate::schema::{DerivedReads, ProducerStop};
 
 /// Admits the table of a holder a resolution reaches, or refuses it.
-type AdmitTable<'a> = &'a dyn Fn(TableId) -> Result<(), Unproduced>;
+type AdmitTable<'a> = &'a dyn Fn(TableId) -> Result<(), ProducerDefect>;
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>, AdmitTable<'a>);
 
 /// Every table is one a producer of no declared reads may name.
-fn any_table(_: TableId) -> Result<(), Unproduced> {
+fn any_table(_: TableId) -> Result<(), ProducerDefect> {
     Ok(())
 }
 
 impl Tracked<'_, '_, '_> {
     /// The lineage record of `name`, read whatever its gate.
-    fn lineage(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
+    fn lineage(&mut self, name: PersistentNameId) -> Result<Option<Record>, ProducerStop> {
         self.0
             .tracked(&lineage_key(name))?
             .map(|cell| Record::decode(&cell))
             .transpose()
-            .map_err(|_| Unproduced::refused("a lineage record does not decode"))
+            .map_err(|_| self.0.defect(ProducerDefect::Codec))
     }
 }
 
 impl LineageSource for Tracked<'_, '_, '_> {
-    type Fault = Unproduced;
+    type Fault = ProducerStop;
 
     /// No standing gate means no lineage read.
-    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, ProducerStop> {
         let scope = self.0.subject_scope()?;
         let Some(gate) = self.0.tracked(&gate_key(scope, name))? else {
             return Ok(None);
         };
-        let held =
-            gate_table(&gate).map_err(|_| Unproduced::refused("a gate row does not decode"))?;
+        let held = gate_table(&gate).map_err(|_| self.0.defect(ProducerDefect::Codec))?;
         if let Some(table) = held {
-            (self.1)(table)?;
+            (self.1)(table).map_err(|d| self.0.defect(d))?;
         }
         self.lineage(name)
     }
 
     /// Only a live holder has a position to check.
-    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+    fn visible(&mut self, record: &Record) -> Result<bool, ProducerStop> {
         let NameHolder::Entity(entity) = record.state.holder() else {
             return Ok(true);
         };
@@ -64,7 +64,7 @@ impl LineageSource for Tracked<'_, '_, '_> {
     }
 
     /// Even a withheld successor can keep a split ambiguous.
-    fn hidden(&mut self, successor: PersistentNameId) -> Result<Hidden, Unproduced> {
+    fn hidden(&mut self, successor: PersistentNameId) -> Result<Hidden, ProducerStop> {
         if self.0.tracked(&live_key(successor))?.is_some() {
             return Ok(Hidden::Live);
         }
@@ -84,7 +84,7 @@ impl DerivedReads<'_, '_> {
         id: EntityId,
         table: TableId,
         name: EntityName,
-    ) -> Result<Option<EntityId>, Unproduced> {
+    ) -> Result<Option<EntityId>, ProducerStop> {
         if !self.predecessor(kind, id)? {
             return Ok(None);
         }
@@ -92,7 +92,7 @@ impl DerivedReads<'_, '_> {
         let admit = |t| {
             (t == table)
                 .then_some(())
-                .ok_or_else(|| Unproduced::refused("unexpected name holder table"))
+                .ok_or(ProducerDefect::OutsideClass)
         };
         if let Some(record) = Tracked(self, &admit).record(name.id())?
             && record.state.is_live()
@@ -107,7 +107,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// The live name `entity` holds, if it is a row the producer may read.
-    pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
+    pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, ProducerStop> {
         if self.read_placement(entity, None)?.is_none() {
             return Ok(None);
         }
@@ -120,7 +120,7 @@ impl DerivedReads<'_, '_> {
         };
         let name = NameHolderRow::decode(&cell)
             .map(|row| row.name)
-            .map_err(|_| Unproduced::refused("a holder row does not decode"))?;
+            .map_err(|_| self.defect(ProducerDefect::Codec))?;
         let record = Tracked(self, &any_table).record(name)?;
         Ok(record
             .filter(|record| record.state == NameState::Live { holder })
@@ -132,7 +132,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         held: PersistentName<K>,
         selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<K::Target>, Unproduced> {
+    ) -> Result<ResolvedName<K::Target>, ProducerStop> {
         self.resolve_admitting::<K>(held.id(), selection, &any_table)
     }
 
@@ -143,10 +143,10 @@ impl DerivedReads<'_, '_> {
         held: PersistentNameId,
         selection: NameSelection<'_>,
         admit: AdmitTable<'_>,
-    ) -> Result<ResolvedName<K::Target>, Unproduced> {
+    ) -> Result<ResolvedName<K::Target>, ProducerStop> {
         let raw = resolve_raw(&mut Tracked(self, admit), K::TAG, held, selection)?
-            .ok_or_else(|| Unproduced::refused("the name was never born on this branch"))?;
-        typed::<K>(raw).map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
+            .ok_or_else(|| self.defect(ProducerDefect::MissingRow))?;
+        typed::<K>(raw).map_err(|_| self.defect(ProducerDefect::Codec))
     }
 }
 
@@ -162,20 +162,20 @@ struct Complete<'a, 'r, 'g> {
 }
 
 impl LineageSource for Complete<'_, '_, '_> {
-    type Fault = Unproduced;
+    type Fault = ProducerStop;
 
-    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
-        self.source.0.charge(1)?;
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, ProducerStop> {
+        self.source.0.step()?;
         let Some(gate) = self.source.0.tracked(&gate_key(self.scope, name))? else {
             return Ok(None);
         };
-        let table = gate_table(&gate).map_err(|_| Unproduced::refused("invalid name gate"))?;
+        let table = gate_table(&gate).map_err(|_| self.source.0.defect(ProducerDefect::Codec))?;
         let found = self.source.lineage(name)?;
         Ok(found.filter(|record| record.scheme == self.scheme &&
             matches!(record.state.holder(), NameHolder::Entity(id) if Some(id.table()) == table)))
     }
 
-    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+    fn visible(&mut self, record: &Record) -> Result<bool, ProducerStop> {
         if let (
             Some(field),
             NameState::Live {
@@ -191,7 +191,7 @@ impl LineageSource for Complete<'_, '_, '_> {
         self.source.visible(record)
     }
 
-    fn hidden(&mut self, _: PersistentNameId) -> Result<Hidden, Unproduced> {
+    fn hidden(&mut self, _: PersistentNameId) -> Result<Hidden, ProducerStop> {
         self.withheld = true;
         Ok(Hidden::Gone)
     }
@@ -206,7 +206,7 @@ impl DerivedReads<'_, '_> {
         name: PersistentNameId,
         scheme: u32,
         link: Option<(worth_id::SchemaAspectId, worth_id::SchemaAspectId)>,
-    ) -> Result<Option<ResolvedName<EntityId>>, Unproduced> {
+    ) -> Result<Option<ResolvedName<EntityId>>, ProducerStop> {
         let Some(scope) = self.name_scope(link.map(|(owner, _)| owner), scheme)? else {
             return Ok(None);
         };
@@ -229,6 +229,6 @@ impl DerivedReads<'_, '_> {
         answer
             .map(typed::<crate::OfEntity>)
             .transpose()
-            .map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
+            .map_err(|_| self.defect(ProducerDefect::Codec))
     }
 }

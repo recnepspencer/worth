@@ -3,6 +3,7 @@
 //! branch the merge never read, moves neither. Everything else refuses,
 //! and the refusal leaves the home as the concurrent change left it.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_host::{
     Ability, BranchId, BranchProtection, CommitId, Error, GrantTarget, Home, PinnedSnapshot,
     Reading, RefOrigin, ScopeKey, Session, SnapshotRead, MAIN,
@@ -55,7 +56,7 @@ impl World {
         let rows = [self.parts[i].id()];
         let reading = Reading::for_rows(b"position", &rows);
         self.home
-            .produce_persisted::<PartCount>(pin, reading, |reads| {
+            .save::<PartCount>(pin, reading, |reads, _| {
                 Ok(reads.view(self.parts[i])?.x as u64)
             })
             .unwrap()
@@ -87,7 +88,7 @@ impl World {
             let read = if recalls {
                 let rows = [self.parts[1].id()];
                 let reading = Reading::for_rows(b"position", &rows);
-                candidate.produce::<PartCount>(reading, |_| panic!("its memo stands"))?
+                candidate.ask_once::<PartCount>(reading, |_, _| panic!("its memo stands"))?
             } else {
                 candidate.view(self.parts[0])?.x as u64
             };

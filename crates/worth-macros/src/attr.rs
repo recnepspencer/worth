@@ -174,9 +174,20 @@ impl Attrs {
         }
     }
 
-    pub(crate) fn disclose_with(&mut self, mut part: Entry) {
-        part.path = syn::Ident::new("disclosed_with", part.span()).into();
-        self.entries.push(part);
+    /// The single entry `key = "reason"`, as if the author had written it.
+    pub(crate) fn reason(key: &str, reason: &str, span: Span) -> Self {
+        Self {
+            entries: vec![Entry {
+                path: syn::Ident::new(key, span).into(),
+                value: Value::Str(LitStr::new(reason, span)),
+            }],
+            span,
+        }
+    }
+
+    /// Puts back an entry one step of a derive took for the next to read.
+    pub(crate) fn restore(&mut self, entry: Entry) {
+        self.entries.push(entry);
     }
 
     pub(crate) fn span(&self) -> Span {

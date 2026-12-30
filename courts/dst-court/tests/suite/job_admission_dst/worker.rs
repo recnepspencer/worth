@@ -96,14 +96,17 @@ pub(super) fn pump(w: &mut World, span: i64) {
         if open && matches!(status, JobStatus::RefusedAuthority { .. }) {
             assert!(
                 !active[i],
-                "job {i} refused at dispatch with standing authority"
+                "job {i} refused at dispatch with a standing question and authority"
             );
             assert!(
                 j.state == State::Pending || now >= j.expires,
                 "job {i} refused while live"
             );
             j.state = State::Refused;
-            w.coverage.note("refused at dispatch: agent deactivated");
+            w.coverage.note(match j.edited {
+                true => "refused at dispatch: question edited",
+                false => "refused at dispatch: agent deactivated",
+            });
         }
         assert_ne!(j.state, State::Pending, "job {i} was never sent");
         if j.state == State::Running && matches!(status, JobStatus::DeadLettered { .. }) {
@@ -130,8 +133,9 @@ pub(super) fn pump(w: &mut World, span: i64) {
 }
 
 /// What completing lease `i` with `pages` answers, as the oracle predicts:
-/// a staged result the direct one would land or refuse waits while every
-/// intake is open, before its authority is decided.
+/// an agent that may not enter is refused first. A staged result the direct
+/// one would land or refuse waits while every intake is open, before its
+/// question is judged.
 fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let direct = predicted_direct(w, i, pages);
     let job = &w.jobs[w.leases[i].job];
@@ -139,7 +143,7 @@ fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let full = w.intakes().len() >= usize::from(INTAKE.max_open_branches);
     match direct {
         // A receipt needs current origin access, without reserving an intake.
-        Ok(true) if !w.can_enter(job) => Err("refused"),
+        Ok(true) | Err("refused") if !w.can_enter(job) => Err("refused"),
         Ok(false) | Err("refused") if staged && full => Err("full"),
         direct => direct,
     }
@@ -185,18 +189,13 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
     let stood = w.stands(&w.jobs[job]);
     let lapsed = w.lapses.is_some_and(|at| w.now() >= at);
     let live = w.live.as_ref().expect("a live home");
-    let output = RenderOutput { pages };
     let staged = w.jobs[job].kind == Kind::Staged;
     let answer = live
         .jobs
         .verify(&w.leases[i].lease)
         .and_then(|token| match staged {
-            true => live
-                .jobs
-                .complete_job::<Staged>(token, &output, |d, o, _| attach(d, o)),
-            false => live
-                .jobs
-                .complete_job::<Render>(token, &output, |d, o, _| attach(d, o)),
+            true => live.jobs.complete::<Staged>(token, &pages),
+            false => live.jobs.complete::<Render>(token, &pages),
         });
     let named = match &answer {
         Ok(admission) => Ok(admission.stamp.is_none()),
@@ -218,6 +217,10 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
     match expected {
         Ok(true) => {
             assert_eq!(intake, j.intake, "a replay names the job's intake");
+            if j.edited {
+                w.coverage
+                    .note("receipt replayed after its question was edited");
+            }
             w.coverage.note(match j.closed {
                 true => "staged result replayed after its intake closed",
                 false => "same result replayed",
@@ -226,7 +229,7 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
         Ok(false) => {
             (j.state, j.landed) = (State::Completed, Some((w.leases[i].attempt, pages)));
             holds.push(pages);
-            holds.sort();
+            holds.sort_unstable();
             (j.intake, j.holds) = (intake, holds);
             match staged {
                 true => w.coverage.note("staged result quarantined"),
@@ -242,13 +245,14 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
         }
         Err("refused") => {
             j.state = State::Refused;
-            w.coverage.note(match (j.kind, lapsed) {
-                (Kind::Workload, _) => "refused: workload deactivated",
-                (Kind::Staged, _) => "refused: staged workload deactivated",
-                (Kind::Delegated, true) => "refused: delegation lapsed on the home clock",
-                (Kind::Delegated, false) => "refused: delegation no longer stands",
+            w.coverage.note(match (j.edited, j.kind, lapsed) {
+                (true, ..) => "refused: question edited",
+                (_, Kind::Workload, _) => "refused: workload deactivated",
+                (_, Kind::Staged, _) => "refused: staged workload deactivated",
+                (_, Kind::Delegated, true) => "refused: delegation lapsed on the home clock",
+                (_, Kind::Delegated, false) => "refused: delegation no longer stands",
             });
-            assert!(!stood, "a standing authority was refused");
+            assert!(!stood, "a standing question and authority were refused");
         }
         Err("expired") if w.leases[i].attempt < j.attempt => {
             w.coverage.note("zombie refused as expired")

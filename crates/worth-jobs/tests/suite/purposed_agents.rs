@@ -1,8 +1,7 @@
 //! An agent whose `Enter` and `Read` stand only for its job's purpose, and
-//! whose `Write` and `Commit` stand for none, runs the whole job: its
-//! lease, the gate before the commit and the admission commit each read for
-//! the job's purpose, and each write is judged for none. Bound to another
-//! purpose its reads open nothing, and a write bound to one never lands.
+//! whose `Commit` stands for none, runs the whole job: its lease, the gate
+//! before the commit and the admission commit each read for the job's
+//! purpose. Bound to another purpose its reads open nothing.
 //! No session reads the job's record, whatever it holds.
 use std::time::Duration;
 
@@ -11,9 +10,9 @@ use worth_query_host::{
     Ability, Error as HomeError, Grant, GrantTarget, PurposeId, Rights, Value, MAIN,
 };
 
-use super::world::{attach, Render, RenderOutput, Test, World, RENDER_PURPOSE, SCOPE};
+use super::world::{Render, Test, World, RENDER_PURPOSE, SCOPE};
 
-const OUT: RenderOutput = RenderOutput { pages: 3 };
+const OUT: u32 = 3;
 
 /// The robot's grants again, its reads bound to `reads` and its writes to
 /// `writes`.
@@ -59,9 +58,7 @@ fn an_agent_reading_only_for_the_jobs_purpose_is_leased_gated_and_admitted() -> 
     let token = w.jobs.verify(&leased.lease)?;
     let job = token.job();
     w.jobs.heartbeat(&token, None)?;
-    let landed = w
-        .jobs
-        .complete_job::<Render>(token, &OUT, |d, output, _| attach(d, output))?;
+    let landed = w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(landed.origin, MAIN);
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
@@ -80,17 +77,36 @@ fn an_agent_reading_for_another_purpose_is_never_leased() -> Test {
     Ok(())
 }
 
+/// Asking named the agent: it lands the answer without a right to write
+/// anything the question is about, though not without one to commit.
 #[test]
-fn a_write_right_bound_to_the_jobs_own_purpose_lands_nothing() -> Test {
-    let w = World::new()?;
-    bind(&w, Some(RENDER_PURPOSE), Some(RENDER_PURPOSE))?;
-    let leased = leased(&w)?.ok_or("a lease")?;
-    let token = w.jobs.verify(&leased.lease)?;
-    let refused = w
-        .jobs
-        .complete_job::<Render>(token, &OUT, |d, output, _| attach(d, output));
-    assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
-    assert_eq!(w.renderings()?, 0);
+fn an_agent_holding_no_write_of_its_own_still_lands_the_answer_it_was_asked_for() -> Test {
+    for commits in [true, false] {
+        let w = World::new()?;
+        bind(&w, Some(RENDER_PURPOSE), None)?;
+        let g = w.home.governance();
+        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
+        let own = if commits {
+            Rights::of(&[Ability::Commit])
+        } else {
+            Rights::of(&[Ability::Write])
+        };
+        let main = GrantTarget::Branch(MAIN);
+        g.grant(&Grant::allow(
+            g.grant_id(b"robot@main"),
+            w.people.robot,
+            own,
+            main,
+        ))?;
+        let leased = leased(&w)?.ok_or("a lease")?;
+        let token = w.jobs.verify(&leased.lease)?;
+        let landed = w.jobs.complete::<Render>(token, &OUT);
+        if !commits {
+            assert!(matches!(landed, Err(Error::JobEnded)), "{landed:?}");
+        }
+        assert_eq!(landed.is_ok(), commits);
+        assert_eq!(w.renderings()?, usize::from(commits));
+    }
     Ok(())
 }
 
@@ -99,34 +115,28 @@ fn a_write_right_bound_to_the_jobs_own_purpose_lands_nothing() -> Test {
 /// ended: only the first is a refusal of the agent.
 #[test]
 fn a_right_lost_mid_draft_refuses_the_job_and_a_withdrawn_dispatch_ends_it() -> Test {
-    let race = |race: &dyn Fn(&World, worth_jobs::JobId) -> Result<(), Error>| -> Test<_> {
+    let race = |race: &dyn Fn(&World) -> Test| -> Test<_> {
         let w = World::new()?;
         bind(&w, Some(RENDER_PURPOSE), None)?;
         let leased = leased(&w)?.ok_or("a lease")?;
         let token = w.jobs.verify(&leased.lease)?;
-        let (job, mut raced) = (token.job(), false);
-        let answer = w.jobs.complete_job::<Render>(token, &OUT, |d, output, _| {
-            if !std::mem::replace(&mut raced, true) {
-                race(&w, job)?;
-            }
-            attach(d, output)
-        });
+        let job = token.job();
+        let answer = (w.hold).racing(|| w.jobs.complete::<Render>(token, &OUT), || race(&w))?;
         assert_eq!(w.renderings()?, 0);
         Ok((
             answer.map(drop),
             w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         ))
     };
-    let (revoked, status) = race(&|w, _| {
+    let (revoked, status) = race(&|w| {
         let g = w.home.governance();
         let main = GrantTarget::Branch(MAIN);
         Ok(g.revoke(main, g.grant_id(b"robot@main:reads"))?)
     })?;
     assert!(matches!(revoked, Err(Error::JobEnded)), "{revoked:?}");
     assert_eq!(status, JobStatus::RefusedAuthority { attempt: 1 });
-    let (withdrawn, status) = race(&|w, _| {
-        w.advance(Duration::from_secs(1))
-            .map_err(|_| Error::InvalidConfig)?;
+    let (withdrawn, status) = race(&|w| {
+        w.advance(Duration::from_secs(1))?;
         w.home
             .effects()
             .drive_effects(&super::epochs::Confirms, 1)?;

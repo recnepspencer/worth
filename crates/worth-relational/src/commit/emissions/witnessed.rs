@@ -28,7 +28,7 @@ fn listed(tx: &mut Tx, row: EntityId) -> Result<Option<Vec<EntityId>>, Error> {
 
 /// The authored rows behind `named`: a settled one stands for its own
 /// witnesses. `None` once any of them is gone from the branch.
-fn authored(tx: &mut Tx, named: &[EntityId]) -> Result<Option<Vec<EntityId>>, Error> {
+pub(super) fn authored(tx: &mut Tx, named: &[EntityId]) -> Result<Option<Vec<EntityId>>, Error> {
     let mut witnesses = BTreeSet::new();
     for &row in named {
         if locate(&mut tx.rows, row)?.is_none() {
@@ -197,7 +197,11 @@ pub(in crate::commit) fn materialize_child(
             };
             tx.rows.put(source_record(row), source.cell())?;
             let (key, settled) = (local.1.clone(), None);
-            let slot = OwnershipRow { key, settled };
+            let slot = OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            };
             tx.rows.put(writer.with_item(row), slot.cell())?;
             for (key, record) in witness_records(row, &witnesses, None) {
                 tx.rows.put(key, record)?;
@@ -240,7 +244,11 @@ pub(super) fn materialize(
             };
             tx.rows.put(source_record(row), source.cell())?;
             let (key, settled) = (local.1.clone(), None);
-            let slot = OwnershipRow { key, settled };
+            let slot = OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            };
             tx.rows.put(writer.with_item(row), slot.cell())?;
             for (key, record) in witness_records(row, &witnesses, None) {
                 tx.rows.put(key, record)?;

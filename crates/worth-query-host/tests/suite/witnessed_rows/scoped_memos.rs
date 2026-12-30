@@ -1,5 +1,6 @@
 //! A witnessed table in a schema must not turn a single edit into a table scan.
 use super::*;
+use crate::suite::one_job::PersistOnce;
 use std::io::Write;
 use worth_query_host::Reading;
 
@@ -21,7 +22,7 @@ fn work(n: u64) -> [u64; 2] {
     let gap = || {
         world
             .home
-            .produce_persisted::<PartGap>(&world.pin(), reading, |r| Ok(r.view(subject)?.gap))
+            .save::<PartGap>(&world.pin(), reading, |r, _| Ok(r.view(subject)?.gap))
             .unwrap()
     };
     assert_eq!(gap(), 7);
@@ -47,7 +48,7 @@ fn work(n: u64) -> [u64; 2] {
     let pin = home.session(who).unwrap().pin().unwrap();
     let before = home.diagnostics().reading_stats();
     let recall = allocation_counter::measure(|| {
-        let result = home.produce_persisted::<PartGap>(&pin, reading, |_| panic!("recomputed"));
+        let result = home.save::<PartGap>(&pin, reading, |_, _| panic!("recomputed"));
         assert_eq!(result.unwrap(), 11);
     });
     assert!(home.diagnostics().reading_stats().compared > before.compared);

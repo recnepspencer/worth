@@ -17,7 +17,8 @@ pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
         ));
     }
     let version = attrs.version()?;
-    attrs.finish("namespace, version")?;
+    let structural = attrs.flag("structural")?;
+    attrs.finish("namespace, version, structural")?;
     let Data::Enum(data) = &mut input.data else {
         return Err(Error::new(name.span(), "a ProducerRefusal is an enum"));
     };
@@ -81,7 +82,7 @@ pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
             Self::#ident { #(#used,)* .. } => ::core::write!(#formatter, #message),
         });
     }
-    let codec = binary::emit_named(input, namespace, version, false)?;
+    let codec = binary::emit_named(input, namespace, version, structural)?;
     Ok(quote! {
         #codec
         const _: () = ::core::assert!(

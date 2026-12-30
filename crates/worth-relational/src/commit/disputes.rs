@@ -5,7 +5,7 @@ use super::{settle::Settlement, settle_unsealed, Tx};
 use crate::derived::{signal, DerivedState, Target};
 use crate::git::{DerivedChoice, Resolutions};
 use crate::rows::{DerivedDispute, Edge};
-use crate::schema::{Emissions, Produced, ProducerFailure};
+use crate::schema::{AttemptScope, Emissions, Fault, Produced, ProducerFailure};
 use crate::Error;
 use std::sync::Arc;
 use worth_exec::{ExecutionRequestPolicy, Work};
@@ -103,7 +103,10 @@ fn input_answers(
         };
         Ok(match answer(state, target)? {
             Some(Ok((_, emitted))) => Ok(Some(emitted.clone())),
-            Some(Err(ProducerFailure::Store(fault))) => Err(fault.clone()),
+            Some(Err(ProducerFailure {
+                fault: Fault::Store(fault),
+                ..
+            })) => Err(fault.clone()),
             _ => Ok(None),
         })
     }
@@ -251,6 +254,7 @@ impl Tx {
         while !pending.is_empty() {
             let mut probe = self.settlement_overlay(self.rows.fork()).fork()?;
             probe.unfollowed = self.unfollowed;
+            probe.settle_as(AttemptScope::Rehearsal);
             settle_unsealed(&mut probe, work)?;
             let before = pending.len();
             for dispute in probe.derived_conflicts() {

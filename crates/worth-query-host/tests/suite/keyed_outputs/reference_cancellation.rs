@@ -8,7 +8,7 @@ use worth_exec::{
 };
 use worth_home::{Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_host::{RamDisk, RamMedia, ScopeKey, MAIN};
+use worth_query_host::{ChargedBytes, RamDisk, RamMedia, ScopeKey, MAIN};
 use worth_relational::{
     settle_unsealed, AspectDecl, DerivedDecl, DerivedOutput, EmittedEndpoint, LinkedInput,
     LinkedTarget, Observed, Reach, RelationDecl, Schema, UniqueDecl,
@@ -54,7 +54,7 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
     let last = stop.clone();
     let key = |n: u64| InlineBytes::try_new(n.to_le_bytes()).unwrap();
     let writer = DerivedDecl::tracked(MADE, move |r, owner| {
-        r.charge(7)?;
+        r.with_work(|_, work| Ok(work.charge(7, ChargedBytes::ZERO)?))?;
         let dense = r.get(owner, DENSE)?.as_deref() == Some(&[Value::Bool(true)][..]);
         for n in 0..N {
             r.emit(ITEM, key(n), vec![(OWNER, vec![Value::Entity(owner)])])?;
@@ -171,7 +171,10 @@ fn reference_stop_discards_private_claims_and_renewed_work_retries() {
             let Err(error) = result else {
                 panic!("stopped action committed")
             };
-            assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+            assert_eq!(
+                error.interruption(),
+                Some(worth_query_host::Stop::Execution(ExecutionStop::Cancelled))
+            );
             assert_eq!(home.branch(MAIN).unwrap().head, head);
             stop.lock().unwrap().take();
             attempt(&CancellationSource::new()).unwrap().0
@@ -273,8 +276,10 @@ fn disclosure_twins_ten_thousand_hidden_references_do_not_move_the_commit_budget
         let head = home.branch(MAIN).unwrap().head;
         let error = commit(exact - 1).unwrap_err();
         assert_eq!(
-            error.stop(),
-            Some(ExecutionStop::BudgetExceeded),
+            error.interruption(),
+            Some(worth_query_host::Stop::Execution(
+                ExecutionStop::BudgetExceeded
+            )),
             "{error:?}"
         );
         assert_eq!(home.branch(MAIN).unwrap().head, head);
