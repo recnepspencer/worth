@@ -4440,7 +4440,8 @@ let job = worth_jobs::dispatch::<Render>(draft, &asked, options)?;
 ```
 
 List `JobRun` among the program's records and `JobDispatch<Render>` among
-its effects, and register `admit_answer::<Rendering>` as above. No admission
+its effects. Declare `question = EntityRef<Quote>` on `Brief` and register
+both `recipe::<Brief>` and `admit_answer::<Rendering>` on the builder. No admission
 action is declared. `Draft::answer` does not compile for a job's answer,
 and no job can answer for a person.
 
@@ -4507,6 +4508,7 @@ in `max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
 One pack takes one upload slot. Count the encoded column, including its
 type framing, against the logical limit.
 
+Declare `question = EntityRef<Model>` on `Grid` and register its recipe.
 Declare the answer and its typed parts with `WorthSchema`.
 
 ```rust,ignore
@@ -5269,8 +5271,9 @@ pub struct ErpSync {
 
 `ErpHandoff` reads the order's number alone, so later edits to the order do
 not withdraw its sync. The desk shows an order as synced while its
-acknowledgement stands. `workshop_home` registers the check that the
-acknowledgement names the order it was asked about.
+acknowledgement stands. `workshop_home` installs the `ErpHandoff` recipe
+for `EntityRef<PurchaseOrder>` and checks that the acknowledgement names
+the order it was asked about.
 
 Grants close what declared fields leave open. Orders and their lines are
 keyed in two scopes, `ORDERS` and `LINES`. The sync plugin's manifest
