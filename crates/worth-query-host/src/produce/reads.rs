@@ -27,6 +27,7 @@ pub(super) struct Inputs {
     pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
+    pub(super) reaches: &'static [worth_query_decl::ReachDecl],
     pub(super) relations: &'static [RelationDecl],
     pub(super) outputs: BTreeMap<&'static str, EntityDecl>,
 }
@@ -308,6 +309,30 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.layout(a)?;
         let kind = self.dependency::<R>()?;
         self.reads.dispute_precedence(kind, a.id(), b.id())
+    }
+
+    /// A registered precedence query over a declared co-disclosed input.
+    /// Any identifiable relation in the union refuses the output, even
+    /// when the callback catches the error.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
+        &mut self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, crate::Error> {
+        let plan = crate::schema::reach::<R>(self.inputs.reaches).inspect_err(|_| {
+            self.reads
+                .refuse_standing("required producer used an undeclared reach");
+        })?;
+        if self.layout(from).and_then(|_| self.layout(to)).is_err() {
+            self.reads
+                .refuse_standing("reach endpoints outside the required producer's footprint");
+            return Err(crate::Error::OutsideFootprint {
+                reading: self.producer,
+                row: R::REACH.over().name(),
+            });
+        }
+        Ok(self.reads.reaches(&plan, from.id(), to.id())?)
     }
 
     /// Direct targets in entity order. Include both endpoints in `reads`.

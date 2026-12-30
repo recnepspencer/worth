@@ -185,7 +185,7 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Refuses the output with `reason` even if the callback catches it.
-    pub(crate) fn refuse_standing(&mut self, reason: &'static str) -> Unproduced {
+    pub fn refuse_standing(&mut self, reason: &'static str) -> Unproduced {
         self.standing.get_or_insert(reason);
         Unproduced::refused(reason)
     }

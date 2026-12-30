@@ -226,6 +226,11 @@ pub enum Error {
         entity: EntityId,
         what: &'static str,
     },
+    /// A visible frontier was left open by a declared traversal bound.
+    ReachIncomplete {
+        reach: &'static str,
+        limit: crate::TraversalLimit,
+    },
     /// The union of the declared precedences has a cycle within this owner.
     TopologicalRankCycle {
         owner: EntityId,
@@ -375,6 +380,7 @@ impl fmt::Display for Error {
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
             Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),
             Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
+            Self::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
             Self::TopologicalRankCycle { owner } => write!(f, "cyclic rank constraints within owner {owner}"),
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),

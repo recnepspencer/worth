@@ -89,7 +89,7 @@ pub use schema::{
     InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides,
     MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs,
     Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow,
-    SplitLabel, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    SplitLabel, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
@@ -99,7 +99,7 @@ pub use view::{
     ImpactReport, LandedEdge, LandedOwner, LandedRow, OrderedRows, OrderedScan, ReadView,
     RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
-pub use walks::{WalkLimit, Walked};
+pub use walks::{ReachPlan, ReachProbe, WalkLimit, Walked};
 pub use worth_ptree::Aabb;
 pub use worth_signal::CausalBudget;
 pub use worth_value::RankedFootprint;

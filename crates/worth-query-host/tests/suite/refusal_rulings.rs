@@ -42,6 +42,7 @@ macro_rules! every_variant {
 
 every_variant! {
     unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_),
+    Error::ReachIncomplete { .. } => Error::ReachIncomplete { reach: "order", limit: worth_query_host::TraversalLimit::Rows },
     Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
     Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
     Error::Relational(_) => Error::Relational(Box::new(Spine::NameTaken)),
