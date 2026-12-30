@@ -11,7 +11,7 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
-use super::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
+use super::{kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 fn admit(length: usize, maximum: usize) -> Result<(), worth_value::Error> {
@@ -57,7 +57,6 @@ impl<const N: usize> fmt::Display for BoundedString<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for BoundedString<N> {
-    const REFERENCES: crate::References = crate::References::None;
     /// The bound is part of the layout's identity, so a value nesting
     /// `BoundedString<16>` never decodes as one nesting `BoundedString<64>`.
     const FINGERPRINT: TypeFingerprint =
@@ -87,9 +86,7 @@ impl<const N: usize> OrderedKey for BoundedString<N> {
     }
 }
 
-impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {}
 impl<const N: usize> FieldType for BoundedString<N> {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text).keyed().text();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -134,7 +131,6 @@ impl<const N: usize> InlineBytes<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for InlineBytes<N> {
-    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint =
         bounded(TypeFingerprint::__derived_new("worth.inline_bytes", 1), N);
     const MIN_WIRE_BYTES: usize = worth_value::InlineBytes::MIN_WIRE_BYTES;
@@ -158,9 +154,7 @@ impl<const N: usize> OrderedKey for InlineBytes<N> {
     }
 }
 
-impl<const N: usize> __DerivedFieldMarker for InlineBytes<N> {}
 impl<const N: usize> FieldType for InlineBytes<N> {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Bytes).keyed();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -201,4 +195,108 @@ const fn byte_or_zero(bytes: &[u8], at: usize) -> u8 {
         Some((_, [byte, ..])) => *byte,
         Some((_, [])) | None => 0,
     }
+}
+
+/// Display text bounded by its UTF-8 byte length. A label can be indexed
+/// and compared, but has no emission key or reference authority.
+#[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct Label<const N: usize>(BoundedString<N>);
+
+impl<const N: usize> Label<N> {
+    pub fn new(text: &str) -> Result<Self, Error> {
+        admit(text.len(), N)?;
+        Ok(Self(BoundedString(text.to_owned())))
+    }
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+impl<const N: usize> fmt::Display for Label<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+impl<const N: usize> WorthBinaryValue for Label<N> {
+    const FINGERPRINT: TypeFingerprint =
+        bounded(TypeFingerprint::__derived_new("worth.label", 1), N);
+    const MIN_WIRE_BYTES: usize = String::MIN_WIRE_BYTES;
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        self.0.encode(out)
+    }
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        BoundedString::decode(input).map(Self)
+    }
+}
+impl<const N: usize> OrderedKey for Label<N> {
+    fn encode_key(&self, out: &mut KeyWriter) {
+        self.0.encode_key(out);
+    }
+    fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, worth_value::Error> {
+        BoundedString::decode_key(input).map(Self)
+    }
+}
+impl<const N: usize> FieldType for Label<N> {
+    const SHAPE: FieldShape = BoundedString::<N>::SHAPE;
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
+    fn to_value(self) -> Result<Value, Error> {
+        self.0.to_value()
+    }
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        BoundedString::from_value(value).map(Self)
+    }
+}
+
+/// An immutable sequence with at most N members. The decoder checks N
+/// before reservation and also charges the shared depth and item budgets.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct BoundedVec<T, const N: usize>(Vec<T>);
+impl<T, const N: usize> BoundedVec<T, N> {
+    pub fn new(items: Vec<T>) -> Result<Self, Error> {
+        admit(items.len(), N)?;
+        Ok(Self(items))
+    }
+    pub fn as_slice(&self) -> &[T] {
+        &self.0
+    }
+}
+impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for BoundedVec<T, N> {
+    const FINGERPRINT: TypeFingerprint =
+        bounded(TypeFingerprint::__derived_new("worth.bounded_vec", 1), N)
+            .__derived_field("item", T::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 4;
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.0)
+    }
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        input
+            .read_bounded_list(N, "BoundedVec", std::convert::identity)
+            .map(Self)
+    }
+}
+macro_rules! atomic_field {
+    () => {
+        const SHAPE: FieldShape = FieldShape::atomic();
+        const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
+        fn to_value(self) -> Result<Value, Error> {
+            super::encode_atomic(&self)
+        }
+        fn from_value(value: &Value) -> Result<Self, Error> {
+            super::decode_atomic(value)
+        }
+    };
+}
+
+impl FieldType for i128 {
+    atomic_field!();
+}
+impl FieldType for u128 {
+    atomic_field!();
+}
+impl<T: WorthBinaryValue + super::__DerivedFieldMarker, const N: usize> FieldType
+    for BoundedVec<T, N>
+{
+    atomic_field!();
+}
+impl<T: WorthBinaryValue + super::__DerivedFieldMarker, const N: usize> FieldType for [T; N] {
+    atomic_field!();
 }

@@ -230,6 +230,51 @@ If your application already defines `NewOrder`, declare
 name its generated input `OrderInit`. The `new` attribute applies only to
 entities with derived fields.
 
+### Keep references visible in a disclosure class
+
+Declare `structural` once. A child inherits the profile through
+`disclosed_with`, even if another crate declares the child.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "stock.pick_list", structural)]
+pub struct PickList {
+    pub title: Label<80>,
+    pub due: Timestamp,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.pick_line", disclosed_with = PickList, via = list,
+        unique(list, title))]
+pub struct PickLine {
+    pub list: EntityRef<PickList>,
+    #[worth(index(ordered))]
+    pub title: Label<16>,
+    pub quantity: u32,
+    pub note: Option<Label<200>>,
+}
+```
+
+`Label::<16>::new("Blue crate")?` checks the UTF-8 byte length.
+`unique(list, title)` rejects a second “Blue crate” on the same list.
+Another list may use it. Read text with `as_str()`, order by the field,
+or project it into a BM25 index. Use a separate typed key for addressing.
+
+To point at a bin, add `#[worth(link = PicksFrom)] bin: EntityRef<Bin>`.
+Register the directed relation with `max_out = 1, on_delete = block`.
+A linked producer can read only a field released by its owner with
+`#[worth(public_projection)]`. A producer reading the title declares
+`labels(PickLine::TITLE)` alongside `reads(PickLine)`. It cannot declare
+targets or emit an `emitted_key` row.
+
+For nested data, derive `WorthBinaryValue` with
+`#[worth(namespace = "stock.weights", structural)]`. Use bounded
+collections such as `BoundedVec<Option<[CanonicalF64; 2]>, 3>`.
+Decoding checks the bound before allocation and charges the shared
+depth and item budgets. Use finite `CanonicalF64` inside records.
+Ordinary strings, raw identifiers, byte buffers, opaque payloads and
+handwritten codecs fail structural admission through aliases as well.
+
 ## 3. Declare invariants, actions, queries and the program
 
 ```rust

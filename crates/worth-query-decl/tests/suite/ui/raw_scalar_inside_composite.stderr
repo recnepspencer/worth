@@ -11,21 +11,29 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
-note: required for `Pair<String>` to implement `FieldType`
+note: required for `Pair<String>` to implement `worth_query_decl::__DerivedFieldMarker`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
    |
 10 | #[derive(WorthBinaryValue)]
-   |          ---------------- type parameter would need to implement `FieldType`
+   |          ---------------- type parameter would need to implement `worth_query_decl::__DerivedFieldMarker`
 11 | #[worth(namespace = "acme.pair")]
 12 | pub struct Pair<T> {
    |            ^^^^^^^
-   = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
+   = help: consider manually implementing `worth_query_decl::__DerivedFieldMarker` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+note: required by a bound in `SHAPE`
+  --> src/field/mod.rs
+   |
+   | pub trait FieldType: Sized + __DerivedFieldMarker {
+   |                              ^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldType::SHAPE`
+   |     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
+   |     const SHAPE: FieldShape;
+   |           ----- required by a bound in this associated constant
 
 error[E0277]: `String` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:19:15
@@ -40,10 +48,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 
@@ -60,10 +68,10 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 
@@ -80,10 +88,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 
@@ -100,10 +108,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 
@@ -120,17 +128,18 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
+   = note: required for `BTreeSet<String>` to implement `StoredField`
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `Vec<u8>` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:20:16
@@ -145,17 +154,18 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
+   = note: required for `BTreeMap<u16, Vec<u8>>` to implement `StoredField`
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:21:17
@@ -170,17 +180,18 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
+   = note: required for `SecretField<String>` to implement `StoredField`
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:22:15
@@ -195,17 +206,18 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
+   = note: required for `BlobField<String>` to implement `StoredField`
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:23:15
@@ -220,10 +232,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
@@ -235,11 +247,12 @@ note: required for `Pair<String>` to implement `FieldType`
    |            ^^^^^^^
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+   = note: required for `Pair<String>` to implement `StoredField`
 note: required by a bound in `FieldDecl::of`
   --> src/row/mod.rs
    |
-   |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
-   |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
   --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
@@ -254,10 +267,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -275,10 +288,10 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -296,10 +309,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
@@ -322,10 +335,10 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
@@ -348,10 +361,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -377,10 +390,10 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -406,10 +419,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -435,10 +448,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -464,10 +477,10 @@ error[E0277]: `String` is not a declarable field type
              BTreeSet<T>
              BlobField<T>
              BoundedString<N>
+             BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
              CivilDate
-             Detailed<T>
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12

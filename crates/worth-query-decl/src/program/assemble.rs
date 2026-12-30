@@ -296,6 +296,16 @@ fn check_owner(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> 
         ));
     }
     if let Some(key) = owner.key() {
+        if entity
+            .field_decls()
+            .get(key)
+            .is_some_and(FieldDecl::contains_label)
+        {
+            return Err(Error::invalid(
+                entity.name(),
+                "a display label cannot address an owned child",
+            ));
+        }
         check_key(
             entity.name(),
             entity.field_decls(),

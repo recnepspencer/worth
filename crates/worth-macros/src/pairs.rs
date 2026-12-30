@@ -26,10 +26,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .transpose()?
         .map(|pad| quote!(.padded(#pad)));
     let reads = attrs.optional_names("reads")?;
+    let labels = attrs.optional_names("labels")?;
     let detail = attrs.optional_names("detail_reads")?;
     let linked = attrs.linked(false)?;
     attrs.finish(
-        "pairs, version, left = Index, right = Index, row, pad, reads(..), detail_reads(..), linked(..)",
+        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail_reads(..), labels(..), linked(..)",
     )?;
     Ok(quote! {
         impl ::worth_query_decl::WorthPairProducer for #ident {
@@ -37,6 +38,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             const PAIRS: ::worth_query_decl::PairDecl = ::worth_query_decl::PairDecl::new::<Self>()
                 .with_version(#version) #pad
                 .reads(&[#(#reads.id()),*])
+                .labels(&[#(#labels.id()),*])
                 .detail_reads(&[#(#detail.id()),*])
                 .linked(&[#(#linked),*]);
             type Left = <#left as ::worth_query_decl::WorthIndex>::On;

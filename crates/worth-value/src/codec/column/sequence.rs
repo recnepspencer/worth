@@ -35,7 +35,7 @@ impl ColumnWriter {
 
 impl ColumnReader<'_> {
     /// Apply a domain limit before reserving or decoding any list items.
-    pub(crate) fn read_bounded_list<T: WorthBinaryValue, U>(
+    pub fn read_bounded_list<T: WorthBinaryValue, U>(
         &mut self,
         maximum: usize,
         what: &'static str,

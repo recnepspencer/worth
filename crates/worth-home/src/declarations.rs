@@ -151,6 +151,9 @@ impl Declarations {
         if schema.program_name().is_some() {
             hash = hash.fixed(b"disclosure-scopes-v1");
         }
+        if let Some(profile) = schema.profile_binding() {
+            hash = hash.fixed(b"structural-v1").fixed(&profile);
+        }
         let binding = (identity.finish(), schema.bind_links(hash).finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.

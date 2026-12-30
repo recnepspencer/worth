@@ -276,6 +276,7 @@ impl ProducerRegistry {
         }
         let linked = fetch::links(layouts, inputs)?;
         let read = reads::Inputs {
+            labels: decl.label_fields(),
             subject: *subject,
             linked: linked.clone(),
             declared,
@@ -296,7 +297,7 @@ impl ProducerRegistry {
             outputs: self
                 .registered
                 .iter()
-                .map(|(&name, r)| (name, r.subject))
+                .map(|(&name, r)| (name, (r.subject, r.producer)))
                 .collect(),
         };
         let emitted_tables: std::collections::BTreeSet<TableId> = program

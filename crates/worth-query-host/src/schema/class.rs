@@ -75,3 +75,63 @@ pub(super) fn lower_classes(
     }
     builder
 }
+
+/// A label and ordinary text share the same physical cell. Reopening must
+/// still distinguish their bounds, inherited profiles and reader authority.
+/// Frame in declaration-name order so module registration order is immaterial.
+pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<[u8; 32]> {
+    use worth_id::{usize_to_u64, Derivation, Domain};
+
+    let entities = parts
+        .entities
+        .iter()
+        .chain(parts.settled.iter().map(|r| r.layout()))
+        .map(|e| (e.name(), (e.is_structural(), e.field_decls())));
+    let records = parts
+        .records
+        .iter()
+        .map(|r| (r.name(), (false, r.field_decls())));
+    let rows: BTreeMap<_, _> = entities
+        .chain(records)
+        .filter(|(_, (structural, fields))| {
+            *structural || fields.iter().any(|f| f.contains_label())
+        })
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let mut hash = Derivation::new(Domain::Declarations).u64(usize_to_u64(rows.len()));
+    for (row, (structural, fields)) in rows {
+        hash = hash
+            .framed(row.as_bytes())
+            .fixed(&[u8::from(structural)])
+            .u64(usize_to_u64(fields.len()));
+        for field in fields {
+            hash = hash
+                .framed(field.name().as_bytes())
+                .u64(field.identity().identity_tag())
+                .fixed(&[u8::from(field.contains_label())]);
+        }
+    }
+    let readers: BTreeMap<_, _> = parts
+        .producers
+        .iter()
+        .map(|p| (p.name(), p.label_fields()))
+        .chain(parts.pair_producers.iter().map(|p| (p.name(), p.labels)))
+        .chain(parts.path_producers.iter().map(|p| (p.name(), p.labels)))
+        .filter(|(_, fields)| !fields.is_empty())
+        .collect();
+    for (reader, fields) in readers {
+        hash = hash
+            .framed(reader.as_bytes())
+            .u64(usize_to_u64(fields.len()));
+        let mut ids = fields.to_vec();
+        ids.sort_unstable_by_key(|id| (id.row(), id.index()));
+        for field in ids {
+            hash = hash
+                .framed(field.row().as_bytes())
+                .u64(usize_to_u64(field.index()));
+        }
+    }
+    Some(hash.finish())
+}

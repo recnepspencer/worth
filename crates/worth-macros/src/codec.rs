@@ -2,18 +2,12 @@
 //! value codec itself, the derived-field marker and the atomic `FieldType`.
 
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{parse_quote, DeriveInput};
 
 /// The `WorthBinaryValue` and `FieldType` impls of `input` around `codec`.
-pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
-    // The marker carries no bounds, so a field type a parameter cannot
-    // satisfy is reported against `FieldType`'s own bound.
-    let marker = {
-        let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-        let ident = &input.ident;
-        quote!(impl #impl_generics ::worth_query_decl::__DerivedFieldMarker for #ident #ty_generics #where_clause {})
-    };
+pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> TokenStream {
     let params: Vec<_> = input
         .generics
         .type_params()
@@ -43,14 +37,35 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
             .predicates
             .push(parse_quote!(#param: ::worth_query_decl::FieldType));
     }
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
+
     let fields: Vec<_> = match &input.data {
         syn::Data::Struct(s) => s.fields.iter().collect(),
         syn::Data::Enum(e) => e.variants.iter().flat_map(|v| &v.fields).collect(),
         syn::Data::Union(_) => Vec::new(),
     };
     let types = fields.iter().map(|f| &f.ty);
+    let storage = if structural {
+        for field in fields.iter().filter(|_| !params.is_empty()) {
+            let ty = &field.ty;
+            field_where.predicates.push(
+                syn::parse_quote_spanned!(ty.span()=> #ty: ::worth_query_decl::__DerivedValue),
+            );
+        }
+        quote!(::worth_query_decl::Structural)
+    } else {
+        quote!(::worth_query_decl::Ordinary)
+    };
+    let checks = if structural && params.is_empty() {
+        let checks = fields.iter().map(|field| {
+            let ty = &field.ty;
+            quote_spanned!(ty.span()=> check::<#ty>();)
+        });
+        quote!(const _: fn() = || { fn check<T: ::worth_query_decl::__DerivedValue>() {} #(#checks)* };)
+    } else {
+        TokenStream::new()
+    };
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
     let Codec {
         fingerprint,
         min_wire_bytes,
@@ -62,12 +77,6 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
         #bounded
         impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
             const FINGERPRINT: ::worth_query_decl::TypeFingerprint = #fingerprint;
-            const REFERENCES: ::worth_query_decl::References =
-                if Self::FINGERPRINT.opaque_max_bytes().is_some() {
-                    ::worth_query_decl::References::Unknown
-                } else {
-                    ::worth_query_decl::References::None #(.combine(<#types as ::worth_query_decl::WorthBinaryValue>::REFERENCES))*
-                };
             const MIN_WIRE_BYTES: usize = {
                 let width: usize = #min_wire_bytes;
                 ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
@@ -86,9 +95,20 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
             }
             #historical
         }
-        #marker
+        #checks
+        impl #field_impl_generics ::worth_query_decl::__DerivedFieldMarker for #ident #ty_generics #field_where_clause {
+            type Storage = #storage;
+            const CONTENT: ::worth_query_decl::__DerivedLayout = {
+                use ::worth_query_decl::__DerivedFallback as _;
+                if <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT.opaque_max_bytes().is_some() {
+                    ::worth_query_decl::__DerivedLayout::new(::worth_query_decl::References::Unknown)
+                } else {
+                    ::worth_query_decl::__DerivedLayout::new(::worth_query_decl::References::None)
+                      #(.combine(::worth_query_decl::__DerivedProbe::<#types>::LAYOUT))*
+                }
+            };
+        }
         impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
-            const REFERENCE_CONTENT: ::worth_query_decl::References = <Self as ::worth_query_decl::WorthBinaryValue>::REFERENCES;
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic()
                 .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
             const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;

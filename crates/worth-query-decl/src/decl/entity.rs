@@ -144,6 +144,7 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    structural: bool,
     witnessed: bool,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
@@ -152,6 +153,18 @@ pub struct EntityDecl {
 }
 
 impl EntityDecl {
+    #[doc(hidden)]
+    pub const fn __derived_profile<P: crate::Profile>(self) -> Self {
+        Self {
+            structural: P::STRUCTURAL,
+            ..self
+        }
+    }
+
+    pub const fn is_structural(&self) -> bool {
+        self.structural
+    }
+
     /// Admits `source` as a boolean over this entity's fields, for the
     /// declaration `item`.
     pub(crate) fn admit_expression(
@@ -180,6 +193,7 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            structural: false,
             witnessed: false,
             isolated: false,
             disclosed: None,
@@ -344,6 +358,7 @@ impl EntityDecl {
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
     type Origin;
+    type Profile: crate::Profile;
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;

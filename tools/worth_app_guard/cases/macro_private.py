@@ -12,6 +12,11 @@ CASES = [
         "impl worth_query_decl::__DerivedFieldMarker for Hand {}\n"
         "use worth_query_decl::__DerivedFieldMarker as Marker;\n"
         "fn folded() { let _ = TypeFingerprint::__derived_field; }\n")}, errors=4),
+    Case("storage profile and key authority are derive-only", {"src/lib.rs": (
+        "use worth_query_decl::__DerivedValue as Allowed;\n"
+        "impl worth_query_decl::__KeyRecord for LabelWrapper {}\n"
+        "use worth_query_decl::__Emission as Output;\n"
+        "fn f() { let _ = EntityDecl::__derived_profile; }\n")}, errors=4),
     Case("internals named in comments and strings", {"src/lib.rs": (
         "// never use __private or __derived_new\nconst S: &str = \"__DerivedFieldMarker\";\n")}),
     Case("identifiers that only contain the names", {"src/lib.rs": (

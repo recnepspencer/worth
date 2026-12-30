@@ -1,6 +1,11 @@
 //! Declarable field types: how each Rust type is stored, merged, disclosed
 //! and indexed.
 
+mod admission;
+pub use admission::{
+    __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
+    __DerivedSlot, __DerivedValue, AdmittedIn, Ordinary, Profile, StoredField, Structural,
+};
 mod binary32;
 mod blob;
 mod bounded;
@@ -12,7 +17,7 @@ pub use scalars::NameStanding;
 mod spatial;
 
 pub use blob::{BlobField, BlobSlot};
-pub use bounded::{BoundedString, InlineBytes};
+pub use bounded::{BoundedString, BoundedVec, InlineBytes, Label};
 pub use collections::{ElementKeys, MultikeyField, SetField, SetMembers};
 pub use delta::{Counter, DeltaSum, Summand};
 pub use formula::FormulaField;
@@ -243,12 +248,6 @@ impl FieldShape {
     }
 }
 
-/// Implemented by the built-in and derived field types, never by hand.
-#[doc(hidden)]
-#[diagnostic::on_unimplemented(message = "`{Self}` is not a derived field type")]
-// v2-guard: law-trait
-pub trait __DerivedFieldMarker {}
-
 /// A Rust type an authoritative field may hold.
 ///
 /// Raw `f64`, `f32`, `String` and `Vec<u8>` are not field types: their
@@ -263,7 +262,6 @@ pub trait __DerivedFieldMarker {}
 // v2-guard: law-trait
 pub trait FieldType: Sized + __DerivedFieldMarker {
     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
-    const REFERENCE_CONTENT: crate::References = crate::References::Unknown;
     const SHAPE: FieldShape;
     /// The Rust type's identity: distinct for every field type, including
     /// each bound `N`, entity target and payload type, so a [`FieldRef`]
@@ -322,14 +320,12 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
     }
 }
 
-impl<T> __DerivedFieldMarker for Option<T> {}
 impl<T: FieldType> FieldType for Option<T> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = if T::SHAPE.is_optional() {
         None
     } else {
         T::REFERENCE_TARGET
     };
-    const REFERENCE_CONTENT: crate::References = T::REFERENCE_CONTENT;
     const SHAPE: FieldShape = T::SHAPE.optional();
     const IDENTITY: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.option", 1).__derived_field("some", T::IDENTITY);

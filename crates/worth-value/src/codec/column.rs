@@ -16,16 +16,20 @@ pub use admission::{decode_admitted, decode_evolved, encode_column, ColumnBytes}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum References {
     None,
+    Entities,
+    Names,
+    Both,
     Unknown,
-    Present,
 }
 
 impl References {
     pub const fn combine(self, other: Self) -> Self {
         match (self, other) {
-            (Self::Present, _) | (_, Self::Present) => Self::Present,
             (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
-            (Self::None, Self::None) => Self::None,
+            (Self::None, value) | (value, Self::None) => value,
+            (Self::Entities, Self::Entities) => Self::Entities,
+            (Self::Names, Self::Names) => Self::Names,
+            _ => Self::Both,
         }
     }
 }
@@ -46,7 +50,6 @@ impl References {
 /// canonical [`decode_admitted`] accepts the current layout alone.
 // v2-guard: law-trait
 pub trait WorthBinaryValue: Sized {
-    const REFERENCES: References = References::Unknown;
     /// Identity of the type's byte layout; see [`TypeFingerprint`].
     const FINGERPRINT: TypeFingerprint;
     /// The fewest bytes any value encodes to. Must be at least 1: a

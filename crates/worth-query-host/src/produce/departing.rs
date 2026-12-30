@@ -12,6 +12,7 @@ pub struct Departing<E: EmittedEntity> {
     key: E::Key,
     pub entity: EntityRef<E>,
     pub lineage: Option<EntityLineage<EntityRef<E>>>,
+    labels: &'static [worth_query_decl::FieldId],
     /// None for a field that another node derives.
     fields: Vec<Option<Option<Value>>>,
 }
@@ -27,6 +28,11 @@ impl<E: EmittedEntity> Departing<E> {
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<T, Unproduced> {
+        if T::CONTENT.labels && !self.labels.contains(&field.id()) {
+            return Err(Unproduced::refused(
+                "declare labels(Entity::FIELD) for a departing label",
+            ));
+        }
         let value = self.fields.get(field.index()).and_then(Option::as_ref);
         let value = value.ok_or_else(|| Unproduced::refused("expected an emitted field"))?;
         T::read_slot(value.as_ref(), field.name()).map_err(refusal)
@@ -57,7 +63,7 @@ impl ProducerReads<'_, '_, '_> {
             .borrow_mut()
             .departing(table, &aspects)?
             .into_iter()
-            .map(|row| decode(layout, row))
+            .map(|row| decode(layout, row, self.inputs.labels))
             .collect()
     }
 }
@@ -65,6 +71,7 @@ impl ProducerReads<'_, '_, '_> {
 fn decode<E: EmittedEntity>(
     layout: &EntityLayout,
     row: DepartingRow,
+    labels: &'static [worth_query_decl::FieldId],
 ) -> Result<Departing<E>, Unproduced> {
     let entity = EntityRef::new(row.entity).map_err(refusal)?;
     let lineage = row.lineage.map(|lineage| lineage.of(entity));
@@ -81,6 +88,7 @@ fn decode<E: EmittedEntity>(
         });
     }
     Ok(Departing {
+        labels,
         key: E::Key::decode_key(&row.key).map_err(refusal)?,
         entity,
         lineage,
