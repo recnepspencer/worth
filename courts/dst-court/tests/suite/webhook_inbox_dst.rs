@@ -311,7 +311,12 @@ fn apply(w: &mut World, op: Op, rng: &mut Rng) {
             let lead = w.home.session(w.people.lead).expect("a session");
             let intakes = w.ingress.intakes();
             intakes
-                .land(INTAKE, &lead, (intake, None), None)
+                .land(
+                    INTAKE,
+                    &lead,
+                    intakes.preview_land(&lead, intake).expect("intake review"),
+                    None,
+                )
                 .expect("a landing");
             let e = close(w, intake);
             w.payments.insert(e.expect("a ledger payment"));

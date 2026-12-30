@@ -73,7 +73,7 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     let principal = author.principal();
     (author.act::<Edit, _>(Run::Fresh, principal, None, |d| d.insert(Part { size: 5 })))?
         .executed()?;
-    let plan = lander.branches().preview_merge(source, None)?;
+    let plan = lander.branches().review(source)?;
     reviewer.branches().approve(plan.proposal())?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
@@ -89,7 +89,7 @@ pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
     let lander = app.governance().find_principal(b"lander")?.0;
     let lander = app.session(lander)?;
     let source = lander.branches().lookup("proposal")?;
-    let preview = lander.branches().preview_merge(source, None)?;
+    let preview = lander.branches().review(source)?;
     let rule = preview
         .readiness()
         .approvals
@@ -129,7 +129,7 @@ fn binding_after_a_deactivation_missed_while_closed_suspends_and_discards() -> T
     let proposal = source.branches().lookup("proposal")?;
     assert!(source
         .branches()
-        .merge_branch(proposal, None, None, None)
+        .merge_branch(proposal, None, None)
         .is_err());
 
     // Bound again, on the same open home: nothing moves.

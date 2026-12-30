@@ -7,8 +7,7 @@ use worth_query_decl::{
     WorthAction, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LandingRequest, LocalKmsProvider,
-    ScopeKey, Seal,
+    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, ScopeKey, Seal,
 };
 
 #[derive(WorthSchema)]
@@ -145,13 +144,8 @@ fn land(change: Change, diverge: bool, production: bool) {
         )
     };
     assert_eq!(revealable(), !gain);
-    let request = LandingRequest {
-        source,
-        resolutions: Default::default(),
-    };
-    let review = branches
-        .preview_merge(source, request.resolutions.as_ref())
-        .unwrap();
+
+    let review = branches.review(source).unwrap();
     assert_eq!(review.fast_forward(), !diverge);
     let pin = review
         .landed_values()
@@ -162,12 +156,10 @@ fn land(change: Change, diverge: bool, production: bool) {
     assert_eq!(pin.before.is_some(), !gain);
     assert_eq!(pin.after.is_some(), gain);
     assert_eq!(
-        branches
-            .readiness_for(source, request.resolutions.as_ref(), who)
-            .unwrap(),
+        branches.readiness_for(&review, who).unwrap(),
         *review.readiness()
     );
-    let outcome = branches.try_land(&request).unwrap();
+    let outcome = branches.land(review, None).unwrap();
     assert!(matches!(outcome, LandingOutcome::Landed { .. }));
     assert_eq!(revealable(), gain);
 }
@@ -223,14 +215,13 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
             .unwrap();
         let source = branches.create(name).unwrap();
         branches.switch(target).unwrap();
-        let plan = None;
-        let preview = branches.preview_merge(source, plan);
+        let preview = branches.review(source);
         assert!(
             matches!(preview, Err(worth_query_host::Error::Relational(ref error))
             if matches!(**error, worth_relational::Error::EffectPosture { .. })),
             "the inert source must refuse {name}"
         );
-        branches.preview_merge(MAIN, plan).unwrap();
+        branches.review(MAIN).unwrap();
         branches.switch(MAIN).unwrap();
     }
 }

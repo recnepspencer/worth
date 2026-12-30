@@ -35,7 +35,7 @@ fn a_merge_of_two_moves_settles_what_a_fresh_home_settles() {
     shop.author.branches().switch(MAIN).unwrap();
     assert_eq!(by_place(&shop, &ids), main, "a fork settles apart");
     shop.place(ids[17], apart[1]);
-    let merged = shop.author.branches().merge_branch(fork, None, None, None);
+    let merged = shop.author.branches().merge_branch(fork, None, None);
     merged.unwrap();
     (blocks[3].1, blocks[17].1) = (apart[0], apart[1]);
     let fresh = Shop::new();

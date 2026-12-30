@@ -37,11 +37,11 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
     let distant = w.at(root, 50)[0];
     let target = w.at(root, 10)[0];
     assert_ne!(source, target);
-    let review = branches.preview_merge(fork, None).unwrap();
+    let review = branches.review(fork).unwrap();
     assert!(!review.fast_forward());
     w.runs.take();
     review
-        .with_candidate(&review.resolutions(), |pin| {
+        .with_candidate(|pin| {
             let point = SpatialBox::new([10.; 3], [10.; 3]).unwrap();
             let probe = IndexProbe::overlapping_in(root, point).unwrap();
             let paths = pin.settled::<ProjectedAreas>(&probe)?.complete().unwrap();
@@ -82,10 +82,10 @@ fn merge_preview_joins_coincident_paths_from_opposite_branches() {
         GrantTarget::Branch(fork),
     );
     w.runs.take();
-    let review = reader.branches().preview_merge(fork, None).unwrap();
+    let review = reader.branches().review(fork).unwrap();
     w.runs.take();
     review
-        .with_candidate(&review.resolutions(), |pin| {
+        .with_candidate(|pin| {
             let point = SpatialBox::new([10.; 3], [10.; 3]).unwrap();
             let probe = IndexProbe::overlapping_in(root, point).unwrap();
             let paths = pin.settled::<ProjectedAreas>(&probe)?.complete().unwrap();

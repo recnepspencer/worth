@@ -3100,7 +3100,8 @@ running its action again.
 1. Open a ref transaction on the durable target. Add the pin and conditional
    tag with `RefOrigin::LandedCommit`. Explicitly protect the source, preserving
    its policy and existing restrictions. Preview the merge and resolve each
-   conflict. Use exact heads and omit the proof during planning.
+   conflict. Refresh after choosing until the review shows a settled plan.
+   Use exact heads and omit the proof during planning.
 2. Pass the completed review, a persistent unbounded 32-byte ticket, subject,
    typed action and one draft closure to `plan_signed_merge`. The closure
    sees the merged values. Keep it free of external work. Save the ticket
@@ -3129,9 +3130,12 @@ session.branches().switch(explore)?;
 session.act::<Plan, _>(Run::Fresh, ada, None, |d| d.set(task, Task::COST, 400))?.executed()?;
 
 session.branches().switch(main)?;
-let review = session.branches().preview_merge(explore, None)?;
+let review = session.branches().review(explore)?;
 assert!(review.conflicts().is_empty());
-session.branches().merge_branch(explore, None, Some(review.digest()), None)?;
+match session.branches().land(review, None)? {
+    LandingOutcome::Landed { receipt, .. } => show_receipt(receipt),
+    LandingOutcome::NotReady { review, reopened } => show_review(review, reopened),
+}
 ```
 
 For an atomic cutover, use the following in place of the final merge above.
@@ -3145,8 +3149,8 @@ let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
     .tag(7, None, RefOrigin::LandedCommit)
     .protect(explore, BranchProtection::open().forbid_direct_writes());
-let review = cutover.preview_merge(explore, None)?;
-let receipt = cutover.merge(explore, None, Some(review.digest()), None)?;
+let review = cutover.review(explore)?;
+let receipt = cutover.land(review, None)?;
 ```
 
 The pin is immutable and takes the program's rules for its name. The tag
@@ -3183,28 +3187,32 @@ authentication evidence to that issuer.
 
 ```rust
 use std::num::NonZeroU8;
-use worth_query_host::{BranchIntent, ExtraClauses, GrantTarget, RuleId};
+use worth_query_host::{BranchId, BranchIntent, BranchProtection, ExtraClauses, GrantTarget, RefOrigin, RuleId};
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
 let intent = BranchIntent { source_pinned: true, extra, payload: None };
-fn release<P>(branches: worth_query_host::SessionBranches<'_, P>)
+fn release<P>(branches: worth_query_host::SessionBranches<'_, P>, explore: BranchId)
     -> Result<worth_query_host::RefTransaction<'_, P>, worth_query_host::Error> {
     Ok::<_, worth_query_host::Error>(branches.ref_transaction()?
         .pin("release/v2", RefOrigin::LandedCommit)
         .tag(8, None, RefOrigin::LandedCommit)
         .protect(explore, BranchProtection::open().forbid_delete()))
 }
-let review = release(session.branches().governed(intent.clone(), None))?
-    .preview_merge(explore, None)?;
+let review = release(session.branches().governed(intent.clone(), None), explore)?
+    .review(explore)?;
 let proposal = review.proposal();
 reviewer.branches().approve(proposal)?;
 team_member.branches().approve(proposal)?;
 let proof = issuer.issue(&evidence, session.principal(), proposal.intent(),
                          [GrantTarget::Branch(main)])?;
-let receipt = release(session.branches().governed(intent, Some(&proof)))?
-    .merge(explore, None, Some(proposal.digest()), None)?;
+let receipt = release(session.branches().governed(intent, Some(&proof)), explore)?
+    .land(review, None)?;
 ```
+
+The ref transaction checks both reviewed heads. If the target advances, refresh
+the review before submitting. Check that the digest still matches the approved
+proposal and inspect any reopened questions before proceeding.
 
 Each extra clause joins the installed policy. A changed source, new conflict,
 changed contribution or revoked grant can invalidate a previously ready
@@ -3263,16 +3271,21 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   it was taken on, held until the change lands.
   `session.branches().reapply_undone_merge(commit)?` reapplies a merge
   retained in the current branch's history or at its redo tip.
-- **Review.** `preview_merge` works out the whole three-way merge in memory.
-  It returns conflicts, landed rows and edges, and an `ApprovalDigest`.
-  Call `let mut choices = review.resolutions();` and match the disclosed
-  `field_conflicts()` with `conflict.is(Account::CREDIT_LIMIT)`. A match
-  gives the typed account reference. Resolve that field with
-  `review.choose(&mut choices, conflict, Side::Source)?`. Use
-  `choose_lifecycle` for an edit against deletion and `choose_edge` for
-  an identified edge. Each takes a conflict from the same review.
-  `review.with_candidate(&choices, |p| p.view(account))?` reads the settled
-  candidate without publication. Return owned data for the next UI frame.
+- **Review.** A review owns its decisions. Clone an individual conflict
+  before mutating the review. The handle belongs to the review that issued it.
+
+  ```rust
+  let mut review = branches.review(source)?;
+  for conflict in review.field_conflicts().to_vec() {
+      if conflict.is(Account::CREDIT_LIMIT) == Some(account) {
+          review.choose(&conflict, Side::Source)?;
+      }
+  }
+  let shown = review.with_candidate(|p| p.view(account))?;
+  ```
+
+  Use `choose_lifecycle` for an edit against deletion and `choose_edge` for
+  a structural conflict. Inspection returns owned data without publication.
   Use `neighbors_many`, `neighbors_in_many` and `partition` on that candidate.
   Pin the target before inspection and pass it to `p.diff_from(&base)?`
   and `p.edge_diff_from(&base)?` for the reviewer's disclosed changes.
@@ -3285,8 +3298,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   rests on alone. Entries that are only resident are bypassed. Otherwise it
   runs on the candidate. A preview never writes a memo.
   Hidden disputes keep the target during inspection and may prevent landing.
-  Preview the complete choices again, then pass `Some(&choices)` and
-  `Some(review.digest())` from that final preview to `merge_branch`.
+  The proposal, digest, readiness and landed rows describe the last preview.
+  Call `let (review, reopened) = review.refresh()?;` after editing to update
+  them before requesting votes. Inspection and landing use the current choices.
 - **Producer disputes.** A required producer can call
   `reads.dispute_precedence::<Precedes>(a, b)?` and return its ordinary
   ambiguous answer. Both rows must be authored, readable by the producer
@@ -3304,9 +3318,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   offers `DerivedChoice::TargetBeforeSource` and `SourceBeforeTarget`.
   Shared rows offer `DerivedChoice::FirstBeforeSecond` and `SecondBeforeFirst`.
   Use `conflict.alternative::<Precedes>(direction)` to see the exact edge
-  and `review.choose_derived(&mut choices, conflict, direction)?` to choose
+  and `review.choose_derived(&conflict, direction)?` to choose
   it. `Side::Target` and `Side::Source` select branch directions only.
-  `review.chosen_derived(&choices, conflict)?` returns an `Option<DerivedChoice>`.
+  `review.chosen_derived(&conflict)?` returns an `Option<DerivedChoice>`.
 
   The undecided candidate remains readable with `with_candidate`, but a
   disclosed dispute withholds `landed()` until resolved. A pair exclusive
@@ -3316,49 +3330,36 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   The approval digest and saved draft bind the endpoint order and direction.
   WORTH checks the producer's alternatives again, admits the edge as an
   authored write and settles the result in the merge commit.
-- **Save partial choices.** Preview the choices you have so far with
-  `let review = branches.preview_merge(source, Some(&choices))?;` and call
-  `branches.save_merge_review_choices(source, &choices, review.digest())?`.
-  Supply the complete nonempty set of choices for actual conflicts each
-  time. A choice can reveal a further conflict, such as two names claiming
-  one holder after a split. Preview again and include both choices when
-  saving. Saving replaces your draft without moving a head or changing
-  the digest or eventual merge commit id. After reopening on the same target,
-  apply the original intent with `session.branches().governed(intent, None)`
-  if the review used one. On that branch handle call
+- **Save partial choices.** Call
+  `let saved = branches.save_merge_review_choices(&review)?;` after making
+  at least one decision. Saving replaces the draft without moving a head.
+  After reopening, use the same target and original intent, then call
   `branches.resume_merge_review(source)?`. A matching draft gives
-  `Some(review)`. Save and resume both return the whole review, including
-  answered questions. Replace the old pair together with `review` and
-  `let mut choices = review.resolutions();`. Use `review.chosen(&choices, field)?`,
-  `chosen_edge`, `chosen_lifecycle` and `chosen_derived` to distinguish open
-  questions from recorded decisions. Ordinary previews
-  still list only outstanding conflicts. After editing the choices, preview
-  again to get the new digest.
-  Pass the matching digest to `merge_branch`.
+  `Some(review)`. Both operations issue a whole review with new handles
+  for answered and outstanding questions. Inspect recorded decisions with
+  `review.chosen(field)?`, `chosen_edge`, `chosen_lifecycle` and `chosen_derived`.
+  Refresh after choosing to expose dependent questions. The next review
+  keeps previously answered prerequisites and lists outstanding conflicts.
   Both branches require `Enter` and `Read`, and the target also requires
   `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
   and withheld drafts both return `None`. Start a new review in either case. Use
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
-- **Carry choices after repair.** Keep the earlier review and its choices.
-  Get `let current = branches.preview_merge(source, None)?;` and call
-  `let mut carried = current.carry(&earlier, &choices)?;`. Only disclosed
-  decisions with unchanged subjects, sides, target branch and bases transfer.
-  The source may change to a draft fork whose history includes the earlier
-  source head. This requires current branch read access on the target and
-  both sources.
-  Use the handles in `carried.reopened` with `current` and `&mut carried.choices`.
-  Lifecycle bundles reopen as a unit. A producer decision also requires the
-  same subject directory, direction basis and both endpoint bundles on each
-  head. Carry does not compare every input the producer may have read.
-  If previewing the carried choices
-  exposes another question, call `carry` on that preview with the same
-  earlier review and choices. The preview keeps its prerequisite decisions.
-  Carrying does not save the draft.
+- **Carry choices after repair.** Use
+  `let (mut current, reopened) = review.refresh()?;` to rebuild on the
+  current heads. A changed subject, side, target or common frontier reopens
+  the question. A withheld question yields neither a choice nor a handle.
+  Answer the returned handles on `current`. Lifecycle bundles reopen together.
+  Producer decisions require the same subject directory, direction basis
+  and endpoint bundles on both heads. For a repair on a different source,
+  open a review of the fork and call `let reopened = current.carry(&earlier)?;`.
+  The fork must include the reviewed source head, and the reader needs
+  current history access on the target and both sources. Carry preserves
+  the receiver's prerequisites and leaves saved drafts alone.
 - **Protected targets.** On a target with `require_distinct_approver`, the
   approver's own session mints an `Approval` with
   `branches().approve(review.proposal())`. A holder of `Approve` without
-  `Merge` may `preview_merge` the plan it approves. `ApprovalDigest` prints
+  `Merge` may `review` the plan it approves. `ApprovalDigest` prints
   as 64 hex digits and parses back with `str::parse`. `from_bytes` and
   `as_bytes` give the raw 32 bytes.
   `BranchProtection::without(ProtectionRule::..)` lifts one rule and keeps
@@ -3369,15 +3370,18 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `LacksAbility`, `AuthorCannotApprove` or `AuthorsUnknown`. Approvers are shown as a
   sensitive field is: a requester without `Read` and `ReadSensitive` on the
   target sees only its own discarded approval, never another's.
-  `branches().readiness_for(source, resolutions, lander)` asks the same for
+  `branches().readiness_for(&review, lander)` asks the same for
   another lander. It needs `ReadSensitive` to see that lander.
   `review.readiness().independent_publisher` certifies separation from
   every source author, including linked accounts. Hidden contributor
   identities, unknown authors, replays and multi-parent contributions
   prevent certification. This verdict alone grants no permission to land.
-- **Landing.** `branches().try_land(&request)` merges when the plan is ready.
-  It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
-  the plan it landed, or `NotReady(review)` with a fresh review.
+- **Landing.** `branches.land(review, approval)?` consumes the review.
+  `LandingOutcome::Landed { receipt, review }` describes the plan published.
+  A moved head, unresolved question, failing gate or missing quorum can
+  return `LandingOutcome::NotReady { review, reopened }` without publishing.
+  Inspect the returned review before resubmitting, even if every choice
+  carried forward. Authority and publication errors can still refuse a merge.
 - **Reviewed cherry-pick.** When a check depends on the combined state,
   use `let review = session.branches().review_cherry_pick(selected)?;`.
   This settles the selected commit's first-parent delta in memory. It
@@ -3633,9 +3637,9 @@ let admitted = jobs.complete_job::<ExtractQuote>(token, &output, attach)?;
 let intake = admitted.intake.expect("a staged result names its intake");
 
 // Review and land: another principal approves, the lead merges.
-let review = rev.branches().preview_merge(intake, None)?;
+let review = jobs.intakes().preview_land(&lead, intake)?;
 let approval = rev.branches().approve(review.proposal())?;
-jobs.intakes().land(AI_QUOTES, &lead, (intake, None), Some(&approval))?;
+jobs.intakes().land(AI_QUOTES, &lead, review, Some(&approval))?;
 // Or throw it away: nothing of it reaches MAIN.
 jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 ```
@@ -3700,9 +3704,9 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `Intakes::land` uses the existing merge checks and preserves the intake
   on refusal. A signed-merge policy still requires its normal signed
   review flow. Webhook ingress still needs direct writes on `MAIN`.
-- **Conflicts and undo.** An intake is a fork of the target. `preview_merge`
+- **Conflicts and undo.** An intake is a fork of the target. `preview_land`
   shows field conflicts with edits made on the target since the fork, and
-  `land` takes the lead’s own `MergeResolutions` via `Some(&choices)`. An undo on the target rewinds its ref,
+  `land` consumes the lead’s own review. An undo on the target rewinds its ref,
   so an intake forked before the undo carries the undone rows back as its
   own. Its review shows them, so read the review before approving.
 - **Replies & outbound signing.** A quarantined or direct webhook reply
@@ -4420,9 +4424,9 @@ takes four steps:
 ```rust
 let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
 desk.accept_price(&buyer, BOLTS, quoted, Some(&proof))?;
-let review = desk.review(&buyer, intake)?;            // preview_merge
+let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;
-desk.land(&lead, intake, Some(&approval))?;           // a distinct lander
+desk.land(&lead, review, Some(&approval))?;           // a distinct lander
 ```
 
 The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`

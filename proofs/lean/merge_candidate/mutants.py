@@ -44,6 +44,13 @@ CARRY = [
 ]
 
 
+REFRESH = [
+    ("refresh drops earlier round", "carry a {s with receiving := earlier} ++ ", ""),
+    ("refresh keeps changed question", "carry a {s with receiving := active}",
+     "active.map fun e => (e.key, e.question.identity.1, (s.prior.lookup e.key).map Prod.snd)"),
+]
+
+
 def main():
     base = (ROOT / "MergeCandidate.lean").read_text(encoding="utf8")
     head, body = base.split("def preview", 1)
@@ -52,12 +59,16 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS + DIRECTED + CARRY:
-            if (name, before, after) in CARRY:
+        for name, before, after in MUTANTS + DIRECTED + CARRY + REFRESH:
+            if (name, before, after) in CARRY + REFRESH:
                 section = base.split("def transfer", 1)[1].split("def approved", 1)[0]
-                # A vector failure alone must never kill a carry mutant.
-                changed = base.split("-- Host fixture:", 1)[0].replace(before, after, 1)
-                changed += "end MergeCandidate\n"
+                if (name, before, after) in REFRESH:
+                    section = base.split("def refresh ", 1)[1].split("theorem refresh_lands", 1)[0]
+                    changed = base.replace(before, after, 1)
+                else:
+                    # A vector failure alone must never kill a carry mutant.
+                    changed = base.split("-- Host fixture:", 1)[0].replace(before, after, 1)
+                    changed += "end MergeCandidate\n"
             elif (name, before, after) in DIRECTED:
                 # Mutate only the implementation, leaving the law intact.
                 section = base.split("theorem revert_applies_only_selected_change", 1)[0]
@@ -74,7 +85,7 @@ def main():
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  encoding="utf8", check=False)
             print(name, run.stdout, flush=True)
-            if (name, before, after) in CARRY:
+            if (name, before, after) in CARRY + REFRESH:
                 proof = {
                     "require same source": "unchanged_fork_transfers",
                     "leak withheld ancestry": "carry_projection",
@@ -83,15 +94,21 @@ def main():
                     "prefer prior over receiver": "receiver_keeps_prerequisite",
                     "copy hidden prerequisite": "carry_projection",
                 }.get(name, "carry_installs_approved_outcome")
+                if (name, before, after) in REFRESH:
+                    proof = "refresh_lands_shown_choices"
                 start = changed.index(f"theorem {proof} ")
                 end = changed.index("\n\n", start)
                 lines = range(changed.count("\n", 0, start) + 1, changed.count("\n", 0, end) + 2)
                 errors = re.findall(r"Mutant.lean:(\d+):\d+: error:", run.stdout)
+                if (name, before, after) in REFRESH:
+                    vectors = changed.index("theorem carry_vectors")
+                    if not any(int(line) > changed.count("\n", 0, vectors) for line in errors):
+                        raise RuntimeError(f"{name} survived carry_vectors")
                 if not any(int(line) in lines for line in errors):
                     raise RuntimeError(f"{name} did not break {proof}")
             if run.returncode == 0 or not any(
                 failure in run.stdout for failure in
-                ("`grind` failed", "made no progress", "is false", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal")
+                ("`grind` failed", "made no progress", "is false", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal", "Application type mismatch", "Tactic `apply` failed")
             ):
                 raise RuntimeError(f"{name} did not break the expected proof")
 

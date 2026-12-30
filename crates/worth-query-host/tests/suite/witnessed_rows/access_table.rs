@@ -48,7 +48,7 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     world
         .author
         .branches()
-        .merge_branch(source, None, None, None)
+        .merge_branch(source, None, None)
         .unwrap();
     let settled = live.poll();
     let pin = world.pin();
@@ -91,7 +91,7 @@ fn reviewed(world: &World, source: BranchId) -> String {
     world.author.branches().switch(source).unwrap();
     edit(&world.author, |d| meet(d, world.parts));
     world.author.branches().switch(MAIN).unwrap();
-    let review = world.reader.branches().preview_merge(source, None).unwrap();
+    let review = world.reader.branches().review(source).unwrap();
     // A merge commit previews authored edits. Its settled rows appear in the published diff.
     assert!(!review.fast_forward());
     assert!(review.conflicts().is_empty());

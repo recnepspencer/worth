@@ -80,15 +80,15 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         | Movement::MergeEdited
         | Movement::MergeRestore
         | Movement::ForwardRestore => {
-            let shown = branches.preview_merge(source, None).unwrap();
+            let shown = branches.review(source).unwrap();
             assert!(shown.conflicts().is_empty());
             assert!(!shown.fast_forward());
-            branches.merge_branch(source, None, None, None).unwrap();
+            branches.merge_branch(source, None, None).unwrap();
             assert_ne!(supplier.pin().unwrap().commit(), deletion);
         }
         Movement::EditedRestore => {
             assert!(matches!(
-                branches.merge_branch(source, None, None, None),
+                branches.merge_branch(source, None, None),
                 Err(Error::Authz(_))
             ));
             assert_eq!(supplier.pin().unwrap().commit(), before.commit());
@@ -145,16 +145,18 @@ fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
             })
             .unwrap();
         branches.switch(MAIN).unwrap();
-        let review = branches.preview_merge(source, None).unwrap();
+        let review = branches.review(source).unwrap();
         assert_eq!(review.lifecycle_conflicts().len(), 1);
-        let mut choices = review.resolutions();
-        review
-            .choose_lifecycle(&mut choices, &review.lifecycle_conflicts()[0], keep)
+        let mut choices = review.clone();
+        choices
+            .choose_lifecycle(&review.lifecycle_conflicts()[0], keep)
             .unwrap();
-        let shown = branches.preview_merge(source, Some(&choices)).unwrap();
+        let shown = choices.clone().refresh().unwrap().0;
         assert!(shown.conflicts().is_empty());
         branches
-            .merge_branch(source, Some(&choices), Some(shown.digest()), None)
+            .ref_transaction()
+            .unwrap()
+            .land(choices.clone(), None)
             .unwrap();
         assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 12);
         assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
@@ -297,7 +299,7 @@ fn signed(insert: bool, lost: bool) {
         edit(&w.author, |d| d.delete(w.parts[1]));
     }
     let refs = w.author.branches().ref_transaction().unwrap();
-    let shown = refs.preview_merge(source, None).unwrap();
+    let shown = refs.review(source).unwrap();
     let plan = refs
         .plan_signed_merge(&shown, [9; 32], w.parts[2].id(), Sign {}, |d, _| {
             if insert {
@@ -363,7 +365,7 @@ fn a_signed_action_cannot_edit_a_landed_row_under_another_subject() {
     let row = publish(&w, &w.author, 7).unwrap();
     w.author.branches().switch(MAIN).unwrap();
     let refs = w.author.branches().ref_transaction().unwrap();
-    let shown = refs.preview_merge(source, None).unwrap();
+    let shown = refs.review(source).unwrap();
     let plan = refs.plan_signed_merge(&shown, [1; 32], w.parts[2].id(), Sign {}, |d, _| {
         d.set(row, Chunk::GAP, 21)
     });
@@ -389,7 +391,7 @@ fn an_explicit_deletion_still_needs_the_original_subjects_write_right() {
     assert!(supplier.branches().cherry_pick(deletion).is_err());
     assert!(supplier
         .branches()
-        .merge_branch(source, None, None, None)
+        .merge_branch(source, None, None)
         .is_err());
     assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
 }

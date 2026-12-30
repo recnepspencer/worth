@@ -246,7 +246,7 @@ pub fn code<R>(class: &str, attempted: Result<R, &'static str>) -> Result<String
 /// it fast-forwards, or is up to date, is a fact of the commit graph, whose
 /// heads twins mint apart, so it is left out with the plan's digest.
 pub fn preview(reader: &Session<Gov>, source: BranchId) -> String {
-    let review = match reader.branches().preview_merge(source, None) {
+    let review = match reader.branches().review(source) {
         Ok(review) => review,
         Err(refused) => return format!("refused {}", refused.spec().code),
     };

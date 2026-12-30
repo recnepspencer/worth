@@ -9,9 +9,7 @@ type Runs = Vec<(&'static str, u64)>;
 
 /// The shapes a candidate of `review`, as chosen, would land.
 fn tried(review: &MergeReview<Drives>, rig: Rig) -> [Option<u64>; 2] {
-    review
-        .with_candidate(&review.resolutions(), |head| shapes(head, rig))
-        .unwrap()
+    review.with_candidate(|head| shapes(head, rig)).unwrap()
 }
 
 #[test]
@@ -22,16 +20,14 @@ fn review_candidate_and_landing_run_an_affected_producer_once_together() {
         let work = w.diverged(300);
         let landed = [Some(2 * WIDTH), Some(600)];
 
-        let review = w.s.branches().preview_merge(work, None).unwrap();
+        let review = w.s.branches().review(work).unwrap();
         assert_eq!(w.ran.take(), driven_by(300), "{at}");
         for _ in 0..2 {
             assert_eq!(tried(&review, w.rig), landed);
         }
         assert_eq!(w.shapes(), [Some(2 * WIDTH), Some(2 * TRAVEL)]);
         let digest = Some(review.digest());
-        (w.s.branches())
-            .merge_branch(work, None, digest, None)
-            .unwrap();
+        (w.s.branches()).merge_branch(work, digest, None).unwrap();
         assert_eq!(w.shapes(), landed);
         assert_eq!(w.ran.take(), [], "already run for the review: {at}");
 
@@ -49,9 +45,7 @@ fn review_candidate_and_landing_run_an_affected_producer_once_together() {
 fn a_merge_landed_unreviewed_runs_an_affected_producer_once() {
     let w = World::new(1, 0);
     let work = w.diverged(300);
-    (w.s.branches())
-        .merge_branch(work, None, None, None)
-        .unwrap();
+    (w.s.branches()).merge_branch(work, None, None).unwrap();
     assert_eq!(w.ran.take(), driven_by(300));
     assert_eq!(w.shapes(), [Some(2 * WIDTH), Some(600)]);
 }
@@ -91,26 +85,22 @@ fn a_moved_head_is_settled_from_its_own_rows() {
     let w = World::new(1, 0);
     let branches = w.s.branches();
     let work = w.diverged(300);
-    let review = branches.preview_merge(work, None).unwrap();
+    let review = branches.review(work).unwrap();
     let stale: ApprovalDigest = review.digest();
     w.set(work, WIDTH, 400);
     w.ran.take();
-    assert!(branches
-        .merge_branch(work, None, Some(stale), None)
-        .is_err());
-    let review = branches.preview_merge(work, None).unwrap();
+    assert!(branches.merge_branch(work, Some(stale), None).is_err());
+    let review = branches.review(work).unwrap();
     assert_eq!(tried(&review, w.rig), [Some(2 * WIDTH), Some(800)]);
     assert_eq!(w.ran.take(), driven_by(400));
 
     let stale = review.digest();
     let other = rig(&w.s, SCOPE, 0);
     w.ran.take();
-    let refused = review.with_candidate(&review.resolutions(), |head| shapes(head, w.rig));
+    let refused = review.with_candidate(|head| shapes(head, w.rig));
     assert!(refused.is_err());
-    assert!(branches
-        .merge_branch(work, None, Some(stale), None)
-        .is_err());
-    branches.merge_branch(work, None, None, None).unwrap();
+    assert!(branches.merge_branch(work, Some(stale), None).is_err());
+    branches.merge_branch(work, None, None).unwrap();
     assert_eq!(w.ran.take(), driven_by(400));
     assert_eq!(w.shapes(), [Some(2 * WIDTH), Some(800)]);
     let pin = w.s.pin().unwrap();
@@ -125,13 +115,13 @@ fn a_changed_choice_runs_only_what_reads_it() {
     let work = branches.create("work").unwrap();
     w.set(work, 8, 300);
     w.set(MAIN, 7, TRAVEL);
-    let blocked = branches.preview_merge(work, None).unwrap();
+    let blocked = branches.review(work).unwrap();
     let [conflict] = blocked.field_conflicts() else {
         panic!("only the width is disputed")
     };
     let chosen = |side| {
-        let mut choices = blocked.resolutions();
-        blocked.choose(&mut choices, conflict, side).unwrap();
+        let mut choices = blocked.clone();
+        choices.choose(conflict, side).unwrap();
         choices
     };
     let ([source, target], mut last) = ([Side::Source, Side::Target].map(chosen), None);
@@ -147,17 +137,19 @@ fn a_changed_choice_runs_only_what_reads_it() {
         // The travel still reads 300, from a settings row that differs.
         (&target, 7, vec!["project", "project"]),
     ] {
-        let review = branches.preview_merge(work, Some(choices)).unwrap();
+        let review = choices.clone().refresh().unwrap().0;
         let seen = tried(&review, w.rig);
         assert_eq!(seen, [Some(2 * width), Some(600)]);
         let taken = w.ran.take();
         let names: Vec<_> = taken.into_iter().map(|(name, _)| name).collect();
         assert_eq!(names, ran, "width {width}");
-        last = Some((choices, review.digest(), seen));
+        last = Some((review, seen));
     }
-    let (choices, digest, seen) = last.unwrap();
+    let (choices, seen) = last.unwrap();
     branches
-        .merge_branch(work, Some(choices), Some(digest), None)
+        .ref_transaction()
+        .unwrap()
+        .land(choices.clone(), None)
         .unwrap();
     assert_eq!((w.shapes(), w.ran.take()), (seen, vec![]));
 }
@@ -185,13 +177,13 @@ fn reviewed_by_outsider(hidden: u64, owned: bool) -> ([Option<u64>; 2], Vec<u64>
     w.set(work, WIDTH, 300);
     rig(&w.s, SCOPE, 0);
     if owned {
-        branches.preview_merge(work, None).unwrap();
+        branches.review(work).unwrap();
     }
     w.ran.take();
 
-    let review = outsider.branches().preview_merge(work, None).unwrap();
+    let review = outsider.branches().review(work).unwrap();
     let (shown, dimensions) = review
-        .with_candidate(&review.resolutions(), |head| {
+        .with_candidate(|head| {
             assert!(head.produced::<Shape, _>(secret.features[1]).is_err());
             let dimensions = head.query_all(Dimensions)?;
             let values = dimensions
@@ -206,7 +198,7 @@ fn reviewed_by_outsider(hidden: u64, owned: bool) -> ([Option<u64>; 2], Vec<u64>
     ran.retain(|(_, value)| *value != hidden);
 
     // The landing takes the hidden rows as they are, whoever reviewed them.
-    branches.merge_branch(work, None, None, None).unwrap();
+    branches.merge_branch(work, None, None).unwrap();
     let pin = w.s.pin().unwrap();
     assert_eq!(w.shapes(), [Some(2 * WIDTH), Some(600)]);
     let landed = [Some(2 * WIDTH), Some(2 * hidden)];
@@ -254,18 +246,18 @@ fn any_history_of_edits_and_merges_shows_what_its_rows_say() {
                 let branch = if at == ours { MAIN } else { work };
                 set(&w.s, branch, rigs[of], width, travel);
                 if next(3) == 0 {
-                    branches.preview_merge(work, None).unwrap();
+                    branches.review(work).unwrap();
                 }
             }
             let mut merged = side;
             merged[ours / 2][ours % 2] = main[ours / 2][ours % 2];
             let expected = merged.map(|values| values.map(|value| Some(2 * value)));
             if next(2) == 0 {
-                let review = branches.preview_merge(work, None).unwrap();
+                let review = branches.review(work).unwrap();
                 assert!(review.conflicts().is_empty());
                 assert_eq!(rigs.map(|rig| tried(&review, rig)), expected);
             }
-            branches.merge_branch(work, None, None, None).unwrap();
+            branches.merge_branch(work, None, None).unwrap();
             main = merged;
             let pin = w.s.pin().unwrap();
             let shown = rigs.map(|rig| shapes(&pin, rig).unwrap());

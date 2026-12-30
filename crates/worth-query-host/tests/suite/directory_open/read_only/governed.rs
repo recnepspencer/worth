@@ -129,18 +129,13 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
             };
             let branches = session.branches().governed(intent.clone(), None);
             branches.switch(target).unwrap();
-            let review = branches.preview_merge(source, None).unwrap();
-            let mut choices = review.resolutions();
-            review
-                .choose(&mut choices, &review.field_conflicts()[0], Side::Source)
+            let review = branches.review(source).unwrap();
+            let mut choices = review.clone();
+            choices
+                .choose(&review.field_conflicts()[0], Side::Source)
                 .unwrap();
-            let digest = branches
-                .preview_merge(source, Some(&choices))
-                .unwrap()
-                .digest();
-            branches
-                .save_merge_review_choices(source, &choices, digest)
-                .unwrap();
+            let digest = choices.clone().refresh().unwrap().0.digest();
+            branches.save_merge_review_choices(&choices).unwrap();
             home.checkpoint().unwrap();
             unchanged(path, || {
                 let snapshot = reader(path);

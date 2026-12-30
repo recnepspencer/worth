@@ -131,6 +131,6 @@ fn a_merge_places_occurrences_by_the_summary_it_brings() {
     edit(&s, |w| instantiate(w, assembly, 1, bolt)).unwrap();
     assert!(meeting(&s, 108.0, 0.5).is_empty());
     // Neither side held the occurrence at the size the merge gives it.
-    s.branches().merge_branch(fork, None, None, None).unwrap();
+    s.branches().merge_branch(fork, None, None).unwrap();
     assert_eq!(meeting(&s, 108.0, 0.5), [1]);
 }

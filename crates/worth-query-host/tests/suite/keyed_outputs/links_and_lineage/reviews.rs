@@ -20,7 +20,7 @@ fn hidden(w: &World, branch: BranchId) {
 }
 
 fn empty_review(w: &World, branch: BranchId) {
-    let review = w.s.branches().preview_merge(branch, None).unwrap();
+    let review = w.s.branches().review(branch).unwrap();
     assert!(review.conflicts().is_empty(), "{review:?}");
     assert_eq!(review.landed(), Some([].as_slice()));
     assert_eq!(review.landed_edges(), Some([].as_slice()));
@@ -35,7 +35,7 @@ fn a_hidden_divergent_birth_is_private_until_admission() {
         w.s.branches().switch(MAIN).unwrap();
         w.mode(1).unwrap();
         if different {
-            let preview = w.s.branches().preview_merge(b, None);
+            let preview = w.s.branches().review(b);
             assert!(matches!(
                 preview,
                 Err(Error::Relational(ref e))
@@ -43,7 +43,7 @@ fn a_hidden_divergent_birth_is_private_until_admission() {
             ));
         }
         hidden(&w, b);
-        let result = w.s.branches().merge_branch(b, None, None, None);
+        let result = w.s.branches().merge_branch(b, None, None);
         assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
     }
 }
@@ -120,7 +120,7 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
             }
         }
         if duplicate {
-            let preview = w.s.branches().preview_merge(b, None);
+            let preview = w.s.branches().review(b);
             assert!(matches!(
                 preview,
                 Err(Error::Relational(ref e))
@@ -129,7 +129,7 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
         }
         manifest_hidden(&w, b, false);
         assert!(matches!(
-            w.s.branches().merge_branch(b, None, None, None),
+            w.s.branches().merge_branch(b, None, None),
             Err(Error::Authz(_))
         ));
     }
@@ -140,7 +140,7 @@ fn manifest_hidden(w: &World, b: BranchId, retracts: bool) {
     let now = w.s.pin().unwrap();
     assert!(now.exists(w.owner).unwrap() && now.exists(w.order).unwrap());
     assert!(!now.exists(w.manifest).unwrap());
-    let review = w.s.branches().preview_merge(b, None).unwrap();
+    let review = w.s.branches().review(b).unwrap();
     assert!(review.conflicts().is_empty(), "{review:?}");
     assert_eq!(review.landed().unwrap().len(), usize::from(retracts));
     assert_eq!(
@@ -169,15 +169,15 @@ fn restoring_a_manifest_does_not_reinstate_a_hidden_reservation() {
         .unwrap();
     w.mode(0).unwrap();
     deny(&w, b"account", GrantTarget::Entity(w.owner.id()));
-    let review = w.s.branches().preview_merge(b, None).unwrap();
-    let mut choices = review.resolutions();
+    let review = w.s.branches().review(b).unwrap();
+    let mut choices = review.clone();
     assert!(!review.conflicts().is_empty());
     for c in review.lifecycle_conflicts() {
-        review
-            .choose_lifecycle(&mut choices, c, worth_query_host::Side::Source)
+        choices
+            .choose_lifecycle(c, worth_query_host::Side::Source)
             .unwrap();
     }
-    let review = w.s.branches().preview_merge(b, Some(&choices)).unwrap();
+    let review = choices.clone().refresh().unwrap().0;
     assert_eq!(review.landed_of::<Manifest>().unwrap().len(), 1);
     assert_eq!(review.landed_edges(), Some([].as_slice()));
 }
@@ -225,7 +225,7 @@ fn reservation_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Sh
     relocate(SCOPE);
     deny(&w, b"old scope", GrantTarget::Scope(scope));
     assert!(w.s.pin().unwrap().exists(w.owner).unwrap());
-    let review = w.s.branches().preview_merge(b, None).unwrap();
+    let review = w.s.branches().review(b).unwrap();
     let reservation = worth_query_host::LandedEdge {
         from: w.manifest.id(),
         relation: "shipping.reserved",
@@ -315,7 +315,7 @@ fn split_preview(hidden_modes: &[u64]) -> worth_query_host::MergeReview<Shipping
     }
     relocate(SCOPE);
     deny(&w, b"old scope", GrantTarget::Scope(scope));
-    w.s.branches().preview_merge(b, None).unwrap()
+    w.s.branches().review(b).unwrap()
 }
 
 #[test]
@@ -359,5 +359,5 @@ fn shared_birth_preview(hidden_live: bool) -> worth_query_host::MergeReview<Ship
     .and_then(Acted::executed)
     .unwrap();
     deny(&w, b"hidden owner", GrantTarget::Scope(scope));
-    w.s.branches().preview_merge(b, None).unwrap()
+    w.s.branches().review(b).unwrap()
 }

@@ -1,0 +1,10 @@
+error[E0596]: cannot borrow `*review` as mutable, as it is behind a `&` reference
+ --> tests/suite/ui/merge_shared_choice.rs:5:13
+  |
+5 |     let _ = review.choose(conflict, Side::Target);
+  |             ^^^^^^ `review` is a `&` reference, so it cannot be borrowed as mutable
+  |
+help: consider changing this to be a mutable reference
+  |
+4 | fn shared<P: WorthProgram>(review: &mut MergeReview<P>, conflict: &FieldConflict) {
+  |                                     +++

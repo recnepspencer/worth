@@ -79,7 +79,7 @@ fn previewed(hidden_edit: bool) -> String {
     );
     gov.grant(&deny).unwrap();
     rig.shared.seen.lock().unwrap().clear();
-    let shown = branches.preview_merge(source, None);
+    let shown = branches.review(source);
     let shown = shown.unwrap();
     let seen = seen_by_layout(&rig);
     format!(

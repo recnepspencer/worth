@@ -282,18 +282,10 @@ impl Staging {
     }
 
     /// The reviewer's approval of merging `intake` into `MAIN` as it would
-    /// land under `resolutions`.
-    pub fn approve(
-        &self,
-        intake: BranchId,
-        resolutions: Option<&worth_query_host::MergeResolutions<Desk>>,
-    ) -> Test<Approval> {
+    /// land before manual choices.
+    pub fn approve(&self, intake: BranchId) -> Test<Approval> {
         let rev = self.session(self.rev)?;
-        let review = self
-            .w
-            .jobs
-            .intakes()
-            .preview_land(&rev, intake, resolutions)?;
+        let review = self.w.jobs.intakes().preview_land(&rev, intake)?;
         Ok(rev.branches().approve(review.proposal())?)
     }
 

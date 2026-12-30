@@ -95,19 +95,21 @@ fn a_parcel_a_chosen_side_kept_stays_apart_from_its_drafted_keeper() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(1, "l=l more=x")]).unwrap();
         let held = w.parcel(1, "l");
-        let review = w.s.branches().preview_merge(draft, None).unwrap();
-        let mut choices = review.resolutions();
+        let review = w.s.branches().review(draft).unwrap();
+        let mut choices = review.clone();
         let conflict = review
             .field_conflicts()
             .iter()
             .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[1]))
             .unwrap();
-        review.choose(&mut choices, conflict, Keep::Target).unwrap();
-        let preview = w.s.branches().preview_merge(draft, Some(&choices)).unwrap();
+        choices.choose(conflict, Keep::Target).unwrap();
+        let preview = choices.clone().refresh().unwrap().0;
         assert!(preview.conflicts().is_empty());
         let merged =
             w.s.branches()
-                .merge_branch(draft, Some(&choices), None, None);
+                .ref_transaction()
+                .unwrap()
+                .land(choices.clone(), None);
         merged.unwrap();
         assert_eq!(w.now(right), [format!("{shelf}/{key}")]);
         assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));
@@ -129,19 +131,21 @@ fn a_parcel_a_chosen_side_kept_stays_when_the_draft_dropped_what_it_became() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(1, "l=l more=x")]).unwrap();
         let held = w.parcel(1, "l");
-        let review = w.s.branches().preview_merge(draft, None).unwrap();
-        let mut choices = review.resolutions();
+        let review = w.s.branches().review(draft).unwrap();
+        let mut choices = review.clone();
         let conflict = review
             .field_conflicts()
             .iter()
             .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[1]))
             .unwrap();
-        review.choose(&mut choices, conflict, Keep::Target).unwrap();
-        let preview = w.s.branches().preview_merge(draft, Some(&choices)).unwrap();
+        choices.choose(conflict, Keep::Target).unwrap();
+        let preview = choices.clone().refresh().unwrap().0;
         assert!(preview.conflicts().is_empty());
         let merged =
             w.s.branches()
-                .merge_branch(draft, Some(&choices), None, None);
+                .ref_transaction()
+                .unwrap()
+                .land(choices.clone(), None);
         merged.unwrap();
         assert!(w.now(right).is_empty());
         assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));

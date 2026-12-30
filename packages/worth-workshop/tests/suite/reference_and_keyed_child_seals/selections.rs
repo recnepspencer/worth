@@ -62,16 +62,17 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
         d.relate::<Selected>(id, b)
     })?;
     let replacement = s.pin()?.commit();
-    let review = branches.preview_merge(fork, None)?;
+    let review = branches.review(fork)?;
     let [conflict] = review.field_conflicts() else {
         return Err("expected one pointer conflict".into());
     };
     assert_eq!(conflict.is(Selection::SELECTED), Some(id));
-    let mut choices = review.resolutions();
-    review.choose(&mut choices, conflict, Side::Source)?;
-    assert!(review.with_candidate(&choices, |p| p.row(id)).is_err());
+    let mut choices = review.clone();
+    choices.choose(conflict, Side::Source)?;
+    assert!(choices.with_candidate(|p| p.row(id)).is_err());
     assert!(branches
-        .merge_branch(fork, Some(&choices), None, None)
+        .ref_transaction()?
+        .land(choices.clone(), None)
         .is_err());
     assert!(branches.revert_commit(birth).is_err());
     assert_eq!(s.pin()?.commit(), replacement);

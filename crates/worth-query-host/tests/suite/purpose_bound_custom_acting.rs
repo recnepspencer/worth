@@ -240,10 +240,10 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
         VaultAbility::Resolve.ability(),
     );
     let scoped = home.session(who).unwrap().with_purpose(Some(PURPOSE));
-    let review = scoped.branches().preview_merge(feature, None).unwrap();
+    let review = scoped.branches().review(feature).unwrap();
     assert_eq!(review.field_conflicts().len(), 1);
-    let mut resolutions = review.resolutions();
-    let refused = review.choose(&mut resolutions, &review.field_conflicts()[0], Side::Source);
+    let mut resolutions = review.clone();
+    let refused = resolutions.choose(&review.field_conflicts()[0], Side::Source);
     assert!(
         matches!(
             refused,
@@ -288,7 +288,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
 
     let ticket = [9; 32];
     let refs = pub_session.branches().ref_transaction().unwrap();
-    let shown = refs.preview_merge(source, None).unwrap();
+    let shown = refs.review(source).unwrap();
     let plan = refs
         .plan_signed_merge(&shown, ticket, order.id(), AuthorizeMerge {}, |d, _| {
             d.set(order, Order::APPROVED, true)

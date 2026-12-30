@@ -49,20 +49,22 @@ fn landing_another_resolution_than_the_one_inspected_reruns_the_disputed_reading
     w.set(MAIN, 0, 20);
     w.set(w.work, 0, 10);
     let branches = w.maker.branches();
-    let review = branches.preview_merge(w.work, None).unwrap();
+    let review = branches.review(w.work).unwrap();
     let choose = |side| {
-        let mut choices = review.resolutions();
+        let mut choices = review.clone();
         let field = &review.field_conflicts()[0];
-        review.choose(&mut choices, field, side).unwrap();
+        choices.choose(field, side).unwrap();
         choices
     };
     let inspect = |side| {
-        let total = review.with_candidate(&choose(side), |head| w.ran.previewed(head, &w.ids));
+        let total = choose(side).with_candidate(|head| w.ran.previewed(head, &w.ids));
         (total.unwrap(), w.ran.take())
     };
     assert_eq!(inspect(Side::Source), (113, vec![0, 1, 2, TOTAL]));
     branches
-        .merge_branch(w.work, Some(&choose(Side::Target)), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(choose(Side::Target), None)
         .unwrap();
     assert_eq!(w.read(), (413, vec![0, TOTAL]));
 }
@@ -77,10 +79,8 @@ fn a_row_entering_a_previewed_predicate_reruns_it() {
         };
         let reading = Reading::for_rows(b"twos", &[]).with_queries();
         w.set(w.work, 0, 2);
-        let review = w.maker.branches().preview_merge(w.work, None).unwrap();
-        let shown = review.with_candidate(&review.resolutions(), |head| {
-            head.produce::<Total>(reading, twos)
-        });
+        let review = w.maker.branches().review(w.work).unwrap();
+        let shown = review.with_candidate(|head| head.produce::<Total>(reading, twos));
         assert_eq!((shown.unwrap(), w.ran.take()), (2, vec![TOTAL]));
         w.set(MAIN, 2, if enters { 2 } else { 7 });
         w.merge();
@@ -119,8 +119,8 @@ fn adoption_follows_the_modelled_release_reads_and_posture() {
         let row = [w.ids[0].id()];
         let area = |r: &Confined<'_, Mill>| w.ran.area(r, (0, w.ids[0]));
         w.set(w.work, 0, 10);
-        let review = w.maker.branches().preview_merge(w.work, None).unwrap();
-        let shown = review.with_candidate(&review.resolutions(), |head| {
+        let review = w.maker.branches().review(w.work).unwrap();
+        let shown = review.with_candidate(|head| {
             let shown = head.produce::<Area>(of_area(w.ids[0], &row), area)?;
             if released == 0 {
                 w.set(MAIN, 2, 30);

@@ -34,6 +34,25 @@ pub struct ApprovalReadiness {
     pub approvals: Vec<(RuleId, ApprovalProgress)>,
 }
 impl Home {
+    /// Re-evaluate a merge using the issuing publication's edits and terms.
+    pub fn refresh_merge(
+        &self,
+        proposal: &crate::ApprovalProposal,
+        reader: Reader,
+        choices: &Resolutions,
+        work: &Work,
+    ) -> Result<(MergeLanding, ApprovalReadiness), Error> {
+        let (pair, _) = proposal.merge_source()?;
+        let publication = proposal.publication()?;
+        self.review_merge(
+            pair,
+            choices,
+            (reader, reader.principal()),
+            publication,
+            work,
+        )
+    }
+
     /// What merging `source` into `target` by the plan `resolutions` would land as `reader`
     /// observes it, and how ready it is for `lander` to land now as `reader` may know it, worked
     /// out together on one root. A target under no policy is ready with nothing to report. A
@@ -51,6 +70,16 @@ impl Home {
         let root = self.root()?;
         let views = self.views_of(&root, BranchMergePair { target, source }, reader)?;
         self.release_after(ReleaseFence::Views(&[&views.0, &views.1]), None, || {
+            // A refreshed review retains the original publication edits.
+            // Recheck access to their branches even without the builder.
+            for edit in publication.edits.iter() {
+                if let worth_authz::PublicationEdit::Share { branch, .. } = edit {
+                    views
+                        .0
+                        .answer_on(*branch)?
+                        .require_on_branch(Ability::Enter)?;
+                }
+            }
             let seen = Some((reader, &views));
             let mut reviewed = self.reviewed(
                 (&pass, work),

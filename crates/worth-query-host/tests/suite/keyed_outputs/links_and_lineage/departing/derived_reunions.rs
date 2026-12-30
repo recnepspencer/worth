@@ -245,14 +245,15 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
         .and_then(Acted::executed)
         .unwrap();
 
-    let review = branches.preview_merge(side, None).unwrap();
+    let review = branches.review(side).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
     review
-        .with_candidate(&choices, |v| check(v, input, &root, &expected, links))
+        .with_candidate(|v| check(v, input, &root, &expected, links))
         .unwrap();
     branches
-        .merge_branch(side, Some(&choices), Some(review.digest()), None)
+        .ref_transaction()
+        .unwrap()
+        .land(review, None)
         .unwrap();
     check(&session.pin().unwrap(), input, &root, &expected, links).unwrap();
     home.checkpoint().unwrap();

@@ -257,20 +257,14 @@ impl World {
 
     /// The total a merge of the work branch would show, with what ran.
     fn review(&self) -> (i64, Vec<usize>) {
-        let review = self
-            .maker
-            .branches()
-            .preview_merge(self.work, None)
-            .unwrap();
-        let total = review.with_candidate(&review.resolutions(), |head| {
-            self.ran.previewed(head, &self.ids)
-        });
+        let review = self.maker.branches().review(self.work).unwrap();
+        let total = review.with_candidate(|head| self.ran.previewed(head, &self.ids));
         (total.unwrap(), self.ran.take())
     }
 
     fn merge(&self) {
         let branches = self.maker.branches();
-        branches.merge_branch(self.work, None, None, None).unwrap();
+        branches.merge_branch(self.work, None, None).unwrap();
     }
 
     fn set(&self, branch: BranchId, at: usize, side: i64) {

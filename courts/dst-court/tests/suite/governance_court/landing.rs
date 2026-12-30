@@ -154,9 +154,7 @@ fn preview(hiding: bool) -> Landed {
         .and_then(Acted::executed)
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");
-    let review = (session.branches())
-        .preview_merge(review, None)
-        .expect("previews");
+    let review = (session.branches()).review(review).expect("previews");
     Landed {
         rows: review.landed_values().expect("no conflict").to_vec(),
         edges: review.landed_edges().expect("no conflict").to_vec(),

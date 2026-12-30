@@ -106,7 +106,7 @@ fn refused(
                 .collect::<Vec<_>>()
         })
     ));
-    let review = session.branches().preview_merge(fork, None).unwrap();
+    let review = session.branches().review(fork).unwrap();
     answers.push(format!(
         "{:?} {:?} {} {} {:?} {:?} {:?}",
         review.conflicts(),

@@ -63,7 +63,7 @@ fn a_merge_review_unfiled_at_release_is_withheld() {
         (drawn, feature)
     };
     let review = |((_, _, reader, (_, _, doc)), feature): &(Drawn, _)| {
-        let review = reader.branches().preview_merge(*feature, None)?;
+        let review = reader.branches().review(*feature)?;
         let landed = review.landed_values().unwrap_or_default();
         Ok(landed.iter().any(|row| row.entity == doc.id()))
     };

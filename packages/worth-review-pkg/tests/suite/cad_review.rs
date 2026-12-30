@@ -154,7 +154,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         .iter()
         .all(|row| row.kind == ConflictKind::BothModified && row.row == Some("cad.part")));
     assert!(matches!(
-        candidate.seal(&main),
+        candidate.seal(),
         Err(Error::Unresolved { remaining: 2 })
     ));
     candidate.resolve(b.id(), Side::Target).unwrap();
@@ -179,7 +179,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     );
     candidate.resolve(c.id(), Side::Source).unwrap();
     candidate.save(&main).unwrap();
-    let digest = candidate.seal(&main).unwrap();
+    let digest = candidate.seal().unwrap();
     assert_eq!(candidate.sealed(), Some(digest));
     assert!(matches!(candidate.approve(&main), Err(Error::SelfApproval)));
     assert!(matches!(candidate.merge(&main), Err(Error::NotApproved)));
@@ -259,7 +259,7 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
     assert_eq!(candidate.source(), review);
     candidate.resolve(a.id(), Side::Source).unwrap();
-    candidate.seal(&main).unwrap();
+    candidate.seal().unwrap();
     candidate.approve(&reviewer).unwrap();
     side.act::<Edit, _>(Run::Fresh, side.principal(), None, |w| w.set(a, Part::Y, 9))
         .and_then(Acted::executed)

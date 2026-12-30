@@ -73,8 +73,8 @@ fn check_retirement(retire_root: bool) {
     let fork = diverge(&editor, Some(SCOPE), retire_root);
     let branches = editor.branches();
     let before = editor.pin().unwrap().commit();
-    let preview = branches.preview_merge(fork, None);
-    missing_replacement(branches.merge_branch(fork, None, None, None));
+    let preview = branches.review(fork);
+    missing_replacement(branches.merge_branch(fork, None, None));
     assert_eq!(before, editor.pin().unwrap().commit());
     missing_replacement(preview);
 }
@@ -113,14 +113,14 @@ fn limited_review(scope: Option<ScopeKey>) -> MergeReview<Checked> {
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(fork, None)
+        .review(fork)
         .unwrap();
     assert_eq!(
         *subjects.lock().unwrap(),
         [review.landed().unwrap()[0].entity]
     );
     if scope.is_some() {
-        missing_replacement(editor.branches().preview_merge(fork, None));
+        missing_replacement(editor.branches().review(fork));
     }
     review
 }

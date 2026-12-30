@@ -94,23 +94,22 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
         .unwrap();
     // A fork carries the branch grants of its source as they stand.
     let feature = feature(&editor);
-    refused(viewer.branches().preview_merge(feature, None));
-    let review = merger.branches().preview_merge(feature, None).unwrap();
+    refused(viewer.branches().review(feature));
+    let review = merger.branches().review(feature).unwrap();
     refused(merger.branches().approve(review.proposal()));
     let approval = approver.branches().approve(review.proposal()).unwrap();
     assert_eq!(approval.approver(), approver.principal());
     let other = merger.branches().create("other").unwrap();
-    let misapplied =
-        merger
-            .branches()
-            .merge_branch(other, None, Some(review.digest()), Some(&approval));
+    let misapplied = merger
+        .branches()
+        .merge_branch(other, Some(review.digest()), Some(&approval));
     assert!(
         misapplied.is_err(),
         "an approval counts for its own plan only"
     );
     merger
         .branches()
-        .merge_branch(feature, None, Some(review.digest()), Some(&approval))
+        .merge_branch(feature, Some(review.digest()), Some(&approval))
         .unwrap();
 }
 

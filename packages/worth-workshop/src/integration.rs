@@ -102,10 +102,7 @@ impl PurchaseDesk {
         reviewer: &Session<Workshop>,
         intake: BranchId,
     ) -> Result<MergeReview<Workshop>, Error> {
-        Ok(self
-            .ingress()
-            .intakes()
-            .preview_land(reviewer, intake, None)?)
+        Ok(self.ingress().intakes().preview_land(reviewer, intake)?)
     }
 
     /// `approver`'s approval of landing `intake` exactly as `review` showed.
@@ -122,14 +119,13 @@ impl PurchaseDesk {
     pub fn land(
         &self,
         lander: &Session<Workshop>,
-        intake: BranchId,
+        review: MergeReview<Workshop>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
-        let plan = (intake, None);
         Ok(self
             .ingress()
             .intakes()
-            .land(PRICE_INTAKES, lander, plan, approval)?)
+            .land(PRICE_INTAKES, lander, review, approval)?)
     }
 
     /// `reviewer` rejects `intake`: it is retired and lands nothing.

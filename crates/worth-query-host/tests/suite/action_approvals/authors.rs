@@ -69,7 +69,7 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
         .unwrap();
     r.author
         .branches()
-        .merge_branch(source, None, None, None)
+        .merge_branch(source, None, None)
         .unwrap();
     let merged = r.author.pin().unwrap().commit();
     (r, merged, replay)
