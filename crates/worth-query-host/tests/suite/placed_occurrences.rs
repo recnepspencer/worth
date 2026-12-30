@@ -110,23 +110,17 @@ pub struct Volumes;
 pub struct Readiness;
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.solve", evaluation = fresh, output = bool, reads(Definition), required,
-    emits(SolidState, StateOf))]
+#[worth(producer = "fleet.solve", subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
 pub struct Solve;
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.place", evaluation = fresh, output = bool, reads(Occurrence), required,
-    linked(Instantiates, StateOf, SolidState::BOUNDS),
-    linked(Instantiates, StateOf, SolidState::READY),
-    emits(Placed, PlacementOf))]
+#[worth(producer = "fleet.place", subject = Occurrence, output = bool, linked(Instantiates, StateOf, SolidState::BOUNDS), linked(Instantiates, StateOf, SolidState::READY), emits(Placed, PlacementOf), reads(Occurrence::{NUMBER, X}))]
 pub struct Place;
 
 /// Stamps a sheet stating what the placement it shows holds, which itself
 /// follows a solid state.
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.draw", evaluation = fresh, output = bool, reads(Sheet), required,
-    linked(Shows, PlacementOf, Placed::READY),
-    emits(Stamp))]
+#[worth(producer = "fleet.draw", subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
 pub struct Draw;
 
 #[derive(WorthAction)]
@@ -206,7 +200,7 @@ fn cube(x: f64, size: f64) -> SpatialBox<3> {
 
 fn open(disk: &RamDisk) -> Home<Fleet> {
     Home::<Fleet>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Solve, Definition>(|reads, id, rows| {
+        .produce_rows::<Solve>(|reads, id, rows| {
             let recipe = reads.field(id, Definition::RECIPE)?;
             let Some(size) = reads.field(id, Definition::SIZE)? else {
                 return Ok(false);
@@ -225,7 +219,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             rows.link::<StateOf>(state.into(), id.into())?;
             Ok(true)
         })
-        .produce_rows::<Place, Occurrence>(|reads, id, rows| {
+        .produce_rows::<Place>(|reads, id, rows| {
             let bounds =
                 reads.linked_through::<Instantiates, StateOf, _, _>(id, SolidState::BOUNDS)?;
             let ready =
@@ -245,7 +239,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             rows.link::<PlacementOf>(placed.into(), id.into())?;
             Ok(true)
         })
-        .produce_rows::<Draw, Sheet>(|reads, id, rows| {
+        .produce_rows::<Draw>(|reads, id, rows| {
             let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
             let stated = reads.field(id, Sheet::READY)?;
             if ready != Some(stated) {

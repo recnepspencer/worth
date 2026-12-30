@@ -78,7 +78,7 @@ pub struct Shown {
 pub struct Show;
 
 #[derive(WorthProducer)]
-#[worth(producer = "tree.report", evaluation = fresh, output = Vec<i64>, reads(Shown, Entry))]
+#[worth(producer = "tree.report", evaluation = fresh, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
 pub struct Report;
 
 #[derive(WorthAction)]

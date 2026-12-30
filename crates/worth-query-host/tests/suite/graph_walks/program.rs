@@ -45,11 +45,11 @@ pub struct Bridge {
 pub struct EditGraph {}
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node, Link, Tag))]
+#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
 pub struct Degree;
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "graph.label_length", evaluation = fresh, output = u64, reads(Node, Link), memo(Node::LABEL, Node::WEIGHT))]
+#[worth(producer = "graph.label_length", evaluation = fresh, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
 pub struct LabelLength;
 
 worth_program! {

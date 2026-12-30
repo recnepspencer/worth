@@ -16,7 +16,7 @@ use worth_signal::SettledRead;
 use worth_value::PersistentNameId;
 
 /// A writer's output and the disclosure owner its subject's rows share.
-type PoolKey = (SchemaAspectId, EntityId);
+pub(super) type PoolKey = (SchemaAspectId, EntityId);
 
 mod writers;
 pub(in crate::commit) use writers::Writers;
@@ -42,8 +42,8 @@ impl Boundary {
         !self.includes(key.0) || self.running.contains(&key)
     }
 
-    fn keeps(&self, key: PoolKey) -> bool {
-        self.provisional || self.runs(key)
+    pub(super) fn keeps(&self, key: PoolKey) -> bool {
+        crate::kernel::pool_waits(self.provisional, self.runs(key))
     }
 
     /// Keep all departures until the first round of wakes.
@@ -62,9 +62,14 @@ pub(super) fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error
     Ok(owners.first().copied().unwrap_or(subject))
 }
 
-fn may_gain_writer(read: SettledRead<RowKey, RowRegions>) -> bool {
+fn may_gain_writer(schema: &Schema, read: SettledRead<RowKey, RowRegions>) -> bool {
     match read {
-        SettledRead::Row { key, seen, .. } => seen.is_none() || is_lineage_row(&key),
+        SettledRead::Row { key, seen, .. } => {
+            seen.is_none()
+                || is_lineage_row(&key)
+                || schema.emitted_row(&key)
+                || schema.produces(key.aspect())
+        }
         SettledRead::Range { .. } | SettledRead::Node { .. } | SettledRead::Region { .. } => true,
     }
 }
@@ -74,12 +79,13 @@ impl Pending {
     /// can also need the completed part of its own partition.
     pub(in crate::commit) fn boundary(
         &self,
-        schema: &Schema,
+        (tx, work): (&mut Tx, &worth_exec::Work),
         state: &DerivedState,
         rows: &RowSpace,
         (busy, writers): (&GroupSet, &Writers),
         visits: &mut u64,
     ) -> Result<Option<Boundary>, Error> {
+        let schema = &tx.schema.clone();
         if self.outputs.is_empty() {
             return Ok(None);
         }
@@ -91,9 +97,10 @@ impl Pending {
         }
         let mut outputs = BTreeSet::new();
         let mut boundary = Boundary::default();
+        let mut contenders = BTreeMap::new();
         for output in self.unfinished() {
             *visits += 1;
-            let Some((number, d)) = schema.producer(output) else {
+            let Some((_, d)) = schema.producer(output) else {
                 continue;
             };
             if !schema.opens(d.group, &all) {
@@ -119,31 +126,87 @@ impl Pending {
                     }
                     continue;
                 }
-                // An earlier rank can still wake a writer after a miss.
                 let departing = pool.departing.values().flat_map(BTreeMap::keys);
-                let nodes = departing
-                    .filter_map(|&id| state.node_of(crate::derived::Target::root(number, id)));
-                for node in nodes.collect::<BTreeSet<_>>() {
-                    *visits += 1;
-                    if let Some(&(rank, _)) = writers
-                        .partitions
-                        .get(&(d.group, state.partition(node)?))
-                        .and_then(|set| set.first())
-                        && rank < state.item(schema, rows, node)?.0
-                    {
-                        let mut reads = state.graph.recorded_reads(node).map_err(signal)?;
-                        if reads.any(may_gain_writer) {
-                            boundary.running.insert(key);
-                            break;
-                        }
-                    }
+                // An earlier rank can still wake a writer after a miss, even
+                // one that withdrew only provisional rows.
+                let withdrawn = departing.chain(pool.tentative.iter().map(|(_, subject)| subject));
+                contenders.extend(withdrawn.map(|&subject| ((key, subject), false)));
+            }
+        }
+        // Targets never order callbacks. A frozen set can close alongside
+        // its targets, or after them. Propagate holds back to requesters
+        // without delaying any unrelated group that can supply a value.
+        let mut blocked = Vec::new();
+        let mut requesters = BTreeMap::<_, Vec<_>>::new();
+        for &output in &outputs {
+            let Some((_, d)) = schema.producer(output) else {
+                continue;
+            };
+            for &table in &d.targets {
+                let Some(target) = schema.emitter(table) else {
+                    continue;
+                };
+                let Some((_, writer)) = schema.producer(target) else {
+                    continue;
+                };
+                if busy.contains(writer.group)
+                    || !schema.opens(writer.group, &all)
+                    || self.outputs.contains(&target) && !outputs.contains(&target)
+                {
+                    blocked.push(output);
+                } else {
+                    requesters.entry(target).or_default().push(output);
                 }
+            }
+        }
+        while let Some(output) = blocked.pop() {
+            if outputs.remove(&output) {
+                blocked.extend(requesters.remove(&output).unwrap_or_default());
             }
         }
         if outputs.is_empty() {
             return Ok(None);
         }
         boundary.outputs = Some(outputs);
+        // A pending arrival may still wake the opening holder, even
+        // without a departure in this wave. Include both sides of the transfer.
+        self.cohort
+            .ranked_contenders(tx, work, &boundary, writers, &mut contenders)?;
+        for ((key, subject), claim) in contenders {
+            *visits += 1;
+            // The provisional pass can finish the name pool while a
+            // ranked claim is still pending. A newly woken writer in the
+            // same pool holds the claim even at the holder's exact rank.
+            if writers.pools.contains_key(&key) {
+                boundary.running.insert(key);
+                continue;
+            }
+            if boundary.runs(key) {
+                continue;
+            }
+            let Some((number, decl)) = schema.producer(key.0) else {
+                continue;
+            };
+            let Some(at) = rows.placement(subject)? else {
+                continue;
+            };
+            let Some(first) = writers.first(decl.group, at.cluster) else {
+                continue;
+            };
+            let holder = (crate::indexes::rank_of(schema, rows, subject)?, decl.level);
+            let mutable = if claim {
+                false
+            } else if let Some(node) = state.node_of(crate::derived::Target::root(number, subject))
+            {
+                let mut reads = state.graph.recorded_reads(node).map_err(signal)?.peekable();
+                reads.peek().is_none() || reads.any(|read| may_gain_writer(schema, read))
+            } else {
+                true
+            };
+            if crate::kernel::handoff_waits(first, holder, claim, mutable) {
+                boundary.running.insert(key);
+            }
+        }
         Ok(Some(boundary))
     }
 
@@ -156,18 +219,20 @@ impl Pending {
     /// Does this boundary settle a writer's plans or a final departure?
     pub(in crate::commit) fn settles(&mut self, boundary: &Boundary) -> bool {
         let mut visits = 0;
-        let found = self
-            .unfinished()
-            .filter(|&id| boundary.includes(id))
-            .any(|id| {
-                self.for_output(id).any(|(&key, pool)| {
-                    visits += 1;
-                    pool.ranks.keys().any(|&subject| {
+        let found = self.cohort.waiting().any(|w| boundary.includes(w.aspect()))
+            || self
+                .unfinished()
+                .filter(|&id| boundary.includes(id))
+                .any(|id| {
+                    self.for_output(id).any(|(&key, pool)| {
                         visits += 1;
-                        !boundary.waiting.contains(&ownership(subject, key.0))
-                    }) || !boundary.runs(key) && !pool.departing.is_empty()
-                })
-            });
+                        pool.ranks.keys().any(|&subject| {
+                            visits += 1;
+                            !boundary.waiting.contains(&ownership(subject, key.0))
+                        }) || !boundary.runs(key)
+                            && !(pool.departing.is_empty() && pool.tentative.is_empty())
+                    })
+                });
         self.visits += visits;
         found
     }
@@ -226,9 +291,13 @@ impl Pending {
         }
         for (key, mut pool) in pools {
             pool.part(|id| !live.contains(id));
+            pool.tentative.retain(|(id, _)| !live.contains(id));
             let running = boundary.runs(key);
             let keep = boundary.keeps(key);
             let mut later = pool.defer(key.0, boundary);
+            if keep {
+                later.tentative = std::mem::take(&mut pool.tentative);
+            }
             if running && drafted.contains(&key) {
                 later.plans.append(&mut pool.plans);
                 later.reservations = pool.reservations;
@@ -236,10 +305,6 @@ impl Pending {
             } else {
                 // Newly born names must also wait for unconsumed departures.
                 let landed = pool.carry(tx, key, &self.settled)?;
-                // Even a deferred writer must retire a landed name if it drops the row.
-                for id in &landed.rows {
-                    self.fresh.remove(id);
-                }
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }
@@ -266,7 +331,6 @@ impl Pending {
         }
         self.visits += worth_id::usize_to_u64(processed.len());
         for id in processed {
-            self.fresh.remove(&id);
             self.settled.remove(&id);
         }
         if !boundary.provisional {
@@ -277,6 +341,7 @@ impl Pending {
                 .filter(|&output| {
                     boundary.includes(output)
                         && self.for_output(output).next().is_none()
+                        && !self.cohort.pending(output)
                         && !self.awaits_sweep(&tx.schema, output)
                 })
                 .collect();
@@ -412,7 +477,10 @@ impl Pool {
     }
 
     fn is_empty(&self) -> bool {
-        self.plans.is_empty() && self.departing.is_empty() && self.ranks.is_empty()
+        self.plans.is_empty()
+            && self.departing.is_empty()
+            && self.tentative.is_empty()
+            && self.ranks.is_empty()
     }
 
     /// Every row the pool holds or saw depart.

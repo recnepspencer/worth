@@ -64,7 +64,7 @@ const ONE_APPROVAL: QuorumExpr = QuorumExpr::AtLeast {
     action = "vault.authorize_merge",
     writes(Order),
     requires = VaultAbility::Approve,
-    quorum = ONE_APPROVAL
+    branch_quorum = ONE_APPROVAL
 )]
 pub struct AuthorizeMerge {}
 

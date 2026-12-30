@@ -25,11 +25,11 @@ pub struct Body {
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.width", evaluation = fresh, output = i64, reads(Body), required)]
+#[worth(producer = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
 pub struct Width;
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.measure", evaluation = fresh, output = i64, reads(Body))]
+#[worth(producer = "model.measure", evaluation = fresh, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Measure;
 
 worth_part! {
@@ -38,19 +38,19 @@ worth_part! {
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
-    builder.produce::<Width, Body>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
+    builder.produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.height", evaluation = fresh, output = i64, reads(Body), required)]
+#[worth(producer = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
 pub struct Height;
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.total", evaluation = fresh, output = i64, reads(Body))]
+#[worth(producer = "assembly.total", evaluation = fresh, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.offer", evaluation = fresh, output = Vec<u8>, reads(Body))]
+#[worth(producer = "assembly.offer", evaluation = fresh, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Offer;
 
 worth_part! {
@@ -59,7 +59,7 @@ worth_part! {
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-    builder.produce::<Height, Body>(|reads, id| reads.field(id, Body::HEIGHT))
+    builder.produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
 }
 
 worth_program! {

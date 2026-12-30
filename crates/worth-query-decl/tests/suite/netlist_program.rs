@@ -1,5 +1,5 @@
 //! A logic netlist: cells joined by an acyclic drive relation, a placement
-//! aspect and spatially indexed cells, coupled required producers, a
+//! aspect and spatially indexed cells, required producers, a
 //! merge-only report and blob-backed waveforms.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,15 +85,15 @@ pub struct Slack {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.levels", evaluation = fresh, output = Levels, reads(Cell, Drives), memo(Cell::KIND), required, coupled(TimingSlack))]
+#[worth(producer = "netlist.levels", subject = Cell, output = Levels, reads(Cell::KIND), memo(Cell::KIND), outgoing(Drives))]
 pub struct LogicLevels;
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.slack", evaluation = fresh, output = Slack, reads(Cell, Drives), required, coupled(LogicLevels))]
+#[worth(producer = "netlist.slack", subject = Cell, output = Slack, outgoing(Drives))]
 pub struct TimingSlack;
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.merge_report", evaluation = merge_only, output = Slack, reads(Cell))]
+#[worth(producer = "netlist.merge_report", evaluation = merge_only, output = Slack, reads(Cell::KIND))]
 pub struct MergeReport;
 
 #[derive(WorthMultikeyIndex)]
@@ -145,17 +145,15 @@ fn netlist_program_assembles_with_relations_and_aspects() {
 }
 
 #[test]
-fn netlist_producers_declare_evaluation_memo_and_coupled_required_outputs() {
+fn netlist_producers_declare_evaluation_memo_and_required_outputs() {
     let levels = LogicLevels::PRODUCER;
     assert_eq!(levels.evaluation(), Evaluation::Fresh);
     assert!(levels.is_required());
-    assert_eq!(levels.coupled_with(), ["netlist.slack"]);
     assert_eq!(
         levels.memo_footprint().map(|memo| memo.fields().len()),
         Some(1)
     );
     assert_eq!(TimingSlack::PRODUCER.evaluation(), Evaluation::Fresh);
-    assert_eq!(TimingSlack::PRODUCER.coupled_with(), ["netlist.levels"]);
     assert_eq!(MergeReport::PRODUCER.evaluation(), Evaluation::MergeOnly);
     assert_ne!(
         Slack::FINGERPRINT.wire_tag(),

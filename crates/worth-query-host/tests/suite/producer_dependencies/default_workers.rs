@@ -50,15 +50,15 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
     let meeting = overlap.clone();
     let caller = std::thread::current().id();
     let home = Home::<Mail>::builder(RamMedia::new(&disk), config)
-        .produce::<Body, Message>(move |r, id| {
+        .produce::<Body>(move |r, id| {
             if target == 1 {
                 assert_eq!(std::thread::current().id(), caller);
             }
             meeting.meet(target);
             Ok(r.field(id, Message::SIZE)?.to_le_bytes().to_vec())
         })
-        .produce::<Total, Message>(|r, id| Ok(u64::from(r.field(id, Message::SIZE)?)))
-        .produce::<References, Message>(|_, _| Ok(0))
+        .produce::<Total>(|r, id| Ok(u64::from(r.field(id, Message::SIZE)?)))
+        .produce::<References>(|_, _| Ok(0))
         .open()
         .unwrap()
         .0;

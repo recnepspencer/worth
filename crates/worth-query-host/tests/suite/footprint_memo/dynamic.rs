@@ -28,11 +28,11 @@ pub struct Child {
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer="parts.total",evaluation=fresh,output=u64,reads(Node,Link,Child,Vault))]
+#[worth(producer="parts.total", evaluation=fresh, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer="parts.single",evaluation=fresh,output=u64,reads(Node))]
+#[worth(producer="parts.single", evaluation=fresh, output=u64, reads(Node::VALUE))]
 pub struct Single;
 
 #[derive(WorthAction)]

@@ -12,8 +12,7 @@ pub struct Rack {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.load", evaluation = fresh, output = u64, reads(Rack), required,
-        emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE)]
+#[worth(producer = "storage.load", subject = Rack, output = u64, emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, reads(Rack::{HEIGHT, PARCELS}))]
 pub struct Load;
 
 #[derive(WorthAction)]
@@ -37,7 +36,7 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
         .footprint(Rack::HEIGHT, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Load, Rack>(|r, id, rows| {
+        .produce_rows::<Load>(|r, id, rows| {
             let plan = r.field(id, Rack::PARCELS)?;
             stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)
         })
@@ -129,7 +128,7 @@ fn a_lineage_crosses_ranks_in_both_directions() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="storage.resolve",evaluation=fresh,output=u64,reads(Rack,Parcel),required)]
+#[worth(names(ParcelNames), producer="storage.resolve", subject = Rack, output=u64, reads(Rack::{HEIGHT, PARCELS}, Parcel::SHELF))]
 pub struct LocateDonor;
 worth_program! {
     pub struct Donors;
@@ -151,20 +150,19 @@ fn a_late_name_donor_holds_its_readers() {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let observed = calls.clone();
         let home = Home::<Donors>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<LocateDonor, Rack>(move |r, id| {
+            .produce::<LocateDonor>(move |r, id| {
                 if r.field(id, Rack::HEIGHT)? == 2 {
                     r.field(id, Rack::PARCELS)?;
                     if let Some(&name) = armed.get() {
-                        observed
-                            .lock()
-                            .unwrap()
-                            .push(r.resolve_name(name, NameSelection::AllDescendants)?);
+                        observed.lock().unwrap().push(
+                            r.resolve_name::<ParcelNames>(name, NameSelection::AllDescendants)?,
+                        );
                     }
                 }
                 Ok(0)
             })
             .footprint(Rack::HEIGHT, |_| worth_query_decl::Footprint::Keys(vec![1]))
-            .produce_rows::<Load, Rack>(|r, id, rows| {
+            .produce_rows::<Load>(|r, id, rows| {
                 let plan = r.field(id, Rack::PARCELS)?;
                 stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)
             })

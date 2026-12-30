@@ -9,7 +9,7 @@ pub struct Item { pub sku: u64 }
 pub struct Order { pub sku: u64 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.codes", evaluation = fresh, output = u64, reads(Item), memo(Order::SKU))]
+#[worth(producer = "stock.codes", evaluation = fresh, output = u64, memo(Order::SKU), reads(Item::SKU))]
 pub struct Codes;
 
 fn main() {}

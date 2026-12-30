@@ -7,6 +7,7 @@
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
+pub(super) mod declared;
 mod positive_controls;
 mod reach;
 #[test]
@@ -33,10 +34,29 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 131] = [
+const CHECK_ONLY_UI_FILES: [&str; 151] = [
+    "fold_wrong_audience.rs",
+    "approval_declarations.rs",
+    "approval_case_output.rs",
+    "approval_evidence.rs",
     "leaf_field_of_another_row.rs",
     "reduced_over_another_group.rs",
+    "answer_authority.rs",
+    "answer_subject.rs",
+    "spatial_box_of_four_axes.rs",
     "summary_without_eq.rs",
+    "producer_current_as_earlier.rs",
+    "producer_earlier_as_current.rs",
+    "producer_forged_capability.rs",
+    "producer_helper_exceeds_set.rs",
+    "producer_registration_doors.rs",
+    "producer_undeclared_field.rs",
+    "producer_undeclared_history.rs",
+    "producer_undeclared_name.rs",
+    "producer_undeclared_output.rs",
+    "producer_undeclared_probe.rs",
+    "producer_undeclared_relation.rs",
+    "undeclared_target.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
@@ -86,6 +106,7 @@ const CHECK_ONLY_UI_FILES: [&str; 131] = [
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
+    "display_binding.rs",
     "job_without_stop.rs",
     "entry_without_lease.rs",
     "lease_cloned.rs",

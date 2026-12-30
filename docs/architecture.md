@@ -40,6 +40,32 @@ work the same way for every table, including the engine's own system rows.
 | 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
 | 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. Each page frame carries a security header (key scope and version, tenant scope, authenticity class; plaintext and local today) and every digest is domain-tagged. |
 
+### Reference cohorts
+
+A producer’s `targets(T)` declaration requests the identity of a row
+from the required fresh writer of `T`. Assembly groups mutually reachable
+writers. Within a group, no callback may depend on a peer’s value, linked
+input or subject creation. The resulting value graph must be acyclic.
+Identity requests add no value dependency to the inferred plan. A writer
+may run before its target, but its rows stay private until binding.
+
+Settlement collects complete sets as their groups close. A
+pending target keeps its requester frozen while its writer can still
+run. The boundary compares arriving slots with recorded reads of scoped
+unique claims, releases departures, assigns holders and settles name
+plans. Each private digest covers the disclosure owner, table, key
+fingerprint and framed key. A hit must also match the full ownership
+record. Rebuilding unique claims therefore rebuilds the key directory.
+The signal value stores the request, so changing a target’s payload alone
+does not invalidate a requester.
+
+Only the closed batch reaches downstream readers. The field and native
+edge diff share the transaction’s publication fence. When multiple
+writers fail, the first diagnostic in table, subject, output and field
+order that the caller can observe on both heads wins. An entirely hidden
+failure gives the ordinary read denial. Probing an address polls for
+cancellation without debiting the caller for private work.
+
 ### WAL receipts and recovery
 
 Signed merge uses the existing branch lanes and one transaction delta.
@@ -704,25 +730,29 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
   tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
-  subject, canonical input and digest together. By default the `ApprovalDigest` binds the home,
-  branch, action name and version, subject id, canonical input and ordered
-  stored subject fields. Preview, approval and execution require complete
-  subject disclosure before digest comparison. A withheld field and an
+  subject, canonical input and digest together. Every entity quorum names a
+  required case producer with `approves`. The producer runs with confined
+  reads and returns a typed output bound to that call. Preview, approval
+  and execution require complete subject disclosure before digest comparison. A withheld field and an
   absent subject both return `NotFound`. Execution rechecks disclosure at
   commit time. Readiness returns `Unknown` when the subject is withheld or the
   reader cannot see other principals. Hidden approvals never affect that
   reader's counts or discards. `ReadinessReason` distinguishes hidden
   accounts from missing author evidence. Each write reports only the
   submitting principal's vote through `ApprovalOutcome`.
-- **Case approvals.** For an action with a declared case, the digest binds
+- **Case approvals.** The digest binds
   action name and version, subject id, canonical input, case name and
   version, and canonical case output including ordered answer identities.
   The vote account and single-use spend remain scoped to Home and branch.
   Case evaluation runs under the current reader at preview, vote, readiness
   and execution. Each execution attempt walks each referenced answer on
   its transaction root and fences publication to that head. The earliest
-  case or answer deadline bounds the commit. The signed branch publication
-  path keeps its own exact-head authorization.
+  case or answer deadline bounds the commit. For a new execution a changed
+  digest returns `StalePlan` before a step-up challenge or spend. A matching
+  committed receipt still requires current authorization and step-up, but
+  replay never evaluates the post-commit case. Branch publication
+  actions declare `branch_quorum` and use the contribution review. Signed
+  branch publication keeps its own exact-head authorization.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts
@@ -1504,8 +1534,16 @@ equivocation across isolated examinations.
 
 `tools/proof_scope.py` decides which proof tracks a diff must rerun. Lean and
 Quint never read Rust. A Verus kernel reads its module closure. Rust
-conformance runs on every change. `proof-mirror:` line pins are banned:
-proofs are either inline or checked by executable vectors and traces.
+conformance runs on every change. Proofs must run inline or be checked by
+executable vectors and traces. Line pins are banned.
+
+Ranked cohort settlement also selects
+both the relational Verus kernel and the relational Quint track when its
+production boundary, handoff, cohort or terminal settlement code changes.
+The kernel proves the rank and stage comparison, claim judgment and sweep
+obligation. The RankedCohortClose model checks transfers and cleanup in one
+two-rank partition through eight transitions. Its ITF replay compares callback
+order, committed holders and links with real host edits.
 
 ## 5. Structural three-way merge and S8 non-interference
 
@@ -1572,6 +1610,13 @@ proofs are either inline or checked by executable vectors and traces.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
+- `DisplayQuestion<Q>` prepares the worker input on the shown pin through
+  a confined fresh producer. The host compares recorded observations
+  between offers under the same subject and disclosure posture. A carried
+  claim reattaches its witnesses and deadlines to the new offer. Changed
+  inputs drop the obligation and cancel the worker. The signal pool
+  checks the attempt on completion, and the host checks the exact pin and
+  releases the answer under current authority at the deadline fence.
 - Reviewed actions take a `ReviewedHead` from `Shown::head`. Current authority
   gates lookup of a keyed receipt scoped to the branch and reader. Matching
   requests replay before comparing the live head. A changed request conflicts.

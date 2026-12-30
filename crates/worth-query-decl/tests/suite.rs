@@ -25,6 +25,7 @@ mod suite {
     mod expression_filters;
     mod field_indexes;
     mod field_types;
+    mod fold_inputs;
     mod follow_paths;
     mod formula_assembly;
     mod gate_subject_identity;
@@ -43,6 +44,7 @@ mod suite {
     mod projected_reads;
     mod query_access;
     mod query_plan;
+    mod read_capabilities;
     mod reference_posture;
     mod relation_rule_assembly;
     mod relation_rules;

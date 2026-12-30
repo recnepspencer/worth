@@ -86,7 +86,7 @@ pub struct ItemPages;
 
 /// What a reader memoizes over items.
 #[derive(WorthProducer)]
-#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item))]
+#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item::AMOUNT))]
 pub struct Seen;
 
 /// The most one account may be debited in total.
@@ -129,8 +129,19 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: false,
 };
 
+#[derive(WorthSchema)]
+#[worth(entity = "gov.revision")]
+pub struct Revision {
+    #[worth(sensitive)]
+    pub value: i64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "gov.revision_of", case = Revision, required, evaluation = fresh, reads(Folder::LABEL, Item::COST))]
+pub struct RevisionOf;
+
 #[derive(WorthAction)]
-#[worth(action = "gov.revise", writes(Folder), quorum = REVIEW)]
+#[worth(action = "gov.revise", writes(Folder), quorum = REVIEW, approves = RevisionOf)]
 pub struct Revise {
     pub label: i64,
 }

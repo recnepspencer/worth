@@ -1,0 +1,113 @@
+//! Answer rows expose their subject, never raw evidence or unchecked values.
+use crate::attr::Attrs;
+use crate::fields::{constant, persisted, Field};
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::{Error, GenericArgument, Ident, Path, PathArguments, Result, Type};
+
+fn argument<'a>(ty: &'a Type, wrapper: &str) -> Result<&'a Type> {
+    if let Type::Path(path) = ty
+        && let Some(last) = path.path.segments.last()
+        && last.ident == wrapper
+        && let PathArguments::AngleBracketed(args) = &last.arguments
+        && args.args.len() == 1
+        && let Some(GenericArgument::Type(inner)) = args.args.first()
+    {
+        return Ok(inner);
+    }
+    Err(Error::new_spanned(ty, format!("expected {wrapper}<T>")))
+}
+
+pub(crate) fn derive(
+    ident: &Ident,
+    name: &str,
+    version: u16,
+    question: &Path,
+    mut attrs: Attrs,
+    fields: Vec<Field>,
+) -> Result<TokenStream> {
+    if let Some(scope) = attrs.take("scope")?
+        && scope.word()? != "branch"
+    {
+        return Err(Error::new(scope.span(), "an answer is a branch entity"));
+    }
+    attrs.finish("entity, version, scope = branch, answers = Question")?;
+    let mut subject = None;
+    let mut evidence = None;
+    let mut answer = None;
+    for mut field in fields {
+        let slot = if field.attrs.flag("evidence")? {
+            &mut evidence
+        } else if field.attrs.flag("answer")? {
+            &mut answer
+        } else {
+            &mut subject
+        };
+        field
+            .attrs
+            .finish("one subject, #[worth(evidence)] and #[worth(answer)]")?;
+        if slot.is_some() {
+            return Err(Error::new(
+                field.ident.span(),
+                "duplicate answer row field role",
+            ));
+        }
+        *slot = Some((field.ident, field.ty, field.vis));
+    }
+    let (Some((subject, reference, vis)), Some((asked, proof, _)), Some((value, optional, _))) =
+        (subject, evidence, answer)
+    else {
+        return Err(Error::new(ident.span(), "an answer requires one EntityRef subject, #[worth(evidence)] EvidenceRef<Question> and #[worth(answer)] Option<Value>"));
+    };
+    let owner = argument(&reference, "EntityRef")?;
+    argument(&proof, "EvidenceRef")?;
+    let output = argument(&optional, "Option")?;
+    let handle = constant(&subject);
+    let subject_name = persisted(&subject);
+    let evidence_name = persisted(&asked);
+    let table = worth_id::TableId::derive(name).get();
+    Ok(quote! {
+        const _: () = { let _ = <#ident as ::worth_query_decl::WorthEntity>::ENTITY; };
+        const _: fn(&#ident) = |row| {
+            let _: &::worth_query_decl::EntityRef<#owner> = &row.#subject;
+            let _: ::core::marker::PhantomData<::worth_query_decl::EvidenceRef<#question>> =
+                ::core::marker::PhantomData::<#proof>;
+            let _ = &row.#asked;
+            let _: &::core::option::Option<#output> = &row.#value;
+            fn typed<A: ::worth_query_decl::WorthAnswer>() {}
+            typed::<#ident>();
+        };
+        impl #ident {
+            #vis const #handle: ::worth_query_decl::FieldRef<Self, #reference, 0> =
+                ::worth_query_decl::FieldRef::new(0);
+        }
+        impl ::worth_query_decl::WorthRow for #ident {
+            type Kind = ();
+            const ROW_NAME: &'static str = #name;
+            const VERSION: u16 = #version;
+            const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[
+                ::worth_query_decl::FieldDecl::of::<#reference>(#subject_name).weak_ref("historical subject of a witnessed question"),
+                ::worth_query_decl::FieldDecl::of::<[u8; 32]>(#evidence_name),
+            ];
+            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                Err(::worth_query_decl::Error::Withheld { field: #evidence_name })
+            }
+            fn from_slots(_: &[Option<::worth_query_decl::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+                Err(::worth_query_decl::Error::Withheld { field: #evidence_name })
+            }
+        }
+        impl ::worth_query_decl::WorthEntity for #ident {
+            type Origin = ::worth_query_decl::AnswerOrigin<#question, #owner, #output>;
+            type Profile = ::worth_query_decl::Ordinary;
+            type Openness = ::worth_query_decl::Openness<false>;
+            type View = #reference;
+            const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
+                #name, ::worth_query_decl::TableId::new(#table), #version, ::worth_query_decl::RowScope::Branch
+            ).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS).__answers::<#question, #owner>();
+            fn view(slots: &[Option<::worth_query_decl::DisclosedField>]) -> ::core::result::Result<Self::View, ::worth_query_decl::Error> {
+                ::worth_query_decl::disclosed_slot(slots.first().and_then(Option::as_ref), #subject_name)?
+                    .present().ok_or(::worth_query_decl::Error::Withheld { field: #subject_name })
+            }
+        }
+    })
+}

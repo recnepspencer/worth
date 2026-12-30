@@ -91,7 +91,7 @@ impl Evidence {
         }
         self
     }
-    fn witness(&mut self, pinned: &Pinned, witness: Witness) {
+    pub(super) fn witness(&mut self, pinned: &Pinned, witness: Witness) {
         if self.incomplete {
             return;
         }

@@ -5,8 +5,8 @@ use worth_query_decl::{
     ActionDecl, ActionWrite, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error,
     Evaluation, FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
     ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
-    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthQuery,
-    WorthRecord, WorthRelation, WorthRow, WorthSchema,
+    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthQuery, WorthRecord,
+    WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -73,14 +73,6 @@ pub struct ByScore;
 #[derive(WorthQuery)]
 #[worth(query = "refuse.counted", from = Task, public, filter = "rank + 1")]
 pub struct Counted;
-
-#[derive(WorthProducer)]
-#[worth(producer = "refuse.left", evaluation = fresh, output = u32, reads(Task), required, coupled(Right))]
-pub struct Left;
-
-#[derive(WorthProducer)]
-#[worth(producer = "refuse.right", evaluation = fresh, output = u32, reads(Task), required)]
-pub struct Right;
 
 const TASKS: &[EntityDecl] = &[Site::ENTITY, Task::ENTITY];
 
@@ -170,17 +162,9 @@ fn assembly_refuses_one_of_members_that_are_not_aspects() {
 }
 
 #[test]
-fn assembly_refuses_producers_whose_coupling_or_memo_disagree() {
-    const ONE_SIDED: ProgramParts = ProgramParts::new()
-        .entities(TASKS)
-        .producers(&[Left::PRODUCER, Right::PRODUCER]);
-    refused_as(
-        &ONE_SIDED,
-        "refuse.left",
-        "must be required and coupled back",
-    );
+fn assembly_refuses_a_memo_field_outside_the_manifest() {
     const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1, Evaluation::Fresh)
-        .reads(&["refuse.task"])
+        .reads(&[worth_query_decl::Read::Field(Task::RANK.id())])
         .memo(MemoFootprint::new(&[Site::CODE.id()]));
     const MEMO: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[STRAY_MEMO]);
     refused_as(&MEMO, "refuse.stray", "does not read");
@@ -228,7 +212,7 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
     const BLIND: ProducerDecl =
         ProducerDecl::new::<u32>("refuse.blind", 1, Evaluation::HistoryDependent);
     const PRODUCER: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[BLIND]);
-    refused_as(&PRODUCER, "refuse.blind", "declares what it reads");
+    refused_as(&PRODUCER, "refuse.blind", "reads(Entity::FIELD)");
 }
 
 #[test]

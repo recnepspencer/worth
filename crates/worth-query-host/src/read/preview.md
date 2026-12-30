@@ -17,7 +17,7 @@ Its reads are those of a pinned snapshot:
 # use worth_query_host::{Error, Home, LeaseState, PrincipalId, Reading, Session, SnapshotRead};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag))]
+# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag::CODE))]
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
@@ -78,7 +78,7 @@ and never persists a reading:
 # use worth_query_host::{Error, Home, Reading, Session};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag))]
+# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag::CODE))]
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {

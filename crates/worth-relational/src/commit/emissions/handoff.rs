@@ -5,6 +5,7 @@ use super::boundary::Boundary;
 use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
+use crate::kernel::record_departure;
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -17,12 +18,11 @@ type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
 
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
-    pub(super) outputs: BTreeSet<SchemaAspectId>,
+    pub(in crate::commit) cohort: super::cohort::Cohort,
+    pub(in crate::commit) outputs: BTreeSet<SchemaAspectId>,
     pub(in crate::commit) visits: u64,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     pub(super) split_openings: BTreeMap<(SchemaAspectId, EntityId), BTreeSet<Local>>,
-    /// Rows not named yet. One that departs again was never a prior.
-    pub(super) fresh: BTreeSet<EntityId>,
     /// Rows withdrawn by this wave, before the next index advance.
     pub(super) erasing: BTreeSet<EntityId>,
     /// Departures still awaiting their writer's sweep.
@@ -93,7 +93,6 @@ impl Pending {
         local: &Local,
         child: EntityId,
     ) -> Result<(), Error> {
-        self.fresh.insert(child);
         let (at, key) = (writer.with_item(child), local.1.clone());
         // A row back in its slot still stands for what it settled there.
         let stood = self.settled.remove(&child);
@@ -126,9 +125,19 @@ impl Pending {
                 .get(&(writer.aspect(), owner))
                 .map(|p| &p.departing)
         });
-        let Some(child) =
-            departures.and_then(|rows| self.unclaimed_slot(rows.get(local)?, writer.entity()))
-        else {
+        let left = departures.and_then(|rows| {
+            let prior = rows.get(local)?;
+            // Only owner-addressed keys may move between subjects. Split
+            // sibling evidence still uses the requesting subject alone.
+            if !prior.contains_key(&writer.entity())
+                && tx.schema.address(worth_id::TableId::new(local.0)).is_some()
+            {
+                prior.values().find(|id| self.withdrawn(id)).copied()
+            } else {
+                self.unclaimed_slot(prior, writer.entity())
+            }
+        });
+        let Some(child) = left else {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
@@ -172,7 +181,11 @@ impl Pending {
     pub(super) fn cancel_loans(&mut self, writer: RowKey) -> Result<(), Error> {
         for (_, loan) in self.lent.extract_if(.., |(from, _), _| *from == writer) {
             let Some(id) = loan else { continue };
-            for pool in self.pools.values_mut() {
+            for (&(output, _), pool) in &mut self.pools {
+                if output == writer.aspect() {
+                    // Retraction also cancels slots still physically on loan.
+                    pool.plans.remove(&writer.entity());
+                }
                 pool.reservations.release(id, writer.entity())?;
             }
         }
@@ -269,26 +282,54 @@ impl Pending {
         let rank = source(tx, child)?
             .and_then(|s| s.rank)
             .map_or(0, |r| r.rank);
+        let at = writer.with_item(child);
+        let has_live_name = held(tx, child)?.is_some();
+        let was_committed = tx.rows.get_committed(&at)?.is_some();
         self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;
-        // An unrelated loan must not erase a lender's remaining images.
-        // A complete rewrite replaces this set, and retraction cancels it.
-        if self.lent.contains_key(&(writer, local.clone())) {
-            if let Some(set) = pool.plans.get_mut(&subject) {
-                set.rows.remove(&local);
-                set.plans.remove(&local);
+        // A completed wave consumed its plan, even for an unnamed row.
+        // Take only this slot so sibling withdrawals still see their plans.
+        let pending = if let Some(set) = pool.plans.get_mut(&subject) {
+            set.plans.remove(&local);
+            let pending = set.rows.remove(&local);
+            if set.rows.is_empty() && !self.lent.contains_key(&(writer, local.clone())) {
+                pool.plans.remove(&subject);
             }
+            pending
         } else {
-            pool.plans.remove(&subject);
-        }
+            None
+        };
+        let settled_earlier = pending != Some(child);
         pool.ranks.insert(subject, rank);
-        if !self.fresh.remove(&child) {
+        if record_departure(has_live_name, was_committed, settled_earlier) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
+        } else {
+            pool.tentative.insert((child, subject));
+        }
+        if let Some(aspect) = tx.schema.address(child.table()).and_then(|k| k.digest)
+            && let Some(at) = locate(&mut tx.rows, child)?
+        {
+            self.cohort.claims.remove(&child);
+            let key = crate::rows::aspect_key(at, child, aspect);
+            let before = tx.rows.get(&key)?;
+            crate::constraints::reclaim(
+                &tx.schema,
+                &mut tx.rows,
+                child,
+                at,
+                aspect,
+                (before.as_ref(), None),
+            )?;
+            tx.rows.delete(key)?;
         }
         self.erasing.insert(child);
         self.unclaimed.insert(child, Vec::new());
-        tx.rows.delete(writer.with_item(child))
+        tx.rows.delete(at)
+    }
+
+    pub(in crate::commit) fn has_unclaimed(&self) -> bool {
+        !self.unclaimed.is_empty()
     }
 
     /// Sweep authored links only for final departures. Keep reclaimable
@@ -318,7 +359,8 @@ impl Pending {
         }
         for key in &boundary.running {
             if let Some(pool) = self.pools.get(key) {
-                for child in pool.departing.values().flat_map(BTreeMap::values) {
+                let departing = pool.departing.values().flat_map(BTreeMap::values);
+                for child in departing.chain(pool.tentative.iter().map(|(id, _)| id)) {
                     self.unclaimed.extend(gone.remove_entry(child));
                 }
             }

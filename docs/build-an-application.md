@@ -133,8 +133,9 @@ The declarations below all come from the crate test suites.
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
+| `WorthProducer` | a derived value | `#[worth(producer = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
+| `WorthFold` | a summary folded up an acyclic relation | `#[worth(fold = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
 | `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
@@ -182,13 +183,70 @@ Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
-A required producer (`ProducerReads::field`) may also read fields of rows
-disclosed with its subject's owner, when its `reads(..)` names them.
-Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
-for the direct endpoints of a declared relation without independent edge
-rows. Declare both endpoint types in `reads(..)`. An empty set is tracked.
-For example, a message can sum the lengths of linked bodies by calling
-`reads.produced::<Body, _>(target)?` on each target. This reads the settled
+A producer with `subject = E` settles during the commit and always uses
+fresh evaluation. Omit the subject for demand evaluation. Omit `output`
+for a unit result. List the fields that feed the output, for example
+`reads(Account::{AVAILABLE_CREDIT, CREDIT_LIMIT})`. An unrelated secret field
+on the same row stays outside the disclosure calculation. A secret input
+refuses assembly, and a row writer requires open inputs. Assembly follows
+used outputs through cycles of earlier ranks until their policies stabilize.
+
+For shared inputs, declare a unit struct with `#[derive(WorthReads)]` and
+`#[worth(reads(Account::AVAILABLE_CREDIT))]`, then use `includes(Credit)`
+on each producer that needs the set named `Credit`. Use `evaluates(E::RULE)`
+for a formula, `probes(I)` for an index, and `names(S)` for a naming scheme.
+
+The callback of producer `W` receives `ProducerReads<'_, W>`. Each method
+compiles only if the declaration of `W` names that input, so a missing word
+is a compile error that says which one to add.
+
+| Declaration | Read |
+|---|---|
+| `reads(E::FIELD)` | `reads.field(id, E::FIELD)`, `reads.exists(id)` |
+| `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
+| `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
+| `uses(P)` | `reads.output::<P>(id)` |
+| `probes(I)` | `reads.probe::<I>(owner, &probe)`, `reads.probe_first::<I>(..)` |
+| `names(S)` | `reads.name_of::<S>(id)`, `reads.resolve_name::<S>(..)`, `reads.resolve_side::<S, _>(..)` |
+| `linked(..)`, `linked_keyed(..)` | `reads.linked_field::<R, _, _>(..)`, `linked_through`, `linked_keyed` |
+| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
+| `departing(E::FIELD)` | `reads.departing::<E>()`, then `row.field(E::FIELD)` |
+| `predecessor(R)` | with `reads(E::FIELD)`, `reads.predecessor_named::<R, E>(..)`; with `probes(I)`, `reads.predecessor::<R, I>(..)` |
+| `disputes(R)`, `reaches(Q)` | `reads.dispute_precedence::<R>(a, b)`, `reads.reaches::<Q>(a, b)` |
+| `rank`, `owner` | `reads.rank()`, `reads.earlier().subjects()` |
+| `includes(Set)` | `reads.scoped::<Set>()` |
+
+A helper takes a named set, so it compiles once and cannot read more when
+its caller declares more. The caller includes the set and lends its reads.
+
+```rust,ignore
+#[derive(WorthReads)]
+#[worth(reads(Account::{REGION, AVAILABLE_CREDIT}))]
+pub struct Standing;
+
+fn in_good_standing(
+    reads: &mut ProducerReads<'_, Standing>,
+    account: EntityRef<Account>,
+) -> Result<bool, Unproduced> {
+    Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
+}
+
+// In a producer that declares `includes(Standing)`.
+let open = in_good_standing(&mut reads.scoped(), account)?;
+```
+
+A name follows its row. Beside earlier reads alone, `names(S)` sees the rows
+of strictly earlier ranks. With any current read of that row, it waits for
+the settled rows.
+
+WORTH also checks every read against the installed declaration. A refused
+read refuses the commit even if the callback catches the error.
+
+A required producer may read fields of rows disclosed with its subject's
+owner. Adjacency reads give the direct endpoints of a relation without
+independent edge rows, and an empty set is tracked. For example, a message
+with `uses(Body)` can sum the lengths of linked bodies by calling
+`reads.output::<Body>(target)?` on each target. This reads the settled
 output of the target in the same commit. Propagate pending reads with `?`.
 Rows outside the subject's co-disclosure class appear absent, and the
 consuming output must protect all fields the upstream output protects.
@@ -281,7 +339,7 @@ To point at a bin, add `#[worth(link = PicksFrom)] bin: EntityRef<Bin>`.
 Register the directed relation with `max_out = 1, on_delete = block`.
 A linked producer can read only a field released by its owner with
 `#[worth(public_projection)]`. A producer reading the title declares
-`labels(PickLine::TITLE)` alongside `reads(PickLine)`. It cannot declare
+`labels(PickLine::TITLE)` alongside `reads(PickLine::TITLE)`. It cannot declare
 targets or emit an `emitted_key` row.
 
 For nested data, derive `WorthBinaryValue` with
@@ -327,7 +385,7 @@ pub struct Plan {}
 pub struct Tasks;
 
 #[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task))]
+#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
 #[derive(WorthBranch)]
@@ -368,7 +426,7 @@ worth_part! {
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter, Body>(diameter)
+    builder.produce::<Diameter>(diameter)
 }
 ```
 
@@ -376,7 +434,7 @@ The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.r
 lists `ModelPart` in `uses` to bring the model's declarations into scope.
 Separately, `uses(Diameter)` tells WORTH that `Clearance` depends on that
 output. WORTH infers settlement order, so the app can bind assembly first.
-The callback reads `reads.produced::<Diameter, _>(body)?` and subtracts
+The callback reads `reads.output::<Diameter>(body)?` and subtracts
 the diameter from the seat's bore. Both producers return scalars. For
 keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
 with `PartBuilder::produce_rows`. The same builder can register host-bound
@@ -385,8 +443,8 @@ through the pin.
 
 ```rust
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
-        reads(Seat, Body), uses(Diameter), required)]
+#[worth(producer = "cad.clearance", subject = Seat, output = i64,
+        reads(Seat::{BODY, BORE}), uses(Diameter))]
 pub struct Clearance;
 
 worth_part! {
@@ -397,7 +455,7 @@ worth_part! {
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance, Seat>(clearance)
+    builder.produce::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {
@@ -793,7 +851,7 @@ learns nothing about grants or groups it may not see.
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
 - `Home::builder(media, config)` additionally registers producer
-  functions (`.produce::<W, E>(..)`), schedule handlers
+  functions (`.produce::<W>(..)`), schedule handlers
   (`.on_schedule::<A>(..)`) and host-bound rule closures
   (`.bind_invariant::<I>(..)`, `.bind_changes::<R>(..)`) before `.open()`.
 
@@ -1083,11 +1141,15 @@ let retry = session.act_reviewed::<ApproveCost, _>(
 The token authenticates the revision originally shown. Sampling a newer
 revision changes the request and can lead to `Acted::Conflict`. A matching
 receipt replays even after the original write moved the head. WORTH checks
-current permissions again before releasing the receipt.
+current permissions again before releasing the receipt. An altered token,
+a different reader or purpose, or a token from another branch or Home
+returns `Error::ForeignView`. An action requiring a single-use step-up
+needs a fresh proof on retry if the original was spent.
 
-**Pre-execution approvals.** Declare the quorum on the action and include
-the action and its ability set in the program. Here two of three principals
-with the `Role::Qa` branch ability must approve the same stored `Eco` revision.
+**Pre-execution approvals.** Declare the quorum and the case producer on
+the action. Include the action, subject entity and ability set in the
+program. Here two principals with the `Role::Qa` branch ability must approve
+the same projected revision and input.
 Each also needs `Read` on that row. Repeating an approval replaces that
 principal's earlier one for the same action, branch and subject.
 
@@ -1098,12 +1160,33 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
+#[derive(WorthSchema)]
+#[worth(entity = "qms.release_basis")]
+pub struct ReleaseBasis {
+    pub revision: i64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "qms.release_case", version = 1, evaluation = fresh,
+        required, reads(Eco::REVISION), case = ReleaseBasis)]
+pub struct ReleaseCaseOf;
+
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+#[worth(action(name = "qms.release", version = 2, writes(Eco),
+               quorum = TWO, approves = ReleaseCaseOf))]
 pub struct ReleaseEco {
     pub revision: i64,
 }
 
+let (home, _) = Home::<Qms>::builder(media, config)
+    .approval_case::<ReleaseEco>(|reads, id, _input| {
+        let revision = reads.field(EntityRef::new(id)?, Eco::REVISION)?
+            .present().ok_or(Error::NotFound(id))?;
+        Ok(reads.case(ReleaseBasis { revision }))
+    })
+    .open()?;
+
+let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
 let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
 for reviewer in [&qa_one, &qa_two] {
@@ -1187,10 +1270,16 @@ cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
-A different input needs its own preview and approvals. By default a stored
-field change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
-of a committed request returns its original receipt. A fresh attempt
-cannot spend the plan twice, even after undo.
+A different input needs its own preview and approvals. On a fresh attempt
+or an unused key, a changed case returns `RefusalKind::StalePlan` before
+asking for or spending step-up authentication. Issue the proof for
+`plan.proposal().intent()`. A fresh attempt cannot spend the plan twice,
+even after undo.
+
+If you lose a committed reply, retry with the same plan, key and request.
+A spent proof returns `Error::StepUpRequired` even if the write changed
+the case. Supply a fresh proof for the same intent to receive
+`Acted::Replayed` with the original stamp. The write runs only once.
 
 Preview requires complete subject disclosure. Readiness is advisory.
 Check `readiness.reason` when the verdict is `Unknown`. An absent or
@@ -1204,15 +1293,17 @@ the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `act_approved`.
 
-**Approving a typed case.** On a hand-written `WorthAction`, follow
-`.quorum(...)` with `.approves::<Basis>(&[Part::ROW_NAME])`. Define `Basis`
-as a versioned `WorthSchema` row and register
-`HomeBuilder::approval_case::<Release, Basis>(|reads, subject, input| ...)`
-at every open. Use the confined reader to build `CaseOutput::new(basis)`.
-Only changes in the canonical output, case identity, action, subject or
-input change this digest. A field read can change while its projection
-stays equal. `CaseChanged(field)` names a disclosed difference. Hidden or
-unavailable differences give `Unknown`.
+**Approving a typed case.** The action declares its case producer directly.
+Register its implementation with `approval_case::<ReleaseEco>` at every
+open. The producer needs `required`, `evaluation = fresh`, a nonempty
+`reads(...)` declaration and a `case` row derived with `WorthSchema`.
+Use the callback's confined reader to read and return the projection.
+The host evaluates it anew for each preview, vote, readiness check and
+execution attempt. A change to the action, input, subject, producer name
+or version, canonical output or ordered answer identities changes the
+digest. Unrelated edits and reads that project to the same output keep
+the votes. `CaseChanged(field)` names an open difference. A hidden or
+unavailable difference gives `Unknown`.
 
 For each published analysis the case relies on, issue a reference with
 `snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
@@ -1220,8 +1311,9 @@ Keep these references with the producer across opens. The executing
 reader must be able to verify each original answer line on the current
 branch. A retired answer blocks execution even when its value returns.
 `plan.deadline()` includes the earliest case or answer validity limit.
-Use a separate branch publication review for a merge. A case quorum
-alone cannot authorize publication of a branch.
+Use `branch_quorum = TEAM` for an action reviewed against a branch
+contribution through `preview_branch_action` or a signed merge. A case
+quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 
@@ -1324,9 +1416,38 @@ draft.edit_ordered(
 )?;
 ```
 
-For work on a displayed commit, use `shown.compute_job(budget, stop)?` on
-its held pin. Use `session.compute_job(budget, stop)?` for the current head.
-Pass the token from `LatestJob::want` so replacing the question stops its work.
+**Keep a worker with its screen.** Implement `DisplayProducer` on a registered
+fresh `WorthProducer`. Set `Program` and `Subject` to the screen's program and
+entity type. Implement `read` using its `Confined` reader and typed subject.
+Its `Output` must contain every input the worker needs. Set `Answer` to the
+type the worker returns. Keep one `DisplayQuestion` for each independent
+question on the screen.
+
+```rust
+let mut question = DisplayQuestion::<ScreenCost>::new();
+// On every offer, before accepting it
+question.want(offer.shown(), task, |ticket, input, stop| {
+    workers.start(ticket, input, stop)
+})?;
+// When the worker replies
+question.finish(ticket, JobEnd::Answered(cost))?;
+if let Some(shown) = display.shown() {
+    if let Some(JobStanding::Answered(cost)) = question.standing(shown)? {
+        show_cost(*cost)?;
+    }
+}
+```
+
+WORTH carries the running worker or finished answer across unrelated edits.
+Changing a field the producer read, adding the first match to an empty
+query, or reaching a selected deadline starts a new attempt. The old token
+is cancelled. Late replies cannot replace the new result. A ticket is
+single-use and specific to its producer. A different pin of the same type
+has no standing until you call `want` on it. Call `withdraw()` on display
+withdrawal, or before explicitly retrying a failed launch.
+
+For bounded work on a held pin, use `shown.pin().compute_job(budget, stop)?`.
+Use `session.compute_job(budget, stop)?` for the current head.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
@@ -1459,9 +1580,9 @@ let track = reads.field(id, Marker::TRACK)?;
 let time = reads.field(id, Marker::TIME)?;
 let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
 let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
-let before = reads.probe_owned::<Starts>(track, &left)?;
-let after = reads.probe_owned::<Starts>(track, &right)?;
-let covering = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+let before = reads.probe::<Starts>(track, &left)?;
+let after = reads.probe::<Starts>(track, &right)?;
+let covering = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
 ```
 
 Each accepted stage updates private indexes before later callbacks run.
@@ -1471,7 +1592,7 @@ sees none. A probe of a later stage refuses even when empty, and catching
 the refusal does not save the commit. A final unranked reduction sees all
 accepted ranks. Stabs include both endpoints and return hits in rank order. Neighbor subscriptions stop at the nearest
 key, including ties. When only one row is needed, use
-`reads.probe_owned_first::<Starts>(track, &left)?`. For either predecessor
+`reads.probe_first::<Starts>(track, &left)?`. For either predecessor
 or successor it returns an optional reference to the lowest visible entity
 ID at the nearest key. Higher-ID ties at that key neither fill a result
 vector nor wake the reader. Other probe kinds are refused. Box subscriptions
@@ -1479,20 +1600,22 @@ use the original coordinates. Empty answers also fence publication. Read
 fields of the returned rows separately when the output depends on their
 values as well as their identities.
 
-Use `reads.probe_earlier::<Windows>(track, &probe)` when a ranked
-producer needs the completed outputs of earlier ranks, including their
-later stages. This excludes the current rank at every stage and tracks
-empty answers in the same disclosure partition as `probe_owned`.
+Declare `probes_earlier(Windows)` and use
+`reads.earlier().probe::<Windows>(track, &probe)` when a ranked producer
+needs the completed outputs of earlier ranks, including their later stages.
+This excludes the current rank at every stage and tracks empty answers in
+the same disclosure partition as `probe`.
 
 **Reading one input.** Suppose two earlier edits both emit spans covering
 position 5 in a document. Declare an acyclic relation `DependsOn` from edit
-to edit, a ranked producer with `reads(Edit, Span)`, and the interval
-index `Windows` on its emitted spans. Select an input edit and pass it
+to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`,
+`predecessor(DependsOn)` and `probes(Windows)`, and the interval index
+`Windows` on its emitted spans. Select an input edit and pass it
 directly to the producer read.
 
 ```rust
 let at = IndexProbe::Stab(Value::Int(5));
-let spans = reads.probe_predecessor::<DependsOn, Windows>(input, &at)?;
+let spans = reads.predecessor::<DependsOn, Windows>(input, &at)?;
 let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
@@ -1556,7 +1679,7 @@ reaches: [PickOrder],
 
 Opening the program checks that every relation belongs to one rank rule
 on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
-question. A required producer declares `reads(PickTask)`. Like producer
+question. A required producer declares `reaches(PickOrder)`. Like producer
 adjacency, `ProducerReads::reaches` supports only plain relations. An
 identifiable edge has its own disclosure rules, so including even one
 identifiable relation in `along` refuses the producer before the walk.
@@ -1586,15 +1709,15 @@ spatial index on the emitted rows, including its own rank.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "drawing.mesh", evaluation = fresh, output = u64,
-        reads(Booking, Span), required,
+#[worth(producer = "drawing.mesh", subject = Booking, output = u64,
+        reads(Booking::{AREA, TRACK}), probes(Areas),
         rank = Booking::POSITION, owner = Booking::TRACK)]
 pub struct Mesh;
 ```
 
 A second reader of those same cells can run alongside `Mesh`. Declare
-`uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
-those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span)` for
+`uses(Mesh, MassProperties)` on the consumer and call `reads.output` for
+those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span::START)` for
 strictly earlier ranks on the same root. A ranked producer that reads
 its own emitted table sees only earlier ranks.
 
@@ -1673,8 +1796,8 @@ offset, then return the resolved coordinate as an `i64`.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.occupy", evaluation = fresh, output = u64,
-        required, reads(Booking), rank = Booking::POSITION,
+#[worth(producer = "schedule.occupy", subject = Booking, output = u64,
+        uses(ResolveOffset), reads(Booking::AREA), rank = Booking::POSITION,
         owner = Booking::TRACK, footprint = ResolveOffset)]
 pub struct Occupy;
 
@@ -1692,7 +1815,7 @@ materialize inline. The source edge participates in cycle detection
 and longest-path inference.
 
 For an independently authored child use `rank = Booking::POSITION`,
-`owner = Task::BOOKING` and `reads(Task, Booking)`. A projection on
+`owner = Task::BOOKING` and `reads(Task::BOOKING, Booking::START)`. A projection on
 `Booking` covers the child. To refine it, add `footprint = ComputeBounds`
 where `ComputeBounds` produces one value per ranked booking. Register
 `stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
@@ -1720,13 +1843,13 @@ let builder = builder.footprint(Revision::POSITION, |rank| {
 ```
 
 Use `referencing` to name individual prerequisites. A point read or
-`probe_earlier` can consume their later-stage outputs and postings.
+an earlier probe can consume their later-stage outputs and postings.
 A reference orders the reader but does not filter an index probe by
 publisher. The probe still covers the visible strict prefix of its
-partition. Declare `reads(Edit), reads_earlier(Span)` when an edit reads
+partition. Declare `reads(Edit::POSITION), reads_earlier(Span::START)` when an edit reads
 a downstream writer's spans only at strictly earlier ranks. This keeps
 the disclosure check and avoids a false same-item cycle. Use
-`reads(Edit, Span)` for same-item dependencies.
+`reads(Edit::POSITION, Span::START)` for same-item dependencies.
 
 WORTH finishes every stage in the ready prefix of each partition before
 advancing past a blocked rank. Within that prefix it settles lower stages
@@ -1779,7 +1902,7 @@ describe this execution only and do not enter the commit or its digest.
 
 Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
 when each order needs a separate producer for every carrier and cutoff
-with at least one line. Declare the member row in the producer's reads.
+with at least one line. Name the group as the producer's `subject`.
 
 ```rust,ignore
 #[derive(WorthGroup)]
@@ -1787,10 +1910,10 @@ with at least one line. Declare the member row in the producer's reads.
 pub struct Wave;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.units", evaluation = fresh, required, reads(PickLine), output = u64)]
+#[worth(producer = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
 pub struct Units;
 
-let builder = builder.produce::<Units, Wave>(|reads, wave| {
+let builder = builder.produce::<Units>(|reads, wave| {
     let mut units = 0;
     for line in reads.members(&wave)? {
         units += reads.field(line, PickLine::UNITS)?;
@@ -1801,11 +1924,12 @@ let builder = builder.produce::<Units, Wave>(|reads, wave| {
 let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
 ```
 
-Declare `Units` among the program's producers. The group comes from the
-ordinary `produce` or `produce_rows` registration on a home or part.
+Declare `Units` among the program's producers and register it with the
+ordinary `produce` or `produce_rows` on a home or part.
 `GroupRef<Wave>` has an `owner()` and a typed tuple `key()`. A single
 field uses a one-element tuple such as `(carrier,)`. The callback can
-read the members of its own group in ascending entity ID order.
+read the members of its own group in ascending entity ID order. The
+subject grants that list. Declare each field it reads from a member.
 
 Choose one to four open, ordered, required fields on the same child.
 Authored and emitted children both qualify. An ordered bound link to an
@@ -1835,10 +1959,10 @@ partition, regardless of its authored direction.
 pub struct Zone;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.cover", evaluation = fresh, required, reads(Bin), output = u64)]
+#[worth(producer = "stock.cover", subject = Zone, output = u64)]
 pub struct ZoneCover;
 
-let builder = builder.produce::<ZoneCover, Zone>(|reads, zone| {
+let builder = builder.produce::<ZoneCover>(|reads, zone| {
     Ok(reads.members(&zone)?.len() as u64)
 });
 if let Some(zone) = pin.component_of::<Zone>(bin)? {
@@ -1898,11 +2022,25 @@ may also be fixed integers, booleans, fieldless binary enums, options
 or fixed arrays of supported parts. Text and emitted references cannot
 supply a key.
 
-Choose `emitted_key = K` for an owner-wide address. In a callback,
-`rows.target::<Instalment>(key)?` can refer to a later row of the same
-batch, including a cycle. Use `.into()` on a target, a returned slot,
-or a live reference to supply the pending row's bound endpoint.
-`NewInstalment` omits the owner, derived fields and standing fields.
+Choose `emitted_key = K` for an address shared by the subjects of one
+disclosure owner. Declare `targets(Settlement)` on the producer that
+writes an invoice entry. Its callback can set
+`payment: rows.target::<Settlement>(Number(n))?.into()` before the
+payment writer runs. The payment writer can declare `targets(Entry)`
+and point back. A writer may also target its own emitted table directly.
+Use `.into()` on a target, a returned slot, or a live reference to supply
+a pending endpoint. `NewInstalment` omits the owner, derived fields and
+standing fields.
+
+A target needs one required fresh writer of a complete set. A ranked
+writer may supply targets, but cannot request them. Keep value reads,
+linked inputs and `uses(...)` dependencies out of a cycle of targets. Have a
+separate producer inspect the bound rows, as in the cyclic rim example in
+`crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs`.
+An unavailable address yields `BrokenReference` with the requesting
+subject and field. Two subjects claiming the same address yield
+`ContestedKey`. Repair the inputs and retry the action. Neither refusal
+advances the head.
 
 On an authored row a bound field takes an ordinary reference. With
 `#[worth(link = Destination)]` on `bin: Option<EntityRef<Bin>>`,
@@ -1914,18 +2052,18 @@ Keep bound relations out of `emits(...)`. Only unbound relations accept
 `rows.link` or `draft.relate`.
 
 To read the whole population, leave the consumer unranked. For example,
-`Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
+`Cut` turns each span into pieces. Declare `reads(Tile::TRACK, Piece::START)` on `Fill`
 and register both callbacks normally. The index probe waits for every
 piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_rows::<Cut, Span>(cut)
-    .produce_rows::<Fill, Tile>(|reads, tile, rows| {
+    .produce_rows::<Cut>(cut)
+    .produce_rows::<Fill>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
-        let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
+        let pieces = reads.probe::<PieceWindows>(track, &at)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
@@ -2180,7 +2318,10 @@ branch clock of the retirement. If an intervening commit moves that clock,
 the host retries the action. A cherry-pick, revert or gesture adoption
 that newly retires a name uses the receiving commit's clock. This applies
 to explicit retirement, holder deletion and names consumed by a split
-or merge. Raw naming batches cannot change names under a typed split scheme.
+or merge. For a declared entity scheme, an absorbed name stays consumed
+even if the scheme has no split roles. Neither an authored birth nor a
+producer birth can reclaim that occurrence. Raw naming batches cannot
+change names under a typed split scheme.
 
 When both branches retire the same name identically, even independently,
 merging them keeps the target's retirement clock. Replaying the same
@@ -2211,7 +2352,7 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing(Parcel::AREA)` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
@@ -2882,7 +3023,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
-  Declare the relation and both endpoints in `reads(..)`. Resolve an
+  Declare the direction with `outgoing(R)` or `incoming(R)`. Resolve an
   owner-relative key with `class_child_keyed::<Child>(owner, key)?` on
   `SnapshotRead` or a dynamic confined reader. Both return an optional
   typed reference. Use `confined.open_blob(id, Doc::BODY, max_bytes, decode)?`
@@ -3119,6 +3260,60 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
+- **Durable answers.** Declare a reusable fresh producer and name it in
+  the answer entity's `answers` attribute. This form of `WorthSchema`
+  implements `WorthAnswer`. The subject must be a branch entity in the
+  producer's `reads` list.
+
+  ```rust
+  #[derive(WorthProducer)]
+  #[worth(producer = "bank.price", evaluation = fresh, output = u64,
+          reads(Property::SIZE), memo(Property::SIZE))]
+  pub struct Price;
+
+  #[derive(WorthSchema)]
+  #[worth(entity = "bank.appraisal", answers = Price)]
+  pub struct Appraisal {
+      pub property: EntityRef<Property>,
+      #[worth(evidence)] pub asked: EvidenceRef<Price>,
+      #[worth(answer)] pub value: Option<u64>,
+  }
+
+  impl AnswerQuestion<Bank> for Price {
+      type Subject = Property;
+
+      fn evaluate(r: &Confined<'_, Bank>, lot: EntityRef<Property>) -> Result<u64, Error> {
+          let size = r.field(lot, Property::SIZE)?.present().ok_or(Error::NotFound(lot.id()))?;
+          Ok(2 * size)
+      }
+  }
+  ```
+
+  Register both entities and the producer in the program. Declare
+  `writes(Appraisal)` on the action and run it with a writable branch
+  subject. Within the action, `let row = draft.ask::<Appraisal>(lot)?.row();`
+  records the question on the action's parent and writes the result, basis
+  stamp and observed inputs together. Each new asking commit gives you
+  a new row even if the price repeats. Spatial probes through
+  `r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?` record the
+  area even when it contains no rows.
+
+  Keep the row reference. After reopening, `pin.standing(row)?` checks the
+  original line without rerunning the producer. A missing or foreign line
+  and a reader lacking an input right all yield `None`. For a visible line,
+  match `Standing::Current(price)` to use `price.value()` and
+  `price.asked_on()`. A producer returning `Option<V>` can leave a question
+  `Open` by returning `None`. A changed input yields `Retired` with explicit
+  `historical()` access, and a reached deadline yields `Expired { at }`.
+  Use `draft.rely_on(row)?` to take a current value into another action.
+  Reading a row again, or relying on it, walks only the commits since the same
+  reader last read it. Each row read holds one entry of the memo budget. An
+  evicted entry, a changed grant, a pin behind the last one read or a
+  restart costs one full walk from the ask. A question that reads witnessed
+  rows, names or settled pages is walked in full after every commit, since
+  the head can change who may see what older commits held.
+  The seal rejects a draft that changes the inputs of an ask or reliance.
+  The ordinary row view exposes only the subject.
 - **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`
   with a reusable reading that names a dedicated `[u8; 32]` evidence field
   through `Reading::publishes`. It returns the result and an opaque `AnswerLine`.
@@ -3183,11 +3378,32 @@ operand withholds the entire answer.
 
 ### Fold a value along an acyclic relation
 
-Use `worth_query_decl::FoldLaw` to describe a local contribution with
-`node(row)` and the effect of one line with `edge(line, child)`. The default
-edge passes the child's summary through. Both endpoints must have the same
-table. Lines combine in line ID order for identified relations and target ID
-order for plain relations.
+Derive `WorthFold` on a unit struct and implement `FoldLaw` for it. The
+derive names the relation, the node and line fields the law may read, and
+the summary. It generates one input struct for the node and one for the
+line. List the fold under `folds` in `worth_program!`.
+
+```rust,ignore
+#[derive(WorthFold)]
+#[worth(fold = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
+        edge(KitLine::QUANTITY), summary = Grams,
+        withheld_targets = "a shipping weight that omits a part is wrong")]
+pub struct KitMass;
+impl FoldLaw for KitMass {
+    fn node(item: KitMassNode) -> Grams { Grams::of(item.tare_grams) }
+    fn edge(line: KitMassEdge, part: &Grams) -> Grams { part.times(line.quantity) }
+}
+
+let weight = pin.folded::<KitMass>(ctx.work(), kit)?;
+```
+
+`node(row)` is the local contribution. `edge(line, child)` is the effect of
+one line, and by default passes the child's summary through. The relation
+must be `acyclic` and join one table to itself. Only an identifiable
+relation has line fields. Each input is one required stored field, so an
+`Option<T>` or `additive_set` field is refused at compile time. Lines combine
+in line ID order for identifiable relations and target ID order for plain
+relations.
 
 A bolt shared by two brackets is evaluated once. If the kit uses two of
 one bracket and three of the other, and they require five and seven bolts,
@@ -3197,20 +3413,32 @@ an exploded parts list, the edge transform must preserve the identity and
 distribute over combine. Sticky overflow followed by a zero quantity can
 break that law.
 
-Implement `FoldDisclosure` on the same declaration. Its `MODE` selects
-one `FoldMode`.
+The declaration chooses one disclosure mode.
 
-| Mode | What the reader can learn |
+| Attribute | What the reader can learn |
 |---|---|
-| `Default` | Hidden targets are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
-| `WithheldTargets { reason }` | A hidden target also withholds the answer. Only the presence of a hidden target enters the reader's evidence. |
-| `Releases { reason }` | Protected inputs contribute to a summary of at most eight payload bytes per authorized key. The result gives no list of keys or descendants. |
+| neither | Hidden parts and lines are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
+| `withheld_targets = "reason"` | A hidden part or line also makes the answer `Undisclosed`. The reader learns that something is hidden, never how much. |
+| `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
-The platform driver accepts projected inputs and prior node answers.
-When a node's answer stays equal, its parents can reuse their evidence.
-Recomputing a kit with 5,000 lines still combines all 5,000 contributions.
-The declaration laws are available now. Host registration and pinned
-reads belong to the installed-question integration.
+Read the first two with `folded`, under the caller's rights and `&Work`
+budget. Only visible nodes and lines are charged, so spending tells nothing
+about hidden ones. A stop returns its error and stores nothing. A hidden or
+absent root is `Undisclosed`. `Home::memo_writer().fold_persisted` also saves
+each node's answer for reuse after the home is closed and opened again.
+
+Register a released fold with `HomeBuilder::fold::<F>()` and read it with
+`released`. It returns `None` for a row the reader may not see. Its failures
+name no row, since the cause may be hidden.
+
+`Session::live_fold` and `live_released` follow one root. Each `poll` returns
+`Frame::Quiet` while the answer is equal. A private line gives no notice, so
+poll a `withheld_targets` fold before acting on its answer.
+
+When a node's answer stays equal, its ancestors reuse theirs. Recomputing a
+kit with 5,000 lines still combines all 5,000 contributions. The
+[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/kits.rs)
+show budgets, merge, backup and reopen.
 
 ### Read an account's pocket in cents
 
@@ -3545,10 +3773,14 @@ pub struct Near {
     pub price: Detailed<i64>,
 }
 
+#[derive(WorthReads)]
+#[worth(reads(Part::COST))]
+pub struct NearDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
-    reads(Part::LOAD), detail_reads(Part::COST), linked(MadeBy, Recipe::WEIGHT)
+    reads(Part::LOAD), detail = NearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 ```
@@ -3567,8 +3799,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
             }
             Ok(Some(NearOpen { load }))
         },
-        |reads, open| {
-            let (left, right) = (reads.left(), reads.right());
+        |reads, left, right, open| {
             Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
         },
     )
@@ -3582,7 +3813,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
   a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
   `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
   the commit. An undeclared read does.
-- **Restricted values.** Only the second callback reads `detail_reads`, and its
+- **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
   refuses, the refusal is stored in that field, so a reader without the right
   cannot tell. Use `produce_pairs` for a row without one.
@@ -3592,7 +3823,8 @@ let (home, _) = Home::<Floor>::builder(media, config)
   the paths of their product.
 - **Placing shared assemblies.** `produce_paths` settles one row for each way
   down from a root, so a part in an assembly used twice has two rows, each
-  with its own witnesses.
+  with its own witnesses. Its callback receives the same `ProducerReads`.
+  Declare `probes(Overrides)` to probe a class under a row on the path.
 
 To join each path to its terminal item's children, declare
 `key(root, owner), witnessed_by(path)` on the settled path row. Give
@@ -5040,23 +5272,38 @@ by the supplier, and nothing is relayed. `MAIN` declares a branch policy
 whose gate lands a line only in `LINES` and only at
 `approved_unit_price_cents`. A line inserted in any other scope, such as
 the `ORDERS` scope the sync plugin writes, is refused with `wrong_scope`.
-The desk exposes the approval through two calls alone. `draft` sets it as
-the buyer drafts the line. `accept_price` moves it afterwards through
-`AcceptPrice`, which declares `fresh_auth(max_age_secs = 300, single_use)`.
+The desk sets the initial approval when the buyer drafts the line.
+To change it, the buyer submits `AcceptPrice`, which declares
+`basis = reviewed` and
+`fresh_auth(max_age_secs = 300, single_use)`.
 `DraftOrder` writes a line only for a holder of a `LINES` write grant,
 which the sync plugin never has. `RevisePrice` moves the price alone, so
 even the buyer's own revision on `MAIN` is refused by the gate until the
 buyer has stepped up to accept that price. A merge of an
-unaccepted price is refused by the gate even with an approval. Landing it
-takes four steps:
+unaccepted price is refused by the gate even with an approval. Show the
+buyer the order on the pinned revision and save the review token, operation
+ID, line and price before submission. Bind the price to the key with `AcceptPrice::request`.
 
 ```rust
+let shown = buyer.durable_shown()?;
+show_order(shown.pin(), BOLTS)?;
+save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
 let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
-desk.accept_price(&buyer, BOLTS, quoted, Some(&proof))?;
+let line = line_ref(BOLTS.0, BOLTS.1);
+let acceptance = AcceptPrice { price: quoted };
+let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
+buyer.act_reviewed::<AcceptPrice, _>(shown.head(), key, line.id(), Some(&proof), |draft| {
+    draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, acceptance.price)
+})?.executed()?;
 let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, review, Some(&approval))?;           // a distinct lander
 ```
+
+On a lost reply, use `buyer.decode_reviewed_head(&token)?` and the same
+operation ID, line and price with fresh authorization. Match
+`Acted::Replayed` as success. A different price conflicts. A new acceptance
+on a moved head requires a new review.
 
 The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`
 meanwhile shows up as a conflict in the review. To require a distinct approver,

@@ -236,18 +236,14 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
 
 #[test]
 fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
-    use worth_query_host::{CursorKey, Home, HomeConfig, RamMedia, RelationalLimits};
+    use worth_query_host::{CursorKey, HomeConfig, RelationalLimits};
     let limits = RelationalLimits {
         author_commits: 2,
         ..Default::default()
     };
     let config = HomeConfig::new(super::HOME, super::clock(), CursorKey::new([7; 32]))
         .relational_limits(limits);
-    let r = Review::on(
-        Home::open(RamMedia::new(&RamDisk::new()), config)
-            .unwrap()
-            .0,
-    );
+    let r = Review::on(super::configured(&RamDisk::new(), config));
     r.approve_pair();
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     r.author

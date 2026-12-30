@@ -104,7 +104,7 @@ impl RunKey {
 
     /// The issue instant the spine keeps: an unbounded key's lies past
     /// every retention watermark.
-    fn issued(&self) -> Timestamp {
+    pub(super) fn issued(&self) -> Timestamp {
         self.issued.unwrap_or(KeyedRun::NEVER_RETIRED)
     }
 }

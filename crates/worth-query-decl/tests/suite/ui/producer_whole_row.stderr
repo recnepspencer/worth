@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: whole-row reads(Account) is unavailable. Declare reads(Account::{CREDIT, PIN})
+  --> tests/suite/ui/producer_whole_row.rs:10:10
+   |
+10 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ evaluation of `_` failed inside this call
+   |
+note: inside `Account::__require_field`
+  --> tests/suite/ui/producer_whole_row.rs:3:10
+   |
+ 3 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ the failure occurred here

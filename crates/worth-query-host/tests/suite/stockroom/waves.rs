@@ -38,7 +38,7 @@ pub struct Wave;
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.units",evaluation=fresh,required,reads(PickLine),output=u64)]
+#[worth(producer="stock.units",subject=Wave,reads(PickLine::UNITS),output=u64)]
 pub struct Units;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
@@ -97,7 +97,7 @@ pub struct Print {}
 #[worth(group="stock.by_zone",groups(Ticket by (Ticket::ZONE)))]
 pub struct ByZone;
 #[derive(WorthProducer)]
-#[worth(producer="stock.in_zone",evaluation=fresh,required,reads(Ticket),departing,emits(Badge),output=u64)]
+#[worth(producer="stock.in_zone",subject=ByZone,reads(Ticket::COUNT),departing(Badge::COUNT),emits(Badge),output=u64)]
 pub struct InZone;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -112,7 +112,7 @@ pub enum Role {
 pub struct Names;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.issue",evaluation=fresh,required,reads(PickLine),emits(Ticket,Zone),output=u64)]
+#[worth(producer="stock.issue",subject=Wave,emits(Ticket,Zone),output=u64)]
 pub struct Issue;
 
 #[derive(WorthQuery)]
@@ -124,7 +124,7 @@ pub struct Tickets;
 pub struct Loads;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.loads",evaluation=fresh,required,reads(Ticket),output=u64)]
+#[worth(producer="stock.loads",subject=Loads,output=u64)]
 pub struct Count;
 
 worth_program! {
@@ -136,14 +136,14 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Dispatch> {
     Home::<Dispatch>::builder(RamMedia::new(disk), config())
-        .produce::<Units, Wave>(|reads, wave| {
+        .produce::<Units>(|reads, wave| {
             let members = reads.members(&wave)?;
             assert!(members.windows(2).all(|w| w[0] < w[1]));
             members
                 .into_iter()
                 .try_fold(0, |sum, id| Ok(sum + reads.field(id, PickLine::UNITS)?))
         })
-        .produce_rows::<Issue, Wave>(|reads, wave, rows| {
+        .produce_rows::<Issue>(|reads, wave, rows| {
             let count = reads.members(&wave)?.len() as u64;
             let carrier = wave.key().0;
             let zone = rows.put(Slot(0), NewZone { carrier })?;
@@ -158,7 +158,7 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
             rows.name(ticket, NamePlan::birth::<Names>(&Slot(carrier)))?;
             Ok(count)
         })
-        .produce_rows::<InZone, ByZone>(|r, g, rows| {
+        .produce_rows::<InZone>(|r, g, rows| {
             let count = r.members(&g)?.into_iter().try_fold(0, |sum, id| {
                 r.field(id, Ticket::COUNT).map(|count| sum + count)
             })?;
@@ -171,7 +171,7 @@ fn open(disk: &RamDisk) -> Home<Dispatch> {
             rows.put(Slot(0), NewBadge { count, previous })?;
             Ok(count)
         })
-        .produce::<Count, Loads>(|r, g| Ok(r.members(&g)?.len() as u64))
+        .produce::<Count>(|r, g| Ok(r.members(&g)?.len() as u64))
         .open()
         .unwrap()
         .0

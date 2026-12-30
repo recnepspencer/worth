@@ -47,15 +47,15 @@ pub struct Supplies;
 pub struct Stock {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.place", evaluation = fresh, output = u64, reads(Shelf), required, emits(Parcel))]
+#[worth(producer = "storage.place", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.follow", evaluation = fresh, output = InlineBytes, reads(Ticket, Parcel, Shelf), required)]
+#[worth(names(ParcelNames, ShelfNames), producer = "storage.follow", subject = Ticket, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Follow;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket, Parcel, Shelf))]
+#[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
@@ -107,23 +107,23 @@ fn answer(found: ResolvedName<EntityId>) -> InlineBytes {
 fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
     let runs = runs.clone();
     Home::<Inventory>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Place, Shelf>(|r, id, rows| {
+        .produce_rows::<Place>(|r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
             stow(rows, r.field(id, Shelf::NUMBER)?, plan.as_str(), false)
         })
-        .produce::<Follow, Ticket>(move |r, id| {
+        .produce::<Follow>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);
-            let key = r
-                .field(id, Ticket::TARGET)?
-                .map(NamedRef::id)
-                .or(r.field(id, Ticket::SHELF)?.map(NamedRef::id))
-                .unwrap()
-                .to_bytes();
-            Ok(r.resolve_stored_name(key, NameSelection::AllDescendants)
-                .map_or_else(
-                    |error| InlineBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
-                    answer,
-                ))
+            let all = NameSelection::AllDescendants;
+            let found = if let Some(target) = r.field(id, Ticket::TARGET)? {
+                r.resolve_stored_name::<ParcelNames>(target.id().to_bytes(), all)
+            } else {
+                let shelf = r.field(id, Ticket::SHELF)?.unwrap();
+                r.resolve_stored_name::<ShelfNames>(shelf.id().to_bytes(), all)
+            };
+            Ok(found.map_or_else(
+                |error| InlineBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
+                answer,
+            ))
         })
         .open()
         .unwrap()

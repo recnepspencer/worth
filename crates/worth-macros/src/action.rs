@@ -9,7 +9,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
 const KEYS: &str =
-    "action, version, basis, reads(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
+    "action, version, basis, reads(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, approves, branch_quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -61,21 +61,34 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let required = ability(entry.path()?)?;
         posture.extend(quote!(.requires(#required)));
     }
+    let ident = &input.ident;
+    let mut binding = TokenStream::new();
     if let Some(entry) = attrs.take("quorum")? {
         let quorum = entry.path()?;
-        posture.extend(quote!(.quorum(#quorum)));
-        if let Some(entry) = attrs.take("bypassable_by")? {
-            let bypass = domain_id(entry.path()?)?;
-            posture.extend(quote!(.bypassable_by(#bypass)));
-        }
+        let producer = attrs.required("approves", "an entity quorum")?;
+        let case = producer.path()?;
+        posture.extend(quote!(.quorum::<#case>(#quorum)));
+        binding.extend(quote! {
+            impl ::worth_query_decl::Approves for #ident {
+                type Case = #case;
+            }
+        });
+    } else if let Some(entry) = attrs.take("approves")? {
+        return Err(Error::new(entry.span(), "approves requires quorum"));
+    } else if let Some(entry) = attrs.take("branch_quorum")? {
+        let quorum = entry.path()?;
+        posture.extend(quote!(.branch_quorum(#quorum)));
     } else if let Some(entry) = attrs.take("bypassable_by")? {
-        return Err(syn::Error::new(
+        return Err(Error::new(
             entry.span(),
             "bypassable_by requires quorum. Declare a quorum or remove bypassable_by.",
         ));
     }
+    if let Some(entry) = attrs.take("bypassable_by")? {
+        let bypass = domain_id(entry.path()?)?;
+        posture.extend(quote!(.bypassable_by(#bypass)));
+    }
     attrs.finish(KEYS)?;
-    let ident = &input.ident;
     let row = emit_row(ident, &name, version, &mut fields, false)?;
     let (targets, write_impls) = written(ident, &writes)?;
     let read_impls = read(ident, &reads, &writes)?;
@@ -83,6 +96,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #(impl ::worth_query_decl::Composes<#sources> for #ident {})*
         #row
+        #binding
         impl ::worth_query_decl::WorthAction for #ident {
             type Basis = #basis;
             const ACTION: ::worth_query_decl::ActionDecl = ::worth_query_decl::ActionDecl::new(

@@ -156,6 +156,10 @@ pub(super) struct Pool {
     pub(super) reservations: super::reservations::Reservations,
     /// The departing row each subject held under a key.
     pub(super) departing: Departing,
+    /// Withdrawn rows that no plan may take a name or an identity from,
+    /// each with a subject that withdrew it. A name can still restore one,
+    /// so its authored links wait for the pool as any departure's do.
+    pub(super) tentative: BTreeSet<(EntityId, EntityId)>,
     /// Each subject's rows and their names, as its last wave left them.
     pub(super) plans: BTreeMap<EntityId, Set>,
     /// The rank each subject's writer runs at.

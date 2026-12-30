@@ -1,10 +1,10 @@
 error[E0277]: the trait bound `addresses::Book: worth_query_decl::__Emission` is not satisfied
- --> tests/suite/ui/emit_without_key.rs:6:88
+ --> tests/suite/ui/emit_without_key.rs:6:67
   |
 5 | #[derive(worth_query_decl::WorthProducer)]
   |          ------------------------------- required by a bound introduced by this call
-6 | #[worth(producer="address.bad", evaluation=fresh,output=u64,reads(Book),required,emits(Book))]
-  |                                                                                        ^^^^ unsatisfied trait bound
+6 | #[worth(producer="address.bad", subject = Book, output=u64, emits(Book))]
+  |                                                                   ^^^^ unsatisfied trait bound
   |
 help: the trait `worth_query_decl::__Emission` is not implemented for `addresses::Book`
  --> tests/suite/ui/../compile_fences/addresses.rs

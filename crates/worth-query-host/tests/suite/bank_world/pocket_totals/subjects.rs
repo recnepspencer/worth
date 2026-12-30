@@ -39,12 +39,11 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let pin = author.pin().unwrap();
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
     assert_eq!(pair(&pin, owner, 7), (1, 70));
+    let changed = author.approval_readiness(plan.proposal()).unwrap();
+    assert_eq!(changed.approvals[0].1.verdict, GateReadiness::Fail);
     assert_eq!(
-        author
-            .approval_readiness(plan.proposal())
-            .unwrap_err()
-            .kind(),
-        worth_query_host::RefusalKind::StalePlan
+        changed.approvals[0].1.reason,
+        Some(ReadinessReason::CaseChanged("cents"))
     );
 }
 

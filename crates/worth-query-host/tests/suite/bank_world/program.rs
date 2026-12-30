@@ -228,8 +228,33 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: true,
 };
 
+#[derive(WorthSchema)]
+#[worth(entity = "bank.price")]
+pub struct Price {
+    cents: i64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.price_of", case = Price, required, evaluation = fresh, reads(Allocation::USD_CENTS))]
+pub struct PriceOf;
+
+pub fn pricing<P>(builder: worth_query_host::HomeBuilder<P>) -> worth_query_host::HomeBuilder<P>
+where
+    P: worth_query_decl::WorthProgram
+        + Declares<Action, Reprice>
+        + Declares<worth_query_decl::Entity, Allocation>,
+{
+    builder.approval_case::<Reprice>(|reads, id, _| {
+        let cents = reads
+            .field(EntityRef::new(id)?, Allocation::USD_CENTS)?
+            .present()
+            .ok_or(Error::NotFound(id))?;
+        Ok(reads.case(Price { cents }))
+    })
+}
+
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW)]
+#[worth(action = "bank.reprice", writes(Allocation::USD_CENTS), quorum = REVIEW, approves = PriceOf)]
 pub struct Reprice {
     pub cents: i64,
 }
@@ -247,14 +272,13 @@ pub struct Draw {}
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, reads(Account),
-        memo(Account::BALANCE, Account::CREDIT_LIMIT))]
+#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Headroom;
 
 /// The same headroom with no field footprint: any edit of an account it
 /// reads moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account))]
+#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
 pub struct HeadroomAnyField;
 
 worth_program! {
@@ -290,9 +314,13 @@ pub const CLERK: &[Ability] = &[Ability::Read];
 
 pub fn home() -> Home<Bank> {
     let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
-    Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)
-        .expect("the bank home opens")
-        .0
+    pricing(Home::<Bank>::builder(
+        RamMedia::new(&RamDisk::new()),
+        config,
+    ))
+    .open()
+    .expect("the bank home opens")
+    .0
 }
 
 /// Registers `name` holding `rights` on every partition and on `main`.

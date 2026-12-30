@@ -19,10 +19,11 @@ fn audit_bank_window_preserves_every_durable_move() {
     in_directory("audit-bank", |path| {
         let disk = RamDisk::new();
         let open = || {
-            Home::<Bank>::open(
+            super::program::pricing(Home::<Bank>::builder(
                 RamMedia::new(&disk),
                 HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
-            )
+            ))
+            .open()
             .unwrap()
             .0
         };

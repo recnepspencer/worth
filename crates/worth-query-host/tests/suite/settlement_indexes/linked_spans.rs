@@ -6,9 +6,12 @@ use super::*;
 pub struct HasSpan;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.split",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span,HasSpan),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="timetable.split", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, START}))]
 pub struct Split;
+
+#[derive(WorthProducer)]
+#[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL), outgoing(HasSpan))]
+pub struct Check;
 
 worth_program! {
     pub struct Linked;
@@ -26,7 +29,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(|r, id, rows| {
+        .produce_rows::<Split>(|r, id, rows| {
             let start = r.field(id, Booking::START)?;
             let label = start as u64;
             let span = rows.put(
@@ -41,9 +44,9 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             rows.link::<HasSpan>(id.into(), span.into())?;
             Ok(label)
         })
-        .produce::<Check, Booking>(|r, id| {
+        .produce::<Check>(|r, id| {
             let mut total = 0;
-            for span in r.neighbors::<HasSpan>(id)? {
+            for span in r.outgoing::<HasSpan>(id)? {
                 total += r.field(span, Span::LABEL)?;
             }
             Ok(total)
@@ -80,18 +83,15 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),uses_earlier(LatestSpan),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="timetable.count", subject = Booking, output=u64, uses_earlier(LatestSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::MARKER, Track::CALENDAR), reads_earlier(Span::LABEL), outgoing(HasSpan, AssignedTo))]
 pub struct Count;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.allocate",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, uses(Count))]
+#[worth(producer="timetable.allocate", subject = Booking, output=u64, emits(Span,HasSpan,AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Booking::{AREA, END, POSITION, START, TRACK}, Track::CALENDAR))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.latest_span",evaluation=fresh,output=Option<EntityRef<Span>>,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="timetable.latest_span", subject = Booking, output=Option<EntityRef<Span>>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, MARKER, POSITION, START, TRACK}, Span::LABEL), outgoing(HasSpan))]
 pub struct LatestSpan;
 
 worth_program! {
@@ -110,19 +110,19 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Count, Booking>(|r, id| {
+        .produce::<Count>(|r, id| {
             if r.field(id, Booking::MARKER)? {
-                return Ok(r.neighbors::<HasSpan>(id)?.len() as u64);
+                return Ok(r.outgoing::<HasSpan>(id)?.len() as u64);
             }
             let mut count = 0;
-            for earlier in r.earlier::<Booking>()? {
-                if let Some(span) = r.produced::<LatestSpan, _>(earlier)?.flatten() {
-                    count += r.neighbors::<AssignedTo>(span)?.len() as u64;
+            for earlier in r.earlier().subjects()? {
+                if let Some(span) = r.earlier().output::<LatestSpan>(earlier)?.flatten() {
+                    count += r.outgoing::<AssignedTo>(span)?.len() as u64;
                 }
             }
             Ok(count)
         })
-        .produce_rows::<Allocate, Booking>(|r, id, rows| {
+        .produce_rows::<Allocate>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let label = r.field(id, Booking::POSITION)?;
             let span = rows.put(
@@ -138,7 +138,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             rows.link::<AssignedTo>(span.into(), track.into())?;
             Ok(label)
         })
-        .produce::<LatestSpan, Booking>(|r, id| Ok(r.neighbors::<HasSpan>(id)?.pop()))
+        .produce::<LatestSpan>(|r, id| Ok(r.outgoing::<HasSpan>(id)?.pop()))
         .open()
         .unwrap()
         .0;

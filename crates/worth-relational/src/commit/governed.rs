@@ -27,7 +27,7 @@ pub(crate) struct ActionQuorum {
     pub(crate) rule: ApprovalDecl,
     pub(crate) candidates: Vec<EntityId>,
     pub(crate) authors: AuthorSet,
-    pub(crate) case: Option<CaseSeal>,
+    pub(crate) case: CaseSeal,
 }
 
 #[derive(Clone, Debug)]
@@ -236,32 +236,31 @@ impl Tx {
                 Ok(auth.require_quorum(facts, &request)?)
             })
         })??;
-        if let Some(case) = &quorum.case {
-            // Authz has already allocated distinct, eligible signers for
-            // compound clauses. A waived rule requires no signatures.
-            let needed = match quorum.rule.quorum() {
-                QuorumExpr::AtLeast { count, .. } | QuorumExpr::Group { count, .. }
-                    if bypassed.is_empty() =>
-                {
-                    usize::from(count.get())
-                }
-                QuorumExpr::AtLeast { .. }
-                | QuorumExpr::Group { .. }
-                | QuorumExpr::Any(_)
-                | QuorumExpr::All(_)
-                | QuorumExpr::AllDistinct(_)
-                | QuorumExpr::BranchGroups { .. } => 0,
-            };
-            if !crate::kernel::admit_case(
-                case.equal,
-                approvers.len(),
-                needed,
-                &case.answers,
-                actor.at().unix_micros(),
-                case.deadline.map(|d| d.unix_micros()),
-            ) {
-                return Err(Error::StalePlan);
+        let case = &quorum.case;
+        // Authz has already allocated distinct, eligible signers for
+        // compound clauses. A waived rule requires no signatures.
+        let needed = match quorum.rule.quorum() {
+            QuorumExpr::AtLeast { count, .. } | QuorumExpr::Group { count, .. }
+                if bypassed.is_empty() =>
+            {
+                usize::from(count.get())
             }
+            QuorumExpr::AtLeast { .. }
+            | QuorumExpr::Group { .. }
+            | QuorumExpr::Any(_)
+            | QuorumExpr::All(_)
+            | QuorumExpr::AllDistinct(_)
+            | QuorumExpr::BranchGroups { .. } => 0,
+        };
+        if !crate::kernel::admit_case(
+            case.equal,
+            approvers.len(),
+            needed,
+            &case.answers,
+            actor.at().unix_micros(),
+            case.deadline.map(|d| d.unix_micros()),
+        ) {
+            return Err(Error::StalePlan);
         }
         for &approver in &approvers {
             let voter = Audience::new(approver, actor.branch(), actor.at());

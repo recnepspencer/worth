@@ -1,0 +1,30 @@
+error[E0277]: declare uses(declared::Cost) on declared::Position
+ --> tests/suite/ui/producer_undeclared_output.rs:9:19
+  |
+9 |     let _ = reads.output::<Cost>(task);
+  |                   ^^^^^^ unsatisfied trait bound
+  |
+help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Cost, 4>>` is not implemented for `declared::Position`
+ --> tests/suite/ui/../compile_fences/declared.rs
+  |
+  | pub struct Position;
+  | ^^^^^^^^^^^^^^^^^^^
+help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
+ --> tests/suite/ui/../compile_fences/declared.rs
+  |
+  | #[derive(WorthReads)]
+  |          ^^^^^^^^^^
+  |          |
+  |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 1>>`
+  |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
+  = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Cost, 4>>`
+  = note: required for `declared::Position` to implement `worth_query_decl::Uses<declared::Cost>`
+note: required by a bound in `ProducerReads::<'_, C>::output`
+ --> src/produce/dispatch.rs
+  |
+  |     pub fn output<P: SettledProducer<Subject: WorthEntity>>(
+  |            ------ required by a bound in this associated function
+...
+  |         C: d::Uses<P>,
+  |            ^^^^^^^^^^ required by this bound in `ProducerReads::<'_, C>::output`
+  = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)

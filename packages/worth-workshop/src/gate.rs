@@ -1,10 +1,9 @@
 //! `MAIN`'s price gate: a line lands on `MAIN` only in [`line_scope`], and only
 //! at the price its buyer approved, by commit, merge or fast-forward alike.
 //! A line keyed in any other scope is refused, so a writer of the orders'
-//! scope slips none in. The desk exposes a line's approval through two
-//! calls alone: [`draft`](crate::PurchaseDesk::draft) sets it as the buyer
-//! drafts the line, and [`accept_price`](crate::PurchaseDesk::accept_price)
-//! moves it afterwards through [`AcceptPrice`](crate::AcceptPrice),
+//! scope slips none in. [`draft`](crate::PurchaseDesk::draft) sets the
+//! initial approval. A buyer changes it on the reviewed revision through
+//! [`AcceptPrice`](crate::AcceptPrice),
 //! spending a fresh WebAuthn step-up. [`DraftOrder`](crate::DraftOrder)
 //! writes a line only for a holder of a [`line_scope`] write grant, which no
 //! ERP plugin that commits on `MAIN` holds. So no ERP plugin, intake,

@@ -36,14 +36,11 @@ pub struct Shavings;
 
 /// Ranked and scalar: it emits nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "planing.measure", evaluation = fresh, output = u64, reads(Plank),
-        required, rank = Plank::POSITION, owner = Plank::BENCH)]
+#[worth(producer = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
 pub struct Measure;
 
 #[derive(WorthProducer)]
-#[worth(producer = "planing.plane", evaluation = fresh, output = u64,
-        reads(Plank, Shaving), required, emits(Shaving), rank = Plank::POSITION,
-        owner = Plank::BENCH, uses(Measure))]
+#[worth(producer = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
 pub struct Plane;
 
 #[derive(WorthAction)]
@@ -70,9 +67,9 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
         false => builder.footprint(Plank::POSITION, |at| Footprint::Keys(vec![at])),
     };
     builder
-        .produce::<Measure, Plank>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
-        .produce_rows::<Plane, Plank>(|r, id, rows| {
-            let measure = r.produced::<Measure, _>(id)?;
+        .produce::<Measure>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
+        .produce_rows::<Plane>(|r, id, rows| {
+            let measure = r.output::<Measure>(id)?;
             let measure = measure.ok_or_else(|| Unproduced::refused("unmeasured plank"))?;
             let position = r.field(id, Plank::POSITION)?;
             let curl = PlanKey::number(position);

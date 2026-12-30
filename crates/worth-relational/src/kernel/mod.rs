@@ -24,14 +24,18 @@ mod admission;
 mod answer_line;
 mod approved_case;
 mod cascade;
+mod cohort_close;
 mod components;
 mod deadline;
+mod deleted_restore;
 mod group_occupancy;
 mod idempotency;
 mod index_source;
 mod mint_order;
 mod name_batch;
 mod posture;
+mod reference;
+pub(crate) use reference::{admit_references, ReferenceAdmission};
 mod refusal_verdict;
 mod relation_fold;
 mod settlement;
@@ -45,16 +49,21 @@ mod verdict;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub use answer_line::StandingVerdict;
 pub(crate) use answer_line::{
-    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
-    LineOrigin,
+    checked_prefix, line_epoch, line_origin, line_seals, line_step, line_verdict, line_write,
+    LineEpoch, LineOrigin,
 };
-pub(crate) use approved_case::{admit_case, case_frames, case_principal};
+pub(crate) use approved_case::{admit_case, case_frames, case_principal, case_step, CaseStep};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
+pub(crate) use cohort_close::{
+    after_close, contested_claim, first_pending, handoff_waits, pool_waits, CloseStep,
+};
 pub(crate) use components::{
     conducts, edge_phases, link_endpoint, partition_change, prefer_member, write_label, EdgePhase,
     PartitionChange,
 };
 pub(crate) use deadline::{deadline_meet, follow_output, DeadlineSource};
+pub use deleted_restore::stands_with;
+pub(crate) use deleted_restore::{restore_deleted_name, Restoration};
 pub(crate) use group_occupancy::{admit_group_birth, group_move, group_ready, group_step};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
@@ -63,11 +72,14 @@ pub(crate) use idempotency::{
 };
 pub(crate) use index_source::{index_source, IndexSource};
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
-pub(crate) use name_batch::admit_entity_batch;
+pub(crate) use name_batch::{admit_entity_batch, admit_entity_rebirth};
 pub(crate) use posture::{reach_step, window, Window};
 pub use refusal_verdict::{report_refusal, RefusalReport};
-pub(crate) use relation_fold::{admit_fold, fold_apply, fold_field, fold_target};
-pub(crate) use settlement::{population_ready, strict_input};
+pub(crate) use relation_fold::{
+    admit_fold, fold_apply, fold_binding, fold_field, fold_payload, fold_present,
+    fold_public_error, fold_target,
+};
+pub(crate) use settlement::{population_ready, record_departure, strict_input};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };

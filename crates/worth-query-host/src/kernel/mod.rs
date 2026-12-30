@@ -19,6 +19,10 @@ mod verus_macros;
 
 mod child_cutoff;
 pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
+mod display;
+pub(crate) use display::{can_carry, can_serve, same_question};
+mod fold;
+pub(crate) use fold::{fold_installed, fold_notify, fold_save};
 mod frozen;
 mod pacer_kernel;
 mod review;
@@ -30,4 +34,29 @@ pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 #[cfg(verus_keep_ghost)]
 verus! {
     global size_of usize == 8;
+}
+
+verus_fn! {
+    /// A graph read needs the exact operation in this reader's catalog
+    /// and a type matching the registered declaration.
+    pub(crate) fn graph_admitted(declared: bool, matches_type: bool) -> (allowed: bool);
+    ensures {
+        allowed <==> declared && matches_type,
+    }
+    body {
+        declared && matches_type
+    }
+}
+
+verus_fn! {
+    /// A failed observation poisons this evaluation, including all scoped
+    /// reborrows. A later success cannot repair a denied observation.
+    pub(crate) fn read_refused(latched: bool, declared: bool, disclosed: bool, earlier: bool, strict: bool) -> (refused: bool);
+    ensures {
+        latched ==> refused,
+        !refused <==> !latched && declared && disclosed && (!earlier || strict),
+    }
+    body {
+        latched || !declared || !disclosed || (earlier && !strict)
+    }
 }

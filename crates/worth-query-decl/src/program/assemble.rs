@@ -37,6 +37,7 @@ impl<'a> Catalog<'a> {
             records,
             relations,
             topological_ranks: _,
+            folds,
             reaches,
             actions,
             queries,
@@ -58,6 +59,7 @@ impl<'a> Catalog<'a> {
             .chain(records.iter().map(|d| (d.name(), d.field_decls())))
             .chain(relations.iter().map(|d| (d.name(), d.field_decls())));
         let mut others = (actions.iter().map(|d| d.name()))
+            .chain(folds.iter().map(|d| d.name()))
             .chain(reaches.iter().map(|d| d.name()))
             .chain(queries.iter().map(|d| d.name()))
             .chain(settled.iter().map(|d| d.name()))
@@ -75,6 +77,9 @@ impl<'a> Catalog<'a> {
             rows.insert(name, fields);
         }
         others.try_for_each(&mut claim)?;
+        for fold in folds {
+            fold.validate(entities, relations)?;
+        }
         for channel in observed {
             claim(channel.name())?;
             channel.validate()?;
@@ -140,6 +145,15 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
     let mut grouped = BTreeSet::new();
     for entity in parts.entities {
         check_fields(catalog, entity.name(), entity.scope(), entity.field_decls())?;
+        if let Some(name) = entity.answers()
+            && !parts.producers.iter().any(|p| p.name() == name)
+        {
+            return Err(Error::Undeclared {
+                by: entity.name().into(),
+                missing: name.into(),
+                list: "producers",
+            });
+        }
         if let Some((at, index)) = entity.deadline() {
             let timestamp = entity.field_decls().get(usize::from(at)).is_some_and(|f| {
                 f.identity() == <crate::Timestamp as crate::FieldType>::IDENTITY
@@ -440,9 +454,7 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
             return Err(Error::invalid(name, "only one topological rank per table"));
         }
         if !entity.field_decls().get(field.index()).is_some_and(|f| {
-            f.identity() == <u64 as crate::FieldType>::IDENTITY
-                && !f.is_derived()
-                && f.formula().is_none()
+            f.identity() == <u64 as crate::FieldType>::IDENTITY && !f.is_computed()
         }) || !parts
             .producers
             .iter()

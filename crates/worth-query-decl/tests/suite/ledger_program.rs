@@ -96,7 +96,7 @@ pub struct Totals {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.totals", evaluation = fresh, output = Totals, reads(Account), memo(Account::BALANCE))]
+#[worth(producer = "ledger.totals", evaluation = fresh, output = Totals, memo(Account::BALANCE), reads(Account::BALANCE))]
 pub struct DailyTotals;
 
 #[derive(WorthManagedIndex)]

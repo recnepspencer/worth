@@ -1,6 +1,4 @@
-//! `#[derive(WorthProducer)]`: a derived node with a declared evaluation
-//! class, read set, optional memo footprint and coupled required outputs.
-
+//! The producer and its executable read manifest.
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Result};
@@ -8,8 +6,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, refusal, reads(..), reductions(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
-
+const KEYS: &str = "producer, version, subject, output, case, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     if !named_fields(&input, "producer")?.is_empty() {
@@ -20,7 +17,44 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let name = attrs.name("producer", "acme.daily_totals")?;
     let version = attrs.version()?;
+    if let Some(entry) = attrs.take("case")? {
+        let output = entry.path()?;
+        let ident = &input.ident;
+        let evaluation = attrs.required("evaluation", "an approval case")?;
+        if evaluation.word()? != "fresh" || !attrs.flag("required")? || !attrs.has("reads") {
+            return Err(Error::new(
+                entry.span(),
+                "an approval case needs evaluation = fresh, required and nonempty reads(...)",
+            ));
+        }
+        let mut set = crate::reads::Permissions::default();
+        set.parse(&mut attrs)?;
+        attrs.finish("producer, version, evaluation, required, reads(..), case, relation, index, output, linked and naming inputs")?;
+        let reads = set.emit(ident)?;
+        return Ok(quote! {
+            #reads
+            impl ::worth_query_decl::ApprovalCase for #ident {
+                type Output = #output;
+                const NAME: &'static str = #name;
+                const VERSION: u16 = #version;
+                const READS: &'static [::worth_query_decl::Read] = <Self as ::worth_query_decl::WorthReadSet>::READS;
+            }
+        });
+    }
+    let subject = attrs
+        .take("subject")?
+        .map(|e| e.path().cloned())
+        .transpose()?;
+    let mut set = crate::reads::Permissions::default();
+    set.settled = subject.is_some();
+    for key in ["required", "coupled", "after", "global"] {
+        if let Some(e) = attrs.take(key)? {
+            return Err(Error::new(e.span(),format!("remove `{key}`. Declare subject = Entity for commit settlement and name dependencies in the read manifest")));
+        }
+    }
     let evaluation = match attrs.take("evaluation")? {
+        None if subject.is_some() => quote!(Fresh),
+        Some(entry) if subject.is_some() => return Err(Error::new(entry.span(), "settled producers are always fresh. Remove evaluation")) ,
         None => {
             return Err(Error::new(
                 attrs.span(),
@@ -50,12 +84,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     }
                 }
             }
-            if entry.word()? == "merge_only" && attrs.has("required") {
-                return Err(Error::new(
-                    entry.span(),
-                    "a merge_only producer settles when branches merge, so it cannot be `required` on every edit. Remove `required` or choose `fresh` or `history_dependent`",
-                ));
-            }
             evaluation
         }
     };
@@ -66,38 +94,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
         None => quote!(::worth_query_decl::NoRefusal),
     };
-    let output = match attrs.take("output")? {
-        Some(entry) => entry.path()?.clone(),
-        None => {
-            return Err(Error::new(
-                attrs.span(),
-                "a producer names its output: add `output = Type` (a WorthBinaryValue)",
-            ))
-        }
+    let output = if let Some(output) = attrs.take("output")? {
+        let ty = output.path()?;
+        quote!(#ty)
+    } else {
+        quote!(())
     };
-    let reads = match attrs.take("reads")? {
-        Some(entry) => entry.names()?,
-        None => {
-            return Err(Error::new(
-                attrs.span(),
-                "a producer declares what it reads: add `reads(Entity, ...)`",
-            ))
-        }
-    };
-    let earlier = attrs
-        .take("reads_earlier")?
-        .map(|e| e.names())
-        .transpose()?
-        .unwrap_or_default();
     let mut decl = quote! {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
-            .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME,)* #(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])
+            .reads(<Self as ::worth_query_decl::WorthReadSet>::READS)
     };
-    if let Some(entry) = attrs.take("reductions")? {
-        let reductions = entry.names()?;
-        decl.extend(
-            quote!(.reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])),
-        );
+    if let Some(subject) = &subject {
+        decl.extend(quote!(.subject::<<#subject as ::worth_query_decl::WorthSubject>::Input>()));
     }
     let labels = attrs.take("labels")?;
     let reads_labels = labels.is_some();
@@ -116,23 +124,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ::worth_query_decl::__DerivedProbe::<#output>::STRUCTURAL
             && ::core::matches!(::worth_query_decl::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::References::None)
     })});
-    let mut linked = attrs.linked(true)?;
-    for entry in attrs.take_all("linked_keyed") {
-        let args = entry.names()?;
-        let [relation, field] = args.as_slice() else {
-            return Err(Error::new(
-                entry.span(),
-                "write linked_keyed(Relation, Child::FIELD)",
-            ));
-        };
-        linked.push(
-            quote!(::worth_query_decl::ProducerDecl::linked_keyed::<#relation, _, _, _>(#field)),
-        );
-    }
-    decl.extend(quote!(.linked(&[#(#linked),*])));
     let check_memo = attrs.has("memo").then(|| {
         let name = &input.ident;
-        quote! { const _: () = assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field belongs to a row outside reads(...)"); }
+        quote! { const _: () = assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
     });
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;
@@ -155,20 +149,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if attrs.flag("require_fresh_occurrence")? {
         decl.extend(quote!(.require_fresh_occurrence()));
     }
-    if attrs.flag("required")? {
-        decl.extend(quote!(.required()));
-    }
     let ident = &input.ident;
     let ranked = attrs.has("rank") && attrs.has("owner");
     match (attrs.take("rank")?, attrs.take("owner")?) {
-        (None, None) if earlier.is_empty() => {}
+        (None, None)
+            if !attrs.has("reads_earlier")
+                && !attrs.has("probes_earlier")
+                && !attrs.has("uses_earlier") => {}
         (Some(rank), Some(owner)) => {
             let rank = rank.path()?;
             let owner = owner.path()?;
             decl.extend(quote!(.ranked(#rank, #owner)));
-            if !earlier.is_empty() {
-                decl.extend(quote!(.reads_earlier(&[#(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])));
-            }
+            set.permission(quote!((), 16));
         }
         _ => {
             return Err(Error::new(
@@ -198,25 +190,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             footprint = Some(source);
         }
     }
-    if attrs.flag("departing")? {
-        decl.extend(quote!(.reads_departing()));
-    }
-    if let Some(entry) = attrs.take("uses_earlier")? {
-        let inputs = entry.names()?;
-        decl.extend(
-            quote!(.uses_earlier(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])),
-        );
-    }
-    if let Some(entry) = attrs.take("uses")? {
-        let inputs = entry.names()?;
-        decl.extend(quote!(.uses(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])));
-    }
-    if let Some(entry) = attrs.take("coupled")? {
-        let partners = entry.names()?;
-        decl.extend(
-            quote!(.coupled(&[#(<#partners as ::worth_query_decl::WorthProducer>::NAME),*])),
-        );
-    }
+    set.parse(&mut attrs)?;
     let emits = attrs
         .take("emits")?
         .map(|entry| entry.names())
@@ -227,16 +201,43 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         quote::quote_spanned!(row.span()=> const _: () = ::core::assert!(!<#row as ::worth_query_decl::__Emission>::ADDRESSABLE, "a labels reader cannot emit an emitted_key row");)
     }).collect::<TokenStream>());
     decl.extend(quote!(#(.emits::<#emits>())*));
+    let targets = attrs
+        .take("targets")?
+        .map(|e| e.names())
+        .transpose()?
+        .unwrap_or_default();
+    decl.extend(quote!(.targets(&[#(<#targets as ::worth_query_decl::WorthEntity>::ENTITY),*])));
+    let mut permissions = std::collections::BTreeMap::new();
+    for path in emits.iter().chain(&targets) {
+        permissions.insert(quote!(#path).to_string(), path);
+    }
+    for permission in permissions.values() {
+        set.permission(quote!(#permission,17));
+    }
+    let reads = set.emit(ident)?;
     attrs.finish(KEYS)?;
-    let binding = footprint.map(|source| {
+    let source = if let Some(source) = footprint {
         decl.extend(quote!(.footprint_from::<#source>()));
+        quote!(#source)
+    } else {
+        quote!(())
+    };
+    let door = if emits.is_empty() {
+        quote!(Scalar)
+    } else {
+        quote!(RowWriter)
+    };
+    let binding = subject.map(|subject| {
         quote! {
-            impl ::worth_query_decl::StageFootprint for #ident {
-                type Source = #source;
+            impl ::worth_query_decl::SettledProducer for #ident {
+                type Subject = #subject;
+                type Door = ::worth_query_decl::#door;
+                type Footprint = #source;
             }
         }
     });
     Ok(quote! {
+        #reads
         #binding
         #label_checks
         #check_memo

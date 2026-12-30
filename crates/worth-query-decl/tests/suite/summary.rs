@@ -52,12 +52,14 @@ fn admission_checks_both_identities_triples_and_bounds() {
 
 #[test]
 fn reader_fold_passes_an_unweighted_child_through_unchanged() {
-    use worth_query_decl::{FoldDisclosure, FoldLaw, FoldMode};
+    use worth_query_decl::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes};
     struct Inventory;
-    impl FoldLaw for Inventory {
+    impl FoldTypes for Inventory {
         type Node = i64;
         type Edge = ();
         type Summary = ExactSum<u8>;
+    }
+    impl FoldLaw for Inventory {
         fn node(n: i64) -> Self::Summary {
             ExactSum::of(n)
         }

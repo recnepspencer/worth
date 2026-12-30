@@ -2,25 +2,23 @@ use super::*;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
-#[worth(producer="layers.cells",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="layers.cells", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
 pub struct Cells;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Booking::{AREA, TRACK}),probes(Areas))]
+pub struct Sibling;
 #[derive(WorthProducer)]
-#[worth(producer="layers.mesh",evaluation=fresh,output=u64,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="layers.mesh", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, includes(Sibling))]
 pub struct Mesh;
 #[derive(WorthProducer)]
-#[worth(producer="layers.mass",evaluation=fresh,output=u64,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="layers.mass", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, includes(Sibling))]
 pub struct MassProperties;
 #[derive(WorthProducer)]
-#[worth(producer="layers.join",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,uses(Mesh,MassProperties))]
+#[worth(producer="layers.join", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Mesh,MassProperties))]
 pub struct Join;
 #[derive(WorthProducer)]
-#[worth(producer="layers.final",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,uses(Join))]
+#[worth(producer="layers.final", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Join))]
 pub struct Finish;
 worth_program! {
     pub struct Pipeline;
@@ -48,11 +46,12 @@ fn disjoint_ranked_pipelines_share_one_frontier() {
 
 fn run_layers(count: u64) -> u64 {
     let gate = Arc::<Gate>::default();
+    let mesh = gate.clone();
     let sibling = |gate: Arc<Gate>, extra: u64| {
-        move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id: EntityRef<Booking>| {
+        move |r: &mut worth_query_host::ProducerReads<'_, Sibling>, id: EntityRef<Booking>| {
             let track = r.field(id, Booking::TRACK)?;
             let probe = IndexProbe::overlapping(r.field(id, Booking::AREA)?).unwrap();
-            let hits = r.probe_owned::<Areas>(track, &probe)?;
+            let hits = r.probe::<Areas>(track, &probe)?;
             gate.rendezvous(2);
             Ok::<_, Unproduced>(extra + hits.len() as u64)
         }
@@ -63,13 +62,13 @@ fn run_layers(count: u64) -> u64 {
             low: x as i64,
             high: x as i64,
         })
-        .produce::<Finish, Booking>(|r, id| Ok(2 * r.produced::<Join, _>(id)?.unwrap()))
-        .produce::<Join, Booking>(|r, id| {
-            Ok(r.produced::<Mesh, _>(id)?.unwrap() + r.produced::<MassProperties, _>(id)?.unwrap())
+        .produce::<Finish>(|r, id| Ok(2 * r.output::<Join>(id)?.unwrap()))
+        .produce::<Join>(|r, id| {
+            Ok(r.output::<Mesh>(id)?.unwrap() + r.output::<MassProperties>(id)?.unwrap())
         })
-        .produce::<Mesh, Booking>(sibling(gate.clone(), 3))
-        .produce::<MassProperties, Booking>(sibling(gate, 4))
-        .produce_rows::<Cells, Booking>(|r, id, rows| {
+        .produce::<Mesh>(move |r, id| sibling(mesh.clone(), 3)(&mut r.scoped(), id))
+        .produce::<MassProperties>(move |r, id| sibling(gate.clone(), 4)(&mut r.scoped(), id))
+        .produce_rows::<Cells>(|r, id, rows| {
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -105,12 +104,10 @@ fn run_layers(count: u64) -> u64 {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="layers.left",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,uses(Right))]
+#[worth(producer="layers.left", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Right))]
 pub struct Left;
 #[derive(WorthProducer)]
-#[worth(producer="layers.right",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,uses(Left))]
+#[worth(producer="layers.right", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Left))]
 pub struct Right;
 worth_program! {
     pub struct Cycle;
@@ -127,8 +124,8 @@ fn same_item_cycle_refuses_open_before_evaluation() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Left, Booking>(|_, _| unreachable!())
-        .produce::<Right, Booking>(|_, _| unreachable!())
+        .produce::<Left>(|_, _| unreachable!())
+        .produce::<Right>(|_, _| unreachable!())
         .open();
     assert!(matches!(
         opened,
@@ -151,12 +148,10 @@ pub struct Reader {
 #[worth(action = "layers.add", writes(Track, Booking, Reader))]
 pub struct Add {}
 #[derive(WorthProducer)]
-#[worth(producer="layers.amount",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="layers.amount", subject = Booking, reads(Booking::END), output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Amount;
 #[derive(WorthProducer)]
-#[worth(producer="layers.copy",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK,uses(Amount), footprint = global("a copy may depend on any booking in the partition"))]
+#[worth(producer="layers.copy", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, uses(Amount), footprint = global("a copy may depend on any booking in the partition"), reads(Reader::SOURCE))]
 pub struct CopyAmount;
 worth_program! {
     pub struct SharedRank;
@@ -168,12 +163,10 @@ worth_program! {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="layers.span",evaluation=fresh,output=u64,reads(Booking),required,emits(Span),
- rank=Booking::POSITION,owner=Booking::TRACK, footprint=global("publish spans across the peer partition"))]
+#[worth(producer="layers.span", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=global("publish spans across the peer partition"), reads(Booking::END))]
 pub struct ProjectSpan;
 #[derive(WorthProducer)]
-#[worth(producer="layers.peer",evaluation=fresh,output=u64,reads(Reader,Booking,Span),required,
- rank=Reader::POSITION,owner=Reader::TRACK,uses(ProjectSpan),footprint=global("read across all peer spans"))]
+#[worth(producer="layers.peer", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, uses(ProjectSpan), footprint=global("read across all peer spans"), reads(Reader::{SOURCE, TRACK}), probes(Windows))]
 pub struct ReadPeer;
 worth_program! {
     pub struct PeerIndex;
@@ -188,7 +181,7 @@ worth_program! {
 fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<PeerIndex>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
+        .produce_rows::<ProjectSpan>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
                 Ordinal(0),
@@ -201,16 +194,16 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
             )?;
             Ok(end as u64)
         })
-        .produce::<ReadPeer, Reader>(move |r, id| {
+        .produce::<ReadPeer>(move |r, id| {
             if indexed {
                 let track = r.field(id, Reader::TRACK)?;
                 // Consume the count alone, without any point read that
                 // could independently refuse an unordered hit.
                 let probe = IndexProbe::Stab(Value::Int(10));
-                return Ok(r.probe_owned::<Windows>(track, &probe)?.len() as u64);
+                return Ok(r.probe::<Windows>(track, &probe)?.len() as u64);
             }
             let source = r.field(id, Reader::SOURCE)?;
-            Ok(r.produced::<ProjectSpan, _>(source)?.unwrap())
+            Ok(r.output::<ProjectSpan>(source)?.unwrap())
         })
         .open()
         .unwrap()
@@ -243,8 +236,7 @@ fn a_completed_supplier_on_another_root_is_visible_at_every_rank() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="layers.audit",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,footprint=global("must inspect whole partition"))]
+#[worth(producer="layers.audit", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=global("must inspect whole partition"), reads(Booking::POSITION))]
 pub struct Audit;
 worth_program! {
     pub struct Audits;
@@ -261,7 +253,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
     let observed = runs.clone();
     let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     let home = Home::<Audits>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<Audit, Booking>(move |r, id| {
+        .produce::<Audit>(move |r, id| {
             let rank = r.field(id, Booking::POSITION)?;
             observed.lock().unwrap().push(rank);
             Ok(rank)
@@ -289,8 +281,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="layers.hidden",evaluation=fresh,output=u64,reads(Booking),reads_earlier(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK,uses(Cells))]
+#[worth(producer="layers.hidden", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Cells), reads_earlier(Span::TRACK))]
 pub struct Hidden;
 worth_program! {
     pub struct FalsePrefix;
@@ -305,8 +296,8 @@ worth_program! {
 fn earlier_reads_cannot_hide_a_same_item_input() {
     let opened = Home::<FalsePrefix>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |p| Footprint::Keys(vec![p]))
-        .produce::<Hidden, Booking>(|_, _| unreachable!())
-        .produce_rows::<Cells, Booking>(|_, _, _| unreachable!())
+        .produce::<Hidden>(|_, _| unreachable!())
+        .produce_rows::<Cells>(|_, _, _| unreachable!())
         .open();
     assert!(
         matches!(opened,Err(Error::Unsupported{item:"layers.hidden",why}) if why.contains("reads_earlier"))

@@ -287,7 +287,7 @@ impl Writes<Supplier> for Stray {}
 
 /// How many parts the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "cad.part_count", evaluation = fresh, output = u64, reads(Part))]
+#[worth(producer = "cad.part_count", evaluation = fresh, output = u64, reads(Part::NAME))]
 pub struct PartCount;
 
 /// Release branches take no direct write and are never deleted.

@@ -1,11 +1,12 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{Error, FoldEvidence, FoldLine, FoldNode, RelationDecl, RelationFold};
 use worth_value::{
-    encode_column, ColumnReader, ColumnWriter, FoldDisclosure, FoldLaw, FoldMode, GraphBreach,
-    GraphLaw, Reduced, TypeFingerprint, WorthBinaryValue, WorthSummary,
+    encode_column, ColumnReader, ColumnWriter, FoldDisclosure, FoldLaw, FoldMode, FoldTypes,
+    GraphBreach, GraphLaw, Reduced, TypeFingerprint, WorthBinaryValue, WorthSummary,
 };
 
 const TABLE: TableId = TableId::new(1);
@@ -48,10 +49,12 @@ const READER: u8 = 0;
 const WITHHELD: u8 = 1;
 const RELEASED: u8 = 2;
 struct Mass<const MODE: u8>;
-impl<const MODE: u8> FoldLaw for Mass<MODE> {
+impl<const MODE: u8> FoldTypes for Mass<MODE> {
     type Node = (u64, Rc<Cell<usize>>);
     type Edge = u64;
     type Summary = Amount;
+}
+impl<const MODE: u8> FoldLaw for Mass<MODE> {
     fn node((tare, calls): Self::Node) -> Amount {
         calls.set(calls.get() + 1);
         Amount(tare)
@@ -78,15 +81,30 @@ struct Item {
     note: u64,
     calls: Rc<Cell<usize>>,
 }
-type Graph = BTreeMap<EntityId, FoldNode<Item, u64>>;
-type Records<const MODE: u8> = BTreeMap<EntityId, FoldEvidence<Mass<MODE>>>;
+/// A stored part. The loader reads visibility at the target, as a view does.
+struct Part<R, E> {
+    visible: bool,
+    readable: bool,
+    row: R,
+    lines: Vec<FoldLine<E>>,
+}
+type Graph = BTreeMap<EntityId, Part<Item, u64>>;
+type Evidence<L> =
+    FoldEvidence<<L as FoldTypes>::Node, <L as FoldTypes>::Edge, <L as FoldTypes>::Summary>;
+/// The answers a question owner keeps, each with the evidence behind it.
+struct Records<L: FoldTypes>(BTreeMap<EntityId, (Evidence<L>, Arc<Reduced<L::Summary>>)>);
+impl<L: FoldTypes> Default for Records<L> {
+    fn default() -> Self {
+        Self(BTreeMap::new())
+    }
+}
 
 fn graph(count: u64) -> Graph {
     (0..count)
         .map(|i| {
             (
                 id(i),
-                FoldNode {
+                Part {
                     visible: true,
                     readable: true,
                     row: Item::default(),
@@ -97,31 +115,71 @@ fn graph(count: u64) -> Graph {
         .collect()
 }
 
-fn link(g: &mut Graph, parent: u64, target: u64, weight: u64) {
-    g.get_mut(&id(parent)).unwrap().lines.push(FoldLine {
-        target: id(target),
+fn line<E>(target: EntityId, row: E) -> FoldLine<E> {
+    FoldLine {
         id: None,
+        target,
+        visible: None,
         readable: true,
-        row: weight,
-    });
+        row,
+    }
+}
+
+fn link(g: &mut Graph, parent: u64, target: u64, weight: u64) {
+    let lines = &mut g.get_mut(&id(parent)).unwrap().lines;
+    lines.push(line(id(target), weight));
+}
+
+/// Drives one fold, reusing an answer only on equal evidence. Returns the
+/// number of nodes evaluated.
+fn drive<L: FoldDisclosure, R>(
+    decl: &RelationDecl,
+    root: EntityId,
+    g: &BTreeMap<EntityId, Part<R, L::Edge>>,
+    project: impl Fn(&R) -> L::Node,
+    records: &mut Records<L>,
+) -> Result<(Reduced<L::Summary>, usize), Error>
+where
+    L::Node: Clone + PartialEq,
+    L::Edge: Clone + PartialEq,
+{
+    let mut steps = 0;
+    let answer = RelationFold::<L>::new(decl, root)?.settle(
+        |at| {
+            let part = &g[&at];
+            let lines = part.lines.iter().map(|l| FoldLine {
+                id: l.id,
+                target: l.target,
+                visible: g.get(&l.target).map(|child| child.visible),
+                readable: l.readable,
+                row: l.row.clone(),
+            });
+            Ok(FoldNode {
+                readable: part.readable,
+                row: project(&part.row),
+                lines: lines.collect(),
+            })
+        },
+        |at, evidence| -> Result<_, Error> {
+            if let Some((_, answer)) = records.0.get(&at).filter(|(old, _)| *old == evidence) {
+                return Ok(Arc::clone(answer));
+            }
+            steps += 1;
+            let answer = evidence.apply::<L>(|n| Ok(n.clone()), |e| Ok(e.clone()))?;
+            let answer = Arc::new(answer);
+            records.0.insert(at, (evidence, Arc::clone(&answer)));
+            Ok(answer)
+        },
+    )?;
+    Ok((answer, steps))
 }
 
 fn settle<const MODE: u8>(
     g: &Graph,
-    records: &mut Records<MODE>,
+    records: &mut Records<Mass<MODE>>,
 ) -> Result<(Reduced<Amount>, usize, usize), Error> {
-    let mut staged = Vec::new();
-    let answer = RelationFold::<Mass<MODE>>::new(&relation(), id(0))?
-        .settle(
-            g,
-            Some(&()),
-            |row, ()| (row.tare, row.calls.clone()),
-            |id| records.get(&id),
-            |id, evidence| staged.push((id, evidence)),
-        )?
-        .unwrap();
-    let steps = staged.len();
-    records.extend(staged);
+    let project = |row: &Item| (row.tare, row.calls.clone());
+    let (answer, steps) = drive::<Mass<MODE>, _>(&relation(), id(0), g, project, records)?;
     let calls = g.values().map(|n| n.row.calls.replace(0)).sum();
     Ok((answer, steps, calls))
 }
@@ -145,7 +203,7 @@ fn diamond_counts_paths_but_evaluates_each_node_once() {
     for (p, c, w) in [(0, 1, 2), (0, 2, 3), (1, 3, 5), (2, 3, 7)] {
         link(&mut g, p, c, w);
     }
-    let mut records = Records::<READER>::new();
+    let mut records = Records::<Mass<READER>>::default();
     let mut seen = Vec::new();
     for (tare, expected) in [(1, 4), (1, 0), (2, 4), (0, 4)] {
         g.get_mut(&id(3)).unwrap().row.tare = tare;
@@ -173,7 +231,7 @@ fn deep_chain_and_equal_child_cutoff() {
         for i in 1..n {
             link(&mut g, i - 1, i, 1);
         }
-        let mut records = Records::<READER>::new();
+        let mut records = Records::<Mass<READER>>::default();
         for tare in [1, 2] {
             g.get_mut(&id(n - 1)).unwrap().row.tare = tare;
             assert_eq!(
@@ -203,7 +261,7 @@ fn five_hundred_unread_edits_do_no_fold_work() {
     for i in 1..=500 {
         link(&mut g, 0, i, 1);
     }
-    let mut records = Records::<READER>::new();
+    let mut records = Records::<Mass<READER>>::default();
     assert_eq!(settle(&g, &mut records).unwrap().2, 501);
     for node in g.values_mut().skip(1) {
         node.row.note += 1;
@@ -231,7 +289,7 @@ fn invalid_declarations_and_cycle_refuse_before_any_evaluation() {
     for (p, c) in [(0, 1), (1, 2), (2, 1), (0, 3)] {
         link(&mut g, p, c, 1);
     }
-    let mut records = Records::<READER>::new();
+    let mut records = Records::<Mass<READER>>::default();
     assert!(matches!(
         settle(&g, &mut records),
         Err(Error::Law {
@@ -240,11 +298,39 @@ fn invalid_declarations_and_cycle_refuse_before_any_evaluation() {
         })
     ));
     assert!(g.values().all(|n| n.row.calls.get() == 0));
-    assert!(records.is_empty());
+    assert!(records.0.is_empty());
+}
+
+#[test]
+fn missing_target_is_a_fault_to_readers_and_nameless_in_a_release() {
+    let mut hidden = graph(2);
+    hidden.get_mut(&id(1)).unwrap().visible = false;
+    link(&mut hidden, 0, 1, 1);
+    let mut missing = graph(1);
+    link(&mut missing, 0, 1, 1);
+    let mut cyclic = graph(2);
+    link(&mut cyclic, 0, 1, 1);
+    link(&mut cyclic, 1, 0, 1);
+
+    let reader = |g: &Graph| settle(g, &mut Records::<Mass<READER>>::default());
+    assert_eq!(reader(&hidden).unwrap().0, Reduced::Complete(Amount(0)));
+    assert!(matches!(reader(&missing), Err(Error::Schema(_))));
+    let withheld = |g: &Graph| settle(g, &mut Records::<Mass<WITHHELD>>::default());
+    assert_eq!(withheld(&hidden).unwrap().0, Reduced::Undisclosed);
+    assert!(matches!(withheld(&missing), Err(Error::Schema(_))));
+    // The cycle names an entity its reader may not know of.
+    let mut records = Records::<Mass<RELEASED>>::default();
+    for g in [&missing, &cyclic] {
+        assert_eq!(
+            settle(g, &mut records).unwrap_err(),
+            Error::ReleaseUnavailable
+        );
+    }
+    assert!(records.0.is_empty());
 }
 
 fn twins<const MODE: u8>() -> Vec<u64> {
-    let mut records = Records::<MODE>::new();
+    let mut records = Records::<Mass<MODE>>::default();
     let mut result = Vec::new();
     for (i, items) in [vec![], vec![(8, 6)], vec![(2, 1), (7, 2), (9, 3)]]
         .into_iter()
@@ -261,7 +347,7 @@ fn twins<const MODE: u8>() -> Vec<u64> {
         }
         let (answer, steps, calls) = settle(&g, &mut records).unwrap();
         if MODE != RELEASED {
-            assert_eq!(records.len(), 1);
+            assert_eq!(records.0.len(), 1);
             if i == 2 || (MODE == READER && i == 1) {
                 assert_eq!((steps, calls), (0, 0));
             }
@@ -297,15 +383,21 @@ fn denied_node_or_line_absorbs_upward_even_through_zero_weight() {
         g.get_mut(&id(2)).unwrap().readable = field;
         g.get_mut(&id(1)).unwrap().lines[0].readable = !field;
         assert_eq!(
-            settle(&g, &mut Records::<READER>::new()).unwrap().0,
+            settle(&g, &mut Records::<Mass<READER>>::default())
+                .unwrap()
+                .0,
             Reduced::Undisclosed
         );
         assert_eq!(
-            settle(&g, &mut Records::<WITHHELD>::new()).unwrap().0,
+            settle(&g, &mut Records::<Mass<WITHHELD>>::default())
+                .unwrap()
+                .0,
             Reduced::Undisclosed
         );
         assert_eq!(
-            settle(&g, &mut Records::<RELEASED>::new()).unwrap().0,
+            settle(&g, &mut Records::<Mass<RELEASED>>::default())
+                .unwrap()
+                .0,
             Reduced::Complete(Amount(0))
         );
     }
@@ -344,9 +436,9 @@ fn seeded_dag_edits_match_cold_explosion_in_every_mode() {
     for i in 0..11 {
         link(&mut g, i, i + 1, 1);
     }
-    let mut reader = Records::<READER>::new();
-    let mut withheld = Records::<WITHHELD>::new();
-    let mut released = Records::<RELEASED>::new();
+    let mut reader = Records::<Mass<READER>>::default();
+    let mut withheld = Records::<Mass<WITHHELD>>::default();
+    let mut released = Records::<Mass<RELEASED>>::default();
     for step in 0..500 {
         let p = draw(11);
         let target = p + 1 + draw(11 - p);

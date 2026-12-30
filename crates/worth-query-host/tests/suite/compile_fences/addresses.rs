@@ -37,7 +37,7 @@ pub struct Next;
 pub struct Related;
 
 #[derive(WorthProducer)]
-#[worth(producer="address.publish", evaluation=fresh,output=u64,reads(Book),required,emits(Page,Note,Related))]
+#[worth(producer="address.publish", subject = Book, output=u64, emits(Page,Note,Related))]
 pub struct Publish;
 
 #[derive(WorthAction)]

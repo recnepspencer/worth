@@ -5,6 +5,12 @@ System guarantee
   refusal from execution and storage faults. upstream_keeps_its_author and
   hidden_refusals_answer_alike require visibility of the refusing author.
   only_proved_can_pass excludes withheld, incomplete and negative answers.
+  reference_stop: crates/worth-relational/src/commit/emissions/cohort.rs Pending::close and
+  crates/worth-relational/src/commit/settle.rs settle_unsealed never release a stopped or refused
+  candidate. The seal is the environment boundary. The early-publication
+  mutant drops its acceptance check.
+  crates/worth-query-host/tests/suite/keyed_outputs/reference_cancellation.rs::reference_stop_discards_private_claims_and_renewed_work_retries
+  crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::a_caught_peer_read_remains_fatal
   stop_is_absorbing: if a callback of a commit or preview was refused by the
   request's work, or could not read a row, the attempt answers that. No rule
   passes, no output is stored and nothing is published, for every way the
@@ -862,5 +868,15 @@ def checkObservations : List Nat :=
 
 theorem refusal_vector : refusalObservations = refusalVector := by decide
 theorem check_vector : checkObservations = checkVector := by decide
+
+def referenceSeal (old proposed : Nat) (candidate : Effects) (bound : Bool) : Nat × List (Nat × Nat) :=
+  if candidate.published && bound then (proposed, candidate.stored) else (old, [])
+
+theorem reference_stop (old proposed : Nat) (request : Request) (w : Work) (bound : Bool)
+    (halt : (∃ stop, interruption request w = some stop) ∨ bound = false) :
+    referenceSeal old proposed (attempt request w) bound = (old, []) := by
+  rcases halt with ⟨stop, met⟩ | refused
+  · simp [referenceSeal, (stop_is_absorbing request w stop met).2.2.2]
+  · simp [referenceSeal, refused]
 
 end StoppedAttempt

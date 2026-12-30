@@ -45,9 +45,9 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
                     margin_um: open.min(100),
                 }))
             },
-            move |reads, open| {
-                let cost = reads.field(reads.right(), PartnerPart::UNIT_COST)?;
-                priced.lock().unwrap().push((reads.right().id(), 1));
+            move |reads, _, right, open| {
+                let cost = reads.field(right, PartnerPart::UNIT_COST)?;
+                priced.lock().unwrap().push((right.id(), 1));
                 Ok(open.margin_um + cost)
             },
         )

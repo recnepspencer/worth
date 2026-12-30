@@ -6,7 +6,7 @@ defaultTargets = ["ShownSnapshot"]
 name = "ShownSnapshot"
 
 [[lean_lib]]
-name = "LatestJob"
+name = "DisplayQuestion"
 
 [[lean_lib]]
 name = "LiveFootprint"

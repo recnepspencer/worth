@@ -156,7 +156,7 @@ impl Join<'_> {
         let pair = self.pair;
         for &read in pair.reads {
             if self.field(read)?.shape().policy() != FieldPolicy::Open {
-                return Err(self.invalid("only `detail_reads` names a restricted field"));
+                return Err(self.invalid("only the `detail` set names a restricted field"));
             }
         }
         let fields = pair.row.layout().field_decls();
@@ -170,7 +170,7 @@ impl Join<'_> {
             _ => return Err(self.invalid("a settled row has one restricted payload")),
         };
         for &read in pair.detail_reads {
-            if Some(self.field(read)?.shape().policy()) != payload {
+            if Some(self.field(read)?.shape().policy()) != payload && !pair.reads.contains(&read) {
                 return Err(self.invalid("a detail input and the payload have one policy"));
             }
         }

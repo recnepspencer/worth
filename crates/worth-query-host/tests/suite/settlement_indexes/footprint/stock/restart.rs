@@ -14,16 +14,13 @@ pub struct Chip {
 pub struct Chips;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.plan",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
 pub struct Plan;
 #[derive(WorthProducer)]
-#[worth(producer="shop.shape",evaluation=fresh,output=i64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Plan,uses_earlier(Finish))]
+#[worth(producer="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
 pub struct Shape;
 #[derive(WorthProducer)]
-#[worth(producer="shop.finish",evaluation=fresh,output=u64,reads(Booking,Chip),required,
- emits(Chip),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Shape)]
+#[worth(producer="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
 pub struct Finish;
 
 worth_program! {
@@ -56,19 +53,20 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
             }
             .into()
         })
-        .produce::<Plan, Booking>(|r, _| {
+        .produce::<Plan>(|r, _| {
             let rank = r.rank()?.unwrap();
             Ok(if rank == X { W } else { rank })
         })
-        .produce_rows::<Shape, Booking>(|r, id, rows| {
+        .produce_rows::<Shape>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             match r.rank()?.unwrap() {
                 W => {
                     let prev = *r
-                        .earlier::<Booking>()?
+                        .earlier()
+                        .subjects()?
                         .last()
                         .ok_or_else(|| Unproduced::refused("missing upstream cut"))?;
-                    if r.produced::<Finish, _>(prev)? == Some(1) {
+                    if r.earlier().output::<Finish>(prev)? == Some(1) {
                         rows.put(
                             Ordinal(0),
                             NewSpan {
@@ -82,26 +80,26 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                     Ok(70)
                 }
                 X => {
-                    let hits = r.probe_earlier::<Areas>(
-                        track,
-                        &IndexProbe::overlapping(area(30.)).unwrap(),
-                    )?;
+                    let hits = r
+                        .earlier()
+                        .probe::<Areas>(track, &IndexProbe::overlapping(area(30.)).unwrap())?;
                     Ok(if hits.is_empty() { 10 } else { 50 })
                 }
                 _ => r.field(id, Booking::START),
             }
         })
-        .produce_rows::<Finish, Booking>(|r, id, rows| {
+        .produce_rows::<Finish>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let edit = r.field(id, Booking::END)?;
-            let x = r.produced::<Shape, _>(id)?.unwrap();
+            let x = r.output::<Shape>(id)?.unwrap();
             match r.rank()?.unwrap() {
                 U if edit != 0 => {
                     rows.put(Ordinal(0), NewChip { area: area(10.) })?;
                     Ok(1)
                 }
                 V => Ok(r
-                    .probe_earlier::<Chips>(track, &IndexProbe::overlapping(area(10.)).unwrap())?
+                    .earlier()
+                    .probe::<Chips>(track, &IndexProbe::overlapping(area(10.)).unwrap())?
                     .len() as u64),
                 _ => Ok(x as u64),
             }

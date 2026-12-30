@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_value::PersistentNameId;
 
 use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::kernel::{restore_deleted_name, Restoration};
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, placed, release_index,
     LineageOp, NameHolder, NameState, Record,
@@ -117,22 +118,53 @@ pub fn restore_name(
     else {
         return Ok(Vec::new());
     };
-    let key = lineage_key(NameHolderRow::decode(&index)?.name);
+    let name = NameHolderRow::decode(&index)?.name;
+    let key = lineage_key(name);
     let (Some(mut kept), Some(now)) = (keeper.row(&key)?, rows.get(&key)?) else {
         return Ok(Vec::new());
     };
+    // Check the source index before translating an emitted endpoint.
+    if Record::decode(&kept)?.state != (NameState::Live { holder }) {
+        return Ok(Vec::new());
+    }
     remap(&mut kept);
     let (record, now) = (Record::decode(&kept)?, Record::decode(&now)?);
     let NameState::Live { holder } = record.state else {
         return Ok(Vec::new());
     };
-    let mut retired = record.clone();
-    retired.retire(LineageOp::Retire, now.retired);
-    retired.scopes.clone_from(&now.scopes);
-    if retired != now || resolutions.choice(&key).is_some() || held_by(rows, holder)?.is_some() {
+    if !restore_deleted_name(Restoration {
+        key: name.to_bytes(),
+        keeper: record.name.to_bytes(),
+        current: now.name.to_bytes(),
+        same_holder: holder == now.state.holder(),
+        owner: record.owner.map(|id| id.to_le_bytes()),
+        last_owner: now.owner.map(|id| id.to_le_bytes()),
+        parents: record
+            .parents
+            .into_iter()
+            .map(PersistentNameId::to_bytes)
+            .collect(),
+        prior_parents: now
+            .parents
+            .into_iter()
+            .map(PersistentNameId::to_bytes)
+            .collect(),
+        same_history: record.kind == now.kind
+            && record.scheme == now.scheme
+            && record.occurrence == now.occurrence
+            && record.roles == now.roles
+            && record.discriminator == now.discriminator
+            && record.split_origin == now.split_origin
+            && record.successors == now.successors
+            && record.members == now.members
+            && record.anchor == now.anchor,
+        retired: now.op == LineageOp::Retire && !now.state.is_live(),
+        decided: resolutions.choice(&key).is_some(),
+        occupied: held_by(rows, holder)?.is_some(),
+    }) {
         return Ok(Vec::new());
     }
-    let index = holder_key(holder).map(|index| (index, NameHolderRow { name: record.name }.cell()));
+    let index = holder_key(holder).map(|index| (index, NameHolderRow { name }.cell()));
     let mut written = Vec::new();
     for (key, cell) in std::iter::once((key, kept)).chain(index) {
         rows.put(key, cell.clone())?;

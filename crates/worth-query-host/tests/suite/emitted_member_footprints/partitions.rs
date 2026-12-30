@@ -140,9 +140,9 @@ fn a_foreign_writer_learns_nothing_of_a_reader_naming_its_stud() {
 
 /// [`told`], where the blind reader's tracer asks its host's name.
 fn told_by_name(named: bool) -> Vec<String> {
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
-    let home = home.produce::<Trace, Member>(|r, id| match r.field(id, Member::HOST)? {
-        Some(host) => Ok(u64::from(r.name_of(host.id())?.is_some())),
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
+    let home = home.produce::<Trace>(|r, id| match r.field(id, Member::HOST)? {
+        Some(host) => Ok(u64::from(r.name_of::<StudNames>(host.id())?.is_some())),
         None => Ok(2),
     });
     let w = setup_in(home.open().unwrap().0, &["", ""]);
@@ -196,8 +196,8 @@ fn a_foreign_writer_learns_nothing_of_a_tracer_asking_its_studs_name() {
 /// layouts; the merge also changes the hidden frame's layout if
 /// `hidden_edit`.
 fn previewed(hidden_edit: bool) -> String {
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
-    let home = home.produce::<Trace, Member>(|r, id| r.field(id, Member::BIAS));
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
+    let home = home.produce::<Trace>(|r, id| r.field(id, Member::BIAS));
     let w = setup_in(home.open().unwrap().0, &["a:1=a"]);
     let who = w.s.principal();
     let ((hidden, other), _) =

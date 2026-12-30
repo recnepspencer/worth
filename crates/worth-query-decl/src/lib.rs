@@ -47,10 +47,20 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// Cargo shares this mount with every kernel. A standalone Verus root
+// mounts the same file itself.
+#[macro_use]
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+
+mod answer;
+pub use answer::{AnswerOrigin, EvidenceRef, WorthAnswer};
 mod decl;
 mod error;
 mod field;
 mod filter;
+mod fold;
+pub use fold::{FoldDecl, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 mod group;
 pub use group::{
     ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
@@ -58,6 +68,7 @@ pub use group::{
 };
 mod handles;
 mod invariant;
+mod kernel;
 mod key;
 mod names;
 mod naming;
@@ -69,9 +80,6 @@ mod program;
 mod refusal;
 pub use refusal::{NoRefusal, ProducerRefusal};
 mod row;
-#[macro_use]
-#[path = "../../../tools/verus/verus_macros.rs"]
-mod verus_macros;
 mod verdict;
 pub use verdict::{CheckVerdict, Verdict};
 mod reduction;
@@ -83,18 +91,19 @@ pub use summary::validate_summary;
 
 pub use decl::{
     __Emission, admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader,
-    AllOpen, Answer, ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead,
-    BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture,
-    Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn, ExtractorDecl, Formula,
-    FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
-    Latest, LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
-    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
-    QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry,
-    RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith, StageFootprint,
-    TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthRecipe,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    AllOpen, Answer, ApprovalCase, ApprovalRule, ApprovalTrigger, Approves, Authored,
+    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
+    EffectDecl, EffectPosture, Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn,
+    ExtractorDecl, Formula, FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl,
+    IndexKind, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint, NameField,
+    NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent,
+    ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads,
+    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility,
+    Reviewed, RowScope, SplitsWith, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
+    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes,
+    WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -120,16 +129,20 @@ pub use naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameR
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use pending::{
     __LinkField, __LowerRow, __unbound, EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed,
-    PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, Targets, UnboundRelation,
+    PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, UnboundRelation,
 };
 pub use program::{
-    Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
-    Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
-    Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
-    PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
-    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Reduction, Relation, Rule, ScopeKind,
-    Settled, SettledDecl, SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthSettledRow,
+    Action, Behind, Contains, Declares, Departures, DetailField, DetailOf, DetailPayload, Detailed,
+    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Fold,
+    Includes, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming,
+    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place,
+    Probes, ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot,
+    ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
+    ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction, Relation,
+    RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl, SettledKey, SettledProducer,
+    SettledRef, Targets, Uses, UsesEarlier, ValueRange, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,
@@ -146,20 +159,21 @@ pub use worth_authz::{
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthComponents, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery, WorthReach,
-    WorthRecord, WorthReduction, WorthReferenceGate, WorthSchema, WorthSettledRow,
+    WorthBranch, WorthComponents, WorthFold, WorthGroup, WorthKey, WorthManagedIndex,
+    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection,
+    WorthQuery, WorthReach, WorthReads, WorthRecord, WorthReduction, WorthReferenceGate,
+    WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, summary_wire_bound,
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, Decimal,
-    DecodeBudget, DeleteRule, ExactSum, FoldDisclosure, FoldLaw, FoldMode, Footprint, GraphLaw,
-    KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
-    Reduced, References, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint,
-    Value, ValueKind, WorthBinaryValue, WorthSummary,
+    DecodeBudget, DeleteRule, ExactSum, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint,
+    GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId,
+    RankedFootprint, Reduced, References, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp,
+    TypeFingerprint, Value, ValueKind, WorthBinaryValue, WorthSummary,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

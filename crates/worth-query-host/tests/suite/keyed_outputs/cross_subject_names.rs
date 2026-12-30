@@ -98,7 +98,7 @@ pub struct ParcelNames;
 
 /// A second scheme for parcels, whose names never join the others.
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "storage.sealed_parcels", entity = Parcel, role = Role, split(Side = Side))]
+#[worth(scheme = "storage.sealed_parcels", entity = Parcel, role = Role)]
 pub struct SealedNames;
 
 #[derive(WorthNamingScheme)]
@@ -110,11 +110,12 @@ pub struct CrateNames;
 pub struct Parcels;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.stow", evaluation = fresh, output = u64, reads(Shelf, Crate), required, emits(Parcel))]
+#[worth(producer = "storage.stow", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}, Crate::KEY), outgoing(Holds))]
 pub struct Stow;
 
+type ParcelClaims = crate::suite::Unlisted<undeclared::NameClaims>;
 #[derive(WorthProducer)]
-#[worth(producer = "storage.pack", evaluation = fresh, output = u64, reads(Shelf), required, emits(Crate, Holds))]
+#[worth(includes(ParcelClaims), producer = "storage.pack", subject = Shelf, output = u64, emits(Crate, Holds), reads(Shelf::{CRATES, NUMBER}))]
 pub struct Pack;
 
 #[derive(WorthAction)]
@@ -122,7 +123,7 @@ pub struct Pack;
 pub struct Arrange {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.locate", evaluation = fresh, output = u64, reads(Parcel))]
+#[worth(producer = "storage.locate", evaluation = fresh, output = u64, reads(Parcel::SHELF))]
 pub struct Locate;
 
 worth_program! {

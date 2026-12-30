@@ -19,13 +19,11 @@ pub struct Line {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.offset", evaluation = fresh, output = u64, reads(Line), required,
-        rank = Line::POSITION, owner = Line::SHEET)]
+#[worth(producer = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.dimension", evaluation = fresh, output = u64, reads(Line),
-        required, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset)]
+#[worth(producer = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {
@@ -45,7 +43,7 @@ type Peek = Arc<Mutex<Option<(EntityRef<Member>, EntityRef<Stud>)>>>;
 fn refined(peek: &Peek) -> Home<RefinedFraming> {
     let peek = peek.clone();
     builder_of::<RefinedFraming>(&RamDisk::new())
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<Layout>(move |r, id, rows| {
             let mut total = layout(r, id, rows)?;
             let peeked = *peek.lock().unwrap();
             if let Some((reader, stud)) = peeked
@@ -55,9 +53,9 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
             }
             Ok(total)
         })
-        .produce::<Trace, Member>(|_, _| Ok(0))
-        .produce::<Offset, Line>(|r, id| r.field(id, Line::POSITION))
-        .produce::<Dimension, Line>(|r, id| Ok(r.produced::<Offset, _>(id)?.unwrap_or_default()))
+        .produce::<Trace>(|_, _| Ok(0))
+        .produce::<Offset>(|r, id| r.field(id, Line::POSITION))
+        .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap_or_default()))
         .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
         .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
         .open()

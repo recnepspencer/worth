@@ -3,7 +3,16 @@
 use super::super::refusals::MISSING;
 use super::*;
 
-const GONE: &str = "a typed split needs fresh names and consumes its parent";
+const GONE: &str = "a split or merge consumed this name";
+
+#[test]
+fn absorption_consumes_a_producer_name_even_without_split_roles() {
+    let w = setup(&RamDisk::new(), &["right=$r l=$l"]);
+    let absorbed = w.name(0, "l");
+    w.plan(&[(0, "right<<right+l")]).unwrap();
+    w.refuse(&[(0, "right l=$l")], GONE);
+    assert_eq!(w.now(absorbed), ["0/right"]);
+}
 
 /// Every path ends with the same names leading to the returned keeper, and
 /// none of those it absorbed can be born again.

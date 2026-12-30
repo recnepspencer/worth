@@ -140,11 +140,24 @@ pub struct SupplierPrice {}
 /// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.accept_price",
+    action = "workshop.accept_price", basis = reviewed,
     writes(PoLine::APPROVED_UNIT_PRICE_CENTS),
     fresh_auth(max_age_secs = 300, single_use)
 )]
-pub struct AcceptPrice {}
+pub struct AcceptPrice {
+    pub price: i64,
+}
+
+impl AcceptPrice {
+    /// The line is the action subject. Encode the only other input, the
+    /// signed price in cents, as eight big-endian bytes with zero padding.
+    pub fn request(&self) -> [u8; 32] {
+        let mut request = [0; 32];
+        let (price, _) = request.split_at_mut(8);
+        price.copy_from_slice(&self.price.to_be_bytes());
+        request
+    }
+}
 
 /// The buyer renegotiates a line's price directly on `MAIN`. It moves the
 /// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.

@@ -4,32 +4,37 @@
 mod join;
 
 use std::collections::BTreeSet;
-use std::marker::PhantomData;
+
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    DetailOf, DetailPayload, EndRef, EntityRef, FieldId, FieldRef, FieldType, IndexDecl, JoinEnd,
-    OpenOf, PairDecl, ProgramDecl, WorthIndex, WorthPairProducer, WorthRelation, WorthSettledRow,
+    DetailOf, DetailPayload, EndRef, FieldId, FieldType, IndexDecl, JoinEnd, OpenOf, PairDecl,
+    ProgramDecl, WorthIndex, WorthPairProducer, WorthSettledRow,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, Unproduced};
 use worth_value::Value;
 
-use super::fetch::{self, DirectRead, ReadOp};
 use super::settled::output;
+use super::{
+    dispatch::{self, Manifest, Source},
+    fetch, ProducerReads,
+};
 use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
 
 type Decide<W> = dyn Fn(
-        &mut PairReads<'_, W>,
+        &mut ProducerReads<'_, W>,
         EndRef<<W as WorthPairProducer>::Left>,
         EndRef<<W as WorthPairProducer>::Right>,
     ) -> Result<Option<OpenOf<<W as WorthPairProducer>::Row>>, Unproduced>
     + Send
     + Sync;
 type Detail<W> = dyn Fn(
-        &mut DetailReads<'_, W>,
+        &mut ProducerReads<'_, <W as WorthPairProducer>::Detail>,
+        EndRef<<W as WorthPairProducer>::Left>,
+        EndRef<<W as WorthPairProducer>::Right>,
         &OpenOf<<W as WorthPairProducer>::Row>,
     ) -> Result<DetailOf<<W as WorthPairProducer>::Row>, Unproduced>
     + Send
@@ -49,11 +54,13 @@ struct Joined {
     status: Option<SchemaAspectId>,
 }
 
-struct Inputs {
+pub(super) struct Inputs {
+    open: Manifest,
+    detail: Manifest,
     meter: Arc<WorkMeter>,
     pair: PairDecl,
-    layouts: Layouts,
-    links: Vec<fetch::Link>,
+    pub(super) layouts: Layouts,
+    pub(super) links: Vec<fetch::Link>,
     left: Joined,
     right: Joined,
     output: EntityLayout,
@@ -63,14 +70,19 @@ impl ProducerRegistry {
     pub(crate) fn pairs<W: WorthPairProducer>(
         &mut self,
         decide: impl Fn(
-                &mut PairReads<'_, W>,
+                &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
             ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
             + Send
             + Sync
             + 'static,
-        detail: impl Fn(&mut DetailReads<'_, W>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced>
+        detail: impl Fn(
+                &mut ProducerReads<'_, W::Detail>,
+                EndRef<W::Left>,
+                EndRef<W::Right>,
+                &OpenOf<W::Row>,
+            ) -> Result<DetailOf<W::Row>, Unproduced>
             + Send
             + Sync
             + 'static,
@@ -143,6 +155,8 @@ impl Inputs {
             })
         };
         Ok(Self {
+            open: Manifest::witness(pair.reads, pair.linked, &[]),
+            detail: Manifest::witness(pair.detail_reads, &[], &[]),
             meter: Arc::default(),
             links: fetch::links(layouts, pair.linked)?,
             left: joined(&pair.left)?,
@@ -158,7 +172,11 @@ impl Inputs {
             let fields = fields.iter().map(|&id| fetch::aspect_of(&self.layouts, id));
             fields.collect::<Result<BTreeSet<_>, _>>()
         };
+        let fields = aspects(self.pair.reads)?;
         let detail = self.pair.row.detail().map(usize::from);
+        // An open field the detail set repeats is already an open input.
+        let mut restricted = aspects(self.pair.detail_reads)?;
+        restricted.retain(|field| !fields.contains(field));
         let [left, right] = self.sides();
         Ok(PairInputs {
             version: self.pair.version,
@@ -166,8 +184,8 @@ impl Inputs {
             pad: self.pair.pad.map(f64::to_bits),
             ends: [self.left.end()?, self.right.end()?],
             sides: [self.output.aspect_of(left)?, self.output.aspect_of(right)?],
-            fields: aspects(self.pair.reads)?,
-            detail: aspects(self.pair.detail_reads)?,
+            fields,
+            detail: restricted,
             payload: detail.map(|at| self.output.aspect_of(at)).transpose()?,
         })
     }
@@ -219,83 +237,6 @@ impl Joined {
                 .collect::<Result<_, _>>()?,
             status: self.status,
         })
-    }
-}
-
-struct Access<'a> {
-    inputs: &'a Inputs,
-    restricted: bool,
-    read: &'a mut DirectRead<'a>,
-}
-
-impl Access<'_> {
-    fn field<E: JoinEnd, T: FieldType, const I: u16>(
-        &mut self,
-        row: E::Ref,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
-        let pair = &self.inputs.pair;
-        let declared = pair.reads.contains(&field.id())
-            || (self.restricted && pair.detail_reads.contains(&field.id()));
-        let layout = fetch::layout(&self.inputs.layouts, E::ROW_NAME).map_err(refusal)?;
-        if !declared || !layout.holds_fields_of::<E>() {
-            return fetch::denied(self.read);
-        }
-        let Value::Entity(row) = row.to_value().map_err(refusal)? else {
-            return fetch::denied(self.read);
-        };
-        Ok(fetch::field(self.read, layout, row, field)?.0)
-    }
-}
-
-/// What decides one pair: declared open fields of either end, or of a
-/// settled or authored row whose witnesses are all the pair's, and released
-/// projections along declared links.
-pub struct PairReads<'a, W: WorthPairProducer, Ends = ()> {
-    access: Access<'a>,
-    ends: Ends,
-    producer: PhantomData<fn() -> W>,
-}
-
-/// [`PairReads`], and the declared fields under the payload's policy.
-pub type DetailReads<'a, W> = PairReads<'a, W, EndsOf<W>>;
-
-type EndsOf<W> = (
-    EndRef<<W as WorthPairProducer>::Left>,
-    EndRef<<W as WorthPairProducer>::Right>,
-);
-
-impl<W: WorthPairProducer, Ends> PairReads<'_, W, Ends> {
-    /// Charges `units` of work, as
-    /// [`ProducerReads::charge`](crate::ProducerReads::charge) does.
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        fetch::charge(self.access.read, units)
-    }
-
-    pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
-        &mut self,
-        row: E::Ref,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
-        self.access.field(row, field)
-    }
-
-    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        fetch::linked::<R, T, I>(self.access.read, &self.access.inputs.links, from, field)
-    }
-}
-
-impl<W: WorthPairProducer> PairReads<'_, W, EndsOf<W>> {
-    pub fn left(&self) -> EndRef<W::Left> {
-        self.ends.0
-    }
-
-    pub fn right(&self) -> EndRef<W::Right> {
-        self.ends.1
     }
 }
 

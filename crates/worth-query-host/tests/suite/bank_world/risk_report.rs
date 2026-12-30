@@ -135,7 +135,10 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let disk = RamDisk::new();
     let open = || {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-        Home::<Bank>::open(RamMedia::new(&disk), config).unwrap().0
+        super::program::pricing(Home::<Bank>::builder(RamMedia::new(&disk), config))
+            .open()
+            .unwrap()
+            .0
     };
     let home = open();
     let teller = member(&home, "teller", TELLER);

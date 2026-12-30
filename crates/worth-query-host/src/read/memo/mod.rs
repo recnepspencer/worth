@@ -1,16 +1,21 @@
 //! A producer runs on a private answer view of the caller's pin. Direct
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
+mod answer;
+pub use answer::{AnswerQuestion, CurrentAnswer, RetiredAnswer, Standing};
 mod answer_line;
 mod approved_case;
 pub use approved_case::{AnswerRef, CaseOutput};
 mod asked;
 mod compute;
 mod dependencies;
+mod display;
+pub use display::{DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket};
 mod dynamic;
 mod evidence;
 mod failure;
 mod fields;
+mod fold;
 mod footprint;
 mod keys;
 mod names;
@@ -50,6 +55,8 @@ use crate::Error;
 #[derive(Clone, Default)]
 struct Inherited {
     persist: bool,
+    // A branch answer needs ordinary field rights from every computation.
+    answering: bool,
     trace: bool,
     // A typed ancestor owns publication until its release.
     deferred: bool,

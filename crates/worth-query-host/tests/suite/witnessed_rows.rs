@@ -100,16 +100,16 @@ pub struct Meet;
 
 /// How many clashes the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.clash_count", evaluation = fresh, output = u64, reads(Clash))]
+#[worth(producer = "yard.clash_count", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
 pub struct ClashCount;
 
 /// The count, asked of [`ClashCount`].
 #[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash))]
+#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
 pub struct Report;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part))]
+#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part::GAP))]
 pub struct PartGap;
 
 #[derive(WorthAction)]
@@ -317,5 +317,5 @@ const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtL
 };
 
 #[derive(WorthAction)]
-#[worth(action = "yard.sign", writes(Part, Chunk), quorum=APPROVAL)]
+#[worth(action = "yard.sign", writes(Part, Chunk), branch_quorum=APPROVAL)]
 pub struct Sign {}

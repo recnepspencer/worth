@@ -73,15 +73,13 @@ pub struct BookedIn;
 pub struct PricedBy;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.price", evaluation = fresh, output = u64, reads(Part), required,
-    emits(Quote, QuoteOf))]
+#[worth(producer = "stock.price", subject = Part, output = u64, emits(Quote, QuoteOf))]
 pub struct Price;
 
 macro_rules! reader {
     ($name:ident, $($linked:tt)*) => {
         #[derive(WorthProducer)]
-        #[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
-            linked($($linked)*))]
+        #[worth(producer = "stock.total", subject = Line, output = u64, linked($($linked)*))]
         pub struct $name;
     };
 }
@@ -92,13 +90,11 @@ reader!(ByCost, Uses, QuoteOf, Quote::COST);
 reader!(ByBid, Uses, BidFor, Quote::PRICE);
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
-    linked_keyed(Uses, Rate::PRICE))]
+#[worth(producer = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::PRICE))]
 pub struct ByRate;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
-    linked_keyed(Uses, Rate::COST))]
+#[worth(producer = "stock.total", subject = Line, output = u64, linked_keyed(Uses, Rate::COST))]
 pub struct ByPrivateRate;
 
 const PARTS: ProgramParts = ProgramParts::new()

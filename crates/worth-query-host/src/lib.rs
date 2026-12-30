@@ -57,7 +57,7 @@
 //! #[worth(relation = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
 //! pub struct Next;
 //! #[derive(WorthProducer)]
-//! #[worth(producer = "ledger.schedule", evaluation = fresh, output = u64, reads(Loan), required, emits(Payment))]
+//! #[worth(producer = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
 //! pub struct Schedule;
 //! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), Unproduced> {
 //!     let last = rows.target::<Payment>(Month(loan, 2))?;
@@ -118,24 +118,27 @@ pub use worth_home::{
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
-pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
+pub use worth_relational::{
+    BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
+};
 
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
     FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
-    LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
+    LiveDelivery, LiveDisplay, LiveFold, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
-    Below, Departing, DetailReads, Endpoint, NamePlan, PairReads, PathReads, PathStep,
-    ProducerReads, Reached, RowSet, Slot, Target,
+    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, Reached, RowSet,
+    Slot, Target,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, Incomplete, MemoWriter, NeighborBatch,
-    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, ReviewedHead,
-    SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
+    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer,
+    DisplayQuestion, Gap, Incomplete, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch,
+    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, RetiredAnswer,
+    ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
 };
 pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
@@ -150,8 +153,8 @@ pub use session::{
 pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, EffectField, PreparedPreview, Run,
-    RunKey, SecretSlot, StagedPreview, Transition,
+    action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
+    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{
@@ -209,9 +212,9 @@ pub use worth_relational::{
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
-    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, JobEnd, JobStanding,
-    JobTicket, LatestJob, MissedTicks, NodeId, Obligation, ObligationPool, ObligationTicket,
-    RetryLimit, RetryPolicy, Serving, SharedWindow, Signal, Temporal, Tick, TickSpan, Wakes,
+    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, MissedTicks, NodeId,
+    Obligation, ObligationPool, ObligationTicket, RetryLimit, RetryPolicy, Serving, SharedWindow,
+    Signal, Temporal, Tick, TickSpan, Wakes,
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,

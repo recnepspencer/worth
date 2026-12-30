@@ -52,8 +52,7 @@ pub struct ScheduleOrder;
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.slot", evaluation = fresh, output = u64, reads(Task), required,
-    rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"))]
+#[worth(producer = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::{POSITION, PREVIOUS}), reaches(ScheduleOrder))]
 pub struct Slot;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -63,7 +62,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "schedule.sign", writes(Plan), quorum = REVIEW)]
+#[worth(action = "schedule.sign", writes(Plan), branch_quorum = REVIEW)]
 pub struct Sign {}
 
 worth_program! {
@@ -81,7 +80,7 @@ worth_program! {
 
 fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Schedule> {
     Home::<Schedule>::builder(RamMedia::new(disk), config())
-        .produce::<Slot, Task>(move |reads, id| {
+        .produce::<Slot>(move |reads, id| {
             calls.fetch_add(1, Ordering::Relaxed);
             reads.field(id, Task::POSITION)
         })
@@ -156,7 +155,7 @@ fn merge(s: &Session<Schedule>, side: BranchId, tasks: Tasks) -> [u64; 5] {
 fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_error() {
     for catch in [false, true] {
         let home = Home::<Schedule>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<Slot, Task>(move |reads, id| {
+            .produce::<Slot>(move |reads, id| {
                 let Some(previous) = reads.field(id, Task::PREVIOUS)? else {
                     return reads.field(id, Task::POSITION);
                 };

@@ -137,6 +137,12 @@ impl FieldDecl {
         self.derived.is_some() || self.standing_source().is_some()
     }
 
+    /// Whether the field's value is supplied by settlement. This includes
+    /// derived expressions, name standings and the result of an authored formula.
+    pub const fn is_computed(&self) -> bool {
+        self.is_derived() || self.formula().is_some()
+    }
+
     pub const fn weak_ref(self, reason: &'static str) -> Self {
         self.classified(Posture::Weak(reason))
     }
@@ -216,6 +222,20 @@ impl FieldDecl {
             members: Some(members),
             ..self.merged(MergeLaw::AdditiveSet)
         }
+    }
+
+    /// Refuses a field a fold cannot read as one value every row stores.
+    /// An unset optional has no value and a set stores one per member, so
+    /// a reader denied the field could tell either from its answer.
+    pub(crate) const fn admit_fold_input(&self) {
+        assert!(
+            !self.shape.is_optional(),
+            "a fold input must be non-optional"
+        );
+        assert!(
+            self.members.is_none(),
+            "a fold input must not be an additive set"
+        );
     }
 
     /// How an additive-set field splits into members, when it is one.

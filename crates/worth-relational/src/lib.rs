@@ -44,7 +44,7 @@ mod pages;
 mod reader;
 mod readings;
 mod relation_fold;
-pub use relation_fold::{FoldEvidence, FoldLine, FoldNode, RelationFold};
+pub use relation_fold::{FoldEvidence, RelationFold};
 mod selection;
 pub use selection::FieldSelection;
 mod regions;
@@ -70,7 +70,9 @@ pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
     IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
-pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
+pub use error::{
+    BrokenReference, ConflictReason, Error, ReferenceBreach, DEFAULT_RACE_RETRY_LIMIT,
+};
 pub use git::{
     transition, BranchHead, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice,
     DurabilityPolicy, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
@@ -94,13 +96,13 @@ pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
     ChangedRow, CheckReads, ComponentInputs, DependencyStep, DerivedDecl, DerivedOutput,
-    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl,
-    GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl,
-    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, LinkInputs, LinkedInput,
-    LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem,
-    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove, RelationDecl,
-    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
-    TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FoldLine, FoldNode,
+    FollowHop, GateDecl, GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges,
+    InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
+    LinkInputs, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme,
+    Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove,
+    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel,
+    StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{ReductionPlan, ReductionSource};
 pub use schema::{RelationEnds, SettlementStats};
@@ -140,11 +142,12 @@ pub use git::{
     Snapshot,
 };
 pub use indexes::text_policy;
-pub use kernel::StandingVerdict;
+pub use kernel::{stands_with, StandingVerdict};
 pub use reader::Reader;
 pub use readings::{
-    AnswerLine, Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey,
-    ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
+    AnswerLine, Candidate, CheckedPrefix, LineKey, PageRoutes, ReadSession, ReadSource, ReadingId,
+    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
+    Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

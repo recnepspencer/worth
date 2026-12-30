@@ -2,10 +2,18 @@
 //! and accepts, assembled and checked as a whole.
 
 mod access;
+mod capabilities;
+pub use capabilities::{
+    Departures, Disputes, EarlierPresence, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked,
+    Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming,
+    ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction,
+    RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier, WorthReadSet,
+};
 mod assemble;
 mod assembled;
 mod bounds;
 mod classes;
+mod cohorts;
 mod detail;
 mod face;
 mod follows;
@@ -32,8 +40,8 @@ pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource
 pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
-    Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Reach, Record, Reduction, Relation, Rule, Settled,
+    Action, Effect, Entity, Fold, Index, Naming, Observed, PairProducer, PathProducer, Producer,
+    Query, Reach, Record, Reduction, Relation, Rule, Settled,
 };
 pub use listed::{Contains, Declares, ListedIn, Listing, Member, PartAt, Place};
 pub use parts::ProgramParts;

@@ -6,22 +6,16 @@ use std::sync::OnceLock;
 // Changing Layout would also mark its footprint consumer. A separate
 // stage-zero scalar can release rank two without a pending Raise at zero.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.measure", evaluation = fresh, output = u64,
-        reads(Member), required, rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.measure", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::PEGS))]
 pub struct Measure;
 
 // This program publishes only studs. Its layout has no earlier peg input.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.layout", evaluation = fresh, output = u64,
-        reads(Member), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, HOST, PLAN, POSITION}))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.raise", evaluation = fresh, output = u64,
-        reads(Member, Stud), required, rank = Member::POSITION,
-        owner = Member::FRAME, footprint = Layout)]
+#[worth(producer = "rigging.raise", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH), names(StudNames))]
 pub struct Raise;
 
 worth_program! {
@@ -51,10 +45,8 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
         // of the first prefix while rank one emits the first side.
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank % 2]))
         .stage_footprint::<Raise>(1, |rank| Footprint::Keys(vec![rank]).into())
-        .produce::<Measure, Member>(|r, id| {
-            Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty()))
-        })
-        .produce_rows::<Layout, Member>(|r, id, rows| {
+        .produce::<Measure>(|r, id| Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty())))
+        .produce_rows::<Layout>(|r, id, rows| {
             let plan = r.field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
@@ -62,7 +54,7 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
             })?;
             r.field(id, Member::POSITION)
         })
-        .produce::<Raise, Member>(move |r, id| {
+        .produce::<Raise>(move |r, id| {
             if r.field(id, Member::BIAS)? == 0 {
                 return Ok(0);
             }

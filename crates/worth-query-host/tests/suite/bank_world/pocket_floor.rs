@@ -55,9 +55,13 @@ fn session(
 
 fn bank() -> (Home<Bank>, Session<Bank>) {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-    let home = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)
-        .unwrap()
-        .0;
+    let home = pricing(Home::<Bank>::builder(
+        RamMedia::new(&RamDisk::new()),
+        config,
+    ))
+    .open()
+    .unwrap()
+    .0;
     let teller = session(&home, "teller", &[NORTH, SOUTH, HUB], TELLER);
     (home, teller)
 }
@@ -265,7 +269,9 @@ fn cold_reopen_preserves_only_the_lawful_keyed_hold() {
     const WRITER: &str = "WORTH_POCKET_FLOOR_WRITER";
     let open = |path: &Path, mode| {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-        Home::<Bank>::directory(path, mode, config).open().unwrap()
+        pricing(Home::<Bank>::directory(path, mode, config))
+            .open()
+            .unwrap()
     };
     let keyed = |teller: &Session<Bank>, hold: EntityRef<Allocation>| {
         let run = Run::Keyed {

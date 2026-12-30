@@ -52,7 +52,7 @@ pub struct Sheet {
 
 /// A sheet's rendering: `size` bytes, out of line past one page.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.render", evaluation = fresh, output = Vec<u8>, reads(Sheet), required)]
+#[worth(producer = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
 pub struct Render;
 
 #[derive(WorthAction)]
@@ -138,7 +138,7 @@ fn within(rows: ScopeRows<'_, Sheet>) -> Result<(), Violation> {
 /// `builder` with the rendering producer and both rules bound.
 pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
     builder
-        .produce::<Render, Sheet>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
+        .produce::<Render>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
         .bind_changes::<Kinds>(drawn)
         .bind_invariant::<Budget>(|_, rows| within(rows))
 }

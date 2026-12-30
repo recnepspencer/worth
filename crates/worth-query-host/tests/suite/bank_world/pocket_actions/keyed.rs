@@ -51,7 +51,9 @@ fn writer(path: &Path, after: bool) -> ! {
         armed: armed.clone(),
         after,
     };
-    let (home, _) = Home::<Bank>::open(media, config()).unwrap();
+    let (home, _) = super::super::program::pricing(Home::<Bank>::builder(media, config()))
+        .open()
+        .unwrap();
     let teller = member(&home, "teller", TELLER);
     let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
     add(&teller, owner, 100);
@@ -90,8 +92,12 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
                     .unwrap(),
             ))
             .unwrap();
-            let (home, report) =
-                Home::<Bank>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (home, report) = super::super::program::pricing(Home::<Bank>::builder(
+                FsMedia::open(path).unwrap(),
+                config(),
+            ))
+            .open()
+            .unwrap();
             assert!(report.from_checkpoint);
             let teller = home
                 .session(home.governance().find_principal(b"teller").unwrap().0)

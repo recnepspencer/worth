@@ -31,6 +31,7 @@ use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::schema::{Incoming, Schema};
 use crate::Error;
 use materialize::materialize;
+pub(super) use materialize::{observes_output, publish_outputs};
 
 /// Settled head graph, work report and targets of one transaction.
 pub(super) struct Settlement {
@@ -118,6 +119,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let mut indexes = tx.indexes.clone();
     indexes.advance_stage(&schema, &authored, changes.iter())?;
     let mut stages = Stages {
+        work,
         ready_entered: Vec::new(),
         moved: Vec::new(),
         reseeded: false,
@@ -229,6 +231,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
 
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
+    work: &'a Work,
     ready_entered: Vec<NodeId>,
     /// Emitted rows whose rank may have changed with their provenance.
     moved: Vec<EntityId>,
@@ -333,7 +336,12 @@ impl Stages<'_> {
 pub(super) fn settle_graph(tx: &mut Tx) -> Result<(), Error> {
     super::identified::follow_identified_edges(tx)?;
     tx.retire_unwitnessed()?;
-    super::topological::settle_topological_ranks(tx)
+    super::topological::settle_topological_ranks(tx)?;
+    let folded = tx.schema.folded_relations();
+    if !folded.is_empty() && tx.transition.laws().invariants.enforced() {
+        crate::constraints::check_folded_edges(&tx.schema, &mut tx.rows, &folded)?;
+    }
+    Ok(())
 }
 
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no

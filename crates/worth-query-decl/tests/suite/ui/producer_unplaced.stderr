@@ -1,0 +1,26 @@
+error[E0080]: evaluation panicked: use a placed field constant in producer reads
+  --> tests/suite/ui/producer_unplaced.rs:14:10
+   |
+14 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ evaluation of `<Balance as worth_query_decl::WorthReadSet>::READS` failed inside this call
+   |
+note: inside `FieldRef::<Account, u64, u16::MAX>::__producer_id`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /         assert!(
+   | |             F != UNPLACED,
+   | |             "use a placed field constant in producer reads"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/producer_unplaced.rs:14:10
+   |
+14 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

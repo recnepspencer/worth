@@ -47,7 +47,7 @@ pub struct Low {
 
 /// One child's answer.
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.measure", evaluation = fresh, output = u64, reads(Solid, Contact))]
+#[worth(producer = "assembly.measure", evaluation = fresh, output = u64, reads(Solid::AREA), outgoing(Contact))]
 pub struct Measure;
 
 /// Holds up a reader between the memo's answer and its use of it.
@@ -97,12 +97,12 @@ impl WorthBinaryValue for Handed {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.handoff", evaluation = fresh, output = Handed, reads(Solid, Contact))]
+#[worth(producer = "assembly.handoff", evaluation = fresh, output = Handed, reads(Solid::AREA), outgoing(Contact))]
 pub struct Handoff;
 
 /// The parent over every child.
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.report", evaluation = fresh, output = u64, reads(Solid, Contact))]
+#[worth(producer = "assembly.report", evaluation = fresh, output = u64, reads(Solid::AREA), outgoing(Contact))]
 pub struct Report;
 
 #[derive(WorthAction)]

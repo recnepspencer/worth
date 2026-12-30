@@ -1,0 +1,100 @@
+//! Typed inputs lowered from a producer or named read set.
+use crate::{
+    FieldId, IndexDecl, LinkedInput, NamingSchemeDecl, ReachDecl, ReductionDecl, RelationDecl,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Read {
+    Field(FieldId),
+    Evaluates(FieldId),
+    Outgoing(&'static RelationDecl),
+    Incoming(&'static RelationDecl),
+    Uses(&'static str, &'static str),
+    Probes(&'static IndexDecl),
+    Names(&'static NamingSchemeDecl),
+    Linked(&'static LinkedInput),
+    Earlier(FieldId),
+    UsesEarlier(&'static str, &'static str),
+    ProbesEarlier(&'static IndexDecl),
+    Departing(FieldId),
+    Predecessor(&'static RelationDecl),
+    Disputes(&'static RelationDecl),
+    Reaches(&'static ReachDecl),
+    Includes(&'static [Read]),
+    Rank(FieldId, FieldId),
+    Reduces(&'static ReductionDecl),
+}
+
+impl Read {
+    pub(crate) fn visit(inputs: &[Self], included: bool, visit: &mut impl FnMut(Self, bool)) {
+        for &input in inputs {
+            if let Self::Includes(set) = input {
+                Self::visit(set, true, visit);
+            } else {
+                visit(input, included);
+            }
+        }
+    }
+
+    pub(crate) const fn contains_field(mut reads: &[Self], field: FieldId) -> bool {
+        while let [read, tail @ ..] = reads {
+            if let Self::Field(f) = read
+                && crate::names::same_name(f.row(), field.row())
+                && f.index() == field.index()
+            {
+                return true;
+            }
+            if let Self::Includes(inputs) = read
+                && Self::contains_field(inputs, field)
+            {
+                return true;
+            }
+            reads = tail;
+        }
+        false
+    }
+
+    /// The rows this input observes. An included set names its own.
+    const fn rows(self) -> [Option<&'static str>; 3] {
+        match self {
+            Self::Field(f) | Self::Earlier(f) | Self::Evaluates(f) => [Some(f.row()), None, None],
+            Self::Outgoing(r) | Self::Incoming(r) | Self::Predecessor(r) | Self::Disputes(r) => {
+                [Some(r.name()), Some(r.from()), Some(r.to())]
+            }
+            Self::Uses(_, row) | Self::UsesEarlier(_, row) => [Some(row), None, None],
+            Self::Probes(i) | Self::ProbesEarlier(i) => [Some(i.on()), None, None],
+            Self::Names(s) => [Some(s.entity()), None, None],
+            Self::Reaches(r) => [Some(r.over().name()), None, None],
+            Self::Rank(rank, owner) => [Some(rank.row()), Some(owner.row()), None],
+            Self::Linked(l) => [Some(l.relation().from()), None, None],
+            // A fold supplies its summary, never the rows beneath it.
+            Self::Includes(_) | Self::Departing(_) | Self::Reduces(_) => [None; 3],
+        }
+    }
+
+    pub(crate) fn add_rows(self, rows: &mut Vec<&'static str>) {
+        rows.extend(self.rows().into_iter().flatten());
+    }
+
+    pub(crate) const fn contains_row(mut reads: &[Self], row: &str) -> bool {
+        while let [read, tail @ ..] = reads {
+            if let Self::Includes(inputs) = read
+                && Self::contains_row(inputs, row)
+            {
+                return true;
+            }
+            let rows = read.rows();
+            let mut rows = rows.as_slice();
+            while let [name, rest @ ..] = rows {
+                if let Some(name) = name
+                    && crate::names::same_name(name, row)
+                {
+                    return true;
+                }
+                rows = rest;
+            }
+            reads = tail;
+        }
+        false
+    }
+}

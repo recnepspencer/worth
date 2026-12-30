@@ -55,10 +55,12 @@ impl FoldDisclosure for Policy {
         reason: "stewards need inherited flags",
     };
 }
-impl FoldLaw for Policy {
+impl FoldTypes for Policy {
     type Node = u32;
     type Edge = ();
     type Summary = Word;
+}
+impl FoldLaw for Policy {
     fn node(own: u32) -> Word {
         Word { own, ancestors: 0 }
     }
@@ -71,7 +73,7 @@ impl FoldLaw for Policy {
 }
 
 #[test]
-fn sparse_release_preserves_129_distinct_tags_and_protects_key_discovery() {
+fn sparse_release_preserves_129_distinct_tags_and_reruns_only_the_edited_key() {
     let mut g = BTreeMap::new();
     for n in 0..=5 {
         let mut tags = BTreeMap::new();
@@ -84,15 +86,13 @@ fn sparse_release_preserves_129_distinct_tags_and_protects_key_discovery() {
             vec![]
         } else {
             vec![FoldLine {
-                id: None,
-                target: id(n + 1),
                 readable: false,
-                row: (),
+                ..line(id(n + 1), ())
             }]
         };
         g.insert(
             id(n),
-            FoldNode {
+            Part {
                 visible: n == 0,
                 readable: false,
                 row: tags,
@@ -100,25 +100,19 @@ fn sparse_release_preserves_129_distinct_tags_and_protects_key_discovery() {
             },
         );
     }
-    let decl = relation();
-    let fold = RelationFold::<Policy>::new(&decl, id(0)).unwrap();
     let mut records = BTreeMap::new();
-    let mut bits = 0;
-    for k in [0, 100, 200, 300, 400, 999] {
-        let result = fold
-            .settle(
-                &g,
-                Some(&k),
-                |row, key| row.get(key).copied().unwrap_or_default(),
-                |_| None,
-                |id, record| {
-                    records.insert((k, id), record);
-                },
-            )
-            .unwrap();
-        let Some(Reduced::Complete(word)) = result else {
+    let mut settle = |g: &BTreeMap<_, _>, key: u64| {
+        let project = |row: &BTreeMap<u64, u32>| row.get(&key).copied().unwrap_or_default();
+        let kept = records.entry(key).or_insert_with(Records::default);
+        let (answer, steps) = drive::<Policy, _>(&relation(), id(0), g, project, kept).unwrap();
+        let Reduced::Complete(word) = answer else {
             panic!()
         };
+        (word, steps)
+    };
+    let mut bits = 0;
+    for k in [0, 100, 200, 300, 400, 999] {
+        let (word, _) = settle(&g, k);
         assert_eq!(word.own, u32::from(k == 0));
         assert_eq!(
             word.ancestors,
@@ -133,47 +127,9 @@ fn sparse_release_preserves_129_distinct_tags_and_protects_key_discovery() {
     }
     assert_eq!(bits, 129);
     g.get_mut(&id(5)).unwrap().row.insert(400, 3);
-    let project = |row: &BTreeMap<u64, u32>, key: &u64| row.get(key).copied().unwrap_or_default();
-    for k in [0, 400] {
-        let mut steps = 0;
-        let word = fold
-            .settle(
-                &g,
-                Some(&k),
-                project,
-                |id| records.get(&(k, id)),
-                |_, _| steps += 1,
-            )
-            .unwrap();
-        assert_eq!(steps, if k == 0 { 0 } else { 6 });
-        if k == 400 {
-            assert_eq!(
-                word,
-                Some(Reduced::Complete(Word {
-                    own: 0,
-                    ancestors: 3
-                }))
-            );
-        }
-    }
-    assert_eq!(
-        fold.settle(
-            &g,
-            None::<&u64>,
-            |_, _| panic!(),
-            |_| panic!(),
-            |_, _| panic!()
-        )
-        .unwrap(),
-        None
-    );
-    let invisible = RelationFold::<Policy>::new(&decl, id(1)).unwrap();
-    assert_eq!(
-        invisible
-            .settle(&g, Some(&0), project, |_| panic!(), |_, _| panic!())
-            .unwrap(),
-        None
-    );
+    assert_eq!(settle(&g, 0).1, 0);
+    let ancestors = 3;
+    assert_eq!(settle(&g, 400), (Word { own: 0, ancestors }, 6));
 }
 
 // The first nonempty item is associative and order-sensitive. A populated
@@ -203,10 +159,12 @@ impl<const WIDTH: usize> WorthSummary for First<WIDTH> {
     }
 }
 struct Pick<const WIDTH: usize>;
-impl<const WIDTH: usize> FoldLaw for Pick<WIDTH> {
+impl<const WIDTH: usize> FoldTypes for Pick<WIDTH> {
     type Node = u64;
     type Edge = u64;
     type Summary = First<WIDTH>;
+}
+impl<const WIDTH: usize> FoldLaw for Pick<WIDTH> {
     fn node(n: u64) -> Self::Summary {
         First((n != 0).then_some(n))
     }
@@ -226,33 +184,48 @@ fn identified_line_order_and_plain_target_order_ignore_arrival() {
     link(&mut g, 0, 2, 1);
     link(&mut g, 0, 1, 1);
     let first = |decl: &RelationDecl, g: &Graph| {
-        RelationFold::<Pick<9>>::new(decl, id(0))
-            .unwrap()
-            .settle(g, Some(&()), |r, ()| r.tare, |_| None, |_, _| {})
-            .unwrap()
+        drive::<Pick<9>, _>(
+            decl,
+            id(0),
+            g,
+            |r| r.tare,
+            &mut Records::<Pick<9>>::default(),
+        )
+        .unwrap()
+        .0
     };
-    assert_eq!(
-        first(&relation(), &g),
-        Some(Reduced::Complete(First(Some(10))))
-    );
+    assert_eq!(first(&relation(), &g), Reduced::Complete(First(Some(10))));
     let identified = relation().identified_by(SchemaAspectId::new(7));
     let lines = &mut g.get_mut(&id(0)).unwrap().lines;
     lines.reverse();
     lines[0].id = Some(id(90));
     lines[1].id = Some(id(70));
-    assert_eq!(
-        first(&identified, &g),
-        Some(Reduced::Complete(First(Some(20))))
-    );
+    assert_eq!(first(&identified, &g), Reduced::Complete(First(Some(20))));
 }
 
 #[test]
-fn actual_ninth_byte_refuses_without_staging_even_the_valid_child() {
+fn actual_ninth_byte_refuses_in_the_driver_and_the_settled_release() {
     let mut g = graph(2);
     link(&mut g, 0, 1, 1);
     g.get_mut(&id(0)).unwrap().row.tare = 1;
-    let result = RelationFold::<Pick<8>>::new(&relation(), id(0))
-        .unwrap()
-        .settle(&g, Some(&()), |r, ()| r.tare, |_| None, |_, _| panic!());
+    let mut records = Records::<Pick<8>>::default();
+    let result = drive::<Pick<8>, _>(&relation(), id(0), &g, |r| r.tare, &mut records);
     assert_eq!(result, Err(Error::ReleaseUnavailable));
+    let decl = relation();
+    let fold = RelationFold::<Pick<8>>::new(&decl, id(0)).unwrap();
+    for (rank, visible, expected) in [
+        (0, Some(true), Ok(First(None))),
+        (1, Some(true), Err(Error::ReleaseUnavailable)),
+        (0, None, Err(Error::ReleaseUnavailable)),
+    ] {
+        let node = FoldNode {
+            readable: true,
+            row: rank,
+            lines: vec![FoldLine {
+                visible,
+                ..line(id(1), (1, First(None)))
+            }],
+        };
+        assert_eq!(fold.released(node, |n| Ok(*n), |e| Ok(*e)), expected);
+    }
 }

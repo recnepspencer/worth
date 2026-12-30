@@ -99,7 +99,7 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
         }
     }
     rows.retain(|_, (structural, fields)| *structural || fields.iter().any(|f| f.contains_label()));
-    if rows.is_empty() {
+    if rows.is_empty() && parts.folds.is_empty() {
         return None;
     }
     let mut hash = Derivation::new(Domain::Declarations).u64(usize_to_u64(rows.len()));
@@ -133,6 +133,32 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
             hash = hash
                 .framed(field.row().as_bytes())
                 .u64(usize_to_u64(field.index()));
+        }
+    }
+    let folds: BTreeMap<_, _> = parts.folds.iter().map(|f| (f.name(), f)).collect();
+    for (name, fold) in folds {
+        use worth_query_decl::FoldMode;
+        let (mode, reason) = match fold.mode() {
+            FoldMode::Default => (0, ""),
+            FoldMode::WithheldTargets { reason } => (1, reason),
+            FoldMode::Releases { reason } => (2, reason),
+        };
+        let output = fold.producer().output();
+        hash = hash
+            .fixed(b"relation-fold-v1")
+            .framed(name.as_bytes())
+            .u64(u64::from(fold.producer().version()))
+            .framed(fold.along().name().as_bytes())
+            .u64(mode)
+            .framed(reason.as_bytes())
+            .framed(output.namespace().as_bytes())
+            .u64(u64::from(output.version()))
+            .u64(output.schema_digest());
+        for positions in [fold.node(), fold.edge()] {
+            hash = hash.u64(usize_to_u64(positions.len()));
+            for &i in positions {
+                hash = hash.u64(usize_to_u64(i));
+            }
         }
     }
     Some(hash.finish())

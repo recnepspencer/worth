@@ -107,6 +107,10 @@ fn field_aspect(
     }
 }
 
+pub(crate) fn answer_aspect(name: &str) -> SchemaAspectId {
+    aspect_id(name, "answer", 0)
+}
+
 impl EntityLayout {
     /// Admits `R`, a typed row standing for this entity: it names this
     /// entity's table and its fields, which its field references check
@@ -246,10 +250,25 @@ impl EntityLayout {
         let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
         let (mut layout, mut aspects) =
             Self::fields_of(program, (name, table), fields, decl.is_partition_isolated())?;
+        if decl.answers().is_some() {
+            // No field address, projection or row decoder for the payload.
+            aspects.push(AspectDecl::field(
+                answer_aspect(name),
+                table,
+                FieldPolicy::Open,
+            ));
+        }
         let owner = decl.owner().map(|_| Owner {
             relation: name_id("owned", name),
             aspect: aspect_id(name, "owner", 0),
         });
+        if matches!(decl.emission_key(), Some((_, true))) {
+            aspects.push(AspectDecl::field(
+                aspect_id(name, "emitted-key", 0),
+                table,
+                FieldPolicy::Open,
+            ));
+        }
         let mut uniques = Vec::new();
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
@@ -288,6 +307,9 @@ impl EntityLayout {
         mut builder: SchemaBuilder,
         parent: Option<TableId>,
     ) -> SchemaBuilder {
+        if matches!(decl.emission_key(), Some((_, true))) {
+            builder = builder.unique(UniqueDecl::new(aspect_id(decl.name(), "emitted-key", 0), 0));
+        }
         let globals = decl.unique_decls().iter().map(|u| u.is_global());
         for (key, global) in self
             .uniques

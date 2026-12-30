@@ -43,6 +43,7 @@
 mod abilities;
 mod ability_expr;
 mod action;
+mod answer;
 mod attr;
 mod binary;
 mod branch;
@@ -51,6 +52,11 @@ mod codec;
 mod evolution;
 mod field_index;
 mod fields;
+mod fold;
+#[proc_macro_derive(WorthFold, attributes(worth))]
+pub fn worth_fold(input: TokenStream) -> TokenStream {
+    emit(fold::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod group;
 #[proc_macro_derive(WorthComponents, attributes(worth))]
 pub fn worth_components(input: TokenStream) -> TokenStream {
@@ -77,6 +83,7 @@ mod program;
 mod projection;
 mod query;
 mod reach;
+mod reads;
 mod refusal;
 
 /// A domain refusal with bounded binary evidence and a message per variant.
@@ -155,7 +162,9 @@ pub fn worth_record(input: TokenStream) -> TokenStream {
     emit(record::derive(parse_macro_input!(input as DeriveInput)))
 }
 
-/// A typed action and the rows it writes.
+/// A typed action and the rows it writes. Entity approvals pair
+/// `quorum = RULE` with `approves = CaseProducer`. A contribution
+/// reviewed for publication uses `branch_quorum = RULE`.
 #[proc_macro_derive(WorthAction, attributes(worth))]
 pub fn worth_action(input: TokenStream) -> TokenStream {
     emit(action::derive(parse_macro_input!(input as DeriveInput)))
@@ -174,8 +183,10 @@ pub fn worth_query(input: TokenStream) -> TokenStream {
     emit(query::derive(parse_macro_input!(input as DeriveInput)))
 }
 
-/// A producer; `evaluation = fresh | history_dependent | merge_only` is
-/// required.
+/// Declare a settled producer with `subject = E`, or choose an evaluation
+/// mode for a demand producer.
+/// A case producer names its typed row with `case = Row` and declares
+/// `evaluation = fresh`, `required` and its `reads(...)`.
 #[proc_macro_derive(WorthProducer, attributes(worth))]
 pub fn worth_producer(input: TokenStream) -> TokenStream {
     emit(producer::derive(parse_macro_input!(input as DeriveInput)))
@@ -253,4 +264,10 @@ pub fn worth_part(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
     emit(program::expand(input, program::Kind::Whole))
+}
+
+/// A reusable set of producer inputs.
+#[proc_macro_derive(WorthReads, attributes(worth))]
+pub fn worth_reads(input: TokenStream) -> TokenStream {
+    emit(reads::derive(parse_macro_input!(input as DeriveInput)))
 }

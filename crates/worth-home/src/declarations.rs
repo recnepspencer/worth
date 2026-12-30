@@ -114,7 +114,7 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emission_tables().len()));
             hash = decl
-                .bind_emission_keys(hash)
+                .bind_emission_keys(hash.framed(b"references-v1"))
                 .u64(usize_to_u64(decl.emission_links().len()));
             for kind in decl.emission_links() {
                 hash = hash.fixed(&kind.to_le_bytes());

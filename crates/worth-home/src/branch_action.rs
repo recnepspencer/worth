@@ -45,20 +45,13 @@ impl Home {
             return Err(Error::StalePlan);
         }
         let who = tx.actor().ok_or(Error::Schema("missing action actor"))?;
+        let ApprovalSubject::BranchSource { target, source, .. } = plan.subject() else {
+            let case = self.reviewed_case(plan)?.ok_or(Error::StalePlan)?;
+            return tx.spend_action_approval(case, plan.digest().to_bytes(), proof, declared);
+        };
         if let Some(admission) = declared {
             tx.spend_fresh_auth(who, plan.intent(), admission)?;
         }
-        let ApprovalSubject::BranchSource { target, source, .. } = plan.subject() else {
-            let super::proposal::Operation::Action(action, case) = &plan.operation else {
-                return Err(Error::StalePlan);
-            };
-            return tx.spend_action_approval(
-                action,
-                plan.digest().to_bytes(),
-                case.as_deref(),
-                proof,
-            );
-        };
         let publication = plan.publication()?;
         if !matches!(publication.route, crate::proposal::Route::Direct(_)) {
             return Err(Error::StalePlan);

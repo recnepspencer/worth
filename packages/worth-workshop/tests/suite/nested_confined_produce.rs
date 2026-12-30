@@ -42,11 +42,11 @@ struct Position {
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.weight",evaluation=fresh,output=u64,reads(Occurrence,Member),memo(Occurrence::WEIGHT))]
+#[worth(producer="assembly.weight", evaluation=fresh, output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.position",evaluation=fresh,output=u64,reads(Occurrence),required)]
+#[worth(producer="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
 worth_program! {
@@ -70,7 +70,7 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
     Ok(Home::<Assembly>::builder(RamMedia::new(disk), config)
-        .produce::<Placed, Occurrence>(|r, id| Ok(2 * r.field(id, Occurrence::TRANSFORM)?))
+        .produce::<Placed>(|r, id| Ok(2 * r.field(id, Occurrence::TRANSFORM)?))
         .open()?)
 }
 

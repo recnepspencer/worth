@@ -3,8 +3,8 @@
 use super::{branch::Held, RecordedRead, RecordedReads};
 use crate::git::{CommitKind, CommitNode};
 use crate::kernel::{
-    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
-    LineOrigin,
+    checked_prefix, line_epoch, line_origin, line_seals, line_step, line_verdict, line_write,
+    LineEpoch, LineOrigin,
 };
 use crate::rows::aspect_key;
 use crate::view::HistoryStep;
@@ -17,12 +17,30 @@ use worth_value::{encode_column, Timestamp, Value};
 type Cell = (EntityId, SchemaAspectId);
 type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
 
-#[derive(Clone)]
-struct Checked {
+/// One line as one reader is shown it under one authority. A prefix
+/// checked under another key says nothing about this one.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LineKey {
+    evidence: Cell,
+    asked_on: CommitId,
+    reader: Reader,
+    fence: Fence,
+}
+
+/// What a finished walk found from the asking write through one commit.
+/// It opens only the line it names, so its keeper decides nothing.
+#[derive(Clone, Copy)]
+pub struct CheckedPrefix {
+    line: LineKey,
     asking: Stamp,
     through: CommitId,
-    fence: Fence,
     retired: bool,
+}
+
+impl CheckedPrefix {
+    pub fn line(&self) -> LineKey {
+        self.line
+    }
 }
 
 /// The immutable question and at most one expendable checked prefix.
@@ -36,8 +54,9 @@ pub struct AnswerLine {
     evidence: Cell,
     reads: Arc<RecordedReads>,
     whole_relation: bool,
+    follows_head: bool,
     deadline: Option<Timestamp>,
-    checked: Option<Checked>,
+    checked: Option<CheckedPrefix>,
 }
 
 impl AnswerLine {
@@ -45,6 +64,11 @@ impl AnswerLine {
     /// action, even when the computed value is unchanged.
     pub fn evidence_stamp(&self) -> [u8; 32] {
         self.asked_on.to_bytes()
+    }
+
+    /// Earliest selected deadline, carried unchanged by the branch row.
+    pub fn deadline(&self) -> Option<Timestamp> {
+        self.deadline
     }
 
     fn matches_stamp(&self, cell: &StoredCell) -> Result<bool, Error> {
@@ -91,6 +115,18 @@ impl AnswerLine {
     pub fn evict(&mut self) {
         self.checked = None;
     }
+
+    /// What the last finished inspection checked, for another handle on
+    /// the same line to [`Self::resume`].
+    pub fn checked(&self) -> Option<CheckedPrefix> {
+        self.checked
+    }
+
+    /// Start the next inspection where `prefix` ends. One of another line,
+    /// reader or authority is passed over, and the line walked in full.
+    pub fn resume(&mut self, prefix: CheckedPrefix) {
+        self.checked = Some(prefix);
+    }
 }
 
 impl ReadView {
@@ -106,19 +142,52 @@ impl ReadView {
         }
         let deadlines = self.with_deadlines(None);
         deadlines.collect_selected(deadline_rows)?;
-        Ok(AnswerLine {
+        Ok(self.resume_answer_line(
+            evidence,
+            reads,
+            (self.branch(), self.commit()),
+            deadlines.next_deadline()?,
+        ))
+    }
+
+    /// Rehydrate the recorded observation under this reader. Its stamp
+    /// and origin still have to pass the ordinary history walk.
+    pub fn resume_answer_line(
+        &self,
+        evidence: Cell,
+        reads: Arc<RecordedReads>,
+        (branch, asked_on): (BranchId, CommitId),
+        deadline: Option<Timestamp>,
+    ) -> AnswerLine {
+        AnswerLine {
             home: self.root.home,
             reader: self.audience().into(),
-            asked_on: self.commit(),
-            branch: self.branch(),
+            asked_on,
+            branch,
             evidence,
             whole_relation: reads
                 .reads()
                 .iter()
                 .any(|read| matches!(read, RecordedRead::Relation { .. })),
+            follows_head: reads.follow_head(&self.schema),
             reads,
-            deadline: deadlines.next_deadline()?,
+            deadline,
             checked: None,
+        }
+    }
+
+    /// Names `line` as this view discloses it. The head itself belongs to
+    /// the name only where it can change how an older commit reads.
+    pub fn line_key(&self, line: &AnswerLine) -> Result<LineKey, Error> {
+        Ok(LineKey {
+            evidence: line.evidence,
+            asked_on: line.asked_on,
+            reader: self.audience().into(),
+            fence: (
+                self.branch(),
+                self.posture()?,
+                line.follows_head.then_some(self.head.id),
+            ),
         })
     }
 
@@ -141,24 +210,20 @@ impl ReadView {
             return Err(Error::ForeignView.into());
         }
         self.require_on_branch(worth_authz::Ability::Read)?;
-        let fence = (
-            self.branch(),
-            self.posture()?,
-            self.settles_rows().then_some(self.head.id),
-        );
+        let key = self.line_key(line)?;
         let mut retired = None;
         if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)?
             && line.matches_stamp(&cell)?
         {
-            retired = self.walk_answer(line, &cell, fence, work, &mut unchanged)?;
+            retired = self.walk_answer(line, &cell, key, work, &mut unchanged)?;
         }
         work.checkpoint().map_err(Error::from)?;
         let sample = now()?.unix_micros();
         if let Some((retired, asking)) = retired {
-            line.checked = Some(Checked {
+            line.checked = Some(CheckedPrefix {
+                line: key,
                 through: self.commit(),
                 asking,
-                fence,
                 retired,
             });
         }
@@ -174,7 +239,7 @@ impl ReadView {
         &self,
         line: &AnswerLine,
         cell: &StoredCell,
-        fence: Fence,
+        key: LineKey,
         work: &Work,
         unchanged: &mut impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
     ) -> Result<Option<(bool, Stamp)>, E> {
@@ -185,7 +250,7 @@ impl ReadView {
             work.charge(1, ChargedBytes::ZERO).map_err(Error::from)?;
             if let Some(check) = &line.checked
                 && let Some(joined) = checked_prefix(
-                    id == check.through && fence == check.fence,
+                    id == check.through && key == check.line,
                     check.retired,
                     retired,
                 )
@@ -323,4 +388,38 @@ fn holds(node: &CommitNode, (entity, aspect): Cell, cell: &StoredCell) -> Result
     Ok(rows
         .get(&aspect_key(at, entity, aspect))?
         .is_some_and(|atom| atom.cell() == cell))
+}
+
+impl crate::Tx {
+    /// Bind an ask or a checked reliance to this attempt's exact parent.
+    /// Even a later derived write must pass the final candidate check.
+    pub fn require_answer_line(&mut self, line: AnswerLine) {
+        self.fence_head();
+        if let Some(end) = line.deadline {
+            self.require_before(end);
+        }
+        self.answer_checks.push(Arc::new(move |tx, snapshot, work| {
+            let changes = tx.rows.changes()?;
+            let moved = !crate::commit::keeps_epoch(&tx.schema, &changes);
+            let rows = &snapshot.rows;
+            work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)?;
+            let (row, aspect) = line.evidence;
+            let stamped = match rows.placement(row)? {
+                Some(at) => match rows.get(&aspect_key(at, row, aspect))? {
+                    Some(atom) => line.matches_stamp(atom.cell())?,
+                    None => false,
+                },
+                None => false,
+            };
+            let crossed = Held::recording(&line.reads).crossed(
+                &tx.schema,
+                (tx.rows.base(), rows),
+                &changes,
+            )?;
+            if !line_seals(stamped, crossed, line_epoch(moved, line.whole_relation)) {
+                return Err(Error::AskedThenChanged);
+            }
+            Ok(())
+        }));
+    }
 }

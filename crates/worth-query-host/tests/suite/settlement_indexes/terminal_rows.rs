@@ -14,23 +14,25 @@ pub struct Gap;
 #[worth(relation="calendar.source",from=Marker,to=Span)]
 pub struct Source;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Marker::{TIME,TRACK},Segment::END),incoming(Gap),outgoing(Gap),uses(Partition,Coverage),probes(Times))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer="calendar.label",evaluation=fresh,output=u64,reads(Marker),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(includes(Attempt), producer="calendar.label", subject = Marker, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::{TIME, TRACK}), probes(Moments))]
 pub struct Label;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.boundaries",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span,Marker,Source),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="calendar.boundaries", subject = Booking, output=u64, emits(Span,Marker,Source), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, POSITION, START}))]
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment,Source),uses(Label),required,
- emits(Segment,Gap))]
+#[worth(includes(Attempt), producer="calendar.partition", subject = Marker, output=u64, uses(Label), emits(Segment,Gap), reads(Marker::{TIME, TRACK}, Span::END, Segment::{END, START}), outgoing(Source), probes(Moments, Windows))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment,Gap),required)]
+#[worth(producer="calendar.coverage", subject = Marker, output=Vec<i64>, reads(Segment::{END, START}), outgoing(Gap))]
 pub struct Coverage;
 
 worth_program! {
@@ -51,7 +53,7 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Boundaries, Booking>(|r, id, rows| {
+        .produce_rows::<Boundaries>(|r, id, rows| {
             let start = r.field(id, Booking::START)?;
             let end = r.field(id, Booking::END)?;
             let label = r.field(id, Booking::POSITION)?;
@@ -70,9 +72,9 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
             rows.link::<Source>(last.into(), span.into())?;
             Ok(label)
         })
-        .produce::<Coverage, Marker>(|r, id| {
+        .produce::<Coverage>(|r, id| {
             let mut result = Vec::new();
-            for segment in r.neighbors::<Gap>(id)? {
+            for segment in r.outgoing::<Gap>(id)? {
                 result.push(r.field(segment, Segment::START)?);
                 result.push(r.field(segment, Segment::END)?);
             }
@@ -82,18 +84,18 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
 
 fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
     builder(disk, workers)
-        .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_rows::<Partition, Marker>(move |r, id, rows| {
+        .produce::<Label>(|r, _| Ok(r.rank()?.unwrap()))
+        .produce_rows::<Partition>(move |r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
-            let next = r.probe_owned::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
+            let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
             let Some(&next) = next.first() else {
                 return Ok(0);
             };
             let end = r.field(next, Marker::TIME)?;
             let interior = start + (end - start) / 2;
-            let hits = r.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(interior)))?;
+            let hits = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(interior)))?;
             if !hits.is_empty() {
                 let slot = rows.put(Ordinal(0), NewSegment { start, end })?;
                 rows.link::<Gap>(id.into(), slot.into())?;
@@ -246,15 +248,15 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
 #[test]
 fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
     let home = builder(&RamDisk::new(), 8)
-        .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_rows::<Partition, Marker>(|r, id, rows| {
+        .produce::<Label>(|r, _| Ok(r.rank()?.unwrap()))
+        .produce_rows::<Partition>(|r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
-            let next = r.probe_owned::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
+            let next = r.probe::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
             if let Some(&next) = next.first() {
-                let label = r.produced::<Label, _>(next)?.unwrap();
-                let span = r.neighbors::<Source>(next)?.pop().unwrap();
-                if label > r.rank()?.unwrap() {
+                let label = r.output::<Label>(next)?.unwrap();
+                let span = r.outgoing::<Source>(next)?.pop().unwrap();
+                if label > r.output::<Label>(id)?.unwrap() {
                     let end = r.field(span, Span::END)?;
                     let slot = rows.put(Ordinal(1), NewSegment { start, end })?;
                     rows.link::<Gap>(id.into(), slot.into())?;

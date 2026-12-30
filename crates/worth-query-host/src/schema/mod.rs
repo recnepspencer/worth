@@ -24,6 +24,8 @@ mod predicate;
 pub(crate) use predicate::Predicate;
 mod projection;
 pub(crate) use projection::ordered_value;
+mod fold;
+pub(crate) use fold::{fold_fields, installed_fold};
 pub(crate) mod recipe;
 mod record;
 pub use recipe::RecipeContext;
@@ -46,7 +48,7 @@ use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
 pub(crate) use cells::{AspectWrite, RowState};
 pub(crate) use class::ClassSide;
-pub(crate) use entity::{EntityLayout, FieldSlot};
+pub(crate) use entity::{answer_aspect, EntityLayout, FieldSlot};
 pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds};
 pub(crate) use index::{IndexPlan, LoweredIndex};
@@ -125,6 +127,7 @@ impl Lowered {
             records,
             relations: _,
             topological_ranks,
+            folds: _,
             reaches: _, // Checked at assembly, read through the program.
             naming,
             observed: _, // Volatile channels have no stored schema.
@@ -487,7 +490,7 @@ pub(crate) fn reach<R: worth_query_decl::WorthReach>(
     installed: &[worth_query_decl::ReachDecl],
 ) -> Result<worth_relational::ReachPlan, Error> {
     let decl = R::REACH;
-    if !decl.matches::<R>() || !installed.contains(&decl) {
+    if !crate::kernel::graph_admitted(installed.contains(&decl), decl.matches::<R>()) {
         return Err(Error::Undeclared { name: decl.name() });
     }
     Ok(worth_relational::ReachPlan::new(

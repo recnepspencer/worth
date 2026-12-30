@@ -173,6 +173,57 @@ fn picked_name_merge_and_its_inverse_move_both_parent_claims_together() {
     assert_eq!(view.name_of(result).unwrap(), None);
 }
 
+#[test]
+fn keeping_an_edited_holder_restores_its_name_and_both_parents() {
+    use super::fixture::{text, LABEL};
+    use super::moved_entities::keeping;
+    use worth_relational::Side;
+    use worth_value::Value;
+
+    for keeper in [Side::Source, Side::Target] {
+        let home = home();
+        let (_, a) = named(&home, b"a");
+        let (_, b) = named(&home, b"b");
+        let row = on(&home, MAIN, "joined");
+        let mut batch = NamingBatch::new();
+        batch.merge(&[a, b].map(NameInput::Existing), MergePosture::MintNew, row);
+        let joined = home.act(MAIN, |tx| tx.name(&batch)).unwrap().0[0][0];
+        let fork = ahead(&home);
+        let (edit, delete) = match keeper {
+            Side::Source => (fork, MAIN),
+            Side::Target => (MAIN, fork),
+        };
+        home.act(edit, |tx| {
+            tx.put(row, LABEL, vec![text("edited"), Value::Int(1)])
+        })
+        .unwrap();
+        home.act(delete, |tx| tx.delete(row)).unwrap();
+        let options = MergeOptions {
+            resolutions: keeping(&home, fork, keeper),
+            ..MergeOptions::default()
+        };
+        home.merge_branch(MAIN, fork, &options, None).unwrap();
+        let view = home.view(MAIN, principal(1), None).unwrap();
+        assert_eq!(view.name_of(row).unwrap(), Some(joined));
+        for parent in [a, b] {
+            assert_eq!(
+                view.resolve(parent, NameSelection::Exact).unwrap(),
+                ResolvedName::Exact(row)
+            );
+        }
+        let mut parents = [a, b];
+        parents.sort();
+        assert_eq!(
+            home.begin(MAIN, None)
+                .unwrap()
+                .lineage(joined)
+                .unwrap()
+                .parents(),
+            parents
+        );
+    }
+}
+
 fn naming_conflict(home: &Home, fork: BranchId) {
     let preview = home
         .preview_merge(MAIN, fork, &Resolutions::new(), &unbounded_work())
