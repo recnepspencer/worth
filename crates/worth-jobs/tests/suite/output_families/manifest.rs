@@ -199,3 +199,102 @@ fn an_ill_typed_payload_publishes_no_part_of_its_answer() -> Test {
     assert!(reader.pin()?.query_all(Tiles)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let quote = writer.pin()?.view(id)?;
+    let fork = crate::suite::staging_world::feature(&s)?;
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    writer
+        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .executed()?;
+    let release = writer.branch_head()?.head();
+    writer.branches().switch(worth_query_host::MAIN)?;
+    let before = writer.branch_head()?;
+    let result = writer.branches().cherry_pick(release);
+    assert_eq!(
+        result
+            .err()
+            .ok_or("release landed on current family")?
+            .kind(),
+        worth_query_host::RefusalKind::StalePlan
+    );
+    assert_eq!(writer.branch_head()?, before);
+    assert_eq!(solved(&writer)?, [id]);
+    require_family(&writer.pin()?, id)?;
+
+    // The fork restores the input, so its net change only removes a tile.
+    // Force a three-way merge onto a target whose question still stands.
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![1, 2].into())
+        })?
+        .executed()?;
+    writer.branches().switch(worth_query_host::MAIN)?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    crate::suite::world::quoted(&writer, Quote::of(8))?;
+    let before = writer.branch_head()?;
+    let review = writer.branches().review(fork);
+    assert_eq!(
+        review.err().ok_or("review cleared a current tile")?.kind(),
+        worth_query_host::RefusalKind::StalePlan
+    );
+    assert!(writer.branches().merge_branch(fork, None, None).is_err());
+    assert_eq!(writer.branch_head()?, before);
+    require_family(&writer.pin()?, id)?;
+
+    // The same release is legal once this destination retires the owner.
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![4].into())
+        })?
+        .executed()?;
+    writer.branches().cherry_pick(release)?;
+    let pin = writer.pin()?;
+    assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
+    assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
+    Ok(())
+}
+
+#[test]
+fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let quote = writer.pin()?.view(id)?;
+    let fork = crate::suite::staging_world::feature(&s)?;
+    writer.branches().switch(fork)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    writer
+        .try_act::<Edit, _, Error>(Run::Fresh, quote.id(), None, |d| release_parts(d, id, &[1]))?
+        .executed()?;
+    writer.branches().switch(worth_query_host::MAIN)?;
+    s.grant_main(s.w.people.ana, "merge", &[worth_query_host::Ability::Merge])?;
+    crate::suite::world::quoted(&writer, Quote::of(8))?;
+    require_family(&writer.pin()?, id)?;
+    writer.branches().review(fork)?;
+    writer.branches().merge_branch(fork, None, None)?;
+    let pin = writer.pin()?;
+    assert!(matches!(
+        pin.standing(id)?,
+        Some(worth_query_host::Standing::Retired(_))
+    ));
+    assert!(pin.row(pin.part_ref::<Tile>(id, 1)?)?.data.is_none());
+    assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
+    Ok(())
+}

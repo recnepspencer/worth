@@ -27,7 +27,7 @@ fn action_approval_digest_depends_on_the_subject_and_not_its_index() {
                 &[],
                 ("bank.price", 1),
                 (vec![value], vec![Some("price")]),
-                (vec![], Some(vec![]), None),
+                (vec![], vec![], None),
             )
             .unwrap();
         (row, case.digest())

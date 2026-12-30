@@ -34,8 +34,8 @@ pub use job::JobContext;
 pub(crate) use memo::installed;
 pub(crate) use memo::{column_of, inspect_answer, Asking};
 pub use memo::{
-    AnswerRef, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd,
-    JobStanding, JobTicket, MemoWriter, RetiredAnswer, Standing,
+    CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd, JobStanding,
+    JobTicket, MemoWriter, RetiredAnswer, Standing,
 };
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;

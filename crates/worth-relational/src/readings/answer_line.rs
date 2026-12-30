@@ -14,6 +14,13 @@ use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeId, SchemaAspectId, Stamp};
 use worth_value::{encode_column, Timestamp, Value};
 
+impl StandingVerdict {
+    /// Whether a case may cite this question under the reader's disclosure.
+    pub fn citable(self, supplied: bool) -> bool {
+        crate::kernel::citable(self, supplied)
+    }
+}
+
 type Cell = (EntityId, SchemaAspectId);
 type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
 
@@ -126,11 +133,6 @@ impl AnswerLine {
             hash.framed(encode_column(&fields)?.as_bytes()).finish(),
             self.deadline,
         ))
-    }
-
-    /// Evict the acceleration hint. The next inspection walks the full line.
-    pub fn evict(&mut self) {
-        self.checked = None;
     }
 
     /// What the last finished inspection checked, for another handle on

@@ -81,7 +81,7 @@ impl<P, W> Draft<'_, P, W> {
         ))
     }
 
-    /// Evaluate the declared question against this attempt's parent.
+    /// Ask about the action's subject on this attempt's parent.
     /// The final settled candidate must leave its recorded inputs intact.
     pub fn ask<A: WorthAnswer>(&mut self, subject: EntityRef<A::Subject>) -> Result<Asked<A>, Error>
     where
@@ -99,12 +99,7 @@ impl<P, W> Draft<'_, P, W> {
         }
         let observation = self.question_basis()?.observe_question::<A>(subject)?;
         let layout = self.inner.core.lowered.layout(A::ENTITY.table())?;
-        let witnesses: Vec<_> = observation
-            .witnesses
-            .iter()
-            .map(|w| w.entity)
-            .chain([subject.id()])
-            .collect();
+        let witnesses: Vec<_> = observation.witnesses.iter().map(|w| w.entity).collect();
         let key = encode_atomic(&(
             view.commit().to_bytes(),
             (view.branch().get(), subject.id()),
@@ -113,9 +108,12 @@ impl<P, W> Draft<'_, P, W> {
             return Err(Error::ReleaseUnavailable);
         };
         let tx = &mut self.inner.tx;
-        let id = tx
-            .field_writes()
-            .insert_witnessed(layout.table, bytes.as_bytes(), &witnesses)?;
+        let id = tx.field_writes().insert_witnessed(
+            layout.table,
+            bytes.as_bytes(),
+            &witnesses,
+            Some(subject.id()),
+        )?;
         let stamp = layout.aspect_of(1)?;
         let line = view.record_answer_line(
             (id, stamp),

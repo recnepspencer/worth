@@ -77,7 +77,7 @@ struct Catalog {
     program_name: Option<&'static str>,
     profile_binding: Option<[u8; 32]>,
     tables: BTreeSet<TableId>,
-    authored_witnesses: BTreeSet<TableId>,
+    authored_witnesses: BTreeMap<TableId, Option<SchemaAspectId>>,
     deadlines: BTreeMap<TableId, SchemaAspectId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,

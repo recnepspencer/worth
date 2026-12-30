@@ -199,8 +199,14 @@ impl super::Schema {
 
 impl super::SchemaBuilder {
     /// An authored table whose rows always name their disclosure witnesses.
-    pub fn authored_witnesses(mut self, table: worth_id::TableId) -> Self {
-        self.0.authored_witnesses.insert(table);
+    /// For an answer, the stored subject must match the witness authority
+    /// even when the row arrives through history replay or merge.
+    pub fn authored_witnesses(
+        mut self,
+        table: worth_id::TableId,
+        subject: Option<SchemaAspectId>,
+    ) -> Self {
+        self.0.authored_witnesses.insert(table, subject);
         self
     }
 }
@@ -211,7 +217,8 @@ impl super::SchemaBuilder {
 fn check_witnessed(
     catalog: &Catalog,
 ) -> Result<std::collections::BTreeSet<worth_id::TableId>, Error> {
-    let mut settled = catalog.authored_witnesses.clone();
+    let mut settled: std::collections::BTreeSet<_> =
+        catalog.authored_witnesses.keys().copied().collect();
     if settled.iter().any(|t| {
         !catalog.tables.contains(t)
             || catalog.emitted.contains_key(t)

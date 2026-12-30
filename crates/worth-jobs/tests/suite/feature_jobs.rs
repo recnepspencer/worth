@@ -395,3 +395,107 @@ where
     assert_eq!(pin.part::<Tile>(field, 2)?.as_bytes(), b"result");
     Ok(())
 }
+
+#[test]
+fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> Test {
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let ana = s.session(s.w.people.ana)?;
+    ana.branches().switch(branch)?;
+    let quote = quoted(&ana, Quote::of(1))?;
+    let ask = || {
+        Render::ask(
+            &ana,
+            quote,
+            worth_jobs::JobOptions {
+                authority: s.w.workload(),
+                timeout: LEASE,
+                max_attempts: 3,
+            },
+        )
+    };
+    let (first, job) = ask()?;
+    ana.history().undo(&ana.branch_head()?)?;
+    assert!(ana.pin()?.standing(first)?.is_none());
+    ana.history().redo(&ana.branch_head()?)?;
+    assert!(matches!(
+        ana.pin()?.standing(first)?,
+        Some(worth_query_host::Standing::Open)
+    ));
+    assert_eq!(s.status(job)?, JobStatus::Pending);
+    ana.history().undo(&ana.branch_head()?)?;
+    let (next, replacement) = ask()?;
+    assert_ne!(first, next);
+    assert_ne!(job, replacement);
+    assert!(ana.pin()?.standing(first)?.is_none());
+    assert_eq!(s.status(replacement)?, JobStatus::Pending);
+    Ok(())
+}
+
+#[test]
+fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test {
+    use super::world::{Edit, Print};
+    use worth_query_host::Run;
+    for retire in [false, true] {
+        let s = Staging::new()?;
+        let ana = s.session(s.w.people.ana)?;
+        let quote = quoted(&ana, Quote::of(1))?;
+        let g = s.w.home.governance();
+        s.grant_main(s.w.people.ana, "reviewers", &[Ability::ReadSensitive])?;
+        g.grant(&Grant::allow(
+            g.grant_id(b"print review"),
+            s.rev,
+            Rights::of(&[Ability::Approve]),
+            GrantTarget::Entity(quote.id()),
+        ))?;
+        let (rendering, _) = Render::ask(
+            &ana,
+            quote,
+            worth_jobs::JobOptions {
+                authority: s.w.workload(),
+                timeout: LEASE,
+                max_attempts: 3,
+            },
+        )?;
+        assert!(ana.preview_action(quote.id(), Print { rendering }).is_err());
+        let (mut worker, rx) = s.worker::<Render>()?;
+        worker.drain_due()?;
+        s.complete::<Render>(&rx.try_recv()?, 4)?;
+        let plan = ana.preview_action(quote.id(), Print { rendering })?;
+        assert_eq!(
+            s.session(s.rev)?
+                .branches()
+                .approve(plan.proposal())?
+                .outcome,
+            worth_query_host::ApprovalOutcome::Counted
+        );
+        drop((ana, worker));
+        s.w.home.checkpoint()?;
+        let s = s.reopen()?;
+        let ana = s.session(s.w.people.ana)?;
+        let _other = quoted(&ana, Quote::of(2))?;
+        let fresh = ana.preview_action(quote.id(), Print { rendering })?;
+        assert_eq!(plan.digest(), fresh.digest());
+        let readiness = ana.approval_readiness(fresh.proposal())?;
+        let [(_, progress)] = readiness.approvals.as_slice() else {
+            return Err("one print approval rule".into());
+        };
+        assert!(progress.met(), "{progress:?}");
+        if retire {
+            ana.act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+                d.set(quote, Quote::NUMBER, 3)
+            })?
+            .executed()?;
+            assert!(ana.preview_action(quote.id(), Print { rendering }).is_err());
+        }
+        let result = ana.act_approved(Run::Fresh, &plan, None, |d, _| {
+            d.set(quote, Quote::WANTED, vec![5].into())
+        });
+        if retire {
+            assert!(result.is_err());
+        } else {
+            result?.executed()?;
+        }
+    }
+    Ok(())
+}

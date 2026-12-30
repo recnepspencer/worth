@@ -2,7 +2,9 @@
 //! advances positions. A lease retires its graph node independently of
 //! callers that still hold the immutable output.
 mod answer_line;
+mod family;
 pub use answer_line::{AnswerLine, CheckedPrefix, LineKey, LineSettled, LineStep};
+pub use family::FamilyCustody;
 mod branch;
 mod effect_line;
 pub use effect_line::EffectEvidence;

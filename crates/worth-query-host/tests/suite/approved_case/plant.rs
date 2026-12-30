@@ -1,15 +1,13 @@
-//! The case producer receives the references issued by the asking session.
-use super::super::fixture::{budget, config_at, SCOPE};
-use crate::suite::one_job::on_pin;
+//! The action input names the answers. Every home installs the same producer.
+use super::super::fixture::{config_at, SCOPE};
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Declares, EntityRef, ExactSum, FoldLaw, Producer,
-    QuorumExpr, RebacPolicy, Reduced, WorthAction, WorthFold, WorthProducer, WorthRecipe,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw,
+    QuorumExpr, RebacPolicy, Reduced, WorthAction, WorthFold, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRef, CancellationSource, Draft, Error, Home, ManualClock, RamDisk,
-    RamMedia, Run, Session, Timestamp,
+    Acted, ActionPlan, AnswerRef, Draft, Error, Home, ManualClock, RamDisk, RamMedia, Run, Session,
+    Timestamp,
 };
 
 #[derive(WorthSchema)]
@@ -19,7 +17,6 @@ pub struct Part {
     pub(super) margin: u64,
     pub(super) color: u64,
     pub(super) analysis: u64,
-    pub(super) evidence: [u8; 32],
     pub(super) released: bool,
     pub(super) private: u64,
     pub(super) expires: Timestamp,
@@ -30,6 +27,9 @@ pub struct Part {
 #[derive(WorthSchema)]
 #[worth(entity = "release.case", version = 3)]
 pub struct Basis {
+    analysis: Option<AnswerRef<Finding>>,
+    links: Option<AnswerRef<Connections>>,
+    limit: Option<AnswerRef<Finding>>,
     diameter: u64,
     acceptable: bool,
     #[worth(sensitive)]
@@ -39,7 +39,7 @@ pub struct Basis {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Part, Station))]
+#[worth(action = "release.edit", writes(Part, Station, Finding, Connections))]
 pub struct Edit {}
 
 #[derive(WorthSchema)]
@@ -64,15 +64,35 @@ impl FoldLaw for Joined {
 
 /// Whether links join anything for a part, none of which is of it.
 #[derive(WorthProducer)]
-#[worth(producer = "release.links", evaluation = fresh, question = EntityRef<Part>, publishes = Part::EVIDENCE, output = u64, folds(Joined))]
+#[worth(producer = "release.links", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::ANALYSIS), folds(Joined))]
 pub struct Links;
 
 #[derive(WorthProducer)]
-#[worth(producer = "release.analyze", evaluation = fresh, question = EntityRef<Part>, publishes = Part::EVIDENCE, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
+#[worth(producer = "release.analyze", evaluation = fresh, question = EntityRef<Part>, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
 pub struct Analyze;
 
+#[derive(WorthSchema)]
+#[worth(entity = "release.finding", answers = Analyze)]
+pub struct Finding {
+    pub part: EntityRef<Part>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Analyze>,
+    #[worth(answer = person)]
+    pub result: Option<u64>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "release.connections", answers = Links)]
+pub struct Connections {
+    pub part: EntityRef<Part>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Links>,
+    #[worth(answer)]
+    pub result: Option<u64>,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "release.case", version = 3, evaluation = fresh, required, reads(Part::DIAMETER, Part::MARGIN, Part::PRIVATE, Part::EXPIRES), case = Basis)]
+#[worth(producer = "release.case", version = 3, evaluation = fresh, required, reads(Finding::PART, Connections::PART, Part::DIAMETER, Part::MARGIN, Part::PRIVATE, Part::EXPIRES), case = Basis)]
 pub struct ReleaseCaseOf;
 
 const TWO: QuorumExpr = QuorumExpr::AtLeast {
@@ -81,15 +101,18 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(WorthAction)]
-#[worth(action = "release.land", writes(Part::RELEASED), quorum = TWO, approves = ReleaseCaseOf)]
+#[derive(Clone, Copy, Default, WorthAction)]
+#[worth(action = "release.land", writes(Part::RELEASED, Part::ANALYSIS), quorum = TWO, approves = ReleaseCaseOf)]
 pub struct Release {
     pub(super) lot: u64,
+    pub(super) analysis: Option<EntityRef<Finding>>,
+    pub(super) links: Option<EntityRef<Connections>>,
+    pub(super) limit: Option<AnswerRef<Finding>>,
 }
 
 worth_program! {
     pub struct Plant;
-    name: "release", entities: [Part, Station], relations: [Link], folds: [Joined], actions: [Edit, Release], producers: [Analyze, Links],
+    name: "release", entities: [Part, Station, Finding, Connections], relations: [Link], folds: [Joined], actions: [Edit, Release], producers: [Analyze, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -108,22 +131,25 @@ pub(super) fn part_until(until: Option<Timestamp>) -> Part {
         margin: 5,
         color: 0,
         analysis: 7,
-        evidence: [0; 32],
         released: false,
         private: 1,
         expires: Timestamp::from_unix_micros(1_000_010),
     }
 }
 
-pub(super) fn open(
-    disk: &RamDisk,
-    clock: Arc<ManualClock>,
-    answers: Vec<AnswerRef>,
-) -> Home<Plant> {
+pub(super) fn open(disk: &RamDisk, clock: Arc<ManualClock>) -> Home<Plant> {
     Home::<Plant>::builder(RamMedia::new(disk), config_at(clock))
-        .approval_case::<Release>(move |reads, id, _| {
+        .admit_answer::<Finding>(|_, _, _, _| Ok(()))
+        .approval_case::<Release>(|reads, id, input| {
             let row = EntityRef::<Part>::new(id)?;
-            let mut case = reads.case(Basis {
+            Ok(reads.case(Basis {
+                analysis: input
+                    .analysis
+                    .map(|row| reads.answer_ref(row))
+                    .transpose()?,
+                links: input.links.map(|row| reads.answer_ref(row)).transpose()?,
+                // A citation received on the wire owes the same walk.
+                limit: input.limit,
                 diameter: reads
                     .field(row, Part::DIAMETER)?
                     .present()
@@ -141,11 +167,7 @@ pub(super) fn open(
                     .field(row, Part::EXPIRES)?
                     .present()
                     .ok_or(Error::NotFound(id))?,
-            });
-            for answer in &answers {
-                case = case.answer(answer.clone());
-            }
-            Ok(case)
+            }))
         })
         .recipe::<Analyze>(|reads, row| {
             let analysis = reads.field(*row, Part::ANALYSIS)?.present();
@@ -182,31 +204,29 @@ pub(super) fn found_first(draft: &mut Draft<'_, Plant, Edit>) -> Result<(), Erro
         .map(drop)
 }
 
-pub(super) fn ask(user: &User, row: Row) -> AnswerRef {
-    recorded::<Analyze>(user, row)
-}
-
-pub(super) fn ask_links(user: &User, row: Row) -> AnswerRef {
-    recorded::<Links>(user, row)
-}
-
-fn recorded<W>(user: &User, row: Row) -> AnswerRef
-where
-    Plant: Declares<Producer, W>,
-    W: WorthRecipe<Question = Row>,
-{
-    let pin = user.pin().unwrap();
-    let (_, line) = on_pin(&pin, |job| job.record_answer_line::<W>(&row)).unwrap();
-    publish(user, row, line)
-}
-
-fn publish(user: &User, row: Row, line: worth_query_host::AnswerLine) -> AnswerRef {
-    edit(user, |draft| {
-        draft.set(row, Part::EVIDENCE, line.evidence_stamp())
-    });
-    user.compute_job(budget(10_000, 1 << 20), CancellationSource::new().token())
+pub(super) fn ask(user: &User, row: Row) -> EntityRef<Finding> {
+    let answer = user
+        .act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+            Ok(d.ask::<Finding>(row)?.row())
+        })
+        .and_then(Acted::executed)
         .unwrap()
-        .run(|ctx| ctx.snapshot().answer_ref(line, ctx.work()))
-        .unwrap()
-        .0
+        .0;
+    supply(user, row, answer, 7);
+    answer
+}
+
+pub(super) fn supply(user: &User, row: Row, answer: EntityRef<Finding>, value: u64) {
+    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.answer(answer, value))
+        .and_then(Acted::executed)
+        .unwrap();
+}
+
+pub(super) fn ask_links(user: &User, row: Row) -> EntityRef<Connections> {
+    user.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+        Ok(d.ask::<Connections>(row)?.row())
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
 }

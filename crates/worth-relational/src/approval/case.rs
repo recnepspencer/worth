@@ -21,7 +21,7 @@ pub struct CaseReview {
     posture: AuthorityPosture,
     principal: EntityId,
     deadline: Option<Timestamp>,
-    answers: Option<Vec<StandingVerdict>>,
+    answers: Vec<StandingVerdict>,
 }
 
 impl std::fmt::Debug for CaseReview {
@@ -133,12 +133,12 @@ impl CaseReview {
         }
     }
 
-    pub(super) fn seal(&self, expected: Digest) -> Result<crate::commit::CaseSeal, Error> {
-        Ok(crate::commit::CaseSeal {
+    pub(super) fn seal(&self, expected: Digest) -> crate::commit::CaseSeal {
+        crate::commit::CaseSeal {
             equal: self.digest == expected,
-            answers: self.answers.clone().ok_or(Error::StalePlan)?,
+            answers: self.answers.clone(),
             deadline: self.deadline,
-        })
+        }
     }
 
     pub(super) fn explain(
@@ -150,21 +150,13 @@ impl CaseReview {
         if progress.verdict == GateReadiness::Unknown {
             return Ok(());
         }
-        if self
-            .answers
-            .as_ref()
-            .is_some_and(|answers| answers.contains(&StandingVerdict::ForeignLine))
-        {
+        if self.answers.contains(&StandingVerdict::ForeignLine) {
             progress.verdict = GateReadiness::Unknown;
             progress.reason = Some(ReadinessReason::CaseUnavailable);
         } else if self.deadline.is_some_and(|end| view.audience.at() >= end) {
             progress.verdict = GateReadiness::Fail;
             progress.reason = Some(ReadinessReason::CaseExpired);
-        } else if self
-            .answers
-            .as_ref()
-            .is_some_and(|answers| answers.iter().any(|v| *v != StandingVerdict::Current))
-        {
+        } else if self.answers.iter().any(|v| *v != StandingVerdict::Current) {
             progress.verdict = GateReadiness::Fail;
             progress.reason = Some(ReadinessReason::AnswerNotCurrent);
         } else if !progress.met() {
@@ -229,13 +221,13 @@ impl ReadView {
         input: &[Option<Value>],
         producer: (&'static str, u16),
         output: (Vec<Option<Value>>, Vec<Option<&'static str>>),
-        references: (Vec<Digest>, Option<Vec<StandingVerdict>>, Option<Timestamp>),
+        references: (Vec<Digest>, Vec<StandingVerdict>, Option<Timestamp>),
     ) -> Result<CaseReview, Error> {
         self.action_subject(action.subject)?
             .ok_or(Error::UnknownEntity(action.subject))?;
         let (values, names) = output;
         let (ids, answers, deadline) = references;
-        if names.len() != values.len() || answers.as_ref().is_some_and(|a| a.len() != ids.len()) {
+        if names.len() != values.len() || answers.len() != ids.len() {
             return Err(Error::StalePlan);
         }
         let producer = derive(

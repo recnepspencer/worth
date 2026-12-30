@@ -140,8 +140,8 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion,
-    Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
+    BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, Gap,
+    Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
     PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown,
     SnapshotRead, Standing, Walk, WalkRelation,
 };
@@ -154,7 +154,9 @@ pub use session::{
     Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, SignedMergePlan,
     SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
-pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
+pub use worth_query_decl::{
+    AnswerRef, BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel,
+};
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
     PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying, Transition,
@@ -196,9 +198,9 @@ pub use worth_query_decl::{Latest, ProgramDecl, Reviewed, WorthProgram};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    AnswerLine, ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta,
-    DerivedCauseTree, DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport,
-    LeaseGrant, LeaseState, ReadinessReason, StagedBlobId, StandingVerdict,
+    ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
+    DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
+    LeaseState, ReadinessReason, StagedBlobId, StandingVerdict,
 };
 pub use worth_relational::{
     Birth, BranchHead, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,

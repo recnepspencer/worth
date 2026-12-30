@@ -7,6 +7,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -14,7 +15,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
 note: required for `Pair<String>` to implement `worth_query_decl::__DerivedFieldMarker`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
@@ -44,6 +44,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -51,7 +52,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 
@@ -64,6 +64,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -71,7 +72,6 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 
@@ -84,6 +84,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -91,7 +92,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 
@@ -104,6 +104,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -111,7 +112,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 
@@ -124,6 +124,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -131,7 +132,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
    = note: required for `BTreeSet<String>` to implement `StoredField`
@@ -150,6 +150,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -157,7 +158,6 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `StoredField`
@@ -176,6 +176,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -183,7 +184,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
    = note: required for `SecretField<String>` to implement `StoredField`
@@ -202,6 +202,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -209,7 +210,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
    = note: required for `BlobField<String>` to implement `StoredField`
@@ -228,6 +228,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -235,7 +236,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
@@ -263,6 +263,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -270,7 +271,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -284,6 +284,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -291,7 +292,6 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
@@ -305,6 +305,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -312,7 +313,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
@@ -331,6 +331,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -338,7 +339,6 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
@@ -357,6 +357,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -364,7 +365,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -386,6 +386,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -393,7 +394,6 @@ error[E0277]: `Vec<u8>` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -415,6 +415,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -422,7 +423,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -444,6 +444,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -451,7 +452,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T, F>::new`
@@ -473,6 +473,7 @@ error[E0277]: `String` is not a declarable field type
    = help: the trait `FieldType` is not implemented for `String`
    = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
    = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
              BTreeMap<K, V>
              BTreeSet<T>
              BlobField<T>
@@ -480,7 +481,6 @@ error[E0277]: `String` is not a declarable field type
              BoundedVec<T, N>
              CanonicalF32
              CanonicalF64
-             CivilDate
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
   --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12

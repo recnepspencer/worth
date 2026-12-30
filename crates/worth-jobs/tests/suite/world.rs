@@ -181,13 +181,35 @@ worth_program! {
     entities: [Quote,Rendering,Scan,Artifact,Restricted,Worker,Field,Tile],
     records: [JobRun],
     queries: [Renderings,Fields,Tiles],
-    actions: [Request, Edit],
+    actions: [Request, Edit, Print],
     producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "desk.print_case")]
+pub struct PrintCase {
+    rendering: worth_query_decl::AnswerRef<Rendering>,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.print_case_of", evaluation = fresh, required, reads(Rendering::QUOTE), case = PrintCase)]
+pub struct PrintCaseOf;
+
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
+pub struct Print {
+    pub rendering: EntityRef<Rendering>,
 }
 
 pub struct Render;
@@ -249,6 +271,7 @@ impl Hold {
 pub(super) fn checked<P>(builder: HomeBuilder<P>, hold: &Hold) -> HomeBuilder<P>
 where
     P: worth_query_decl::WorthProgram
+        + Declares<worth_query_decl::Action, Print>
         + Declares<worth_query_decl::Entity, Quote>
         + Declares<worth_query_decl::Entity, Artifact>
         + Declares<worth_query_decl::Entity, Restricted>
@@ -260,6 +283,11 @@ where
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
+        .approval_case::<Print>(|reads, _, input| {
+            Ok(reads.case(PrintCase {
+                rendering: reads.answer_ref(input.rendering)?,
+            }))
+        })
         .recipe::<Briefing>(Briefing::evaluate)
         .recipe::<Grid>(Grid::evaluate)
         .admit_answer::<Rendering>(move |brief, pages, parts, work| {

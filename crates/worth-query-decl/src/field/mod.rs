@@ -263,6 +263,8 @@ impl FieldShape {
 pub trait FieldType: Sized + __DerivedFieldMarker {
     /// True only for an explicitly tagged enum codec.
     const IS_ENUM: bool = false;
+    /// A case field whose referenced answer must stand through publication.
+    const ANSWER_REF: bool = false;
     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
     const SHAPE: FieldShape;
     /// The Rust type's identity: distinct for every field type, including
@@ -323,6 +325,7 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
 }
 
 impl<T: FieldType> FieldType for Option<T> {
+    const ANSWER_REF: bool = T::ANSWER_REF;
     const REFERENCE_TARGET: Option<std::any::TypeId> = if T::SHAPE.is_optional() {
         None
     } else {

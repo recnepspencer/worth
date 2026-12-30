@@ -512,3 +512,62 @@ fn a_home_opens_only_with_one_check_for_each_supplied_answer() {
     );
     open(checked).unwrap();
 }
+
+#[test]
+fn writing_another_part_never_authorizes_asking_about_a_read_only_part() {
+    let w = World::new();
+    let other = w.act(|d| d.insert(part(8))).unwrap();
+    let reader = principal(&w.home, "operator", VIEWER);
+    grant(
+        &w.home,
+        ("operator commits", reader),
+        &[Ability::Commit],
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    grant(
+        &w.home,
+        ("inspect sizes", reader),
+        &[Ability::Read, Ability::ReadSensitive],
+        GrantTarget::Scope(SCOPE),
+    );
+    grant(
+        &w.home,
+        ("edit one", reader),
+        &[Ability::Write],
+        GrantTarget::Entity(w.part.id()),
+    );
+    let operator = w.home.session(reader).unwrap();
+    let ask = |subject| {
+        act_as(&operator, w.part.id(), |d| {
+            Ok(d.ask::<Inspection>(subject)?.row())
+        })
+    };
+    let allowed = ask(w.part).unwrap();
+    act_as(&operator, w.part.id(), |d| d.answer(allowed, 6)).unwrap();
+    assert!(ask(other).is_err());
+    let row = act_as(&w.s, other.id(), |d| Ok(d.ask::<Inspection>(other)?.row())).unwrap();
+    assert!(act_as(&operator, w.part.id(), |d| d.answer(row, 6)).is_err());
+    act_as(&w.s, other.id(), |d| d.answer(row, 6)).unwrap();
+}
+
+#[test]
+fn a_keyed_ask_replays_its_receipt_after_undo_without_minting_another_row() {
+    let w = World::new();
+    let ask = || {
+        w.s.act::<Shift, _>(
+            Run::Keyed {
+                key: worth_query_host::RunKey::unbounded([9; 32]),
+                request: [8; 32],
+            },
+            w.part.id(),
+            None,
+            |d| Ok(d.ask::<Inspection>(w.part)?.row()),
+        )
+    };
+    let (row, _) = ask().and_then(Acted::executed).unwrap();
+    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    let before = w.s.branch_head().unwrap();
+    assert!(matches!(ask(), Ok(Acted::Replayed { .. })));
+    assert_eq!(w.s.branch_head().unwrap(), before);
+    assert!(w.s.pin().unwrap().standing(row).unwrap().is_none());
+}

@@ -27,8 +27,8 @@ use super::plugin_world::{self, ERP};
 use super::staging_world::{Extract, Import, Single};
 use super::worker_control::{Archive, Artifact, Export, Scan};
 use super::world::{
-    checked, Briefing, Desk, Edit, Hold, Quote, Render, Rendering, Renderings, Request, Test,
-    World, LEASE,
+    checked, Briefing, Desk, Edit, Hold, Print, Quote, Render, Rendering, Renderings, Request,
+    Test, World, LEASE,
 };
 
 const CORRUPT_STATE: u64 = 0xFE;
@@ -98,7 +98,7 @@ worth_program! {
     entities: [Quote, Rendering, Scan, Artifact, Restricted, Worker, Field, Tile],
     records: [RawJobRun],
     queries: [Renderings, Fields, Tiles],
-    actions: [Request, Edit],
+    actions: [Request, Edit, Print],
     producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,

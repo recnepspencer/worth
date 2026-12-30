@@ -1,19 +1,16 @@
-use worth_query_host::{ActionPlan, AnswerLine, AnswerRef, CaseOutput};
+use worth_query_decl::{EntityRef, WorthAnswer};
+use worth_query_host::{ActionPlan, AnswerRef, CaseOutput};
 
 fn replace_digest<A>(plan: &mut ActionPlan<A>, other: ActionPlan<A>) {
     plan.proposal = other.proposal;
 }
 
-fn replace_answer(reference: &mut AnswerRef, line: AnswerLine) {
-    reference.line = line;
+fn replace_answer<A: WorthAnswer>(reference: &mut AnswerRef<A>, row: EntityRef<A>) {
+    reference.0 = row;
 }
 
-fn invent_reference<C>(output: CaseOutput<'_, C>, digest: [u8; 32]) {
-    let _ = output.answer(digest);
-}
-
-fn omit_reference<C>(output: &mut CaseOutput<'_, C>) {
-    output.answers.clear();
+fn omit_reference<C>(output: &mut CaseOutput<'_, C>, row: C) {
+    output.row = row;
 }
 
 fn main() {}

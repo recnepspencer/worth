@@ -43,6 +43,7 @@ pub struct FieldDecl {
     cross_partition: bool,
     derived: Option<&'static str>,
     formula: Option<ValueKind>,
+    answer_ref: bool,
 }
 
 impl FieldDecl {
@@ -61,7 +62,13 @@ impl FieldDecl {
             cross_partition: false,
             derived: None,
             formula: T::FORMULA,
+            answer_ref: T::ANSWER_REF,
         }
+    }
+
+    /// Whether a case must verify this slot as an answer reference.
+    pub const fn is_answer_ref(&self) -> bool {
+        self.answer_ref
     }
 
     pub const fn references(&self) -> crate::References {

@@ -197,13 +197,26 @@ pub(super) fn settled<'a, T>(
     pinned: &'a Arc<Pinned>,
     work: &Work,
     mode: Mode,
-    mut run: impl FnMut(
+    run: impl FnMut(
         &Engine<'a>,
         &Descent<'_>,
         &mut Left,
     ) -> Result<(T, Option<(Leader<'a>, Arc<Cached>)>), Ended>,
 ) -> Result<T, Ended> {
     pinned.check_read()?;
+    settle_disclosed(pinned, work, mode, run)
+}
+
+fn settle_disclosed<'a, T>(
+    pinned: &'a Arc<Pinned>,
+    work: &Work,
+    mode: Mode,
+    mut run: impl FnMut(
+        &Engine<'a>,
+        &Descent<'_>,
+        &mut Left,
+    ) -> Result<(T, Option<(Leader<'a>, Arc<Cached>)>), Ended>,
+) -> Result<T, Ended> {
     if !pinned.is_attempt() {
         (pinned.core.rel)
             .track_readings(pinned.branch())
@@ -446,7 +459,11 @@ pub(super) fn given(
     reads: &RecordedReads,
     mode: Mode,
 ) -> Result<Option<Given>, Error> {
-    let settled = settled(pinned, work, mode, |engine, at, left| {
+    // The caller has already entered through the reader's fence. An
+    // answer walk can be nested inside a confined case and hand us a
+    // private historical view. It belongs to that walk, never to a
+    // captured snapshot. Each recipe still gets its own confinement.
+    let settled = settle_disclosed(pinned, work, mode, |engine, at, left| {
         let mut answers = Children::default();
         for read in reads.reads() {
             let RecordedRead::Asked {
