@@ -45,17 +45,22 @@ pub(super) fn names() -> RowKey {
     RowKey::new(Scope::Branch, 8, crate::rows::NO_ITEM, PRESENCE)
 }
 
-fn posting(result: &mut BTreeSet<RowKey>, key: RowKey, cell: &crate::StoredCell) {
+fn posting(result: &mut Vec<RowKey>, key: RowKey, cell: &crate::StoredCell) {
     if let Some(worth_value::Value::Entity(end)) = cell.field(0) {
-        result.insert(page::posting(key.aspect(), *end));
+        result.push(page::posting(key.aspect(), *end));
     }
 }
 
 pub(in crate::readings) fn changed(
     changes: &[crate::RowChange],
     rows: &crate::RowSpace,
-) -> Result<BTreeSet<RowKey>, crate::Error> {
-    let mut result = BTreeSet::new();
+) -> Result<Vec<RowKey>, crate::Error> {
+    // Most fields occur once in a diff, while every row in a table
+    // contributes the same table routes. Keep those repeated probes out
+    // of the large set and order the immutable result once.
+    let mut common = BTreeSet::new();
+    let mut result = Vec::with_capacity(changes.len());
+    let mut last_row = None;
     for change in changes {
         let key = change.key;
         // A reverse witness posting is indexed under the input row.
@@ -78,18 +83,21 @@ pub(in crate::readings) fn changed(
             || key.cluster() == SystemCluster::NameHolders.id()
             || key.cluster() == SystemCluster::Directory.id()
         {
-            result.insert(names());
+            common.insert(names());
         }
         let id = key.entity();
         let relation = key.aspect().get();
         let incoming = key.cluster() == SystemCluster::RelationIn.id();
         if incoming || key.cluster() == SystemCluster::RelationOut.id() {
-            result.insert(edge(relation, None));
-            result.insert(edge(relation, Some((id, incoming))));
+            common.insert(edge(relation, None));
+            result.push(edge(relation, Some((id, incoming))));
         } else {
-            for row in [Some(id), None] {
-                result.insert(field(row, id.table(), key.aspect()));
-                result.insert(whole(row, id.table()));
+            result.push(field(Some(id), id.table(), key.aspect()));
+            common.insert(field(None, id.table(), key.aspect()));
+            if last_row != Some(id) {
+                result.push(whole(Some(id), id.table()));
+                common.insert(whole(None, id.table()));
+                last_row = Some(id);
             }
         }
         if key.bundled() {
@@ -99,5 +107,8 @@ pub(in crate::readings) fn changed(
             }
         }
     }
+    result.extend(common);
+    result.sort_unstable();
+    result.dedup();
     Ok(result)
 }

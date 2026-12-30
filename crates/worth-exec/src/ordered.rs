@@ -1,7 +1,8 @@
 //! Ordered map and reduce: speculative in parallel, settled serially.
 
+use crate::kernel::{can_speculate_at, Batch};
 use crate::speculate::speculate;
-use crate::work::{Attempt, Event, Work};
+use crate::work::{Event, Work};
 use crate::Error;
 
 impl Work {
@@ -16,8 +17,8 @@ impl Work {
     /// An evaluator that unwinds returns [`Error::WorkerPanicked`] at its index.
     /// Under a parallel policy the calling thread runs items too, with as
     /// many helpers as the request's workers have spare. An item may nest
-    /// operations of its own: nested maps run inline on the
-    /// current worker, without spawning threads or waiting for a permit.
+    /// operations of its own. Nested maps share idle helpers with their
+    /// siblings and keep making progress locally when the team is full.
     pub fn map_ordered<T, R, E, F>(&self, items: &[T], map: F) -> Result<Vec<R>, E>
     where
         T: Sync,
@@ -26,7 +27,7 @@ impl Work {
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
         self.ordered_batch(
-            0,
+            Batch::Plain,
             items,
             &mut (),
             |work, (), item| map(work, item),
@@ -41,8 +42,9 @@ impl Work {
     ///
     /// Once every run ahead has ended, and the items before it have settled,
     /// `stands` answers whether an item's run may count. It is asked in item
-    /// order, only about runs the budget admits, and always about the first
-    /// item when any ran ahead. `true` settles the run. After `false` the
+    /// order, only about runs the budget admits, starting at item zero.
+    /// If the first item runs inline, the entire map stays inline and
+    /// `stands` is never called. `true` settles the run. After `false` the
     /// item runs again, alone, and its earlier charges are dropped. `stands`
     /// cannot capture the parent work: `Work` is not `Sync`.
     pub fn map_ordered_checked<T, R, E, F>(
@@ -58,7 +60,7 @@ impl Work {
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
         self.ordered_batch(
-            0,
+            Batch::Checked,
             items,
             &mut (),
             |work, (), item| map(work, item),
@@ -69,6 +71,8 @@ impl Work {
 
     /// Stages proposals in input order on an isolated clone of `base`.
     /// Each wave is the longest contiguous prefix ready on its base.
+    /// Speculation starts only before the first item of each wave, so all
+    /// speculative reads precede the first staged write in that wave.
     /// If the first item is not ready for speculation, it runs alone on the
     /// current state, where the evaluator can report a missing prerequisite.
     ///
@@ -135,7 +139,9 @@ impl Work {
             let ready = pending.iter().take_while(|i| is_ready(&state, i)).count();
             let (wave, rest) = pending.split_at(ready.max(1));
             self.ordered_batch(
-                items.len() - pending.len(),
+                Batch::Wave {
+                    offset: items.len() - pending.len(),
+                },
                 wave,
                 &mut state,
                 &evaluate,
@@ -157,7 +163,7 @@ impl Work {
     /// prefix (including replacement footprints from retries).
     fn ordered_batch<S, T, R, A, E>(
         &self,
-        offset: usize,
+        batch: Batch,
         items: &[T],
         state: &mut S,
         evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
@@ -170,6 +176,10 @@ impl Work {
         R: Send,
         E: From<Error> + Send,
     {
+        let offset = match batch {
+            Batch::Plain | Batch::Checked => 0,
+            Batch::Wave { offset } => offset,
+        };
         let _caller = if !self.in_ordered_batch && !items.is_empty() {
             self.enter_batch()
         } else {
@@ -179,22 +189,45 @@ impl Work {
             self.checkpoint()?;
         }
         let _level = self.events.open(Event::Ordered);
-        let mut speculated = self.speculate_map(items, &|work, item| evaluate(work, state, item));
+        let workers = self.policy().max_workers().get().min(items.len());
+        let mut ahead = None;
         let spawner = self.spawner().ordered_child();
         let mut settled = Vec::with_capacity(items.len());
         let mut longest = 0;
         for (index, item) in items.iter().enumerate() {
-            // Entry admitted item zero on this exact allowance, so its charges
-            // and even its refusal hold. Sample cancellation only at the
-            // next serial boundary, never between evaluation and adoption.
+            // Sample cancellation only at a serial boundary, never between
+            // evaluation and adoption.
             if index != 0 {
                 self.checkpoint()?;
             }
-            let attempt = speculated
-                .get_mut(index)
-                .and_then(Option::take)
+            // Checked maps settle debts from item zero. Waves register
+            // conflicts before staging any writes. Only plain maps can
+            // recruit a finished sibling after an inline prefix.
+            let first = ahead.is_none();
+            if workers > 1
+                && first
+                && can_speculate_at(batch, index)
+                && let Some(pending) = items.get(index..)
+                && let Some(helpers) = self.lease().take(workers.min(pending.len()) - 1)
+            {
+                let attempts = speculate(
+                    pending,
+                    &|work, item| evaluate(work, state, item),
+                    helpers,
+                    self.remaining(),
+                    &spawner,
+                    self.policy(),
+                );
+                ahead = Some(attempts.into_iter());
+            }
+            let attempt = ahead
+                .as_mut()
+                .and_then(Iterator::next)
+                .flatten()
                 .filter(|a| {
-                    (index == 0 || a.holds_under(self.remaining()))
+                    // The first attempt started on this exact allowance,
+                    // even when earlier items ran inline. Its refusal holds.
+                    (first || a.holds_under(self.remaining()))
                         && !conflicts(index, item, &settled, a.result.as_ref().ok())
                 })
                 .unwrap_or_else(|| {
@@ -210,26 +243,6 @@ impl Work {
             settled.push(staged?);
         }
         Ok(settled)
-    }
-
-    /// Speculative attempts of `items` on the helpers the lease can spare
-    /// now, or none when the policy is serial or no helper is spare.
-    fn speculate_map<T, R, E, F>(&self, items: &[T], map: &F) -> Vec<Option<Attempt<R, E>>>
-    where
-        T: Sync,
-        R: Send,
-        E: Send,
-        F: Fn(&Work, &T) -> Result<R, E> + Sync,
-    {
-        if self.in_ordered_batch {
-            return Vec::new();
-        }
-        let workers = self.policy().max_workers().get().min(items.len());
-        let Some(helpers) = self.lease().take(workers.saturating_sub(1)) else {
-            return Vec::new();
-        };
-        let (allowance, spawner) = (self.remaining(), self.spawner().ordered_child());
-        speculate(items, map, &helpers, allowance, &spawner, self.policy())
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape

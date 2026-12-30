@@ -175,8 +175,8 @@ impl WorkerLease {
         }
     }
 
-    /// Takes up to `wanted` spare helpers, as many as are free now, held
-    /// until the returned guard drops.
+    /// Reserve only idle slots. A worker must never wait for a grant
+    /// while holding a slot its siblings might need.
     pub(crate) fn take(&self, wanted: usize) -> Option<Helpers<'_>> {
         let team = self.team.as_deref()?;
         let (remaining, held) = team.reserve(wanted)?;
@@ -205,7 +205,8 @@ impl Continuation<'_> {
 
 pub(crate) struct Caller<'a> {
     team: &'a Team,
-    // Helper slots belong to their enclosing Helpers guard.
+    // Admitted roots and dispatched helpers own a permit. A fresh-stack
+    // continuation borrows its waiting caller's permit.
     owns_slot: bool,
 }
 
@@ -240,24 +241,40 @@ pub(crate) struct Helpers<'l> {
 }
 
 impl Helpers<'_> {
-    /// Grow to cover every outstanding permit, including parents waiting
-    /// for nested work. Never hold the growth lock across a callback.
-    pub(crate) fn scope<'a, R>(&self, run: impl FnOnce(&scoped_thread_pool::Scope<'a>) -> R) -> R {
-        self.team.workers(self.needed).0.scoped(run)
-    }
-
-    pub(crate) fn help<R>(&self, run: impl FnOnce() -> R) -> R {
-        let _active = Caller::borrowed(self.team);
-        self.handoff.help(run)
-    }
-
-    pub(crate) fn count(&self) -> usize {
-        self.held
+    /// Each submitted helper takes one permit from the grant and returns
+    /// it as soon as it stops claiming items. A slow sibling can then use
+    /// the same worker for a nested batch before this scope joins.
+    pub(crate) fn run<T: Send>(
+        mut self,
+        run: impl Fn() -> Vec<T> + Sync,
+    ) -> impl Iterator<Item = T> {
+        let team = self.team;
+        // Cover every outstanding permit, including parents waiting for
+        // nested work. No growth or admission lock spans a callback.
+        let pool = &team.workers(self.needed).0;
+        let mut others: Vec<_> = (0..self.held).map(|_| Vec::new()).collect();
+        let caller = pool.scoped(|scope| {
+            for slot in &mut others {
+                self.held -= 1;
+                scope.execute(|| {
+                    team.lock().active.push(thread::current().id());
+                    let _active = Caller {
+                        team,
+                        owns_slot: true,
+                    };
+                    *slot = self.handoff.help(&run);
+                });
+            }
+            run()
+        });
+        caller.into_iter().chain(others.into_iter().flatten())
     }
 }
 
 impl Drop for Helpers<'_> {
     fn drop(&mut self) {
-        self.team.release(self.held);
+        if self.held != 0 {
+            self.team.release(self.held);
+        }
     }
 }

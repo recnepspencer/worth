@@ -189,29 +189,33 @@ impl EntityBundle {
 pub(super) fn bundle_diff(
     before: Option<&EntityBundle>,
     after: Option<&EntityBundle>,
-) -> Vec<(SchemaAspectId, Option<Atom>, Option<Atom>)> {
+    mut emit: impl FnMut(SchemaAspectId, Option<Atom>, Option<Atom>),
+) {
     let mut old = before.into_iter().flat_map(EntityBundle::atoms).peekable();
     let mut new = after.into_iter().flat_map(EntityBundle::atoms).peekable();
-    let mut changed = Vec::new();
     loop {
         let next = match (old.peek(), new.peek()) {
-            (None, None) => return changed,
+            (None, None) => return,
             (Some((left, _)), Some((right, _))) => left.cmp(right),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
         };
         match next {
             std::cmp::Ordering::Less => {
-                changed.extend(old.next().map(|(aspect, atom)| (aspect, Some(atom), None)))
+                if let Some((aspect, atom)) = old.next() {
+                    emit(aspect, Some(atom), None);
+                }
             }
             std::cmp::Ordering::Greater => {
-                changed.extend(new.next().map(|(aspect, atom)| (aspect, None, Some(atom))))
+                if let Some((aspect, atom)) = new.next() {
+                    emit(aspect, None, Some(atom));
+                }
             }
             std::cmp::Ordering::Equal => {
                 if let (Some((aspect, left)), Some((_, right))) = (old.next(), new.next())
                     && !left.same(&right)
                 {
-                    changed.push((aspect, Some(left), Some(right)));
+                    emit(aspect, Some(left), Some(right));
                 }
             }
         }
