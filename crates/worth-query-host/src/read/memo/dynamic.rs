@@ -49,7 +49,8 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.admit_source(R::ROW_NAME, self.dynamic)?;
+        self.call
+            .read(|| self.admit_source(R::ROW_NAME, self.dynamic))?;
         self.neighbors::<R>(from, rows)
     }
 
@@ -62,7 +63,8 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.admit_source(R::ROW_NAME, self.dynamic)?;
+        self.call
+            .read(|| self.admit_source(R::ROW_NAME, self.dynamic))?;
         self.neighbors_in::<R>(to, rows)
     }
 

@@ -172,6 +172,87 @@ fn discovery_needs_both_reading_permission_and_declared_types() {
 }
 
 #[test]
+fn typed_callbacks_cannot_hide_refused_dynamic_neighbors() {
+    use worth_query_host::{Confined, ProduceError};
+
+    #[derive(Debug)]
+    struct Domain;
+
+    let home = open(&RamDisk::new());
+    let pin = home
+        .session(principal(&home, "reader", VIEWER))
+        .unwrap()
+        .pin()
+        .unwrap();
+    let id = EntityRef::<Node>::keyed(SCOPE, b"missing");
+    let before = home.media_counters();
+    let mut unexpected = Vec::new();
+    for incoming in [false, true] {
+        for translate in [false, true] {
+            let key = [u8::from(incoming), u8::from(translate)];
+            let reading = Reading::for_rows(&key, &[]);
+            let count = |r: &Confined<'_, Parts>| {
+                let ids = if incoming {
+                    r.neighbors_in_dynamic::<Link>(id, 8)
+                } else {
+                    r.neighbors_dynamic::<Link>(id, 8)
+                };
+                let ids = if translate {
+                    ids.map_err(|_| Domain)?
+                } else {
+                    ids.unwrap_or_default()
+                };
+                Ok::<_, Domain>(ids.len() as u64)
+            };
+            for result in [
+                home.try_produce_persisted::<Total, _>(&pin, reading, count),
+                pin.try_produce::<Total, _>(reading, count),
+            ] {
+                if !matches!(
+                    result,
+                    Err(ProduceError::Host(Error::OutsideFootprint {
+                        row: "parts.link",
+                        ..
+                    }))
+                ) {
+                    unexpected.push((incoming, translate, result));
+                }
+            }
+        }
+    }
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    assert_eq!(home.media_counters().since(&before).writes, 0);
+}
+
+#[test]
+fn a_parent_handling_a_typed_dynamic_refusal_cannot_save_its_fallback() {
+    use worth_query_host::ProduceError;
+
+    let home = open(&RamDisk::new());
+    let pin = home
+        .session(principal(&home, "reader", VIEWER))
+        .unwrap()
+        .pin()
+        .unwrap();
+    let id = EntityRef::<Node>::keyed(SCOPE, b"missing");
+    let before = home.media_counters();
+    let fallback = home.produce_persisted::<Total>(&pin, dynamic(b"parent"), |parent| {
+        let child = parent.try_produce::<Total, ()>(Reading::for_rows(b"child", &[]), |r| {
+            Ok(r.neighbors_dynamic::<Link>(id, 8).unwrap_or_default().len() as u64)
+        });
+        assert!(matches!(
+            child,
+            Err(ProduceError::Host(Error::OutsideFootprint { .. }))
+        ));
+        Ok(7)
+    });
+    assert_eq!(fallback.unwrap(), 7);
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
+    assert_eq!(home.media_counters().since(&before).writes, 0);
+}
+
+#[test]
 fn keyed_children_follow_the_owner_across_preview_and_commit() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
