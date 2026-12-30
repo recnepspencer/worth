@@ -67,6 +67,10 @@ pub struct FitCheck {
     pub mitigation_cost: Detailed<i64>,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST))]
+pub struct CheckFitDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "cad_pairs.check_fit",
@@ -75,7 +79,7 @@ pub struct FitCheck {
     row = FitCheck,
     pad = 0.25,
     reads(AnchorPart::TOLERANCE_UM, PartnerPart::CLEARANCE_UM),
-    detail_reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST)
+    detail = CheckFitDetail
 )]
 pub struct CheckFit;
 
@@ -139,13 +143,10 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
                     margin_um: clr - tol,
                 }))
             },
-            move |reads, open| {
-                priced
-                    .lock()
-                    .unwrap()
-                    .push((reads.left().id(), reads.right().id()));
-                let rework = reads.field(reads.left(), AnchorPart::REWORK_COST)?;
-                let unit = reads.field(reads.right(), PartnerPart::UNIT_COST)?;
+            move |reads, left, right, open| {
+                priced.lock().unwrap().push((left.id(), right.id()));
+                let rework = reads.field(left, AnchorPart::REWORK_COST)?;
+                let unit = reads.field(right, PartnerPart::UNIT_COST)?;
                 Ok(rework + unit + open.margin_um.abs())
             },
         )

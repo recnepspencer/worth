@@ -57,7 +57,7 @@
 //! #[worth(relation = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
 //! pub struct Next;
 //! #[derive(WorthProducer)]
-//! #[worth(producer = "ledger.schedule", evaluation = fresh, output = u64, reads(Loan), required, emits(Payment))]
+//! #[worth(producer = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
 //! pub struct Schedule;
 //! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), Unproduced> {
 //!     let last = rows.target::<Payment>(Month(loan, 2))?;
@@ -118,7 +118,9 @@ pub use worth_home::{
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
-pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
+pub use worth_relational::{
+    BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
+};
 
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
@@ -128,8 +130,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
-    Below, Departing, DetailReads, Endpoint, NamePlan, PairReads, PathReads, PathStep,
-    ProducerReads, Reached, RowSet, Slot, Target,
+    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, Reached, RowSet,
+    Slot, Target,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

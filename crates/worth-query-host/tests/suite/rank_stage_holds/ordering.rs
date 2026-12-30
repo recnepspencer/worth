@@ -15,7 +15,7 @@ fn an_earlier_members_raise_settles_before_a_later_members_layout_reads_its_pegs
     let (peg, stud) = (rig.name_of(p), rig.name_of(rig.stud("s")));
     *rig.shared.watch.lock().unwrap() = Watch {
         layout: Some(peg),
-        raise: Some(stud),
+        raise: Some(Watched::Stud(stud)),
         ..Watch::default()
     };
     rig.shared.seen.lock().unwrap().clear();

@@ -24,14 +24,14 @@ fn terminal(disk: &RamDisk) -> Home<Shipping> {
 fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
     let (contents, total) = (calls.clone(), calls.clone());
     Home::<Shipping>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Pack, Order>(move |r, id, rows| {
+        .produce_rows::<Pack>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
             let count = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let prior = r.departing::<Package>()?;
             if count == 99 {
                 // Even catching an own-output refusal must fail settlement.
-                let _ = r.name_of(prior[0].entity.id());
+                let _ = r.name_of::<Names>(prior[0].entity.id());
                 return Ok(0);
             }
             let package = |part| NewPackage { part, price };
@@ -88,11 +88,11 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
                 .transpose()?
                 .unwrap_or_default())
         })
-        .produce::<Contents, Package>(move |r, id| {
+        .produce::<Contents>(move |r, id| {
             contents.fetch_add(1, Ordering::Relaxed);
             Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
         })
-        .produce::<Total, Order>(move |r, id| {
+        .produce::<Total>(move |r, id| {
             total.fetch_add(1, Ordering::Relaxed);
             r.field(id, Order::MODE)
         })
@@ -383,4 +383,27 @@ fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
     w.s.publish_preview(prepared).unwrap();
     assert_eq!(current(&w.s), shown);
     assert_eq!(calls.load(Ordering::Relaxed), before);
+}
+
+#[test]
+fn a_renewable_root_preserves_only_the_unconsumed_holder() {
+    use crate::suite::lean_vectors::{definition, numbers};
+    let w = start_with(terminal(&RamDisk::new()), 1);
+    let original = current(&w.s)[0].entity;
+    let mut ids = vec![original];
+    w.price(72);
+    ids.push(current(&w.s)[0].entity);
+    for steps in [&[0, 1][..], &[2, 0, 1][..]] {
+        for &step in steps {
+            w.mode(step).unwrap();
+        }
+        ids.push(current(&w.s)[0].entity);
+    }
+    let model =
+        include_str!("../../../../../../proofs/lean/composition/reference_cohort/CohortNames.lean");
+    let trace = ids
+        .into_iter()
+        .map(|id| u64::from(id != original))
+        .collect::<Vec<_>>();
+    assert_eq!(trace, numbers(definition(model, "lineageVector")));
 }

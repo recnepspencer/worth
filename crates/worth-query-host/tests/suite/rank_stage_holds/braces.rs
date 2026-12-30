@@ -18,7 +18,7 @@ fn braced(
     let rig = Rig::framed(&[0, 0, 0, 1], &["", "", "", ""], &pegs, &[]);
     let (n, q, b) = (rig.peg("n"), rig.peg("q"), rig.peg("b"));
     *rig.shared.watch.lock().unwrap() = Watch {
-        raise: Some(rig.name_of(n)),
+        raise: Some(Watched::Peg(rig.name_of(n))),
         relay: relays.then_some("q:3=q0"),
         ..Watch::default()
     };

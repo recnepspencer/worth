@@ -137,6 +137,12 @@ impl FieldDecl {
         self.derived.is_some() || self.standing_source().is_some()
     }
 
+    /// Whether the field's value is supplied by settlement. This includes
+    /// derived expressions, name standings and the result of an authored formula.
+    pub const fn is_computed(&self) -> bool {
+        self.is_derived() || self.formula().is_some()
+    }
+
     pub const fn weak_ref(self, reason: &'static str) -> Self {
         self.classified(Posture::Weak(reason))
     }

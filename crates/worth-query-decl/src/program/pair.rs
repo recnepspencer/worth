@@ -81,9 +81,10 @@ impl PairDecl {
 }
 
 // v2-guard: law-trait
-pub trait WorthPairProducer: Sized + 'static {
+pub trait WorthPairProducer: crate::WorthReadSet + Sized + 'static {
     const NAME: &'static str;
     const PAIRS: PairDecl;
+    type Detail: crate::WorthReadSet;
     type Left: JoinEnd;
     type Right: JoinEnd;
     type LeftIndex: WorthIndex<On = Self::Left>;

@@ -11,7 +11,7 @@ worth_program! {
 
 fn picking() -> (Home<Picking>, Session<Picking>) {
     let home = Home::<Picking>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Units, Wave>(|reads, wave| {
+        .produce::<Units>(|reads, wave| {
             reads
                 .members(&wave)?
                 .into_iter()

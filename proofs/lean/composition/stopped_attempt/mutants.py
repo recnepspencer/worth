@@ -30,6 +30,8 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("relabel an upstream refusal", "upstream.getD reader", "reader"),
     ("authorize the visible reader", "if visible author then", "if visible reader then"),
     ("pass undecided evidence", "some .undecided => .undecided", "some .undecided => .pass"),
+    ("early reference publication", "if candidate.published && bound", "if bound"),
+    ("seal a broken reference", "if candidate.published && bound", "if candidate.published"),
     ("consult the callback before the remembered fault",
      "  | some stop, _ => .error stop\n",
      "  | some _, .no reason => .ok (.no reason)\n  | some stop, _ => .error stop\n"),

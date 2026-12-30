@@ -14,15 +14,13 @@ pub struct Targets;
 pub struct Predecessor;
 
 #[derive(WorthProducer)]
-#[worth(producer="links.build",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,Located,Targets,Predecessor),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.build", subject = Booking, output=u64, emits(Span,Located,Targets,Predecessor), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Track::CALENDAR))]
 pub struct Build;
 #[derive(WorthProducer)]
-#[worth(producer="links.count",evaluation=fresh,output=u64,reads(Booking,Span,Track),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.count", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Span::LABEL, Track::CALENDAR), incoming(Located, Predecessor, Targets), uses(Build))]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
 pub struct Prefix;
 
 #[derive(WorthQuery)]
@@ -57,7 +55,7 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     Home::<Links>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Build, Booking>(move |r, id, rows| {
+        .produce_rows::<Build>(move |r, id, rows| {
             let position = r.rank()?.unwrap();
             let start = r.field(id, Booking::START)?;
             let track = r.field(id, Booking::TRACK)?;
@@ -95,7 +93,7 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
             }
             Ok(position)
         })
-        .produce::<Count, Booking>(move |r, id| {
+        .produce::<Count>(move |r, id| {
             let reader = if matches!(read, Read::Later) { 1 } else { 2 };
             if r.rank()? != Some(reader) || r.field(id, Booking::START)? == 0 {
                 return Ok(0);
@@ -106,28 +104,26 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
                     if matches!(read, Read::Cold) {
                         // New read of a cold, unchanged node after the first
                         // layer has already published the reverse edge.
-                        let _ = r.produced::<Build, _>(*destination.get().unwrap())?;
+                        let _ = r.output::<Build>(*destination.get().unwrap())?;
                     }
-                    r.neighbors_in::<Located>(track)?.len()
+                    r.incoming::<Located>(track)?.len()
                 }
                 Read::Target => r
-                    .neighbors_in::<Predecessor>(*destination.get().unwrap())?
+                    .incoming::<Predecessor>(*destination.get().unwrap())?
                     .len(),
-                Read::Own => r
-                    .neighbors_in::<Targets>(*destination.get().unwrap())?
-                    .len(),
+                Read::Own => r.incoming::<Targets>(*destination.get().unwrap())?.len(),
                 Read::Independent => {
                     return Ok(1 + r
-                        .produced::<Build, _>(*destination.get().unwrap())?
+                        .output::<Build>(*destination.get().unwrap())?
                         .unwrap_or(99))
                 }
                 Read::Prefix => 0,
             };
             Ok(count as u64)
         })
-        .produce_rows::<Prefix, Span>(move |r, id, _| {
+        .produce_rows::<Prefix>(move |r, id, _| {
             if matches!(read, Read::Prefix) && r.field(id, Span::LABEL)? == 2 {
-                return Ok(r.earlier::<Span>()?.len() as u64);
+                return Ok(r.earlier().subjects()?.len() as u64);
             }
             Ok(0)
         })

@@ -1,8 +1,8 @@
 error[E0271]: type mismatch resolving `<Next as __Emission>::Allowed == Openness<true>`
- --> tests/suite/ui/link_of_bound_relation.rs:6:93
+ --> tests/suite/ui/link_of_bound_relation.rs:6:72
   |
-6 | #[worth(producer="address.bad", evaluation=fresh,output=u64,reads(Book),required,emits(Page,Next))]
-  |                                                                                             ^^^^ type mismatch resolving `<Next as __Emission>::Allowed == Openness<true>`
+6 | #[worth(producer="address.bad", subject = Book, output=u64, emits(Page,Next))]
+  |                                                                        ^^^^ type mismatch resolving `<Next as __Emission>::Allowed == Openness<true>`
   |
 note: expected this to be `Openness<true>`
  --> tests/suite/ui/../compile_fences/addresses.rs

@@ -24,16 +24,16 @@ pub struct SealedBy;
 
 /// Puts each entry of a shelf's plan into a box of its own.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.stack", evaluation = fresh, output = u64, reads(Shelf, Crate, Seal), required, emits(Box))]
+#[worth(producer = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
 pub struct Stack;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.unpack", evaluation = fresh, output = u64, reads(Box), required, emits(Parcel))]
+#[worth(producer = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
 pub struct Unpack;
 
 /// Seals a crate, one wave after the crate lands.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.press", evaluation = fresh, output = u64, reads(Crate), required, emits(Seal, SealedBy))]
+#[worth(producer = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
 pub struct Press;
 
 worth_program! {
@@ -69,10 +69,10 @@ fn shelf(home: &Home<Boxes>, plan: &str) -> (Session<Boxes>, EntityRef<Shelf>) {
 
 fn open_boxes() -> Home<Boxes> {
     Home::<Boxes>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Stack, Shelf>(|r, id, rows| {
+        .produce_rows::<Stack>(|r, id, rows| {
             let mut sealed = false;
-            for held in r.neighbors::<Holds>(id)? {
-                sealed |= r.neighbors::<SealedBy>(held)?.into_iter().next().is_some();
+            for held in r.outgoing::<Holds>(id)? {
+                sealed |= r.outgoing::<SealedBy>(held)?.into_iter().next().is_some();
             }
             for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), sealed) {
                 let plan = text(&format!("{key}{origin}"));
@@ -80,10 +80,10 @@ fn open_boxes() -> Home<Boxes> {
             }
             Ok(0)
         })
-        .produce_rows::<Unpack, Box>(|r, id, rows| {
+        .produce_rows::<Unpack>(|r, id, rows| {
             stow(rows, 0, r.field(id, Box::PLAN)?.as_str(), false)
         })
-        .produce_rows::<Pack, Shelf>(|r, id, rows| {
+        .produce_rows::<Pack>(|r, id, rows| {
             let key = r.field(id, Shelf::CRATES)?;
             if !key.as_str().is_empty() {
                 let key = text(key.as_str());
@@ -92,7 +92,7 @@ fn open_boxes() -> Home<Boxes> {
             }
             Ok(0)
         })
-        .produce_rows::<Press, Crate>(|_, id, rows| {
+        .produce_rows::<Press>(|_, id, rows| {
             let slot = rows.put(PlanKey::word("seal"), NewSeal { number: 0 })?;
             rows.link::<SealedBy>(id.into(), slot.into())?;
             Ok(0)

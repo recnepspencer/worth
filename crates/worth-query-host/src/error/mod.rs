@@ -18,6 +18,11 @@ pub use kind::CursorRefusal;
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
 pub enum Error {
+    BrokenReference(crate::BrokenReference),
+    ContestedKey {
+        row: &'static str,
+        subject: EntityId,
+    },
     /// A bounded reach query could not close its visible frontier.
     ReachIncomplete {
         reach: &'static str,
@@ -151,7 +156,7 @@ pub enum Error {
     /// The canonical encoding of a question exceeds 4096 bytes.
     QuestionTooLarge,
     /// A required producer refused the inputs a commit gave it, so the
-    /// whole commit, with every output coupled to it, was refused.
+    /// whole commit was refused.
     ProducerRefused {
         reason: Box<str>,
     },
@@ -251,6 +256,8 @@ impl fmt::Display for Error {
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
             Self::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
+            Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
+            Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
             Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),

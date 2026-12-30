@@ -8,6 +8,7 @@ use super::wakes::Wakes;
 use super::{OrderedReady, Stages, Tx};
 use crate::commit::emissions::{witnessed, Boundary, Pending};
 use crate::derived::wave::Visible;
+use crate::kernel::{after_close, CloseStep};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -24,7 +25,7 @@ impl Stages<'_> {
         published: bool,
     ) -> Result<(), Error> {
         let Some(boundary) = names.boundary(
-            schema,
+            (tx, self.work),
             &self.state,
             &self.materialized.1,
             (&ready.busy, &ready.writers),
@@ -38,11 +39,11 @@ impl Stages<'_> {
             return Ok(());
         };
         wakes.before(names.settles(&boundary));
-        self.advance(tx, |tx, _| names.settle(tx, &boundary.provisional()))?;
+        self.advance(tx, |tx, s| names.close(tx, &boundary.provisional(), s.work))?;
         wakes.observe(self);
         self.ingest_ready(ready, schema, preview)?;
         if let Some(boundary) = names.boundary(
-            schema,
+            (tx, self.work),
             &self.state,
             &self.materialized.1,
             (&ready.busy, &ready.writers),
@@ -50,7 +51,7 @@ impl Stages<'_> {
         )? {
             // An imported link can precede the group that places its endpoint.
             self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
-            self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
+            self.advance(tx, |tx, s| names.close(tx, &boundary, s.work))?;
             wakes.observe(self);
             self.ingest_ready(ready, schema, preview)?;
         }
@@ -73,21 +74,31 @@ impl Stages<'_> {
         }
         let last = Boundary::default();
         wakes.before(names.settles(&last));
-        self.advance(tx, |tx, _| {
-            names.settle(tx, &Boundary::default().provisional())
+        self.advance(tx, |tx, s| {
+            names.close(tx, &Boundary::default().provisional(), s.work)
         })?;
-        if self.pending(tx)? {
+        if after_close(true, self.pending(tx)?, names.has_unclaimed()) == CloseStep::Resume {
             return Ok(Some(true));
         }
-        self.advance(tx, |tx, _| {
+        let sweep = |tx: &mut Tx, names: &mut Pending| {
             names.sweep(tx, &last)?;
             tx.detach_unplaced()
-        })?;
+        };
+        self.advance(tx, |tx, _| sweep(tx, names))?;
         if self.pending(tx)? {
             return Ok(Some(false));
         }
-        self.advance(tx, |tx, _| names.settle(tx, &last))?;
-        Ok(self.pending(tx)?.then_some(true))
+        self.advance(tx, |tx, s| names.close(tx, &last, s.work))?;
+        // A frozen set waiting for a ranked claim can first withdraw
+        // rows in this close. Sweep those links before declaring idle.
+        match after_close(false, self.pending(tx)?, names.has_unclaimed()) {
+            CloseStep::Done => Ok(None),
+            CloseStep::Resume => Ok(Some(true)),
+            CloseStep::Sweep => {
+                self.advance(tx, |tx, _| sweep(tx, names))?;
+                Ok(self.pending(tx)?.then_some(true))
+            }
+        }
     }
 
     /// Compares what rebuilt keyed children emit with the rows their

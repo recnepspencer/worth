@@ -13,11 +13,23 @@ pub(in crate::commit) struct Writers {
     nodes: BTreeMap<NodeId, (PoolKey, RowKey)>,
     pub(super) pools: BTreeMap<PoolKey, usize>,
     pub(super) subjects: BTreeSet<RowKey>,
-    pub(super) partitions: BTreeMap<(usize, u64), BTreeSet<(u64, NodeId)>>,
-    ranks: BTreeMap<NodeId, (usize, u64, u64)>,
+    partitions: BTreeMap<(usize, u64, u16), BTreeSet<(u64, NodeId)>>,
+    ranks: BTreeMap<NodeId, (usize, u64, u16, u64)>,
 }
 
 impl Writers {
+    /// Each inferred level contributes only its least pending rank.
+    pub(in crate::commit::emissions) fn first(
+        &self,
+        group: usize,
+        partition: u64,
+    ) -> Option<(u64, u16)> {
+        self.partitions
+            .range((group, partition, 0)..=(group, partition, u16::MAX))
+            .filter_map(|(&(_, _, level), set)| set.first().map(|&(rank, _)| (rank, level)))
+            .reduce(crate::kernel::first_pending)
+    }
+
     pub(in crate::commit) fn enter(
         &mut self,
         rows: &RowSpace,
@@ -31,10 +43,11 @@ impl Writers {
             return Ok(());
         }
         self.partitions
-            .entry((decl.group, partition))
+            .entry((decl.group, partition, decl.level))
             .or_default()
             .insert((rank, node));
-        self.ranks.insert(node, (decl.group, partition, rank));
+        self.ranks
+            .insert(node, (decl.group, partition, decl.level, rank));
         if !decl.emits.is_empty() {
             let mut owner = subject;
             if let Some(class) = schema.classes().child(subject.table()) {
@@ -53,8 +66,8 @@ impl Writers {
     }
 
     pub(in crate::commit) fn leave(&mut self, node: NodeId) {
-        if let Some((group, partition, rank)) = self.ranks.remove(&node)
-            && let Some(set) = self.partitions.get_mut(&(group, partition))
+        if let Some((group, partition, level, rank)) = self.ranks.remove(&node)
+            && let Some(set) = self.partitions.get_mut(&(group, partition, level))
         {
             set.remove(&(rank, node));
         }

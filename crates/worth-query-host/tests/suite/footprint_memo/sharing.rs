@@ -315,14 +315,13 @@ fn persisted_followers_save_once_even_when_the_leader_is_read_only() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "doc.sample", evaluation = fresh, output = u64, reads(Doc),
-        reproducibility = seeded, require_fresh_occurrence)]
+#[worth(producer = "doc.sample", evaluation = fresh, output = u64, reproducibility = seeded, require_fresh_occurrence, reads(Doc::SIZE))]
 pub struct Sample;
 
 type Payload = InlineBytes<65536>;
 
 #[derive(WorthProducer)]
-#[worth(producer = "doc.render", evaluation = fresh, output = Payload, reads(Doc))]
+#[worth(producer = "doc.render", evaluation = fresh, output = Payload, reads(Doc::SIZE))]
 pub struct Render;
 
 worth_program! {

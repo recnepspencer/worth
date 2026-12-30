@@ -70,7 +70,9 @@ pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
     IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
-pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
+pub use error::{
+    BrokenReference, ConflictReason, Error, ReferenceBreach, DEFAULT_RACE_RETRY_LIMIT,
+};
 pub use git::{
     transition, BranchHead, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice,
     DurabilityPolicy, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,

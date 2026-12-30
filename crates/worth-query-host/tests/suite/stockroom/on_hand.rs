@@ -83,23 +83,23 @@ impl ReductionLeaf<(i64, i64)> for Latest {
 pub struct ReceiptCost;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.below",evaluation=fresh,required,reads(Warehouse),reductions(OnHand),output=bool)]
+#[worth(producer="stock.below",subject=Warehouse,reads(Warehouse::REORDER),reductions(OnHand),output=bool)]
 pub struct BelowReorder;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.order",evaluation=fresh,required,reads(Warehouse),output=bool)]
+#[worth(producer="stock.order",subject=Warehouse,uses(BelowReorder),output=bool)]
 pub struct OrderNeeded;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.badge",evaluation=fresh,reads(Warehouse),output=bool)]
+#[worth(producer="stock.badge",evaluation=fresh,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.expensive",evaluation=fresh,required,reads(Warehouse),reductions(ReceiptCost),output=bool)]
+#[worth(producer="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
 #[derive(WorthProducer)]
-#[worth(producer="stock.cost",evaluation=fresh,reads(Warehouse),reductions(StockValue),output=Cost)]
+#[worth(producer="stock.cost",evaluation=fresh,reads(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(WorthAction)]
@@ -124,14 +124,14 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Ok(
         Home::<Inventory>::builder(RamMedia::new(disk), config().workers(policy))
-            .produce::<BelowReorder, Warehouse>(|reads, owner| {
+            .produce::<BelowReorder>(|reads, owner| {
                 let total = reads.reduced::<OnHand>(&ByBin::of(owner, (7,)))?;
                 Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
             })
-            .produce::<OrderNeeded, Warehouse>(|reads, owner| {
-                Ok(reads.produced::<BelowReorder, _>(owner)?.unwrap())
+            .produce::<OrderNeeded>(|reads, owner| {
+                Ok(reads.output::<BelowReorder>(owner)?.unwrap())
             })
-            .produce::<Expensive, Warehouse>(|reads, owner| {
+            .produce::<Expensive>(|reads, owner| {
                 let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
                 Ok(latest.0.is_some_and(|price| price > 40))
             })

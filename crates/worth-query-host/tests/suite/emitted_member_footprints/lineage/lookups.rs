@@ -17,12 +17,12 @@ fn token(name: Option<EntityName>) -> u64 {
 /// A stage after the studs, the member `lookup` names looks up its stud.
 fn looked_up(lookup: &Lookup) -> Home<Framing> {
     let lookup = lookup.clone();
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
-    home.produce::<Trace, Member>(move |r, id| {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(layout);
+    home.produce::<Trace>(move |r, id| {
         r.field(id, Member::BIAS)?;
         let plan = *lookup.lock().unwrap();
         match plan {
-            Some((at, stud)) if at == id.id() => Ok(token(r.name_of(stud)?)),
+            Some((at, stud)) if at == id.id() => Ok(token(r.name_of::<StudNames>(stud)?)),
             _ => Ok(0),
         }
     })
@@ -122,8 +122,8 @@ fn caught(hidden: bool) -> Vec<String> {
     let tracer = Arc::new(Tracer::default());
     let open_caught = |tracer: &Arc<Tracer>| {
         let tracer = tracer.clone();
-        let home = builder(&disk).produce_rows::<Layout, Member>(layout);
-        home.produce::<Trace, Member>(move |r, id| Ok(tracer.trace(r, id).unwrap_or(0)))
+        let home = builder(&disk).produce_rows::<Layout>(layout);
+        home.produce::<Trace>(move |r, id| Ok(tracer.trace(r, id).unwrap_or(0)))
             .open()
             .unwrap()
             .0

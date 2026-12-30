@@ -14,7 +14,7 @@ pub use worth_query_decl::{Endpoint, Slot, Target};
 use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
 use worth_value::InlineBytes;
 
-use super::{refusal, ProducerReads};
+use super::{refusal, Evaluation};
 
 type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
 
@@ -166,7 +166,6 @@ pub struct RowSet<'a, W: WorthProducer> {
 
 impl<'a, W: WorthProducer> RowSet<'a, W> {
     fn address<E: EmittedEntity>(&self, key: &E::Key) -> Result<InlineBytes, Unproduced> {
-        self.begin(E::ROW_NAME, "undeclared emitted table")?;
         let mut admitted = Ok(());
         key.visit_authored_origins(&mut |table, id| {
             if admitted.is_ok() {
@@ -185,6 +184,13 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
     where
         W: Targets<T>,
     {
+        if self.failed.replace(true)
+            || W::PRODUCER.rank().is_some()
+            || !(W::PRODUCER.emitted().any(|e| e == T::ROW_NAME)
+                || W::PRODUCER.target_set().contains(&T::ENTITY))
+        {
+            return Err(Unproduced::refused("undeclared or ranked reference"));
+        }
         let key = self.address::<T>(&key)?;
         self.failed.set(false);
         Ok(Target::__new(key, self.batch.clone()))
@@ -199,6 +205,10 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
     where
         W: Emits<N::Entity>,
     {
+        self.begin(
+            <N::Entity as worth_query_decl::WorthRow>::ROW_NAME,
+            "undeclared emitted table",
+        )?;
         let address = self.address::<N::Entity>(&key)?;
         let entity = &N::Entity::ENTITY;
         let slots = row.__slots(self.owner).map_err(refusal)?;
@@ -271,6 +281,10 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
 
     fn endpoint(&self, e: PendingValue) -> Result<EmittedEndpoint, Unproduced> {
         match e {
+            PendingValue::Requested(address) => address
+                .__address(&self.batch)
+                .map(|(_, key)| EmittedEndpoint::Keyed(key))
+                .ok_or_else(|| Unproduced::refused("foreign target")),
             PendingValue::Local(address) => address
                 .__address(&self.batch)
                 .map(|(_, key)| EmittedEndpoint::Local(key))
@@ -299,28 +313,9 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         }
     }
 
-    pub(super) fn finish(
-        mut self,
-        reads: &mut ProducerReads<'_, '_, '_>,
-    ) -> Result<(), Unproduced> {
+    pub(super) fn finish(mut self, reads: &mut Evaluation<'_, '_, '_>) -> Result<(), Unproduced> {
         if self.failed.get() {
             return Err(Unproduced::refused("invalid emitted row set"));
-        }
-        for image in self.rows.values() {
-            for (field, value) in image.entity.field_decls().iter().zip(&image.slots) {
-                if let Some(PendingValue::Local(address)) = value
-                    && !address
-                        .__address(&self.batch)
-                        .is_some_and(|at| self.rows.contains_key(&at))
-                {
-                    return Err(Unproduced::refused(format!(
-                        "{}: missing emitted endpoint for {}.{}",
-                        W::NAME,
-                        image.entity.name(),
-                        field.name()
-                    )));
-                }
-            }
         }
         let mut engine = reads.reads.borrow_mut();
         for ((table, key), image) in std::mem::take(&mut self.rows) {
@@ -351,7 +346,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                     Some(endpoint) => {
                         let relation = reads
                             .inputs
-                            .relations
+                            .emission_relations
                             .iter()
                             .find(|r| Some(r.name()) == field.linked_relation())
                             .ok_or_else(|| Unproduced::refused("unknown bound relation"))?;
@@ -365,7 +360,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             engine.emit(table, key, fields)?;
         }
         for (link, from, to) in self.links {
-            if !reads.inputs.relations.contains(&link) {
+            if !reads.inputs.emission_relations.contains(&link) {
                 return Err(Unproduced::refused("unknown emitted relation"));
             }
             engine.emit_link(link.kind().get(), from, to)?;

@@ -77,6 +77,8 @@ every_variant! {
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
     Error::QuestionTooLarge => Error::QuestionTooLarge,
     Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
+    Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:SUBJECT,breach:worth_relational::ReferenceBreach::Missing }),
+    Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },
     Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },

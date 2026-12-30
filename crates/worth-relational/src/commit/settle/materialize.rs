@@ -22,9 +22,9 @@ pub(super) fn materialize(
     settled: &[NodeId],
     names: &mut emissions::Pending,
     canonical: bool,
+    work: &worth_exec::Work,
 ) -> Result<(), Error> {
-    let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
-    let mut rows = Vec::with_capacity(settled.len());
+    let mut outputs = Vec::with_capacity(settled.len());
     let schema = tx.schema.clone();
     let mut waiting = settled.to_vec();
     while !waiting.is_empty() {
@@ -52,28 +52,28 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            // A commit must still refuse. Decide what its writer can learn
-            // before inspecting the failure variant or copying a reason.
-            if failed
-                && tx.previewer.is_none()
-                && let Some(actor) = tx.authority.account_principal()
-                && !observes_output(tx, actor, entity, aspect).unwrap_or(false)
-            {
-                return Err(crate::constraints::unreadable(tx.branch()));
-            }
-            let produced =
+            let result =
                 produced.ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
-            let (output, emitted) = produced.as_ref().map_err(|error| match error {
-                ProducerFailure::ReachIncomplete(reach, limit) => Error::ReachIncomplete {
-                    reach,
-                    limit: *limit,
-                },
-                ProducerFailure::Stopped(stop) => Error::Exec(*stop),
-                ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
-                ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
-                ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
-                ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
-            })?;
+            let (output, emitted) = match result.as_ref() {
+                Ok(value) => value,
+                Err(error) => {
+                    let refusal = match error {
+                        ProducerFailure::ReachIncomplete(reach, limit) => Error::ReachIncomplete {
+                            reach,
+                            limit: *limit,
+                        },
+                        ProducerFailure::Stopped(stop) => return Err(Error::Exec(*stop)),
+                        ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
+                        ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
+                        ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
+                        ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
+                    };
+                    names
+                        .cohort
+                        .refuse(entity.table(), entity, aspect, "", refusal);
+                    continue;
+                }
+            };
             let Some(placement) = locate(&mut tx.rows, entity)? else {
                 continue;
             };
@@ -98,26 +98,22 @@ pub(super) fn materialize(
             {
                 continue;
             }
+            if declared.references()
+                && names.cohort.collect(
+                    tx,
+                    entity,
+                    declared,
+                    placement,
+                    (output.cell().cloned(), emitted.clone()),
+                )?
+            {
+                names.outputs.insert(aspect);
+                continue;
+            }
             if declared.keyed() && declared.occupancy.is_none() && !declared.has_children() {
                 emissions::materialize(tx, declared, entity, placement, emitted, names)?;
             }
-            let key = aspect_key(placement, entity, aspect);
-            let current = tx.rows.get(&key)?;
-            // An output is compared as stored, so a long field equal to the
-            // row's is never rewritten, whether or not either holds its bytes.
-            let after = output.cell().cloned();
-            if after == current {
-                continue;
-            }
-            if let Some(fields) = &after {
-                check_shape(&tx.schema, entity, aspect, fields)?;
-            }
-            tx.note_endpoints(aspect);
-            if !tx.schema.unique().is_empty() && !tx.schema.emitted(entity.table()) {
-                released.push((entity, placement, aspect, current.clone()));
-                taken.push((entity, placement, aspect, after.clone()));
-            }
-            rows.push((key, current, after));
+            outputs.push((entity, placement, aspect, output.cell().cloned()));
         }
         if later.len() == waiting.len() {
             break;
@@ -125,6 +121,33 @@ pub(super) fn materialize(
         waiting = later;
     }
     emissions::erase_unclaimed(tx, names)?;
+    names.cohort.bind(tx, work)?;
+    publish_outputs(tx, outputs)
+}
+
+/// Scalar images accompanying a complete set follow exactly the same
+/// release, uniqueness and isolated-reference rules as ordinary outputs.
+pub(in crate::commit) fn publish_outputs(tx: &mut Tx, outputs: Vec<Held>) -> Result<(), Error> {
+    let (mut released, mut taken) = (Vec::new(), Vec::new());
+    let mut rows = Vec::with_capacity(outputs.len());
+    for (entity, placement, aspect, after) in outputs {
+        let key = aspect_key(placement, entity, aspect);
+        let current = tx.rows.get(&key)?;
+        // An output is compared as stored, so a long field equal to the
+        // row's is never rewritten, whether or not either holds its bytes.
+        if after == current {
+            continue;
+        }
+        if let Some(fields) = &after {
+            check_shape(&tx.schema, entity, aspect, fields)?;
+        }
+        tx.note_endpoints(aspect);
+        if !tx.schema.unique().is_empty() && !tx.schema.emitted(entity.table()) {
+            released.push((entity, placement, aspect, current.clone()));
+            taken.push((entity, placement, aspect, after.clone()));
+        }
+        rows.push((key, current, after));
+    }
     let observes = tx.previewer.as_ref();
     move_claims(&tx.schema, &mut tx.rows, (&released, &taken), observes)?;
     for (key, before, after) in rows {
@@ -148,7 +171,7 @@ pub(super) fn materialize(
 
 /// The edit cannot grant itself sight of the output, or carry a diagnostic
 /// out of a scope it just left. Check the head and the proposed placement.
-fn observes_output(
+pub(in crate::commit) fn observes_output(
     tx: &mut Tx,
     actor: Audience,
     entity: EntityId,

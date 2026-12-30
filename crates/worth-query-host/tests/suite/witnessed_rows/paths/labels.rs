@@ -18,12 +18,12 @@ pub struct TagStep {}
 
 #[derive(WorthPathProducer)]
 #[worth(paths = "assembly.unlisted", root = Root, start = Root::CONTAINER,
-    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64)]
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Titles))]
 pub struct Unlisted;
 
 #[derive(WorthPathProducer)]
 #[worth(paths = "assembly.listed", root = Root, start = Root::CONTAINER,
-    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64,
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Titles),
     reads(Tag::TITLE), labels(Tag::TITLE))]
 pub struct ListedTitles;
 
@@ -38,8 +38,8 @@ macro_rules! probe {
         }
         let home = Home::<Tagged>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce_paths::<$producer>(|reads, at| {
-                let matched = reads
-                    .class_rows::<Titles, _>(at.root, &IndexProbe::Exact(Value::text("Blue")))?;
+                let matched =
+                    reads.probe::<Titles>(at.root, &IndexProbe::Exact(Value::text("Blue")))?;
                 if matched.is_empty() {
                     return Ok(None);
                 }

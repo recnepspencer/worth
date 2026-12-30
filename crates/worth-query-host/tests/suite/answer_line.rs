@@ -31,15 +31,23 @@ pub struct Part {
 pub struct Nearby;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part), memo(Part::LENGTH, Part::AREA))]
+#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA))]
 pub struct Measure;
 
+/// Reading a relation also observes its ends, so they live apart from the
+/// part that stores the evidence.
 #[derive(WorthSchema)]
-#[worth(relation = "inspection.link", from = Part, to = Part)]
+#[worth(entity = "inspection.station")]
+pub struct Station {
+    number: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "inspection.link", from = Station, to = Station)]
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, output = u64, reads(Link))]
+#[worth(producer = "inspection.links", evaluation = fresh, output = u64, outgoing(Link))]
 pub struct Links;
 
 #[derive(WorthAction)]
@@ -48,7 +56,7 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
+    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

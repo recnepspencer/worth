@@ -50,28 +50,26 @@ pub struct Cavities;
 pub struct Strips;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.place", evaluation = fresh, output = SpatialBox<2>, reads(Feature), reads_earlier(Cavity),
- required, rank = Feature::POSITION, owner = Feature::PART)]
+#[worth(producer = "plate.place", subject = Feature, output = SpatialBox<2>, rank = Feature::POSITION, owner = Feature::PART, reads(Feature::{AREA, PART}), reads_earlier(Cavity::LABEL), probes_earlier(Cavities))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.machine", evaluation = fresh, output = u64, reads(Feature, Cavity),
- emits(Cavity), required, rank = Feature::POSITION, owner = Feature::PART, footprint = Place)]
+#[worth(producer = "plate.machine", subject = Feature, output = u64, emits(Cavity), rank = Feature::POSITION, owner = Feature::PART, footprint = Place, reads(Feature::PART, Cavity::LABEL), probes_earlier(Cavities), uses(Place))]
 pub struct Machine;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.trim", evaluation = fresh, output = u64, reads(Cavity), emits(Strip), required)]
+#[worth(producer = "plate.trim", subject = Cavity, output = u64, emits(Strip), reads(Cavity::{AREA, LABEL}))]
 pub struct Trim;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.grade", evaluation = fresh, output = u64, reads(Strip), required)]
+#[worth(producer = "plate.grade", subject = Strip, output = u64, reads(Strip::LABEL))]
 pub struct Grade;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.finish", evaluation = fresh, output = u64, reads(Strip), required)]
+#[worth(producer = "plate.finish", subject = Strip, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Grade))]
 pub struct Finish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.tally", evaluation = fresh, output = u64, reads(Part, Cavity), required)]
+#[worth(producer = "plate.tally", subject = Part, output = u64, reads(Cavity::{AREA, LABEL}), probes(Cavities), uses(Trim))]
 pub struct Tally;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.ledger", evaluation = fresh, output = u64, reads(Part, Strip), required)]
+#[worth(producer = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
 pub struct Ledger;
 
 #[derive(WorthAction)]
@@ -127,28 +125,31 @@ fn open(workers: usize) -> Home<Plate> {
             }
             .into()
         })
-        .produce::<Place, Feature>(|r, id| {
+        .produce::<Place>(|r, id| {
             let own = r.field(id, Feature::AREA)?;
             if r.rank()? != Some(0) {
                 let part = r.field(id, Feature::PART)?;
                 let probe = IndexProbe::overlapping(own).unwrap();
-                for hit in r.probe_earlier::<Cavities>(part, &probe)? {
-                    r.field(hit, Cavity::LABEL)?;
+                for hit in r.earlier().probe::<Cavities>(part, &probe)? {
+                    r.earlier().field(hit, Cavity::LABEL)?;
                 }
             }
             Ok(own)
         })
-        .produce_rows::<Machine, Feature>(|r, id, rows| {
+        .produce_rows::<Machine>(|r, id, rows| {
             let part = r.field(id, Feature::PART)?;
-            let area = r.produced::<Place, _>(id)?.unwrap();
+            let area = r.output::<Place>(id)?.unwrap();
             let mut label = r.rank()?.unwrap();
-            for hit in r.probe_earlier::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())? {
+            for hit in r
+                .earlier()
+                .probe::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())?
+            {
                 label += r.field(hit, Cavity::LABEL)?;
             }
             rows.put(Ordinal(0), NewCavity { area, label })?;
             Ok(label)
         })
-        .produce_rows::<Trim, Cavity>(|r, id, rows| {
+        .produce_rows::<Trim>(|r, id, rows| {
             let area = r.field(id, Cavity::AREA)?;
             let label = r.field(id, Cavity::LABEL)?;
             if label != 0 {
@@ -164,31 +165,31 @@ fn open(workers: usize) -> Home<Plate> {
             }
             Ok(label)
         })
-        .produce::<Grade, Strip>(|r, id| Ok(r.field(id, Strip::LABEL)? + 1))
-        .produce::<Finish, Strip>(|r, id| {
+        .produce::<Grade>(|r, id| Ok(r.field(id, Strip::LABEL)? + 1))
+        .produce::<Finish>(|r, id| {
             let part = r.field(id, Strip::PART)?;
             let area = r.field(id, Strip::AREA)?;
             let [x, y] = area.min();
             let [u, v] = area.max();
             let near = SpatialBox::new([x - REACH, y - REACH], [u + REACH, v + REACH]).unwrap();
-            let hits = r.probe_owned::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
+            let hits = r.probe::<Strips>(part, &IndexProbe::overlapping(near).unwrap())?;
             let mut sum = hits.len() as u64 + r.field(id, Strip::LABEL)?;
             for hit in hits {
-                sum += r.produced::<Grade, _>(hit)?.unwrap_or(0);
+                sum += r.output::<Grade>(hit)?.unwrap_or(0);
             }
             Ok(sum)
         })
-        .produce::<Tally, Part>(|r, id| {
+        .produce::<Tally>(|r, id| {
             let mut sum = 0;
-            for hit in r.probe_owned::<Cavities>(id, &IndexProbe::overlapping(plate()).unwrap())? {
-                sum += r.produced::<Trim, _>(hit)?.unwrap_or(0);
+            for hit in r.probe::<Cavities>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+                sum += r.output::<Trim>(hit)?.unwrap_or(0);
             }
             Ok(sum)
         })
-        .produce::<Ledger, Part>(|r, id| {
+        .produce::<Ledger>(|r, id| {
             let mut sum = 0;
-            for hit in r.probe_owned::<Strips>(id, &IndexProbe::overlapping(plate()).unwrap())? {
-                sum += r.produced::<Finish, _>(hit)?.unwrap_or(0);
+            for hit in r.probe::<Strips>(id, &IndexProbe::overlapping(plate()).unwrap())? {
+                sum += r.output::<Finish>(hit)?.unwrap_or(0);
             }
             Ok(sum)
         })

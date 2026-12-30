@@ -24,6 +24,8 @@ impl From<worth_relational::Error> for Error {
             Rel::ForeignView => Self::ForeignView,
             Rel::Frozen { owner } => Self::Frozen { owner },
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
+            Rel::BrokenReference(b) => Self::BrokenReference(b),
+            Rel::ContestedKey { row, subject } => Self::ContestedKey { row, subject },
             Rel::ProducerOrder { problem, path } => Self::ProducerOrder { problem, path },
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),

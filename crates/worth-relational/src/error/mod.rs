@@ -31,9 +31,31 @@ pub enum ConflictReason {
     ObservationUnavailable,
 }
 
+/// The source of a request, safe to report only after checking both heads.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct BrokenReference {
+    pub row: &'static str,
+    pub field: &'static str,
+    pub subject: EntityId,
+    pub breach: ReferenceBreach,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum ReferenceBreach {
+    Missing,
+    Withdrawn,
+}
+
 /// Why a WORTH relational operation refused.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
+    BrokenReference(crate::BrokenReference),
+    ContestedKey {
+        row: &'static str,
+        subject: EntityId,
+    },
     Id(worth_id::Error),
     Value(worth_value::Error),
     Ptree(worth_ptree::Error),
@@ -386,6 +408,8 @@ impl fmt::Display for Error {
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
+            Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
+            Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
             Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
             Self::DerivedCycle { entity, output } => write!(f, "derived output {} of {entity} reads itself through other derived outputs; break the cycle", output.get()),
             Self::CoDisclosedGrant { entity } => write!(f, "{entity} is disclosed with its owner and holds no grant or deny of its own; grant on the owner"),

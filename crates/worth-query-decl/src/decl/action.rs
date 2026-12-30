@@ -66,7 +66,7 @@ struct CaseDecl {
     row: std::any::TypeId,
     name: &'static str,
     version: u16,
-    reads: &'static [&'static str],
+    reads: &'static [crate::Read],
 }
 
 impl ActionDecl {
@@ -129,8 +129,9 @@ impl ActionDecl {
     }
 
     /// Bind the quorum to a typed case row. The row name and version
-    /// identify the producer. Its implementation is installed at open.
-    pub const fn approves<C: crate::WorthEntity>(mut self, reads: &'static [&'static str]) -> Self {
+    /// identify the producer. Its implementation is installed at open and
+    /// reads only `reads`.
+    pub const fn approves<C: crate::WorthEntity>(mut self, reads: &'static [crate::Read]) -> Self {
         self.case = Some(CaseDecl {
             row: std::any::TypeId::of::<C>(),
             name: C::ROW_NAME,

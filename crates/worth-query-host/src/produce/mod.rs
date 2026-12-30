@@ -1,23 +1,22 @@
 //! Tier-one producers: required outputs the spine settles inside the
 //! commit that changes what they read, before it publishes, as one row
 //! aspect of each row of the entity they are registered over. A required
-//! producer's refusal refuses the whole commit; coupled producers settle
-//! in the same commit, over the same rows, or not at all. The program
-//! declares them; the home is given their implementations, and refuses to
-//! open while one the program requires has none. Cross-class inputs
+//! producer's refusal aborts the entire commit. The program declares the
+//! inputs and the home supplies each implementation. A missing registration
+//! prevents the home from opening. Cross-class inputs
 //! require an explicit linked public projection, of an authored row or of
 //! one another producer emits: that writer then settles first.
 
 mod admission;
 mod departing;
 pub use departing::Departing;
+mod dispatch;
 mod fetch;
 mod names;
 mod pairs;
 mod paths;
 mod settled;
-pub use pairs::{DetailReads, PairReads};
-pub use paths::{Below, PathReads, PathStep, Reached};
+pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
@@ -29,12 +28,13 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, SettledProducer, WorthEntity, WorthSubject,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
 use worth_value::{encode_column, InlineBytes, Value};
 
-pub use reads::ProducerReads;
+pub use dispatch::{EarlierReads, ProducerReads};
+use reads::Evaluation;
 
 use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
@@ -48,16 +48,10 @@ type Install = Box<
 
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
-    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
+    dyn Fn(&mut Evaluation<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
         + Send
         + Sync,
 >;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Production {
-    Scalar,
-    Rows,
-}
 
 struct Registration {
     decl: ProducerDecl,
@@ -69,7 +63,6 @@ struct Registration {
     subject: EntityDecl,
     group: Option<(TypeId, worth_query_decl::GroupDecl)>,
     run: Run,
-    production: Production,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -114,24 +107,27 @@ impl ProducerRegistry {
             self.twice.get_or_insert(W::NAME);
         }
     }
-    /// Registers `produce` as producer `W` over subjects of type `E`. A second
+    /// Registers `produce` as producer `W` over its declared subject. A second
     /// registration of the same producer refuses every open.
-    pub(crate) fn register<W: WorthProducer, E: worth_query_decl::WorthSubject>(
+    pub(crate) fn register<W: SettledProducer>(
         &mut self,
-        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, E::Ref) -> Result<W::Output, Unproduced>
+        produce: impl Fn(
+                &mut ProducerReads<'_, W>,
+                <W::Subject as WorthSubject>::Ref,
+            ) -> Result<W::Output, Unproduced>
             + Send
             + Sync
             + 'static,
     ) {
-        self.register_rows::<W, E>(Production::Scalar, move |reads, id, _| produce(reads, id));
+        self.register_rows::<W>(move |reads, id, _| produce(reads, id));
     }
 
-    pub(crate) fn register_rows<W: WorthProducer, E: worth_query_decl::WorthSubject>(
+    pub(crate) fn register_rows<W: SettledProducer>(
         &mut self,
-        production: Production,
+
         produce: impl Fn(
-                &mut ProducerReads<'_, '_, '_>,
-                E::Ref,
+                &mut ProducerReads<'_, W>,
+                <W::Subject as WorthSubject>::Ref,
                 &mut RowSet<W>,
             ) -> Result<W::Output, Unproduced>
             + Send
@@ -143,15 +139,17 @@ impl ProducerRegistry {
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
-            let (id, owner) = if E::GROUP.is_some() {
+            let (id, owner) = if W::Subject::GROUP.is_some() {
                 let (owner, key, members) = reads.reads.borrow_mut().group_subject()?;
-                let id = E::bind(owner, &key).map_err(refusal)?;
-                reads.group = Some((TypeId::of::<E>(), owner, key, members));
+                let id = W::Subject::bind(owner, &key).map_err(refusal)?;
+                reads.group = Some((TypeId::of::<W::Subject>(), owner, key, members));
                 (id, owner)
             } else {
-                let owner =
-                    reads.output_owner(EntityRef::<E::Input>::new(entity).map_err(refusal)?)?;
-                (E::bind(entity, &[]).map_err(refusal)?, owner)
+                let owner = reads.output_owner(
+                    EntityRef::<<W::Subject as WorthSubject>::Input>::new(entity)
+                        .map_err(refusal)?,
+                )?;
+                (W::Subject::bind(entity, &[]).map_err(refusal)?, owner)
             };
             let (tracked, inputs) = (reads.reads, reads.inputs);
             let admit = move |table: TableId, id: EntityId| {
@@ -161,7 +159,11 @@ impl ProducerRegistry {
                 tracked.borrow_mut().admit_origin(id)
             };
             let mut rows = RowSet::new(owner, &admit);
-            let value = produce(reads, id, &mut rows)?;
+            let value = dispatch::evaluate(
+                &inputs.manifest,
+                dispatch::Source::Ordinary(reads),
+                |access| produce(access, id, &mut rows),
+            )?;
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(refusal)?.into_vec();
             let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
@@ -170,10 +172,9 @@ impl ProducerRegistry {
         let registration = Registration {
             decl: W::PRODUCER,
             producer: TypeId::of::<W>(),
-            subject: E::Input::ENTITY,
-            group: E::GROUP.map(|g| (TypeId::of::<E>(), g)),
+            subject: <W::Subject as WorthSubject>::Input::ENTITY,
+            group: W::Subject::GROUP.map(|g| (TypeId::of::<W::Subject>(), g)),
             run,
-            production,
         };
         self.registered.insert(W::NAME, registration);
     }
@@ -236,17 +237,11 @@ impl ProducerRegistry {
         registration: &Registration,
     ) -> Result<ProducedOutput, Error> {
         let Registration {
-            decl,
-            subject,
-            run,
-            production,
-            ..
+            decl, subject, run, ..
         } = registration;
         let name = decl.name();
         self.admit(program, decl, subject)?;
-        if !program.parts().producers.contains(decl)
-            || (*production == Production::Scalar) != decl.emitted().next().is_none()
-        {
+        if !program.parts().producers.contains(decl) {
             return Err(Error::unsupported(
                 name,
                 "use produce_rows for a declared row writer and produce for a scalar producer",
@@ -262,7 +257,13 @@ impl ProducerRegistry {
                 Ok((entity.table(), layout.clone()))
             })
             .collect::<Result<_, Error>>()?;
-        let read: BTreeMap<TableId, EntityLayout> = (decl.read_set().iter())
+        use worth_query_decl::Read;
+        let rows = decl.read_set();
+        let manifest = decl.manifest();
+        let upstream = decl.upstream();
+        let earlier = decl.earlier_outputs();
+        let read: BTreeMap<TableId, EntityLayout> = rows
+            .iter()
             .filter_map(|row| program.entity(row))
             .filter_map(|entity| layouts.get(&entity.table()))
             .map(|layout| (layout.table, layout.clone()))
@@ -281,7 +282,7 @@ impl ProducerRegistry {
             "only a required producer settles in the commit",
         ))?;
         let aspect = aspect_id(name, "produced", 0);
-        let declared = (decl.read_set().iter().copied().chain(decl.emitted()))
+        let declared = (rows.iter().copied().chain(decl.emitted()))
             .filter_map(|row| program.entity(row))
             .map(|entity| (entity.table(), *entity))
             .collect();
@@ -289,28 +290,39 @@ impl ProducerRegistry {
         if inputs.iter().any(|i| i.relation().from() != subject.name()) {
             return Err(Error::ReleaseUnavailable);
         }
-        let linked = fetch::links(layouts, inputs)?;
-        let reductions = program
-            .parts()
-            .reductions
-            .iter()
-            .filter(|d| {
-                decl.reduction_inputs().contains(d)
-                    || decl.read_set().contains(&d.row.name())
-                        && !decl.earlier_tables().contains(&d.row.name())
-                        && !decl.emitted().any(|name| name == d.row.name())
-            })
-            .map(|d| (d.name, (*d, aspect_id(d.name, "reduction", 0))))
+        let linked = fetch::links(layouts, &inputs)?;
+        let reductions = decl
+            .reduction_inputs()
+            .into_iter()
+            .map(|d| (d.name, (d, aspect_id(d.name, "reduction", 0))))
             .collect();
         let read = reads::Inputs {
             reductions,
+            manifest: dispatch::Manifest::lower(&manifest, registration.group.is_some()),
+            fields: manifest
+                .iter()
+                .filter_map(|read| {
+                    if let Read::Field(f) | Read::Earlier(f) = read {
+                        Some(*f)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
             labels: decl.label_fields(),
             subject: *subject,
             linked: linked.clone(),
             declared,
-            indexes: (program.indexes().iter())
-                .filter_map(|decl| Some((decl.name(), (*decl, *indexes.get(decl.name())?))))
-                .filter(|(_, (_, i))| read.contains_key(&i.table))
+            indexes: manifest
+                .iter()
+                .filter_map(|input| {
+                    let (Read::Probes(index) | Read::ProbesEarlier(index)) = *input else {
+                        return None;
+                    };
+                    let lowered = indexes.get(index.name())?;
+                    read.contains_key(&lowered.table)
+                        .then_some((index.name(), (*index, *lowered)))
+                })
                 .collect(),
             layouts: read,
             emitted,
@@ -321,11 +333,34 @@ impl ProducerRegistry {
                     Ok((scheme.name(), (lowered.id(), *scheme)))
                 })
                 .collect::<Result<_, Error>>()?,
-            relations: program.parts().relations,
-            reaches: program.parts().reaches,
+            emission_relations: program.parts().relations,
+            relations: manifest
+                .iter()
+                .copied()
+                .filter(|input| {
+                    matches!(
+                        input,
+                        Read::Outgoing(_)
+                            | Read::Incoming(_)
+                            | Read::Predecessor(_)
+                            | Read::Disputes(_)
+                    )
+                })
+                .collect(),
+            reaches: manifest
+                .iter()
+                .filter_map(|input| {
+                    if let Read::Reaches(reach) = input {
+                        Some(**reach)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
             outputs: self
                 .registered
                 .iter()
+                .filter(|(name, _)| upstream.contains(name) || earlier.contains(name))
                 .map(|(&name, r)| (name, (r.subject, r.producer)))
                 .collect(),
         };
@@ -336,6 +371,11 @@ impl ProducerRegistry {
             .flat_map(|p| p.emitted())
             .filter_map(|name| program.entity(name).map(|e| e.table()))
             .collect();
+        let earlier_read = decl.earlier_reads(|name| {
+            program
+                .entity(name)
+                .is_some_and(|row| emitted_tables.contains(&row.table()))
+        });
         use crate::schema::IndexPlan;
         let probeable = |i: &crate::schema::LoweredIndex| {
             matches!(
@@ -360,41 +400,64 @@ impl ProducerRegistry {
         for (_, aspect) in read.reductions.values() {
             observations.push((Observed::Index(*aspect), Reach::Settled));
         }
-        for input in decl.earlier_outputs() {
+        for input in earlier {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
                 Reach::EarlierRanks,
             ));
         }
-        for input in decl.upstream() {
+        for input in upstream {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
                 Reach::Settled,
             ));
         }
-        // Until field declarations are lowered, a row read admits every field
-        // and probe over this layout. Never include identity-only targets.
-        for &input in decl.read_set() {
+        for input in rows {
             let own = decl.emitted().any(|table| table == input);
             if own && decl.rank().is_none() {
                 continue;
             }
-            let reach = if own || decl.earlier_tables().contains(&input) {
-                Reach::EarlierRanks
-            } else {
-                Reach::Settled
-            };
             if let Some(row) = program.entity(input)
                 && let Some(layout) = read.layouts.get(&row.table())
             {
-                observations.push((Observed::Names(row.table()), reach));
-                for id in layout
-                    .slots
+                let reach = |derived_input| {
+                    if earlier_read(input, derived_input) {
+                        Reach::EarlierRanks
+                    } else {
+                        Reach::Settled
+                    }
+                };
+                observations.push((Observed::Names(row.table()), reach(false)));
+                // The writer can supply a prefix before an unrelated formula
+                // settles. Follow each declared field to its own supplier.
+                let rank = decl
+                    .rank()
+                    .into_iter()
+                    .flat_map(|(rank, owner)| [rank, owner]);
+                for field in read
+                    .fields
                     .iter()
-                    .map(|slot| slot.aspect)
-                    .chain(layout.evaluated.values().copied())
+                    .copied()
+                    .chain(rank)
+                    .filter(|f| f.row() == input)
                 {
-                    observations.push((Observed::Aspect(id), reach));
+                    let id = layout.aspect_of(field.index())?;
+                    let computed = layout
+                        .fields
+                        .get(field.index())
+                        .is_some_and(worth_query_decl::FieldDecl::is_computed);
+                    observations.push((Observed::Aspect(id), reach(computed)));
+                }
+                for clause in &manifest {
+                    if let Read::Evaluates(field) = clause
+                        && field.row() == input
+                    {
+                        let id = layout
+                            .evaluated
+                            .get(&field.index())
+                            .ok_or(Error::unsupported(input, "a formula field"))?;
+                        observations.push((Observed::Aspect(*id), reach(true)));
+                    }
                 }
                 for (_, i) in read
                     .indexes
@@ -406,17 +469,31 @@ impl ProducerRegistry {
                         | IndexPlan::Interval { aspect, .. }
                         | IndexPlan::Spatial { aspect, .. }
                         | IndexPlan::Postings { aspect, .. } => {
-                            observations.push((Observed::Index(aspect), reach))
+                            observations.push((Observed::Index(aspect), reach(i.derived_input)))
                         }
                         IndexPlan::Text { .. } => {}
                         IndexPlan::Reduction { aspect, .. } => {
-                            observations.push((Observed::Index(aspect), reach))
+                            observations.push((Observed::Index(aspect), reach(i.derived_input)))
                         }
                     }
                 }
             } else if let Some(relation) =
                 program.parts().relations.iter().find(|r| r.name() == input)
             {
+                // Feedback through a downstream relation is strict so a
+                // same-rank reader cannot wait for its own result.
+                let feedback = decl.rank().is_some()
+                    && self.registered.values().any(|writer| {
+                        writer.decl.rank().is_some()
+                            && (writer.decl.upstream().contains(&name)
+                                || writer.decl.footprint_source() == Some(name))
+                            && writer.decl.emitted().any(|table| table == input)
+                    });
+                let reach = if own || feedback {
+                    Reach::EarlierRanks
+                } else {
+                    Reach::Settled
+                };
                 observations.push((
                     Observed::Edges {
                         relation: relation.kind().get(),
@@ -430,7 +507,7 @@ impl ProducerRegistry {
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let tracked = std::cell::RefCell::new(reads);
-            let mut reads = ProducerReads::new(&tracked, &read, (name, entity));
+            let mut reads = Evaluation::new(&tracked, &read, (name, entity));
             settlement.confine(refusal, || run(&mut reads, entity))
         })
         .with_version(decl.version());
@@ -448,15 +525,18 @@ impl ProducerRegistry {
         } else if authored_index {
             derived = derived.reads_authored_indexes();
         }
+        for target in decl.target_set() {
+            derived = derived.targets(target.table());
+        }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
                 let (key, wide) = entity
                     .emission_key()
                     .ok_or(Error::unsupported(name, "missing emission key"))?;
                 derived = derived.emits(entity.table()).emission_key(
-                    entity.table(),
+                    (entity.table(), entity.name()),
                     key.fingerprint,
-                    wide,
+                    wide.then(|| aspect_id(entity.name(), "emitted-key", 0)),
                     key.life == worth_query_decl::KeyLife::Owner,
                 );
                 for field in entity.field_decls() {
@@ -467,7 +547,9 @@ impl ProducerRegistry {
                             .iter()
                             .find(|r| r.name() == bound)
                             .ok_or(Error::Undeclared { name: bound })?;
-                        derived = derived.emits_link(link.kind().get());
+                        derived = derived
+                            .emits_link(link.kind().get())
+                            .reference_field(link.kind().get(), field.name());
                     }
                 }
                 if let Some(class) = entity.disclosure_owner() {
@@ -483,7 +565,9 @@ impl ProducerRegistry {
                 .iter()
                 .find(|r| r.name() == target)
             {
-                derived = derived.emits_link(link.kind().get());
+                derived = derived
+                    .emits_link(link.kind().get())
+                    .reference_field(link.kind().get(), link.name());
             }
         }
         let mut table = subject.table();

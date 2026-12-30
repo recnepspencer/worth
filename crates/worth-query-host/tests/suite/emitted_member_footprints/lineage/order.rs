@@ -6,13 +6,10 @@ use super::*;
 /// Tracing in the publishing stage, falling back to nothing if refused.
 fn caught_in_layout(tracer: &Arc<Tracer>) -> Home<Framing> {
     let tracer = tracer.clone();
-    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(move |r, id, rows| {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout>(move |r, id, rows| {
         Ok(layout(r, id, rows)? + tracer.trace(r, id).unwrap_or(0))
     });
-    home.produce::<Trace, Member>(|_, _| Ok(0))
-        .open()
-        .unwrap()
-        .0
+    home.produce::<Trace>(|_, _| Ok(0)).open().unwrap().0
 }
 
 fn out_of_order<T: std::fmt::Debug>(result: Result<T, Error>) -> bool {

@@ -40,6 +40,32 @@ work the same way for every table, including the engine's own system rows.
 | 9 | **One commit pipeline** | `worth-relational` | Every change is a typed root delta, validated against the current root under one writer fence. This covers ordinary writes, three-way `merge_branch`, `cherry_pick`, `revert_commit`, gesture adoption and program transitions. |
 | 10 | **Commit journal + cursor** | `worth-store`, `worth-relational` | One WAL with `(RecoveryEpoch, CommitSeq)` stamps and a bounded change window. It feeds live queries, exact change streams (a lagging stream resets), `on_dirty` wakes (which stay silent on edits the reader cannot see) and crash recovery. Each page frame carries a security header (key scope and version, tenant scope, authenticity class; plaintext and local today) and every digest is domain-tagged. |
 
+### Reference cohorts
+
+A producer’s `targets(T)` declaration requests the identity of a row
+from the required fresh writer of `T`. Assembly groups mutually reachable
+writers. Within a group, no callback may depend on a peer’s value, linked
+input or subject creation. The resulting value graph must be acyclic.
+Identity requests add no value dependency to the inferred plan. A writer
+may run before its target, but its rows stay private until binding.
+
+Settlement collects complete sets as their groups close. A
+pending target keeps its requester frozen while its writer can still
+run. The boundary compares arriving slots with recorded reads of scoped
+unique claims, releases departures, assigns holders and settles name
+plans. Each private digest covers the disclosure owner, table, key
+fingerprint and framed key. A hit must also match the full ownership
+record. Rebuilding unique claims therefore rebuilds the key directory.
+The signal value stores the request, so changing a target’s payload alone
+does not invalidate a requester.
+
+Only the closed batch reaches downstream readers. The field and native
+edge diff share the transaction’s publication fence. When multiple
+writers fail, the first diagnostic in table, subject, output and field
+order that the caller can observe on both heads wins. An entirely hidden
+failure gives the ordinary read denial. Probing an address polls for
+cancellation without debiting the caller for private work.
+
 ### WAL receipts and recovery
 
 Signed merge uses the existing branch lanes and one transaction delta.
@@ -1504,8 +1530,16 @@ equivocation across isolated examinations.
 
 `tools/proof_scope.py` decides which proof tracks a diff must rerun. Lean and
 Quint never read Rust. A Verus kernel reads its module closure. Rust
-conformance runs on every change. `proof-mirror:` line pins are banned:
-proofs are either inline or checked by executable vectors and traces.
+conformance runs on every change. Proofs must run inline or be checked by
+executable vectors and traces. Line pins are banned.
+
+Ranked cohort settlement also selects
+both the relational Verus kernel and the relational Quint track when its
+production boundary, handoff, cohort or terminal settlement code changes.
+The kernel proves the rank and stage comparison, claim judgment and sweep
+obligation. The RankedCohortClose model checks transfers and cleanup in one
+two-rank partition through eight transitions. Its ITF replay compares callback
+order, committed holders and links with real host edits.
 
 ## 5. Structural three-way merge and S8 non-interference
 

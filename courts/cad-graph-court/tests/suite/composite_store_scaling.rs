@@ -69,13 +69,7 @@ pub struct PartsByName;
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
-#[worth(
-    producer = "comp.part_metrics",
-    evaluation = fresh,
-    output = PartMetrics,
-    reads(CompositePart, AssemblyRoot),
-    required
-)]
+#[worth(producer = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
 #[derive(WorthAction)]
@@ -105,7 +99,7 @@ fn config() -> HomeConfig {
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
     Home::<CompositeProgram>::directory(dir, mode, config())
-        .produce::<PartMetricsProducer, CompositePart>(|reads, id| {
+        .produce::<PartMetricsProducer>(|reads, id| {
             let name = reads.field(id, CompositePart::NAME)?;
             let geom = reads.field(id, CompositePart::GEOM)?;
             let sum = geom

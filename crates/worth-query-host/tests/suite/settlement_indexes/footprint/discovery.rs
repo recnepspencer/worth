@@ -6,8 +6,7 @@ use std::sync::OnceLock;
 use worth_query_host::{PreparedPreview, SnapshotRead};
 
 #[derive(WorthProducer)]
-#[worth(producer="document.summarize",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="document.summarize", subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
 pub struct Summarize;
 
 worth_program! {
@@ -45,22 +44,26 @@ fn open_document(
         }),
     };
     builder
-        .produce_rows::<Summarize, Booking>(move |r, id, rows| {
+        .produce_rows::<Summarize>(move |r, id, rows| {
             let rank = r.rank()?.unwrap();
             let track = r.field(id, Booking::TRACK)?;
             calls.lock().unwrap().push(rank);
             if rank == 2
                 && let Some(source) = &first
             {
-                let upstream = r.produced::<Summarize, _>(*source.get().unwrap())?.unwrap();
+                let upstream = r
+                    .earlier()
+                    .output::<Summarize>(*source.get().unwrap())?
+                    .unwrap();
                 assert_eq!(upstream, 1);
             }
             let mut value = rank;
             if rank == 3 {
                 value += u64::from(r.field(id, Booking::MARKER)?);
                 for at in [10, 20] {
-                    for hit in
-                        r.probe_earlier::<Windows>(track, &IndexProbe::Stab(Value::Int(at)))?
+                    for hit in r
+                        .earlier()
+                        .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(at)))?
                     {
                         value += r.field(hit, Span::LABEL)?;
                     }
@@ -273,12 +276,12 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
     let input = later.clone();
     let home = Home::<Document>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Summarize, Booking>(move |r, id, rows| {
+        .produce_rows::<Summarize>(move |r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
             if rank == 2 {
                 let probe = IndexProbe::Stab(Value::Int(10));
-                if r.probe_earlier::<Windows>(track, &probe)?.is_empty() {
+                if r.earlier().probe::<Windows>(track, &probe)?.is_empty() {
                     // Publishing rank one would hide this forbidden read on a retry.
                     let _ = r.field(*input.get().unwrap(), Booking::START);
                 }

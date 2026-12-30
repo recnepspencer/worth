@@ -50,7 +50,7 @@ fn rig(
 ) -> Home<Authored> {
     Home::<Authored>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<Layout>(move |r, id, rows| {
             let frame = r.field(id, Member::FRAME)?;
             let rank = r.field(id, Member::POSITION)?;
             let plan = r.field(id, Member::PLAN)?;
@@ -133,7 +133,7 @@ fn rig(
             })?;
             Ok(rank)
         })
-        .produce_rows::<Raise, Member>(move |r, id, rows| {
+        .produce_rows::<Raise>(move |r, id, rows| {
             let rank = r.field(id, Member::POSITION)?;
             let watch = !r.field(id, Member::PEGS)?.as_str().is_empty();
             let plan = match rank {

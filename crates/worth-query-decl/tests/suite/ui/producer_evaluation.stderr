@@ -1,0 +1,5 @@
+error: settled producers are always fresh. Remove evaluation
+  --> tests/suite/ui/producer_evaluation.rs:11:57
+   |
+11 | #[worth(producer = "ledger.balance", subject = Account, evaluation = fresh)]
+   |                                                         ^^^^^^^^^^

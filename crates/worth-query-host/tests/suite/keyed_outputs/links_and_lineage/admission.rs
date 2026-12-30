@@ -13,7 +13,7 @@ pub struct InvoiceCopy {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "shipping.copy", evaluation = fresh,output = u64, reads(Account), required, emits(InvoiceCopy))]
+#[worth(producer = "shipping.copy", subject = Account, output = u64, emits(InvoiceCopy))]
 pub struct CopyInvoice;
 
 #[test]

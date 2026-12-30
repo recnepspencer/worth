@@ -8,13 +8,11 @@ use worth_query_decl::{worth_program, BranchAuthorization, Footprint, RebacPolic
 use worth_query_host::{Error, Home, HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER)]
+#[worth(producer = "plan.extent", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, reads(Card::POSITION))]
 pub struct Extent;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER, footprint = Extent)]
+#[worth(producer = "plan.place", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, footprint = Extent, reads(Card::POSITION))]
 pub struct Place;
 
 worth_program! {
@@ -27,8 +25,8 @@ worth_program! {
 
 fn open(project: impl FnOnce(HomeBuilder<Plan>) -> HomeBuilder<Plan>) -> Result<(), Error> {
     let builder = Home::<Plan>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Extent, Card>(|r, id| r.field(id, Card::POSITION))
-        .produce::<Place, Card>(|_, _| Ok(1));
+        .produce::<Extent>(|r, id| r.field(id, Card::POSITION))
+        .produce::<Place>(|_, _| Ok(1));
     project(builder).open().map(drop)
 }
 
@@ -90,8 +88,7 @@ fn a_stage_projection_cannot_cover_an_unbound_root_producer() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.audit", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER, footprint = global("inspect every card in the drawer"))]
+#[worth(producer = "plan.audit", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, footprint = global("inspect every card in the drawer"), reads(Card::POSITION))]
 pub struct Audit;
 worth_program! {
     pub struct Siblings;
@@ -104,8 +101,8 @@ worth_program! {
 #[test]
 fn a_global_sibling_does_not_grant_a_default_footprint() {
     let opened = Home::<Siblings>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Audit, Card>(|_, _| unreachable!())
-        .produce::<Extent, Card>(|_, _| unreachable!())
+        .produce::<Audit>(|_, _| unreachable!())
+        .produce::<Extent>(|_, _| unreachable!())
         .open();
     assert!(matches!(
         opened,

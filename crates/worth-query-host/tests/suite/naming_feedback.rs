@@ -56,19 +56,17 @@ pub struct Rights;
 
 /// Reads the right peg to decide whether the left peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.lift", evaluation = fresh, output = u64, reads(Board, RightPeg),
-        required, emits(LeftPeg))]
+#[worth(producer = "seesaw.lift", subject = Board, output = u64, emits(LeftPeg), reads(Board::TILTED, RightPeg::BOARD))]
 pub struct Lift;
 
 /// Reads the left peg to decide whether the right peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.follow", evaluation = fresh, output = u64, reads(Board, LeftPeg),
-        required, emits(RightPeg))]
+#[worth(producer = "seesaw.follow", subject = Board, output = u64, emits(RightPeg), reads(Board::TILTED, LeftPeg::BOARD))]
 pub struct Follow;
 
 /// The height the left peg stands at, from the board alone.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.height", evaluation = fresh, output = u64, reads(Board), required)]
+#[worth(producer = "seesaw.height", subject = Board, output = u64, reads(Board::TILTED))]
 pub struct Height;
 
 #[derive(WorthAction)]
@@ -92,8 +90,8 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
     // The feedback is visible at declaration time. No callback may run,
     // even if its first execution would skip the conditional name read.
     let opened = Home::<Seesaw>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Lift, Board>(|_, _, _| unreachable!())
-        .produce_rows::<Follow, Board>(|_, _, _| unreachable!())
+        .produce_rows::<Lift>(|_, _, _| unreachable!())
+        .produce_rows::<Follow>(|_, _, _| unreachable!())
         .open();
     let Err(Error::ProducerOrder {
         problem: worth_relational::OrderProblem::Cycle,
@@ -111,8 +109,7 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.raise", evaluation = fresh, output = u64, reads(Board),
-        uses(Height), required, emits(LeftPeg))]
+#[worth(producer = "seesaw.raise", subject = Board, output = u64, uses(Height), emits(LeftPeg), reads(Board::TILTED))]
 pub struct Raise;
 
 worth_program! {
@@ -130,13 +127,13 @@ worth_program! {
 #[test]
 fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
     let home = Home::<Stand>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Raise, Board>(|r, board, rows| {
-            let height = r.produced::<Height, _>(board)?.unwrap();
+        .produce_rows::<Raise>(|r, board, rows| {
+            let height = r.output::<Height>(board)?.unwrap();
             let peg = rows.put(Ordinal(0), NewLeftPeg { height })?;
             rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             Ok(height)
         })
-        .produce::<Height, Board>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
+        .produce::<Height>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
         .open()
         .unwrap()
         .0;

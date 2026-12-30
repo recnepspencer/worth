@@ -58,6 +58,7 @@ pub use group::{
 };
 mod handles;
 mod invariant;
+mod kernel;
 mod key;
 mod names;
 mod naming;
@@ -89,12 +90,12 @@ pub use decl::{
     FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
     Latest, LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
     OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
-    QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry,
-    RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith, StageFootprint,
+    QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads, RecordAccess, RecordDecl,
+    RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith,
     TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthRecipe,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    WorthEntity, WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
+    WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -120,16 +121,20 @@ pub use naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameR
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use pending::{
     __LinkField, __LowerRow, __unbound, EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed,
-    PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, Targets, UnboundRelation,
+    PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, UnboundRelation,
 };
 pub use program::{
-    Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
-    Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
-    Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
-    PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
-    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Reduction, Relation, Rule, ScopeKind,
-    Settled, SettledDecl, SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthSettledRow,
+    Action, Behind, Contains, Declares, Departures, DetailField, DetailOf, DetailPayload, Detailed,
+    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Includes,
+    Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming, NoDetail,
+    Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place, Probes,
+    ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot,
+    ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
+    ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction, Relation,
+    RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl, SettledKey, SettledProducer,
+    SettledRef, Targets, Uses, UsesEarlier, ValueRange, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,
@@ -149,7 +154,7 @@ pub use worth_macros::{
     WorthBranch, WorthComponents, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
     WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery, WorthReach,
-    WorthRecord, WorthReduction, WorthReferenceGate, WorthSchema, WorthSettledRow,
+    WorthReads, WorthRecord, WorthReduction, WorthReferenceGate, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

@@ -1,4 +1,4 @@
-error: unknown key `stage`; this derive accepts: producer, version, evaluation, output, refusal, reads(..), reductions(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence
+error: unknown key `stage`; this derive accepts: producer, version, subject, output, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence
  --> tests/suite/ui/ordered_by_number.rs:3:57
   |
 3 |         rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]

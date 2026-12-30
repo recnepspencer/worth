@@ -93,7 +93,7 @@ pub struct Forgeries;
 
 /// Counts rows of a query over the sensors; it reads no other table.
 #[derive(WorthProducer)]
-#[worth(producer = "shadow.tally", evaluation = fresh, output = u64, reads(Sensor))]
+#[worth(producer = "shadow.tally", evaluation = fresh, output = u64, reads(Sensor::RANK))]
 pub struct Tally;
 
 #[derive(WorthAction)]

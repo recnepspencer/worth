@@ -9,13 +9,11 @@ use super::*;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place",evaluation=fresh,output=SpatialBox<2>,reads(Booking), reads_earlier(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.machine",evaluation=fresh,output=u64,reads(Booking,Span),emits(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK,footprint=Place)]
+#[worth(producer="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
 pub struct Machine;
 
 worth_program! {
@@ -61,7 +59,7 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             }
             .into()
         })
-        .produce::<Place, Booking>(|r, id| {
+        .produce::<Place>(|r, id| {
             let local = r.field(id, Booking::START)?;
             if r.rank()? == Some(0) {
                 let height = if r.field(id, Booking::MARKER)? {
@@ -72,14 +70,15 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                 return Ok(SpatialBox::new([-20., 0.], [-20. + local as f64, height]).unwrap());
             }
             let stock = *r
-                .earlier::<Booking>()?
+                .earlier()
+                .subjects()?
                 .first()
                 .ok_or_else(|| Unproduced::refused("missing stock"))?;
-            let frame = r.produced::<Machine, _>(stock)?.unwrap();
+            let frame = r.earlier().output::<Machine>(stock)?.unwrap();
             let track = r.field(id, Booking::TRACK)?;
             let probe = IndexProbe::overlapping(area(-19.)).unwrap();
-            let hits = r.probe_earlier::<Areas>(track, &probe)?;
-            if hits.len() != 1 || r.field(hits[0], Span::LABEL)? != frame {
+            let hits = r.earlier().probe::<Areas>(track, &probe)?;
+            if hits.len() != 1 || r.earlier().field(hits[0], Span::LABEL)? != frame {
                 return Err(Unproduced::refused("stock posting and dimension disagree"));
             }
             let width = frame % 100;
@@ -107,10 +106,10 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                 area(x)
             })
         })
-        .produce_rows::<Machine, Booking>(move |r, id, rows| {
+        .produce_rows::<Machine>(move |r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
-            let b = r.produced::<Place, _>(id)?.unwrap();
+            let b = r.output::<Place>(id)?.unwrap();
             log.counts.calls.lock().unwrap().push(rank);
             let mut label = if rank == 0 {
                 (b.max()[0] + 20.) as u64 + if b.max()[1] == 2. { 100 } else { 0 }
@@ -121,7 +120,10 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                     log.counts.gate.rendezvous(2);
                 }
                 let mut result = rank;
-                for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(b).unwrap())? {
+                for hit in r
+                    .earlier()
+                    .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
+                {
                     result += r.field(hit, Span::LABEL)?;
                 }
                 log.running.fetch_sub(1, SeqCst);

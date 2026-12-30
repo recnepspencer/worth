@@ -30,15 +30,15 @@ pub struct Message {
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.body", evaluation = fresh, output = Vec<u8>, reads(Message), required)]
+#[worth(producer = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
 pub struct Body;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.total", evaluation = fresh, output = u64, reads(Message), required)]
+#[worth(producer = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.references", evaluation = fresh, output = u64, reads(Message), required)]
+#[worth(producer = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
 pub struct References;
 
 #[derive(WorthAction)]
@@ -57,23 +57,21 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Mail> {
     Home::<Mail>::builder(RamMedia::new(disk), config())
-        .produce::<Body, Message>(|r, id| {
+        .produce::<Body>(|r, id| {
             let size = r.field(id, Message::SIZE)?;
             Ok(vec![42; usize::try_from(size).unwrap()])
         })
-        .produce::<Total, Message>(|r, id| {
+        .produce::<Total>(|r, id| {
             let mut total = 0;
-            for target in r.neighbors::<Link>(id)? {
+            for target in r.outgoing::<Link>(id)? {
                 let body = r
-                    .produced::<Body, _>(target)?
+                    .output::<Body>(target)?
                     .ok_or_else(|| Unproduced::refused("missing message"))?;
                 total += u64::try_from(body.len()).unwrap();
             }
             Ok(total)
         })
-        .produce::<References, Message>(|r, id| {
-            Ok(u64::try_from(r.neighbors_in::<Link>(id)?.len()).unwrap())
-        })
+        .produce::<References>(|r, id| Ok(u64::try_from(r.incoming::<Link>(id)?.len()).unwrap()))
         .open()
         .unwrap()
         .0
@@ -223,5 +221,5 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message))]
+#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message::SIZE))]
 pub struct Probe;

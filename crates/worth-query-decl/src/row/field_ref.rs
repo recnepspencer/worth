@@ -64,6 +64,27 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
         self.index
     }
 
+    /// The derive supplies the path's owner explicitly. An associated
+    /// constant borrowed from another row cannot grant that row's slot.
+    #[doc(hidden)]
+    pub const fn __producer_id(self, settled: bool, evaluates: bool) -> FieldId {
+        assert!(
+            F != UNPLACED,
+            "use a placed field constant in producer reads"
+        );
+        if let Some(field) = declared_field::<R>(F) {
+            assert!(
+                !settled || !matches!(field.shape().policy(), crate::FieldPolicy::Secret),
+                "a secret field cannot feed a settled producer"
+            );
+            assert!(
+                !evaluates || field.formula().is_some(),
+                "evaluates requires a FormulaField"
+            );
+        }
+        self.id()
+    }
+
     pub const fn index(self) -> usize {
         widen_index(self.index)
     }

@@ -1,12 +1,10 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Prefix;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.read_prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Booking::POSITION,owner=Booking::TRACK, uses(Prefix))]
+#[worth(producer="schedule.read_prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Prefix))]
 pub struct ReadPrefix;
 
 worth_program! {
@@ -25,10 +23,10 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(split)
-        .produce::<Prefix, Inspection>(|r, _| Ok(r.earlier::<Inspection>()?.len() as u64))
-        .produce::<ReadPrefix, Inspection>(|r, id| {
-            let value = r.produced::<Prefix, _>(id)?.unwrap();
+        .produce_rows::<Split>(split)
+        .produce::<Prefix>(|r, _| Ok(r.earlier().subjects()?.len() as u64))
+        .produce::<ReadPrefix>(|r, id| {
+            let value = r.output::<Prefix>(id)?.unwrap();
             Ok(value + 10 * r.rank()?.unwrap())
         })
         .open()

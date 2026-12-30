@@ -39,7 +39,7 @@ pub struct Shelved;
 pub struct Cites;
 
 #[derive(WorthProducer)]
-#[worth(producer = "paper.citations", evaluation = fresh, output = u64, reads(Paper, Cites))]
+#[worth(producer = "paper.citations", evaluation = fresh, output = u64, reads(Paper::PAGES), outgoing(Cites))]
 pub struct Citations;
 
 #[derive(WorthAction)]

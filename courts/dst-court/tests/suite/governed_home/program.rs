@@ -86,7 +86,7 @@ pub struct ItemPages;
 
 /// What a reader memoizes over items.
 #[derive(WorthProducer)]
-#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item))]
+#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item::AMOUNT))]
 pub struct Seen;
 
 /// The most one account may be debited in total.

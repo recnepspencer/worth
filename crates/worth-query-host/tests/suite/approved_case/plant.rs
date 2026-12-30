@@ -3,7 +3,7 @@ use super::super::fixture::{budget, config_at};
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
     worth_program, Ability, ActionDecl, ActionWrite, BranchAuthorization, EntityRef, QuorumExpr,
-    RebacPolicy, WorthAction, WorthProducer, WorthRow, WorthSchema, WritesField,
+    Read, RebacPolicy, WorthAction, WorthProducer, WorthRow, WorthSchema, WritesField,
 };
 use worth_query_host::{
     Acted, ActionPlan, AnswerRef, CancellationSource, CaseOutput, Draft, Error, Home, ManualClock,
@@ -41,7 +41,7 @@ pub struct Basis {
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "release.analyze", evaluation = fresh, output = u64, reads(Part), memo(Part::ANALYSIS))]
+#[worth(producer = "release.analyze", evaluation = fresh, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
 pub struct Analyze;
 
 #[derive(WorthSchema)]
@@ -60,7 +60,12 @@ impl WorthAction for Release {
             ability: Ability::Approve,
             distinct_from_authors: true,
         })
-        .approves::<Basis>(&[Part::ROW_NAME]);
+        .approves::<Basis>(&[
+            Read::Field(Part::DIAMETER.id()),
+            Read::Field(Part::MARGIN.id()),
+            Read::Field(Part::PRIVATE.id()),
+            Read::Field(Part::EXPIRES.id()),
+        ]);
 }
 impl<const I: u16> WritesField<Part, I> for Release {}
 

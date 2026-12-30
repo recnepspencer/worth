@@ -1,0 +1,287 @@
+//! The scalar is a separate consumer, with no explicit stage or lookup pass.
+use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
+use std::sync::{Arc, Condvar, Mutex};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthAction, WorthKey,
+    WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    Acted, EntityId, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "rim.definition")]
+pub struct Definition {
+    pub reverse: bool,
+}
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
+#[worth(key="rim.slot",version=1,life=owner)]
+pub struct Number(u64);
+
+#[derive(WorthSchema)]
+#[worth(entity="rim.edge",disclosed_with=Definition,via=definition,emitted_key=Number)]
+pub struct CellEdge {
+    pub definition: EntityRef<Definition>,
+    #[worth(link=First)]
+    pub first: EntityRef<BoundaryUse>,
+}
+#[derive(WorthSchema)]
+#[worth(entity="rim.boundary",disclosed_with=Definition,via=definition,emitted_key=Number)]
+pub struct BoundaryUse {
+    pub definition: EntityRef<Definition>,
+    pub number: u64,
+    #[worth(link=UseEdge)]
+    pub edge: EntityRef<CellEdge>,
+    #[worth(link=Radial)]
+    pub radial: EntityRef<BoundaryUse>,
+    #[worth(link=Next)]
+    pub next: EntityRef<BoundaryUse>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation="rim.first",from=CellEdge,to=BoundaryUse,max_out=1,on_delete=block)]
+pub struct First;
+#[derive(WorthSchema)]
+#[worth(relation="rim.edge_of",from=BoundaryUse,to=CellEdge,max_out=1,on_delete=block)]
+pub struct UseEdge;
+#[derive(WorthSchema)]
+#[worth(relation="rim.radial",from=BoundaryUse,to=BoundaryUse,max_out=1,on_delete=block)]
+pub struct Radial;
+#[derive(WorthSchema)]
+#[worth(relation="rim.next",from=BoundaryUse,to=BoundaryUse,max_out=1,on_delete=block)]
+pub struct Next;
+
+#[derive(worth_query_decl::WorthReads)]
+#[worth(uses(Uses))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
+#[derive(WorthProducer)]
+#[worth(includes(Attempt), producer="rim.edges", subject = Definition, output=u64, emits(CellEdge), targets(BoundaryUse), reads(Definition::REVERSE))]
+pub struct Edges;
+#[derive(WorthProducer)]
+#[worth(producer="rim.uses", subject = Definition, output=u64, emits(BoundaryUse), targets(CellEdge), reads(Definition::REVERSE))]
+pub struct Uses;
+#[derive(WorthProducer)]
+#[worth(producer="rim.inspect", subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
+pub struct Inspect;
+#[derive(WorthAction)]
+#[worth(action = "rim.make", writes(Definition))]
+pub struct Make {}
+#[derive(WorthQuery)]
+#[worth(query="rim.all",from=BoundaryUse,public,order_by(number),limit=100)]
+pub struct All;
+worth_program! {
+    pub struct Rim;
+    name:"rim.world",entities:[Definition,CellEdge,BoundaryUse],relations:[First,UseEdge,Radial,Next],
+    producers:[Edges,Uses,Inspect],actions:[Make],queries:[All],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Default)]
+struct Overlap(Mutex<u8>, Condvar);
+impl Overlap {
+    fn enter(&self, bit: u8) {
+        let mut arrived = self.0.lock().unwrap();
+        *arrived |= bit;
+        self.1.notify_all();
+        let (both, _) = self
+            .1
+            .wait_timeout_while(arrived, std::time::Duration::from_secs(10), |n| *n != 3)
+            .unwrap();
+        assert_eq!(*both, 3, "the two writers never overlapped");
+    }
+}
+fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
+    let disk = RamDisk::new();
+    let policy = std::num::NonZeroUsize::new(workers).map_or(
+        ExecutionRequestPolicy::Serial,
+        ExecutionRequestPolicy::Automatic,
+    );
+    let builder = Home::<Rim>::builder(RamMedia::new(&disk), config().workers(policy));
+    let pair = (workers == 4 && seed == 3).then(|| Arc::new(Overlap::default()));
+    let meet = pair.clone();
+    let edges = move |reads: &mut worth_query_host::ProducerReads<'_, Edges>,
+                      d,
+                      rows: &mut worth_query_host::RowSet<Edges>| {
+        if let Some(m) = &meet {
+            m.enter(1);
+        }
+        if catch {
+            let _ = reads.scoped::<Attempt>().output::<Uses>(d);
+            return Ok(0);
+        }
+        let first = rows.target::<BoundaryUse>(Number(0))?.into();
+        rows.put(Number(0), NewCellEdge { first })?;
+        Ok(1)
+    };
+    let uses = move |reads: &mut worth_query_host::ProducerReads<'_, Uses>,
+                     d,
+                     rows: &mut worth_query_host::RowSet<Uses>| {
+        if let Some(m) = &pair {
+            m.enter(2);
+        }
+        if catch {
+            return Ok(0);
+        }
+        let reverse = reads.field(d, Definition::REVERSE)?;
+        let mut order = [0u64, 1, 2, 3];
+        order.sort_by_key(|n| (seed ^ n).wrapping_mul(0x9e3779b97f4a7c15));
+        for number in order {
+            let edge = rows.target::<CellEdge>(Number(0))?.into();
+            let radial = rows.target::<BoundaryUse>(Number(number ^ 2))?.into();
+            let next = rows
+                .target::<BoundaryUse>(Number(if reverse { number } else { number ^ 1 }))?
+                .into();
+            rows.put(
+                Number(number),
+                NewBoundaryUse {
+                    number,
+                    edge,
+                    radial,
+                    next,
+                },
+            )?;
+        }
+        Ok(4)
+    };
+    let builder = if seed.is_multiple_of(2) {
+        builder
+            .produce_rows::<Edges>(edges)
+            .produce_rows::<Uses>(uses)
+    } else {
+        builder
+            .produce_rows::<Uses>(uses)
+            .produce_rows::<Edges>(edges)
+    };
+    let home = builder
+        .produce::<Inspect>(|r, id| {
+            let edge = r.field(id, BoundaryUse::EDGE)?;
+            let first = r.field(edge, CellEdge::FIRST)?;
+            if r.outgoing::<UseEdge>(id)? != [edge]
+                || r.outgoing::<First>(edge)? != [first]
+                || r.outgoing::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
+            {
+                return Err(worth_query_host::Unproduced::refused("half-bound rim"));
+            }
+            r.field(first, BoundaryUse::NUMBER)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "inspector", OWNER);
+    let session = home.session(who).unwrap();
+    let mut live = Held::new(session.live(All, Pace::immediate()).unwrap());
+    assert_eq!(live.poll(), Seen::Rows(0));
+    let head = session.pin().unwrap().commit();
+    let created = session
+        .act::<Make, _>(Run::Fresh, who, None, |d| {
+            d.insert(Definition { reverse: false })
+        })
+        .and_then(Acted::executed);
+    if catch {
+        assert!(
+            matches!(created,Err(worth_query_host::Error::ProducerRefused{reason}) if &*reason == "undeclared producer input")
+        );
+        assert_eq!(session.pin().unwrap().commit(), head);
+        assert_eq!(live.poll(), Seen::Quiet);
+        return vec![];
+    }
+    let (definition, _) = created.unwrap();
+    assert_eq!(live.poll(), Seen::Rows(4));
+    let mut observed = vec![];
+    for reverse in [false, true] {
+        if reverse {
+            session
+                .act::<Make, _>(Run::Fresh, who, None, |d| {
+                    d.set(definition, Definition::REVERSE, true)
+                })
+                .unwrap();
+            assert_eq!(live.poll(), Seen::Rows(4));
+        }
+        let pin = session.pin().unwrap();
+        let ids: Vec<_> = live.rows().iter().map(|row| row.id().unwrap()).collect();
+        for (i, &id) in ids.iter().enumerate() {
+            let row = pin.get(id).unwrap().unwrap();
+            assert_eq!(row.radial, ids[i ^ 2]);
+            assert_eq!(row.next, ids[if reverse { i } else { i ^ 1 }]);
+            assert_eq!(pin.get(row.edge).unwrap().unwrap().first, ids[0]);
+            assert!(pin.edge::<Radial>(id, row.radial).unwrap());
+            assert!(pin.edge::<Next>(id, row.next).unwrap());
+            assert_eq!(pin.produced::<Inspect>(id).unwrap(), Some(0));
+            observed.extend([id.id(), row.edge.id(), row.radial.id(), row.next.id()]);
+        }
+    }
+    observed
+}
+mod cyclic_incidence {
+    #[test]
+    fn rim_closes_before_inspection() {
+        let baseline = super::run(0, 0, false);
+        for seed in 0..64 {
+            let workers = [0, 1, 2, 4, 8][seed % 5];
+            assert_eq!(super::run(workers, seed as u64, false), baseline);
+        }
+    }
+}
+#[test]
+fn a_caught_peer_read_remains_fatal() {
+    run(0, 0, true);
+}
+#[test]
+fn identity_cycle_accepts_only_identity_edges() {
+    let mut parts = Rim::PARTS;
+    use crate::suite::lean_vectors::{definition, items};
+    let accepted = ProgramDecl::assemble("rim.world", 1, &parts).is_ok();
+    const INVALID: &[worth_query_decl::ProducerDecl] = &[
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
+        Uses::PRODUCER,
+        Inspect::PRODUCER,
+    ];
+    parts.producers = INVALID;
+    let cycle = ProgramDecl::assemble("rim.world", 1, &parts);
+    const ONE_WAY: &[worth_query_decl::ProducerDecl] = &[
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
+        Uses::PRODUCER.targets(&[]),
+        Inspect::PRODUCER,
+    ];
+    parts.producers = ONE_WAY;
+    let scheduled = ProgramDecl::assemble("rim.world", 1, &parts).is_ok();
+    let model = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
+    assert_eq!(
+        [accepted, cycle.is_ok(), scheduled].as_slice(),
+        items(definition(model, "scheduleVector"))
+            .into_iter()
+            .map(|v| v.parse::<bool>().unwrap())
+            .collect::<Vec<_>>()
+    );
+    let error = cycle.unwrap_err().to_string();
+    for word in [
+        "value read rim.boundary",
+        "rim.uses",
+        "rim.edges",
+        "rim.edge",
+    ] {
+        assert!(error.contains(word), "{error}");
+    }
+}
+
+#[test]
+fn a_cohort_cannot_contain_a_scalar_dependency() {
+    const ORDERED: &[worth_query_decl::ProducerDecl] = &[
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Uses("rim.uses", "rim.definition")]),
+        Uses::PRODUCER,
+        Inspect::PRODUCER,
+    ];
+    let mut parts = Rim::PARTS;
+    parts.producers = ORDERED;
+    let error = ProgramDecl::assemble("rim.world", 1, &parts)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("value read uses")
+            && error.contains("rim.edges")
+            && error.contains("rim.uses"),
+        "{error}"
+    );
+}

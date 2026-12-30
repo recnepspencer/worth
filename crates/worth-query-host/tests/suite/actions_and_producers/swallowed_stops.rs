@@ -21,7 +21,7 @@ pub struct Bay {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.count", evaluation = fresh, output = u64, reads(Bay), required)]
+#[worth(producer = "stock.count", subject = Bay, output = u64, reads(Bay::PALLETS))]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -74,7 +74,7 @@ fn world() -> World {
         ..Default::default()
     });
     let (home, _) = Home::<Stock>::builder(RamMedia::new(&RamDisk::new()), config)
-        .produce::<Count, Bay>(move |reads, bay| {
+        .produce::<Count>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);
             drop(reads.charge(told.units.load(Ordering::SeqCst)));
             match told.refuses.load(Ordering::SeqCst) {

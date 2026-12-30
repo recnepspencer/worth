@@ -29,13 +29,11 @@ pub struct Entry {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement))]
+#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement, Posted), reads(Entry::{AMOUNT, CARRY}), outgoing(Link), incoming(Link))]
 pub struct Posted;
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted))]
+#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted), uses_earlier(Statement), reads(Entry::CARRY))]
 pub struct Statement;
 
 #[derive(WorthSchema)]
@@ -61,22 +59,22 @@ fn open(disk: &RamDisk, workers: usize) -> Home<Ledger> {
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
             worth_query_decl::Footprint::Keys(vec![account.id().slot()])
         })
-        .produce::<Posted, Entry>(|r, id| {
+        .produce::<Posted>(|r, id| {
             let mut amount = r.field(id, Entry::AMOUNT)?;
             if let Some(host) = r.field(id, Entry::CARRY)?
-                && let Some(statement) = r.produced::<Statement, _>(host)?
+                && let Some(statement) = r.earlier().output::<Statement>(host)?
             {
                 amount += statement.iter().sum::<u64>();
             }
             Ok(amount)
         })
-        .produce::<Statement, Entry>(|r, id| {
-            let mut entries = r.earlier::<Entry>()?;
+        .produce::<Statement>(|r, id| {
+            let mut entries = r.earlier().subjects()?;
             entries.push(id);
             entries
                 .into_iter()
                 .map(|entry| {
-                    r.produced::<Posted, _>(entry)?
+                    r.output::<Posted>(entry)?
                         .ok_or_else(|| Unproduced::refused("missing entry"))
                 })
                 .collect()
@@ -331,28 +329,16 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
 }
 
 #[test]
-fn rank_must_belong_to_the_registered_subject() {
-    let opened = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
-        })
-        .produce::<Posted, Account>(|_, _| Ok(0))
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
-        .open();
-    assert!(matches!(opened, Err(Error::Unsupported { .. })));
-}
-
-#[test]
 fn catching_a_same_stage_self_read_cannot_publish_a_default() {
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
             worth_query_decl::Footprint::Keys(vec![account.id().slot()])
         })
-        .produce::<Posted, Entry>(|r, id| {
-            let _ = r.produced::<Posted, _>(id);
+        .produce::<Posted>(|r, id| {
+            let _ = r.earlier().output::<Posted>(id);
             Ok(0)
         })
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
         .unwrap()
         .0;
@@ -373,11 +359,11 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
         .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
             worth_query_decl::Footprint::Keys(vec![account.id().slot()])
         })
-        .produce::<Posted, Entry>(|r, id| {
+        .produce::<Posted>(|r, id| {
             let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
             r.field(source, Entry::AMOUNT)
         })
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
         .unwrap()
         .0;

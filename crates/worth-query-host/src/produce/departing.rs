@@ -1,5 +1,5 @@
 //! The row image owned by one terminal writer before replacement.
-use super::{refusal, ProducerReads};
+use super::{refusal, Evaluation};
 use crate::schema::EntityLayout;
 use worth_query_decl::{EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
 use worth_relational::{DepartingRow, EntityLineage, Unproduced};
@@ -8,7 +8,8 @@ use worth_value::Value;
 /// One prior slot. Its key is local to this subject and table. The entity
 /// and any disclosed lineage describe the old holder.
 // v2-guard: plain-data
-pub struct Departing<E: EmittedEntity> {
+pub struct Departing<E: EmittedEntity, C> {
+    access: super::dispatch::Departure<C>,
     key: E::Key,
     pub entity: EntityRef<E>,
     pub lineage: Option<EntityLineage<EntityRef<E>>>,
@@ -17,7 +18,7 @@ pub struct Departing<E: EmittedEntity> {
     fields: Vec<Option<Option<Value>>>,
 }
 
-impl<E: EmittedEntity> Departing<E> {
+impl<E: EmittedEntity, C> Departing<E, C> {
     /// Reuse this key to survive, or pass it to a split or merge.
     pub fn key(&self) -> &E::Key {
         &self.key
@@ -27,7 +28,11 @@ impl<E: EmittedEntity> Departing<E> {
     pub fn field<T: FieldType, const I: u16>(
         &self,
         field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
+    ) -> Result<T, Unproduced>
+    where
+        C: worth_query_decl::ReadsDeparting<E, I>,
+    {
+        self.access.admit(field.id())?;
         if T::CONTENT.labels && !self.labels.contains(&field.id()) {
             return Err(Unproduced::refused(
                 "declare labels(Entity::FIELD) for a departing label",
@@ -39,12 +44,15 @@ impl<E: EmittedEntity> Departing<E> {
     }
 }
 
-impl ProducerReads<'_, '_, '_> {
+impl Evaluation<'_, '_, '_> {
     /// This terminal writer's prior committed slots of `E`, in key order.
     /// A merge also shows the slots only its source holds. A second
     /// evaluation sees the target's alone if the merged inputs consume or
     /// omit one. This never observes current-wave output.
-    pub fn departing<E: EmittedEntity>(&mut self) -> Result<Vec<Departing<E>>, Unproduced> {
+    pub(super) fn departing<E: EmittedEntity, C>(
+        &mut self,
+        access: &super::dispatch::Departure<C>,
+    ) -> Result<Vec<Departing<E, C>>, Unproduced> {
         let table = E::ENTITY.table();
         let layout = self
             .inputs
@@ -63,16 +71,17 @@ impl ProducerReads<'_, '_, '_> {
             .borrow_mut()
             .departing(table, &aspects)?
             .into_iter()
-            .map(|row| decode(layout, row, self.inputs.labels))
+            .map(|row| decode(layout, row, self.inputs.labels, access.clone()))
             .collect()
     }
 }
 
-fn decode<E: EmittedEntity>(
+fn decode<E: EmittedEntity, C>(
     layout: &EntityLayout,
     row: DepartingRow,
     labels: &'static [worth_query_decl::FieldId],
-) -> Result<Departing<E>, Unproduced> {
+    access: super::dispatch::Departure<C>,
+) -> Result<Departing<E, C>, Unproduced> {
     let entity = EntityRef::new(row.entity).map_err(refusal)?;
     let lineage = row.lineage.map(|lineage| lineage.of(entity));
     let mut cells = row.fields.into_iter();
@@ -88,6 +97,7 @@ fn decode<E: EmittedEntity>(
         });
     }
     Ok(Departing {
+        access,
         labels,
         key: E::Key::decode_key(&row.key).map_err(refusal)?,
         entity,

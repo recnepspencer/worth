@@ -51,11 +51,11 @@ fn causal_emitted_fields_follow_their_writer_across_reopen_and_disclosure() {
             let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let count = calls.clone();
             let home = builder(&disk)
-                .produce_rows::<Layout, Member>(move |r, id, rows| {
+                .produce_rows::<Layout>(move |r, id, rows| {
                     count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     layout(r, id, rows)
                 })
-                .produce::<Trace, Member>(|_, _| Ok(0))
+                .produce::<Trace>(|_, _| Ok(0))
                 .open()
                 .unwrap()
                 .0;

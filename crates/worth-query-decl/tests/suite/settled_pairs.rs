@@ -42,10 +42,14 @@ pub struct Cluster {
     pub tight: bool,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Part::COST))]
+pub struct FindNearDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
-    reads(Part::AREA), detail_reads(Part::COST)
+    reads(Part::AREA), detail = FindNearDetail
 )]
 pub struct FindNear;
 #[derive(WorthPairProducer)]
@@ -123,7 +127,7 @@ fn a_restricted_input_reaches_only_a_payload_of_its_own_policy() {
     const DECIDES: PairDecl = FindNear::PAIRS.reads(&[Part::COST.id()]);
     const MIXED: PairDecl = FindNear::PAIRS.detail_reads(&[Part::ZONE.id()]);
     const UNPAID: PairDecl = FindClusters::PAIRS.detail_reads(&[Part::COST.id()]);
-    refused(&[DECIDES, FindClusters::PAIRS], "only `detail_reads`");
+    refused(&[DECIDES, FindClusters::PAIRS], "only the `detail` set");
     refused(&[MIXED, FindClusters::PAIRS], "one policy");
     refused(&[FindNear::PAIRS, UNPAID], "one policy");
 }
