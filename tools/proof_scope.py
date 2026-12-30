@@ -87,6 +87,12 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
+REFUSAL_INPUTS = (
+    "crates/worth-macros/src/refusal.rs",
+    "crates/worth-query-decl/src/refusal.rs",
+    "crates/worth-query-decl/src/verdict.rs",
+    "crates/worth-relational/src/kernel/refusal_verdict.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -366,6 +372,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
         lean.append("HostSoundness")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
         lean.append("merge_candidate")
+    if touches(changed, REFUSAL_INPUTS) and "composition/stopped_attempt" not in lean:
+        lean.append("composition/stopped_attempt")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project not in lean:
@@ -380,6 +388,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, REFUSAL_INPUTS) and "relational" not in verus:
+        verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")

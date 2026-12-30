@@ -63,6 +63,13 @@ mod program;
 mod projection;
 mod query;
 mod reach;
+mod refusal;
+
+/// A domain refusal with bounded binary evidence and a message per variant.
+#[proc_macro_derive(ProducerRefusal, attributes(worth))]
+pub fn producer_refusal(input: TokenStream) -> TokenStream {
+    emit(refusal::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod record;
 
 /// A bounded reachability query over one precedence family.

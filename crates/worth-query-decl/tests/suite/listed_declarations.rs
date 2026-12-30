@@ -66,6 +66,7 @@ macro_rules! producers {
     ($($producer:ident named $name:literal of $output:ty, declared of $declared:ty;)*) => {$(
         pub struct $producer;
         impl WorthProducer for $producer {
+            type Refusal = worth_query_decl::NoRefusal;
             const NAME: &'static str = $name;
             type Output = $output;
             const PRODUCER: ProducerDecl =

@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, refusal, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -58,6 +58,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
             evaluation
         }
+    };
+    let refusal = match attrs.take("refusal")? {
+        Some(entry) => {
+            let ty = entry.path()?;
+            quote!(#ty)
+        }
+        None => quote!(::worth_query_decl::NoRefusal),
     };
     let output = match attrs.take("output")? {
         Some(entry) => entry.path()?.clone(),
@@ -231,6 +238,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::WorthProducer for #ident {
             const NAME: &'static str = #name;
             type Output = #output;
+            type Refusal = #refusal;
             const PRODUCER: ::worth_query_decl::ProducerDecl = #decl;
         }
     })

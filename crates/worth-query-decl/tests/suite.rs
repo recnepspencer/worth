@@ -39,6 +39,7 @@ mod suite {
     mod opaque_payloads;
     mod persistent_names;
     mod principal_entities;
+    mod producer_refusals;
     mod projected_reads;
     mod query_access;
     mod query_plan;

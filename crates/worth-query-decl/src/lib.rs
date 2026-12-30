@@ -59,7 +59,14 @@ mod naming;
 mod observed;
 mod pending;
 mod program;
+mod refusal;
+pub use refusal::{NoRefusal, ProducerRefusal};
 mod row;
+#[macro_use]
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+mod verdict;
+pub use verdict::{CheckVerdict, Verdict};
 
 pub use decl::{
     __Emission, admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader,
@@ -125,11 +132,11 @@ pub use worth_authz::{
 };
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
-    worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
-    WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthReferenceGate, WorthSchema,
-    WorthSettledRow,
+    worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
+    WorthBranch, WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer,
+    WorthProducer, WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthReferenceGate,
+    WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

@@ -44,7 +44,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
         syn::Data::Enum(e) => e.variants.iter().flat_map(|v| &v.fields).collect(),
         syn::Data::Union(_) => Vec::new(),
     };
-    let types = fields.iter().map(|f| &f.ty);
+    let types: Vec<_> = fields.iter().map(|f| &f.ty).collect();
     let storage = if structural {
         for field in fields.iter().filter(|_| !params.is_empty()) {
             let ty = &field.ty;
@@ -99,6 +99,11 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
         #checks
         impl #field_impl_generics ::worth_query_decl::__DerivedFieldMarker for #ident #ty_generics #field_where_clause {
             type Storage = #storage;
+            const REFUSAL_EVIDENCE: bool = {
+                use ::worth_query_decl::__DerivedFallback as _;
+                <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT.opaque_max_bytes().is_none()
+                    #(&& ::worth_query_decl::__DerivedProbe::<#types>::REFUSAL_EVIDENCE)*
+            };
             const CONTENT: ::worth_query_decl::__DerivedLayout = {
                 use ::worth_query_decl::__DerivedFallback as _;
                 if <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT.opaque_max_bytes().is_some() {

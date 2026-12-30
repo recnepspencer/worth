@@ -1,0 +1,5 @@
+error: unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound
+ --> tests/suite/ui/refusal_with_string.rs:7:29
+  |
+7 |     Unavailable { evidence: String },
+  |                             ^^^^^^
