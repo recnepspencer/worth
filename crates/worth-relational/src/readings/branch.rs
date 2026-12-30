@@ -179,9 +179,8 @@ impl Branch {
                 mode: EvaluationMode::Fresh,
             },
             value: Some(held),
-            anchor: None,
             changed: revision,
-            changed_beyond_tolerance: revision,
+            observed: revision,
             reads,
         };
         self.graph

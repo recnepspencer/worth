@@ -43,8 +43,8 @@ impl Literals {
                 target,
                 row,
                 seen,
-                tolerant,
-            } => Identity::Output(*target, *row, *seen, *tolerant),
+                observed,
+            } => Identity::Output(*target, *row, *seen, *observed),
             // The canonical column includes the entire predicate, partition,
             // rank limit, predecessor and projected aspects.
             Read::Region { region } => Identity::Region(encode_column(&**region)?.into_vec()),
@@ -143,12 +143,12 @@ fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
             target,
             row,
             seen,
-            tolerant,
+            observed,
         } => {
             out.write_tag_u8(2);
             out.write(target)?;
             out.write(row)?;
-            out.write(&(*seen, *tolerant))
+            out.write(&(*seen, *observed))
         }
         Read::Region { region } => {
             out.write_tag_u8(3);
@@ -193,12 +193,12 @@ fn get_read(
         }
         2 => {
             let (target, row) = (input.read()?, input.read()?);
-            let (seen, tolerant) = input.read()?;
+            let (seen, observed) = input.read()?;
             Read::Output {
                 target,
                 row,
                 seen,
-                tolerant,
+                observed,
             }
         }
         3 => Read::Region {

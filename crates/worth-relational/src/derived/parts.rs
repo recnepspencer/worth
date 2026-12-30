@@ -25,7 +25,7 @@ pub(crate) type PartsTree = PTree<Target, Part, Footprint, PagedTreeStore<Target
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.derived_settled", 7)
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 8)
             .__derived_field("changed", Stamp::FINGERPRINT)
             .__derived_field("emissions", crate::schema::Emissions::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
@@ -152,11 +152,7 @@ pub(super) fn put_settled(
     literals: &mut Literals,
 ) -> Result<(), ValueError> {
     put_produced(out, &settled.value)?;
-    out.write(&(settled.changed, settled.tolerant))?;
-    out.write(&settled.anchor.is_some())?;
-    if let Some(anchor) = &settled.anchor {
-        put_produced(out, anchor)?;
-    }
+    out.write(&(settled.changed, settled.observed))?;
     put_reads(out, &settled.reads, literals)?;
     out.write(&settled.child)
 }
@@ -166,18 +162,13 @@ pub(super) fn get_settled(
     decoded: &mut Decoded,
 ) -> Result<Settled, ValueError> {
     let value = get_produced(input)?;
-    let (changed, tolerant) = input.read()?;
-    let anchor = match input.read::<bool>()? {
-        true => Some(get_produced(input)?),
-        false => None,
-    };
+    let (changed, observed) = input.read()?;
     let reads = get_reads(input, decoded)?;
     let child = input.read()?;
     Ok(Settled(std::sync::Arc::new(Settlement {
         value,
         changed,
-        tolerant,
-        anchor,
+        observed,
         reads,
         child,
     })))

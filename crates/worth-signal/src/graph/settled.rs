@@ -37,8 +37,7 @@ pub struct SettledOutput<'a, V, I> {
     pub shape: SettledShape,
     pub value: Option<&'a V>,
     pub changed: Stamp,
-    pub changed_beyond_tolerance: Stamp,
-    pub anchor: Option<&'a V>,
+    pub observed: Stamp,
     pub reads: I,
 }
 
@@ -53,10 +52,8 @@ pub struct SettledNode<K, V, G: RegionLaw = NoRegions> {
     pub value: Option<V>,
     /// When the output last changed.
     pub changed: Stamp,
-    /// When it last changed beyond the node's tolerance.
-    pub changed_beyond_tolerance: Stamp,
-    /// The output tolerant readers last saw change.
-    pub anchor: Option<V>,
+    /// When it last changed under the node's observation.
+    pub observed: Stamp,
     /// What its last evaluation read, in read order; none for an input.
     pub reads: Vec<SettledRead<K, G>>,
 }
@@ -74,11 +71,11 @@ pub enum SettledShape {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SettledRead<K, G: RegionLaw = NoRegions> {
     /// The output of `node`, which last changed at `seen` as the reader
-    /// sees it, exactly or within tolerance.
+    /// sees it, exactly or through its projection.
     Node {
         node: NodeId,
         seen: Stamp,
-        tolerant: bool,
+        observed: bool,
     },
     /// The row at `key`, stamped `seen` when read; `None` if absent.
     Row {
@@ -183,8 +180,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     shape: output.shape,
                     value: output.value.cloned(),
                     changed: output.changed,
-                    changed_beyond_tolerance: output.changed_beyond_tolerance,
-                    anchor: output.anchor.cloned(),
+                    observed: output.observed,
                     reads: output.reads.collect(),
                 })
                 .collect(),
@@ -288,8 +284,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             shape: self.shape(node),
             value: slot.value.as_ref(),
             changed: self.stamps(node).exact,
-            changed_beyond_tolerance: self.stamps(node).tolerant,
-            anchor: slot.anchor(),
+            observed: self.stamps(node).observed,
             reads,
         })
     }
@@ -299,11 +294,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             Dep::Node {
                 node,
                 seen,
-                tolerant,
+                observed,
             } => SettledRead::Node {
                 node: self.id(*node),
                 seen: *seen,
-                tolerant: *tolerant,
+                observed: *observed,
             },
             Dep::Row { source, key, seen } => SettledRead::Row {
                 source: SourceId::new(*source),

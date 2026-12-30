@@ -174,7 +174,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         Ok(request_changed)
     }
 
-    /// All three modes share output equality and tolerance. Availability
+    /// All three modes share output equality and projection. Availability
     /// is exact even if the value on either side is equal.
     pub(super) fn publish(
         &mut self,
@@ -186,21 +186,26 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         let change = Change {
             node,
             now: self.branch.revision,
-            within: self.schema.derived(node).and_then(|derived| derived.within),
+            same_observed: self
+                .schema
+                .derived(node)
+                .and_then(|derived| derived.same_observed),
             availability_changed,
         };
         let branch = &mut self.branch;
         if let (Some(slot), Some(hot)) = (branch.slots.get_mut(node), branch.hot.get_mut(node)) {
             let before = hot.stamps;
-            if let Some(beyond) = change.settle(slot, hot, &mut branch.scratch, value, report) {
+            if let Some(observation_changed) =
+                change.settle(slot, hot, &mut branch.scratch, value, report)
+            {
                 hot.brought.exact = false;
-                hot.brought.tolerant &= !beyond;
+                hot.brought.observed &= !observation_changed;
                 CrossingEvidence::publish(&mut slot.crossings);
                 self.push_moved(
                     node,
                     Restamped {
                         exact: before.exact == change.now,
-                        tolerant: beyond && before.tolerant == change.now,
+                        observed: observation_changed && before.observed == change.now,
                     },
                 );
             }
@@ -210,13 +215,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// Puts every dirty reader of `node`, whose output just moved, on the
     /// frontier. A stamp the change was due to move but that had already
     /// moved at this revision (a producer declared between commits) stays
-    /// put, so each reader reading through that stamp, exactly or within
-    /// tolerance, is owed a recomputation rather than trusting the stamp it
+    /// put, so each reader reading through that stamp, in full or by
+    /// projection, is owed a recomputation rather than trusting the stamp it
     /// saw. A reader the recomputation leaves equal is cut off as usual.
     pub(super) fn push_moved(&mut self, node: usize, restamped: Restamped) {
         let from = self.branch.frontier.len();
         self.push_dependents(node);
-        if !restamped.exact && !restamped.tolerant {
+        if !restamped.exact && !restamped.observed {
             return;
         }
         let mut at = from;
@@ -227,9 +232,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                     if at == 0 && self.read_role(reader, at) == super::ReadRole::Predicate {
                         return false;
                     }
-                    matches!(dep, Dep::Node { node: upstream, tolerant, .. }
+                    matches!(dep, Dep::Node { node: upstream, observed, .. }
                         if *upstream == node
-                            && if *tolerant { restamped.tolerant } else { restamped.exact })
+                            && if *observed { restamped.observed } else { restamped.exact })
                 })
             });
             if owed {
@@ -276,24 +281,20 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 #[derive(Clone, Copy)]
 pub(super) struct Restamped {
     pub(super) exact: bool,
-    pub(super) tolerant: bool,
+    pub(super) observed: bool,
 }
 
 /// A recomputed output of `node` arriving at revision `now`.
 struct Change<V> {
     node: usize,
     now: Stamp,
-    within: Option<fn(&V, &V) -> bool>,
+    same_observed: Option<fn(&V, &V) -> bool>,
     availability_changed: bool,
 }
 
-impl<V: Clone + PartialEq> Change<V> {
-    /// Takes the output into `slot` and its stamps into `hot`; `None` if the
-    /// output did not move, else whether it moved beyond the node's
-    /// tolerance. An equal output is cut off: its change stamps stand,
-    /// so nothing that read it re-evaluates. A change within the node's
-    /// tolerance moves only the exact stamp, so exact readers see it and
-    /// tolerant ones do not.
+impl<V: PartialEq> Change<V> {
+    /// None means full cutoff. Otherwise replace the value and report
+    /// whether its projection changed, even if its stamp was already current.
     fn settle<K, G: RegionLaw>(
         &self,
         slot: &mut Slot<K, V, G>,
@@ -303,36 +304,29 @@ impl<V: Clone + PartialEq> Change<V> {
         report: &mut SettleReport<V>,
     ) -> Option<bool> {
         let equal = !self.availability_changed && slot.evaluated && slot.value == value;
-        let within_tolerance = !equal
-            && !self.availability_changed
-            && match (self.within, slot.anchor(), &value) {
-                (Some(within), Some(anchor), Some(value)) => within(anchor, value),
-                _ => false,
-            };
+        let same_observed = equal
+            || (!self.availability_changed
+                && slot.evaluated
+                && matches!((self.same_observed, &slot.value, &value),
+                    (Some(same), Some(old), Some(new)) if same(old, new)));
         let previous = Stamps {
             exact: pack(hot.stamps.exact),
-            tolerant: pack(hot.stamps.tolerant),
+            observed: pack(hot.stamps.observed),
         };
-        let next = settle_stamps(previous, equal, within_tolerance, pack(self.now));
+        let next = settle_stamps(previous, equal, same_observed, pack(self.now));
         hot.stamps = ChangeStamps {
             exact: unpack(next.exact),
-            tolerant: unpack(next.tolerant),
+            observed: unpack(next.observed),
         };
         if equal {
             report.cut_off.push(NodeId::new(self.node, slot.generation));
             return None;
-        }
-        if self.within.is_some() && !within_tolerance {
-            let old = std::mem::replace(&mut slot.gates().anchor, value.clone());
-            if journal.journaling {
-                journal.keep_anchor(self.node, old);
-            }
         }
         let old = std::mem::replace(&mut slot.value, value);
         if journal.journaling {
             journal.keep_value(self.node, old);
         }
         report.changed.push(NodeId::new(self.node, slot.generation));
-        Some(!within_tolerance)
+        Some(!same_observed)
     }
 }

@@ -17,6 +17,7 @@ mod replayed_provenance;
 mod reused_answers;
 mod reused_probes;
 mod reused_scaling;
+mod scalar_cutoff;
 mod seal_work;
 mod settled_names;
 mod settled_stages;

@@ -141,12 +141,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             if let Dep::Node {
                 node: upstream,
                 seen,
-                tolerant,
+                observed,
             } = &*dep
             {
                 assert_eq!(
                     *seen,
-                    self.change_stamp(*upstream, *tolerant),
+                    self.change_stamp(*upstream, *observed),
                     "clean {node} reads {upstream} bound to a stale change"
                 );
             }

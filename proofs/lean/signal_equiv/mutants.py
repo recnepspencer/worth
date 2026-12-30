@@ -22,6 +22,8 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 # (label, file, production text (exactly once), mutant text)
 F = "SignalEquiv.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("projection: drop same-revision refresh", F, "previous || forced", "previous || false"),
+    ("projection: keep the old stamp", F, "if old = new then previous else now", "previous"),
     ("hidden causes consume the visible node budget", "SignalEquiv/Causal.lean",
      "  | fuel, none :: rest => filterCauses fuel rest",
      "  | fuel, none :: rest => filterCauses (fuel - 1) rest"),

@@ -127,7 +127,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     /// the reader. An async node's output is its result while it may be
     /// served, fresh or stale.
     pub fn get(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.node(node)
+        self.observe(node)?;
+        self.displayed(node)
     }
 
     /// What `node` serves now, which for an async node tells a loading or
@@ -138,8 +139,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         Ok(self.graph.served(node.index()))
     }
 
-    fn node(&mut self, node: NodeId) -> Result<&'g V, Pending> {
-        self.observe(node)?;
+    fn displayed(&mut self, node: NodeId) -> Result<&'g V, Pending> {
         let (value, held) = self
             .graph
             .displayed(node.index())
@@ -155,28 +155,33 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         self.graph
             .check(node)
             .map_err(|_| Pending(Wait::UnknownNode(node)))?;
-        self.observe_index(node.index())
+        self.observe_index(node.index(), false).map(drop)
     }
 
-    fn observe_index(&mut self, index: usize) -> Result<(), Pending> {
+    fn observe_index(&mut self, index: usize, observed: bool) -> Result<Stamp, Pending> {
         let graph = self.graph;
         if graph.branch.marks[index] {
             return Err(Pending(Wait::Blocked(index)));
         }
+        let seen = graph.change_stamp(index, observed);
         self.deps.push(Dep::Node {
             node: index,
-            seen: graph.change_stamp(index, false),
-            tolerant: false,
+            seen,
+            observed,
         });
-        Ok(())
+        Ok(seen)
     }
 
     /// Borrows the producing node's value before projection into a row.
+    /// Use only the projection declared by [`Signal::observed_by`](crate::Signal::observed_by).
     /// The caller must know that this key is produced. An unbound key
     /// has no node dependency and is not a read of the source row.
     pub fn producer_value(&mut self, source: SourceId, key: &K) -> Result<Option<&'g V>, Pending> {
         match self.source(source)?.producer_of(key) {
-            Some((node, _)) => self.get(self.graph.id(node)).map(Some),
+            Some((node, _)) => {
+                self.observe_index(node, self.graph.observes_projection(node))?;
+                self.displayed(self.graph.id(node)).map(Some)
+            }
             None => {
                 if let Some(missing) = &self.graph.branch.scratch.unbound {
                     missing
@@ -196,7 +201,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     ///
     /// A key a node [produces](crate::Signal::produces) is read from
     /// that node instead: the read waits while the producer is dirty and
-    /// re-evaluates the reader whenever its output changes.
+    /// re-evaluates the reader whenever its projected output changes.
     pub fn row(
         &mut self,
         source: SourceId,
@@ -231,8 +236,8 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
     /// The row `producer` makes now, read as a dependency on it; blocked
     /// while it is dirty, so a stale row is never read.
     fn produced(&mut self, producer: Producer) -> Result<Option<R>, Pending> {
-        self.observe_index(producer.0)?;
-        Ok(self.graph.produced_row(producer))
+        let seen = self.observe_index(producer.0, self.graph.observes_projection(producer.0))?;
+        Ok(self.graph.produced_row(producer, seen))
     }
 
     /// Calls `each` for every row in `range`, in key order, recording one
