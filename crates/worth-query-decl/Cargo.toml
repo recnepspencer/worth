@@ -19,6 +19,8 @@ worth-macros.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+part-model = { path = "tests/suite/model" }
+part-assembly = { path = "tests/suite/assembly" }
 proptest.workspace = true
 trybuild.workspace = true
 
