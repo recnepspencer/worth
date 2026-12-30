@@ -241,7 +241,7 @@ pub(super) fn compare(
                     return Ok(false);
                 }
             }
-            Read::Table { table, aspects }
+            Read::Table { table, aspects, .. }
             | Read::Index {
                 table,
                 projected: aspects,
@@ -251,9 +251,8 @@ pub(super) fn compare(
                 if !columns::include(lowered, *table, aspects, keys) {
                     return Ok(false);
                 }
-                // Coarsening can merge explicit outputs into a whole-table read.
-                if aspects.is_empty() && recorded.coarsening() != 0 {
-                    keys.extend(lowered.table_outputs(*table));
+                if let Read::Table { outputs, .. } = read {
+                    keys.extend(outputs);
                 }
             }
             Read::Output { row, aspect, .. } => columns
@@ -291,9 +290,12 @@ pub(super) fn compare(
                 relations.insert(*relation);
             }
             Read::Query {
-                selector, operands, ..
+                selector,
+                operands,
+                projected,
+                ..
             } => predicates
-                .entry(Probe::Query(selector))
+                .entry(Probe::Query(selector, projected))
                 .or_default()
                 .push(operands),
             Read::Area {
@@ -302,7 +304,7 @@ pub(super) fn compare(
                 projected,
                 ..
             } => predicates
-                .entry(Probe::Spatial(index, Some(projected)))
+                .entry(Probe::Spatial(index, projected))
                 .or_default()
                 .push(operands),
             Read::Coverage {

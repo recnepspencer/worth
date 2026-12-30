@@ -326,18 +326,14 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
         }
         catalog.row(producer.name(), row)?;
     }
-    if let Some(memo) = producer.memo_footprint() {
-        for field in memo.fields() {
-            if !producer.read_set().contains(&field.row()) {
-                return Err(Error::invalid(
-                    producer.name(),
-                    format!(
-                        "its memo footprint names a field of `{}`, which it does not read",
-                        field.row()
-                    ),
-                ));
-            }
-        }
+    if let Some(field) = producer.undeclared_memo_field() {
+        return Err(Error::invalid(
+            producer.name(),
+            format!(
+                "its memo footprint names a field of `{}`, which it does not read",
+                field.row()
+            ),
+        ));
     }
     for &partner in producer.coupled_with() {
         let coupled = catalog

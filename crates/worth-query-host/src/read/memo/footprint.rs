@@ -33,8 +33,9 @@ pub struct Reading<'a> {
 impl<'a> Reading<'a> {
     /// Tracks the named rows for both [`PinnedSnapshot::produce`] and
     /// [`Home::produce_persisted`](crate::Home::produce_persisted).
-    /// Include every row the producer reads directly through [`Confined`].
-    /// An empty slice permits no direct row reads.
+    /// Each seed observes presence and disclosure. Its authored fields
+    /// become dependencies as the producer reads them. An empty slice
+    /// permits no direct row reads unless dynamic reads are enabled.
     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
         Self {
             nested_trace: false,
@@ -50,7 +51,7 @@ impl<'a> Reading<'a> {
 
     /// Tracks visible edges in either direction at these owners and the
     /// rows projected through them. Owners may also be read directly.
-    /// Pass the declaration (for example, `Link::RELATION`). Supply
+    /// Pass the declaration (for example, `Link::RELATION`).
     /// ID-only reads are always available on admitted endpoints. A field
     /// footprint restricts projected neighbors to its declared fields. Pass
     /// additional recipe inputs with [`Self::inputs`].
@@ -94,8 +95,8 @@ impl<'a> Reading<'a> {
         Self::for_rows(inputs, &[])
     }
 
-    /// A reading of `inputs` over every entity its producer declares it
-    /// reads: any change to one of those tables moves it.
+    /// Admit all declared rows. Without a field ceiling, subscribe to all
+    /// authored fields and declared relations across those tables.
     pub fn whole_tables(inputs: &'a [u8]) -> Self {
         Self {
             rows: None,
@@ -142,8 +143,8 @@ pub struct Confined<'s, P> {
 impl<P> Confined<'_, P> {
     /// Refuses a read of `row` outside the footprint: an entity the
     /// producer does not declare, a row the reading did not name, or a
-    /// read of more than one field under a declared field footprint.
-    pub(super) fn admit(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
+    /// full row under a field ceiling.
+    pub(super) fn admit(&self, row: &'static str, entity: EntityId) -> Result<(), Error> {
         if self.fields.is_some() {
             return Err(Error::OutsideFootprint {
                 reading: self.reading,
@@ -153,17 +154,26 @@ impl<P> Confined<'_, P> {
         self.admit_row(row, entity)
     }
 
-    pub(super) fn admit_row(
-        &self,
-        row: &'static str,
-        entity: Option<EntityId>,
-    ) -> Result<(), Error> {
-        let named = match (self.rows, entity) {
-            (None, _) => true,
-            (Some(rows), Some(entity)) => rows.binary_search(&entity).is_ok(),
-            (Some(_), None) => false,
-        };
+    pub(super) fn admit_row(&self, row: &'static str, entity: EntityId) -> Result<(), Error> {
+        let named = self.dynamic
+            || self
+                .rows
+                .is_none_or(|rows| rows.binary_search(&entity).is_ok());
         self.admit_source(row, named)
+    }
+
+    pub(super) fn admit_fields(&self, row: &'static str, indices: &[usize]) -> Result<(), Error> {
+        if let Some(fields) = self.fields
+            && !indices
+                .iter()
+                .all(|&i| fields.iter().any(|f| f.row() == row && f.index() == i))
+        {
+            return Err(Error::OutsideFootprint {
+                reading: self.reading,
+                row,
+            });
+        }
+        Ok(())
     }
 
     pub(super) fn admit_query(&self, row: &'static str) -> Result<(), Error> {
@@ -189,8 +199,8 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit(E::ROW_NAME, Some(id.id()))?;
-            self.record_row(id.id());
+            self.admit(E::ROW_NAME, id.id())?;
+            self.observe_whole(id.id());
             self.snapshot.get(id)
         })
     }
@@ -201,8 +211,8 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit(E::ROW_NAME, Some(id.id()))?;
-            self.record_row(id.id());
+            self.admit(E::ROW_NAME, id.id())?;
+            self.observe_whole(id.id());
             self.snapshot.row(id)
         })
     }
@@ -213,8 +223,8 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit(E::ROW_NAME, Some(id.id()))?;
-            self.record_row(id.id());
+            self.admit(E::ROW_NAME, id.id())?;
+            self.observe_whole(id.id());
             self.snapshot.view(id)
         })
     }
@@ -224,13 +234,24 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit(E::ROW_NAME, Some(id.id()))?;
+            self.observe_fields(id.id(), &[])?;
             self.snapshot.exists(id)
         })
     }
 
-    /// Project only declared rows. A field-only footprint cannot observe
-    /// whether a row with all projected fields absent exists.
+    /// Project the selected fields of a seeded or dynamically discovered row.
+    /// Missing and withheld results have the same meaning as on the pin.
+    pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+    where
+        P: Declares<Entity, M::Of>,
+    {
+        self.call.read(|| {
+            self.observe_fields(id.id(), M::FIELDS)?;
+            self.snapshot.project::<M>(id)
+        })
+    }
+
+    /// Track every requested identity, including those omitted from the result.
     pub fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
@@ -239,9 +260,10 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, M::Of>,
     {
         self.call.read(|| {
+            self.admit_source(M::Of::ROW_NAME, true)?;
+            self.admit_fields(M::Of::ROW_NAME, M::FIELDS)?;
             for id in refs {
-                self.admit(M::Of::ROW_NAME, Some(id.id()))?;
-                self.record(id.id(), M::FIELDS.iter().copied());
+                self.observe_fields(id.id(), M::FIELDS)?;
             }
             self.snapshot.project_many::<M>(refs)
         })
