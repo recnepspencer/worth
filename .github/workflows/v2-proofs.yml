@@ -492,7 +492,7 @@ jobs:
           witness proofs/quint/jobs/external_admission.qnt Admission witnessUndoThenRetryDeduplicated --samples 20000 --steps 16 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Admission witnessStaleWebhookSuperseded --samples 20000 --steps 16 --verify 4
           check proofs/quint/jobs/external_admission.qnt Staged StagedSafe --samples 50000 --steps 20 --verify 8 --invariants-after
-          witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 200000 --steps 20 --verify 7
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 0 --verify 7
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCapBackpressure --samples 20000 --steps 20 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCrashBetweenCommitsRecovered --samples 0 --verify 9
           refute proofs/quint/jobs/external_admission.qnt NoQuorum QuarantinedNeverTouchesMainWithoutQuorum --verify 7
