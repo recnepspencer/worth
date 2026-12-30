@@ -255,9 +255,7 @@ fn check_all(
         crate::rows::SystemCluster::Directory.id(),
     );
     draft.scan(&directory, |key, _| entities.push(key.entity()))?;
-    for &entity in &entities {
-        links::check_source(schema, draft, entity)?;
-    }
+    links::check_sources(schema, draft, entities.iter().copied())?;
     let mut edges = Vec::new();
     let out = crate::rows::RowKey::cluster_range(
         Scope::Branch,

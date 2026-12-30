@@ -119,16 +119,12 @@ pub fn try_open(
             let n = r.field(id, Issue::NUMBER)?;
             let count = r.field(id, Issue::COUNT)?;
             let bound = r.field(id, Issue::BOUND)?;
+            let target = rows.target::<Lot>(Number(n))?;
             for i in 0..count {
-                let lot = if bound {
-                    Some(rows.target::<Lot>(Number(n))?.into())
-                } else {
-                    None
-                };
+                let lot = bound.then(|| target.clone().into());
                 let p = rows.put(Number(i), NewPosting { lot, units: 2 })?;
                 if !bound {
-                    let target = rows.target::<Lot>(Number(n))?;
-                    rows.link::<Reserved>(p.into(), target.into())?;
+                    rows.link::<Reserved>(p.into(), target.clone().into())?;
                 }
             }
             Ok(n)

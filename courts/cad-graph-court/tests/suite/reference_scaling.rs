@@ -10,15 +10,17 @@ use std::sync::{
 use world::*;
 use worth_query_host::{
     Ability, Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
-    ReferenceBreach, Rights, Run, ScopeKey, Timestamp, MAIN,
+    ReferenceBreach, Rights, Run, ScopeKey, StoreConfig, Timestamp, MAIN,
 };
 
 #[test]
 fn one_withdrawal_among_a_hundred_thousand_postings() {
     let disk = RamDisk::new();
     let config = || {
-        HomeConfig::new(
-            HomeId::from_bytes([17; 16]),
+        // RamDisk copies the entire active log segment at every sync.
+        // Keep that setup cost bounded while posting the unrelated rows.
+        HomeConfig::from_store(
+            StoreConfig::new(HomeId::from_bytes([17; 16])).with_segment_bytes(1 << 20),
             Arc::new(ManualClock::new(Timestamp::from_unix_micros(5))),
             CursorKey::new([42; 32]),
         )

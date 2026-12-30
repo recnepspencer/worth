@@ -13,6 +13,31 @@ use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_value::InlineBytes;
+
+/// A run of references from one writer often names a single target.
+/// Keep just the last exact lookup for this writer and read phase. The
+/// first read fences the claim bucket and the full ownership key.
+struct LastTarget<T>(Option<(TableId, InlineBytes, T)>);
+
+impl<T: Copy> LastTarget<T> {
+    fn resolve(
+        &mut self,
+        table: TableId,
+        key: &InlineBytes,
+        read: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if let Some((prior, address, value)) = &self.0
+            && *prior == table
+            && address == key
+        {
+            return Ok(*value);
+        }
+        let value = read()?;
+        self.0 = Some((table, key.clone(), value));
+        Ok(value)
+    }
+}
 
 #[derive(Clone)]
 pub(in crate::commit) struct Batch {
@@ -327,6 +352,7 @@ impl Cohort {
         let mut missing = Vec::new();
         for (&writer, batch) in &self.batches {
             let mut opening = links::Opening::default();
+            let mut last = LastTarget(None);
             let (_, decl) = schema
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing emitter"))?;
@@ -360,21 +386,24 @@ impl Cohort {
                             false
                         } else if arrivals.contains_key(&(batch.owner, table, key)) {
                             true
-                        } else if let Some(child) = address_holder(
-                            &schema,
-                            &mut tx.rows,
-                            batch.at,
-                            batch.owner,
-                            table,
-                            key,
-                        )? {
-                            let subject = source(tx, child)?
-                                .ok_or(Error::Corrupt("missing holder source"))?
-                                .subject;
-                            let prior = ownership(subject, output);
-                            !self.replacing(prior)
                         } else {
-                            false
+                            last.resolve(table, key, || {
+                                let Some(child) = address_holder(
+                                    &schema,
+                                    &mut tx.rows,
+                                    batch.at,
+                                    batch.owner,
+                                    table,
+                                    key,
+                                )?
+                                else {
+                                    return Ok(false);
+                                };
+                                let subject = source(tx, child)?
+                                    .ok_or(Error::Corrupt("missing holder source"))?
+                                    .subject;
+                                Ok(!self.replacing(ownership(subject, output)))
+                            })?
                         };
                         decisions =
                             admit_references(decisions, index, usize::from(present), running);
@@ -470,20 +499,22 @@ impl Cohort {
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing writer"))?;
             let current = previous(tx, writer)?;
-            let mut lookup =
-                |draft: &mut crate::rows::Draft, table, key: &worth_value::InlineBytes| {
-                    if requests.is_multiple_of(1024) {
-                        work.checkpoint()?;
-                    }
-                    requests += 1;
+            let mut last = LastTarget(None);
+            let mut lookup = |draft: &mut crate::rows::Draft, table, key: &InlineBytes| {
+                if requests.is_multiple_of(1024) {
+                    work.checkpoint()?;
+                }
+                requests += 1;
+                let holder = last.resolve(table, key, || {
                     let Some(at) = locate(draft, writer.entity())? else {
                         return Err(Error::Corrupt("unplaced writer"));
                     };
-                    let holder = address_holder(&schema, draft, at, owner, table, key)?;
-                    admission =
-                        admit_references(admission, requests, usize::from(holder.is_some()), false);
-                    Ok(holder)
-                };
+                    address_holder(&schema, draft, at, owner, table, key)
+                })?;
+                admission =
+                    admit_references(admission, requests, usize::from(holder.is_some()), false);
+                Ok(holder)
+            };
             let diff = links::resolve(
                 (&schema, &mut tx.rows),
                 decl,
