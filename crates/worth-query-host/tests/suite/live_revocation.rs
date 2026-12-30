@@ -476,7 +476,7 @@ fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
             assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
             assert!(d.shown().is_none());
             let next = offered(&mut d);
-            assert_ne!(next.shown().view(), held.shown().view());
+            assert_eq!(d.accept(held).unwrap(), Accepted::Superseded);
             assert_eq!(
                 next.shown().pin().view(row).unwrap().cost,
                 Disclosed::Withheld

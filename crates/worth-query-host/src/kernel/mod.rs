@@ -19,6 +19,8 @@ mod verus_macros;
 
 mod child_cutoff;
 pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
+mod display;
+pub(crate) use display::{can_carry, can_serve, same_question};
 mod frozen;
 mod pacer_kernel;
 mod review;

@@ -135,10 +135,10 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, Gap, Incomplete,
-    MemoWriter, NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot,
-    ProduceError, Reading, RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown,
-    SnapshotRead, Standing, ViewKey, Walk, WalkRelation,
+    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer,
+    DisplayQuestion, Gap, Incomplete, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch,
+    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, RetiredAnswer,
+    ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
 };
 pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
@@ -212,9 +212,9 @@ pub use worth_relational::{
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
-    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, JobEnd, JobStanding,
-    JobTicket, LatestJob, MissedTicks, NodeId, Obligation, ObligationPool, ObligationTicket,
-    RetryLimit, RetryPolicy, Serving, SharedWindow, Signal, Temporal, Tick, TickSpan, Wakes,
+    Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, MissedTicks, NodeId,
+    Obligation, ObligationPool, ObligationTicket, RetryLimit, RetryPolicy, Serving, SharedWindow,
+    Signal, Temporal, Tick, TickSpan, Wakes,
 };
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,

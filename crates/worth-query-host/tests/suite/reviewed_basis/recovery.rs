@@ -127,3 +127,90 @@ fn neither_reusing_the_home_secret_nor_reusing_the_home_id_transfers_a_review() 
         ));
     }
 }
+
+#[test]
+fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() {
+    use super::super::{
+        directory_open::in_directory,
+        fixture::{entrant, VIEWER},
+    };
+    use worth_query_host::{
+        BackupArchive, BackupRequest, DirectoryMode, Disclosed, RecoveryLimits,
+    };
+    in_directory("reviewed-publication", |path| {
+        let (home, editor) = editor_home();
+        let viewer = principal(&home, "viewer", VIEWER);
+        let supplier = entrant(&home, "supplier");
+        let shown = editor.durable_shown().unwrap();
+        let token = shown.review_token().unwrap();
+        let key = RunKey::unbounded([31; 32]).with_request([17; 32]);
+        let (row, _) = editor
+            .act_reviewed::<ApplyBatch, _>(shown.head(), key, editor.principal(), None, |draft| {
+                draft.insert(part("reviewed", 17, 2))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let head = editor.pin().unwrap().commit();
+        let request = BackupRequest {
+            attempt: [3; 32],
+            deployment: [4; 32],
+            limits: RecoveryLimits::default(),
+        };
+        let mut archive = BackupArchive::create(path).unwrap();
+        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        assert_eq!(receipt.cut.main, head);
+        let review = editor.decode_reviewed_head(&token).unwrap();
+        assert!(matches!(
+            editor.act_reviewed::<ApplyBatch, ()>(
+                &review,
+                key,
+                editor.principal(),
+                None,
+                |_| panic!("repeated publication"),
+            ),
+            Ok(Acted::Replayed { .. })
+        ));
+        drop((shown, editor, archive));
+        home.close().unwrap();
+        let archive = BackupArchive::open(path).unwrap();
+        let base = archive.verify(receipt.id, request.limits).unwrap();
+        let release = Home::<Cad>::builder(RamMedia::new(&RamDisk::new()), config())
+            .installed_release(request.deployment)
+            .unwrap();
+        assert_eq!(
+            base.inspect(&release, request.limits).unwrap().cut,
+            receipt.cut
+        );
+        let child = path.with_extension("child");
+        let later = clock();
+        later.advance(std::time::Duration::from_secs(30)).unwrap();
+        let builder = |mode| {
+            Home::<Cad>::directory(
+                &child,
+                mode,
+                HomeConfig::new(
+                    HomeId::from_bytes([55; 16]),
+                    later.clone(),
+                    CursorKey::new([9; 32]),
+                )
+                .action_issuer::<Invoice, _>(issuer()),
+            )
+            .recovery_source(HOME, request.deployment)
+        };
+        let (restored, report) = builder(DirectoryMode::CreateOnly)
+            .restore_isolated(base)
+            .unwrap();
+        assert_eq!(report.prefix.main_head, head);
+        restored.close().unwrap();
+        let reopened = builder(DirectoryMode::ExistingOnly)
+            .open_isolated()
+            .unwrap();
+        let pin = reopened.inspect(viewer).unwrap();
+        assert_eq!(pin.commit(), head);
+        let visible = pin.view(row).unwrap();
+        assert_eq!((visible.x, visible.cost), (17, Disclosed::Withheld));
+        assert!(!reopened.inspect(supplier).unwrap().exists(row).unwrap());
+        drop(pin);
+        reopened.close().unwrap();
+    });
+}

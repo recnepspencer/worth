@@ -9,6 +9,8 @@ pub use approved_case::{AnswerRef, CaseOutput};
 mod asked;
 mod compute;
 mod dependencies;
+mod display;
+pub use display::{DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket};
 mod dynamic;
 mod evidence;
 mod failure;

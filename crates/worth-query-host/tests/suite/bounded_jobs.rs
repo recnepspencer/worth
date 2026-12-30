@@ -152,14 +152,15 @@ fn detached_work_settles_and_cannot_hide_a_stop() {
 
 #[test]
 fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
-    use worth_query_host::{LatestJob, Tick};
+    use worth_query_host::DisplayQuestion;
     let (_home, session) = editor_under(budget(10, 64));
-    let shown = session.pin().unwrap();
-    let mut jobs = LatestJob::<_, u8>::new();
+    let row = super::live_queries::insert(&session, "held", 1);
+    let shown = session.durable_shown().unwrap();
+    let mut jobs = DisplayQuestion::<super::fixture::PartCount>::new();
     let mut launched = None;
-    jobs.want(Tick::new(0), shown.commit(), |ticket, stop| {
-        launched = Some((ticket, shown.compute_job(budget(5, 64), stop).unwrap()));
-        Ok::<_, worth_query_host::SignalError>(())
+    jobs.want(&shown, row, |ticket, _, stop| {
+        launched = Some((ticket, shown.pin().compute_job(budget(5, 64), stop)?));
+        Ok(())
     })
     .unwrap();
     let (_, job) = launched.unwrap();

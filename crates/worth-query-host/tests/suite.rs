@@ -81,6 +81,7 @@ mod suite {
     mod directory_open;
     mod disclosure_twins;
     mod display_history;
+    mod display_question;
     mod durable_heads;
     mod durable_leases;
     mod edit_ordered;

@@ -34,7 +34,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 149] = [
+const CHECK_ONLY_UI_FILES: [&str; 150] = [
     "approval_declarations.rs",
     "approval_case_output.rs",
     "approval_evidence.rs",
@@ -105,6 +105,7 @@ const CHECK_ONLY_UI_FILES: [&str; 149] = [
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
+    "display_binding.rs",
     "job_without_stop.rs",
     "entry_without_lease.rs",
     "lease_cloned.rs",

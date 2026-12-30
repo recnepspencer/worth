@@ -1610,6 +1610,13 @@ order, committed holders and links with real host edits.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
+- `DisplayQuestion<Q>` prepares the worker input on the shown pin through
+  a confined fresh producer. The host compares recorded observations
+  between offers under the same subject and disclosure posture. A carried
+  claim reattaches its witnesses and deadlines to the new offer. Changed
+  inputs drop the obligation and cancel the worker. The signal pool
+  checks the attempt on completion, and the host checks the exact pin and
+  releases the answer under current authority at the deadline fence.
 - Reviewed actions take a `ReviewedHead` from `Shown::head`. Current authority
   gates lookup of a keyed receipt scoped to the branch and reader. Matching
   requests replay before comparing the live head. A changed request conflicts.

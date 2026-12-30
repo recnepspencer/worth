@@ -1,6 +1,6 @@
-use worth_query_host::{JobEnd, JobTicket, LatestJob, Tick};
+use worth_query_host::{DisplayProducer, JobTicket};
 
-fn finish(jobs: &mut LatestJob<u8,u8>, ticket: JobTicket) {
-    jobs.finish(Tick::new(0), ticket.clone(), JobEnd::Answered(1)).unwrap();
+fn duplicate<Q: DisplayProducer>(ticket: JobTicket<Q>) {
+    let _ = ticket.clone();
 }
 fn main() {}

@@ -143,7 +143,7 @@ fn disclosed_meet_wakes_once_then_withdraws_at_the_grant_boundary() {
     let mut display = home.session(reader).unwrap().live_display().unwrap();
     let first = offered(&mut display);
     let token = *first.shown().head();
-    let key = first.shown().view().clone();
+    let prior = first.shown().as_of();
     let pin = first.shown().pin().clone();
     assert_eq!(pin.row(later).unwrap().price, 2);
     assert_eq!(pin.row(early).unwrap().price, 1);
@@ -153,7 +153,7 @@ fn disclosed_meet_wakes_once_then_withdraws_at_the_grant_boundary() {
     time.advance(Duration::from_micros(2)).unwrap();
     let next = offered(&mut display);
     assert_eq!(*next.shown().head(), token);
-    assert_ne!(next.shown().view(), &key);
+    assert_ne!(next.shown().as_of(), prior);
     assert_eq!(next.shown().as_of(), at(2));
     assert_eq!(next.shown().pin().row(early).unwrap().price, 1);
     assert_eq!(display.accept(next).unwrap(), Accepted::Shown);
@@ -776,4 +776,102 @@ fn rollback() -> bool {
     assert_eq!(home.governance().protection(MAIN).unwrap(), original);
     rely(&s, row, || {}).unwrap();
     refused.is_ok()
+}
+
+impl worth_query_host::DisplayProducer for Price {
+    type Program = Orders;
+    type Subject = Quote;
+    type Answer = u64;
+
+    fn read(reads: &worth_query_host::Confined<'_, Orders>, row: Row) -> Result<u64, Error> {
+        Ok(reads.field(row, Quote::PRICE)?.present().unwrap())
+    }
+}
+
+#[test]
+fn display_question_rearms_a_carried_deadline_and_expires_once() {
+    use worth_query_host::{DisplayQuestion, JobEnd, JobStanding};
+    let (time, _home, s) = world();
+    let row = quote(&s, 8, Some(at(2)));
+    let mut d = s.live_display().unwrap();
+    let mut q = DisplayQuestion::<Price>::new();
+    let first = offered(&mut d);
+    let mut launched = None;
+    q.want(first.shown(), row, |ticket, price, stop| {
+        launched = Some((ticket, price, stop));
+        Ok(())
+    })
+    .unwrap();
+    let (ticket, price, stop) = launched.unwrap();
+    q.finish(ticket, JobEnd::Answered(price)).unwrap();
+    assert_eq!(d.accept(first).unwrap(), Accepted::Shown);
+    quote(&s, 9, Some(at(1)));
+    let next = offered(&mut d);
+    q.want(next.shown(), row, |_, _, _| panic!("restarted"))
+        .unwrap();
+    assert_eq!(d.accept(next).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(at(2)));
+    assert_eq!(
+        q.standing(d.shown().unwrap()).unwrap(),
+        Some(JobStanding::Answered(&8))
+    );
+    time.advance(Duration::from_micros(2)).unwrap();
+    assert_eq!(q.standing(d.shown().unwrap()).unwrap(), None);
+    let expired = offered(&mut d);
+    q.want(expired.shown(), row, |_, _, _| Ok(())).unwrap();
+    assert!(stop.is_cancelled());
+    assert_eq!(
+        q.standing(expired.shown()).unwrap(),
+        Some(JobStanding::Running)
+    );
+    assert_eq!(d.accept(expired).unwrap(), Accepted::Shown);
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}
+
+#[test]
+fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
+    use worth_query_host::{DisplayQuestion, JobStanding};
+    let (time, _home, s) = world();
+    let row = quote(&s, 8, Some(at(2)));
+    let mut d = s.live_display().unwrap();
+    let mut held = DisplayQuestion::<Price>::new();
+    let mut late = DisplayQuestion::<Price>::new();
+    let first = offered(&mut d);
+    let mut launched = None;
+    held.want(first.shown(), row, |ticket, _, stop| {
+        launched = Some((ticket, stop));
+        Ok(())
+    })
+    .unwrap();
+    let (_ticket, stop) = launched.unwrap();
+    drop(first);
+    time.advance(Duration::from_micros(2)).unwrap();
+    // Nothing was accepted, so the retry keeps the sample taken before expiry.
+    let retry = offered(&mut d);
+    assert!(retry.shown().as_of() < at(2));
+    held.want(retry.shown(), row, |_, _, _| panic!("restarted"))
+        .unwrap();
+    late.want(retry.shown(), row, |_, _, _| Ok(())).unwrap();
+    assert!(!stop.is_cancelled());
+    for q in [&held, &late] {
+        assert_eq!(q.standing(retry.shown()).unwrap(), None);
+    }
+    assert_eq!(d.accept(retry).unwrap(), Accepted::Superseded);
+    let renewed = offered(&mut d);
+    assert_eq!(renewed.shown().as_of(), at(2));
+    let mut fresh = 0;
+    held.want(renewed.shown(), row, |_, price, _| {
+        fresh += 1;
+        assert_eq!(price, 8);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fresh, 1);
+    assert!(stop.is_cancelled());
+    assert_eq!(d.accept(renewed).unwrap(), Accepted::Shown);
+    assert_eq!(
+        held.standing(d.shown().unwrap()).unwrap(),
+        Some(JobStanding::Running)
+    );
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }

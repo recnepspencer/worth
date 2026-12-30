@@ -1,7 +1,7 @@
 {
   "imports": [
     "ShownSnapshot",
-    "LatestJob"
+    "DisplayQuestion"
   ],
   "theorems": [
     {
@@ -61,12 +61,12 @@
       "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in (prior {} [⟨{commit := 9}, true, false⟩]).last.commit = 0 ∧ poll {} [⟨{version := 2}, true, false⟩] 0 none = .offered ∧ poll {} [⟨{commit := 2}, false, false⟩] 0 none = .quiet"
     },
     {
-      "name": "LatestJob.current_key",
-      "type": "open LatestJob in ∀ {α : Type} [DecidableEq α] (wanted reply : Claim α) (result : Option Nat) (v : Nat) (served : standing wanted reply result = some v), reply = wanted ∧ result = some v"
+      "name": "DisplayQuestion.current_key",
+      "type": "open DisplayQuestion in ∀ {α : Type} [DecidableEq α] (wanted reply : Claim α) (result : Option Nat) (v : Nat) (served : standing wanted reply result = some v), reply = wanted ∧ result = some v"
     },
     {
-      "name": "LatestJob.superseded_replies",
-      "type": "open LatestJob in standing ⟨2,4,3⟩ ⟨2,4,1⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨2,5,3⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨1,4,3⟩ (some 8) = none"
+      "name": "DisplayQuestion.superseded_replies",
+      "type": "open DisplayQuestion in standing ⟨2,4,3⟩ ⟨2,4,1⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨2,5,3⟩ (some 8) = none ∧ standing ⟨2,4,3⟩ ⟨1,4,3⟩ (some 8) = none"
     },
     {
       "name": "ShownSnapshot.disclosure_witness",
@@ -111,6 +111,18 @@
     {
       "name": "ShownSnapshot.reviewed_conforms",
       "type": "open ShownSnapshot in reviewedTrace = reviewedVector"
+    },
+    {
+      "name": "ShownSnapshot.carried_question_is_unchanged",
+      "type": "open ShownSnapshot in ∀ (observe : Inputs → Nat → List Nat) (old next : State) (s q k : Nat) (timely : Bool), (transfer observe old next s q k timely).launch = k → s = q ∧ old.rights = next.rights ∧ timely ∧ observe old.inputs s = observe next.inputs q"
+    },
+    {
+      "name": "ShownSnapshot.shown_answer_belongs_to_shown_view",
+      "type": "open ShownSnapshot in ∀ (observe : Inputs → Nat → List Nat) (old next : State) (s q k v : Nat) (timely : Bool) (work : List Nat → Nat), DisplayQuestion.standing (transfer observe old next s q k timely) ⟨next, q, k⟩ (some (work (observe old.inputs s))) = some v → s = q ∧ old.rights = next.rights ∧ timely ∧ work (observe next.inputs q) = v"
+    },
+    {
+      "name": "ShownSnapshot.carry_conforms",
+      "type": "open ShownSnapshot in carryTrace = carryVector"
     }
   ],
   "allowed_axioms": []

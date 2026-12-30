@@ -7,10 +7,12 @@
 //! sync plugin, which writes no line at all.
 use worth_jobs::{InboxStatus, PluginHost};
 use worth_query_decl::BoundedString;
-use worth_query_host::{BranchId, HomeWorker, RefusalKind, Run};
+use worth_query_host::{
+    Acted, BranchId, FreshAuthProof, HomeWorker, RefusalKind, ReviewedHead, Run, RunKey, Session,
+};
 use worth_workshop::{
-    line_key, line_ref, line_scope, order_ref, order_scope, DraftOrder, Error, PoLine, PriceEvent,
-    RevisePrice, SupplierPrice, Workshop,
+    line_key, line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftOrder, Error, PoLine,
+    PriceEvent, RevisePrice, SupplierPrice, Workshop,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -55,6 +57,24 @@ fn gated(refusal: &worth_query_host::Error) -> bool {
 /// Whether `refusal` is `MAIN`'s price gate, refusing for `reason`.
 fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
     refusal.kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
+}
+
+fn accept_bolts(
+    buyer: &Session<Workshop>,
+    reviewed: &ReviewedHead,
+    key: RunKey,
+    price: i64,
+    proof: Option<&FreshAuthProof>,
+) -> Result<Acted<()>, worth_query_host::Error> {
+    let line = line_ref(BOLTS.0, BOLTS.1);
+    let acceptance = AcceptPrice { price };
+    buyer.act_reviewed::<AcceptPrice, _>(
+        reviewed,
+        key.with_request(acceptance.request()),
+        line.id(),
+        proof,
+        |d| d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, acceptance.price),
+    )
 }
 
 /// Whether `refusal` is `MAIN`'s gate refusing a line outside the lines'
@@ -107,16 +127,34 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
         "nor lands its own"
     );
     // Standing behind it takes a step-up, which is spent once.
-    let unproven = w.desk.accept_price(&buyer, BOLTS, QUOTED, None);
-    assert!(
-        matches!(&unproven, Err(Error::Home(e)) if matches!(**e, worth_query_host::Error::StepUpRequired(_)))
-    );
+    let shown = buyer.durable_shown()?;
+    let saved = shown.review_token()?;
+    let key = RunKey::unbounded([18; 32]);
+    let unproven = accept_bolts(&buyer, shown.head(), key, QUOTED, None);
+    assert!(matches!(
+        &unproven,
+        Err(worth_query_host::Error::StepUpRequired(_))
+    ));
     let proof = w.step_up(BOLTS)?;
-    w.desk.accept_price(&buyer, BOLTS, QUOTED, Some(&proof))?;
-    assert!(w
-        .desk
-        .accept_price(&buyer, BOLTS, QUOTED, Some(&proof))
-        .is_err());
+    let (_, committed) =
+        accept_bolts(&buyer, shown.head(), key, QUOTED, Some(&proof))?.executed()?;
+    drop(shown);
+    let reviewed = buyer.decode_reviewed_head(&saved)?;
+    // Current step-up authorization precedes receipt lookup.
+    let fresh = w.step_up(BOLTS)?;
+    let retry = |price| accept_bolts(&buyer, &reviewed, key, price, Some(&fresh));
+    assert!(matches!(retry(QUOTED)?, Acted::Replayed { stamp, .. } if stamp == committed.stamp()));
+    assert!(matches!(retry(QUOTED + 1)?, Acted::Conflict));
+    // A fresh request still needs an unspent step-up.
+    let next = buyer.durable_shown()?;
+    assert!(accept_bolts(
+        &buyer,
+        next.head(),
+        RunKey::unbounded([19; 32]),
+        QUOTED,
+        Some(&proof)
+    )
+    .is_err());
     assert_eq!(bolt(&w)?, (BOLT_PRICE, QUOTED));
     // MAIN moved, so the buyer reviews and approves again.
     let review = w.desk.review(&buyer, intake)?;
@@ -137,8 +175,23 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let mut w = World::open()?;
     let (_worker, intake) = quarantined(&w)?;
     let buyer = w.buyer_session()?;
+    let stale = buyer.durable_shown()?;
+    w.draft(ORDER + 1)?;
     let proof = w.step_up(BOLTS)?;
-    w.desk.accept_price(&buyer, BOLTS, 130, Some(&proof))?;
+    let key = RunKey::unbounded([21; 32]);
+    let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
+    assert!(matches!(
+        moved,
+        Err(worth_query_host::Error::HeadMoved { .. })
+    ));
+    accept_bolts(
+        &buyer,
+        buyer.durable_shown()?.head(),
+        key,
+        130,
+        Some(&proof),
+    )?
+    .executed()?;
     w.desk.revise_price(&buyer, BOLTS, 130)?;
     let review = w.desk.review(&buyer, intake)?;
     let conflicts = review.conflicts().len() + review.field_conflicts().len();
@@ -173,7 +226,14 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE));
     // Once the buyer steps up to approve it, the revision lands.
     let proof = w.step_up(BOLTS)?;
-    w.desk.accept_price(&buyer, BOLTS, QUOTED, Some(&proof))?;
+    accept_bolts(
+        &buyer,
+        buyer.durable_shown()?.head(),
+        RunKey::unbounded([21; 32]),
+        QUOTED,
+        Some(&proof),
+    )?
+    .executed()?;
     w.desk.revise_price(&buyer, BOLTS, QUOTED)?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     Ok(())
