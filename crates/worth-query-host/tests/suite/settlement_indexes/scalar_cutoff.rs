@@ -194,11 +194,14 @@ fn scratch(inputs: &[Inputs]) -> Result<(Session<Calendar>, Vec<Subject>), Error
     Ok((session, subjects))
 }
 
-#[test]
-fn two_thousand_seeded_edit_sequences_match_fresh_homes() -> Result<(), Error> {
-    // Batch independent owner partitions to amortize opening a scratch Home.
-    for base in (0..2000).step_by(50) {
-        let mut inputs = (base..base + 50)
+// Each batch has independent owners and its own Homes. Let the test runner
+// schedule the four batches separately so each has its own timeout.
+mod two_thousand_seeded_edit_sequences_match_fresh_homes {
+    use super::*;
+
+    fn compare(seeds: std::ops::Range<u64>) -> Result<(), Error> {
+        let mut inputs = seeds
+            .clone()
             .map(|seed| Inputs {
                 seed,
                 label: seed + 1,
@@ -234,7 +237,7 @@ fn two_thousand_seeded_edit_sequences_match_fresh_homes() -> Result<(), Error> {
             })?
             .executed()?;
             let (fresh, copies) = scratch(&inputs)?;
-            for (seed, (&id, copy)) in (base..).zip(subjects.iter().zip(copies)) {
+            for (seed, (&id, copy)) in seeds.clone().zip(subjects.iter().zip(copies)) {
                 assert_eq!(
                     snapshot(&live, id)?,
                     snapshot(&fresh, copy)?,
@@ -242,6 +245,26 @@ fn two_thousand_seeded_edit_sequences_match_fresh_homes() -> Result<(), Error> {
                 );
             }
         }
+        Ok(())
     }
-    Ok(())
+
+    #[test]
+    fn seeds_0_to_499() -> Result<(), Error> {
+        compare(0..500)
+    }
+
+    #[test]
+    fn seeds_500_to_999() -> Result<(), Error> {
+        compare(500..1000)
+    }
+
+    #[test]
+    fn seeds_1000_to_1499() -> Result<(), Error> {
+        compare(1000..1500)
+    }
+
+    #[test]
+    fn seeds_1500_to_1999() -> Result<(), Error> {
+        compare(1500..2000)
+    }
 }
