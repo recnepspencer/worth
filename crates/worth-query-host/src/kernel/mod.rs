@@ -39,3 +39,16 @@ verus_fn! {
         declared && matches_type
     }
 }
+
+verus_fn! {
+    /// A failed observation poisons this evaluation, including all scoped
+    /// reborrows. A later success cannot repair a denied observation.
+    pub(crate) fn read_refused(latched: bool, declared: bool, disclosed: bool, earlier: bool, strict: bool) -> (refused: bool);
+    ensures {
+        latched ==> refused,
+        !refused <==> !latched && declared && disclosed && (!earlier || strict),
+    }
+    body {
+        latched || !declared || !disclosed || (earlier && !strict)
+    }
+}

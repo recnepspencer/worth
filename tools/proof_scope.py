@@ -125,6 +125,11 @@ SPLIT_INPUTS = (
     "crates/worth-relational/src/kernel/split_lineage.rs",
     "proofs/quint/relational/SplitLineage.qnt",
 )
+PRODUCER_READ_INPUTS = (
+    "crates/worth-query-host/src/produce/",
+    "crates/worth-query-decl/src/program/capabilities.rs",
+    "crates/worth-macros/src/reads.rs",
+)
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
@@ -406,7 +411,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
              if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")
-             or (policy and name == "authz")]
+             or (policy and name == "authz")
+             or (name == "query_host" and touches(changed, PRODUCER_READ_INPUTS))]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)

@@ -11,6 +11,16 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("producer: forget caught failure", "query_host", "mod.rs",
+     "latched || !declared || !disclosed || (earlier && !strict)", "!declared || !disclosed || (earlier && !strict)"),
+    ("producer: ignore manifest", "query_host", "mod.rs",
+     "latched || !declared || !disclosed || (earlier && !strict)", "latched || !disclosed || (earlier && !strict)"),
+    ("producer: ignore disclosure", "query_host", "mod.rs",
+     "latched || !declared || !disclosed || (earlier && !strict)", "latched || !declared || (earlier && !strict)"),
+    ("producer: ignore strict order", "query_host", "mod.rs",
+     "latched || !declared || !disclosed || (earlier && !strict)", "latched || !declared || !disclosed"),
+    ("producer: require rank for current reads", "query_host", "mod.rs",
+     "latched || !declared || !disclosed || (earlier && !strict)", "latched || !declared || !disclosed || (!strict)"),
     ("producer: ignore bound endpoint policy", "authz", "policy_fold.rs",
      "stricter(strictest(payload), link)", "strictest(payload)"),
     ("producer: ignore edge payload policy", "authz", "policy_fold.rs",
