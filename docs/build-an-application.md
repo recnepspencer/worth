@@ -289,7 +289,8 @@ match session.act::<PlaceHold, _>(Run::Fresh, account.id(), None, place) {
 its author. A producer that reads the output of a refusing one fails under
 that producer's name, even if it catches the error and refuses for itself.
 An actor that may not see the author's output is told
-`Error::ReleaseUnavailable` and nothing else.
+`Error::ReleaseUnavailable` and nothing else, also when that output stopped
+because storage could not be read.
 
 Declare a check with `check(pass = P, fail = R)` in place of `output` and
 `refusal`. It returns a `Verdict<P, R>`:
