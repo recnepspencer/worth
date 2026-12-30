@@ -6,11 +6,13 @@ use worth_query_host::{ProducerDefect, ProducerStop};
 /// What `editor` of `scopes`, or the author, is refused with for bringing the
 /// parts together when no clash of theirs can be settled.
 fn refused(scopes: Option<&[ScopeKey]>) -> Error {
-    let home = Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config())
+    let builder = Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_pairs::<Touch>(|_, _, _| Ok(Some(ContactOpen { gap: 1 })))
         .produce_pairs::<Meet>(|_, _, _| {
             Err(ProducerStop::from(worth_exec::Error::Cancelled).into())
-        })
+        });
+    let home = reports::Reports::default()
+        .install(builder)
         .open()
         .unwrap()
         .0;
