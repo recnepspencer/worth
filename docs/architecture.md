@@ -1162,8 +1162,13 @@ complete page closure, exact chunk lengths and recomputed content IDs. The
 empty blob has no chunks. Store syncs parts, inventory and names, rereads
 the closure, then atomically replaces the descriptor and syncs the namespace.
 
-Offline inspection checks the expected deployment and declarations before
-decoding program data in a private RAM store. It walks cold trees, recomputes
+Offline inspection checks the expected deployment and matches the receipt's
+declaration digest to the archived manifest. The manifest and each WAL
+incarnation bind the declared tables and the length of the ordered producer
+plan. Home checks the retained prefix against the installed schema and permits
+appended keyed writers only on fresh subjects, emission tables and emission
+relations. A live archive can therefore span such an extension. Inspection
+decodes program data in a private RAM store. It walks cold trees, recomputes
 leaf measures and checks every parent edge, including GroupSum totals and
 child lengths. Graph history remains structurally checkable even when its
 unretained blobs have been collected. Branches, redo tips, tags and attached

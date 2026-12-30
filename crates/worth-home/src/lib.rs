@@ -65,6 +65,7 @@ pub use shared_outputs::{MemoResidency, SharedOutputs};
 mod home_records;
 mod initial_sharing;
 mod keeping;
+mod kernel;
 mod keyed;
 mod lanes;
 mod later_revocations;

@@ -879,7 +879,10 @@ elects another owner, restores revoked rights or reactivates a suspended
 principal. Write application data separately through an authorized action.
 
 Alongside `HomeId`, recovery requires the same declared program name,
-index definitions, physical slots and derived output ordinals. Assembly
+index definitions, physical slots and retained derived output ordinals.
+A release may append keyed producers in output ID order when their subjects,
+emitted tables and emitted relations are all new. Inserting an output before
+a retained slot would redirect stored targets and is refused. Assembly
 orders implicit probes by entity and key fields, then explicit and field
 indexes by declared name. It installs relations in name order and assigns
 formula and uniqueness outputs in entity name order. Moving these declarations

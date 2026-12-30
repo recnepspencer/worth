@@ -1,5 +1,6 @@
 //! Exclusive writers, branch placement and declaration identity.
 
+mod archive;
 mod authority;
 mod images;
 mod name_readers;

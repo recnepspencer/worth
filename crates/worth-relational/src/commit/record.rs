@@ -36,8 +36,42 @@ pub struct CommitRecord {
     pub meta: Attribution,
 }
 
-/// Program identity and positional layout, in that order on both durable paths.
-pub type DeclarationBinding = ([u8; 32], [u8; 32]);
+/// The retained producer count fixes the ordinal prefix. The table inventory
+/// includes empty tables so new writers cannot take over an existing domain.
+#[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct DeclarationBinding {
+    pub program: [u8; 32],
+    pub layout: [u8; 32],
+    pub producers: u64,
+    pub tables: std::collections::BTreeSet<u32>,
+}
+
+impl WorthBinaryValue for DeclarationBinding {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.declarations", 1)
+            .__derived_field("program", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("layout", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("producers", u64::FINGERPRINT)
+            .__derived_field("tables", std::collections::BTreeSet::<u32>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 32 + 32 + 8 + 4;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.program)?;
+        out.write(&self.layout)?;
+        out.write(&self.producers)?;
+        out.write(&self.tables)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            program: input.read()?,
+            layout: input.read()?,
+            producers: input.read()?,
+            tables: input.read()?,
+        })
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefOp {

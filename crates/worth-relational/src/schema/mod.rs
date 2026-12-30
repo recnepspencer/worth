@@ -151,6 +151,11 @@ impl Schema {
         &self.0.deadlines
     }
 
+    /// All declared tables, including those without rows or aspects.
+    pub fn tables(&self) -> &BTreeSet<TableId> {
+        &self.0.tables
+    }
+
     pub(crate) fn has_table(&self, table: TableId) -> bool {
         self.0.tables.contains(&table)
     }
