@@ -31,10 +31,10 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use job::JobContext;
+pub(crate) use memo::installed;
 pub use memo::{
-    AnswerQuestion, AnswerRef, CaseOutput, Confined, CurrentAnswer, Demanded, DisplayProducer,
-    DisplayQuestion, JobEnd, JobStanding, JobTicket, MemoWriter, PreparedOrdered, Reading,
-    RetiredAnswer, Standing,
+    AnswerRef, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd,
+    JobStanding, JobTicket, MemoWriter, RetiredAnswer, Standing,
 };
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;
@@ -44,7 +44,7 @@ use worth_home::{CommitPreview, ReleaseFence};
 use worth_relational::Reader;
 use worth_store::BlobStore;
 
-use crate::disclose::Pinned;
+use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::{Error, Timestamp};
 
@@ -124,11 +124,13 @@ impl<P> PinnedSnapshot<P> {
         (core, blobs): (&Arc<Core>, BlobStore),
         disclosed: Fenced,
         reader: Reader,
+        scope: worth_relational::AttemptScope,
     ) -> Self {
         Self::from_inner(crate::read::PinnedCore::previewed(
             (core, blobs),
             disclosed,
             reader,
+            scope,
         ))
     }
 
@@ -141,7 +143,12 @@ impl<P> PinnedSnapshot<P> {
         inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let view = core.preview_view(preview, reader)?;
-        let snapshot = Self::previewed((core, preview.blobs().clone()), view, reader);
+        let snapshot = Self::previewed(
+            (core, preview.blobs().clone()),
+            view,
+            reader,
+            worth_relational::AttemptScope::MergePreview,
+        );
         let answer = inspect(&PreviewSnapshot::lend(&snapshot));
         snapshot.release_preview(preview, None, answer)
     }
@@ -262,9 +269,15 @@ impl crate::read::PinnedCore {
         (core, blobs): (&Arc<Core>, BlobStore),
         disclosed: Fenced,
         reader: Reader,
+        scope: worth_relational::AttemptScope,
     ) -> Self {
         Self {
-            pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
+            pinned: Arc::new(Pinned::previewed(
+                (core.clone(), blobs),
+                disclosed,
+                reader,
+                scope,
+            )),
         }
     }
 
@@ -327,7 +340,7 @@ impl crate::read::PinnedCore {
         branch: BranchId,
         reader: Reader,
     ) -> Result<bool, Error> {
-        crate::disclose::again(|| {
+        crate::home::again(|| {
             let Some(opened) = core.try_open_view(branch, reader, None)? else {
                 return Ok(false);
             };

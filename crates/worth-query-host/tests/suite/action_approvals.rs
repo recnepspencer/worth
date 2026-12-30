@@ -107,7 +107,7 @@ fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
 }
 
 fn revision<'read>(
-    reads: &worth_query_host::Confined<'read, Qms>,
+    reads: &worth_query_host::Confined<'read, Qms, RevisionOf>,
     id: worth_query_host::EntityId,
 ) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
     let value = if let Ok(eco) = EntityRef::<Eco>::new(id) {

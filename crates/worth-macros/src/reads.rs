@@ -161,6 +161,7 @@ impl Permissions {
             ("reaches", 14),
             ("includes", 15),
             ("reductions", 21),
+            ("folds", 22),
         ] {
             for t in attrs.optional_names(key)? {
                 let d = quote!(::worth_query_decl);
@@ -170,7 +171,16 @@ impl Permissions {
                 let read = match kind {
                     2 => quote!(Outgoing(&#r)),
                     3 => quote!(Incoming(&#r)),
-                    4 => quote!(Uses(#output)),
+                    4 => {
+                        self.push(
+                            quote!(#t,#kind),
+                            quote!({
+                                use #d::__UsedQuestion as _;
+                                #d::__Used::<#t>::READ
+                            }),
+                        );
+                        continue;
+                    }
                     5 => quote!(Probes(&#i)),
                     6 => quote!(Names(&<#t as #d::WorthNamingScheme>::SCHEME)),
                     9 => quote!(UsesEarlier(#output)),
@@ -179,6 +189,7 @@ impl Permissions {
                     13 => quote!(Disputes(&#r)),
                     14 => quote!(Reaches(&<#t as #d::WorthReach>::REACH)),
                     21 => quote!(Reduces(&#d::ReductionDecl::of::<#t>())),
+                    22 => quote!(Folds(<#t as #d::WorthFold>::FOLD.name())),
                     _ => quote!(Includes(<#t as #d::WorthReadSet>::READS)),
                 };
                 self.push(quote!(#t,#kind), quote!(#d::Read::#read));

@@ -5,7 +5,7 @@ use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::{worth_part, EntityRef, WorthProducer, WorthSchema};
 use worth_query_host::{
     CancellationSource, Disclosed, Error, ExecutionBudget, PartBuilder, PinnedSnapshot,
-    ProducerReads, Reading, Unproduced,
+    ProducerReads, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -20,7 +20,7 @@ pub struct Seat {
 pub struct Clearance;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.quote", evaluation = fresh, output = Vec<u8>, reads(Body::COST))]
+#[worth(producer = "cad.quote", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
 pub struct Quote;
 
 worth_part! {
@@ -45,7 +45,15 @@ pub fn clearance(
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance>(clearance)
+    builder
+        .produce::<Clearance>(clearance)
+        .recipe::<Quote>(|reads, &id| {
+            let model = reads.part::<ModelPart>();
+            Ok(quote_bytes(
+                reads.view(id)?.radius,
+                model.field(id, Body::COST)?,
+            ))
+        })
 }
 
 pub struct AssemblyRead {
@@ -80,18 +88,9 @@ impl AssemblyRead {
         let job = self
             .at
             .compute_job(ExecutionBudget::bounded(all, all), stop)?;
-        let rows = [id.id()];
-        let (quote, _) = job.run(|job| {
-            let reading = Reading::for_rows(b"quote", &rows);
-            Ok(job.produce::<Quote>(reading, |reads, _| {
-                let model = reads.part::<ModelPart>();
-                Ok(quote_bytes(
-                    reads.view(id)?.radius,
-                    model.field(id, Body::COST)?,
-                ))
-            })?)
-        })?;
-        Ok(quote)
+        let (quote, _) = job.run(|job| job.ask::<Quote>(&id))?;
+        let worth_query_decl::Answer::Answered(bytes) = quote;
+        Ok(bytes)
     }
 }
 

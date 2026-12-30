@@ -1,16 +1,16 @@
-use worth_query_decl::{Declares, Producer, WorthProducer, WorthProgram};
-use worth_query_host::{Home, MergeReview, Reading};
+use worth_query_decl::{Declares, Producer, WorthProgram, WorthRecipe};
+use worth_query_host::{Home, MergeReview};
 
-fn publish<P, W>(home: &Home<P>, r: &MergeReview<P>)
+fn publish<P, W>(home: &Home<P>, r: &MergeReview<P>, asked: &W::Question)
 where
     P: WorthProgram + Declares<Producer, W>,
-    W: WorthProducer<Output = i64>,
+    W: WorthRecipe,
 {
     let _ = r.with_candidate(|preview| {
         preview.write();
         preview.commit();
         preview.lease();
-        preview.with_job(|job| Ok(home.produce_persisted::<W>(job, Reading::whole_tables(b""), |_, _| Ok(0))))
+        preview.with_job(|job| Ok(home.memo_writer().ask::<W>(job, asked)))
     });
 }
 

@@ -4,6 +4,7 @@ mod publications;
 mod reset;
 mod wide_transfers;
 use super::fixture::{config, part, principal, Cad, Edit, EDITOR};
+use crate::suite::fixture::cad;
 use worth_query_host::{
     Acted, BackupArchive, BackupId, BackupRequest, Error, Home, RamDisk, RamMedia, RecoveryLimits,
     Run,
@@ -17,7 +18,7 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
     let dir = parent.join(format!("worth-backup-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let source = RamDisk::new();
-    let builder = Home::<Cad>::builder(RamMedia::new(&source), config());
+    let builder = cad(Home::<Cad>::builder(RamMedia::new(&source), config()));
     let release = builder.installed_release([1; 32]).unwrap();
     let wrong = builder.installed_release([2; 32]).unwrap();
     let limits = RecoveryLimits::default();

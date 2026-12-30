@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
     InvariantScope, ProducerRefusal, Reads, RebacPolicy, Scope, ScopeRows, SecretField, SpatialBox,
     Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
+    WorthMultikeyIndex, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
 };
 use worth_query_host::{
     AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -16,10 +16,12 @@ use worth_query_host::{
     Session, Timestamp,
 };
 
+mod counting;
 pub(crate) mod datums;
 pub(crate) mod directory;
 mod drive;
 mod grants;
+mod interlude;
 mod live;
 mod memo;
 pub(crate) mod org;
@@ -28,10 +30,18 @@ mod plan;
 mod refused_reads;
 pub(crate) mod shop;
 
-pub use drive::{Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize};
+pub use counting::{
+    answered, audit_parts, cad, count_parts, counting_home, packed, screened, unpacked, Count,
+    Counting, PartAudit, PartCount, Screening,
+};
+pub use drive::{
+    drive_home, relay_size, seen_size, sized, Doc, Docs, Drive, DriveEdit, FiledIn, Folder,
+    RelayedSize, SeenSize,
+};
 pub use grants::{
     entrant, grant, principal, rights_on, seeded, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER,
 };
+pub use interlude::Interlude;
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 pub use parked_reads::{FailingReads, ParkedReads};
@@ -293,16 +303,6 @@ pub enum TurnedDown {
     Because { code: u32 },
 }
 
-/// How many parts the reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_count", evaluation = fresh, output = u64, reads(Part::NAME))]
-pub struct PartCount;
-
-/// The same count, from a producer that may decline.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_audit", evaluation = fresh, output = u64, refusal = TurnedDown, reads(Part::NAME))]
-pub struct PartAudit;
-
 /// Release branches take no direct write and are never deleted.
 #[derive(WorthBranch)]
 #[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]
@@ -319,7 +319,7 @@ worth_program! {
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
     actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
-    producers: [PartCount, PartAudit],
+    producers: [PartCount, PartAudit, Screening],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -350,7 +350,8 @@ pub fn budget(work_units: u64, charged_bytes: u64) -> worth_query_host::Executio
 }
 
 pub fn open_on(media: impl Media + 'static, config: HomeConfig) -> Home<Cad> {
-    Home::<Cad>::open(media, config)
+    cad(Home::<Cad>::builder(media, config))
+        .open()
         .expect("the cad home opens")
         .0
 }

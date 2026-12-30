@@ -18,8 +18,8 @@ use worth_query_host::{
     Ability, AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch,
     Draft, DriverOutcome, EffectDriver, EffectIntent, EntityId, Error, ExecutionBudget, Grant,
     GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PrincipalId, Probe, ProducerReads,
-    RamDisk, RamMedia, Reading, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey,
-    Session, Timestamp, Unproduced, VerifiedBase, VerifiedPrefix, MAIN,
+    RamDisk, RamMedia, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey, Session,
+    Timestamp, Unproduced, VerifiedBase, VerifiedPrefix, MAIN,
 };
 use worth_store::{Durability, Store, StoreConfig};
 
@@ -88,15 +88,10 @@ fn positive_controls_compile_for_backup_and_job_doors() {
         Ok(seen)
     }
 
-    fn reading(rows: &[EntityId]) -> Reading<'_> {
-        Reading::for_rows(b"tally", rows)
-    }
-
     let _ = (
         export_audit,
         read_isolated::<draft_group_read::Bank>,
         tally::<draft_group_read::Bank>,
-        reading,
     );
 }
 

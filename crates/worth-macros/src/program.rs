@@ -400,6 +400,9 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
                     <#behind as ::worth_query_decl::ProgramScope>::register_reductions(registry);
                 }
+                fn register_folds<V: ::worth_query_decl::FoldRegistry>(registry:&mut V) {
+                    <#behind as ::worth_query_decl::ProgramScope>::register_folds(registry);
+                }
                 type Declared = #listed;
                 type Parts = #parts;
             }
@@ -432,6 +435,10 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
                 #(<#included as ::worth_query_decl::ProgramScope>::register_reductions(registry);)*
                 #(registry.register::<#reductions>();)*
+            }
+            fn register_folds<V: ::worth_query_decl::FoldRegistry>(registry:&mut V) {
+                #(<#included as ::worth_query_decl::ProgramScope>::register_folds(registry);)*
+                #(registry.register::<#folds>();)*
             }
             const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
                 .reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])

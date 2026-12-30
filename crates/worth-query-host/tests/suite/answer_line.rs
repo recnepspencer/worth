@@ -1,16 +1,17 @@
 //! A field, a negative point lookup and an empty region, recorded by a
-//! confined reading. No reconstructed write lists or mock comparisons.
+//! installed recipe. No reconstructed write lists or mock comparisons.
 use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
-use crate::suite::one_job::on_pin;
+use crate::suite::one_job::{on_pin, taken};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, Timestamp, WorthAction,
-    WorthMultikeyIndex, WorthProducer, WorthSchema,
+    worth_program, BranchAuthorization, Declares, EntityRef, ExactSum, FoldLaw, NoRefusal,
+    Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthBinaryValue,
+    WorthFold, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthRecipe, WorthSchema,
 };
 use worth_query_host::{
-    Acted, AnswerLine, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home,
-    IndexProbe, ManualClock, PinnedSnapshot, RamDisk, RamMedia, Reading, Run, Session,
+    Acted, AnswerLine, CancellationSource, Draft, EntityId, Error, ExecutionStop, GrantTarget,
+    Home, IndexProbe, ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
     StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
@@ -31,8 +32,23 @@ pub struct Part {
 #[worth(index = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
+/// The length of a part, asked of it `alone` or once nothing is found
+/// beside it.
+#[derive(Clone, Copy, WorthBinaryValue)]
+#[worth(namespace = "inspection.length_of")]
+pub struct LengthOf {
+    part: Row,
+    alone: bool,
+}
+
+impl WorthQuestion for LengthOf {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.part.id())
+    }
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA))]
+#[worth(producer = "inspection.measure", evaluation = fresh, question = LengthOf, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby), publishes = Part::EVIDENCE)]
 pub struct Measure;
 
 /// Reading a relation also observes its ends, so they live apart from the
@@ -44,11 +60,21 @@ pub struct Station {
 }
 
 #[derive(WorthSchema)]
-#[worth(relation = "inspection.link", from = Station, to = Station)]
+#[worth(relation = "inspection.link", from = Station, to = Station, acyclic)]
 pub struct Link;
 
+#[derive(WorthFold)]
+#[worth(fold = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
+pub struct Joined;
+impl FoldLaw for Joined {
+    fn node(_: JoinedNode) -> ExactSum<u8> {
+        ExactSum::of(1)
+    }
+}
+
+/// Reads every link, none of which joins a part.
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, output = u64, outgoing(Link))]
+#[worth(producer = "inspection.links", evaluation = fresh, question = EntityRef<Part>, output = u64, folds(Joined), publishes = Part::EVIDENCE)]
 pub struct Links;
 
 #[derive(WorthAction)]
@@ -57,7 +83,7 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
+    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -87,7 +113,24 @@ fn edit<T>(s: &Editor, f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result
 }
 
 fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
-    Home::open(RamMedia::new(disk), config_at(time)).unwrap().0
+    Home::builder(RamMedia::new(disk), config_at(time))
+        .recipe::<Measure>(|c, asked| {
+            if !asked.alone {
+                assert!(!c.exists(Row::keyed(SCOPE, b"missing"))?);
+                let beside = IndexProbe::overlapping(area(0.)).map_err(Error::from)?;
+                assert!(c.probe_ids::<Nearby>(&beside)?.is_empty());
+            }
+            Ok(c.field(asked.part, Part::LENGTH)?.present().unwrap())
+        })
+        .recipe::<Links>(|c, _| {
+            let nowhere = EntityRef::<Station>::keyed(SCOPE, b"nowhere");
+            Ok(u64::from(
+                c.folded::<Joined>(nowhere)? == Reduced::Undisclosed,
+            ))
+        })
+        .open()
+        .unwrap()
+        .0
 }
 
 fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, Row) {
@@ -97,22 +140,19 @@ fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, R
     (home, s, row)
 }
 
-fn record(pin: &PinnedSnapshot<Inspection>, row: Row) -> (u64, AnswerLine) {
-    let missing = Row::keyed(SCOPE, b"missing");
-    let ids = [row.id(), missing.id()];
-    let reading = Reading::for_rows(b"measure", &ids)
-        .with_queries()
-        .publishes(row, Part::EVIDENCE);
-    on_pin(pin, |job| {
-        job.record_answer_line::<Measure>(reading, |r, _| {
-            assert!(!r.exists(missing)?);
-            assert!(r
-                .probe_ids::<Nearby>(&IndexProbe::overlapping(area(0.))?)?
-                .is_empty());
-            Ok(r.field(row, Part::LENGTH)?.present().unwrap())
-        })
-    })
-    .unwrap()
+fn record(pin: &PinnedSnapshot<Inspection>, part: Row) -> (u64, AnswerLine) {
+    recorded::<Measure>(pin, &LengthOf { part, alone: false })
+}
+
+fn recorded<W: WorthRecipe<Output = u64, Refusal = NoRefusal>>(
+    pin: &PinnedSnapshot<Inspection>,
+    question: &W::Question,
+) -> (u64, AnswerLine)
+where
+    Inspection: Declares<Producer, W>,
+{
+    let (answer, line) = on_pin(pin, |job| job.record_answer_line::<W>(question)).unwrap();
+    (taken(answer), line)
 }
 
 fn publish(s: &Editor, row: Row, result: u64, line: &AnswerLine) {
@@ -379,11 +419,7 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
 }
 
 fn ask_links(s: &Editor, row: Row) -> AnswerLine {
-    let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
-    let (result, mut line) = on_pin(&s.pin().unwrap(), |job| {
-        job.record_answer_line::<Links>(reading, |_, _| Ok(1))
-    })
-    .unwrap();
+    let (result, mut line) = recorded::<Links>(&s.pin().unwrap(), &row);
     publish(s, row, result, &line);
     assert_eq!(verdict(s, &mut line), Current);
     line
@@ -402,14 +438,11 @@ fn moving_scope_retires_a_whole_relation_observation() {
 fn moving_an_unrelated_row_preserves_a_field_observation() {
     let (home, s, row) = world(&RamDisk::new(), clock());
     let other = movable(&home, &s);
-    let ids = [row.id()];
-    let reading = Reading::for_rows(b"length", &ids).publishes(row, Part::EVIDENCE);
-    let (result, mut line) = on_pin(&s.pin().unwrap(), |job| {
-        job.record_answer_line::<Measure>(reading, |r, _| {
-            Ok(r.field(row, Part::LENGTH)?.present().unwrap())
-        })
-    })
-    .unwrap();
+    let alone = LengthOf {
+        part: row,
+        alone: true,
+    };
+    let (result, mut line) = recorded::<Measure>(&s.pin().unwrap(), &alone);
     publish(&s, row, result, &line);
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     assert_eq!(verdict(&s, &mut line), Current);

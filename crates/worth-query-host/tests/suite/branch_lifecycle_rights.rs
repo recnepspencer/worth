@@ -4,6 +4,7 @@
 //! whether the home was created. A write may refuse with the application's
 //! own error, landing nothing.
 
+use crate::suite::fixture::cad;
 use worth_query_host::{
     Ability, Acted, BranchOperation, BranchProtection, DurabilityPolicy, Error, ForkGrantCeiling,
     GrantTarget, Home, ProtectionRule, RamDisk, RamMedia, RefusalKind, Rights, Run, RunKey,
@@ -94,13 +95,17 @@ fn a_fork_is_deleted_by_a_delete_holder_who_holds_no_merge_right() {
 #[test]
 fn an_open_reports_a_created_home_only_when_its_media_held_nothing() {
     let disk = RamDisk::new();
-    let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+    let (home, opened) = cad(Home::<Cad>::builder(RamMedia::new(&disk), config()))
+        .open()
+        .unwrap();
     assert!(opened.created);
     let owner = principal(&home, "owner", OWNER);
     insert(&home.session(owner).unwrap(), "journaled").unwrap();
     // Dropped without a close: the media holds a journal and no checkpoint.
     drop(home);
-    let (_home, reopened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+    let (_home, reopened) = cad(Home::<Cad>::builder(RamMedia::new(&disk), config()))
+        .open()
+        .unwrap();
     assert!(!reopened.created);
 }
 

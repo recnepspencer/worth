@@ -3,6 +3,7 @@
 
 mod recovery;
 
+use crate::suite::fixture::cad;
 use worth_query_host::{
     Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
     ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
@@ -50,7 +51,9 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
     for checkpoint in [false, true] {
         let disk = RamDisk::new();
         let (who, token, original, row, divergent) = {
-            let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+            let (home, opened) = cad(Home::<Cad>::builder(RamMedia::new(&disk), config()))
+                .open()
+                .unwrap();
             let who = principal(&home, "editor", EDITOR);
             let session = home.session(who).unwrap();
             let shown = session.durable_shown().unwrap();
@@ -85,7 +88,9 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             (who, token, original, row, divergent)
         };
         disk.crash();
-        let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+        let (home, opened) = cad(Home::<Cad>::builder(RamMedia::new(&disk), config()))
+            .open()
+            .unwrap();
         assert_eq!(opened.from_checkpoint, checkpoint);
         assert!(opened.epoch > original.epoch().get());
         let session = home.session(who).unwrap();

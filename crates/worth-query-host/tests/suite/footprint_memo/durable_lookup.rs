@@ -1,11 +1,11 @@
 //! A plain snapshot read answers from a durable memo it may not write.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use std::cell::Cell;
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_host::{Acted, RamDisk, RamMedia, Run};
 
-use worth_query_host::{Acted, Confined, RamDisk, RamMedia, Reading, Run, Work};
-
-use crate::suite::fixture::{config, open_on, part, principal, Cad, Edit, Part, PartCount, EDITOR};
+use crate::suite::fixture::{
+    config, open_on, part, principal, Cad, Count, Edit, Part, PartCount, EDITOR,
+};
 
 #[test]
 fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
@@ -17,16 +17,11 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
         .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("p", 5, 0)))
         .and_then(Acted::executed)
         .unwrap();
-    let rows = [id.id()];
-    let reading = Reading::for_rows(b"x", &rows);
-    let runs = Cell::new(0);
-    let x = |reads: &Confined<'_, Cad>, _: &Work| {
-        runs.set(runs.get() + 1);
-        Ok(reads.view(id)?.x as u64)
-    };
     let pin = editor.pin().unwrap();
-    let saved = home.save::<PartCount>(&pin, reading, x);
-    assert_eq!((saved.unwrap(), runs.take()), (5, 1));
+    let saved = runs::<Cad, PartCount, _>(&home, &pin, || {
+        home.save::<PartCount>(&pin, Count::X(id)).unwrap()
+    });
+    assert_eq!(saved, (5, 1));
     drop((pin, editor));
     home.close().unwrap();
     drop(home);
@@ -35,9 +30,11 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
     let editor = home.session(who).unwrap();
     let read = || {
         let writes = home.media_counters().writes;
-        let answer = editor.pin().unwrap().once::<PartCount>(reading, x);
+        let pin = editor.pin().unwrap();
+        let answer =
+            runs::<Cad, PartCount, _>(&home, &pin, || pin.once::<PartCount>(Count::X(id)).unwrap());
         assert_eq!(home.media_counters().writes, writes);
-        (answer.unwrap(), runs.take())
+        answer
     };
     assert_eq!(read(), (5, 0));
     assert_eq!(read(), (5, 0));

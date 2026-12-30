@@ -28,9 +28,6 @@ pub enum Reproducibility {
     /// The same reads always produce the same output.
     #[default]
     Exact,
-    /// The same reads and the caller's seed always produce the same output;
-    /// the seed is part of every cache key.
-    Seeded,
     /// The output observes something outside the home, so reuse is reuse
     /// of an earlier observation; it requires a fresh occurrence.
     Observational,
@@ -88,6 +85,8 @@ pub struct ProducerDecl {
     footprint: Option<&'static str>,
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
+    question: Option<TypeId>,
+    publishes: Option<FieldId>,
 }
 
 impl ProducerDecl {
@@ -114,7 +113,49 @@ impl ProducerDecl {
             global: None,
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
+            question: None,
+            publishes: None,
         }
+    }
+
+    /// Names the question an installed recipe answers. The home refuses to
+    /// open until exactly one recipe is registered for it.
+    pub const fn question<Q: WorthQuestion>(self) -> Self {
+        assert!(
+            self.subject.is_none() && matches!(self.evaluation, Evaluation::Fresh),
+            "a question needs `evaluation = fresh` and no subject: a settled producer is read, never asked"
+        );
+        Self {
+            question: Some(TypeId::of::<Q>()),
+            ..self
+        }
+    }
+
+    /// Whether an installed recipe answers this producer.
+    pub const fn is_asked(&self) -> bool {
+        self.question.is_some()
+    }
+
+    /// Whether `Q` is the question declared.
+    pub fn asks<Q: WorthQuestion>(&self) -> bool {
+        self.question == Some(TypeId::of::<Q>())
+    }
+
+    /// Names the field that represents this answer in causal inspection,
+    /// on the row [`WorthQuestion::about`] names. This writes no field.
+    pub const fn publishes(self, field: FieldId) -> Self {
+        assert!(
+            self.question.is_some(),
+            "publishes names the output of an installed question"
+        );
+        Self {
+            publishes: Some(field),
+            ..self
+        }
+    }
+
+    pub const fn published_field(&self) -> Option<FieldId> {
+        self.publishes
     }
 
     #[doc(hidden)]
@@ -295,6 +336,8 @@ impl ProducerDecl {
             | Read::Rank(..)
             | Read::Departing(_)
             | Read::Reduces(_)
+            | Read::Asks(_)
+            | Read::Folds(_)
             | Read::Includes(_) => {}
         });
         if self.rank.is_some() {
@@ -465,6 +508,34 @@ impl ProducerDecl {
             .collect()
     }
 
+    /// The questions this recipe may ask of others, by name.
+    pub fn asked_inputs(&self) -> Vec<&'static str> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|r| {
+                if let Read::Asks(name) = r {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// The relation folds this recipe may read as whole summaries, by name.
+    pub fn fold_inputs(&self) -> Vec<&'static str> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|r| {
+                if let Read::Folds(name) = r {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
     /// The ordered folds this producer may read as whole summaries.
     pub fn reduction_inputs(&self) -> Vec<crate::ReductionDecl> {
         self.manifest()
@@ -529,10 +600,12 @@ pub trait WorthProducer: 'static {
 // v2-guard: law-trait
 pub trait Emits<E>: WorthProducer {}
 
-/// Canonical inputs to an installed recipe. A question may describe a
-/// subject, but that identity grants no permission to read it.
+/// Canonical inputs to an installed recipe, including any seed it runs
+/// with. A question may describe a subject, but that identity grants no
+/// permission to read it.
 // v2-guard: law-trait
 pub trait WorthQuestion: WorthBinaryValue + Send + Sync + 'static {
+    /// The one row this question concerns, where it has one.
     fn about(&self) -> Option<worth_id::EntityId> {
         None
     }
@@ -546,9 +619,9 @@ pub enum Answer<T, R> {
     Declined(R),
 }
 
-/// Types bound to one version of a fresh producer installed on a home.
+/// A fresh producer answered by one recipe installed on a home. Derived by
+/// `#[worth(question = MyQuestion)]` beside `evaluation = fresh`.
 // v2-guard: law-trait
 pub trait WorthRecipe: WorthProducer {
     type Question: WorthQuestion;
-    type Rejection: WorthBinaryValue + 'static;
 }

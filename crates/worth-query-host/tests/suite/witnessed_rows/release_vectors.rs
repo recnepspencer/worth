@@ -5,11 +5,10 @@
 //! refuses too. The pin, asked again, also judges each witness where the pin
 //! has it, so there a partition revoked under one hides the row too.
 
-use super::memos::{all, count, counted};
+use super::reports::reporting;
 use super::*;
-use crate::suite::fixture::{observed, Memo};
 use crate::suite::lean_vectors::{definition, numbers};
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 
 const RELEASE: &str =
     include_str!("../../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean");
@@ -51,23 +50,18 @@ fn replayed(reuse: bool) {
     let verdicts = numbers(definition(RELEASE, "verdictVector"));
     assert_eq!(heads.len() / 5, verdicts.len() / 2);
     for (case, verdict) in heads.chunks(5).zip(verdicts.chunks(2)) {
-        let world = world(false, &granted);
+        let (world, reports) = reporting(&RamDisk::new(), &granted);
         let (pin, before) = (world.pin(), world.posture());
         if reuse {
-            assert_eq!(counted(&world, &pin), (1, Memo::Produced));
+            assert_eq!(pin.once::<Report>(world.band(0)).unwrap(), 1);
+            assert_eq!(reports.take(), [0]);
         }
-        let (answer, memo) = observed(&world.home, || {
-            pin.once::<Report>(all(), |reads, work| {
-                let seen = match reuse {
-                    true => reads.produce::<ClashCount>(all(), count(world.parts))?,
-                    false => count(world.parts)(reads, work)?,
-                };
-                assert_eq!(seen, 1);
-                become_head(&world, &case[..3], case[3], case[4]);
-                Ok(seen)
-            })
-        });
-        assert_eq!(memo == Memo::Reused, reuse);
+        let asked = world.band(u32::from(reuse));
+        let answer = (reports.hold).during(
+            || pin.once::<Report>(asked),
+            || become_head(&world, &case[..3], case[3], case[4]),
+        );
+        assert_eq!(reports.take(), [u32::from(reuse)], "its child was reused");
         assert_eq!(world.posture() == before, verdict[0] == 1, "{case:?}");
         let pinned_stands = !(1..=3).contains(&case[4]);
         let shown = verdict[1] == 1 && pinned_stands;

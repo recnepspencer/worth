@@ -1,7 +1,7 @@
 /- Assumptions & Code-Path Map
 System guarantee: settle_eq_cold, settle_asks_subset (ordered prefix),
 equal_revoked_never_released, evicted_child_is_recomputed.
-Modeled Rust paths: crates/worth-query-host/src/read/memo/asked/settle.rs
+Modeled Rust paths: crates/worth-query-host/src/read/memo/engine.rs
 Engine::advance, Engine::finish and crates/worth-query-host/src/kernel/child_cutoff.rs
 child_cutoff. Edge.now is the child's same-pin cold answer. Equal digests
 identify equal tagged answers (environment assumption); deterministic recipes

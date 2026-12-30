@@ -4,10 +4,11 @@
 mod access;
 mod capabilities;
 pub use capabilities::{
-    Departures, Disputes, EarlierPresence, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked,
-    Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming,
-    ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction,
-    RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier, WorthReadSet,
+    __Used, __UsedQuestion, Departures, Disputes, EarlierPresence, EvaluatesField, Includes,
+    Probes, ProbesEarlier, Ranked, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField,
+    ReadsField, ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
+    ReadsPresence, ReadsReduction, RowWriter, Scalar, SettledProducer, Targets, Uses, UsesEarlier,
+    WorthReadSet,
 };
 mod assemble;
 mod assembled;
@@ -63,6 +64,8 @@ pub trait ProgramScope: 'static {
     const OWN: ProgramParts;
     #[doc(hidden)]
     fn register_reductions<V: crate::ReductionRegistry>(_registry: &mut V) {}
+    #[doc(hidden)]
+    fn register_folds<V: crate::FoldRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
     type Declared: listed::sealed::Entries;
     #[doc(hidden)]

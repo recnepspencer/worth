@@ -12,6 +12,7 @@ mod pairs;
 pub(super) mod paths;
 mod plant;
 mod release_vectors;
+mod reports;
 mod scoped_memos;
 mod terminal;
 
@@ -100,16 +101,16 @@ pub struct Meet;
 
 /// How many clashes the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.clash_count", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
+#[worth(producer = "yard.clash_count", evaluation = fresh, question = reports::ClashesOf, publishes = Part::GAP, output = u64, reads(Clash::CONTACT))]
 pub struct ClashCount;
 
-/// The count, asked of [`ClashCount`].
+/// How wide a clash is, roughly.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
+#[worth(producer = "yard.report", evaluation = fresh, question = reports::Band, output = u64, reads(Clash::CONTACT, Clash::GAP), uses(Report))]
 pub struct Report;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part::GAP))]
+#[worth(producer = "yard.part_gap", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::GAP))]
 pub struct PartGap;
 
 #[derive(WorthAction)]
@@ -133,10 +134,12 @@ type Parts = [EntityRef<Part>; 3];
 
 /// `twin` runs the same program and settles no clash.
 fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
-    builder(disk, twin).open().unwrap().0
+    let home = reports::Reports::default().install(settling(disk, twin));
+    home.open().unwrap().0
 }
 
-fn builder(disk: &RamDisk, twin: bool) -> worth_query_host::HomeBuilder<Yard> {
+/// The yard before any recipe is installed.
+fn settling(disk: &RamDisk, twin: bool) -> worth_query_host::HomeBuilder<Yard> {
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce_pairs::<Touch>(|reads, left, right| {
             let gap = reads.field(left, Part::GAP)?;

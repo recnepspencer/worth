@@ -1,10 +1,8 @@
 //! Real Home runs corresponding to the Lean vectors and Quint trace.
-use super::{
-    edit, open, parts, price, principal, runs, Answered, Log, PartCount, Price, CYCLE,
-    STOP_AFTER_CHILD,
-};
-use crate::suite::fixture::{budget, OWNER};
-use worth_query_host::{CancellationSource, Error, ExecutionStop, RamDisk};
+use super::{ask, bounded, entries, goods, principal, weigh, world, Quote, Quoting, Ran};
+use super::{Answered, OWNER};
+use crate::suite::one_job::SaveOnce;
+use worth_query_host::{Error, ExecutionStop, RamDisk};
 
 #[test]
 fn ordered_cutoff_matches_the_proved_vectors() {
@@ -15,40 +13,36 @@ fn ordered_cutoff_matches_the_proved_vectors() {
     let mut results = vec![];
     let mut cold = vec![];
     for (source, script) in [(lean, "edits"), (reopen, "reopenCases")] {
-        for x in numbers(definition(source, script)) {
-            let log = Log::default();
+        for weight in numbers(definition(source, script)) {
+            let ran = Ran::default();
             let disk = RamDisk::new();
-            let home = open(&disk, &log, 32);
+            let home = ran.open(&disk, entries(32));
             let who = principal(&home, "editor", OWNER);
             let s = home.session(who).unwrap();
-            let row = parts(&s, 1)[0];
-            let q = price(row, 2);
-            assert_eq!(
-                home.ask_persisted::<PartCount>(&s.pin().unwrap(), q.clone())
-                    .unwrap(),
-                Answered(0)
-            );
-            runs(&log);
-            if x > 0 {
-                edit(&s, row, x as i64);
+            let good = goods(&s, 1)[0];
+            let asked = Quoting::Through(good, 2);
+            let saved = home.persist::<Quote>(&s.pin().unwrap(), &asked);
+            assert_eq!(saved.unwrap(), Answered(0));
+            ran.take();
+            if weight > 0 {
+                weigh(&s, good, weight as i64);
             }
             drop(s);
             let reopened = script == "reopenCases";
             let home = if reopened {
                 home.close().unwrap();
                 drop(home);
-                open(&disk, &log, 32)
+                ran.open(&disk, entries(32))
             } else {
                 home
             };
-            let pin = home.session(who).unwrap().pin().unwrap();
-            let Answered(value) = pin.ask::<PartCount>(q).unwrap() else {
+            let Answered(value) = ask(&home.session(who).unwrap(), &asked) else {
                 panic!("unexpected decline")
             };
             if reopened {
                 cold.push(value)
             } else {
-                results.extend([runs(&log).len() as u64, value]);
+                results.extend([ran.take().len() as u64, value]);
             }
         }
     }
@@ -58,34 +52,20 @@ fn ordered_cutoff_matches_the_proved_vectors() {
 
 #[test]
 fn home_trace_matches_child_cutoff() {
-    let log = Log::default();
-    let home = open(&RamDisk::new(), &log, 32);
-    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
-    let row = parts(&s, 1)[0];
+    let (ran, home, s) = world(32);
+    let good = goods(&s, 1)[0];
     let mut states = vec!["    {}".to_owned()];
     for op in ["cycle", "stop", "save", "save", "inside", "cross"] {
         match op {
-            "inside" => edit(&s, row, 7),
-            "cross" => edit(&s, row, 12),
+            "inside" => weigh(&s, good, 7),
+            "cross" => weigh(&s, good, 12),
             _ => {}
         }
-        let pin = s.pin().unwrap();
+        let whole = 1 << 20;
         let result = match op {
-            "cycle" => pin.ask::<PartCount>(Price {
-                mode: CYCLE,
-                ..price(row, 0)
-            }),
-            "stop" => pin
-                .compute_job(budget(2, 1 << 20), CancellationSource::new().token())
-                .unwrap()
-                .run(|job| {
-                    job.ask::<PartCount>(Price {
-                        mode: STOP_AFTER_CHILD,
-                        ..price(row, 1)
-                    })
-                })
-                .map(|(answer, _)| answer),
-            _ => home.ask_persisted::<PartCount>(&pin, price(row, 2)),
+            "cycle" => bounded(&s, &Quoting::Round, whole).map(|(answer, _)| answer),
+            "stop" => bounded(&s, &Quoting::DeafAfter(good), whole).map(|(answer, _)| answer),
+            _ => home.persist::<Quote>(&s.pin().unwrap(), &Quoting::Through(good, 2)),
         };
         let refused = result.is_err();
         let value = match result {
@@ -94,7 +74,7 @@ fn home_trace_matches_child_cutoff() {
             Err(e) if op == "stop" && e.stop() == Some(ExecutionStop::BudgetExceeded) => -1,
             other => panic!("unexpected result {other:?}"),
         };
-        let runs = runs(&log).len();
+        let runs = ran.take().len();
         let staged = home.diagnostics().reading_stats().staged;
         if refused {
             assert_eq!(home.memo_stats().unwrap().resident, 0);

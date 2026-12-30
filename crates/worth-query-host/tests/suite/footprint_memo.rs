@@ -2,18 +2,18 @@
 //! 200 independent entities moves only the one reading whose footprint
 //! holds it (199 of 200 reused), an edit outside a producer's read set
 //! moves no table reading, the memo never holds more than its budget, a
-//! reading that reads outside its footprint refuses, and a reading through
+//! recipe that reads what it does not declare refuses, and a reading through
 //! a commit whose edges differ from the head's is never served at the head.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::num::NonZeroUsize;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Home, MemoBudget, PinnedSnapshot, Reading, Run};
+use worth_query_host::{Acted, Error, Home, MemoBudget, PinnedSnapshot, Run};
 
 use super::fixture::{
-    config, editor_home, observed, open_on, part, principal, text, Cad, Edit, Memo, Part,
-    PartCount, Vault, EDITOR,
+    config, counting_home, editor_home, observed, open_on, part, principal, text, Cad, Count, Edit,
+    Memo, Part, PartCount, Vault, EDITOR,
 };
 
 fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
@@ -36,23 +36,14 @@ fn vault() -> Vault {
     }
 }
 
-/// One reading per part, each declaring only its own row.
+/// One reading per part, each of its own row alone.
 fn readings(
     home: &Home<Cad>,
     snapshot: &PinnedSnapshot<Cad>,
     ids: &[EntityRef<Part>],
 ) -> Vec<(u64, Memo)> {
     ids.iter()
-        .map(|id| {
-            let key = id.id().to_le_bytes();
-            let rows = [id.id()];
-            let reading = Reading::for_rows(&key, &rows);
-            observed(home, || {
-                snapshot
-                    .once::<PartCount>(reading, |reads, _| Ok(reads.view(*id)?.x as u64))
-                    .unwrap()
-            })
-        })
+        .map(|id| observed(home, || snapshot.once::<PartCount>(Count::X(*id)).unwrap()))
         .collect()
 }
 
@@ -70,10 +61,14 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
         .unwrap();
     let before = home.memo_stats().unwrap();
     let pin = editor.pin().unwrap();
-    let start = home.reading_stats::<PartCount>(&pin, None).unwrap();
+    let start = home
+        .diagnostics()
+        .question_stats::<PartCount>(&pin, None)
+        .unwrap();
     let second = readings(&home, &pin, &ids);
     let delta = home
-        .reading_stats::<PartCount>(&pin, None)
+        .diagnostics()
+        .question_stats::<PartCount>(&pin, None)
         .unwrap()
         .since(start)
         .unwrap();
@@ -83,7 +78,9 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     );
     home.reset_producer_stats().unwrap();
     assert_eq!(
-        home.reading_stats::<PartCount>(&pin, None).unwrap(),
+        home.diagnostics()
+            .question_stats::<PartCount>(&pin, None)
+            .unwrap(),
         Default::default()
     );
     let produced: Vec<usize> = (second.iter().enumerate())
@@ -98,28 +95,22 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
 }
 
 #[test]
-fn self_contained_untracked_reuses_only_matching_inputs_across_row_edits() {
+fn an_answer_that_read_nothing_is_reused_only_for_an_equal_question() {
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
-    let square = |side: u8| {
+    let constant = |n: u64| {
         let pin = editor.pin().unwrap();
-        let inputs = [side];
-        observed(&home, || {
-            pin.once::<PartCount>(Reading::self_contained_untracked(&inputs), |_, _| {
-                Ok(u64::from(side).pow(2))
-            })
-            .unwrap()
-        })
+        observed(&home, || pin.once::<PartCount>(Count::Constant(n)).unwrap())
     };
-    assert_eq!(square(3), (9, Memo::Produced));
+    assert_eq!(constant(9), (9, Memo::Produced));
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Part::X, 7)
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(square(3), (9, Memo::Reused));
-    assert_eq!(square(4), (16, Memo::Produced));
+    assert_eq!(constant(9), (9, Memo::Reused));
+    assert_eq!(constant(16), (16, Memo::Produced));
 }
 
 #[test]
@@ -127,14 +118,7 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     let (home, editor) = editor_home();
     let ids = parts(&editor, 3);
     let count = |snapshot: &PinnedSnapshot<Cad>| {
-        observed(&home, || {
-            snapshot
-                .once::<PartCount>(Reading::whole_tables(b"all"), |reads, _| {
-                    let page = reads.query(super::fixture::PartsByName)?;
-                    Ok(page.rows().len() as u64)
-                })
-                .unwrap()
-        })
+        observed(&home, || snapshot.once::<PartCount>(Count::Page).unwrap())
     };
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
     editor
@@ -174,80 +158,56 @@ fn the_memo_budget_bounds_resident_outputs_by_evicting_the_least_recently_used()
 }
 
 #[test]
-fn confined_full_reads_distinguish_hidden_rows_from_reads_outside_the_footprint() {
-    use super::fixture::SeenSize;
-    use super::posture_isolation::{drive, refile};
+fn a_required_row_a_reader_may_not_see_is_not_found_and_an_optional_one_is_absent() {
+    use super::fixture::{drive_home, SeenSize};
+    use super::posture_isolation::{drive_in, refile};
 
-    let (_home, editor, reader, (first, second, doc)) = drive();
-    let rows = [doc.id()];
-    let reading = Reading::for_rows(b"size", &rows);
-    let pin = reader.pin().unwrap();
-    let size = pin.once::<SeenSize>(reading, |reads, _| {
-        assert_eq!(reads.get(doc)?.map(|row| row.size), Some(7));
-        Ok(reads.row(doc)?.size)
+    let home = drive_home(|reads, doc| {
+        let seen = reads.get(*doc)?.map(|row| row.size);
+        let required = reads.row(*doc).map(|row| row.size);
+        match seen {
+            Some(size) => assert_eq!(required?, size),
+            None => {
+                assert!(matches!(required, Err(Error::NotFound(id)) if id == doc.id()));
+                return Err(Error::NotFound(doc.id()).into());
+            }
+        }
+        Ok(seen.unwrap())
     });
-    assert_eq!(size.unwrap(), 7);
-
-    pin.once::<SeenSize>(
-        Reading::self_contained_untracked(b"excluded"),
-        |reads, _| {
-            assert!(matches!(
-                reads.get(doc),
-                Err(Error::OutsideFootprint { .. })
-            ));
-            assert!(matches!(
-                reads.row(doc),
-                Err(Error::OutsideFootprint { .. })
-            ));
-            Ok(0)
-        },
-    )
-    .unwrap();
-
+    let (_home, editor, reader, (first, second, doc)) = drive_in(home);
+    assert_eq!(reader.pin().unwrap().once::<SeenSize>(doc).unwrap(), 7);
     refile(&editor, doc, (first, second));
-    let hidden = reader.pin().unwrap().once::<SeenSize>(reading, |reads, _| {
-        assert!(reads.get(doc)?.is_none());
-        Ok(reads.row(doc)?.size)
-    });
+    let hidden = reader.pin().unwrap().once::<SeenSize>(doc);
     assert!(matches!(hidden, Err(Error::NotFound(id)) if id == doc.id()));
 }
 
 #[test]
-fn a_reading_that_reads_outside_its_footprint_refuses() {
-    let (_home, editor) = editor_home();
-    let ids = parts(&editor, 2);
-    let (vault, _) = editor
+fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
+    let vaults: std::sync::Arc<std::sync::OnceLock<EntityRef<Vault>>> = Default::default();
+    let stored = vaults.clone();
+    let home = counting_home(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        config(),
+        move |reads, _| Ok(u64::from(reads.exists(*stored.get().unwrap())?)),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let (stored, _) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(vault()))
         .and_then(Acted::executed)
         .unwrap();
-    let snapshot = editor.pin().unwrap();
-    let rows = [ids[0].id()];
-    let other_row = snapshot.once::<PartCount>(Reading::for_rows(b"a", &rows), |reads, _| {
-        Ok(reads.view(ids[1])?.x as u64)
-    });
+    vaults.set(stored).unwrap();
+    let outside = editor.pin().unwrap().once::<PartCount>(Count::All);
     assert!(
         matches!(
-            other_row,
+            outside,
             Err(Error::OutsideFootprint {
                 reading: "cad.part_count",
-                row: "cad.part"
+                row: "cad.vault"
             })
         ),
-        "{other_row:?}"
+        "{outside:?}"
     );
-    let other_entity = snapshot.once::<PartCount>(Reading::whole_tables(b"b"), |reads, _| {
-        Ok(u64::from(reads.exists(vault)?))
-    });
-    assert!(
-        matches!(
-            other_entity,
-            Err(Error::OutsideFootprint {
-                row: "cad.vault",
-                ..
-            })
-        ),
-        "{other_entity:?}"
-    );
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
 }
 
 #[test]
@@ -268,8 +228,9 @@ fn a_reading_through_an_older_commits_edges_is_never_reused_at_the_head() {
     assert_eq!(seen_through(&home, &older, doc), (-1, Memo::Reused));
 }
 
-#[test]
-fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
+/// What `Count::Exists` answers of a deleted part once the reader's rights
+/// are revoked at the clock's sample number `at`, if it takes so many.
+fn deleted_while_revoked(at: usize) -> Option<Result<u64, Error>> {
     use super::bookmark_races::race_clock;
     use super::fixture::{config_at, SCOPE};
     use worth_query_host::{GrantTarget, RamDisk, RamMedia};
@@ -278,34 +239,39 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let part = parts(&editor, 1)[0];
-    let rows = [part.id()];
-    let count = |pin: &PinnedSnapshot<Cad>| {
-        pin.once::<PartCount>(Reading::for_rows(b"count", &rows), |r, _| {
-            Ok(u64::from(r.exists(part)?))
-        })
-        .unwrap()
-    };
-    assert_eq!(count(&editor.pin().unwrap()), 1);
+    let count = |pin: &PinnedSnapshot<Cad>| pin.once::<PartCount>(Count::Exists(part));
+    assert_eq!(count(&editor.pin().unwrap()).unwrap(), 1);
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(part))
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
-    // The first clock sample selects the audience. The second reopens the
-    // old commit, where a newly hidden row would look just like a deletion.
-    clock.arm(1, move || {
+    clock.arm(at, move || {
         let governance = home.governance();
         governance
             .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"editor"))
             .unwrap();
     });
-    let result = count(&pin);
-    assert!(clock.ran());
-    assert_eq!(result, 0);
+    let answer = count(&pin);
+    clock.ran().then_some(answer)
 }
 
+#[test]
+fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
+    // The first sample selects the audience. A later one reopens the old
+    // commit, where a newly hidden row would look just like a deletion.
+    let raced: Vec<_> = (0..).map_while(deleted_while_revoked).collect();
+    assert!(raced.len() > 2, "{raced:?}");
+    for (at, answer) in raced.iter().enumerate() {
+        assert!(
+            matches!(answer, Ok(0) | Err(Error::ReleaseUnavailable)),
+            "sample {at}: {answer:?}"
+        );
+    }
+}
+
+mod discovered;
 mod durable_lookup;
-mod dynamic;
 mod memo_writer;
 mod nested;
 mod outer_reads;
@@ -316,34 +282,28 @@ mod sharing;
 
 #[test]
 fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
-    use super::fixture::{entrant, PartsByName};
+    use super::fixture::entrant;
     let world = |hidden| {
         let (home, editor) = editor_home();
         let supplier = home.session(entrant(&home, "supplier")).unwrap();
         let ids = parts(&editor, hidden);
         let pin = supplier.pin().unwrap();
-        let key = Reading::whole_tables(b"supplier");
-        let sample = |r| home.reading_stats::<PartCount>(&pin, r).unwrap();
-        let start = sample(Some(key));
+        let (key, other) = (Count::Page.tagged(0), Count::Page.tagged(1));
+        let sample = |q| {
+            home.diagnostics()
+                .question_stats::<PartCount>(&pin, q)
+                .unwrap()
+        };
+        let start = sample(Some(&key));
         let all = sample(None);
-        let other = Reading::whole_tables(b"other");
-        for r in [key, other, key] {
-            let count = pin
-                .once::<PartCount>(r, |reads, _| {
-                    Ok(reads.query(PartsByName)?.rows().len() as u64)
-                })
-                .unwrap();
-            assert_eq!(count, 0);
+        for question in [&key, &other, &key] {
+            assert_eq!(pin.once::<PartCount>(question.clone()).unwrap(), 0);
         }
         let editor_pin = editor.pin().unwrap();
         readings(&home, &editor_pin, &ids);
-        let visible = editor_pin
-            .once::<PartCount>(key, |reads, _| {
-                Ok(reads.query(PartsByName)?.rows().len() as u64)
-            })
-            .unwrap();
+        let visible = editor_pin.once::<PartCount>(key.clone()).unwrap();
         assert_eq!(visible, hidden.min(2) as u64);
-        let exact = sample(Some(key)).since(start).unwrap();
+        let exact = sample(Some(&key)).since(start).unwrap();
         let total = sample(None).since(all).unwrap();
         assert_eq!(
             (exact.executions, exact.memo_hits, exact.memo_misses),

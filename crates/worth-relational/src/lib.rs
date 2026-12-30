@@ -147,9 +147,9 @@ pub use indexes::text_policy;
 pub use kernel::{stands_with, StandingVerdict};
 pub use reader::Reader;
 pub use readings::{
-    AnswerLine, Candidate, CheckedPrefix, LineKey, PageRoutes, ReadSession, ReadSource, ReadingId,
-    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
-    Standing,
+    AnswerLine, Candidate, CheckedPrefix, LineKey, LineSettled, LineStep, PageRoutes, ReadSession,
+    ReadSource, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp,
+    RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

@@ -35,6 +35,13 @@ pub trait WorthFold: FoldDisclosure + Sized {
     fn project_edge(values: &[Value]) -> Result<Self::Edge, Error>;
 }
 
+/// Receives every fold a program lists with its type.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait FoldRegistry {
+    fn register<F: WorthFold>(&mut self);
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Law {
     id: TypeId,
@@ -113,7 +120,7 @@ impl FoldDecl {
         }
     }
 
-    pub fn name(&self) -> &'static str {
+    pub const fn name(&self) -> &'static str {
         self.producer.name()
     }
     pub fn producer(&self) -> ProducerDecl {

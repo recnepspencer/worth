@@ -1,5 +1,6 @@
 //! Reviewers can render previews, but only durable heads can be signed off.
 
+use crate::suite::fixture::cad;
 use std::sync::{Arc, Barrier};
 
 use worth_query_host::{
@@ -274,7 +275,9 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
     directory::reopen(
         "suite::durable_heads::durable_heads_and_redo_offers_survive_a_fresh_process",
         |path| {
-            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (home, _) = cad(Home::<Cad>::builder(FsMedia::open(path).unwrap(), config()))
+                .open()
+                .unwrap();
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let (_, commit) = session
                 .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
@@ -303,7 +306,9 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
             let (token, offer) = text.split_once('\n').unwrap();
             let before = BranchHead::from_wire(token.parse().unwrap());
             let offer = RedoOffer::from_wire(offer.parse().unwrap());
-            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (home, _) = cad(Home::<Cad>::builder(FsMedia::open(path).unwrap(), config()))
+                .open()
+                .unwrap();
             let (who, _) = home.governance().find_principal(b"writer").unwrap();
             let session = home.session(who).unwrap();
             assert_eq!(

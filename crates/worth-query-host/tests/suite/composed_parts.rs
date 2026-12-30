@@ -1,16 +1,16 @@
 //! Domain code names its own declarations even when another part calls it.
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::time::Duration;
 use worth_query_decl::{
     worth_part, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
     WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Disclosed, Error, Home, PartBuilder, PurposeId, RamDisk, RamMedia, Reading, Run,
-    Session, SnapshotRead, MAIN,
+    Acted, Disclosed, Error, Home, PartBuilder, PurposeId, RamDisk, RamMedia, Run, Session,
+    SnapshotRead, MAIN,
 };
 
-use super::fixture::{config, principal, EDITOR, VIEWER};
+use super::fixture::{answered, config, principal, EDITOR, VIEWER};
 
 #[derive(WorthSchema)]
 #[worth(entity = "model.body")]
@@ -30,7 +30,7 @@ pub struct Edit {}
 pub struct Width;
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.measure", evaluation = fresh, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[worth(producer = "model.measure", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Measure;
 
 worth_part! {
@@ -39,7 +39,9 @@ worth_part! {
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
-    builder.produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
+    builder
+        .produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
+        .recipe::<Measure>(|model, id| Ok(model.produced::<Width, _>(*id)?.unwrap()))
 }
 
 #[derive(WorthProducer)]
@@ -47,11 +49,11 @@ fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
 pub struct Height;
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.total", evaluation = fresh, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[worth(producer = "assembly.total", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.offer", evaluation = fresh, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[worth(producer = "assembly.offer", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Offer;
 
 worth_part! {
@@ -60,7 +62,21 @@ worth_part! {
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-    builder.produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
+    builder
+        .produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
+        .recipe::<Total>(|assembly, id| {
+            let width = answered(assembly.part::<Model>().ask::<Measure>(id)?);
+            Ok(width + assembly.produced::<Height, _>(*id)?.unwrap())
+        })
+        .recipe::<Offer>(|reads, id| {
+            let body = reads.view(*id)?;
+            assert_eq!(reads.part::<Model>().field(*id, Body::COST)?, body.cost);
+            Ok(offer(body.length, body.cost))
+        })
+}
+
+fn offer(length: i64, cost: Disclosed<i64>) -> Vec<u8> {
+    format!("{length}:{cost:?}").into_bytes()
 }
 
 worth_program! {
@@ -175,41 +191,27 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
     let home = open(&disk);
     let actor = principal(&home, "editor", EDITOR);
     let id = insert(&home.session(actor).unwrap(), 17);
-    let rows = [id.id()];
-    let leaf = Reading::for_rows(b"width", &rows);
-    let total = Reading::for_rows(b"total", &rows);
-    let read = |home: &Home<App>, expected, runs| {
+    let read = |home: &Home<App>, expected, ran| {
         let pin = home.session(actor).unwrap().pin().unwrap();
-        let mut parent_runs = 0;
-        let mut child_runs = 0;
-        let answer = home
-            .memo_writer()
-            .part::<Assembly>()
-            .save::<Total>(&pin.program_part::<Assembly>(), total, |assembly, _| {
-                parent_runs += 1;
-                let width = assembly
-                    .part::<Model>()
-                    .produce::<Measure>(leaf, |model, _| {
-                        child_runs += 1;
-                        Ok(model.produced::<Width, _>(id)?.unwrap())
-                    })?;
-                Ok(width + assembly.produced::<Height, _>(id)?.unwrap())
-            })
-            .unwrap();
-        assert_eq!((answer, parent_runs, child_runs), (expected, runs, runs));
-        // Demand both entries from other scopes, including the child alone.
+        let writer = home.memo_writer();
+        let total = || {
+            let pin = pin.program_part::<Assembly>();
+            writer.part::<Assembly>().save::<Total>(&pin, id).unwrap()
+        };
+        let total = || runs::<_, Total, _>(home, &pin, total);
         assert_eq!(
-            pin.once::<Total>(total, |_, _| panic!("lost parent"))
-                .unwrap(),
-            expected
+            runs::<_, Measure, _>(home, &pin, total),
+            ((expected, ran), ran)
         );
-        let width = home
-            .part::<Model>()
-            .save::<Measure>(&pin.program_part::<Model>(), leaf, |_, _| {
-                panic!("lost child")
-            })
-            .unwrap();
-        assert_eq!(width, pin.produced::<Width>(id).unwrap().unwrap());
+        // Ask both again from other scopes, the child alone among them.
+        let again = || {
+            assert_eq!(pin.once::<Total>(id).unwrap(), expected);
+            let pin = pin.program_part::<Model>();
+            writer.part::<Model>().save::<Measure>(&pin, id).unwrap()
+        };
+        let again = || runs::<_, Total, _>(home, &pin, again);
+        let width = pin.produced::<Width>(id).unwrap().unwrap();
+        assert_eq!(runs::<_, Measure, _>(home, &pin, again), ((width, 0), 0));
     };
     read(&home, 16, 1);
     read(&home, 16, 0);
@@ -239,15 +241,8 @@ fn supplier_bytes_hide_cost_on_the_pin_and_inside_the_part_footprint() {
             let pin = session.pin()?.program_part::<Assembly>();
             let body = pin.view(id)?;
             assert_eq!(body.cost, allowed);
-            let offer =
-                |length: i64, cost: Disclosed<i64>| format!("{length}:{cost:?}").into_bytes();
             let direct = offer(body.length, body.cost);
-            let confined =
-                pin.once::<Offer>(Reading::for_rows(b"quote", &[id.id()]), |reads, _| {
-                    let body = reads.view(id)?;
-                    assert_eq!(reads.part::<Model>().field(id, Body::COST)?, allowed);
-                    Ok(offer(body.length, body.cost))
-                })?;
+            let confined = pin.once::<Offer>(id)?;
             assert_eq!(direct, confined);
             Ok(direct)
         };

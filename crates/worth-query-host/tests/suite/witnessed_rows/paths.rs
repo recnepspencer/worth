@@ -2,6 +2,7 @@ mod causal;
 mod changes;
 mod labels;
 mod live_windows;
+mod tiles;
 mod versions;
 use worth_query_decl::*;
 
@@ -74,20 +75,14 @@ pub struct ProjectedAreas;
 )]
 pub struct PlacePaths;
 
-#[derive(WorthProducer)]
-#[worth(producer="assembly.missing", evaluation=fresh, output=u64, reads(PlacedPath::ROOT))]
-pub struct Missing;
-
-#[derive(WorthProducer)]
-#[worth(producer="assembly.hidden_lines", evaluation=fresh, output=Option<bool>, reads(PlacedPath::ROOT))]
-pub struct HiddenLines;
 use crate::suite::fixture::{config, principal, EDITOR};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
 use worth_query_host::{
-    Below, Home, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason, Unproduced,
+    Below, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Reached, Run, UndecidedReason,
+    Unproduced,
 };
 
 #[derive(WorthAction)]
@@ -100,7 +95,7 @@ pub struct Edit {}
 worth_program! {
     pub struct Assembly;
     name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
-    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[Missing,HiddenLines],
+    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[tiles::Missing,tiles::HiddenLines,causal::Placed],
     actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -118,41 +113,51 @@ pub(in crate::suite) fn open_with(
     config: HomeConfig,
     count: Arc<AtomicUsize>,
 ) -> Home<Assembly> {
-    Home::<Assembly>::builder(RamMedia::new(disk), config)
-        .produce_paths::<PlacePaths>(move |reads, at| {
-            count.fetch_add(1, Ordering::Relaxed);
-            let offset = reads.field(at.step, Step::OFFSET)?;
-            if offset < 0 {
-                return Err(Unproduced::refused("missing pose"));
-            }
-            let size = reads
-                .linked_field::<Supply, _, _>(at.step, Step::OFFSET)?
-                .unwrap_or(0);
-            let pose = at.parent.map_or(0, |v| v.pose) + offset.min(100) + size;
-            let below = if offset == 0 {
-                Below::Stop
-            } else if let Some(&change) = reads
-                .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
-                .first()
-            {
-                let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {
-                    return Ok(None);
-                };
-                Below::Substituted(substitute)
-            } else {
-                Below::Declared
+    let home = placing(disk, config, count);
+    let home = causal::counting(tiles::drawing(home, Arc::default()));
+    home.open().unwrap().0
+}
+
+/// The same before its recipes are installed.
+fn placing(disk: &RamDisk, config: HomeConfig, count: Arc<AtomicUsize>) -> HomeBuilder<Assembly> {
+    with_paths(
+        Home::<Assembly>::builder(RamMedia::new(disk), config),
+        count,
+    )
+}
+
+fn with_paths(builder: HomeBuilder<Assembly>, count: Arc<AtomicUsize>) -> HomeBuilder<Assembly> {
+    builder.produce_paths::<PlacePaths>(move |reads, at| {
+        count.fetch_add(1, Ordering::Relaxed);
+        let offset = reads.field(at.step, Step::OFFSET)?;
+        if offset < 0 {
+            return Err(Unproduced::refused("missing pose"));
+        }
+        let size = reads
+            .linked_field::<Supply, _, _>(at.step, Step::OFFSET)?
+            .unwrap_or(0);
+        let pose = at.parent.map_or(0, |v| v.pose) + offset.min(100) + size;
+        let below = if offset == 0 {
+            Below::Stop
+        } else if let Some(&change) = reads
+            .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
+            .first()
+        {
+            let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {
+                return Ok(None);
             };
-            Ok(Some(Reached {
-                row: PlacedPathOpen {
-                    pose,
-                    area: area(pose),
-                },
-                below,
-            }))
-        })
-        .open()
-        .unwrap()
-        .0
+            Below::Substituted(substitute)
+        } else {
+            Below::Declared
+        };
+        Ok(Some(Reached {
+            row: PlacedPathOpen {
+                pose,
+                area: area(pose),
+            },
+            below,
+        }))
+    })
 }
 
 #[test]
@@ -245,9 +250,9 @@ fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
         home.close().unwrap();
         drop(home);
         let before = image(path);
-        let opened = Home::<Assembly>::directory(path, DirectoryMode::ExistingOnly, config())
-            .produce_paths::<PlacePaths>(|_, _| panic!("incompatible declaration executed"))
-            .open();
+        let home = Home::<Assembly>::directory(path, DirectoryMode::ExistingOnly, config())
+            .produce_paths::<PlacePaths>(|_, _| panic!("incompatible declaration executed"));
+        let opened = causal::counting(tiles::drawing(home, Arc::default())).open();
         assert!(
             matches!(opened,Err(Error::Relational(inner)) if matches!(*inner,worth_relational::Error::Schema("incompatible index or derived declarations")))
         );

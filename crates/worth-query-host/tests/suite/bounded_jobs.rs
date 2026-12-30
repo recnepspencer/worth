@@ -156,7 +156,7 @@ fn withdrawing_the_obligation_stops_the_job_on_the_shown_pin() {
     let (_home, session) = editor_under(budget(10, 64));
     let row = super::live_queries::insert(&session, "held", 1);
     let shown = session.durable_shown().unwrap();
-    let mut jobs = DisplayQuestion::<super::fixture::PartCount>::new();
+    let mut jobs = DisplayQuestion::<super::fixture::Screening>::new();
     let mut launched = None;
     jobs.want(&shown, row, |ticket, _, stop| {
         launched = Some((ticket, shown.pin().compute_job(budget(5, 64), stop)?));

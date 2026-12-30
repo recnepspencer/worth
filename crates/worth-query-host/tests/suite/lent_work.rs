@@ -8,17 +8,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
-    IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Reading, Run,
-    Session, Value,
+    IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session,
+    Value,
 };
 
 use super::fixture::{budget, config, principal, EDITOR};
-use super::one_job::DemandOnce;
+use super::one_job::AskOnce;
 
 #[derive(WorthSchema)]
 #[worth(entity = "freight.lot", unique(code))]
@@ -36,9 +36,17 @@ pub struct ByRoute;
 #[worth(producer = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
 pub struct Weigh;
 
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "freight.shipment")]
+#[repr(u8)]
+pub enum Shipment {
+    Every = 1,
+}
+impl WorthQuestion for Shipment {}
+
 /// A memoized total over every lot.
 #[derive(WorthProducer)]
-#[worth(producer = "freight.manifest", evaluation = fresh, output = u64, reads(Lot::CRATES))]
+#[worth(producer = "freight.manifest", evaluation = fresh, question = Shipment, output = u64, reads(Lot::CRATES))]
 pub struct Manifest;
 
 #[derive(WorthQuery)]
@@ -157,12 +165,14 @@ struct World {
     _home: Home<Freight>,
     session: Session<Freight>,
     script: Script,
-    totals: AtomicU64,
+    totals: Arc<AtomicU64>,
 }
 
 fn world(workers: usize) -> World {
     let script = Script::default();
     let told = script.clone();
+    let totals = Arc::<AtomicU64>::default();
+    let counted = totals.clone();
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     let (home, _) =
         Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
@@ -174,6 +184,14 @@ fn world(workers: usize) -> World {
                 }
                 Ok(crates * 3)
             })
+            .recipe::<Manifest>(move |c, Shipment::Every| {
+                counted.fetch_add(1, Ordering::SeqCst);
+                let mut sum = 0;
+                for lot in c.query(Lots)?.rows() {
+                    sum += c.view(lot.id()?)?.crates;
+                }
+                Ok(sum)
+            })
             .open()
             .unwrap();
     let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
@@ -181,7 +199,7 @@ fn world(workers: usize) -> World {
         _home: home,
         session,
         script,
-        totals: AtomicU64::new(0),
+        totals,
     }
 }
 
@@ -214,16 +232,7 @@ impl World {
             .collect();
         let on_route = IndexProbe::Exact(Value::UInt(ROUTE));
         let indexed = pin.probe::<ByRoute>(&on_route).unwrap().len();
-        let total = pin
-            .once::<Manifest>(Reading::whole_tables(b""), |reads, _| {
-                self.totals.fetch_add(1, Ordering::SeqCst);
-                let mut sum = 0;
-                for lot in reads.query(Lots)?.rows() {
-                    sum += reads.view(lot.id()?)?.crates;
-                }
-                Ok(sum)
-            })
-            .unwrap();
+        let total = pin.once::<Manifest>(Shipment::Every).unwrap();
         let worked = self.totals.load(Ordering::SeqCst);
         (pin.commit(), codes, indexed, total, worked)
     }

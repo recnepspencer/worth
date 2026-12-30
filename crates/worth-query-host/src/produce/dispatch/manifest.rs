@@ -83,7 +83,8 @@ impl Manifest {
                 Read::Reaches(r) => Op::Reaches(r.name()),
                 Read::Rank(..) => Op::Rank,
                 Read::Reduces(d) => Op::Reduced(d.name),
-                Read::Includes(_) => continue,
+                // Assembly refuses a demand on a settled producer.
+                Read::Asks(_) | Read::Folds(_) | Read::Includes(_) => continue,
             };
             ops.push(op);
         }

@@ -429,7 +429,7 @@ impl crate::read::PinnedCore {
 }
 
 pub(super) fn read_output(
-    pinned: &disclose::Pinned,
+    pinned: &crate::home::Pinned,
     view: &worth_relational::ReadView,
     entity: EntityId,
     name: &'static str,

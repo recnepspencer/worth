@@ -1,85 +1,71 @@
-//! Demands waiting on each other across requests and workers: a cycle is
+//! Questions waiting on each other across requests and workers: a cycle is
 //! refused, never slept on.
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use worth_query_host::{Error, Reading};
+use worth_query_host::{Confined, Error};
 
-use super::program::{assembly, report, request, workers, Measure, Report};
+use super::program::{
+    each, report, request, rigged, summed, Assembly, Fan, Gauge, Measure, Report,
+};
 use super::scheduling::Meeting;
+use crate::suite::fixture::answered;
 
-const SHARED: &[u8] = b"shared";
+const SHARED: Gauge = Gauge::Key(9);
 
 #[test]
 fn a_wait_cycle_through_another_worker_is_refused_instead_of_deadlocking() {
+    let (held, asked) = <(Arc<Meeting>, Arc<Meeting>)>::default();
+    let (holding, asking, meeting) = (held.clone(), asked.clone(), Meeting::default());
+    let caller = thread::current().id();
     // One worker runs the holder's request and two the parent's.
-    let (_home, s) = assembly(workers(3));
-    let (held, asked) = (Meeting::default(), Meeting::default());
-    let shared = Reading::for_rows(SHARED, &[]);
-    let (parent, holder) = thread::scope(|scope| {
-        let holder = scope.spawn(|| {
-            // Holds the shared child, then demands the parent whose worker
-            // waits for it.
-            s.pin()?.once::<Measure>(shared, |c, _| {
-                held.join(2);
-                asked.join(2);
+    let (_home, s) = rigged(
+        3,
+        move |c, gauge| {
+            if *gauge == SHARED {
+                // Holds the shared child, then asks for the parent whose
+                // worker waits for it.
+                holding.join(2);
+                asking.join(2);
                 thread::sleep(Duration::from_millis(100));
-                c.produce::<Report>(report(), |_, _| Ok(1))
-            })
-        });
+                return Ok(answered(c.ask::<Report>(&Fan::keys([0, 1]))?));
+            }
+            meeting.join(2);
+            if thread::current().id() == caller {
+                return Ok(0);
+            }
+            // Only this worker waits. The caller, who owns the parent,
+            // sleeps in the batch.
+            asking.join(2);
+            Ok(each(c, &[SHARED], false)?[0])
+        },
+        summed,
+    );
+    let (parent, holder) = thread::scope(|scope| {
+        let holder = scope.spawn(|| s.pin()?.once::<Measure>(SHARED));
         held.join(2);
-        let meeting = Meeting::default();
-        let caller = thread::current().id();
-        let parent = request(&s, |ctx| {
-            Ok(ctx.produce::<Report>(report(), |c, _| {
-                let answers = c.produce_ordered::<Measure, _>(
-                    ctx.work(),
-                    &[[0u8], [1]],
-                    |key| Reading::for_rows(key, &[]),
-                    |c, _, _| {
-                        meeting.join(2);
-                        if thread::current().id() == caller {
-                            return Ok(0);
-                        }
-                        // Only this worker waits. The caller, who owns the
-                        // parent, sleeps in the batch.
-                        asked.join(2);
-                        c.produce::<Measure>(shared, |_, _| Ok(7))
-                    },
-                )?;
-                Ok(answers.iter().sum())
-            })?)
-        });
+        let parent = request(&s, |ctx| report(ctx, &Fan::keys([0, 1])));
         (parent, holder.join().unwrap())
     });
-    let cyclic = |r: &Result<u64, Error>| matches!(r, Err(Error::CyclicProducerDependency));
-    assert!(
-        cyclic(&parent) != cyclic(&holder),
-        "one side closes the cycle: {parent:?} {holder:?}"
-    );
-    match (parent, holder) {
-        (Ok(sum), Err(_)) => assert_eq!(sum, 7, "the worker retried on its own"),
-        (Err(_), Ok(answer)) => assert_eq!(answer, 1),
-        both => panic!("{both:?}"),
+    // Whichever side closes the cycle, neither can be answered.
+    for refused in [parent, holder] {
+        assert!(
+            matches!(refused, Err(Error::CyclicProducerDependency)),
+            "{refused:?}"
+        );
     }
 }
 
 #[test]
-fn a_child_demanding_its_own_ancestor_is_refused_on_any_worker() {
+fn a_child_asking_for_its_own_ancestor_is_refused_on_any_worker() {
     for count in [0, 2] {
-        let (home, s) = assembly(workers(count));
-        let refused = request(&s, |ctx| {
-            Ok(ctx.produce::<Report>(report(), |c, _| {
-                let answers = c.produce_ordered::<Measure, _>(
-                    ctx.work(),
-                    &[[0u8], [1]],
-                    |key| Reading::for_rows(key, &[]),
-                    |c, _, _| c.produce::<Report>(report(), |_, _| Ok(1)),
-                )?;
-                Ok(answers.iter().sum())
-            })?)
-        });
+        let ancestor = |c: &Confined<'_, Assembly, Measure>, _: &Gauge| {
+            Ok(answered(c.ask::<Report>(&Fan::keys([0, 1]))?))
+        };
+        let (home, s) = rigged(count, ancestor, summed);
+        let refused = request(&s, |ctx| report(ctx, &Fan::keys([0, 1])));
         assert!(
             matches!(refused, Err(Error::CyclicProducerDependency)),
             "{refused:?}"
@@ -90,17 +76,20 @@ fn a_child_demanding_its_own_ancestor_is_refused_on_any_worker() {
 
 #[test]
 fn a_fallback_for_a_cycle_that_can_open_is_not_kept() {
-    let (_home, s) = assembly(workers(0));
-    let own = Reading::for_rows(b"own", &[]);
+    let parent = Fan::keys([1]);
+    let above = parent.clone();
+    // The child asks for its parent, and answers one more than the parent
+    // or nothing at all.
+    let (_home, s) = rigged(
+        0,
+        move |c, _| Ok(c.ask::<Report>(&above).map_or(0, |sum| 1 + answered(sum))),
+        summed,
+    );
     let pin = s.pin().unwrap();
-    let fallback = pin.once::<Report>(report(), |c, _| {
-        // The child asks for the parent that is still computing.
-        c.produce::<Measure>(own, |c, _| {
-            c.produce::<Report>(report(), |_, _| Ok(1)).or(Ok(0))
-        })
-    });
-    assert_eq!(fallback.unwrap(), 0);
-    // On its own the same child has no ancestor to wait for.
-    let alone = pin.once::<Measure>(own, |c, _| c.produce::<Report>(report(), |_, _| Ok(1)));
-    assert_eq!(alone.unwrap(), 1);
+    // While the parent computes, the child can only fall back.
+    assert_eq!(pin.once::<Report>(parent.clone()).unwrap(), 0);
+    // On its own the same child is asked again below its parent instead.
+    assert_eq!(pin.once::<Measure>(Gauge::Key(1)).unwrap(), 0);
+    let stats = s.pin().unwrap();
+    assert_eq!(stats.once::<Report>(parent).unwrap(), 0);
 }

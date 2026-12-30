@@ -4,8 +4,8 @@ use crate::suite::fixture::{config, grant, principal, EDITOR};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Reading, Run,
-    Session, UndecidedReason, Unproduced,
+    Ability, Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Run, Session,
+    UndecidedReason, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -78,7 +78,7 @@ pub struct Shown {
 pub struct Show;
 
 #[derive(WorthProducer)]
-#[worth(producer = "tree.report", evaluation = fresh, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
+#[worth(producer = "tree.report", evaluation = fresh, question = EntityRef<View>, output = Vec<i64>, reads(Shown::VIEW, Entry::PATH))]
 pub struct Report;
 
 #[derive(WorthAction)]
@@ -142,6 +142,17 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
             Ok(Some(EntryOpen {
                 value: offset + value,
             }))
+        })
+        .recipe::<Report>(|reads, view| {
+            let mut values = vec![];
+            for row in reads.pairs_of::<Show>(*view)?.complete().unwrap() {
+                let path = row.decode()?.path;
+                for entry in reads.pairs_of::<List>(path)?.complete().unwrap() {
+                    values.push(entry.decode()?.value);
+                }
+            }
+            values.sort();
+            Ok(values)
         })
         .open()
         .unwrap()

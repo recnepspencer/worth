@@ -1,7 +1,7 @@
 //! The same tuple lookup that seals program membership proves each read.
 //! A claimed position alone cannot satisfy a capability bound.
 use super::listed::sealed::Lookup;
-use crate::{Read, WorthProducer, WorthSubject};
+use crate::{Read, WorthProducer, WorthRecipe, WorthRow, WorthSubject};
 use std::marker::PhantomData;
 
 // v2-guard: law-trait
@@ -164,3 +164,30 @@ impl<C: HasRead<ReadSlot<E, 20>>, E> EarlierPresence<E> for C {}
 // v2-guard: law-trait
 pub trait ReadsReduction<R>: HasRead<ReadSlot<R, 21>> {}
 impl<C: HasRead<ReadSlot<R, 21>>, R> ReadsReduction<R> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare folds({F}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsFold<F>: HasRead<ReadSlot<F, 22>> {}
+impl<C: HasRead<ReadSlot<F, 22>>, F> ReadsFold<F> for C {}
+
+/// What `uses(T)` grants: a settled output is read, an installed question
+/// asked. Only one of the two is in scope for a type.
+#[doc(hidden)]
+pub struct __Used<T>(PhantomData<T>);
+
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __UsedQuestion {
+    const READ: Read;
+}
+
+impl<T: WorthRecipe> __UsedQuestion for __Used<T> {
+    const READ: Read = Read::Asks(T::NAME);
+}
+
+impl<T: SettledProducer> __Used<T> {
+    pub const READ: Read = Read::Uses(
+        T::NAME,
+        <<T::Subject as WorthSubject>::Input as WorthRow>::ROW_NAME,
+    );
+}

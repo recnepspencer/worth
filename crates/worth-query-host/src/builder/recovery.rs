@@ -22,26 +22,27 @@ struct RecoveryProgram {
 impl<P: WorthProgram> HomeBuilder<P> {
     /// Open the published standalone snapshot alongside its writer.
     /// The reader owns no writer lease and cannot publish or run handlers.
-    pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
-        let path = self.snapshot_path()?;
+    pub fn open_read_only(mut self) -> Result<IsolatedHome<P>, Error> {
         self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
+        let path = self.snapshot_path()?;
         let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
         let core = Core::attach(
             rel,
             program,
             Arc::new(lowered),
             self.config,
-            self.bindings.cases,
+            self.bindings.installed,
         )?;
         Ok(IsolatedHome::new(core))
     }
 
     /// The program as a home that runs none of its handlers installs it.
-    fn archived(&self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
+    fn archived(&mut self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
-        self.bindings.cases.admit(&program)?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
+        self.bindings.installed.admit(&program)?;
+        let bound = (&self.bindings.producers, &self.bindings.rules);
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, bound)?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
     }
@@ -86,7 +87,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
 
     /// Seed through the selected inclusive record, without running handlers.
     pub fn restore_through(
-        self,
+        mut self,
         source: VerifiedPrefix<'_>,
     ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
         let program = self.isolated_program()?;
@@ -94,14 +95,14 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             program,
-            self.bindings.cases,
+            self.bindings.installed,
             (source, self.later),
         )?;
         Ok((IsolatedHome::new(core), report))
     }
 
     /// Reopen an immutable child without its parent or archive.
-    pub fn open_isolated(self) -> Result<IsolatedHome<P>, Error> {
+    pub fn open_isolated(mut self) -> Result<IsolatedHome<P>, Error> {
         let RecoveryProgram {
             program,
             lowered,
@@ -115,12 +116,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
             program,
             Arc::new(lowered),
             self.config,
-            self.bindings.cases,
+            self.bindings.installed,
         )?;
         Ok(IsolatedHome::new(core))
     }
 
-    fn isolated_program(&self) -> Result<RecoveryProgram, Error> {
+    fn isolated_program(&mut self) -> Result<RecoveryProgram, Error> {
         if !matches!(self.owner, Ok(None)) {
             return Err(Error::unsupported(
                 "initial_owner",
@@ -146,7 +147,7 @@ fn restore(
     destination: StoreSource,
     home: HomeConfig,
     recovery: RecoveryProgram,
-    cases: crate::home::Cases,
+    installed: crate::home::Installed,
     (source, later): (VerifiedPrefix<'_>, LaterAuthority),
 ) -> Result<(Arc<Core>, RestoreReport), Error> {
     let RecoveryProgram {
@@ -174,7 +175,7 @@ fn restore(
         destination_epoch: rel.epoch().get(),
         release: identity.2,
     };
-    let core = Core::attach(rel, program, Arc::new(lowered), home, cases)?;
+    let core = Core::attach(rel, program, Arc::new(lowered), home, installed)?;
     Ok((core, report))
 }
 

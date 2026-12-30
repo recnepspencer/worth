@@ -1,23 +1,24 @@
 //! Explicit write-through for the home operator, through its narrow
-//! [`MemoWriter`]. One spine memo row per
-//! recipe, audience and footprint stores the full binding, the branch and
-//! commit it was computed at, the declaration that wrote it and the typed
-//! output. After a restart, compare every observation against the saved
-//! commit before installing a resident graph node. Recompute when the
-//! comparison cannot be made.
+//! [`MemoWriter`]. One spine memo row per question and audience stores the
+//! full binding, the branch and commit it was answered at, the declaration
+//! that answered it and the typed answer. After a restart, compare every
+//! observation against the saved commit before installing a resident graph
+//! node. Recompute when the comparison cannot be made.
 
 mod gesture;
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
-use worth_exec::Work;
-use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
+use worth_id::{CommitId, Derivation, Domain, EntityId, SchemaAspectId, SystemTable};
+use worth_query_decl::{
+    Answer, Declares, Evaluation, Producer, ProducerDecl, ProgramDecl, WorthRecipe,
+};
 
-use super::{dependencies, Call, Confined, Demanded, Inherited, MemoDisclosure, Reading};
-use crate::disclose::Pinned;
-use crate::home::{Core, Home, IsolatedHome};
+use super::dependencies::{self, Compared};
+use super::engine::Mode;
+use super::{asking, MemoDisclosure};
+use crate::home::{Core, DisclosureFingerprint, Home, Pinned};
 use crate::memo::stored::{self, Demand, MemoBinding};
 use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::read::JobContext;
@@ -55,21 +56,6 @@ impl<P> Home<P> {
             _program: PhantomData,
         }
     }
-
-    /// [`MemoWriter::produce_persisted`] through this home's own writer.
-    #[inline]
-    pub fn produce_persisted<W: WorthProducer>(
-        &self,
-        job: &JobContext<'_, P>,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
-    ) -> Result<W::Output, Demanded<W::Refusal>>
-    where
-        P: Declares<Producer, W>,
-    {
-        self.memo_writer()
-            .produce_persisted::<W>(job, reading, produce)
-    }
 }
 
 impl<P> MemoWriter<P> {
@@ -85,67 +71,37 @@ impl<P> MemoWriter<P> {
         }
     }
 
-    /// Produces a reusable reading on the snapshot of `job`, under its work,
-    /// persisting misses across reopen. Ordinary snapshot reads answer from
-    /// the same memos and write none.
+    /// Asks as [`JobContext::ask`] does and saves the answer, with every
+    /// answer it was given, in one batch that outlives this process. Other
+    /// jobs answer from what is saved and save nothing themselves.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
-    #[inline]
-    pub fn produce_persisted<W: WorthProducer>(
+    pub fn ask<W: WorthRecipe>(
         &self,
         job: &JobContext<'_, P>,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
-    ) -> Result<W::Output, Demanded<W::Refusal>>
+        question: &W::Question,
+    ) -> Result<Answer<W::Output, W::Refusal>, Error>
     where
         P: Declares<Producer, W>,
     {
+        self.admit(job.head.pinned()?, W::PRODUCER)?;
+        asking::ask::<W>((job.head, job.work()), question, Mode::Persist)
+    }
+
+    /// The home this writer may still write to, which `pinned` must read.
+    pub(super) fn admit(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
         let core = self
             .core
             .upgrade()
             .ok_or_else(|| Error::from(worth_relational::Error::HomeClosed))?;
-        admit(&core, job.head.pinned()?, W::PRODUCER)?;
-        drop(core);
-        let inherited = Inherited {
-            persist: true,
-            ..Inherited::default()
-        };
-        job.head.produce_owned::<W>(
-            reading,
-            |inner| produce(&Confined::new(inner), inner.call.work),
-            &mut Call::of::<W>(job.work(), inherited),
-        )
-    }
-}
-
-pub(super) fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
-    core.require_open()?;
-    if !Arc::ptr_eq(core, &pinned.core) {
-        return Err(Error::unsupported(
-            decl.name(),
-            "a memo belongs to the snapshot's home",
-        ));
-    }
-    reusable(decl)
-}
-
-impl<P> IsolatedHome<P> {
-    /// Answers a reusable reading from the memo [`Home::produce_persisted`]
-    /// committed for it, under the same disclosure, program and dependency
-    /// checks. A miss runs `produce` and keeps its output in memory only:
-    /// an isolated home never writes. Refused for a snapshot of another
-    /// home.
-    pub fn produce_persisted<W: WorthProducer>(
-        &self,
-        job: &JobContext<'_, P>,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
-    ) -> Result<W::Output, Demanded<W::Refusal>>
-    where
-        P: Declares<Producer, W>,
-    {
-        admit(&self.home.core, job.head.pinned()?, W::PRODUCER)?;
-        job.produce::<W>(reading, produce)
+        core.require_open()?;
+        if !Arc::ptr_eq(&core, &pinned.core) {
+            return Err(Error::unsupported(
+                decl.name(),
+                "a memo belongs to the snapshot's home",
+            ));
+        }
+        reusable(decl)
     }
 }
 
@@ -153,7 +109,7 @@ pub(super) fn reusable(decl: ProducerDecl) -> Result<(), Error> {
     if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
         return Err(Error::unsupported(
             decl.name(),
-            "only reusable fresh readings can be persisted",
+            "only reusable fresh answers can be saved",
         ));
     }
     Ok(())
@@ -166,28 +122,24 @@ pub(super) struct Slot {
     adoption: Option<gesture::Destination>,
 }
 
-impl Slot {
-    pub(super) fn open(
-        pinned: &Pinned,
-        (decl, identity): (ProducerDecl, [u8; 32]),
-        reading: &Reading<'_>,
-        disclosure: MemoDisclosure,
-    ) -> Result<Self, Error> {
-        let demand = Demand {
-            identity,
-            binding: MemoBinding::new(super::keys::durable(
-                pinned,
-                decl,
-                reading,
-                disclosure.posture,
-                disclosure.view.relation_epoch(),
-            )?),
-            producer: decl.name(),
-            output: reading.output,
-        };
-        Ok(Self::of(demand, disclosure))
-    }
+/// The slot of one question for one audience. The epoch its rows were read
+/// in is no part of it: the reads themselves tell whether that matters.
+pub(super) fn binding(
+    program: &ProgramDecl,
+    identity: &[u8; 32],
+    posture: DisclosureFingerprint,
+) -> MemoBinding {
+    MemoBinding::new(
+        Derivation::new(Domain::Memo)
+            .fixed(identity)
+            .framed(program.name().as_bytes())
+            .u64(program.version().into())
+            .fixed(&posture.bytes())
+            .finish(),
+    )
+}
 
+impl Slot {
     pub(super) fn of(demand: Demand, disclosure: MemoDisclosure) -> Self {
         Self {
             demand,
@@ -210,27 +162,19 @@ impl Slot {
         Ok(backing.covers(self.demand.binding, cached, pinned.commit()))
     }
 
-    /// Whether the slot needs no save of `cached`.
-    pub(super) fn holds(
-        &self,
-        pinned: &Pinned,
-        decl: ProducerDecl,
-        cached: &Cached,
-    ) -> Result<bool, Error> {
-        Ok(self.backed(pinned, cached)? || self.superseding(pinned, decl, cached)?.is_some())
-    }
-
+    /// The saved answer whose own reads stand here, with whether answers it
+    /// was given are still to be settled.
     pub(super) fn lookup(
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
-    ) -> Result<Option<Cached>, Error> {
+    ) -> Result<Option<(Cached, Compared)>, Error> {
         let revision = pinned.core.memo.lock()?.backing.revision;
         let Some(cached) = self.row(pinned, decl, None)? else {
             return Ok(None);
         };
-        let valid = self.stands(pinned, &cached)?;
-        if valid && !pinned.is_attempt() {
+        let compared = self.stands(pinned, &cached)?;
+        if compared == Compared::Same && !pinned.is_attempt() {
             let mut memo = pinned.core.memo.lock()?;
             // A concurrent replacement or retirement can invalidate a
             // confirmation between reading the row and checking its inputs.
@@ -238,7 +182,7 @@ impl Slot {
                 memo.backing.confirm(self.demand.binding, &cached, None);
             }
         }
-        Ok(valid.then_some(cached))
+        Ok((compared != Compared::Moved).then_some((cached, compared)))
     }
 
     /// Read a slot, optionally requiring the frame whose cost was recorded.
@@ -263,9 +207,12 @@ impl Slot {
         )
     }
 
-    fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
-        Ok(dependencies::durable(pinned, &self.disclosure, cached)?
-            && self.disclosure.current(pinned)?)
+    fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<Compared, Error> {
+        let compared = dependencies::unmoved(pinned, &self.disclosure, cached.from, &cached.reads)?;
+        Ok(match self.disclosure.current(pinned)? {
+            true => compared,
+            false => Compared::Moved,
+        })
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one
@@ -281,7 +228,7 @@ impl Slot {
         let Some(cached) = self.row(pinned, decl, None)? else {
             return Ok(None);
         };
-        let stands = cached.direct.is_none() && self.stands(pinned, &cached)?;
+        let stands = self.stands(pinned, &cached)? == Compared::Same;
         let keep = stands
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
@@ -317,10 +264,6 @@ struct Save {
 impl Saves {
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    pub(super) fn merge(&mut self, other: Self) {
-        self.0.extend(other.0);
     }
 
     pub(super) fn stage(

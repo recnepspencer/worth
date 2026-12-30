@@ -1,41 +1,64 @@
 use super::*;
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_host::Reading;
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_decl::PersistentNameId;
+use worth_query_host::{Confined, InlineBytes};
+
+/// The rows a stored name leads to.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "storage.lead")]
+#[repr(u8)]
+pub enum Lead {
+    /// All its live descendants.
+    Descendants(PersistentNameId) = 1,
+    /// The one holder of this side.
+    Side(PersistentNameId, u64) = 2,
+}
+
+impl WorthQuestion for Lead {}
+
+#[derive(WorthProducer)]
+#[worth(producer = "storage.locate", evaluation = fresh, question = Lead, output = InlineBytes, reads(Parcel::SHELF))]
+pub struct Locate;
+
+/// The ids of `rows`, in order.
+pub(super) fn packed_ids(mut rows: Vec<EntityId>) -> InlineBytes {
+    rows.sort();
+    let bytes: Vec<u8> = rows.into_iter().flat_map(EntityId::to_le_bytes).collect();
+    InlineBytes::try_new(bytes).unwrap()
+}
+
+pub(super) fn locate(r: &Confined<'_, Storage, Locate>, lead: &Lead) -> Result<InlineBytes, Error> {
+    let found = match lead {
+        Lead::Descendants(name) => {
+            r.resolve_stored_name(name.to_bytes(), NameSelection::AllDescendants)?
+        }
+        Lead::Side(name, index) => {
+            let side = Side { index: *index };
+            r.resolve_stored_side::<ParcelNames, _>(name.to_bytes(), Role::Side, &side)?
+        }
+    };
+    Ok(packed_ids(match found {
+        ResolvedName::Exact(id) => vec![id],
+        ResolvedName::Plural(ids) => ids,
+        ResolvedName::Retired { .. } => Vec::new(),
+        ResolvedName::Ambiguous { .. } => panic!("neither selection is ambiguous"),
+    }))
+}
 
 #[test]
 fn persisted_resolution_follows_split_reunion_and_retirement_without_reading_row_fields() {
     let disk = RamDisk::new();
     let w = setup(&disk, &["whole=first", "", ""]);
     let held = w.name(0, "whole");
-    let key = held.id().to_bytes();
-    let reading = Reading::for_rows(&key, &[]).with_dynamic_reads();
     let check = |expected: &[EntityId], executions| {
         let pin = w.s.pin().unwrap();
-        let before = w.home.reading_stats::<Locate>(&pin, None).unwrap();
-        let count = w
-            .home
-            .save::<Locate>(&pin, reading, |r, _| {
-                let mut found = match r.resolve_name(held, NameSelection::AllDescendants)? {
-                    ResolvedName::Exact(id) => vec![id],
-                    ResolvedName::Plural(ids) => ids,
-                    ResolvedName::Retired { .. } => Vec::new(),
-                    ResolvedName::Ambiguous { .. } => panic!("plural selection"),
-                };
-                found.sort();
-                assert_eq!(found, expected);
-                Ok(found.len() as u64)
-            })
-            .unwrap();
-        assert_eq!(count, expected.len() as u64);
-        assert_eq!(
+        let lead = || {
             w.home
-                .reading_stats::<Locate>(&pin, None)
+                .save::<Locate>(&pin, Lead::Descendants(held.id()))
                 .unwrap()
-                .since(before)
-                .unwrap()
-                .executions,
-            executions
-        );
+        };
+        let found = runs::<_, Locate, _>(&w.home, &pin, lead);
+        assert_eq!(found, (packed_ids(expected.to_vec()), executions));
     };
     let whole = w.parcel(0, "whole").id();
     check(&[whole], 1);
@@ -49,16 +72,8 @@ fn persisted_resolution_follows_split_reunion_and_retirement_without_reading_row
     let mut halves = [left, right];
     halves.sort();
     check(&halves, 1);
-    w.s.pin()
-        .unwrap()
-        .once::<Locate>(reading.inputs(b"side"), |r, _| {
-            assert_eq!(
-                r.resolve_side::<ParcelNames, _>(held, Role::Side, &Side { index: 1 })?,
-                ResolvedName::Exact(left)
-            );
-            Ok(1)
-        })
-        .unwrap();
+    let side = w.s.pin().unwrap().once::<Locate>(Lead::Side(held.id(), 1));
+    assert_eq!(side.unwrap(), packed_ids(vec![left]));
     w.plan(&[(0, "joined<left+right"), (1, "")]).unwrap();
     check(&[w.parcel(0, "joined").id()], 1);
     w.plan(&[(0, "")]).unwrap();

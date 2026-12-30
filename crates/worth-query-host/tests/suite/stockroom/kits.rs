@@ -36,7 +36,7 @@ pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(namespace = "kits.grams")]
-pub struct Grams(u64);
+pub struct Grams(pub(super) u64);
 impl WorthSummary for Grams {
     const MAX_WIRE_BYTES: usize = 8;
     fn empty() -> Self {

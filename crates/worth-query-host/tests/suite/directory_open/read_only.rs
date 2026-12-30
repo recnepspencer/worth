@@ -8,17 +8,18 @@ use super::{
     config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,
     ExistingOnly, Home, Path, Run, HOME,
 };
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::fixture::sized;
+use crate::suite::one_job::{AskOnce, SaveOnce};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId, Reading,
+    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId,
 };
 
 fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
-    let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+    let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
         .initial_owner(b"owner", initial_owner::grants())
         .open()
         .unwrap();
@@ -27,7 +28,9 @@ fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
 }
 
 fn reader(path: &Path) -> IsolatedHome<Drive> {
-    Home::open_read_only(path, config(HOME)).unwrap()
+    sized(Home::directory(path, ExistingOnly, config(HOME)))
+        .open_read_only()
+        .unwrap()
 }
 
 pub(super) fn unchanged(path: &Path, inspect: impl FnOnce()) {
@@ -58,7 +61,11 @@ pub(super) fn unchanged(path: &Path, inspect: impl FnOnce()) {
 #[test]
 fn readers_share_a_live_directory_without_writes_or_extra_authority() {
     in_directory("readers", |path| {
-        assert!(Home::<Drive>::open_read_only(path, config(HOME)).is_err());
+        assert!(
+            sized(Home::<Drive>::directory(path, ExistingOnly, config(HOME)))
+                .open_read_only()
+                .is_err()
+        );
         assert!(!path.exists());
         let (home, owner) = create(path);
         let guest = entrant(&home, "guest");
@@ -96,18 +103,9 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
                     Err(Error::ReleaseUnavailable)
                 ));
             }
-            assert!(home
-                .memo_writer()
-                .save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |_, _| Ok(0))
-                .is_err());
+            assert!(home.memo_writer().save::<SeenSize>(&pin, doc).is_err());
             for _ in 0..2 {
-                assert_eq!(
-                    pin.once::<SeenSize>(Reading::whole_tables(b"size"), |reads, _| Ok(reads
-                        .row(doc)?
-                        .size))
-                        .unwrap(),
-                    41
-                );
+                assert_eq!(pin.once::<SeenSize>(doc).unwrap(), 41);
             }
             drop(pin);
             first.close().unwrap();

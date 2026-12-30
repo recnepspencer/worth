@@ -1,13 +1,29 @@
 //! Feed the actual election outcomes and branch counters to ReadingTrace.
-use crate::suite::fixture::{config, open_on, principal, PartAudit, PartCount, EDITOR};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_host::{Ability, Demanded, MemoBudget, RamDisk, RamMedia, Reading, MAIN};
+use crate::suite::fixture::{
+    audit_parts, config, count_parts, principal, screened, Cad, Count, Interlude, PartAudit,
+    PartCount, EDITOR,
+};
+use crate::suite::one_job::{AskOnce, SaveOnce};
+use worth_query_host::{Ability, Home, MemoBudget, RamDisk, RamMedia, MAIN};
 use worth_signal::{Error, Joined, OnceFlightTable};
 
 #[test]
 fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     let budget = MemoBudget::entries(2.try_into().unwrap());
-    let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
+    let (interrupted, hold) = (Count::Constant(0), Interlude::default());
+    let (unwinds, holds) = (interrupted.clone(), hold.clone());
+    let media = RamMedia::new(&RamDisk::new());
+    let home = Home::<Cad>::builder(media, config().memo_budget(budget))
+        .recipe::<PartCount>(move |parts, asked| match asked.count == unwinds {
+            true => panic!("unwind leader"),
+            false => count_parts(parts, asked),
+        })
+        .recipe::<PartAudit>(move |parts, asked| {
+            let sum = audit_parts(parts, asked)?;
+            holds.pause();
+            Ok(sum)
+        });
+    let home = screened(home).open().unwrap().0;
     let who = principal(&home, "editor", &[EDITOR, &[Ability::Delete]].concat());
     let editor = home.session(who).unwrap();
     let mut states = vec!["    {}".to_owned()];
@@ -34,12 +50,7 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
         usize::from(matches!(table.join(&"other", 1), Err(Error::WaitCycle))),
     );
     let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        editor
-            .pin()
-            .unwrap()
-            .once::<PartCount>(Reading::for_rows(b"interrupted", &[]), |_, _| {
-                panic!("unwind leader")
-            })
+        editor.pin().unwrap().once::<PartCount>(interrupted)
     }));
     assert!(failed.is_err());
     table.land(first, None);
@@ -55,12 +66,11 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
         };
         saves.push(save);
     }
-    home.persist::<PartAudit>(&pin, Reading::for_rows(b"released", &[]), |parent, _| {
-        let child = Reading::for_rows(b"child", &[]);
-        let answer = parent.produce::<PartCount>(child, |_, _| Ok(7));
-        answer.map_err(Demanded::widen)
-    })
-    .unwrap();
+    let children = |of: &[u64]| {
+        let of: Vec<_> = of.iter().map(|&n| Count::Constant(n).into()).collect();
+        Count::sum(&of).into()
+    };
+    home.persist::<PartAudit>(&pin, &children(&[7])).unwrap();
     record("batch", saves.len());
     for save in saves {
         table.land(save, Some(1));
@@ -70,15 +80,11 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     editor.branches().delete("scratch").unwrap();
     record("drop", home.memo_stats().unwrap().resident);
     let pin = editor.pin().unwrap();
-    home.persist::<PartAudit>(&pin, Reading::for_rows(b"outer", &[]), |parent, _| {
-        for key in [b"child-a", b"child-b", b"child-c"] {
-            let child = parent.produce::<PartCount>(Reading::for_rows(key, &[]), |_, _| Ok(3));
-            child.map_err(Demanded::widen)?;
-        }
-        record("full", home.diagnostics().reading_stats().staged);
-        Ok(9)
-    })
-    .unwrap();
+    let outer = children(&[1, 2, 3]);
+    hold.during(
+        || home.persist::<PartAudit>(&pin, &outer).unwrap(),
+        || record("full", home.diagnostics().reading_stats().staged),
+    );
     let states = states.join(",\n");
     let produced = format!(
         r#"{{

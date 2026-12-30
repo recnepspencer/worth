@@ -77,7 +77,6 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
-    pub(crate) recipes: crate::schema::recipe::Recipes,
     pub(crate) reductions: crate::schema::reduction::Registry,
     pub(crate) settlement: Arc<crate::schema::Settlement>,
     settled: BTreeMap<&'static str, Install>,
@@ -89,25 +88,6 @@ pub(crate) struct ProducerRegistry {
 }
 
 impl ProducerRegistry {
-    pub(crate) fn recipe<P: 'static, W: worth_query_decl::WorthRecipe>(
-        &mut self,
-        run: impl for<'a> AsyncFn(
-                crate::RecipeContext<'a, P>,
-                W::Question,
-            )
-                -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
-            + Send
-            + Sync
-            + 'static,
-    ) {
-        if self
-            .recipes
-            .insert(W::NAME, crate::schema::recipe::install::<P, W>(run))
-            .is_some()
-        {
-            self.twice.get_or_insert(W::NAME);
-        }
-    }
     /// Registers `produce` as producer `W` over its declared subject. A second
     /// registration of the same producer refuses every open.
     pub(crate) fn register<W: SettledProducer>(

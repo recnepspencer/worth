@@ -131,19 +131,6 @@ impl<P> PreviewSnapshot<'_, P> {
         })
     }
 }
-impl<P> JobContext<'_, P> {
-    /// Charge every recipe entered to this job, including nested questions.
-    pub fn ask<W: worth_query_decl::WorthRecipe>(
-        &self,
-        question: W::Question,
-    ) -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
-    where
-        P: worth_query_decl::Declares<worth_query_decl::Producer, W>,
-    {
-        self.snapshot().ask_under::<W>(question, self.work())
-    }
-}
-
 impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
     /// Run structural admission under the home's managed job ceiling.
     /// A swallowed stop still outranks the checker result.

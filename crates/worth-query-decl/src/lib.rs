@@ -60,7 +60,7 @@ mod error;
 mod field;
 mod filter;
 mod fold;
-pub use fold::{FoldDecl, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
+pub use fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 mod group;
 pub use group::{
     ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
@@ -132,17 +132,17 @@ pub use pending::{
     PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, UnboundRelation,
 };
 pub use program::{
-    Action, Behind, Contains, Declares, Departures, DetailField, DetailOf, DetailPayload, Detailed,
-    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Fold,
-    Includes, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming,
-    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place,
-    Probes, ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
-    QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot,
-    ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
-    ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction, Relation,
-    RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl, SettledKey, SettledProducer,
-    SettledRef, Targets, Uses, UsesEarlier, ValueRange, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
+    __Used, __UsedQuestion, Action, Behind, Contains, Declares, Departures, DetailField, DetailOf,
+    DetailPayload, Detailed, Direction, Disputes, EarlierPresence, Effect, EndRef, Entity,
+    EvaluatesField, FaceOf, Fold, Includes, Index, IndexListing, JoinEnd, ListedIn, ListedOrder,
+    Listing, Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
+    PathProducer, Place, Probes, ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope,
+    Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt,
+    ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsFold, ReadsIncoming, ReadsLinked,
+    ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction,
+    Relation, RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl, SettledKey,
+    SettledProducer, SettledRef, Targets, Uses, UsesEarlier, ValueRange, WorthPairProducer,
+    WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

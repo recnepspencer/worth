@@ -5,8 +5,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp,
-    MAIN,
+    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -18,7 +17,7 @@ pub struct Item {
 #[worth(action = "meter.resize", writes(Item))]
 pub struct Resize {}
 #[derive(WorthProducer)]
-#[worth(producer="meter.measure", evaluation=fresh, output=i64, reads(Item::SIZE))]
+#[worth(producer="meter.measure", evaluation=fresh, question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
 pub struct Measure;
 worth_program! {
  pub struct Meter;
@@ -31,7 +30,10 @@ fn marking_one_of_4096_readings() {
     let _alone = crate::alone();
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1000)));
     let config = HomeConfig::new(HomeId::from_bytes([42; 16]), clock, CursorKey::new([1; 32]));
-    let (home, _) = Home::<Meter>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let (home, _) = Home::<Meter>::builder(RamMedia::new(&RamDisk::new()), config)
+        .recipe::<Measure>(|c, id| Ok(c.view(*id)?.size))
+        .open()
+        .unwrap();
     let gov = home.governance();
     let who = gov.register_principal(b"editor").unwrap();
     for (label, target, rights) in [
@@ -75,9 +77,7 @@ fn marking_one_of_4096_readings() {
         .unwrap();
     job.run(|job| {
         for &id in ids.iter().take(4096) {
-            let rows = [id.id()];
-            let size = Reading::for_rows(b"size", &rows);
-            job.produce::<Measure>(size, |c, _| Ok(c.view(id)?.size))?;
+            job.ask::<Measure>(&id)?;
         }
         Ok(())
     })

@@ -13,7 +13,7 @@ use worth_query_decl::{ProducerDecl, ProgramDecl};
 use worth_relational::{MemoStanding, ReadSource, RecipeStamp, StoredCell};
 use worth_value::Value;
 
-use super::{Cached, Demands};
+use super::Cached;
 use crate::Error;
 
 /// A slot binds recipe, program, posture and footprint. Nonempty direct
@@ -31,8 +31,8 @@ impl MemoBinding {
     }
 }
 
-/// A reading as one that demanded it knows it: enough to find its answer
-/// again, and the slot that answer is saved in.
+/// One question for one audience: the slot its answer is saved in, and the
+/// field that stands for the answer in causal inspection.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Demand {
@@ -55,7 +55,9 @@ pub(crate) struct GestureOffer {
     pub(crate) epoch: CommitId,
     pub(crate) demand: Demand,
     pub(crate) target: MemoBinding,
-    pub(crate) children: Demands,
+    /// The answer it gives, and those it was given.
+    pub(crate) digest: [u8; 32],
+    pub(crate) children: std::collections::BTreeMap<MemoBinding, [u8; 32]>,
     pub(crate) at: CommitId,
     pub(crate) units: usize,
     pub(crate) bytes: usize,
@@ -75,15 +77,8 @@ impl GestureOffer {
     }
 }
 
-impl Demand {
-    /// What `held` demands cost a resident answer, in units of 64 bytes.
-    pub(crate) const fn units(held: usize) -> usize {
-        held.saturating_mul(2)
-    }
-}
-
-// Ordered child questions and the direct subset of disclosure obligations.
-const LAYOUT: u64 = 7;
+// The root recipe is bound by the header alone unless it asked itself.
+const LAYOUT: u64 = 8;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();
@@ -112,7 +107,7 @@ pub(crate) fn encode(
             &cached.deadline_rows,
             cached.direct.as_deref(),
         ),
-        (&cached.reads, cached.demands.any()),
+        &cached.reads,
         subject,
     )?)
 }
@@ -149,12 +144,7 @@ pub(crate) fn decode(
         return Ok(None);
     };
     Ok(Some(Cached {
-        direct: meta
-            .reads
-            .reads()
-            .iter()
-            .any(|r| matches!(r, worth_relational::RecordedRead::Asked { .. }))
-            .then(|| Arc::new(meta.direct)),
+        direct: meta.reads.asked().then(|| Arc::new(meta.direct)),
         identity: Default::default(),
         from,
         value: Arc::new(value.clone()),
@@ -163,9 +153,7 @@ pub(crate) fn decode(
         deadline_rows: Arc::new(meta.deadline_rows),
         inputs: Arc::new(meta.inputs),
         demand,
-        demands: Demands::unnamed_if(meta.demanded),
         outside: Default::default(),
-        publication: None,
     }))
 }
 

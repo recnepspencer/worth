@@ -2,7 +2,7 @@
 use super::Draft;
 use crate::home::Fenced;
 use crate::schema::answer_aspect;
-use crate::{AnswerQuestion, Error, PinnedSnapshot, Standing};
+use crate::{Error, PinnedSnapshot, Standing};
 use worth_query_decl::{encode_atomic, Declares, Entity, EntityRef, Producer, WorthAnswer, Writes};
 use worth_value::Value;
 
@@ -30,6 +30,7 @@ impl<P, W> Draft<'_, P, W> {
             (core, core.rel.blobs().clone()),
             fenced,
             view.audience().into(),
+            worth_relational::AttemptScope::Rehearsal,
         ))
     }
 
@@ -39,7 +40,6 @@ impl<P, W> Draft<'_, P, W> {
     where
         W: Writes<A>,
         P: Declares<Entity, A> + Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
-        A::Question: AnswerQuestion<P, Subject = A::Subject>,
     {
         let view = self.inner.view;
         if !view.exists(subject.id())? {
@@ -75,7 +75,7 @@ impl<P, W> Draft<'_, P, W> {
             observation.reads.clone(),
             observation.deadlines.iter().copied(),
         )?;
-        tx.require_answer_line(line.clone());
+        tx.require_answer_line(line.clone(), observation.below.clone());
         let payload = observation.encode(&line, view)?;
         let mut writes = tx.field_writes();
         writes.put(id, layout.aspect_of(0)?, vec![Value::Entity(subject.id())])?;
@@ -97,7 +97,8 @@ impl<P, W> Draft<'_, P, W> {
         let Some(Standing::Current(answer)) = pin.standing(row)? else {
             return Err(Error::NotFound(row.id()));
         };
-        self.inner.tx.require_answer_line(*answer.line);
+        let below = pin.rests_on(&answer.reads)?;
+        self.inner.tx.require_answer_line(*answer.line, below);
         Ok(answer.value)
     }
 }

@@ -1,13 +1,14 @@
 //! Recovery preserves settled projections, including incomplete keys, and
 //! refuses a different interpretation of the same projected aspect.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Member, ProgramParts, ProgramScope, RebacPolicy,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
+    worth_program, BranchAuthorization, Declares, EntityRef, Member, ProgramParts, ProgramScope,
+    RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Error, Home, HomeConfig, IndexProbe, RamDisk, RamMedia, Run,
+    Acted, CursorKey, EntityId, Error, Home, HomeBuilder, HomeConfig, IndexProbe, RamDisk,
+    RamMedia, Run,
 };
 
 use super::{
@@ -371,7 +372,7 @@ pub struct Next;
 pub struct Award;
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "slate.schedule", evaluation = fresh, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
+#[worth(producer = "slate.schedule", evaluation = fresh, question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
 pub struct Schedule;
 
 worth_program! {
@@ -414,17 +415,15 @@ fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
     use super::super::directory_open::{in_directory, layout_digest};
     use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
     in_directory("permuted-declarations", |path| {
-        let (home, created) = Home::<Calendar>::directory(path, CreateOnly, config())
-            .open()
-            .unwrap();
+        let created = Home::<Calendar>::directory(path, CreateOnly, config());
+        let (home, created) = scheduled(created).open().unwrap();
         let (who, row) = seed_calendar(&home);
         home.checkpoint().unwrap();
         let original = layout_digest(path, home.storage(), 1);
         drop(home);
 
-        let (home, report) = Home::<Reordered>::directory(path, ExistingOnly, config())
-            .open()
-            .unwrap();
+        let reordered = Home::<Reordered>::directory(path, ExistingOnly, config());
+        let (home, report) = scheduled(reordered).open().unwrap();
         assert!(report.from_checkpoint && !report.created);
         assert_eq!(layout_digest(path, home.storage(), 2), original);
         assert_eq!(report.epoch, created.epoch + 1);
@@ -447,25 +446,36 @@ fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
     });
 }
 
+fn scheduled<P>(home: HomeBuilder<P>) -> HomeBuilder<P>
+where
+    P: WorthProgram
+        + Declares<worth_query_decl::Producer, Schedule>
+        + Declares<worth_query_decl::Relation, Next>
+        + Declares<worth_query_decl::Relation, Award>,
+{
+    home.recipe::<Schedule>(|c, slot| {
+        Ok(c.neighbors::<Next>(*slot, 1)?.is_empty() && c.neighbors::<Award>(*slot, 1)?.is_empty())
+    })
+}
+
 #[test]
-fn reordering_relations_preserves_a_durable_whole_table_reading() {
+fn reordering_relations_preserves_a_durable_answer_that_reads_them() {
     let disk = RamDisk::new();
-    let reading = worth_query_host::Reading::whole_tables(b"schedule");
-    let (home, _) = Home::<Calendar>::open(RamMedia::new(&disk), config()).unwrap();
+    let home = scheduled(Home::<Calendar>::builder(RamMedia::new(&disk), config()))
+        .open()
+        .unwrap()
+        .0;
     let (who, row) = seed_calendar(&home);
     let pin = home.session(who).unwrap().pin().unwrap();
-    assert!(home
-        .save::<Schedule>(&pin, reading, |reads, _| {
-            Ok(reads.neighbors::<Next>(row, 1)?.is_empty()
-                && reads.neighbors::<Award>(row, 1)?.is_empty())
-        })
-        .unwrap());
+    assert!(home.save::<Schedule>(&pin, row).unwrap());
     drop((pin, home));
-    let (home, _) = Home::<Reordered>::open(RamMedia::new(&disk), config()).unwrap();
+    let home = scheduled(Home::<Reordered>::builder(RamMedia::new(&disk), config()))
+        .open()
+        .unwrap()
+        .0;
     let pin = home.session(who).unwrap().pin().unwrap();
-    assert!(pin
-        .once::<Schedule>(reading, |_, _| panic!("recomputed after reordering"))
-        .unwrap());
+    let ask = || pin.once::<Schedule>(row).unwrap();
+    assert_eq!(runs::<_, Schedule, _>(&home, &pin, ask), (true, 0));
 }
 
 #[derive(WorthManagedIndex)]

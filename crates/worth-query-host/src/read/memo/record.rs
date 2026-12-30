@@ -4,7 +4,7 @@ use super::{Error, Pinned};
 use crate::memo::stored::{producer, stamp};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
-use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
+use worth_query_decl::{IndexProbe, WorthProjection, WorthRow};
 use worth_relational::{FieldSelection, ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
@@ -14,49 +14,8 @@ pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
         .iter()
         .all(|s| producer(&pinned.core.program, s.name).map(stamp) == Some(*s))
 }
-pub(super) fn direct(
-    session: &mut ReadSession,
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    rows: Option<&[EntityId]>,
-) {
-    session.recipe(stamp(decl));
-    if let Some(rows) = rows {
-        for &row in rows {
-            session.observe(Read::Row {
-                row,
-                aspects: FieldSelection::Fields(BTreeSet::new()),
-            });
-        }
-    } else if decl.memo_footprint().is_none() {
-        // An explicit whole-table reading subscribes to all authored rows.
-        let program = &pinned.core.program;
-        for name in decl.read_set() {
-            if let Some(entity) = program.entity(name) {
-                session.observe(Read::Table {
-                    table: entity.table(),
-                    aspects: FieldSelection::Whole,
-                    outputs: BTreeSet::new(),
-                });
-            }
-        }
-        for r in program.relations() {
-            if decl.read_set().contains(&r.name()) {
-                session.observe(Read::Relation {
-                    relation: r.kind().get(),
-                });
-            }
-        }
-    }
-}
-
 impl super::ConfinedCore<'_> {
-    pub(super) fn observe_whole(&self, row: EntityId) {
-        self.observe_row(row, FieldSelection::Whole);
-        self.record_row(row);
-    }
-
-    fn observe_row(&self, row: EntityId, aspects: FieldSelection) {
+    pub(super) fn observe_row(&self, row: EntityId, aspects: FieldSelection) {
         self.call
             .evidence
             .borrow_mut()
@@ -65,7 +24,6 @@ impl super::ConfinedCore<'_> {
 
     pub(super) fn observe_fields(&self, row: EntityId, fields: &[usize]) -> Result<(), Error> {
         let layout = self.snapshot.pinned()?.core.lowered.layout(row.table())?;
-        self.admit_row(layout.name, row)?;
         self.admit_fields(layout.name, fields)?;
         let aspects = fields
             .iter()

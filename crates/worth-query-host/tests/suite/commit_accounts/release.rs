@@ -1,17 +1,17 @@
 //! Relation changes invalidate a cached decision, but only lost rights withhold a reply.
 use super::super::{
     bookmark_races::race_clock,
-    fixture::{config_at, grant, Doc, Docs, Drive, DriveEdit, FiledIn, SeenSize, SCOPE},
-    posture_isolation::{drive, drive_on, refile},
+    fixture::{
+        config_at, drive_home, grant, Doc, Docs, DriveEdit, FiledIn, Interlude, SeenSize, SCOPE,
+    },
+    posture_isolation::{drive, drive_in, drive_on, refile},
 };
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{AskOnce, SaveOnce};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use worth_query_host::{
-    Ability, Acted, Confined, Grant, GrantTarget, Reading, Rights, Run, RunKey, Work, MAIN,
-};
+use worth_query_host::{Ability, Acted, Grant, GrantTarget, Rights, Run, RunKey, MAIN};
 
 #[test]
 fn fresh_blind_write_needs_commit_without_branch_entry() {
@@ -151,12 +151,22 @@ mod partition;
 fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
     for persist in [false, true] {
         for add_edge in [false, true] {
-            let (home, editor, reader, (_, second, doc)) = drive();
+            let hold = Interlude::default();
+            let held = hold.clone();
+            let home = drive_home(move |reads, doc| {
+                let size = reads.row(*doc)?.size;
+                held.pause();
+                assert_eq!(reads.row(*doc)?.size, size);
+                Ok(size)
+            });
+            let (home, editor, reader, (_, second, doc)) = drive_in(home);
             let pin = reader.pin().unwrap();
-            let key = Reading::whole_tables(b"visible size");
             let mut after_edit = None;
-            let produce = |reads: &Confined<'_, Drive>, _: &Work| {
-                let size = reads.row(doc)?.size;
+            let ask = || match persist {
+                true => home.save::<SeenSize>(&pin, doc),
+                false => pin.once::<SeenSize>(doc),
+            };
+            let result = hold.during(ask, || {
                 editor
                     .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
                         let hidden = w.insert(Doc { size: 1 })?;
@@ -165,16 +175,10 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
                         }
                         Ok(())
                     })
-                    .and_then(Acted::executed)?;
+                    .and_then(Acted::executed)
+                    .unwrap();
                 after_edit = Some(home.media_counters());
-                assert_eq!(reads.row(doc)?.size, size);
-                Ok(size)
-            };
-            let result = if persist {
-                home.save::<SeenSize>(&pin, key, produce)
-            } else {
-                pin.once::<SeenSize>(key, produce)
-            };
+            });
             assert_eq!(result.unwrap(), 7);
             assert_eq!(pin.rows_projected(), 2);
             assert_eq!(home.memo_stats().unwrap().resident, usize::from(!add_edge));
@@ -225,15 +229,9 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
         let clock = race_clock();
         let (home, editor, reader, (first, second, doc)) = drive_on(config_at(clock.clone()));
         let pin = reader.pin().unwrap();
-        let size = || {
-            let key = Reading::whole_tables(b"size");
-            let produce =
-                |r: &Confined<'_, Drive>, _: &Work| Ok(r.get(doc)?.map_or(-1, |d| d.size));
-            if persist {
-                home.save::<SeenSize>(&pin, key, produce)
-            } else {
-                pin.once::<SeenSize>(key, produce)
-            }
+        let size = || match persist {
+            true => home.save::<SeenSize>(&pin, doc),
+            false => pin.once::<SeenSize>(doc),
         };
         assert_eq!(size().unwrap(), 7);
         // After selecting the key and checking the hit, race its final release.
@@ -245,14 +243,20 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
 
 #[test]
 fn a_later_confined_read_cannot_erase_evidence_of_a_revoked_row() {
-    let (home, editor, reader, (first, second, doc)) = drive();
-    let pin = reader.pin().unwrap();
-    let result = pin.once::<SeenSize>(Reading::whole_tables(b"before refile"), |reads, _| {
-        let size = reads.row(doc)?.size;
-        refile(&editor, doc, (first, second));
-        assert!(!reads.exists(doc)?);
+    let hold = Interlude::default();
+    let held = hold.clone();
+    let home = drive_home(move |reads, doc| {
+        let size = reads.row(*doc)?.size;
+        held.pause();
+        assert!(!reads.exists(*doc)?);
         Ok(size)
     });
+    let (home, editor, reader, (first, second, doc)) = drive_in(home);
+    let pin = reader.pin().unwrap();
+    let result = hold.during(
+        || pin.once::<SeenSize>(doc),
+        || refile(&editor, doc, (first, second)),
+    );
     assert!(matches!(
         result,
         Err(worth_query_host::Error::ReleaseUnavailable)

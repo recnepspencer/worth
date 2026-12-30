@@ -80,6 +80,7 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
     let runs = Runs::default();
     let counts = runs.clone();
     let home = Home::<Storage>::builder(RamMedia::new(disk), config())
+        .recipe::<Locate>(|r, asked| Ok(confined::locate(r, asked)?))
         .produce_rows::<Pack>(|r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {

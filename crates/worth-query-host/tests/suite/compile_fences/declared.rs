@@ -77,13 +77,23 @@ pub struct Lines;
     departing(Item::COST),predecessor(Next),disputes(Next),reaches(Chain),includes(Position))]
 pub struct Claims;
 
+/// What a task costs, asked when it is wanted.
+#[derive(WorthProducer)]
+#[worth(producer="tasks.price",evaluation=fresh,question=EntityRef<Task>,output=i64,reads(Task::COST))]
+pub struct Price;
+
+/// What a board costs, from the prices of its tasks.
+#[derive(WorthProducer)]
+#[worth(producer="tasks.bill",evaluation=fresh,question=EntityRef<Board>,output=i64,reads(Board::VERSION),uses(Price))]
+pub struct Bill;
+
 #[derive(WorthAction)]
 #[worth(action = "tasks.edit", writes(Board, Task))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Jobs;
-    name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers:[Cost,Lines],
+    name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers:[Cost,Lines,Price,Bill],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -135,6 +145,8 @@ pub fn registers(builder: HomeBuilder<Jobs>) -> HomeBuilder<Jobs> {
     builder
         .produce::<Cost>(|reads, task| reads.field(task, Task::COST))
         .produce_rows::<Lines>(|_, _, _| Ok(()))
+        .recipe::<Price>(|c, task| Ok(c.field(*task, Task::COST)?.present().unwrap_or(0)))
+        .recipe::<Bill>(|_, _| Ok(0))
 }
 
 // The refusal fixtures mean something only while these lawful uses compile.

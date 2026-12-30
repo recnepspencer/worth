@@ -115,15 +115,15 @@
 //      without one.
 //   A8 A tier-two memo entry is keyed by the view's disclosure posture as
 //      well as its inputs and footprint (`MemoDisclosure::key` in
-//      crates/worth-query-host/src/read/memo/evidence.rs), and answers a later
+//      crates/worth-query-host/src/read/memo/disclosure.rs), and answers a later
 //      commit only while what it read is unchanged
 //      (crates/worth-query-host/src/read/memo/dependencies.rs::compare).
-//      Both are reached from `JobContext::produce`
-//      (crates/worth-query-host/src/read/memo/mod.rs). Mutant
+//      Both are reached from `JobContext::ask`
+//      (crates/worth-query-host/src/read/memo/asking.rs). Mutant
 //      `MemoIgnoresDisclosure` keys by inputs alone, so one audience is answered
 //      from another's entry. A query here is one step, so the rechecks around a
 //      posture that moves during one (`MemoDisclosure::current`,
-//      crates/worth-query-host/src/read/memo/mod.rs) are not modeled here: A4 of
+//      crates/worth-query-host/src/read/memo/disclosure.rs) are not modeled here: A4 of
 //      proofs/lean/HostSoundness/CacheRefinement.lean states them.
 //   A9 Environment: a crash may strike between any two steps. Reopen
 //      (`Home::open_shared`, crates/worth-home/src/open.rs) replays the WAL
@@ -211,8 +211,7 @@
 //   crates/worth-home/src/live/release.rs: Home::observes
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth
-//   crates/worth-query-host/src/read/memo/mod.rs: JobContext::produce,
-//     recipe
+//   crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask, encoded
 //   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire
 //   crates/worth-query-host/src/memo/resident.rs: MemoStore::record
 //   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send
@@ -747,7 +746,7 @@ module WholeSystemLifecycle {
 
   // ------------------------------------------------------------ tier-two memo (A8)
 
-  /// `JobContext::produce` over a view of main for `aud`. The key holds the
+  /// `JobContext::ask` over a view of main for `aud`. The key holds the
   /// values the producer read where production holds their footprint versions,
   /// which move whenever a disclosed value does.
   action query(aud: int): bool = {

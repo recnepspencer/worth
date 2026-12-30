@@ -4,7 +4,8 @@ use worth_authz::DisclosedField;
 
 use worth_relational::{DisclosedFields, IndexQuery, KeyProbe};
 
-use super::{entity::decode, DisclosedEntity, Pinned};
+use super::{entity::decode, DisclosedEntity};
+use crate::home::Pinned;
 use crate::schema::Predicate;
 use crate::Error;
 

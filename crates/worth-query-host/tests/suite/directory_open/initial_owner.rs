@@ -1,6 +1,7 @@
 //! The winning creator gets exactly its requested rights, even if it exits
 //! without making an application write. Recovery never repairs an owner.
 
+use crate::suite::fixture::sized;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity,
     WorthRelation, WorthSchema,
@@ -12,7 +13,7 @@ use worth_query_host::{
 
 use super::super::causal_inspection::{Detail, Trace};
 use super::super::fixture::org::{Employee, Org};
-use super::super::fixture::{FiledIn, Folder, SeenSize, SCOPE};
+use super::super::fixture::{seen_size, FiledIn, Folder, SeenSize, SCOPE};
 use super::{
     config, image, in_directory, open, CreateOnly, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
     Path, PrincipalStatus, HOME,
@@ -59,7 +60,7 @@ fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
 fn creator_exit_before_first_action_preserves_authority() {
     const CHILD: &str = "WORTH_OWNER_EXIT";
     if let Some(path) = std::env::var_os(CHILD) {
-        let (_home, report) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let (_home, report) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(b"owner", grants().into_iter().rev())
             .open()
             .unwrap();
@@ -95,7 +96,7 @@ fn creator_exit_before_first_action_preserves_authority() {
 #[test]
 fn invalid_enrollment_is_refused_before_touching_media() {
     in_directory("owner-invalid", |path| {
-        let create = || Home::<Drive>::directory(path, CreateOnly, config(HOME));
+        let create = || sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)));
         let [row, branch] = grants();
         for builder in [
             create().initial_owner(b"", grants()),
@@ -105,10 +106,13 @@ fn invalid_enrollment_is_refused_before_touching_media() {
             create()
                 .initial_owner(b"a", [row])
                 .initial_owner(b"b", [branch]),
-            Home::<Drive>::directory(path, ExistingOnly, config(HOME))
+            sized(Home::<Drive>::directory(path, ExistingOnly, config(HOME)))
                 .initial_owner(b"a", grants()),
-            Home::<Drive>::builder(RamMedia::new(&RamDisk::new()), config(HOME))
-                .initial_owner(b"a", grants()),
+            sized(Home::<Drive>::builder(
+                RamMedia::new(&RamDisk::new()),
+                config(HOME),
+            ))
+            .initial_owner(b"a", grants()),
         ] {
             assert!(matches!(
                 builder.open(),
@@ -150,7 +154,7 @@ fn only_explicit_targets_open_and_principals_use_the_declared_table() {
     });
     in_directory("owner-limited", |path| {
         let [_, branch] = grants();
-        let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(b"owner", [branch])
             .open()
             .unwrap();
@@ -161,7 +165,7 @@ fn only_explicit_targets_open_and_principals_use_the_declared_table() {
 }
 
 fn no_repair(path: &Path, suspend: bool) {
-    let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+    let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
         .initial_owner(b"owner", grants())
         .open()
         .unwrap();
@@ -199,11 +203,16 @@ fn no_repair(path: &Path, suspend: bool) {
         .unwrap();
     verify(&copy);
     drop(copy);
-    verify(&Home::<Drive>::open(RamMedia::new(&disk), fork).unwrap().0);
+    verify(
+        &sized(Home::<Drive>::builder(RamMedia::new(&disk), fork))
+            .open()
+            .unwrap()
+            .0,
+    );
     drop(home);
     for checkpoint in [false, true] {
         let before = image(path);
-        let attempt = Home::<Drive>::directory(path, ExistingOnly, config(HOME))
+        let attempt = sized(Home::<Drive>::directory(path, ExistingOnly, config(HOME)))
             .initial_owner(b"owner", grants())
             .open();
         assert!(matches!(
@@ -285,7 +294,7 @@ worth_program! {
 #[test]
 fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
     in_directory("owner-add-principal", |path| {
-        let (created, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let (created, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(b"owner", grants())
             .open()
             .unwrap();
@@ -295,6 +304,7 @@ fn reopen_before_checkpoint_survives_adding_a_principal_entity() {
 
         let (reopened, report) =
             Home::<DriveWithMember>::directory(path, ExistingOnly, config(HOME))
+                .recipe::<SeenSize>(seen_size)
                 .open()
                 .unwrap();
         assert!(!report.from_checkpoint);

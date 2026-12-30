@@ -65,7 +65,8 @@ impl AttemptStats {
 }
 
 impl Attempts {
-    pub(super) fn of(&mut self, scope: AttemptScope) -> &mut AttemptStats {
+    /// Counters for one purpose of settlement.
+    pub fn of(&mut self, scope: AttemptScope) -> &mut AttemptStats {
         match scope {
             AttemptScope::Canonical => &mut self.canonical,
             AttemptScope::CommitPreview => &mut self.commit_preview,

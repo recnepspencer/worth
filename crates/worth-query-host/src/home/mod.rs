@@ -3,16 +3,22 @@
 
 pub(crate) mod backup;
 mod cases;
-pub(crate) use cases::{CaseProducer, Cases};
+pub(crate) use cases::{CaseProducer, Installed};
 mod enumeration;
 mod face;
 mod fenced;
 mod govern;
 mod governance;
 mod isolated;
+mod pinned;
+pub(crate) use pinned::{again, Pinned};
 mod provider_standing;
 pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
+mod recipe;
+pub(crate) use recipe::{
+    ends_request, head_decides, passing, Asks, Call, Evidence, Question, Recipe, Recipes,
+};
 mod records;
 mod replica;
 /// Missing row, absent field, withheld field, or disclosed value.
@@ -64,7 +70,7 @@ use crate::Error;
 /// Everything one open home shares across its sessions and snapshots.
 pub(crate) struct Core {
     pub(crate) rel: worth_home::Home,
-    pub(crate) cases: Cases,
+    pub(crate) installed: Installed,
     pub(crate) program: ProgramDecl,
     pub(crate) lowered: Arc<Lowered>,
     pub(crate) config: HomeConfig,
@@ -223,17 +229,17 @@ impl<P: WorthProgram> Home<P> {
         source: StoreSource,
         config: HomeConfig,
         bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
-        (schedules, cases): (ScheduleRegistry, Cases),
+        (schedules, mut installed): (ScheduleRegistry, Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = ProgramDecl::of::<P>()?;
-        cases.admit(&program)?;
+        installed.admit(&program)?;
         let (core, report) = Core::open(
             source,
             program,
             P::authorization(),
             config,
-            (bound, cases),
+            (bound, installed),
             owner,
         )?;
         Ok((Self::from_core(core, Arc::new(schedules)), report))
@@ -260,7 +266,7 @@ impl Core {
             self.program.clone(),
             self.lowered.clone(),
             config,
-            self.cases.clone(),
+            self.installed.clone(),
         )?;
         Ok((core, report))
     }
@@ -269,7 +275,7 @@ impl Core {
         program: ProgramDecl,
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
-        (bound, cases): ((&ProducerRegistry, &crate::rules::RuleRegistry), Cases),
+        (bound, installed): ((&ProducerRegistry, &crate::rules::RuleRegistry), Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
         let lowered = backup::lower(&program, &authorization, &config, bound)?;
@@ -282,7 +288,7 @@ impl Core {
             owner,
         )?;
         Ok((
-            Self::attach(rel, program, Arc::new(lowered), config, cases)?,
+            Self::attach(rel, program, Arc::new(lowered), config, installed)?,
             report,
         ))
     }
@@ -292,7 +298,7 @@ impl Core {
         program: ProgramDecl,
         lowered: Arc<Lowered>,
         config: HomeConfig,
-        cases: Cases,
+        installed: Installed,
     ) -> Result<Arc<Self>, Error> {
         let readings = Arc::default();
         let core = Self {
@@ -312,7 +318,7 @@ impl Core {
             program,
             lowered,
             config,
-            cases,
+            installed,
             occupied: Occupancy::default(),
         };
         // The main branch is born with the protection the program's rules

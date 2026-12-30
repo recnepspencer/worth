@@ -4,15 +4,16 @@
 //! revocation whose commit outcome is unknown (the store crashes after
 //! syncing it), settled by reopen.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::fixture::sized;
+use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, Aggregate, DisclosureFingerprint, EntityId, Folded, Grant, GrantTarget, Home,
-    HomeConfig, Live, ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run,
-    Session, Timestamp, MAIN,
+    HomeConfig, Live, ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, Session,
+    Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -76,7 +77,8 @@ fn allow(home: &Home<Drive>, (who, label): (EntityId, &str), rights: &[Ability],
 /// discloses no row), Bob registered with nothing.
 fn start() -> Script {
     let (clock, disk) = (clock(), RamDisk::new());
-    let home = Home::<Drive>::open(RamMedia::new(&disk), config(&clock))
+    let home = sized(Home::<Drive>::builder(RamMedia::new(&disk), config(&clock)))
+        .open()
         .unwrap()
         .0;
     let governance = home.governance();
@@ -288,7 +290,6 @@ impl Script {
     /// Row 0 through the memo: its size as Alice sees it, or -1.
     fn memo(&mut self) -> Answer {
         let doc = self.cast.doc;
-        let rows = [doc.id()];
         let open = self.open();
         let pinned = match open.alice.pin() {
             Ok(pin) => pin,
@@ -299,13 +300,7 @@ impl Script {
             }
             Err(other) => panic!("unexpected pin refusal: {other}"),
         };
-        let (size, memo) = observed(&open.home, || {
-            pinned
-                .once::<SeenSize>(Reading::for_rows(b"seen", &rows), |reads, _| {
-                    Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
-                })
-                .unwrap()
-        });
+        let (size, memo) = observed(&open.home, || pinned.once::<SeenSize>(doc).unwrap());
         let memo = match memo {
             Memo::Reused => "reused",
             Memo::Produced => "produced",
@@ -322,13 +317,20 @@ impl Script {
         let media = match arm {
             false => RamMedia::new(&self.disk),
             true => {
-                let opening = Home::<Drive>::open(RamMedia::new(&self.disk), config(&self.clock));
+                let opening = sized(Home::<Drive>::builder(
+                    RamMedia::new(&self.disk),
+                    config(&self.clock),
+                ))
+                .open();
                 let syncs = opening.unwrap().0.media_counters().file_syncs();
                 let plan = FaultPlan::crash_at(MediaOp::Sync, syncs + 1, FaultEffect::CrashAfter);
                 RamMedia::with_faults(&self.disk, plan)
             }
         };
-        let home = Home::<Drive>::open(media, config(&self.clock)).unwrap().0;
+        let home = sized(Home::<Drive>::builder(media, config(&self.clock)))
+            .open()
+            .unwrap()
+            .0;
         self.open = Some(held(home, &self.cast));
         let landed = std::mem::take(&mut self.unknown)
             && !self

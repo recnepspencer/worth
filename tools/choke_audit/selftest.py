@@ -225,7 +225,7 @@ LIVE_PLANTS = {
                                    "fn bypass(tx: Tx) { let _ = seal(tx, w, b); }"),
     "relational-derived-reads-subject": ("crates/worth-relational/src/derived/naming.rs",
                                          "fn bypass(r: R, s: S, c: &C) { let _ = DerivedReads::new(r, s, OTHER, c); }"),
-    "home-release-judge": ("crates/worth-query-host/src/disclose/pinned.rs",
+    "home-release-judge": ("crates/worth-query-host/src/home/pinned.rs",
                            "fn sneak(v: &ReadView, r: &Arc<DbRoot>) -> bool { v.still_disclosed(r).is_ok() }"),
     "home-release-door": ("crates/worth-home/src/readiness.rs",
                           "impl Home { fn sneak(&self, v: &[&ReadView]) { let _ = self.release_on(v, None, false, f); } }"),

@@ -12,10 +12,10 @@ pub struct Diagnostics {
     readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
     lowered: Arc<crate::schema::Lowered>,
-    home: std::sync::Weak<crate::home::Core>,
+    pub(crate) home: std::sync::Weak<crate::home::Core>,
 }
 
-impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
+impl<P> crate::Home<P> {
     /// The home's diagnostic feeds, without retaining the directory writer.
     #[inline]
     pub fn diagnostics(&self) -> Diagnostics {
@@ -85,8 +85,30 @@ impl Diagnostics {
         &self,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
+        self.settled(W::PRODUCER.name(), subject)
+    }
+
+    /// Settlement attempts for a path, including preview and replay work.
+    pub fn path_settlement<W: worth_query_decl::WorthPathProducer>(
+        &self,
+    ) -> Result<crate::ProducerStats, Error> {
+        self.settled(W::NAME, None)
+    }
+
+    /// Settlement attempts for a pair producer across all child keys.
+    pub fn pair_settlement<W: worth_query_decl::WorthPairProducer>(
+        &self,
+    ) -> Result<crate::ProducerStats, Error> {
+        self.settled(W::NAME, None)
+    }
+
+    fn settled(
+        &self,
+        name: &'static str,
+        subject: Option<EntityId>,
+    ) -> Result<crate::ProducerStats, Error> {
         self.lowered.settlement.check()?;
-        let (_, aspect) = self.lowered.produced(W::PRODUCER.name())?;
+        let (_, aspect) = self.lowered.produced(name)?;
         let sample = self.lowered.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats::settled(sample))
     }

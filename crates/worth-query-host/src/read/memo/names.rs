@@ -9,9 +9,8 @@ use worth_query_decl::{
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
-impl<P> Confined<'_, P> {
-    /// The disclosed name of a declared row, including a discovered row
-    /// when the reading permits dynamic reads.
+impl<P, W> Confined<'_, P, W> {
+    /// The disclosed name of a row the recipe declares.
     #[inline]
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.inner.name_of(entity)
@@ -32,16 +31,15 @@ impl<P> Confined<'_, P> {
         self.inner.picked(row, field)
     }
 
-    /// Follow a held name through its disclosed lineage. Requires dynamic
-    /// or whole-table reads and declared holder entities. Bind the held
-    /// name and any variable selection in the reading's inputs.
+    /// Follow a held name through its disclosed lineage, to holders of the
+    /// entities the recipe declares. Refused under a field ceiling.
     #[inline]
     pub fn resolve_name(
         &self,
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        self.inner.resolve_name(name, selection)
+        self.resolve_stored_name(name.id().to_bytes(), selection)
     }
 
     /// Verify a stored entity name and follow its disclosed lineage under
@@ -70,7 +68,25 @@ impl<P> Confined<'_, P> {
         D: WorthNameDiscriminator<Role = S::Role>,
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
-        self.inner.resolve_side::<S, D>(name, role, side)
+        self.resolve_stored_side::<S, D>(name.id().to_bytes(), role, side)
+    }
+
+    /// The same from a stored name, as a question carries one. A withheld
+    /// root is tracked and refused exactly like an absent one.
+    #[inline]
+    pub fn resolve_stored_side<S, D>(
+        &self,
+        bytes: [u8; 32],
+        role: S::Role,
+        side: &D,
+    ) -> Result<ResolvedName<EntityId>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.inner.resolve_side::<S, D>(bytes, role, side)
     }
 }
 
@@ -79,7 +95,7 @@ impl super::ConfinedCore<'_> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = pinned.core.lowered.layout(entity.table())?.name;
-            self.admit(row, entity)?;
+            self.admit(row)?;
             self.call
                 .evidence
                 .borrow_mut()
@@ -133,24 +149,10 @@ impl super::ConfinedCore<'_> {
     }
 
     fn admit_resolution(&self) -> Result<(), Error> {
-        if self.fields.is_some()
-            || (self.rows.is_some() && !self.dynamic)
-            || self.call.suspended.get()
-        {
-            return Err(Error::OutsideFootprint {
-                reading: self.reading,
-                row: "persistent name",
-            });
+        match self.reads.fields {
+            Some(_) => Err(self.outside("persistent name")),
+            None => Ok(()),
         }
-        Ok(())
-    }
-
-    fn resolve_name(
-        &self,
-        name: EntityName,
-        selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Error> {
-        self.resolve_stored_name(name.id().to_bytes(), selection)
     }
 
     fn resolve_stored_name(
@@ -179,7 +181,7 @@ impl super::ConfinedCore<'_> {
 
     fn resolve_side<S, D>(
         &self,
-        name: EntityName,
+        bytes: [u8; 32],
         role: S::Role,
         side: &D,
     ) -> Result<ResolvedName<EntityId>, Error>
@@ -195,7 +197,7 @@ impl super::ConfinedCore<'_> {
                 .schema
                 .split_label(lowered.typed_scheme::<S>()?, role.tag(), side)?)
         })?;
-        self.resolve_name(name, NameSelection::TypedSide(&label))
+        self.resolve_stored_name(bytes, NameSelection::TypedSide(&label))
     }
 }
 

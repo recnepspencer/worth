@@ -5,13 +5,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::{
-    dependencies, stored, Core, Error, MemoBinding, MemoDisclosure, Pinned, ProducerDecl, Reading,
+    binding, dependencies, stored, Compared, Core, Error, MemoBinding, MemoDisclosure, Pinned,
     Save, Saves, Slot,
 };
 use crate::home::{DisclosureFingerprint, Fenced};
 use crate::memo::stored::{GestureOffer, GestureSlots};
 use worth_id::{BranchId, CommitId};
-use worth_relational::{Reader, ReadsToCompare};
+use worth_relational::{Reader, ReadsToCompare, RecordedRead, RecordedReads};
+
+/// The answers a reading was given: whose, and which.
+fn given(reads: &RecordedReads) -> impl Iterator<Item = ([u8; 32], [u8; 32])> + '_ {
+    reads.reads().iter().filter_map(|read| {
+        if let RecordedRead::Asked {
+            recipe,
+            question,
+            answer_digest,
+        } = read
+        {
+            return Some((recipe.question_key(question), *answer_digest));
+        }
+        None
+    })
+}
 
 #[derive(Clone)]
 pub(super) struct Destination {
@@ -20,12 +35,7 @@ pub(super) struct Destination {
 }
 
 impl Slot {
-    pub(in crate::read::memo) fn prepare_adoption(
-        &mut self,
-        pinned: &Pinned,
-        decl: ProducerDecl,
-        reading: &Reading<'_>,
-    ) {
+    pub(in crate::read::memo) fn prepare_adoption(&mut self, pinned: &Pinned) {
         let parent = pinned.core.memo.lock().ok().and_then(|memo| {
             memo.gestures
                 .get(&pinned.branch())
@@ -35,13 +45,10 @@ impl Slot {
         let Ok(posture) = pinned.core.posture(pinned.reader, parent) else {
             return;
         };
-        let epoch = self.disclosure.view.relation_epoch();
-        if let Ok(key) = super::super::keys::durable(pinned, decl, reading, posture, epoch) {
-            self.adoption = Some(Destination {
-                posture,
-                binding: MemoBinding::new(key),
-            });
-        }
+        self.adoption = Some(Destination {
+            posture,
+            binding: binding(&pinned.core.program, &self.demand.identity, posture),
+        });
     }
 }
 
@@ -63,7 +70,13 @@ impl GestureSlots {
                 epoch: slot.disclosure.view.relation_epoch(),
                 demand: slot.demand,
                 target: destination.binding,
-                children: save.cached.demands.clone(),
+                digest: save.cached.digest(),
+                children: given(&save.cached.reads)
+                    .map(|(identity, digest)| {
+                        let posture = slot.disclosure.posture;
+                        (binding(&pinned.core.program, &identity, posture), digest)
+                    })
+                    .collect(),
                 at: pinned.commit(),
                 units: save.cached.units(),
                 bytes: save.cached.answer_bytes(),
@@ -143,13 +156,11 @@ impl Adoption {
                 {
                     continue;
                 }
-                let Some(children) = offer.children.named() else {
-                    continue;
+                // A child saved again since would settle to another answer.
+                let landed = |(child, given): (&MemoBinding, &[u8; 32])| {
+                    (promoted.get(child)).is_some_and(|saved: &GestureOffer| saved.digest == *given)
                 };
-                if children
-                    .iter()
-                    .any(|child| !promoted.contains_key(&child.binding))
-                {
+                if !offer.children.iter().all(landed) {
                     waiting.push(offer);
                 } else if offer.fits(&promoted, limit)
                     && offer.promote(&pinned, &disclosure, source).unwrap_or(false)
@@ -176,14 +187,11 @@ impl GestureOffer {
                 return false;
             };
             remaining = left;
-            let Some(children) = offer.children.named() else {
-                return false;
-            };
-            for child in children {
-                let Some(saved) = promoted.get(&child.binding) else {
+            for child in offer.children.keys() {
+                let Some(saved) = promoted.get(child) else {
                     return false;
                 };
-                if seen.insert(child.binding) {
+                if seen.insert(*child) {
                     stack.push(saved);
                 }
             }
@@ -202,30 +210,29 @@ impl GestureOffer {
         let Some(decl) = stored::producer(&pinned.core.program, self.demand.producer) else {
             return Ok(false);
         };
-        let Some(_charge) =
-            pinned
-                .core
-                .memo
-                .lock()?
-                .reserve(self.units, self.bytes, &mut Default::default())
-        else {
+        let mut memo = pinned.core.memo.lock()?;
+        let charge = memo.reserve((self.units, self.bytes), true, &mut Default::default());
+        let Some(_charge) = charge else {
+            memo.not_admitted();
             return Ok(false);
         };
+        drop(memo);
         let slot = Slot::of(self.demand, disclosure.clone());
         let Some(mut cached) = slot.row(pinned, decl, Some(self))? else {
             return Ok(false);
         };
         // The last frame can differ from the frame that saved this slot.
         let old = source.settled_over(cached.from)?;
-        if cached.demands.any() != self.children.any()
+        // Its children were promoted before it, each with the answer it gave.
+        if given(&cached.reads).count() != 0 && self.children.is_empty()
             || !cached.reads.can_compare(&old, &disclosure.view)
-            || !dependencies::compare(
+            || dependencies::compare(
                 pinned,
                 disclosure,
                 &cached.reads,
                 &old,
                 &ReadsToCompare::All,
-            )?
+            )? == Compared::Moved
             || disclosure.relying(pinned, &cached)?.is_none()
         {
             return Ok(false);

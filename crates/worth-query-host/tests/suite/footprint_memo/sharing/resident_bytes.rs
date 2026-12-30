@@ -1,35 +1,26 @@
-use super::{config, principal, Payload, Reading, Render, Reports, EDITOR};
-use crate::suite::one_job::DemandOnce;
+use super::{config, reports, runs, AskOnce, Page, Render};
 use std::io::Write;
-use worth_query_host::{Home, MemoBudget, RamDisk, RamMedia};
+use worth_query_host::MemoBudget;
 
 #[test]
 fn large_answers_evict_by_payload_bytes_and_keep_recent_small_answers() {
     let budget = MemoBudget::default().resident_bytes(41000);
-    let home = Home::<Reports>::open(RamMedia::new(&RamDisk::new()), config().memo_budget(budget))
-        .unwrap()
-        .0;
-    let pin = home
-        .session(principal(&home, "reporter", EDITOR))
-        .unwrap()
-        .pin()
-        .unwrap();
+    let (home, pin, _) = reports(config().memo_budget(budget));
     let meter = || home.diagnostics().reading_stats();
-    let render = |key: &[u8], len| {
-        let result = pin
-            .once::<Render>(Reading::whole_tables(key), |_, _| {
-                Ok(Payload::new(vec![42; len])?)
-            })
-            .unwrap();
-        assert_eq!(result.as_bytes(), vec![42; len]);
+    // Whether its recipe ran.
+    let render = |tag, bytes| {
+        let ask = || pin.once::<Render>(Page { bytes, tag }).unwrap();
+        let (page, ran) = runs::<_, Render, _>(&home, &pin, ask);
+        assert_eq!(page.as_bytes().len(), bytes as usize);
+        ran > 0
     };
-    render(b"first", 40000);
+    assert!(render(1, 40000));
     let large = meter().answer_bytes;
     assert!(large >= 40000);
-    render(b"small", 10);
+    assert!(render(2, 10));
     let charged = meter().answer_bytes;
     assert_eq!(charged, 2 * large - 39990);
-    render(b"second", 40000);
+    assert!(render(3, 40000));
     let stats = home.memo_stats().unwrap();
     writeln!(
         std::io::stdout(),
@@ -41,16 +32,13 @@ fn large_answers_evict_by_payload_bytes_and_keep_recent_small_answers() {
     assert_eq!((stats.resident, stats.evictions), (2, 1));
     assert_eq!(meter().answer_bytes, charged);
     let before = meter().not_admitted;
-    render(b"oversize", 65536);
+    assert!(render(4, 65536));
     let after = meter();
     assert_eq!(
         (after.not_admitted, after.answer_bytes, after.staged),
         (before + 1, charged, 0)
     );
-    for key in [b"small".as_slice(), b"second"] {
-        pin.once::<Render>(Reading::whole_tables(key), |_, _| panic!("lost resident"))
-            .unwrap();
-    }
+    assert!(!render(2, 10) && !render(3, 40000), "lost a resident");
     assert_eq!(home.memo_stats().unwrap().evictions, 1);
     writeln!(
         std::io::stdout(),

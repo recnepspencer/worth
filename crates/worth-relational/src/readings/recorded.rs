@@ -122,6 +122,25 @@ pub struct RecordedReads {
     units: usize,
 }
 impl RecordedReads {
+    /// Whether it was given answers of its own, which its direct reads
+    /// alone cannot settle.
+    pub fn asked(&self) -> bool {
+        let asked = |read: &RecordedRead| matches!(read, RecordedRead::Asked { .. });
+        self.reads.iter().any(asked)
+    }
+
+    /// Whether it was given an answer of `recipe`.
+    pub(crate) fn asks(&self, recipe: &RecipeStamp) -> bool {
+        let given = |read: &RecordedRead| matches!(read, RecordedRead::Asked { recipe: of, .. } if of == recipe);
+        self.reads.iter().any(given)
+    }
+
+    /// Whether it depends on every line of some relation.
+    pub(super) fn whole_relation(&self) -> bool {
+        let whole = |read: &RecordedRead| matches!(read, RecordedRead::Relation { .. });
+        self.reads.iter().any(whole)
+    }
+
     /// A memo can outlive its output's input set. Disclose each output
     /// again on this pin before traversing its current settled reads.
     pub fn collect_output_deadlines(&self, view: &crate::ReadView) -> Result<(), crate::Error> {

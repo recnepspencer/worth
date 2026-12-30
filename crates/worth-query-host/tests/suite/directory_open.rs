@@ -10,6 +10,7 @@ mod read_only;
 mod trace;
 mod wide_history;
 
+use crate::suite::fixture::sized;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ fn config(id: HomeId) -> HomeConfig {
 }
 
 fn open(path: &Path, mode: DirectoryMode, id: HomeId) -> Result<(Home<Drive>, OpenReport), Error> {
-    Home::<Drive>::directory(path, mode, config(id)).open()
+    sized(Home::<Drive>::directory(path, mode, config(id))).open()
 }
 
 pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path)) {
@@ -100,7 +101,7 @@ fn missing_empty_and_incompatible_directories_are_preserved() {
     in_directory("refusals", |path| {
         let unbound = config(HOME).fresh_auth(AuthChallengePolicy::new(60_000_000));
         assert!(matches!(
-            Home::<Drive>::directory(path, CreateOnly, unbound).open(),
+            sized(Home::<Drive>::directory(path, CreateOnly, unbound)).open(),
             Err(Error::Unsupported {
                 item: "fresh_auth",
                 ..
@@ -124,8 +125,12 @@ fn missing_empty_and_incompatible_directories_are_preserved() {
 #[test]
 fn ordinary_and_explicit_opens_share_the_lock_and_checkpoint() {
     in_directory("ordinary", |path| {
-        let (home, report) =
-            Home::<Drive>::open(FsMedia::open(path).unwrap(), config(HOME)).unwrap();
+        let (home, report) = sized(Home::<Drive>::builder(
+            FsMedia::open(path).unwrap(),
+            config(HOME),
+        ))
+        .open()
+        .unwrap();
         assert!(report.created);
         home.governance().register_principal(b"owner").unwrap();
         home.checkpoint().unwrap();
@@ -205,7 +210,7 @@ fn read_enrolled_drive(path: &Path) {
 fn race_to_enroll(path: &Path) {
     let start = Barrier::new(3);
     let contender = |name: &str, size| {
-        let builder = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let builder = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(name.as_bytes(), initial_owner::grants());
         start.wait();
         match builder.open() {
@@ -237,7 +242,7 @@ fn race_to_enroll(path: &Path) {
     };
     std::thread::scope(|scope| {
         let reader = scope.spawn(|| {
-            let builder = Home::<Drive>::directory(path, ExistingOnly, config(HOME));
+            let builder = sized(Home::<Drive>::directory(path, ExistingOnly, config(HOME)));
             start.wait();
             builder.open().err().expect("no home is available yet")
         });
@@ -384,7 +389,7 @@ fn reopen_for_owner() {
         "suite::directory_open::reopen_for_owner",
         |path| {
             for (dir, size) in [(path.to_owned(), 31), (path.with_file_name("twin"), 97)] {
-                let (home, _) = Home::<Drive>::directory(dir, CreateOnly, config(HOME))
+                let (home, _) = sized(Home::<Drive>::directory(dir, CreateOnly, config(HOME)))
                     .initial_owner(b"owner", initial_owner::grants())
                     .open()
                     .unwrap();

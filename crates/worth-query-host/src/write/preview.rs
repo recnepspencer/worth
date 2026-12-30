@@ -117,7 +117,12 @@ fn inspected<P, R>(
     inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let settled = core.preview_view(preview, actor)?;
-    let snapshot = PinnedSnapshot::previewed((core, preview.blobs().clone()), settled, actor);
+    let snapshot = PinnedSnapshot::previewed(
+        (core, preview.blobs().clone()),
+        settled,
+        actor,
+        worth_relational::AttemptScope::CommitPreview,
+    );
     let answer = inspect(&PreviewSnapshot::lend(&snapshot));
     let deadline = action.deadline(&[view])?;
     snapshot.release_preview(preview, deadline, answer)

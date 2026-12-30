@@ -70,3 +70,18 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// Evidence depending on the current head is useful inside a private
+    /// history walk with that head fixed. It cannot certify a reusable memo.
+    /// Neither kind of validation can repair missing observations.
+    pub(crate) fn covers_answer(complete: bool, local: bool, head_dependent: bool, history: bool) -> (covers: bool);
+    ensures {
+        covers ==> complete && !local,
+        covers && head_dependent ==> history,
+        complete && !local && (!head_dependent || history) ==> covers,
+    }
+    body {
+        complete && !local && (history || !head_dependent)
+    }
+}

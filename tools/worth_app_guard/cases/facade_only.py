@@ -45,7 +45,7 @@ CASES = [
     }, errors=4),
     Case("facades, aliases and local worth-* members are lawful", workspace(
         "", "worth-query-host.workspace = true\nhost.workspace = true\nworth-build-model.workspace = true",
-        "use worth_query_host::Session;\nuse host::Reading;\nuse worth_build_model::Model;\n",
+        "use worth_query_host::Session;\nuse host::MemoWriter;\nuse worth_build_model::Model;\n",
     )),
     Case("crate names in comments, strings, tests and local modules", {
         "src/lib.rs": (

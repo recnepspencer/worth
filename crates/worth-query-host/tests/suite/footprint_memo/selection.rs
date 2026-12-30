@@ -1,12 +1,14 @@
 use crate::suite::fixture::{config, grant, principal, EDITOR, OWNER, SCOPE, VIEWER};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthMultikeyIndex, WorthProducer, WorthProjection, WorthQuery, WorthSchema,
+    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthProjection, WorthQuestion,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, GrantTarget, Home, IndexProbe, Media, MemoBudget, RamDisk,
-    RamMedia, Reading, Run, Session, MAIN,
+    Acted, CancellationSource, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, IndexProbe,
+    Media, MemoBudget, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -20,8 +22,30 @@ pub struct Item {
 #[worth(relation = "stock.kit_line", from = Item, to = Item)]
 pub struct KitLine;
 
+type Id = EntityRef<Item>;
+
+/// Which codes are wanted.
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "stock.wanted")]
+#[repr(u8)]
+pub enum Wanted {
+    /// Those of a kit's components together.
+    Kit(Id) = 1,
+    /// That of an item, or seven where it is unknown.
+    OrSeven(Id) = 2,
+    /// One where the item exists.
+    Exists(Id) = 3,
+    /// That of an item and of another that may be missing, projected.
+    Pair(Id, Id) = 4,
+    /// That of an item, interrupted before it is answered. The number tells
+    /// attempts apart.
+    Interrupted(Id, u64) = 5,
+}
+
+impl WorthQuestion for Wanted {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "stock.codes", evaluation = fresh, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
+#[worth(producer = "stock.codes", evaluation = fresh, question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
 #[derive(WorthAction)]
@@ -35,7 +59,50 @@ worth_program! {
 }
 
 fn open(disk: &RamDisk) -> Home<Stockroom> {
-    Home::open(RamMedia::new(disk), config()).unwrap().0
+    interrupted(disk, config(), &Interrupt::default())
+}
+
+/// What interrupts the request of a [`Wanted::Interrupted`].
+type Interrupt = Arc<Mutex<Option<CancellationSource>>>;
+
+fn interrupted(disk: &RamDisk, config: HomeConfig, interrupt: &Interrupt) -> Home<Stockroom> {
+    let interrupt = interrupt.clone();
+    let home = Home::<Stockroom>::builder(RamMedia::new(disk), config);
+    let home = home.recipe::<Codes>(move |r, wanted| {
+        Ok(match *wanted {
+            Wanted::Kit(kit) => {
+                let mut sum = 0;
+                for id in r.neighbors::<KitLine>(kit, 10)? {
+                    sum += r.project::<Code>(id)?.sku;
+                }
+                sum
+            }
+            Wanted::OrSeven(id) => r.field(id, Item::SKU)?.present().unwrap_or(7),
+            Wanted::Exists(id) => u64::from(r.exists(id)?),
+            Wanted::Pair(kit, missing) => {
+                let mut sum = r.project::<Code>(kit)?.sku;
+                for (id, code) in r.project_many::<Code>(&[missing])? {
+                    assert_eq!(code.sku, r.project::<Code>(id)?.sku);
+                    sum += code.sku;
+                }
+                sum
+            }
+            Wanted::Interrupted(id, _) => {
+                let answer = r.project::<Code>(id)?.sku;
+                let interrupt = interrupt.lock().unwrap();
+                interrupt.as_ref().unwrap().cancel();
+                answer
+            }
+        })
+    });
+    home.open().unwrap().0
+}
+
+/// The answer on the head, and how often its recipe ran for it.
+fn asked(home: &Home<Stockroom>, s: &Session<Stockroom>, wanted: Wanted) -> (u64, u64) {
+    let pin = s.pin().unwrap();
+    let ask = || pin.once::<Codes>(wanted).unwrap();
+    runs::<_, Codes, _>(home, &pin, ask)
 }
 
 fn edit<T>(
@@ -64,29 +131,7 @@ fn discovered_components_depend_on_membership_and_only_the_field_read() {
         d.relate::<KitLine>(kit, b)?;
         Ok((kit, a, b))
     });
-    let read = || {
-        let pin = s.pin().unwrap();
-        let seeds = [kit.id()];
-        let key = Reading::for_rows(b"kit", &seeds).with_dynamic_reads();
-        let before = home.reading_stats::<Codes>(&pin, None).unwrap();
-        let result = pin
-            .once::<Codes>(key, |r, _| {
-                let mut sum = 0;
-                for id in r.neighbors_dynamic::<KitLine>(kit, 10)? {
-                    sum += r.field(id, Item::SKU)?.present().unwrap();
-                }
-                Ok(sum)
-            })
-            .unwrap();
-        (
-            result,
-            home.reading_stats::<Codes>(&pin, None)
-                .unwrap()
-                .since(before)
-                .unwrap()
-                .executions,
-        )
-    };
+    let read = || asked(&home, &s, Wanted::Kit(kit));
     assert_eq!(read(), (5, 1));
     for weight in 1..=50 {
         edit(&s, |d| d.set(a, Item::TARE_GRAMS, weight));
@@ -120,13 +165,8 @@ fn a_prior_generation_is_skipped_then_replaced_once() {
         let home = open(&disk);
         let who = home.governance().find_principal(b"reader").unwrap().0;
         let pin = home.session(who).unwrap().pin().unwrap();
-        let mut runs = 0;
-        let answer = home
-            .save::<Codes>(&pin, Reading::for_rows(b"old", &[id.id()]), |r, _| {
-                runs += 1;
-                Ok(r.field(id, Item::SKU)?.present().unwrap_or(7))
-            })
-            .unwrap();
+        let save = || home.save::<Codes>(&pin, Wanted::OrSeven(id)).unwrap();
+        let (answer, runs) = runs::<_, Codes, _>(&home, &pin, save);
         assert_eq!((answer, runs), (7, expected));
         drop(pin);
         home.close().unwrap();
@@ -138,26 +178,15 @@ fn existence_ignores_every_field_and_a_replacement_identity() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let id = edit(&s, |d| d.insert(item(1)));
-    let read = || {
-        let mut runs = 0;
-        let answer = s
-            .pin()
-            .unwrap()
-            .once::<Codes>(Reading::for_rows(b"exists", &[id.id()]), |r, _| {
-                runs += 1;
-                Ok(u64::from(r.exists(id)?))
-            })
-            .unwrap();
-        (runs, answer)
-    };
+    let read = || asked(&home, &s, Wanted::Exists(id));
     assert_eq!(read(), (1, 1));
     edit(&s, |d| {
         d.set(id, Item::SKU, 2)?;
         d.set(id, Item::TARE_GRAMS, 3)
     });
-    assert_eq!(read(), (0, 1));
-    edit(&s, |d| d.delete(id));
     assert_eq!(read(), (1, 0));
+    edit(&s, |d| d.delete(id));
+    assert_eq!(read(), (0, 1));
     assert_ne!(edit(&s, |d| d.insert(item(1))), id);
     assert_eq!(read(), (0, 0));
 }
@@ -168,58 +197,20 @@ struct Code {
     sku: u64,
 }
 
-#[derive(WorthProjection)]
-#[worth(of = Item)]
-struct Weight {
-    tare_grams: u64,
-}
-
 #[test]
-fn seeded_and_discovered_projections_track_absence_and_enforce_the_field_ceiling() {
+fn projections_of_known_and_discovered_rows_track_absence_and_only_their_fields() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let kit = edit(&s, |d| d.insert(item(1)));
     let missing = EntityRef::<Item>::keyed(SCOPE, b"component");
-    let read = || {
-        let mut runs = 0;
-        let answer = s
-            .pin()
-            .unwrap()
-            .once::<Codes>(
-                Reading::for_rows(b"project", &[kit.id()]).with_dynamic_reads(),
-                |r, _| {
-                    runs += 1;
-                    assert!(matches!(
-                        r.field(kit, Item::TARE_GRAMS),
-                        Err(Error::OutsideFootprint { .. })
-                    ));
-                    assert!(matches!(
-                        r.project::<Weight>(missing).map(|p| p.tare_grams),
-                        Err(Error::OutsideFootprint { .. })
-                    ));
-                    assert!(matches!(
-                        r.project_many::<Weight>(&[]),
-                        Err(Error::OutsideFootprint { .. })
-                    ));
-                    let seed = r.project::<Code>(kit)?.sku;
-                    let mut result = seed;
-                    for (id, code) in r.project_many::<Code>(&[missing])? {
-                        assert_eq!(code.sku, r.project::<Code>(id)?.sku);
-                        result += code.sku;
-                    }
-                    Ok(result)
-                },
-            )
-            .unwrap();
-        (runs, answer)
-    };
+    let read = || asked(&home, &s, Wanted::Pair(kit, missing));
     assert_eq!(read(), (1, 1));
     edit(&s, |d| d.insert_keyed(b"component", item(2)));
-    assert_eq!(read(), (1, 3));
+    assert_eq!(read(), (3, 1));
     edit(&s, |d| d.set(missing, Item::TARE_GRAMS, 9));
-    assert_eq!(read(), (0, 3));
+    assert_eq!(read(), (3, 0));
     edit(&s, |d| d.set(missing, Item::SKU, 5));
-    assert_eq!(read(), (1, 6));
+    assert_eq!(read(), (6, 1));
 }
 
 #[derive(WorthSchema)]
@@ -242,23 +233,36 @@ pub struct Located;
 #[worth(index = "stock.areas", on = Bin, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthQuery)]
-#[worth(query = "stock.filtered", from = Bin, public, order_by(price), select(price))]
-pub struct Filtered {
-    #[worth(on = quantity, cmp = "<=")]
-    ceiling: u64,
+/// Which price is wanted.
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "stock.priced")]
+#[repr(u8)]
+pub enum Priced {
+    /// The bins in the region.
+    Region = 1,
+    /// A bin's price where it is disclosed, and a hundred for every bin in
+    /// the region.
+    Trace(EntityRef<Bin>) = 2,
+    /// A bin's price where it is disclosed.
+    Amount(EntityRef<Bin>) = 3,
+    /// The same as a projection, which must be disclosed.
+    Projected(EntityRef<Bin>) = 4,
 }
 
-#[derive(WorthQuery)]
-#[worth(query = "stock.ordered", from = Bin, public, order_by(quantity), select(price))]
-pub struct Ordered {}
+impl WorthQuestion for Priced {}
 
-#[derive(WorthQuery)]
-#[worth(query = "stock.projected", from = Bin, public, order_by(price), select(quantity))]
-pub struct Projected {}
+/// An item's quantity and tare, among this many rows.
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "stock.audited")]
+pub struct Audited {
+    item: Id,
+    among: u64,
+}
+
+impl WorthQuestion for Audited {}
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.price", evaluation=fresh, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
+#[worth(producer="stock.price", evaluation=fresh, question=Priced, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
 pub struct Price;
 
 #[derive(WorthProducer)]
@@ -270,7 +274,7 @@ pub struct Qty;
 pub struct Inventory;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.audit", evaluation=fresh, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
+#[worth(producer="stock.audit", evaluation=fresh, question=Audited, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Audit;
 
 #[derive(WorthAction)]
@@ -280,11 +284,16 @@ pub struct Update {}
 worth_program! {
     pub struct Warehouse;
     name:"warehouse",entities:[Item,Bin],relations:[Located],indexes:[Areas],
-    queries:[Filtered,Ordered,Projected],actions:[Update],producers:[Price,Qty,Inventory,Audit],
+    actions:[Update],producers:[Price,Qty,Inventory,Audit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn warehouse(disk: &RamDisk) -> Home<Warehouse> {
+    audited(disk, false)
+}
+
+/// Whose audit observes the item before or after the rows it is among.
+fn audited(disk: &RamDisk, item_first: bool) -> Home<Warehouse> {
     Home::<Warehouse>::builder(RamMedia::new(disk), config())
         .produce::<Qty>(|r, id| {
             Ok(r.linked_field::<Located, _, _>(id, Bin::QUANTITY)?
@@ -293,6 +302,37 @@ fn warehouse(disk: &RamDisk) -> Home<Warehouse> {
         .produce::<Inventory>(|r, id| {
             Ok(r.linked_field::<Located, _, _>(id, Bin::COUNT)?
                 .unwrap_or(0))
+        })
+        .recipe::<Price>(|r, priced| {
+            let amount = |id| Ok::<_, Error>(r.field(id, Bin::PRICE)?.present().unwrap_or(0));
+            let hits = || Ok::<_, Error>(r.probe_ids::<Areas>(&region())?.len() as u64);
+            Ok(match *priced {
+                Priced::Region => hits()?,
+                Priced::Trace(id) => amount(id)? + 100 * hits()?,
+                Priced::Amount(id) => amount(id)?,
+                Priced::Projected(id) => r.project::<Amount>(id)?.price,
+            })
+        })
+        .recipe::<Audit>(move |r, asked| {
+            let others = || -> Result<(), Error> {
+                for slot in 1..=asked.among {
+                    let id = EntityId::new(asked.item.id().table(), slot, 77);
+                    assert!(!r.exists(EntityRef::<Item>::new(id)?)?);
+                }
+                Ok(())
+            };
+            // At 65,537 units the last of them causes overflow. Observe the
+            // item's row on either side of that transition.
+            if !item_first {
+                others()?;
+            }
+            assert!(r.exists(asked.item)?);
+            let qty = r.produced::<Qty, _>(asked.item)?.unwrap();
+            let tare = r.row(asked.item)?.tare_grams;
+            if item_first {
+                others()?;
+            }
+            Ok(qty + tare)
         })
         .open()
         .unwrap()
@@ -325,55 +365,22 @@ fn bin(price: u64) -> Bin {
 }
 
 #[test]
-fn filters_order_and_projection_each_require_permission_even_on_empty_tables() {
-    let home = warehouse(&RamDisk::new());
-    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    s.pin()
-        .unwrap()
-        .once::<Price>(Reading::for_rows(b"queries", &[]).with_queries(), |r, _| {
-            assert!(matches!(
-                r.query(Filtered { ceiling: 2 }),
-                Err(Error::OutsideFootprint { .. })
-            ));
-            assert!(matches!(
-                r.query(Ordered {}),
-                Err(Error::OutsideFootprint { .. })
-            ));
-            assert!(matches!(
-                r.query(Projected {}),
-                Err(Error::OutsideFootprint { .. })
-            ));
-            Ok(0)
-        })
-        .unwrap();
-}
-
-#[test]
 fn an_empty_probe_tracks_entry_but_no_other_fields_of_a_hit() {
     let home = warehouse(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let id = update(&s, |d| d.insert(bin(7)));
     let observe = || {
-        let mut runs = 0;
-        let answer = s
-            .pin()
-            .unwrap()
-            .once::<Price>(Reading::for_rows(b"probe", &[]).with_queries(), |r, _| {
-                runs += 1;
-                let hits = r.probe_ids::<Areas>(&region())?;
-                assert!(hits.is_empty() || hits == [id]);
-                Ok(hits.len() as u64)
-            })
-            .unwrap();
-        (runs, answer)
+        let pin = s.pin().unwrap();
+        let ask = || pin.once::<Price>(Priced::Region).unwrap();
+        runs::<_, Price, _>(&home, &pin, ask)
     };
-    assert_eq!(observe(), (1, 0));
+    assert_eq!(observe(), (0, 1));
     update(&s, |d| d.set(id, Bin::AREA, area(5.)));
     assert_eq!(observe(), (0, 0));
     update(&s, |d| d.set(id, Bin::AREA, area(0.)));
     assert_eq!(observe(), (1, 1));
     update(&s, |d| d.set(id, Bin::PRICE, 9));
-    assert_eq!(observe(), (0, 1));
+    assert_eq!(observe(), (1, 0));
 }
 
 pub(super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, u64)> {
@@ -384,18 +391,8 @@ pub(super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, u64)> {
     let id = update(&home.session(writer).unwrap(), |d| d.insert(bin(7)));
     let observe = |home: &Home<Warehouse>| {
         let pin = home.session(reader).unwrap().pin().unwrap();
-        let mut runs = 0;
-        let answer = home
-            .save::<Price>(
-                &pin,
-                Reading::for_rows(b"trace", &[id.id()]).with_queries(),
-                |r, _| {
-                    runs += 1;
-                    Ok(r.field(id, Bin::PRICE)?.present().unwrap_or(0)
-                        + 100 * r.probe_ids::<Areas>(&region())?.len() as u64)
-                },
-            )
-            .unwrap();
+        let save = || home.save::<Price>(&pin, Priced::Trace(id)).unwrap();
+        let (answer, runs) = runs::<_, Price, _>(home, &pin, save);
         (runs, answer)
     };
     assert_eq!(observe(&home), (1, 0));
@@ -444,22 +441,19 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
         let id = update(&s, |d| d.insert(bin(secret)));
         let read = |expected, runs| {
             let pin = home.session(reader).unwrap().pin().unwrap();
-            let before = home.reading_stats::<Price>(&pin, None).unwrap();
-            let answer = pin
-                .once::<Price>(Reading::for_rows(b"amount", &[id.id()]), |r, _| {
-                    Ok(r.field(id, Bin::PRICE)?.present().unwrap_or(0))
-                })
+            let before = home
+                .diagnostics()
+                .question_stats::<Price>(&pin, None)
                 .unwrap();
+            let answer = pin.once::<Price>(Priced::Amount(id)).unwrap();
             let stats = home
-                .reading_stats::<Price>(&pin, None)
+                .diagnostics()
+                .question_stats::<Price>(&pin, None)
                 .unwrap()
                 .since(before)
                 .unwrap();
             assert_eq!((answer, stats.executions), (expected, runs));
-            let projection = pin
-                .once::<Price>(Reading::for_rows(b"projection", &[id.id()]), |r, _| {
-                    Ok(r.project::<Amount>(id)?.price)
-                });
+            let projection = pin.once::<Price>(Priced::Projected(id));
             let refusal = match projection {
                 Err(Error::Withheld { field }) => Some(field),
                 Ok(value) if value == expected => None,
@@ -485,9 +479,9 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
     assert_eq!(world(3), world(1000));
 }
 
-fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
+fn boundary(units: u64, item_first: bool) -> Vec<u8> {
     let disk = RamDisk::new();
-    let home = warehouse(&disk);
+    let home = audited(&disk, item_first);
     let writer = principal(&home, "writer", EDITOR);
     let s = home.session(writer).unwrap();
     let (id, at) = update(&s, |d| {
@@ -496,34 +490,14 @@ fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
         d.relate::<Located>(id, at)?;
         Ok((id, at))
     });
-    let mut seeds: Vec<_> = (1..units - 1)
-        .map(|slot| EntityId::new(id.id().table(), slot, 77))
-        .collect();
-    seeds.push(id.id());
-    if whole_first {
-        seeds.reverse();
-    }
+    let asked = Audited {
+        item: id,
+        among: units - 2,
+    };
     let read = |home: &Home<Warehouse>| {
         let pin = home.session(writer).unwrap().pin().unwrap();
-        let mut runs = 0;
-        let answer = home
-            .save::<Audit>(&pin, Reading::for_rows(b"boundary", &seeds), |r, _| {
-                runs += 1;
-                // At 65,537 units the point output causes overflow. Observe
-                // the whole row on either side of that transition.
-                let total = if whole_first {
-                    let tare = r.row(id)?.tare_grams;
-                    let qty = r.produced::<Qty, _>(id)?.unwrap();
-                    assert!(r.exists(id)?);
-                    tare + qty
-                } else {
-                    assert!(r.exists(id)?);
-                    let qty = r.produced::<Qty, _>(id)?.unwrap();
-                    qty + r.row(id)?.tare_grams
-                };
-                Ok(total)
-            })
-            .unwrap();
+        let save = || home.save::<Audit>(&pin, asked).unwrap();
+        let (answer, runs) = runs::<_, Audit, _>(home, &pin, save);
         (runs, answer)
     };
     assert_eq!(read(&home), (1, 1));
@@ -542,7 +516,7 @@ fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
     drop(s);
     home.close().unwrap();
     drop(home);
-    let home = warehouse(&disk);
+    let home = audited(&disk, item_first);
     assert_eq!(read(&home), (0, 1));
     let s = home.session(writer).unwrap();
     update(&s, |d| d.set(at, Bin::COUNT, 4));
@@ -595,42 +569,22 @@ impl Kit {
             }
             Ok(kit)
         });
-        demand(&home.session(reader).unwrap(), kit).0
+        demand(&home, &home.session(reader).unwrap(), kit).0
     }
 }
 
-fn demand(s: &Session<Stockroom>, kit: EntityRef<Item>) -> (u64, usize) {
-    let mut runs = 0;
-    let answer = s
-        .pin()
-        .unwrap()
-        .once::<Codes>(
-            Reading::for_rows(b"one", &[kit.id()]).with_dynamic_reads(),
-            |r, _| {
-                runs += 1;
-                let mut value = 0;
-                for id in r.neighbors::<KitLine>(kit, 1)? {
-                    value += r.project::<Code>(id)?.sku;
-                }
-                Ok(value)
-            },
-        )
-        .unwrap();
-    (answer, runs)
+fn demand(home: &Home<Stockroom>, s: &Session<Stockroom>, kit: Id) -> (u64, u64) {
+    asked(home, s, Wanted::Kit(kit))
 }
 
 #[test]
 fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
     use crate::suite::fixture::budget;
-    use worth_query_host::{CancellationSource, ExecutionStop};
-    let disk = RamDisk::new();
+    use worth_query_host::ExecutionStop;
+    let (disk, interrupt) = (RamDisk::new(), Interrupt::default());
     let reopen = || {
-        Home::<Stockroom>::open(
-            RamMedia::new(&disk),
-            config().memo_budget(MemoBudget::entries(std::num::NonZeroUsize::MIN)),
-        )
-        .unwrap()
-        .0
+        let one = MemoBudget::entries(std::num::NonZeroUsize::MIN);
+        interrupted(&disk, config().memo_budget(one), &interrupt)
     };
     let mut home = reopen();
     let writer = principal(&home, "owner", OWNER);
@@ -687,27 +641,17 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                 model.visible = !model.visible;
             }
             5 => {
-                s.pin()
-                    .unwrap()
-                    .once::<Codes>(Reading::for_rows(b"evict", &[kit.id()]), |r, _| {
-                        Ok(u64::from(r.exists(kit)?))
-                    })
-                    .unwrap();
+                asked(&home, &s, Wanted::Exists(kit));
             }
             6 => {
                 let cancel = CancellationSource::new();
                 let job = s
                     .compute_job(budget(1000, 1 << 20), cancel.token())
                     .unwrap();
+                *interrupt.lock().unwrap() = Some(cancel);
                 let stopped = job.run(|ctx| {
-                    Ok(ctx.produce::<Codes>(
-                        Reading::for_rows(&step.to_le_bytes(), &[child.id()]),
-                        |r, _| {
-                            let answer = r.project::<Code>(child)?.sku;
-                            cancel.cancel();
-                            Ok(answer)
-                        },
-                    )?)
+                    ctx.ask::<Codes>(&Wanted::Interrupted(child, step))
+                        .map(drop)
                 });
                 assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
             }
@@ -723,7 +667,7 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                 edit(&s, |d| d.set(child, Item::SKU, value));
                 s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
-                    demand(&home.session(reader).unwrap(), kit).0,
+                    demand(&home, &home.session(reader).unwrap(), kit).0,
                     model.answer()
                 );
                 s.history().redo(&s.branch_head().unwrap()).unwrap();
@@ -737,10 +681,10 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             }
         }
         let session = home.session(reader).unwrap();
-        let result = demand(&session, kit);
+        let result = demand(&home, &session, kit);
         assert_eq!(result.0, model.answer(), "step {step} op {op}");
         assert_eq!(result.0, model.scratch(), "step {step} op {op}");
-        assert_eq!(demand(&session, kit), (model.answer(), 0));
+        assert_eq!(demand(&home, &session, kit), (model.answer(), 0));
         if op == 5 {
             assert_eq!(result.1, 1);
         }

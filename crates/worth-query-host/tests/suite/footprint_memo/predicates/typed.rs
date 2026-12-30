@@ -1,70 +1,73 @@
+use super::shop::Appraising;
 use super::*;
-use crate::suite::fixture::TurnedDown;
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_host::Demanded;
+use worth_query_decl::Answer::{Answered, Declined};
 
-fn key(name: &'static [u8]) -> Reading<'static> {
-    Reading::for_rows(name, &[])
+const DOWN: TurnedDown = TurnedDown::Because { code: 1 };
+
+fn constant(n: u64) -> Measuring {
+    Look::Constant(n).into()
 }
 
 #[test]
 fn released_typed_descendants_and_resident_hits_survive_reopen() {
     let disk = RamDisk::new();
-    let home = open(&disk);
+    let (home, watch) = watched(&disk, config());
     let who = principal(&home, "reader", EDITOR);
     let pin = home.session(who).unwrap().pin().unwrap();
-    let (root, child, leaf, warm) = (key(b"root"), key(b"child"), key(b"leaf"), key(b"warm"));
-    pin.once::<Measure>(warm, |_, _| Ok(2)).unwrap();
+    let (leaf, warm) = (constant(3), constant(2));
+    let child = Appraising::Sum(vec![packed(&leaf), packed(&warm)], 0);
+    let root = Appraising::Under(packed(&child));
+    pin.once::<Measure>(warm.clone()).unwrap();
     let before = home.media_counters();
-    home.persist::<Appraise>(&pin, root, |r, _| {
-        let value = r
-            .produce::<Appraise>(child, |c, _| {
-                let leaf = c.produce::<Measure>(leaf, |_, _| Ok(3));
-                let warm = c.produce::<Measure>(warm, |_, _| panic!("warm"));
-                Ok(leaf.map_err(Demanded::widen)? + warm.map_err(Demanded::widen)?)
-            })
-            .unwrap();
-        assert_eq!(home.memo_stats().unwrap().resident, 1);
-        assert_eq!(home.media_counters().since(&before).writes, 0);
-        Ok(value + 1)
-    })
-    .unwrap();
+    let save = || home.persist::<Appraise>(&pin, &root).unwrap();
+    let saved = || {
+        watch.hold.during(save, || {
+            assert_eq!(home.memo_stats().unwrap().resident, 1);
+            assert_eq!(home.media_counters().since(&before).writes, 0);
+        })
+    };
+    // The warm leaf stands and only the other one runs.
+    let saved = runs::<_, Measure, _>(&home, &pin, saved);
+    assert_eq!(saved, (Answered(6), 1));
     drop(pin);
     home.close().unwrap();
     drop(home);
+    drop(watch);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    for (reading, expected) in [(leaf, 3), (warm, 2)] {
-        let kept = pin.once::<Measure>(reading, |_, _| panic!("lost persisted reading"));
-        assert_eq!(kept.unwrap(), expected);
+    for (asked, expected) in [(leaf, 3), (warm, 2)] {
+        let kept = || pin.once::<Measure>(asked).unwrap();
+        assert_eq!(runs::<_, Measure, _>(&home, &pin, kept), (expected, 0));
     }
-    for (reading, expected) in [(child, 5), (root, 6)] {
-        let kept = pin.demand::<Appraise>(reading, |_, _| panic!("lost persisted reading"));
-        assert_eq!(kept.unwrap(), expected);
+    for (asked, expected) in [(child, 5), (root, 6)] {
+        let kept = || pin.demand::<Appraise>(&asked).unwrap();
+        let kept = runs::<_, Appraise, _>(&home, &pin, kept);
+        assert_eq!(kept, (Answered(expected), 0));
     }
 }
 
 #[test]
-fn a_handled_typed_refusal_discards_its_successful_descendants() {
-    let home = open(&RamDisk::new());
-    let pin = home
-        .session(principal(&home, "reader", EDITOR))
-        .unwrap()
-        .pin()
-        .unwrap();
-    let before = home.media_counters();
-    let answer = home.persist::<Appraise>(&pin, key(b"root"), |r, _| {
-        let failed = r.produce::<Appraise>(key(b"inner"), |c, _| {
-            c.produce::<Measure>(key(b"leaf"), |_, _| Ok(9)).unwrap();
-            Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
-        });
-        assert!(matches!(
-            failed,
-            Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
-        ));
-        Ok(0)
-    });
-    assert_eq!(answer.unwrap(), 0);
-    assert_eq!(home.memo_stats().unwrap().resident, 0);
-    assert_eq!(home.media_counters().since(&before).writes, 0);
+fn a_declined_answer_and_all_it_was_given_are_recalled_after_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "reader", EDITOR);
+    let leaf = constant(9);
+    let inner = Appraising::Declined(1, vec![packed(&leaf)]);
+    let root = Appraising::Under(packed(&inner));
+    let check = |home: &Home<Shop>, ran: u64| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let ask = || {
+            let root = home.persist::<Appraise>(&pin, &root).unwrap();
+            let inner = pin.demand::<Appraise>(&inner).unwrap();
+            assert_eq!((root, inner), (Answered(0), Declined(DOWN)));
+        };
+        assert_eq!(runs::<_, Appraise, _>(home, &pin, ask).1, 2 * ran);
+        let ask = || pin.once::<Measure>(leaf.clone()).unwrap();
+        assert_eq!(runs::<_, Measure, _>(home, &pin, ask), (9, 0));
+    };
+    check(&home, 1);
+    assert_eq!(home.memo_stats().unwrap().resident, 3);
+    home.close().unwrap();
+    drop(home);
+    check(&open(&disk), 0);
 }

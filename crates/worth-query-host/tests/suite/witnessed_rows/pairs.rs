@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, Draft, EntityId, Error, Gap, GrantTarget, Home, HomeConfig, PinnedSnapshot,
-    RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, Unproduced, MAIN,
+    Ability, Acted, Confined, Draft, EntityId, Error, Gap, GrantTarget, Home, HomeConfig,
+    PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, Unproduced, MAIN,
 };
 
 use super::{APART, DENIED, OWNERS};
@@ -84,9 +84,45 @@ pub struct FindNearDetail;
 )]
 pub struct FindNear;
 
-/// What a page of near blocks holds.
+/// Which pages of near blocks to add up.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "floor.finding")]
+pub struct Finding {
+    /// The block the pairs are of, or the box they are in.
+    of: Option<EntityRef<Block>>,
+    within: SpatialBox<3>,
+    /// The clearance, or what the pairs were settled with.
+    clearance: Option<CanonicalF64>,
+    /// A block near no other, and how many of its pages are read first.
+    empty: Option<EntityRef<Block>>,
+    pages: u32,
+}
+
+impl WorthQuestion for Finding {}
+
+impl Finding {
+    fn of(block: EntityRef<Block>, clearance: Option<f64>) -> Self {
+        Self {
+            of: Some(block),
+            clearance: clearance.map(canonical),
+            ..Self::within(cube([0.0; 3], 0.0), 0.0)
+        }
+    }
+
+    fn within(area: SpatialBox<3>, clearance: f64) -> Self {
+        Self {
+            of: None,
+            within: area,
+            clearance: Some(canonical(clearance)),
+            empty: None,
+            pages: 0,
+        }
+    }
+}
+
+/// Ten for each pair found, and one for each gap.
 #[derive(WorthProducer)]
-#[worth(producer = "floor.found", evaluation = fresh, output = u64, reads(Near::LEFT))]
+#[worth(producer = "floor.found", evaluation = fresh, question = Finding, output = u64, reads(Near::LEFT))]
 pub struct Found;
 
 #[derive(WorthAction)]
@@ -101,6 +137,33 @@ worth_program! {
 }
 
 type Pair = (EntityId, EntityId);
+
+fn canonical(number: f64) -> CanonicalF64 {
+    CanonicalF64::from_f64(number).unwrap()
+}
+
+fn found(c: &Confined<'_, Floor, Found>, asked: &Finding) -> Result<u64, Error> {
+    if let Some(block) = asked.empty {
+        for page in 0..asked.pages {
+            let clearance = f64::from(page) * f64::EPSILON;
+            let (rows, _) = c
+                .pairs_of_within::<FindNear>(block, clearance)?
+                .into_parts();
+            assert!(rows.is_empty());
+        }
+    }
+    let clearance = asked.clearance.map(CanonicalF64::to_f64);
+    let page = match (asked.of, clearance) {
+        (Some(block), None) => c.pairs_of::<FindNear>(block)?,
+        (Some(block), Some(clearance)) => c.pairs_of_within::<FindNear>(block, clearance)?,
+        (None, clearance) => {
+            let probe = IndexProbe::overlapping(asked.within)?;
+            c.settled_pairs_in::<FindNear>(&probe, clearance.unwrap_or(PAD))?
+        }
+    };
+    let (rows, gaps) = page.into_parts();
+    Ok(rows.len() as u64 * 10 + gaps.len() as u64)
+}
 
 /// The pairs each callback was handed, in order.
 #[derive(Clone, Default)]
@@ -159,6 +222,7 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                 Ok(cost.iter().sum::<i64>() * open.load)
             },
         )
+        .recipe::<Found>(|c, asked| Ok(found(c, asked)?))
         .open()
         .unwrap()
         .0

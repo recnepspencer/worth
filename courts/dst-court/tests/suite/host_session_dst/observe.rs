@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame, Reading,
+    ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame,
     RowChange,
 };
 
@@ -215,14 +215,7 @@ pub(super) fn memo(
     pin: &worth_query_host::PinnedSnapshot<Vault>,
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {
-    let rows = [doc.id()];
-    let memoized = one_job::ask::<_, Seen>(pin, Reading::for_rows(b"seen", &rows), |reads, _| {
-        Ok(match reads.exists(doc)? {
-            true => reads.view(doc)?.size,
-            false => -1,
-        })
-    })
-    .map_err(e)?;
+    let memoized = one_job::ask::<_, Seen>(pin, &doc).map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
         true => pin.view(doc).map_err(e)?.size,
@@ -272,15 +265,7 @@ fn answers(
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);
         let size = pin.view(doc).map(|row| Some(row.size)).map_err(code);
-        let rows = [doc.id()];
-        let memoized =
-            one_job::ask::<_, Seen>(pin, Reading::for_rows(b"seen", &rows), |reads, _| {
-                Ok(match reads.exists(doc)? {
-                    true => reads.view(doc)?.size,
-                    false => -1,
-                })
-            })
-            .map_err(code);
+        let memoized = one_job::ask::<_, Seen>(pin, &doc).map_err(code);
         answers.push(format!("{doc:?}: {exists:?} {size:?} {memoized:?}"));
     }
     Ok(answers)

@@ -1,19 +1,21 @@
 //! Deadlines are disclosed evidence. Only explicit reliance and the
 //! unconditional gate make their expiry a reason to refuse publication.
-use super::fixture::datums::{Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
-use super::fixture::{clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER};
+use super::fixture::datums::{inspecting, Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
+use super::fixture::{
+    answered, clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER,
+};
 use super::live_frames::{offered, vector};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{on_pin, runs, taken, AskOnce, SaveOnce};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
     worth_part, worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Disclosed,
-    EntityRef, RebacPolicy, Timestamp, WorthAction, WorthBranch, WorthBranchPolicy, WorthProducer,
-    WorthQuery, WorthSchema,
+    EntityRef, RebacPolicy, Timestamp, WorthAction, WorthBinaryValue, WorthBranch,
+    WorthBranchPolicy, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Ability, Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, ManualClock,
-    PreparedPreview, RamDisk, RamMedia, Reading, Run, Session, SnapshotRead, MAIN,
+    PreparedPreview, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -57,15 +59,26 @@ pub struct Edit {}
 pub struct Cheapest {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.price", evaluation = fresh, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
+#[worth(producer = "orders.price", evaluation = fresh, question = EntityRef<Quote>, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
 pub struct Price;
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.quantity", evaluation = fresh, output = u64, reads(Note::QUANTITY))]
+#[worth(producer = "orders.quantity", evaluation = fresh, question = EntityRef<Note>, output = u64, reads(Note::QUANTITY))]
 pub struct Quantity;
 
+/// What to add up, asking for each of them.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "orders.totalling")]
+#[repr(u8)]
+pub enum Totalling {
+    Prices(Vec<Row>) = 1,
+    /// One quantity this many times over.
+    Repeated(EntityRef<Note>, u64) = 2,
+}
+impl WorthQuestion for Totalling {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "orders.total", evaluation = fresh, output = u64, reads(Note::QUANTITY))]
+#[worth(producer = "orders.total", evaluation = fresh, question = Totalling, output = u64, reads(Note::QUANTITY), uses(Price, Quantity))]
 pub struct Total;
 
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();
@@ -97,11 +110,27 @@ fn at(offset: i64) -> Timestamp {
     Timestamp::from_unix_micros(1_000_000 + offset)
 }
 
+fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Orders> {
+    inspecting(Home::builder(RamMedia::new(disk), config_at(time)))
+        .recipe::<Price>(|c, row| Ok(c.field(*row, Quote::PRICE)?.present().unwrap()))
+        .recipe::<Quantity>(|c, note| Ok(c.row(*note)?.quantity))
+        .recipe::<Total>(|c, asked| {
+            let answers = match asked {
+                Totalling::Prices(rows) => c.ask_each::<Price>(rows)?,
+                Totalling::Repeated(note, times) => {
+                    c.ask_each::<Quantity>(&vec![*note; *times as usize])?
+                }
+            };
+            Ok(answers.into_iter().map(answered).sum())
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
 fn world() -> (Arc<ManualClock>, Home<Orders>, Session<Orders>) {
     let time = clock();
-    let home = Home::<Orders>::open(RamMedia::new(&RamDisk::new()), config_at(time.clone()))
-        .unwrap()
-        .0;
+    let home = open(&RamDisk::new(), time.clone());
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     (time, home, owner)
 }
@@ -312,16 +341,15 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
 fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     let (time, home, s) = world();
     let row = quote(&s, 8, None);
-    let runs = std::cell::Cell::new(0);
+    let ran = std::cell::Cell::new(0);
     let price = |pin: &worth_query_host::PinnedSnapshot<Orders>| {
-        pin.once::<Price>(Reading::for_rows(b"", &[row.id()]), |r, _| {
-            runs.set(runs.get() + 1);
-            Ok(r.field(row, Quote::PRICE)?.present().unwrap())
-        })
-        .unwrap()
+        let ask = || pin.once::<Price>(row).unwrap();
+        let (price, executions) = runs::<_, Price, _>(&home, pin, ask);
+        ran.set(ran.get() + executions);
+        price
     };
     assert_eq!(price(&s.pin().unwrap()), 8);
-    assert_eq!(runs.take(), 1);
+    assert_eq!(ran.take(), 1);
     let hits = home.memo_stats().unwrap().hits;
     let mut d = s.live_display().unwrap();
     for end in [0, 4, 2] {
@@ -336,7 +364,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
         assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
         assert_eq!(d.next_wake().unwrap(), (end != 0).then(|| at(end)));
     }
-    assert_eq!(runs.get(), 0);
+    assert_eq!(ran.get(), 0);
     assert_eq!(home.memo_stats().unwrap().hits, hits + 3);
     // This display has no prior arm that could mask a missing offer fence.
     let mut d = s.live_display().unwrap();
@@ -349,51 +377,27 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     assert_eq!(d.accept(refreshed).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), None);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
-    assert_eq!(runs.get(), 0);
+    assert_eq!(ran.get(), 0);
 }
 
 #[test]
 fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let disk = RamDisk::new();
     let time = clock();
-    let open = || {
-        Home::<Orders>::open(RamMedia::new(&disk), config_at(time.clone()))
-            .unwrap()
-            .0
-    };
+    let open = || open(&disk, time.clone());
     let home = open();
     let who = principal(&home, "owner", OWNER);
     let s = home.session(who).unwrap();
     let early = quote(&s, 8, Some(at(1)));
     let later = quote(&s, 8, Some(at(4)));
     let note = insert_note(&s);
-    let ids = [note.id()];
-    let quantity = Reading::for_rows(b"note", &ids);
-    let total = Reading::for_rows(b"total", &[]);
     {
         let mut d = s.live_display().unwrap();
         let offer = offered(&mut d);
         let pin = offer.shown().pin();
-        assert_eq!(
-            home.save::<Quantity>(pin, quantity, |r, _| Ok(r.row(note)?.quantity))
-                .unwrap(),
-            3
-        );
-        let computed = home
-            .save::<Total>(pin, total, |parent, _| {
-                let mut sum = 0;
-                for (reading, row) in [
-                    (Reading::for_rows(b"price", &[early.id()]), early),
-                    (Reading::for_rows(b"later", &[]).with_dynamic_reads(), later),
-                ] {
-                    sum += parent.produce::<Price>(reading, |child, _| {
-                        Ok(child.field(row, Quote::PRICE)?.present().unwrap())
-                    })?;
-                }
-                Ok(sum)
-            })
-            .unwrap();
-        assert_eq!(computed, 16);
+        assert_eq!(home.save::<Quantity>(pin, note).unwrap(), 3);
+        let total = home.save::<Total>(pin, Totalling::Prices(vec![early, later]));
+        assert_eq!(total.unwrap(), 16);
         assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
         assert_eq!(d.next_wake().unwrap(), Some(at(1)));
     }
@@ -403,7 +407,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     time.advance(Duration::from_micros(1)).unwrap();
     let home = open();
     let s = home.session(who).unwrap();
-    // The dynamic child selected only the price. A cold hit must reuse
+    // The answer rests on the price alone. A cold hit must reuse
     // that selection and replay the row's newly disclosed deadline.
     s.act::<Edit, _>(Run::Fresh, who, None, |draft| {
         draft.set(later, Quote::UNTIL, Some(at(6)))
@@ -414,28 +418,25 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let offer = offered(&mut d);
     let pin = offer.shown().pin();
     for _ in 0..3 {
-        assert_eq!(
-            home.save::<Quantity>(pin, quantity, |_, _| panic!("recomputed note"))
-                .unwrap(),
-            3
-        );
+        let ask = || home.save::<Quantity>(pin, note).unwrap();
+        assert_eq!(runs::<_, Quantity, _>(&home, pin, ask), (3, 0));
     }
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), None);
     d.renew();
     let offer = offered(&mut d);
-    assert_eq!(
-        offer
-            .shown()
-            .pin()
-            .once::<Total>(total, |_, _| panic!("recomputed total"))
-            .unwrap(),
-        16
-    );
+    let pin = offer.shown().pin();
+    let ask = || {
+        pin.once::<Total>(Totalling::Prices(vec![early, later]))
+            .unwrap()
+    };
+    let ask = || runs::<_, Price, _>(&home, pin, ask);
+    assert_eq!(runs::<_, Total, _>(&home, pin, ask), ((16, 0), 0));
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), Some(at(6)));
     let stats = home.memo_stats().unwrap();
-    assert_eq!((stats.hits, stats.misses), (4, 0));
+    // Three of the note, then the total and each price it was given.
+    assert_eq!((stats.hits, stats.misses), (6, 0));
 }
 
 fn insert_note(s: &Session<Orders>) -> EntityRef<Note> {
@@ -449,40 +450,14 @@ fn insert_note(s: &Session<Orders>) -> EntityRef<Note> {
 
 #[test]
 fn ordered_display_demands_share_a_single_unrelated_computation() {
-    use std::sync::atomic::{AtomicU64, Ordering};
     let (_, home, s) = world();
     let note = insert_note(&s);
-    let ids = [note.id()];
     let mut d = s.live_display().unwrap();
     let offer = offered(&mut d);
-    let runs = AtomicU64::new(0);
-    let job = offer
-        .shown()
-        .pin()
-        .compute_job(
-            super::fixture::budget(100000, 1 << 24),
-            worth_query_host::CancellationSource::new().token(),
-        )
-        .unwrap();
-    let (answer, _) = job
-        .run(|ctx| {
-            Ok(
-                ctx.produce::<Total>(Reading::for_rows(b"batch", &[]), |parent, _| {
-                    let values = parent.produce_ordered::<Quantity, _>(
-                        ctx.work(),
-                        &[(); 8],
-                        |_| Reading::for_rows(b"same", &ids),
-                        |child, _, _| {
-                            runs.fetch_add(1, Ordering::SeqCst);
-                            Ok(child.row(note)?.quantity)
-                        },
-                    )?;
-                    Ok(values.iter().sum())
-                })?,
-            )
-        })
-        .unwrap();
-    assert_eq!((answer, runs.into_inner()), (24, 1));
+    let pin = offer.shown().pin();
+    let ask = || on_pin(pin, |job| job.ask::<Total>(&Totalling::Repeated(note, 8))).unwrap();
+    let (answer, ran) = runs::<_, Quantity, _>(&home, pin, ask);
+    assert_eq!((taken(answer), ran), (24, 1));
     assert_eq!(home.memo_stats().unwrap().hits, 7);
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), None);
@@ -680,9 +655,7 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
 fn rollback() -> bool {
     let disk = RamDisk::new();
     let time = clock();
-    let home = Home::<Orders>::open(RamMedia::new(&disk), config_at(time.clone()))
-        .unwrap()
-        .0;
+    let home = open(&disk, time.clone());
     let who = principal(&home, "owner", OWNER);
     let s = home.session(who).unwrap();
     let row = quote(&s, 1, Some(at(2)));
@@ -722,9 +695,7 @@ fn rollback() -> bool {
     drop((s, home));
     disk.crash();
     let wall = clock();
-    let home = Home::<Orders>::open(RamMedia::new(&disk), config_at(wall.clone()))
-        .unwrap()
-        .0;
+    let home = open(&disk, wall.clone());
     assert_eq!(home.clock().unwrap(), at(1));
     let s = home.session(who).unwrap();
     assert_eq!(s.pin().unwrap().row(row).unwrap().until, Some(at(2)));
@@ -784,10 +755,6 @@ impl worth_query_host::DisplayProducer for Price {
     type Program = Orders;
     type Subject = Quote;
     type Answer = u64;
-
-    fn read(reads: &worth_query_host::Confined<'_, Orders>, row: Row) -> Result<u64, Error> {
-        Ok(reads.field(row, Quote::PRICE)?.present().unwrap())
-    }
 }
 
 #[test]

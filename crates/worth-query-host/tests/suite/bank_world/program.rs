@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Decimal, EntityRef,
     FormulaField, RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction,
-    WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection, WorthQuery, WorthSchema,
+    WorthBinaryValue, WorthInvariant, WorthManagedIndex, WorthProducer, WorthProjection,
+    WorthQuery, WorthSchema,
 };
 use worth_query_decl::{Action, Declares};
 use worth_query_host::{
@@ -242,8 +243,22 @@ pub fn pricing<P>(builder: worth_query_host::HomeBuilder<P>) -> worth_query_host
 where
     P: worth_query_decl::WorthProgram
         + Declares<Action, Reprice>
-        + Declares<worth_query_decl::Entity, Allocation>,
+        + Declares<worth_query_decl::Entity, Allocation>
+        + Declares<worth_query_decl::Entity, Account>
+        + Declares<worth_query_decl::Producer, Headroom>
+        + Declares<worth_query_decl::Producer, HeadroomAnyField>
+        + Declares<worth_query_decl::Producer, Overreach>,
 {
+    let builder = builder
+        .recipe::<Headroom>(headroom)
+        .recipe::<HeadroomAnyField>(headroom)
+        .recipe::<Overreach>(|reads, beyond| {
+            match beyond {
+                Beyond::Label(account) => drop(reads.field(*account, Account::LABEL)?),
+                Beyond::Whole(account) => drop(reads.view(*account)?),
+            }
+            Ok(0)
+        });
     builder.approval_case::<Reprice>(|reads, id, _| {
         let cents = reads
             .field(EntityRef::new(id)?, Allocation::USD_CENTS)?
@@ -272,14 +287,40 @@ pub struct Draw {}
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+#[worth(producer = "bank.headroom", evaluation = fresh, question = EntityRef<Account>, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Headroom;
 
 /// The same headroom with no field footprint: any edit of an account it
 /// reads moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
+#[worth(producer = "bank.headroom_any", evaluation = fresh, question = EntityRef<Account>, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
 pub struct HeadroomAnyField;
+
+/// An account's headroom as its reader is disclosed it, one field at a time.
+fn headroom<P: Declares<worth_query_decl::Entity, Account>, W>(
+    reads: &worth_query_host::Confined<'_, P, W>,
+    account: &EntityRef<Account>,
+) -> Result<i64, worth_query_host::Demanded<worth_query_decl::NoRefusal>> {
+    let limit = reads.field(*account, Account::CREDIT_LIMIT)?.present();
+    let balance = reads.field(*account, Account::BALANCE)?.present();
+    Ok(limit.unwrap_or(0) - balance.map_or(0, |balance| balance.total()))
+}
+
+/// Which read beyond a headroom's fields is tried.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "bank.beyond")]
+#[repr(u8)]
+pub enum Beyond {
+    Label(EntityRef<Account>) = 1,
+    Whole(EntityRef<Account>) = 2,
+}
+
+impl worth_query_decl::WorthQuestion for Beyond {}
+
+/// Reads what the same footprint does not hold.
+#[derive(WorthProducer)]
+#[worth(producer = "bank.overreach", evaluation = fresh, question = Beyond, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
+pub struct Overreach;
 
 worth_program! {
     pub struct Bank;
@@ -292,7 +333,7 @@ worth_program! {
     queries: [Dashboard, Accounts],
     rules: [CreditFloor],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
-    producers: [Headroom, HeadroomAnyField],
+    producers: [Headroom, HeadroomAnyField, Overreach],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

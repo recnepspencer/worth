@@ -15,13 +15,13 @@
 mod chains;
 mod world;
 
-use crate::suite::one_job;
+use crate::suite::{governed_home::Tally as ItemTally, one_job};
 use std::cell::RefCell;
 use std::time::Duration;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Disclosed, Home, Reading, Session};
+use worth_query_host::{Disclosed, Home, Session};
 
 use super::super::governed_home::{
     Chain, Chains, Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,
@@ -295,9 +295,7 @@ impl Certifiable for Governed {
                 (amount, cost)
             })
             .collect();
-        let known: Vec<_> = (self.items.iter().chain(&self.gone))
-            .map(|item| item.id())
-            .collect();
+        let known = self.items.iter().chain(&self.gone).copied().collect();
         let reads = (self.items.iter().chain(&self.gone))
             .map(|item| {
                 let exists = pin.exists(*item).map_err(e)?;
@@ -305,17 +303,8 @@ impl Certifiable for Governed {
                 Ok(format!("{exists} {:?}", row.map_err(|e| e.spec().code)))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let seen = Reading::for_rows(b"seen", &known);
-        let memo = one_job::ask::<_, Seen>(&pin, seen, |reads, _| {
-            let mut total = 0;
-            for item in self.items.iter().chain(&self.gone) {
-                if reads.exists(*item)? {
-                    total += reads.view(*item)?.amount;
-                }
-            }
-            Ok(total)
-        })
-        .map_err(|e| e.spec().code);
+        let memo =
+            one_job::ask::<_, Seen>(&pin, &ItemTally::Amounts(known)).map_err(|e| e.spec().code);
         let ids = self.world.ids;
         let previews =
             [ids.feature, ids.review].map(|source| world::preview(self.world.reader(), source));

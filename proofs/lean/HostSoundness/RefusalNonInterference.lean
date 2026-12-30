@@ -210,7 +210,8 @@ def adjudicated : List (String × Ruling) := [
   ("REL_IDENTITY", .home), ("REL_TIME_UNAVAILABLE", .home), ("REL_DECISION_UNAVAILABLE", .home),
   ("REL_CORRUPT", .home), ("REL_HOME_CLOSED", .home), ("REL_POISONED", .home),
   ("REL_CORRUPT_BLOB", .home), ("REL_UPLOAD_FINISHED", .home),
-  ("HOST_PRODUCER_UNREGISTERED", .home), ("MERGE_HISTORY_UNAVAILABLE", .home),
+  ("HOST_PRODUCER_UNREGISTERED", .home), ("HOST_RECIPE_BINDING", .home),
+  ("MERGE_HISTORY_UNAVAILABLE", .home),
   -- The home's storage, which names no row.
   ("STORE_ARCHIVE_BEHIND", .home), ("STORE_ARCHIVE_DIVERGED", .home),
   ("STORE_ARCHIVE_LIMIT", .home), ("STORE_ARCHIVE_PRESSURE", .home),

@@ -1,14 +1,18 @@
 //! A storage failure under one child reaches the parent as itself, and no
 //! answer given over it is kept, resident or durable, whoever handled it:
 //! the same commit answers differently once its bytes read again.
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
 use super::program::{
-    edit, open, report, request, solid, workers, Assembly, Audit, Measure, Report, Solid,
+    audited, built, each, edit, open, request, saved, solid, summed, workers, Assembly, Audit, Fan,
+    Gauge, Measure, Report, Runs, Solid,
 };
-use crate::suite::fixture::{principal, EDITOR};
-use crate::suite::one_job::DemandOnce;
+use crate::suite::fixture::{config, principal, EDITOR};
+use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Demanded, EntityId, Error, Home, Media, RamDisk, RamMedia, Reading, RefusalKind,
+    Confined, Demanded, EntityId, Error, ExecutionStop, Home, Media, RamDisk, RamMedia, RefusalKind,
 };
 
 /// Which layer answers 0 over the failure.
@@ -27,7 +31,7 @@ const SEGMENT: &str = "blobs/segments/0000000000000001.seg";
 /// is on.
 fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let disk = RamDisk::new();
-    let home = open(&disk, workers(0));
+    let home = open(&disk, workers(0), &Runs::default());
     let editor = principal(&home, "editor", EDITOR);
     let s = home.session(editor).unwrap();
     let mut writer = s.blobs().writer().unwrap();
@@ -44,15 +48,10 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     (disk, editor, id)
 }
 
-/// The attachment's length through the second child of three, and whether
-/// the parent ran, on the door that keeps answers across a reopen.
-fn length(
-    home: &Home<Assembly>,
-    editor: EntityId,
-    id: EntityRef<Solid>,
-    by: Handler,
-) -> (bool, Result<u64, Error>) {
-    let load = |c: &worth_query_host::Confined<'_, Assembly>| {
+/// The stored home again, with the middle child of three measuring the
+/// attachment.
+fn reopened(disk: &RamDisk, count: usize, by: Handler) -> Home<Assembly> {
+    let load = move |c: &Confined<'_, Assembly, Measure>, id: EntityRef<Solid>| {
         c.open_blob(id, Solid::DRAWING, 1 << 20, |reader| {
             let read = std::io::copy(reader, &mut std::io::sink());
             match (read, by) {
@@ -62,27 +61,33 @@ fn length(
         })
         .map(Option::unwrap)
     };
-    let mut ran = false;
-    let answer = request(&home.session(editor).unwrap(), |ctx| {
-        Ok(home.produce_persisted::<Report>(ctx, report(), |c, _| {
-            ran = true;
-            let answers = c.produce_ordered::<Measure, _>(
-                ctx.work(),
-                &[[0u8], [1], [2]],
-                |key| Reading::for_rows(key, &[]).with_dynamic_reads(),
-                |c, _, key| match (key[0], by) {
-                    (1, Handler::Child) => load(c).or(Ok(0)),
-                    (1, _) => Ok(load(c)?),
-                    _ => Ok(0),
-                },
-            );
-            match (answers, by) {
-                (Err(_), Handler::Parent) => Ok(0),
-                (answers, _) => Ok(answers?.iter().sum()),
-            }
-        })?)
-    });
-    (ran, answer)
+    built(
+        disk,
+        config().workers(workers(count)),
+        move |c, gauge| match (gauge, by) {
+            (Gauge::Height(id), Handler::Child) => load(c, *id).or(Ok(0)),
+            (Gauge::Height(id), _) => Ok(load(c, *id)?),
+            _ => Ok(0),
+        },
+        move |c, fan| match (summed(c, fan), by) {
+            (Err(_), Handler::Parent) => Ok(0),
+            (answer, _) => answer,
+        },
+    )
+}
+
+/// The attachment's length through the second child of three, and whether
+/// the parent ran, on the door that keeps answers across a reopen.
+fn length(
+    home: &Home<Assembly>,
+    editor: EntityId,
+    id: EntityRef<Solid>,
+) -> (bool, Result<u64, Error>) {
+    let s = home.session(editor).unwrap();
+    let fan = Fan::batch([Gauge::Key(0), Gauge::Height(id), Gauge::Key(2)]);
+    let ask = || request(&s, |ctx| saved(home, ctx, &fan));
+    let (answer, ran) = runs::<_, Report, _>(home, &s.pin().unwrap(), ask);
+    (ran > 0, answer)
 }
 
 #[test]
@@ -100,9 +105,9 @@ fn a_storage_failure_reaches_the_parent_and_no_answer_over_it_is_kept() {
             // The second and third homes would find a durable answer, and
             // the second request of each a resident one.
             for _ in 0..3 {
-                let home = open(&disk, workers(count));
+                let home = reopened(&disk, count, by);
                 for _ in 0..2 {
-                    let (ran, answer) = length(&home, editor, id, by);
+                    let (ran, answer) = length(&home, editor, id);
                     assert!(ran, "{by:?} on {count} workers: an answer was kept");
                     match by {
                         Handler::Nobody | Handler::Decoder => {
@@ -126,9 +131,9 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
         let (disk, editor, id) = stored();
         let bytes = disk.contents(SEGMENT).unwrap();
         RamMedia::new(&disk).remove(SEGMENT).unwrap();
-        let home = open(&disk, workers(4));
+        let home = reopened(&disk, 4, by);
         for _ in 0..2 {
-            let (ran, answer) = length(&home, editor, id, by);
+            let (ran, answer) = length(&home, editor, id);
             assert!(ran, "{by:?}: an answer was kept");
             match by {
                 Handler::Nobody | Handler::Decoder => {
@@ -142,8 +147,8 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
         drop(home);
         // The same commit, with its attachment back.
         RamMedia::new(&disk).append(SEGMENT, &bytes).unwrap();
-        let home = open(&disk, workers(4));
-        let (ran, answer) = length(&home, editor, id, by);
+        let home = reopened(&disk, 4, by);
+        let (ran, answer) = length(&home, editor, id);
         assert!(ran, "{by:?}: an answer outlived the reopen");
         assert_eq!(answer.unwrap(), 200_000);
     }
@@ -152,81 +157,91 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
 #[test]
 fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_over() {
     let (disk, editor, id) = stored();
-    let home = open(&disk, workers(0));
-    let pin = home.session(editor).unwrap().pin().unwrap();
-    let reading = Reading::for_rows(b"bounded", &[]).with_dynamic_reads();
-    let mut runs = 0;
-    for _ in 0..2 {
-        let answer = pin.once::<Measure>(reading, |c, _| {
-            runs += 1;
-            let small = c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1));
-            assert!(matches!(small, Err(Error::Exec(_))), "{small:?}");
-            Ok(7)
-        });
-        assert_eq!(answer.unwrap(), 7);
+    fn small<W>(c: &Confined<'_, Assembly, W>, id: EntityRef<Solid>) {
+        let small = c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1));
+        assert!(matches!(small, Err(Error::Exec(_))), "{small:?}");
     }
-    assert_eq!(runs, 1, "the fallback is kept");
-    // A typed callback still cannot hide it.
-    let typed = pin.demand::<Audit>(reading, |c, _| {
-        drop(c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1)));
-        Ok(7)
-    });
-    assert!(matches!(typed, Err(Demanded::Stopped(_))), "{typed:?}");
+    let row = move |fan: &Fan| match fan.of.as_slice() {
+        [Gauge::Height(id)] => *id,
+        _ => panic!("{fan:?}"),
+    };
+    let home = audited(
+        &disk,
+        config(),
+        |_, gauge| panic!("asked {gauge:?}"),
+        move |c, fan| {
+            small(c, row(fan));
+            Ok(7)
+        },
+        move |c, fan| {
+            small(c, row(fan));
+            Ok(7)
+        },
+    );
+    let pin = home.session(editor).unwrap().pin().unwrap();
+    let fan = Fan::batch([Gauge::Height(id)]);
+    let twice = || [(); 2].map(|()| pin.once::<Report>(fan.clone()).unwrap());
+    let (answers, ran) = runs::<_, Report, _>(&home, &pin, twice);
+    assert_eq!((answers, ran), ([7; 2], 1), "the fallback is kept");
+    // A recipe that may decline still cannot hide it.
+    let typed = pin.demand::<Audit>(&fan);
+    assert!(
+        matches!(
+            typed,
+            Err(Error::DemandStopped(ExecutionStop::BudgetExceeded))
+        ),
+        "{typed:?}"
+    );
 }
 
 #[test]
-fn every_storage_error_through_relational_classifies_as_passing_in_memo() {
-    let disk = RamDisk::new();
-    let home = open(&disk, workers(0));
-    let editor = principal(&home, "editor", EDITOR);
-    let pin = home.session(editor).unwrap().pin().unwrap();
+fn an_answer_around_any_storage_error_is_not_kept() {
     let backup = worth_store::BackupId::from_bytes([9; 64]);
     let cases = [
-        ("ArchiveBehind", worth_store::Error::ArchiveBehind),
-        ("ArchivePressure", worth_store::Error::ArchivePressure),
-        ("ArchiveDiverged", worth_store::Error::ArchiveDiverged),
-        ("ReplicaRole", worth_store::Error::ReplicaRole),
-        ("ArchiveState", worth_store::Error::ArchiveState),
-        (
-            "ArchiveLimit",
-            worth_store::Error::ArchiveLimit { required: 4 },
-        ),
-        ("OutsideCoverage", worth_store::Error::OutsideCoverage),
-        (
-            "BackupIndeterminate",
-            worth_store::Error::BackupIndeterminate { id: backup },
-        ),
+        worth_store::Error::ArchiveBehind,
+        worth_store::Error::ArchivePressure,
+        worth_store::Error::ArchiveDiverged,
+        worth_store::Error::ReplicaRole,
+        worth_store::Error::ArchiveState,
+        worth_store::Error::ArchiveLimit { required: 4 },
+        worth_store::Error::OutsideCoverage,
+        worth_store::Error::BackupIndeterminate { id: backup },
     ];
-    for (label, store_error) in cases {
-        let host_direct = Error::from(store_error.clone());
-        let host_via_rel = Error::from(worth_relational::Error::Store(store_error.clone()));
-        assert!(
-            matches!(host_direct, Error::Store(_)),
-            "{label}: direct store error was not normalized to Error::Store: {host_direct:?}"
-        );
-        assert!(
-            matches!(host_via_rel, Error::Store(_)),
-            "{label}: relational store error was not normalized to Error::Store: {host_via_rel:?}"
-        );
-        let key = format!("memo-store-norm-{label}");
-        let reading = Reading::for_rows(key.as_bytes(), &[]).with_dynamic_reads();
-        let mut runs = 0u32;
-        for _ in 0..2 {
-            let err = host_via_rel.clone();
-            let answer = pin.once::<Report>(reading, |c, _| {
-                runs += 1;
-                let child = c.produce::<Measure>(reading, |_, _| Err(err.into()));
-                assert!(
-                    matches!(child, Err(Demanded::Host(Error::Store(_)))),
-                    "{label}: {child:?}"
-                );
-                Ok(42)
-            });
-            assert_eq!(answer.unwrap(), 42);
+    let (errors, parents) = (cases.clone(), Arc::new(AtomicU64::new(0)));
+    let ran = parents.clone();
+    let home = built(
+        &RamDisk::new(),
+        config(),
+        move |_, gauge| match gauge {
+            Gauge::Key(at) => {
+                let error = errors[usize::from(*at)].clone();
+                Err(Error::from(worth_relational::Error::Store(error)).into())
+            }
+            Gauge::Child(..)
+            | Gauge::Grandchild(..)
+            | Gauge::Height(_)
+            | Gauge::Exists(_)
+            | Gauge::Touching(_) => panic!("{gauge:?}"),
+        },
+        move |c, fan| {
+            ran.fetch_add(1, Ordering::SeqCst);
+            let child = each(c, &fan.of, false);
+            assert!(
+                matches!(child, Err(Demanded::Host(Error::Store(_)))),
+                "{child:?}"
+            );
+            Ok(42)
+        },
+    );
+    let editor = principal(&home, "editor", EDITOR);
+    let pin = home.session(editor).unwrap().pin().unwrap();
+    for (at, error) in (0..).zip(cases) {
+        let direct = Error::from(error.clone());
+        assert!(matches!(direct, Error::Store(_)), "{direct:?}");
+        for run in 1..3 {
+            assert_eq!(pin.once::<Report>(Fan::keys([at])).unwrap(), 42);
+            let before = u64::from(at) * 2;
+            assert_eq!(parents.load(Ordering::SeqCst), before + run, "{error:?}");
         }
-        assert_eq!(
-            runs, 2,
-            "{label}: storage error through worth-relational was cached as settled instead of passing"
-        );
     }
 }

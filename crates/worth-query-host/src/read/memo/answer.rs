@@ -1,34 +1,23 @@
-//! Typed answer rows use the producer recorder and the ordinary answer-line
-//! walk. Only this reader opens the payload aspect, under the row's witnesses.
-use super::{
-    evidence, Call, Confined, Demanded, Error, Inherited, MemoDisclosure, PinnedSnapshot, Reading,
-};
-use crate::{schema::answer_aspect, AnswerLine, StandingVerdict, Work};
+//! Typed answer rows keep what their question read, and the digest of every
+//! answer it was given. Standing is decided by the ordinary answer-line
+//! walk. Only this reader opens the payload aspect, under the row's
+//! witnesses.
+use super::{asking, disclosure, engine, PinnedSnapshot};
+use crate::{schema::answer_aspect, AnswerLine, Error, StandingVerdict, Work};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Entity, EntityRef, NoRefusal, Producer, WorthAnswer,
-    WorthEntity, WorthProducer,
+    decode_atomic, encode_atomic, Answer, Declares, Entity, EntityRef, Producer, WorthAnswer,
+    WorthProducer,
 };
 use worth_relational::{MemoWitness, ReadView, RecordedReads};
 use worth_value::{Timestamp, Value};
-
-/// A producer's one implementation for an answer subject. All snapshot
-/// inputs must come through the confined reader. A required producer uses
-/// the already settled output on the subject.
-// v2-guard: law-trait
-pub trait AnswerQuestion<P>: WorthProducer {
-    type Subject: WorthEntity;
-    fn evaluate(
-        reads: &Confined<'_, P>,
-        subject: EntityRef<Self::Subject>,
-    ) -> Result<Self::Output, Error>;
-}
 
 /// A value that passed the history and deadline checks on this pin.
 pub struct CurrentAnswer<'v, A: WorthAnswer> {
     pub(crate) value: A::Value,
     pub(crate) line: Box<AnswerLine>,
+    pub(crate) reads: Arc<RecordedReads>,
     pin: std::marker::PhantomData<&'v A>,
 }
 
@@ -65,6 +54,8 @@ pub enum Standing<'v, A: WorthAnswer> {
 
 pub(crate) struct Observation {
     pub(crate) reads: Arc<RecordedReads>,
+    /// What the answers it was given read, all the way down.
+    pub(crate) below: Vec<Arc<RecordedReads>>,
     pub(crate) deadlines: Arc<std::collections::BTreeSet<EntityId>>,
     pub(crate) witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
     value: Value,
@@ -87,7 +78,7 @@ impl Observation {
 /// Inspect a rehydrated line from where this reader's last finished walk
 /// of it ended. A refused walk keeps nothing new.
 fn inspect_onward(
-    pinned: &super::Pinned,
+    pinned: &Arc<super::Pinned>,
     view: &ReadView,
     line: &mut AnswerLine,
     work: &Work,
@@ -107,96 +98,43 @@ fn inspect_onward(
 }
 
 impl<P> PinnedSnapshot<P> {
+    /// Runs the declared question and everything it asks, on this pin alone.
+    /// A kept answer never stands in for an observation the branch records.
     pub(crate) fn observe_question<A: WorthAnswer>(
         &self,
         subject: EntityRef<A::Subject>,
     ) -> Result<Observation, Error>
     where
         P: Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
-        A::Question: AnswerQuestion<P, Subject = A::Subject>,
     {
-        let pinned = self.pinned()?;
-        let disclosure = MemoDisclosure::capture(pinned)?;
-        let decl = A::Question::PRODUCER;
-        let key = subject.id().to_le_bytes();
-        let reading = if decl.is_required() || decl.memo_footprint().is_some() {
-            Reading::for_rows(&key, &[])
-                .with_queries()
-                .with_dynamic_reads()
-        } else {
-            Reading::whole_tables(&key)
-        };
-        // Never recall a root supplied by a caller's ad hoc memo closure.
+        let pinned = &self.inner.pinned;
+        let recipe = A::Question::PRODUCER.name();
+        let question = asking::encoded::<A::Question>(&subject)?;
         let work = pinned.core.review_work();
-        let mut call = Call::new(
-            &work,
-            Inherited {
-                answering: true,
-                ..Inherited::default()
-            },
-            true,
-        );
-        call.enter(pinned, decl, &reading)?;
-        let (_, output) = self.inner.compute(
-            decl,
-            &disclosure,
-            reading,
-            &mut |inner| {
-                let confined = Confined::new(inner);
-                let answer = if decl.is_required() {
-                    confined
-                        .produced::<A::Question, _>(subject)
-                        .and_then(|output| output.ok_or(Error::NotFound(subject.id())))
-                } else {
-                    A::Question::evaluate(&confined, subject)
-                };
-                answer.map_err(Demanded::<NoRefusal>::from)
-            },
-            &mut call,
-        )?;
-        let mut evidence = call.evidence.into_inner();
-        for view in std::mem::take(&mut evidence.views) {
-            let rows = view.answer_rows().ok_or_else(|| {
-                Error::unsupported(decl.name(), "the question requires row disclosure")
-            })?;
-            for (entity, scope, needed) in rows {
-                evidence.witness(
-                    pinned,
-                    MemoWitness {
-                        entity,
-                        scope,
-                        needed: needed.stored(),
-                    },
-                );
-            }
-        }
-        if evidence.incomplete || !pinned.records() {
+        let (settled, below) = engine::observed(pinned, &work, &question)?;
+        if !settled.covered {
             return Err(Error::unsupported(
-                decl.name(),
+                recipe,
                 "a complete recorded reading is required",
             ));
         }
-        let rights = evidence::witnesses(
-            evidence
-                .witnesses
-                .iter()
-                .map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..]))),
-        )
-        .ok_or(Error::ReleaseUnavailable)?;
-        if !disclosure.view.rely_on_witnesses(rights)? {
-            return Err(Error::ReleaseUnavailable);
-        }
-        let value = A::supplied(output);
+        let cached = settled.cached;
+        let value = match asking::decoded::<A::Question>(&cached.value)? {
+            Answer::Answered(output) => A::supplied(output),
+            Answer::Declined(_) => return Err(Error::QuestionDeclined { recipe }),
+        };
         Ok(Observation {
-            reads: Arc::new(evidence.session.finish()),
-            deadlines: evidence.deadline_rows,
-            witnesses: evidence.witnesses,
+            reads: cached.reads.clone(),
+            below,
+            deadlines: cached.deadline_rows.clone(),
+            witnesses: cached.witnesses.clone(),
             value: encode_atomic(&value)?,
         })
     }
 
     /// Read a declared answer. Unknown, undisclosed and foreign lines
-    /// all yield `None`. No producer runs during inspection.
+    /// all yield `None`. The question itself never runs again. An answer it
+    /// was given is settled again where the branch may have moved it.
     pub fn standing<A: WorthAnswer>(
         &self,
         row: EntityRef<A>,
@@ -216,7 +154,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, A> + Declares<Producer, A::Question>,
     {
-        let pinned = self.pinned()?;
+        self.pinned()?;
+        let pinned = &self.inner.pinned;
         let layout = pinned.core.lowered.layout(A::ENTITY.table())?;
         let corrupt = || worth_relational::Error::Corrupt("answer evidence");
         pinned.read(|view| {
@@ -234,19 +173,14 @@ impl<P> PinnedSnapshot<P> {
             else {
                 return Ok(None);
             };
-            let witnesses = evidence::witnesses(
-                metadata
-                    .witnesses
-                    .iter()
-                    .map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..]))),
-            )
-            .ok_or_else(corrupt)?;
+            let witnesses = disclosure::witnesses(&metadata.witnesses).ok_or_else(corrupt)?;
             if !view.rely_on_witnesses(witnesses)? {
                 return Ok(None);
             }
+            let reads = Arc::new(metadata.reads);
             let mut line = view.resume_answer_line(
                 (row.id(), layout.aspect_of(1)?),
-                Arc::new(metadata.reads),
+                reads.clone(),
                 (
                     BranchId::new(*branch),
                     CommitId::from_bytes(decode_atomic(basis)?),
@@ -267,6 +201,7 @@ impl<P> PinnedSnapshot<P> {
                     Some(value) => Standing::Current(CurrentAnswer {
                         value,
                         line: Box::new(line),
+                        reads,
                         pin,
                     }),
                     None => Standing::Open,

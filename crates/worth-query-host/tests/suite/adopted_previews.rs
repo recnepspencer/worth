@@ -3,22 +3,23 @@
 //! checked against the rows it read, so whatever moved in between runs
 //! again, and a preview nobody lands leaves nothing.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use std::cell::RefCell;
+use crate::suite::one_job::{taken, AskOnce, SaveOnce};
 use std::num::NonZeroU8;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
-    worth_program, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl, Declares,
-    Entity, EntityRef, FieldId, NoRefusal, Producer, QuorumExpr, RebacPolicy, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    worth_program, Answer, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
+    Declares, Entity, EntityRef, FieldId, NoRefusal, Producer, Query, QuorumExpr, RebacPolicy,
+    Uses, WorthAction, WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthProducer,
+    WorthProgram, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CausalBudget, Confined, DerivedCauseTree, Error, Home, HomeConfig,
-    ImpactReport, PinnedSnapshot, PreparedPreview, PreviewSnapshot, RamDisk, RamMedia, Reading,
-    Run, Session, SnapshotRead, Work, MAIN,
+    Ability, Acted, BranchId, CausalBudget, Confined, Demanded, DerivedCauseTree, EntityId, Error,
+    Home, HomeBuilder, HomeConfig, ImpactReport, PinnedSnapshot, PreparedPreview, PreviewSnapshot,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-use super::fixture::{config, principal, seeded, TurnedDown, OWNER};
+use super::fixture::{answered, config, principal, seeded, TurnedDown, OWNER};
 
 mod bounds;
 mod disclosure;
@@ -53,22 +54,98 @@ pub struct Sided {
     pub side: i64,
 }
 
+/// The area of one blank.
 #[derive(WorthProducer)]
-#[worth(producer = "mill.area", evaluation = fresh, output = i64, reads(Blank::SIDE))]
+#[worth(producer = "mill.area", evaluation = fresh, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
 pub struct Area;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mill.area", version = 2, evaluation = fresh, output = i64, reads(Blank::SIDE))]
+#[worth(producer = "mill.area", version = 2, evaluation = fresh, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
 pub struct RevisedArea;
 
+/// A sum published to the first blank, so its causes can be asked for.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "mill.totalled")]
+#[repr(u8)]
+pub enum Totalled {
+    /// The areas of these, each asked for on its own.
+    Areas(Vec<Id>) = 1,
+    /// Five, once [`Passes`] declined to speak of the second one.
+    Around(Vec<Id>) = 2,
+}
+
+impl WorthQuestion for Totalled {
+    fn about(&self) -> Option<EntityId> {
+        let (Self::Areas(blanks) | Self::Around(blanks)) = self;
+        blanks.first().map(|blank| blank.id())
+    }
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "mill.total", evaluation = fresh, output = i64, reads(Blank::SIDE))]
+#[worth(producer = "mill.total", evaluation = fresh, question = Totalled, output = i64, reads(Blank::SIDE), uses(Area, Passes), publishes = Blank::TOTAL)]
 pub struct Total;
+
+#[derive(WorthProducer)]
+#[worth(producer = "mill.total", evaluation = fresh, question = Totalled, output = i64, reads(Blank::SIDE), uses(RevisedArea), publishes = Blank::TOTAL)]
+pub struct RevisedTotal;
+
+/// The total of some areas, `declined` once it was worked out.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "mill.appraising")]
+pub struct Appraising {
+    blanks: Vec<Id>,
+    declined: bool,
+}
+
+impl WorthQuestion for Appraising {
+    fn about(&self) -> Option<EntityId> {
+        self.blanks.first().map(|blank| blank.id())
+    }
+}
 
 /// A total that may be declined.
 #[derive(WorthProducer)]
-#[worth(producer = "mill.appraise", evaluation = fresh, output = i64, refusal = TurnedDown, reads(Blank::SIDE))]
+#[worth(producer = "mill.appraise", evaluation = fresh, question = Appraising, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Area), publishes = Blank::TOTAL)]
 pub struct Appraise;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "mill.passing")]
+#[repr(u8)]
+pub enum Passing {
+    /// This total as it is.
+    On(Totalled) = 1,
+    /// Declines, once it knows the area of this one.
+    Declining(Id) = 2,
+}
+impl WorthQuestion for Passing {}
+
+/// Answers what others publish, and publishes nothing.
+#[derive(WorthProducer)]
+#[worth(producer = "mill.pass", evaluation = fresh, question = Passing, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Total, Area))]
+pub struct Passes;
+
+/// What nobody publishes.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "mill.plain")]
+#[repr(u8)]
+pub enum Plainly {
+    /// The area of a blank. The number tells apart questions of one blank.
+    Area(Id, u64) = 1,
+    /// The sum of such areas.
+    Sum(Vec<Id>) = 2,
+    /// How many blanks have this side.
+    Sided(i64) = 3,
+}
+impl WorthQuestion for Plainly {}
+
+#[derive(WorthProducer)]
+#[worth(producer = "mill.plain", evaluation = fresh, question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+pub struct Plain;
+
+/// The same from a producer that asks another.
+#[derive(WorthProducer)]
+#[worth(producer = "mill.apart", evaluation = fresh, question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+pub struct Apart;
 
 pub struct Reviewed;
 
@@ -92,31 +169,107 @@ impl WorthBranchPolicy for Reviewed {
 #[worth(branch = "main", policy = Reviewed, forbid_direct_writes)]
 pub struct ReviewedMain;
 
+/// A program of the mill, with the recipes it declares.
+trait Floor: WorthProgram + Declares<worth_query_decl::Action, Cut> + Declares<Entity, Blank> {
+    fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self>;
+    /// The total `pin` shows, saved with all it asks.
+    fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64;
+}
+
 macro_rules! mill {
-    ($program:ident, $version:literal, $area:ident $(, $branch:ident: $policy:ident)?) => {
+    ($program:ident, $version:literal $(, $branch:ident: $policy:ident)?) => {
         worth_program! {
             pub struct $program;
             name: "mill.floor", version: $version,
             entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-            producers: [$area, Total, Appraise],
+            producers: [Area, Total, Appraise, Passes, Plain, Apart],
             $(branches: [$branch], policies: [$policy],)?
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        }
+
+        impl Floor for $program {
+            fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self> {
+                asked_of_all(home, ran)
+            }
+
+            fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64 {
+                home.save::<Total>(pin, Totalled::Areas(ids.to_vec())).unwrap()
+            }
         }
     };
 }
 
-mill!(Mill, 1, Area);
-mill!(NextMill, 2, Area);
-mill!(RevisedMill, 1, RevisedArea);
-mill!(ReviewedMill, 1, Area, ReviewedMain: Reviewed);
+mill!(Mill, 1);
+mill!(NextMill, 2);
+mill!(ReviewedMill, 1, ReviewedMain: Reviewed);
+
+fn asked_of_all<P>(home: HomeBuilder<P>, ran: &Ran) -> HomeBuilder<P>
+where
+    P: WorthProgram,
+    P: Declares<Entity, Blank> + Declares<Query, Sided> + Declares<Producer, Area>,
+    P: Declares<Producer, Total> + Declares<Producer, Appraise> + Declares<Producer, Passes>,
+    P: Declares<Producer, Plain> + Declares<Producer, Apart>,
+{
+    let [area, total, appraise, plain, apart] = [(); 5].map(|()| ran.clone());
+    home.recipe::<Area>(move |c, blank| Ok(area.area(c, *blank)?))
+        .recipe::<Total>(move |c, asked| match asked {
+            Totalled::Areas(blanks) => total.total::<_, _, Area, _>(c, blanks),
+            Totalled::Around(blanks) => {
+                let declined = c.ask::<Passes>(&Passing::Declining(blanks[1]))?;
+                assert!(matches!(declined, Answer::Declined(_)), "{declined:?}");
+                Ok(5)
+            }
+        })
+        .recipe::<Appraise>(move |c, asked| {
+            let total = appraise.total::<_, _, Area, _>(c, &asked.blanks)?;
+            match asked.declined {
+                true => Err(Demanded::Refused(TurnedDown::Because { code: 1 })),
+                false => Ok(total),
+            }
+        })
+        .recipe::<Passes>(|c, asked| match asked {
+            Passing::On(total) => Ok(answered(c.ask::<Total>(total)?)),
+            Passing::Declining(blank) => {
+                answered(c.ask::<Area>(blank)?);
+                Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
+            }
+        })
+        .recipe::<Plain>(move |c, asked| plain.plainly(c, asked))
+        .recipe::<Apart>(move |c, asked| apart.plainly(c, asked))
+}
+
+worth_program! {
+    pub struct RevisedMill;
+    name: "mill.floor", version: 1,
+    entities: [Blank, Chip], actions: [Cut], queries: [Sided],
+    producers: [RevisedArea, RevisedTotal],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+impl Floor for RevisedMill {
+    fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self> {
+        let [area, total] = [(); 2].map(|()| ran.clone());
+        home.recipe::<RevisedArea>(move |c, blank| Ok(area.area(c, *blank)?))
+            .recipe::<RevisedTotal>(move |c, asked| {
+                let (Totalled::Areas(blanks) | Totalled::Around(blanks)) = asked;
+                total.total::<_, _, RevisedArea, _>(c, blanks)
+            })
+    }
+
+    fn saved(home: &Home<Self>, pin: &PinnedSnapshot<Self>, ids: &[Id]) -> i64 {
+        let total = Totalled::Areas(ids.to_vec());
+        home.save::<RevisedTotal>(pin, total).unwrap()
+    }
+}
 
 type Id = EntityRef<Blank>;
 
 const TOTAL: usize = usize::MAX;
 const NONE: [usize; 0] = [];
 
-fn open<P: WorthProgram>(disk: &RamDisk, config: HomeConfig) -> Home<P> {
-    Home::<P>::open(RamMedia::new(disk), config).unwrap().0
+fn open<P: Floor>(disk: &RamDisk, config: HomeConfig, ran: &Ran) -> Home<P> {
+    let home = Home::builder(RamMedia::new(disk), config);
+    P::installed(home, ran).open().unwrap().0
 }
 
 fn session<P: WorthProgram>(home: &Home<P>, name: &str) -> Session<P> {
@@ -159,82 +312,103 @@ where
     })
 }
 
-/// Which producers ran, in the order they finished.
-#[derive(Default)]
-struct Ran(RefCell<Vec<usize>>);
+/// Which recipes ran in one home, in the order they finished.
+#[derive(Clone, Default)]
+struct Ran {
+    log: Arc<Mutex<Vec<Option<Id>>>>,
+    /// The blanks in the order a test counts them.
+    ids: Arc<OnceLock<Vec<Id>>>,
+}
 
 impl Ran {
+    /// The place of each blank whose area was worked out, and [`TOTAL`] for
+    /// everything else.
     fn take(&self) -> Vec<usize> {
-        self.0.take()
+        let ran = std::mem::take(&mut *self.log.lock().unwrap());
+        let ids = self.ids.get().unwrap();
+        let place = |id| ids.iter().position(|blank| *blank == id).unwrap();
+        ran.into_iter().map(|id| id.map_or(TOTAL, place)).collect()
     }
 
-    fn area<P: Declares<Entity, Blank>>(
+    fn finished(&self, blank: Option<Id>) {
+        self.log.lock().unwrap().push(blank);
+    }
+
+    fn area<P: Declares<Entity, Blank>, W>(
         &self,
-        reads: &Confined<'_, P>,
-        (at, id): (usize, Id),
+        c: &Confined<'_, P, W>,
+        blank: Id,
     ) -> Result<i64, Error> {
-        let side = reads.field(id, Blank::SIDE)?.present().unwrap_or(0);
-        self.0.borrow_mut().push(at);
+        let side = c.field(blank, Blank::SIDE)?.present().unwrap_or(0);
+        self.finished(Some(blank));
         Ok(side * side)
     }
 
-    /// The areas of `ids` summed, each demanded as a child of its own.
-    fn total<P, A>(&self, reads: &Confined<'_, P>, ids: &[Id]) -> Result<i64, Error>
+    /// The areas of `blanks` summed, each asked of `A` on its own.
+    fn total<P, W, A, R>(&self, c: &Confined<'_, P, W>, blanks: &[Id]) -> Result<i64, Demanded<R>>
     where
-        P: Declares<Entity, Blank> + Declares<Producer, A>,
-        A: WorthProducer<Output = i64, Refusal = NoRefusal>,
+        P: WorthProgram + Declares<Producer, A>,
+        W: WorthProducer<Refusal = R> + Uses<A>,
+        A: WorthRecipe<Question = Id, Output = i64, Refusal = NoRefusal>,
     {
         let mut total = 0;
-        for (at, &id) in ids.iter().enumerate() {
-            let row = [id.id()];
-            total += reads.produce::<A>(of_area(id, &row), |r, _| Ok(self.area(r, (at, id))?))?;
+        for blank in blanks {
+            total += answered(c.ask::<A>(blank)?);
         }
-        self.0.borrow_mut().push(TOTAL);
+        self.finished(None);
         Ok(total)
     }
 
-    /// The total an unpublished head shows.
-    fn previewed<P>(&self, head: &PreviewSnapshot<'_, P>, ids: &[Id]) -> Result<i64, Error>
+    fn plainly<P, W>(
+        &self,
+        c: &Confined<'_, P, W>,
+        asked: &Plainly,
+    ) -> Result<i64, Demanded<NoRefusal>>
     where
-        P: Declares<Entity, Blank> + Declares<Producer, Area> + Declares<Producer, Total>,
+        P: WorthProgram + Declares<Entity, Blank>,
+        P: Declares<Query, Sided> + Declares<Producer, Plain>,
+        W: WorthProducer<Refusal = NoRefusal> + Uses<Plain>,
     {
-        head.once::<Total>(of_total(ids[0]), |r, _| Ok(self.total::<P, Area>(r, ids)?))
+        Ok(match asked {
+            Plainly::Area(blank, _) => self.area(c, *blank)?,
+            Plainly::Sum(blanks) => {
+                let mut total = 0;
+                for blank in blanks {
+                    total += answered(c.ask::<Plain>(&Plainly::Area(*blank, 0))?);
+                }
+                self.finished(None);
+                total
+            }
+            Plainly::Sided(side) => {
+                self.finished(None);
+                c.query_all(Sided { side: *side })?.len() as i64
+            }
+        })
     }
+}
 
-    /// The total `pin` shows, persisted with all it demands.
-    fn persisted<P, A>(&self, home: &Home<P>, pin: &PinnedSnapshot<P>, ids: &[Id]) -> i64
-    where
-        P: Declares<Entity, Blank> + Declares<Producer, A> + Declares<Producer, Total>,
-        A: WorthProducer<Output = i64, Refusal = NoRefusal>,
-    {
-        let total = |r: &Confined<'_, P>, _: &Work| Ok(self.total::<P, A>(r, ids)?);
-        home.save::<Total>(pin, of_total(ids[0]), total).unwrap()
-    }
+/// The total an unpublished head shows.
+fn previewed<P: WorthProgram + Declares<Producer, Total>>(
+    head: &PreviewSnapshot<'_, P>,
+    ids: &[Id],
+) -> Result<i64, Error> {
+    head.once::<Total>(Totalled::Areas(ids.to_vec()))
 }
 
 /// The same total from the producer that may decline it.
-fn appraised(ran: &Ran, home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id]) -> i64 {
-    home.persist::<Appraise>(pin, of_total(ids[0]), |r, _| {
-        Ok(ran.total::<_, Area>(r, ids)?)
-    })
-    .unwrap()
-}
-
-/// Publishes to the blank's own area.
-fn of_area<'a>(id: Id, row: &'a [worth_query_host::EntityId]) -> Reading<'a> {
-    Reading::for_rows(b"area", row).publishes(id, Blank::AREA)
-}
-
-/// Publishes to the first blank, so its causes can be asked for.
-fn of_total(first: Id) -> Reading<'static> {
-    Reading::for_rows(b"total", &[]).publishes(first, Blank::TOTAL)
+fn appraised(home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id]) -> i64 {
+    let asked = Appraising {
+        blanks: ids.to_vec(),
+        declined: false,
+    };
+    taken(home.persist::<Appraise>(pin, &asked).unwrap())
 }
 
 /// A home whose main is open, with a branch to land from.
-struct World {
+struct World<P = Mill> {
     disk: RamDisk,
-    home: Home<Mill>,
-    maker: Session<Mill>,
+    home: Home<P>,
+    maker: Session<P>,
     ids: Vec<Id>,
     work: BranchId,
     ran: Ran,
@@ -245,11 +419,22 @@ impl World {
         Self::with(config())
     }
 
+    /// The total a merge of the work branch would show, with what ran.
+    fn review(&self) -> (i64, Vec<usize>) {
+        let review = self.maker.branches().review(self.work).unwrap();
+        let total = review.with_candidate(|head| previewed(head, &self.ids));
+        (total.unwrap(), self.ran.take())
+    }
+}
+
+impl<P: Floor> World<P> {
     fn with(config: HomeConfig) -> Self {
         let disk = RamDisk::new();
-        let home = open::<Mill>(&disk, config);
+        let ran = Ran::default();
+        let home = open::<P>(&disk, config, &ran);
         let maker = session(&home, "maker");
-        let ids = blanks(&maker);
+        let ids = seeded(&home, || blanks(&maker));
+        ran.ids.set(ids.clone()).unwrap();
         let work = maker.branches().create("work").unwrap();
         Self {
             disk,
@@ -257,22 +442,14 @@ impl World {
             maker,
             ids,
             work,
-            ran: Ran::default(),
+            ran,
         }
     }
 
-    /// The total as a reader of the head persists it, with what ran for it.
+    /// The total as a reader of the head saves it, with what ran for it.
     fn read(&self) -> (i64, Vec<usize>) {
-        let pin = self.maker.pin().unwrap();
-        let total = self.ran.persisted::<_, Area>(&self.home, &pin, &self.ids);
+        let total = P::saved(&self.home, &self.maker.pin().unwrap(), &self.ids);
         (total, self.ran.take())
-    }
-
-    /// The total a merge of the work branch would show, with what ran.
-    fn review(&self) -> (i64, Vec<usize>) {
-        let review = self.maker.branches().review(self.work).unwrap();
-        let total = review.with_candidate(|head| self.ran.previewed(head, &self.ids));
-        (total.unwrap(), self.ran.take())
     }
 
     fn merge(&self) {
@@ -287,14 +464,36 @@ impl World {
     }
 
     /// The home closed and opened again, with nothing of it in memory.
-    fn reopened<P: WorthProgram>(self) -> (Home<P>, Session<P>, Vec<Id>) {
-        let who = self.maker.principal();
-        drop(self.maker);
-        self.home.close().unwrap();
-        drop(self.home);
-        let home = open::<P>(&self.disk, config());
+    fn reopened<Q: Floor>(self) -> World<Q> {
+        let Self {
+            disk,
+            home,
+            maker,
+            ids,
+            work,
+            ..
+        } = self;
+        let who = maker.principal();
+        drop(maker);
+        home.close().unwrap();
+        drop(home);
+        World::found(disk, who, ids, work)
+    }
+
+    /// The home on `disk` as `who` finds it.
+    fn found(disk: RamDisk, who: EntityId, ids: Vec<Id>, work: BranchId) -> Self {
+        let ran = Ran::default();
+        ran.ids.set(ids.clone()).unwrap();
+        let home = open::<P>(&disk, config(), &ran);
         let maker = home.session(who).unwrap();
-        (home, maker, self.ids)
+        Self {
+            disk,
+            home,
+            maker,
+            ids,
+            work,
+            ran,
+        }
     }
 }
 

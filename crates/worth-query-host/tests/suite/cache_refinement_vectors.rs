@@ -6,16 +6,16 @@
 //! proves: the answer, whether the memo served it, and the rows the refresh
 //! re-read. A revoked row is in neither cache's next answer.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Acted, EntityId, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk,
-    RamMedia, Reading, Rights, Run, ScopeKey, Session, Timestamp,
+    RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
 };
 
 use super::fixture::{
-    config, entrant, grant, observed, open_on, part, principal, Cad, Edit, Memo, Part, PartCount,
-    PartsByName, EDITOR, VIEWER,
+    config, entrant, grant, observed, open_on, part, principal, Cad, Count, Edit, Memo, Part,
+    PartCount, PartsByName, EDITOR, VIEWER,
 };
 use super::lean_vectors::{definition, items, numbers, vector};
 
@@ -194,16 +194,9 @@ impl Sheet {
             .into_iter()
             .map(|row| self.ids[row as usize])
             .collect();
-        let rows: Vec<EntityId> = footprint.iter().map(|id| id.id()).collect();
         let pin = &self.pins[commit as usize - 1];
         let (out, memo) = observed(&self.home, || {
-            pin.once::<PartCount>(Reading::for_rows(b"recipe 0", &rows), |reads, _| {
-                footprint.iter().try_fold(0, |sum, &id| {
-                    let seen = reads.exists(id)?.then(|| reads.view(id)).transpose()?;
-                    Ok(sum + seen.map_or(0, |row| row.x as u64))
-                })
-            })
-            .unwrap()
+            pin.once::<PartCount>(Count::SumX(footprint)).unwrap()
         });
         Outcome::Answered {
             reused: memo == Memo::Reused,

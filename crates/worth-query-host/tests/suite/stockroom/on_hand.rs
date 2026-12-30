@@ -1,15 +1,13 @@
 //! A warehouse's reorder signal stays public to clerks. Cost never does.
 use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
-use crate::suite::one_job::DemandOnce;
-use std::cell::Cell;
+use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
     encode_column, worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Reduced,
     ReductionLeaf, WorthAction, WorthBinaryValue, WorthGroup, WorthProducer, WorthReduction,
     WorthSchema, WorthSummary,
 };
 use worth_query_host::{
-    CancellationSource, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Reading, Run,
-    Session, MAIN,
+    CancellationSource, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -92,7 +90,7 @@ pub struct BelowReorder;
 pub struct OrderNeeded;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.badge",evaluation=fresh,uses(BelowReorder),output=bool)]
+#[worth(producer="stock.badge",evaluation=fresh,question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
 #[derive(WorthProducer)]
@@ -100,7 +98,7 @@ pub struct ReorderBadge;
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
 #[derive(WorthProducer)]
-#[worth(producer="stock.cost",evaluation=fresh,reads(Warehouse::REORDER),reductions(StockValue),output=Cost)]
+#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(WorthAction)]
@@ -136,6 +134,10 @@ fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
                 let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
                 Ok(latest.0.is_some_and(|price| price > 40))
             })
+            .recipe::<ReorderBadge>(|c, owner| Ok(c.produced::<BelowReorder, _>(*owner)?.unwrap()))
+            .recipe::<CostReading>(
+                |c, owner| Ok(c.reduced::<StockValue>(&ByBin::of(*owner, (7,)))?),
+            )
             .open()?
             .0,
     )
@@ -178,7 +180,7 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
     let clerk = home.session(principal(&home, "clerk", VIEWER))?;
     let outside = home.session(entrant(&home, "outside"))?;
     let at = ByBin::of(owner, (7,));
-    let calls = Cell::new(0);
+    let mut calls = 0;
     let mut observations = Vec::new();
     for count in [0, 1, 3] {
         for n in (count / 2)..count {
@@ -193,14 +195,11 @@ fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Res
         observations.push((encode_column(&hidden).unwrap().into_vec(), work));
         assert_eq!(outside.pin()?.reduced::<OnHand>(&at)?, Reduced::Undisclosed);
         let pin = clerk.pin()?;
-        assert_eq!(
-            pin.once::<CostReading>(Reading::for_rows(b"cost", &[owner.id()]), |c, _| {
-                calls.set(calls.get() + 1);
-                Ok(c.reduced::<StockValue>(&at)?)
-            })?,
-            Reduced::Undisclosed
-        );
-        assert_eq!(calls.get(), 1);
+        let ask = || pin.once::<CostReading>(owner);
+        let (cost, ran) = runs::<_, CostReading, _>(&home, &pin, ask);
+        assert_eq!(cost?, Reduced::Undisclosed);
+        calls += ran;
+        assert_eq!(calls, 1);
         assert_eq!(pin.reduced::<ReceiptCost>(&at)?, Reduced::Undisclosed);
         assert_eq!(diagnostics.reduction_reads(), before);
         assert_eq!(pin.produced::<BelowReorder>(owner)?, Some(count < 3));
@@ -356,9 +355,8 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let entry = insert(&s, owner, 1, 5)?;
-    let at = ByBin::of(owner, (7,));
     let mut display = s.live_display()?;
-    let calls = Cell::new(0);
+    let mut calls = 0;
     for end in [None, Some(1_000_004), Some(1_000_002)] {
         let until = end.map(Timestamp::from_unix_micros);
         if until.is_some() {
@@ -368,18 +366,15 @@ fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), 
             .executed()?;
         }
         let offer = offered(&mut display);
-        let cost = offer.shown().pin().once::<CostReading>(
-            Reading::for_rows(b"cost", &[owner.id()]),
-            |c, _| {
-                calls.set(calls.get() + 1);
-                Ok(c.reduced::<StockValue>(&at)?)
-            },
-        )?;
-        assert_eq!(cost, Reduced::Complete(ExactSum::of(50)));
+        let pin = offer.shown().pin();
+        let ask = || pin.once::<CostReading>(owner);
+        let (cost, ran) = runs::<_, CostReading, _>(&home, pin, ask);
+        calls += ran;
+        assert_eq!(cost?, Reduced::Complete(ExactSum::of(50)));
         assert_eq!(display.accept(offer)?, Accepted::Shown);
         assert_eq!(display.next_wake()?, until);
     }
-    assert_eq!(calls.get(), 1);
+    assert_eq!(calls, 1);
     Ok(())
 }
 
@@ -430,19 +425,16 @@ fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
     let home = open(&RamDisk::new(), 1)?;
     let (s, owner) = setup(&home)?;
     let mut display = s.live_display()?;
-    let calls = Cell::new(0);
+    let mut calls = 0;
     for end in [1_000_004, 1_000_002] {
         receipt(&s, owner, end)?;
         let offer = offered(&mut display);
-        let below = offer.shown().pin().once::<ReorderBadge>(
-            Reading::for_rows(b"badge", &[owner.id()]),
-            |c, _| {
-                calls.set(calls.get() + 1);
-                Ok(c.produced::<BelowReorder, _>(owner)?.unwrap())
-            },
-        )?;
-        assert!(below);
-        assert_eq!(calls.get(), 1);
+        let pin = offer.shown().pin();
+        let ask = || pin.once::<ReorderBadge>(owner);
+        let (below, ran) = runs::<_, ReorderBadge, _>(&home, pin, ask);
+        assert!(below?);
+        calls += ran;
+        assert_eq!(calls, 1);
         assert_eq!(display.accept(offer)?, Accepted::Shown);
         assert_eq!(display.next_wake()?, Some(Timestamp::from_unix_micros(end)));
     }

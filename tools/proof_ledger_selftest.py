@@ -22,7 +22,7 @@ from unittest import mock
 import proof_ledger
 import proof_scope
 
-MEMO = "crates/worth-query-host/src/read/memo/mod.rs"
+MEMO = "crates/worth-query-host/src/read/memo/asking.rs"
 MEMO_READS = "crates/worth-query-host/src/read/memo/dependencies.rs"
 DISCLOSURE = "proofs/lean/HostSoundness/ReadingDisclosure.lean"
 FRONTIER = "crates/worth-query-host/tests/suite/footprint_memo/frontier.rs"
@@ -30,7 +30,7 @@ FOOTPRINT_MEMO = "crates/worth-query-host/tests/suite/footprint_memo.rs"
 HOST_MANIFEST = "crates/worth-query-host/Cargo.toml"
 FORK_WITNESS = "fork_vector_compares_each_branches_own_disclosure"
 FORK = "proofs/quint/host/ForkSchedules.qnt"
-MEMO_EVIDENCE = "crates/worth-query-host/src/read/memo/evidence.rs"
+MEMO_EVIDENCE = "crates/worth-query-host/src/read/memo/disclosure.rs"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -171,7 +171,7 @@ def run() -> int:
         expect("PASS", f"select shown_snapshot after changing {source}",
                "composition/shown_snapshot" in selected, selected)
     renamed = files.copy()
-    for path in (MEMO, MEMO_EVIDENCE):
+    for path in ("crates/worth-query-host/src/read/memo/engine.rs", MEMO_EVIDENCE):
         renamed[path] = re.sub(r"\bkey(?=\()", "renamed_key", files[path])
     plants = {
         f"--check after deleting `{MEMO}`":

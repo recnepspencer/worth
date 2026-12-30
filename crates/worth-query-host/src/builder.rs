@@ -103,7 +103,7 @@ struct Bindings {
     producers: ProducerRegistry,
     rules: RuleRegistry,
     schedules: ScheduleRegistry,
-    cases: crate::home::Cases,
+    installed: crate::home::Installed,
 }
 
 /// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
@@ -149,7 +149,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             later: LaterAuthority::default(),
             program: PhantomData,
         }
-        .register_reductions()
+        .register_derived()
     }
 
     /// Enrolls one active principal with exactly these root allows in the
@@ -195,7 +195,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
                 bindings: &mut self.bindings,
                 part: PhantomData,
             }
-            .register_reductions(),
+            .register_derived(),
         );
         self
     }
@@ -204,8 +204,9 @@ impl<P: WorthProgram> HomeBuilder<P> {
 registrations! {
     // Typed declarations need no user-supplied closure. Visiting a part
     // again shares the registry keyed by its program-wide declaration.
-    fn register_reductions(mut self) -> Self {
+    fn register_derived(mut self) -> Self {
         P::register_reductions(&mut self.bindings().producers.reductions);
+        P::register_folds(&mut self.bindings().installed.recipes);
         self
     }
 
@@ -341,7 +342,7 @@ registrations! {
     pub fn approval_case<A: Approves>(
         mut self,
         produce: impl for<'read> Fn(
-            &crate::Confined<'read, P>,
+            &crate::Confined<'read, P, A::Case>,
             crate::EntityId,
             &A,
         ) -> Result<crate::CaseOutput<'read, <A::Case as ApprovalCase>::Output>, Error>
@@ -350,7 +351,7 @@ registrations! {
     where
         P: Declares<Action, A> + 'static,
     {
-        let cases = &mut self.bindings().cases;
+        let cases = &mut self.bindings().installed.cases;
         let name = A::ACTION.name();
         let Some((_, decl)) = A::ACTION
             .approval_case()
@@ -411,7 +412,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             (&self.bindings.producers, &self.bindings.rules),
-            (self.bindings.schedules, self.bindings.cases),
+            (self.bindings.schedules, self.bindings.installed),
             self.owner?,
         )
     }
@@ -454,15 +455,16 @@ impl<P: WorthProgram> HomeBuilder<P> {
 }
 
 registrations! {
-    /// Install the deterministic implementation of a fresh question.
-    /// Change its producer version when its meaning or its types change.
+    /// Installs the one implementation of question `W`, reading only through
+    /// the [`Confined`](crate::Confined) it is handed. An answer is reused
+    /// until something it read, or the answer to a question it asked, moves.
+    /// Change `W`'s version when the meaning of its answer changes. Opening
+    /// refuses a declared question without an implementation, or with two,
+    /// with [`Error::RecipeBinding`].
     #[must_use]
     pub fn recipe<W: worth_query_decl::WorthRecipe>(
         mut self,
-        run: impl for<'a> AsyncFn(
-                crate::RecipeContext<'a, P>,
-                W::Question,
-            ) -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
+        answer: impl Fn(&crate::Confined<'_, P, W>, &W::Question) -> Result<W::Output, crate::Demanded<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -470,7 +472,8 @@ registrations! {
     where
         P: Declares<Producer, W> + 'static,
     {
-        self.bindings().producers.recipe::<P, W>(run);
+        let recipe = crate::read::installed::<P, W>(answer);
+        self.bindings().installed.recipes.install(recipe);
         self
     }
 }

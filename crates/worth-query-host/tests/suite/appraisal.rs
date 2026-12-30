@@ -3,16 +3,17 @@
 mod reuse;
 
 use super::fixture::{
-    clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
+    answered, clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, SpatialBox,
-    WorthAction, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw, RebacPolicy,
+    Reduced, SpatialBox, WorthAction, WorthFold, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, AnswerQuestion, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft,
-    Error, GrantTarget, Home, HomeConfig, HomeId, IndexProbe, PinnedSnapshot, RamDisk, RamMedia,
-    Reading, RecoveryLimits, Run, Session, Standing, Timestamp, MAIN,
+    Acted, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft, Error,
+    GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, IndexProbe, PinnedSnapshot, RamDisk,
+    RamMedia, RecoveryLimits, Run, Session, Standing, Timestamp, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -37,20 +38,30 @@ pub struct Office {
 pub struct Areas;
 
 #[derive(WorthSchema)]
-#[worth(relation = "bank.neighbor", from = Property, to = Property)]
+#[worth(relation = "bank.neighbor", from = Property, to = Property, acyclic)]
 pub struct Neighbor;
 
+/// A property and all those reached from it.
+#[derive(WorthFold)]
+#[worth(fold = "bank.adjoining", along = Neighbor, node(Property::NOTE), summary = ExactSum<u8>)]
+pub struct Adjoining;
+impl FoldLaw for Adjoining {
+    fn node(_: AdjoiningNode) -> ExactSum<u8> {
+        ExactSum::of(1)
+    }
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
+#[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
 pub struct Price;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.count", evaluation = fresh, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
+#[worth(producer = "bank.count", evaluation = fresh, question = EntityRef<Property>, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
 pub struct Count;
 pub type Availability = Option<u64>;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.district", evaluation = fresh, output = u64, outgoing(Neighbor))]
+#[worth(producer = "bank.district", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::NOTE), folds(Adjoining))]
 pub struct District;
 
 #[derive(WorthSchema)]
@@ -95,7 +106,7 @@ pub struct Filing {
 pub struct Filings;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.filed", evaluation = fresh, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
+#[worth(producer = "bank.filed", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
 pub struct Filed;
 
 #[derive(WorthSchema)]
@@ -108,9 +119,13 @@ pub struct Search {
     pub value: Option<u64>,
 }
 
-/// Asks [`Price`] and reads nothing itself.
+/// A second hop distinguishes direct from recursive question evidence.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.quote", evaluation = fresh, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
+#[worth(producer = "bank.estimate", evaluation = fresh, question = EntityRef<Property>, output = u64, uses(Price))]
+pub struct Estimate;
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.quote", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE), uses(Estimate))]
 pub struct Quote;
 
 #[derive(WorthSchema)]
@@ -133,57 +148,38 @@ pub struct Edit {}
 worth_program! {
     pub struct Bank;
     name: "bank", entities: [Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer],
-    relations: [Neighbor], indexes: [Areas], actions: [Edit], queries: [Filings],
-    producers: [Price, Count, District, Filed, Quote],
+    relations: [Neighbor], indexes: [Areas], folds: [Adjoining], actions: [Edit], queries: [Filings],
+    producers: [Price, Count, District, Filed, Estimate, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Lot = EntityRef<Property>;
 type Row = EntityRef<Appraisal>;
 
-impl AnswerQuestion<Bank> for Price {
-    type Subject = Property;
-    fn evaluate(r: &Confined<'_, Bank>, lot: Lot) -> Result<u64, Error> {
-        Ok(2 * r
-            .field(lot, Property::SIZE)?
-            .present()
-            .ok_or(Error::NotFound(lot.id()))?)
-    }
+fn price<W>(c: &Confined<'_, Bank, W>, lot: Lot) -> Result<u64, Error> {
+    let size = c.field(lot, Property::SIZE)?.present();
+    Ok(2 * size.ok_or(Error::NotFound(lot.id()))?)
 }
 
-impl AnswerQuestion<Bank> for Count {
-    type Subject = Property;
-    fn evaluate(r: &Confined<'_, Bank>, _: Lot) -> Result<Availability, Error> {
-        let window = SpatialBox::new([0.; 2], [2.; 2])?;
-        Ok(r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?
-            .is_empty()
-            .then_some(0))
-    }
+/// The bank with every question it may be asked.
+fn builder(disk: &RamDisk, config: HomeConfig) -> HomeBuilder<Bank> {
+    installed(Home::builder(RamMedia::new(disk), config))
 }
 
-impl AnswerQuestion<Bank> for District {
-    type Subject = Property;
-    fn evaluate(r: &Confined<'_, Bank>, lot: Lot) -> Result<u64, Error> {
-        Ok(u64::from(r.exists(lot)?))
-    }
-}
-
-impl AnswerQuestion<Bank> for Filed {
-    type Subject = Property;
-    fn evaluate(r: &Confined<'_, Bank>, _: Lot) -> Result<u64, Error> {
-        Ok(r.query_all(Filings)?.len() as u64)
-    }
-}
-
-impl AnswerQuestion<Bank> for Quote {
-    type Subject = Property;
-    fn evaluate(r: &Confined<'_, Bank>, lot: Lot) -> Result<u64, Error> {
-        Ok(
-            r.produce::<Price>(Reading::for_rows(b"price", &[lot.id()]), |r, _| {
-                Ok(Price::evaluate(r, lot)?)
-            })?,
-        )
-    }
+fn installed(bank: HomeBuilder<Bank>) -> HomeBuilder<Bank> {
+    bank.recipe::<Price>(|c, lot| Ok(price(c, *lot)?))
+        .recipe::<Count>(|c, _| {
+            let window = SpatialBox::new([0.; 2], [2.; 2]).map_err(Error::from)?;
+            let window = IndexProbe::overlapping(window).map_err(Error::from)?;
+            Ok(c.probe_ids::<Areas>(&window)?.is_empty().then_some(0))
+        })
+        .recipe::<District>(|c, lot| {
+            let adjoining = c.folded::<Adjoining>(*lot)?;
+            Ok(u64::from(adjoining == Reduced::Complete(ExactSum::of(1))))
+        })
+        .recipe::<Filed>(|c, _| Ok(c.query_all(Filings)?.len() as u64))
+        .recipe::<Estimate>(|c, lot| Ok(answered(c.ask::<Price>(lot)?)))
+        .recipe::<Quote>(|c, lot| Ok(answered(c.ask::<Estimate>(lot)?)))
 }
 
 fn area(x: f64) -> SpatialBox<2> {
@@ -211,7 +207,7 @@ fn world_at(
 }
 
 fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>, Lot) {
-    let home = Home::open(RamMedia::new(disk), config).unwrap().0;
+    let home = builder(disk, config).open().unwrap().0;
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let lot = s
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.insert(property()))
@@ -277,7 +273,7 @@ fn appraisal_through_history_and_cold_recovery() {
     home.checkpoint().unwrap();
     drop((s, home));
     disk.crash();
-    let builder = Home::<Bank>::builder(RamMedia::new(&disk), config_at(clock()));
+    let builder = builder(&disk, config_at(clock()));
     let deployment = [1; 32];
     let release = builder.installed_release(deployment).unwrap();
     let home = builder.open().unwrap().0;
@@ -300,14 +296,12 @@ fn appraisal_through_history_and_cold_recovery() {
             clock(),
             CursorKey::new([9; 32]),
         );
-        let (child, _) = Home::<Bank>::directory(
-            path.with_extension("child"),
-            DirectoryMode::CreateOnly,
-            config,
-        )
-        .recovery_source(HOME, deployment)
-        .restore_isolated(base)
-        .unwrap();
+        let child = path.with_extension("child");
+        let child = Home::directory(child, DirectoryMode::CreateOnly, config);
+        let (child, _) = installed(child)
+            .recovery_source(HOME, deployment)
+            .restore_isolated(base)
+            .unwrap();
         let restored = child.inspect(who).unwrap();
         retired(&restored, row);
         assert_eq!(current(&restored, again), second);

@@ -30,6 +30,7 @@ mod world;
 use super::super::fixture::{OWNER, VIEWER};
 use super::*;
 use crate::suite::fixture::PlanKey;
+use confined::Locate;
 use world::*;
 use worth_id::EntityId;
 use worth_query_decl::{
@@ -121,10 +122,6 @@ pub struct Pack;
 #[derive(WorthAction)]
 #[worth(action = "storage.arrange", writes(Warehouse, Shelf))]
 pub struct Arrange {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "storage.locate", evaluation = fresh, output = u64, reads(Parcel::SHELF))]
-pub struct Locate;
 
 worth_program! {
     pub struct Storage;

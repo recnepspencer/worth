@@ -4,6 +4,7 @@ use super::super::fixture::{
     clock, config, directory, editor_home, issuer, open_on, part, principal, ApplyBatch, Cad,
     Invoice, EDITOR, HOME,
 };
+use crate::suite::fixture::cad;
 use worth_query_host::{
     Acted, CursorKey, Error, FsMedia, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
     RunKey,
@@ -14,7 +15,9 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
     directory::reopen(
         "suite::reviewed_basis::recovery::a_lost_reply_replays_from_bytes_in_a_fresh_process",
         |path| {
-            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (home, _) = cad(Home::<Cad>::builder(FsMedia::open(path).unwrap(), config()))
+                .open()
+                .unwrap();
             let session = home.session(principal(&home, "writer", EDITOR)).unwrap();
             let shown = session.durable_shown().unwrap();
             let payload = [29; 32];
@@ -39,7 +42,9 @@ fn a_lost_reply_replays_from_bytes_in_a_fresh_process() {
             let payload = directory::read::<32>(input);
             let mut token = Vec::new();
             input.read_to_end(&mut token).unwrap();
-            let (home, _) = Home::<Cad>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+            let (home, _) = cad(Home::<Cad>::builder(FsMedia::open(path).unwrap(), config()))
+                .open()
+                .unwrap();
             let (who, _) = home.governance().find_principal(b"writer").unwrap();
             let session = home.session(who).unwrap();
             let reviewed = session.decode_reviewed_head(&token).unwrap();
@@ -174,9 +179,12 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         home.close().unwrap();
         let archive = BackupArchive::open(path).unwrap();
         let base = archive.verify(receipt.id, request.limits).unwrap();
-        let release = Home::<Cad>::builder(RamMedia::new(&RamDisk::new()), config())
-            .installed_release(request.deployment)
-            .unwrap();
+        let release = cad(Home::<Cad>::builder(
+            RamMedia::new(&RamDisk::new()),
+            config(),
+        ))
+        .installed_release(request.deployment)
+        .unwrap();
         assert_eq!(
             base.inspect(&release, request.limits).unwrap().cut,
             receipt.cut
@@ -185,7 +193,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
         let later = clock();
         later.advance(std::time::Duration::from_secs(30)).unwrap();
         let builder = |mode| {
-            Home::<Cad>::directory(
+            cad(Home::<Cad>::directory(
                 &child,
                 mode,
                 HomeConfig::new(
@@ -194,7 +202,7 @@ fn a_reviewed_publication_survives_checkpoint_inspection_and_isolated_restore() 
                     CursorKey::new([9; 32]),
                 )
                 .action_issuer::<Invoice, _>(issuer()),
-            )
+            ))
             .recovery_source(HOME, request.deployment)
         };
         let (restored, report) = builder(DirectoryMode::CreateOnly)

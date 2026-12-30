@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::blobs::{reclaim, sized};
+use super::blobs::{reclaim, render, sized};
 use super::*;
 use worth_query_host::{HomeTask, HomeWork, ManualClock};
 
@@ -14,14 +14,14 @@ use crate::suite::fixture::{clock, config_at};
 fn the_worker_retires_stale_memos_and_their_blobs_on_its_maintenance_turn() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    let home: Home<Press> = open(&disk, config());
+    let home: Home<Press> = ran.open(&disk, config());
     let presser = session(&home);
     let ids = sized(&plates(&presser, 3));
-    ran.render(&home, &presser.pin().unwrap(), &ids).unwrap();
+    render(&home, &presser.pin().unwrap(), &ids).unwrap();
     drop((presser, home));
 
     let time = clock();
-    let home: Home<NextPress> = open(&disk, config_at(time.clone()));
+    let home: Home<NextPress> = ran.open(&disk, config_at(time.clone()));
     let mut worker = home.worker().on_error(|e| panic!("{e}")).build().unwrap();
     worker.drain_due().unwrap();
     assert_eq!(retire(&home, MemoSweepLimits::new(1, 0)).rows_retired, 1);
@@ -52,10 +52,10 @@ fn an_idle_homes_maintenance_turns_touch_no_media_and_walk_no_history() {
     let time = clock();
     let budget = MemoBudget::default().durable_rows(2);
     let config = config_at(time.clone()).memo_budget(budget);
-    let home: Home<Press> = open(&RamDisk::new(), config);
+    let home: Home<Press> = ran.open(&RamDisk::new(), config);
     let presser = session(&home);
     let ids = sized(&plates(&presser, 5));
-    ran.render(&home, &presser.pin().unwrap(), &ids).unwrap();
+    render(&home, &presser.pin().unwrap(), &ids).unwrap();
     let mut work = home.home_work(|| {}).unwrap();
     assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
 
@@ -90,7 +90,7 @@ fn a_bounded_memo_pass_yields_then_resumes_until_the_sweep_ends() {
     let home: Home<Press> = open(&disk, config());
     let writer = session(&home);
     let ids = plates(&writer, 3);
-    Ran::default().persist(&home, &writer.pin().unwrap(), &ids);
+    persist(&home, &writer.pin().unwrap(), &ids);
     drop((writer, home));
 
     let time = clock();

@@ -13,6 +13,8 @@ mod confined;
 mod identity;
 mod movements;
 
+use confined::{Locate, Shown, Unread};
+
 use super::fixture::{config, grant, principal, EDITOR, OWNER, VIEWER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -56,18 +58,14 @@ pub struct Other;
 #[worth(action = "lot.edit", writes(Parcel))]
 pub struct Edit {}
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "lot.locate", evaluation = fresh, output = u64, reads(Parcel::AREA))]
-pub struct Locate;
-
 worth_program! {
     pub struct Lots;
-    name: "lot.plan", entities: [Parcel], actions: [Edit], producers: [Locate], naming: [Names, Other],
+    name: "lot.plan", entities: [Parcel], actions: [Edit], producers: [Locate, Shown, Unread], naming: [Names, Other],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Lots> {
-    Home::open(RamMedia::new(disk), config()).unwrap().0
+    confined::locating(Home::<Lots>::builder(RamMedia::new(disk), config()))
 }
 
 fn edit<T>(

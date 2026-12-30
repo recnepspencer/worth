@@ -16,13 +16,9 @@ impl Home {
         view: &worth_relational::ReadView,
         line: &mut worth_relational::AnswerLine,
         work: &worth_exec::Work,
-        unchanged: impl FnMut(
-            &worth_relational::RecordedReads,
-            &worth_relational::ReadView,
-            worth_relational::ReadView,
-        ) -> Result<bool, E>,
+        settle: impl FnMut(worth_relational::LineStep<'_>) -> Result<worth_relational::LineSettled, E>,
     ) -> Result<worth_relational::StandingVerdict, E> {
-        view.answer_standing(self.home_id(), line, work, || self.now(), unchanged)
+        view.answer_standing(self.home_id(), line, work, || self.now(), settle)
     }
 
     /// Inspect memo headers and dependency metadata without reading results.
@@ -111,7 +107,6 @@ pub struct MemoBudget {
     max_reading_units: usize,
     pub(crate) graph_branches: NonZeroUsize,
     pub(crate) graph_positions: NonZeroUsize,
-    producer_depth: usize,
     diff_page_size: NonZeroUsize,
     max_previews: usize,
     pub(crate) max_rehearsals: usize,
@@ -131,7 +126,6 @@ impl MemoBudget {
             max_reading_units: worth_relational::MAX_READING_UNITS,
             graph_branches: NonZeroUsize::MIN.saturating_add(255),
             graph_positions: NonZeroUsize::MIN.saturating_add(4095),
-            producer_depth: Self::MAX_PRODUCER_DEPTH,
             diff_page_size: NonZeroUsize::MIN.saturating_add(4095),
             max_previews: 8,
             max_rehearsals: 16,
@@ -174,24 +168,6 @@ impl MemoBudget {
             graph_positions: positions,
             ..self
         }
-    }
-
-    /// Native producer callbacks recurse on the worker stack.
-    pub const MAX_PRODUCER_DEPTH: usize = 16;
-
-    /// Maximum simultaneous producer calls, including the root.
-    pub const fn producer_depth(self, depth: NonZeroUsize) -> Option<Self> {
-        if depth.get() > Self::MAX_PRODUCER_DEPTH {
-            return None;
-        }
-        Some(Self {
-            producer_depth: depth.get(),
-            ..self
-        })
-    }
-
-    pub const fn max_producer_depth(self) -> usize {
-        self.producer_depth
     }
 
     /// Rows buffered per comparison page. All pages are checked.

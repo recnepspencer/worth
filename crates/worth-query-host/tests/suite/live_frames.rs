@@ -6,13 +6,15 @@
 //! delivers an empty delta beside its new value. Every live handle is
 //! `Send`, so a consumer may poll it from another thread.
 
-use crate::suite::one_job::DemandOnce;
 use worth_query_decl::{Disclosed, EntityRef};
 use worth_query_host::{
-    Acted, Changes, EntityId, Folded, Frame, Live, Pace, RowDelta, Run, Session,
+    Acted, Changes, EntityId, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session,
 };
 
-use super::fixture::{editor_home, part, Cad, Edit, Held, Part, PartsAtX, PartsByName, Seen};
+use super::fixture::{
+    editor_home, part, Cad, Count, Edit, Held, Part, PartCount, PartsAtX, PartsByName, Seen,
+};
+use super::one_job::AskOnce;
 
 fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part> {
     session
@@ -192,8 +194,7 @@ fn every_live_handle_may_be_polled_from_another_thread() {
     assert_eq!(rows.join().unwrap(), 1);
 }
 
-use super::fixture::PartCount;
-use worth_query_host::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer, Reading, Shown};
+use worth_query_host::{Accepted, DisplayChange, DisplayFrame, LiveDisplay, Offer, Shown};
 
 pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
     let DisplayFrame::Offered(offer) = display.poll().unwrap() else {
@@ -227,12 +228,7 @@ pub(super) fn vector(name: &str) -> Vec<u64> {
 }
 
 fn schedule(shown: &Shown<Cad>, row: EntityRef<Part>) -> u64 {
-    shown
-        .pin()
-        .once::<PartCount>(Reading::for_rows(b"schedule", &[row.id()]), |r, _| {
-            Ok(r.view(row)?.x as u64)
-        })
-        .unwrap()
+    shown.pin().once::<PartCount>(Count::X(row)).unwrap()
 }
 
 #[test]
@@ -260,12 +256,9 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     assert_eq!(step.rows().len(), 1);
     let next = held.shown();
     assert_eq!(schedule(next, row), 2);
-    assert!(next
-        .pin()
-        .once::<PartCount>(Reading::for_rows(b"last", &[]), |r, _| Ok(
-            r.view(row)?.x as u64
-        ))
-        .is_err());
+    let missing = EntityRef::keyed(super::fixture::SCOPE, b"missing");
+    let failed = next.pin().once::<PartCount>(Count::X(missing));
+    assert!(matches!(failed, Err(Error::NotFound(_))), "{failed:?}");
     assert!(!d.withdrawn().unwrap());
     assert_eq!(schedule(d.shown().unwrap(), row), 17);
     let retry = offered(&mut d);
@@ -281,7 +274,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
 #[test]
 fn edge_only_commit_changes_the_neighbor_producer() {
     use super::ordered_demands::program::{
-        assembly, edit, solid, workers, Assembly, Contact, Measure,
+        assembly, edit, solid, workers, Assembly, Contact, Gauge, Measure,
     };
     let (home, s) = assembly(workers(0));
     let supplier = home
@@ -291,18 +284,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     let (a, b) = edit(&s, |w| {
         Ok((w.insert(solid(1., 1))?, w.insert(solid(2., 23))?))
     });
-    let count = |v: &Shown<Assembly>| {
-        v.pin()
-            .once::<Measure>(Reading::whole_tables(b"neighbors"), |r, _| {
-                let neighbors = r.neighbors::<Contact>(a, 8)?;
-                match neighbors.as_slice() {
-                    [] => Ok(0),
-                    [target] if *target == b => Ok(r.view(*target)?.height as u64),
-                    _ => panic!("unexpected edge target"),
-                }
-            })
-            .unwrap()
-    };
+    let count = |v: &Shown<Assembly>| v.pin().once::<Measure>(Gauge::Touching(a)).unwrap();
     let mut d = s.live_display().unwrap();
     install(&mut d);
     let before = count(d.shown().unwrap());

@@ -45,10 +45,10 @@ Modeled Rust paths
   do so for a producer. crates/worth-relational/src/derived/parts.rs gives a
   stopped output no encoding, and
   crates/worth-relational/src/commit/settle/materialize.rs ends the attempt.
-  crates/worth-query-host/src/read/memo/demanded.rs::ends_request, Call::stopped
+  crates/worth-query-host/src/home/recipe/call.rs::ends_request, Call::stopped
   and Call::settled are ends, note and remembers for a demand, typed when its
   producer declares a refusal, and
-  crates/worth-query-host/src/read/memo/compute.rs saves only a clean one.
+  crates/worth-query-host/src/read/memo/engine/run.rs saves only a clean one.
   crates/worth-relational/src/schema/producer_reads/work.rs lends a producer
   the settlement's work and ends with first_stop. A scope's stop passed on as
   the commit's is the platform's own refusal there, 0 here.

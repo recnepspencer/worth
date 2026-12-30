@@ -6,7 +6,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, subject, output, case, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, subject, output, question, publishes, case, refusal, reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     if !named_fields(&input, "producer")?.is_empty() {
@@ -107,6 +107,31 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(subject) = &subject {
         decl.extend(quote!(.subject::<<#subject as ::worth_query_decl::WorthSubject>::Input>()));
     }
+    let question = attrs
+        .take("question")?
+        .map(|entry| {
+            if subject.is_some() {
+                return Err(Error::new(
+                    entry.span(),
+                    "a settled producer is read, never asked. Remove `question` or `subject`",
+                ));
+            }
+            entry.path().cloned()
+        })
+        .transpose()?;
+    if let Some(question) = &question {
+        decl.extend(quote!(.question::<#question>()));
+    }
+    if let Some(entry) = attrs.take("publishes")? {
+        let field = entry.path()?;
+        if question.is_none() {
+            return Err(Error::new(
+                entry.span(),
+                "publishes = Row::FIELD names the output of a producer declared with `question`",
+            ));
+        }
+        decl.extend(quote!(.publishes(#field.id())));
+    }
     let labels = attrs.take("labels")?;
     let reads_labels = labels.is_some();
     if let Some(entry) = labels {
@@ -133,17 +158,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         decl.extend(quote!(.memo(::worth_query_decl::MemoFootprint::new(&[#(#fields.id()),*]))));
     }
     if let Some(entry) = attrs.take("reproducibility")? {
-        let posture = match entry.word()?.as_str() {
-            "exact" => quote!(Exact),
-            "seeded" => quote!(Seeded),
-            "observational" => quote!(Observational),
-            _ => {
-                return Err(Error::new(
+        let posture =
+            match entry.word()?.as_str() {
+                "exact" => quote!(Exact),
+                "observational" => quote!(Observational),
+                _ => return Err(Error::new(
                     entry.span(),
-                    "reproducibility is `exact`, `seeded` or `observational`",
-                ))
-            }
-        };
+                    "reproducibility is `exact` or `observational`. A seed belongs in the question",
+                )),
+            };
         decl.extend(quote!(.reproducibility(::worth_query_decl::Reproducibility::#posture)));
     }
     if attrs.flag("require_fresh_occurrence")? {
@@ -236,9 +259,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
     });
+    let recipe = question.map(|question| {
+        quote! {
+            impl ::worth_query_decl::WorthRecipe for #ident {
+                type Question = #question;
+            }
+        }
+    });
     Ok(quote! {
         #reads
         #binding
+        #recipe
         #label_checks
         #check_memo
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*

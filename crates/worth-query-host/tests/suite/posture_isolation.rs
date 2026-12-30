@@ -7,18 +7,19 @@
 //! fold, a live page and a snapshot pinned before the move at once, while
 //! a commit that moves no edge re-decides none of them.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Reading,
-    Rights, Run, Session, Timestamp, MAIN,
+    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Rights,
+    Run, Session, Timestamp, MAIN,
 };
 
 use super::fixture::{
-    clock, config, grant, observed, open_on, principal, rights_on, text, Cad, Doc, Docs, Drive,
-    DriveEdit, FiledIn, Folder, Held, Memo, PartsByName, Seen, SeenSize, EDITOR, SCOPE, VIEWER,
+    clock, drive_home, grant, observed, open_on, principal, rights_on, seen_size, sized, text, Cad,
+    Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Memo, PartsByName, Seen, SeenSize, EDITOR,
+    SCOPE, VIEWER,
 };
 
 fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
@@ -130,7 +131,7 @@ type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 /// An editor's drive with two folders and one doc filed in the first, and
 /// a reader granted the first folder alone.
 pub(super) fn drive() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
-    drive_on(config())
+    drive_in(drive_home(seen_size))
 }
 
 /// The drive, under `config`.
@@ -138,7 +139,12 @@ pub(super) fn drive_on(
     config: worth_query_host::HomeConfig,
 ) -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let media = worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new());
-    let home = Home::<Drive>::open(media, config).unwrap().0;
+    let home = sized(Home::<Drive>::builder(media, config));
+    drive_in(home.open().unwrap().0)
+}
+
+/// The drive in `home`, which is empty.
+pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let governance = home.governance();
     let editor = governance.register_principal(b"editor").unwrap();
     let reader = governance.register_principal(b"reader").unwrap();
@@ -211,15 +217,7 @@ pub(super) fn seen_through(
     pinned: &PinnedSnapshot<Drive>,
     doc: EntityRef<Doc>,
 ) -> (i64, Memo) {
-    let rows = [doc.id()];
-    let reading = Reading::for_rows(b"seen", &rows);
-    observed(home, || {
-        pinned
-            .once::<SeenSize>(reading, |reads, _| {
-                Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
-            })
-            .unwrap()
-    })
+    observed(home, || pinned.once::<SeenSize>(doc).unwrap())
 }
 
 #[test]

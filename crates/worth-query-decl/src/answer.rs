@@ -1,5 +1,7 @@
 //! A question, its subject and the type of a supplied answer are one declaration.
-use crate::{ProducerRefusal, WorthBinaryValue, WorthEntity, WorthProducer};
+use crate::{
+    EntityRef, ProducerRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthRecipe,
+};
 use std::marker::PhantomData;
 
 /// Evidence is issued only by the asking transaction. It has no public
@@ -34,7 +36,8 @@ mod sealed {
 }
 
 /// An independent witnessed branch entity declared with
-/// `#[worth(entity = "...", answers = Question)]`.
+/// `#[worth(entity = "...", answers = Question)]`. The question is the
+/// installed recipe asked about the one subject row.
 ///
 /// ```
 /// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthSchema};
@@ -43,7 +46,7 @@ mod sealed {
 /// pub struct Property { pub size: u64 }
 /// #[derive(WorthProducer)]
 /// #[worth(producer = "bank.price", evaluation = fresh, reads(Property::SIZE),
-///         memo(Property::SIZE), output = u64)]
+///         memo(Property::SIZE), question = EntityRef<Property>, output = u64)]
 /// pub struct Price;
 /// #[derive(WorthSchema)]
 /// #[worth(entity = "bank.appraisal", answers = Price)]
@@ -58,7 +61,7 @@ mod sealed {
 // v2-guard: law-trait
 pub trait WorthAnswer: WorthEntity + sealed::Answer {
     type Subject: WorthEntity;
-    type Question: WorthProducer<Refusal = Self::Refusal>;
+    type Question: WorthRecipe<Question = EntityRef<Self::Subject>, Refusal = Self::Refusal>;
     type Refusal: ProducerRefusal;
     type Value: WorthBinaryValue + 'static;
     #[doc(hidden)]
@@ -68,7 +71,7 @@ pub trait WorthAnswer: WorthEntity + sealed::Answer {
 impl<A, Q, S, V> WorthAnswer for A
 where
     A: WorthEntity<Origin = AnswerOrigin<Q, S, V>>,
-    Q: WorthProducer,
+    Q: WorthRecipe<Question = EntityRef<S>>,
     Q::Output: sealed::Supply<V>,
     S: WorthEntity,
     V: WorthBinaryValue + 'static,

@@ -1,0 +1,48 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/undeclared_fold.rs:22:22
+   |
+22 |         ExactSum::of(node.mass)
+   |         ------------ ^^^^^^^^^ expected `i64`, found `u64`
+   |         |
+   |         arguments to this function are incorrect
+   |
+note: associated function defined here
+  --> $WORKSPACE/crates/worth-value/src/summary.rs
+   |
+   |     pub fn of(amount: i64) -> Self {
+   |            ^^
+help: you can convert a `u64` to an `i64` and panic if the converted value doesn't fit
+   |
+22 |         ExactSum::of(node.mass.try_into().unwrap())
+   |                               ++++++++++++++++++++
+
+error[E0277]: declare folds(Weight) on Loose
+  --> tests/suite/ui/undeclared_fold.rs:42:15
+   |
+42 |     let _ = c.folded::<Weight>(part);
+   |               ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<Weight, 22>>` is not implemented for `Loose`
+  --> tests/suite/ui/undeclared_fold.rs:28:1
+   |
+28 | pub struct Loose;
+   | ^^^^^^^^^^^^^^^^
+help: `Loose` implements trait `worth_query_decl::ReadAt<Slot>`
+  --> tests/suite/ui/undeclared_fold.rs:26:10
+   |
+26 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^
+   |          |
+   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<Part, 0>>`
+   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<Part, 19>>`
+   = note: required for `Loose` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<Weight, 22>>`
+   = note: required for `Loose` to implement `ReadsFold<Weight>`
+note: required by a bound in `worth_query_host::read::memo::fold::<impl Confined<'_, P, W>>::folded`
+  --> src/read/memo/fold.rs
+   |
+   |     pub fn folded<F: WorthFold<Audience = ReaderFold>>(
+   |            ------ required by a bound in this associated function
+...
+   |         W: ReadsFold<F>,
+   |            ^^^^^^^^^^^^ required by this bound in `worth_query_host::read::memo::fold::<impl Confined<'_, P, W>>::folded`
+   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

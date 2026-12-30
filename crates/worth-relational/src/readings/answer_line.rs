@@ -1,10 +1,10 @@
 //! The observation belongs to one asking write, not to an endpoint value.
 //! The checked prefix keeps no pages alive and is never branch authority.
-use super::{branch::Held, RecordedRead, RecordedReads};
+use super::{branch::Held, RecordedReads};
 use crate::git::{CommitKind, CommitNode};
 use crate::kernel::{
-    checked_prefix, line_epoch, line_origin, line_seals, line_step, line_verdict, line_write,
-    LineEpoch, LineOrigin,
+    checked_prefix, line_epoch, line_origin, line_owes, line_seals, line_step, line_verdict,
+    line_write, LineEpoch, LineOrigin,
 };
 use crate::rows::aspect_key;
 use crate::view::HistoryStep;
@@ -43,6 +43,24 @@ impl CheckedPrefix {
     }
 }
 
+/// What an inspection asks its home at one commit of the line: whether the
+/// line's own reads, and each answer it was given, are still the recorded
+/// ones there.
+// v2-guard: plain-data
+pub struct LineStep<'a> {
+    pub reads: &'a RecordedReads,
+    /// The commit the walk has come back to.
+    pub at: ReadView,
+    /// Compare the line's own reads with this newer commit.
+    pub own: Option<ReadView>,
+    /// Settle each answer the line was given again.
+    pub given: bool,
+}
+
+/// What the answers a line was given rest on, all the way down, or `None`
+/// once anything the step names differs from what was recorded.
+pub type LineSettled = Option<Vec<Arc<RecordedReads>>>;
+
 /// The immutable question and at most one expendable checked prefix.
 /// No view, snapshot pin, branch state or clock sample survives in the hint.
 #[derive(Clone)]
@@ -53,7 +71,6 @@ pub struct AnswerLine {
     branch: BranchId,
     evidence: Cell,
     reads: Arc<RecordedReads>,
-    whole_relation: bool,
     follows_head: bool,
     deadline: Option<Timestamp>,
     checked: Option<CheckedPrefix>,
@@ -165,10 +182,6 @@ impl ReadView {
             asked_on,
             branch,
             evidence,
-            whole_relation: reads
-                .reads()
-                .iter()
-                .any(|read| matches!(read, RecordedRead::Relation { .. })),
             follows_head: reads.follow_head(&self.schema),
             reads,
             deadline,
@@ -192,14 +205,14 @@ impl ReadView {
     }
 
     /// Check the exact retained line. Home supplies its authority clock and
-    /// the memo owner compares each selected pair under this pin's fence.
+    /// the memo owner settles each [`LineStep`] under this pin's fence.
     pub fn answer_standing<E: From<Error>>(
         &self,
         home: HomeId,
         line: &mut AnswerLine,
         work: &Work,
         now: impl FnOnce() -> Result<Timestamp, Error>,
-        mut unchanged: impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
+        mut settle: impl FnMut(LineStep<'_>) -> Result<LineSettled, E>,
     ) -> Result<StandingVerdict, E> {
         work.checkpoint().map_err(Error::from)?;
         if self.is_candidate()
@@ -215,7 +228,7 @@ impl ReadView {
         if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)?
             && line.matches_stamp(&cell)?
         {
-            retired = self.walk_answer(line, &cell, key, work, &mut unchanged)?;
+            retired = self.walk_answer(line, &cell, key, work, &mut settle)?;
         }
         work.checkpoint().map_err(Error::from)?;
         let sample = now()?.unix_micros();
@@ -241,11 +254,13 @@ impl ReadView {
         cell: &StoredCell,
         key: LineKey,
         work: &Work,
-        unchanged: &mut impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
+        settle: &mut impl FnMut(LineStep<'_>) -> Result<LineSettled, E>,
     ) -> Result<Option<(bool, Stamp)>, E> {
         let mut history = self.history();
         let mut retired = false;
         let mut routes = None;
+        // What the answers it was given rest on at the commit walked from.
+        let mut below = (!line.reads.asked()).then(Below::default);
         while let Some(id) = history.position() {
             work.charge(1, ChargedBytes::ZERO).map_err(Error::from)?;
             if let Some(check) = &line.checked
@@ -274,28 +289,52 @@ impl ReadView {
             };
             // Logs describe the target edge. A target-only restamp or
             // even an empty log may change what the source observed.
-            let epoch = line_epoch(
-                before.relation_epoch != step.commit.relation_epoch,
-                line.whole_relation,
-            );
-            let differs = if retired || epoch == LineEpoch::Retire {
-                true
-            } else if origin == LineOrigin::Source
-                || epoch == LineEpoch::Compare
-                || step.crossed(
-                    self,
-                    &before,
-                    routes.get_or_insert_with(|| Held::recording(&line.reads)),
-                    work,
-                )?
-            {
+            let moved = before.relation_epoch != step.commit.relation_epoch;
+            let whole = line.reads.whole_relation();
+            let newer = || self.historical_view(step.commit.clone());
+            if !retired && line_epoch(moved, whole) != LineEpoch::Retire && below.is_none() {
+                // The answers at the newest commit are the recorded ones, or
+                // the line is retired wherever they changed.
+                let found = settle(LineStep {
+                    reads: &line.reads,
+                    at: newer(),
+                    own: None,
+                    given: true,
+                })?;
+                below = found.map(|reads| Below::of(&reads));
+                retired = line_step(retired, below.is_none());
+            }
+            // Adjacency read whole by any answer below is the line's too.
+            let rests = |below: &Option<Below>| whole || below.as_ref().is_some_and(|b| b.whole);
+            let epoch = line_epoch(moved, rests(&below));
+            let source = origin == LineOrigin::Source;
+            let crossed = |held: &Held| -> Result<bool, Error> {
+                let forced = source || epoch != LineEpoch::Same || retired;
+                Ok(!forced && step.crossed(self, &before, held, work)?)
+            };
+            let own = crossed(routes.get_or_insert_with(|| Held::recording(&line.reads)))?;
+            let mut given = false;
+            for held in below.iter().flat_map(|b| &b.routes) {
+                given = given || crossed(held)?;
+            }
+            let own = line_owes(retired, epoch, source, own);
+            let asked = line.reads.asked();
+            let given = asked && line_owes(retired, epoch, source, given);
+            let differs = if own || given {
                 work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)
                     .map_err(Error::from)?;
-                let old = self.historical_view(before);
-                let new = self.historical_view(step.commit.clone());
-                !unchanged(&line.reads, &old, new)?
+                let found = settle(LineStep {
+                    reads: &line.reads,
+                    at: self.historical_view(before),
+                    own: own.then(newer),
+                    given,
+                })?;
+                if given && let Some(reads) = &found {
+                    below = Some(Below::of(reads));
+                }
+                found.is_none() || line_epoch(moved, rests(&below)) == LineEpoch::Retire
             } else {
-                false
+                epoch == LineEpoch::Retire
             };
             retired = line_step(retired, differs);
             if origin == LineOrigin::Asking {
@@ -350,6 +389,22 @@ impl ReadView {
     }
 }
 
+/// What the answers a line was given rest on at one commit.
+#[derive(Default)]
+struct Below {
+    routes: Vec<Held>,
+    whole: bool,
+}
+
+impl Below {
+    fn of(reads: &[Arc<RecordedReads>]) -> Self {
+        Self {
+            routes: reads.iter().map(|reads| Held::recording(reads)).collect(),
+            whole: reads.iter().any(|reads| reads.whole_relation()),
+        }
+    }
+}
+
 impl HistoryStep {
     /// Bound scratch space independently of history length and check for
     /// cancellation between pages even for an unusually broad commit.
@@ -392,8 +447,10 @@ fn holds(node: &CommitNode, (entity, aspect): Cell, cell: &StoredCell) -> Result
 
 impl crate::Tx {
     /// Bind an ask or a checked reliance to this attempt's exact parent.
-    /// Even a later derived write must pass the final candidate check.
-    pub fn require_answer_line(&mut self, line: AnswerLine) {
+    /// Even a later derived write must pass the final candidate check. That
+    /// covers `below` too, all that the answers the line was given rest on
+    /// at the parent.
+    pub fn require_answer_line(&mut self, line: AnswerLine, below: Vec<Arc<RecordedReads>>) {
         self.fence_head();
         if let Some(end) = line.deadline {
             self.require_before(end);
@@ -402,7 +459,6 @@ impl crate::Tx {
             let changes = tx.rows.changes()?;
             let moved = !crate::commit::keeps_epoch(&tx.schema, &changes);
             let rows = &snapshot.rows;
-            work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)?;
             let (row, aspect) = line.evidence;
             let stamped = match rows.placement(row)? {
                 Some(at) => match rows.get(&aspect_key(at, row, aspect))? {
@@ -411,12 +467,15 @@ impl crate::Tx {
                 },
                 None => false,
             };
-            let crossed = Held::recording(&line.reads).crossed(
-                &tx.schema,
-                (tx.rows.base(), rows),
-                &changes,
-            )?;
-            if !line_seals(stamped, crossed, line_epoch(moved, line.whole_relation)) {
+            let mut crossed = false;
+            let mut whole_relation = false;
+            for reads in std::iter::once(&line.reads).chain(&below) {
+                work.charge(usize_to_u64(reads.units()), ChargedBytes::ZERO)?;
+                whole_relation |= reads.whole_relation();
+                let sides = (tx.rows.base(), rows);
+                crossed = crossed || Held::recording(reads).crossed(&tx.schema, sides, &changes)?;
+            }
+            if !line_seals(stamped, crossed, line_epoch(moved, whole_relation)) {
                 return Err(Error::AskedThenChanged);
             }
             Ok(())

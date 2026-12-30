@@ -8,3 +8,11 @@ name = "AskedAnswers"
 [[lean_lib]]
 name = "ChildCutoff"
 srcDir = "../../HostSoundness"
+
+[[lean_lib]]
+name = "RelationFold"
+srcDir = "../../relational"
+
+[[lean_lib]]
+name = "Reduction"
+srcDir = "../../relational"

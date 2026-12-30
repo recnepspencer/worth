@@ -3,7 +3,7 @@
 //! not a producer a dropped preview or a restart had touched.
 use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_host::{Ability, GrantTarget, ProducerStats};
 
 #[derive(WorthSchema)]
@@ -41,8 +41,13 @@ pub struct Held;
 #[worth(producer = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
 pub struct Sign;
 
+/// The crates that meet this height on the first floor.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "yard.height")]
+pub struct Height(u64);
+impl WorthQuestion for Height {}
 #[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Crate::SITE))]
+#[worth(producer = "yard.report", evaluation = fresh, question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
 pub struct Survey;
 
 #[derive(WorthAction)]
@@ -75,6 +80,10 @@ fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
         .produce::<Sign>(move |r, id| {
             painted.lock().unwrap().1.push(r.field(id, Window::START)?);
             Ok(r.output::<Held>(id)?.unwrap_or_default() * 2)
+        })
+        .recipe::<Survey>(|c, height| {
+            let query = IndexProbe::overlapping_in(1_u64, crate_at(height.0 as f64)).unwrap();
+            Ok(c.probe::<Crates>(&query)?.len() as u64)
         })
         .open()
         .unwrap()
@@ -295,24 +304,19 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
             .unwrap();
         assert_eq!(usize::from(commit.attempts()), answers.len());
         let pin = reader.pin().unwrap();
-        home.reading_stats::<Survey>(&pin, None).unwrap();
-        let mut runs = 0;
-        let counted = home
-            .save::<Survey>(
-                &pin,
-                Reading::for_rows(b"yard", &[]).with_queries(),
-                |r, _| {
-                    runs += 1;
-                    Ok(r.probe::<Crates>(&query)?.len() as u64)
-                },
-            )
+        home.diagnostics()
+            .question_stats::<Survey>(&pin, None)
             .unwrap();
+        let ask = || home.save::<Survey>(&pin, Height(0)).unwrap();
+        let (counted, runs) = runs::<_, Survey, _>(&home, &pin, ask);
         let named = pin.view(secret).map(|_| ()).unwrap_err();
         seen.push((
             pin.probe::<Crates>(&query).unwrap().len(),
             counted,
             runs,
-            home.reading_stats::<Survey>(&pin, None).unwrap(),
+            home.diagnostics()
+                .question_stats::<Survey>(&pin, None)
+                .unwrap(),
             answers,
             format!("{named:?}"),
         ));
