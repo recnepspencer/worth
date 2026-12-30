@@ -47,6 +47,12 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// Cargo shares this mount with every kernel. A standalone Verus root
+// mounts the same file itself.
+#[macro_use]
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+
 mod answer;
 pub use answer::{AnswerOrigin, EvidenceRef, WorthAnswer};
 mod decl;
@@ -74,9 +80,6 @@ mod program;
 mod refusal;
 pub use refusal::{NoRefusal, ProducerRefusal};
 mod row;
-#[macro_use]
-#[path = "../../../tools/verus/verus_macros.rs"]
-mod verus_macros;
 mod verdict;
 pub use verdict::{CheckVerdict, Verdict};
 mod reduction;
