@@ -1,5 +1,6 @@
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
+    FieldSelection::{Fields, Whole},
     PageRoutes, ReadSession, RecordedRead as Read, RecordedReads, WatchFootprint,
 };
 
@@ -23,26 +24,29 @@ fn page(key: Option<EntityId>) -> PageRoutes {
 }
 
 #[test]
-fn only_overflow_coarsens_rows_and_output_columns() {
+fn only_overflow_coarsens_rows_and_point_outputs_stay_exact() {
     let row = |i| Read::Row {
         row: EntityId::new(TABLE, u64::from(i), 1),
-        aspects: [HEIGHT].into(),
+        aspects: Fields([HEIGHT].into()),
     };
     assert_eq!(record(65536, row).units(), 65536);
     let expected = [Read::Table {
         table: TABLE,
-        aspects: [HEIGHT].into(),
+        outputs: Default::default(),
+        aspects: Fields([HEIGHT].into()),
     }];
     assert_eq!(record(70000, row).reads(), expected);
-    assert_eq!(
-        record(65537, |i| Read::Output {
-            producer: "height",
-            row: EntityId::new(TABLE, u64::from(i), 1),
-            aspect: HEIGHT
-        })
-        .reads(),
-        expected
-    );
+    let output = Read::Output {
+        producer: "height",
+        row: EntityId::new(TABLE, 1, 1),
+        aspect: HEIGHT,
+    };
+    let mut session = ReadSession::default();
+    session.observe(output.clone());
+    for i in 0..65536 {
+        session.observe(row(i));
+    }
+    assert_eq!(session.finish().reads(), [output, expected[0].clone()]);
 }
 
 #[test]
@@ -54,14 +58,14 @@ fn empty_probes_coarsen_to_the_index_in_every_lane() {
         index: "bounds",
         table: TABLE,
         operands: i.to_le_bytes().to_vec(),
-        projected: [HEIGHT].into(),
+        projected: Fields([HEIGHT].into()),
     });
     assert_eq!(
         reads.reads(),
         [Read::Index {
             index: "bounds",
             table: TABLE,
-            projected: [HEIGHT].into()
+            projected: Fields([HEIGHT].into())
         }]
     );
 }
@@ -75,21 +79,25 @@ fn only_an_overflowed_index_covers_its_later_areas() {
         index,
         table: TABLE,
         operands: i.to_le_bytes().to_vec(),
-        projected: [HEIGHT].into(),
+        projected: Fields([HEIGHT].into()),
     };
     let mut session = ReadSession::default();
     for i in 0..65536 {
         session.observe(area(i, "bounds"));
     }
-    assert!(!session.covers_areas("bounds", TABLE, &[HEIGHT].into()));
+    assert!(!session.covers_areas("bounds", TABLE, &Fields([HEIGHT].into())));
     session.observe(area(65536, "bounds"));
-    assert!(session.covers_areas("bounds", TABLE, &[HEIGHT].into()));
-    assert!(!session.covers_areas("bounds", TableId::new(8), &[HEIGHT].into()));
-    assert!(!session.covers_areas("bounds", TABLE, &[HEIGHT, SchemaAspectId::new(10)].into()));
+    assert!(session.covers_areas("bounds", TABLE, &Fields([HEIGHT].into())));
+    assert!(!session.covers_areas("bounds", TableId::new(8), &Fields([HEIGHT].into())));
+    assert!(!session.covers_areas(
+        "bounds",
+        TABLE,
+        &Fields([HEIGHT, SchemaAspectId::new(10)].into())
+    ));
     for other in ["area", "zone"] {
-        assert!(!session.covers_areas(other, TABLE, &[HEIGHT].into()));
+        assert!(!session.covers_areas(other, TABLE, &Fields([HEIGHT].into())));
         session.observe(area(0, other));
-        assert!(session.covers_areas(other, TABLE, &[HEIGHT].into()));
+        assert!(session.covers_areas(other, TABLE, &Fields([HEIGHT].into())));
     }
     assert_eq!(session.finish().reads().len(), 3);
 }
@@ -100,13 +108,14 @@ fn query_and_coverage_overflow_retain_their_scope() {
         selector: "tall",
         table: TABLE,
         operands: i.to_le_bytes().to_vec(),
-        projected: [HEIGHT].into(),
+        projected: Fields([HEIGHT].into()),
     });
     assert_eq!(
         reads.reads(),
         [Read::Table {
             table: TABLE,
-            aspects: [HEIGHT].into()
+            outputs: Default::default(),
+            aspects: Fields([HEIGHT].into())
         }]
     );
     let reads = record(65537, |i| Read::Coverage {
@@ -144,7 +153,7 @@ fn batch_overflow_retains_target_columns_as_well_as_the_relation() {
         sources: vec![EntityId::new(TABLE, u64::from(i), 1)],
         incoming: false,
         limit: 1,
-        projected: [HEIGHT].into(),
+        projected: Fields([HEIGHT].into()),
         target: TABLE,
     });
     assert_eq!(
@@ -152,7 +161,8 @@ fn batch_overflow_retains_target_columns_as_well_as_the_relation() {
         [
             Read::Table {
                 table: TABLE,
-                aspects: [HEIGHT].into()
+                outputs: Default::default(),
+                aspects: Fields([HEIGHT].into())
             },
             Read::Relation { relation: 3 }
         ]
@@ -187,7 +197,7 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
         let mut parent = ReadSession::default();
         for &id in items {
             let row = EntityId::new(TABLE, u64::from(id), 1);
-            let projected = [HEIGHT].into();
+            let projected = Fields([HEIGHT].into());
             let operands = id.to_le_bytes().to_vec();
             let read = match category {
                 0 => Read::Row {
@@ -236,11 +246,12 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
                 7 => Read::Index {
                     index: "area",
                     table: TABLE,
-                    projected: [SchemaAspectId::new(id)].into(),
+                    projected: Fields([SchemaAspectId::new(id)].into()),
                 },
                 8 => Read::Table {
                     table: TABLE,
-                    aspects: [SchemaAspectId::new(id)].into(),
+                    outputs: Default::default(),
+                    aspects: Fields([SchemaAspectId::new(id)].into()),
                 },
                 9 => Read::Relation { relation: id },
                 10 => Read::Pairs {
@@ -254,6 +265,176 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
             child.observe(read);
             parent.include(&child.finish());
         }
-        assert_eq!(parent.finish().reads().len(), 2, "{items:?}");
+        let reads = parent.finish();
+        match reads.reads() {
+            [Read::Index {
+                projected: Fields(fields),
+                ..
+            }] if category == 7 => assert_eq!(fields.len(), 2),
+            [Read::Table {
+                aspects: Fields(fields),
+                ..
+            }] if category == 8 => assert_eq!(fields.len(), 2),
+            _ => assert_eq!(reads.reads().len(), 2, "{items:?}"),
+        }
+    }
+}
+
+#[test]
+fn presence_whole_and_explicit_outputs_survive_union_in_either_order() {
+    let row = EntityId::new(TABLE, 1, 1);
+    let output = SchemaAspectId::new(13);
+    for selections in [
+        [Fields(Default::default()), Whole, Fields([HEIGHT].into())],
+        [Whole, Fields([HEIGHT].into()), Fields(Default::default())],
+    ] {
+        let mut session = ReadSession::default();
+        for aspects in selections {
+            session.observe(Read::Row {
+                row,
+                aspects: aspects.clone(),
+            });
+            session.observe(Read::Table {
+                table: TABLE,
+                outputs: if aspects == Whole {
+                    Default::default()
+                } else {
+                    [output].into()
+                },
+                aspects,
+            });
+        }
+        assert_eq!(
+            session.finish().reads(),
+            [
+                Read::Row {
+                    row,
+                    aspects: Whole
+                },
+                Read::Table {
+                    table: TABLE,
+                    aspects: Whole,
+                    outputs: [output].into()
+                }
+            ]
+        );
+    }
+}
+
+#[test]
+fn only_tagged_canonical_selections_are_admitted() {
+    use worth_value::Value::{Entity, Text, UInt};
+    let row = EntityId::new(TABLE, 2, 1);
+    let mut wire = vec![UInt(0)];
+    let read = Read::Row {
+        row,
+        aspects: Fields([HEIGHT, SchemaAspectId::new(11)].into()),
+    };
+    read.encode(&mut wire).unwrap();
+    assert_eq!(
+        wire,
+        [
+            UInt(0),
+            Text("row".into()),
+            Entity(row),
+            UInt(1),
+            UInt(2),
+            UInt(9),
+            UInt(11)
+        ]
+    );
+    let decode = |tail: &[_]| worth_relational::memo_metadata(&|_| None, &|_, _| None, tail, None);
+    assert_eq!(decode(&wire).unwrap().unwrap().reads.reads(), [read]);
+    for suffix in [
+        vec![1, 2, 11, 9],
+        vec![1, 2, 9, 9],
+        vec![2],
+        vec![1, 1],
+        vec![0, 9],
+        vec![1, 0, 9],
+    ] {
+        let mut bad = wire[..3].to_vec();
+        bad.extend(suffix.into_iter().map(UInt));
+        assert!(matches!(
+            decode(&bad),
+            Err(worth_relational::Error::Corrupt(_))
+        ));
+    }
+    for bad in [
+        vec![UInt(0), Entity(row)],
+        vec![UInt(0), Text("unknown".into())],
+    ] {
+        assert!(matches!(
+            decode(&bad),
+            Err(worth_relational::Error::Corrupt(_))
+        ));
+    }
+}
+
+#[test]
+fn widening_skips_an_irreducible_larger_category() {
+    let mut session = ReadSession::default();
+    for relation in 0..65535 {
+        session.observe(Read::Neighbours {
+            relation,
+            owner: EntityId::new(TABLE, 1, 1),
+            incoming: false,
+            limit: 1,
+        });
+    }
+    for slot in [1, 2] {
+        session.observe(Read::Row {
+            row: EntityId::new(TABLE, slot, 1),
+            aspects: Fields(Default::default()),
+        });
+    }
+    let saved = session.finish();
+    assert_eq!(saved.units(), 65536);
+    assert_eq!(
+        saved
+            .reads()
+            .iter()
+            .filter(|read| matches!(read, Read::Neighbours { .. }))
+            .count(),
+        65535
+    );
+    assert!(saved.reads().contains(&Read::Table {
+        table: TABLE,
+        aspects: Fields(Default::default()),
+        outputs: Default::default()
+    }));
+}
+
+#[test]
+fn tagged_table_outputs_are_canonical_and_separate_from_authored_fields() {
+    use worth_value::Value::{Text, UInt};
+    let read = Read::Table {
+        table: TABLE,
+        aspects: Whole,
+        outputs: [HEIGHT, SchemaAspectId::new(11)].into(),
+    };
+    let mut wire = vec![UInt(0)];
+    read.encode(&mut wire).unwrap();
+    assert_eq!(
+        wire,
+        [
+            UInt(0),
+            Text("table".into()),
+            UInt(7),
+            UInt(0),
+            UInt(2),
+            UInt(9),
+            UInt(11)
+        ]
+    );
+    let decode = |tail: &[_]| worth_relational::memo_metadata(&|_| None, &|_, _| None, tail, None);
+    assert_eq!(decode(&wire).unwrap().unwrap().reads.reads(), [read]);
+    for invalid in [9, 8] {
+        let mut bad = wire.clone();
+        *bad.last_mut().unwrap() = UInt(invalid);
+        assert!(matches!(
+            decode(&bad),
+            Err(worth_relational::Error::Corrupt(_))
+        ));
     }
 }

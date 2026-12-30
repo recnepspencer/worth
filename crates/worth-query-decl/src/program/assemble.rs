@@ -14,7 +14,7 @@ use worth_value::{GraphLaw, MergeLaw};
 /// Every declaration of a program, indexed by its unique name.
 pub(super) struct Catalog<'a> {
     pub(super) parts: &'a ProgramParts,
-    pub(super) entities: BTreeMap<&'static str, &'a EntityDecl>,
+    pub(super) entities: BTreeMap<&'static str, &'static EntityDecl>,
     pub(super) rows: BTreeMap<&'static str, &'static [FieldDecl]>,
 }
 
@@ -37,6 +37,7 @@ impl<'a> Catalog<'a> {
             records,
             relations,
             topological_ranks: _,
+            reaches,
             actions,
             queries,
             producers,
@@ -56,6 +57,7 @@ impl<'a> Catalog<'a> {
             .chain(records.iter().map(|d| (d.name(), d.field_decls())))
             .chain(relations.iter().map(|d| (d.name(), d.field_decls())));
         let mut others = (actions.iter().map(|d| d.name()))
+            .chain(reaches.iter().map(|d| d.name()))
             .chain(queries.iter().map(|d| d.name()))
             .chain(settled.iter().map(|d| d.name()))
             .chain(path_producers.iter().map(|d| d.name()))
@@ -399,6 +401,21 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
 pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error> {
     let parts = catalog.parts;
     let mut seen = BTreeSet::new();
+    for reach in parts.reaches {
+        let over = reach.over();
+        if !parts.entities.contains(&over)
+            || reach.along().is_empty()
+            || !parts.topological_ranks.iter().any(|rule| {
+                rule.rank_field().row() == over.name()
+                    && reach.along().iter().all(|edge| rule.edges().contains(edge))
+            })
+        {
+            return Err(Error::invalid(
+                reach.name(),
+                "reach requires edges of one installed topological rank on its table",
+            ));
+        }
+    }
     for rule in parts.topological_ranks {
         let field = rule.rank_field();
         let name = field.row();

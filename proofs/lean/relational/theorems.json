@@ -1,5 +1,5 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "ReferenceAdmission"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "ReferenceAdmission", "Reach"],
   "theorems": [
     {"name": "ReferenceAdmission.closed", "type": "open ReferenceAdmission in ∀ d : Descriptor, accepts d = true ↔ ¬ escape d"},
     {"name": "ReferenceAdmission.union_table", "type": "open ReferenceAdmission in (flags.flatMap fun x => flags.map fun y => code (union x y)) = unionVector"},
@@ -9,6 +9,14 @@
     {"name": "ReferenceAdmission.edit_pair", "type": "open ReferenceAdmission in ∀ (old next : Option Nat) (f r : Incidence), paired old f r → paired next (writePair old next f r).1 (writePair old next f r).2"},
     {"name": "ReferenceAdmission.edits", "type": "open ReferenceAdmission in trace none (fun _ => false) (fun _ => false) editScript = editVector"},
     {"name": "ReferenceAdmission.layout", "type": "open ReferenceAdmission in encode [120,46,121] 258 [[182,87,50,94,24,144,120,237,7]] = layoutVector"},
+    {"name": "TopologicalRank.added_edges_preserve_order", "type": "open TopologicalRank in ∀ (xs : List Nat) (old kept added : Edges) (r : Rank), Valid xs old r → (∀ e ∈ kept, e ∈ old) → reusable true false false added r = true → Valid xs (kept ++ added) r"},
+    {"name": "TopologicalRank.rank_edit_forces_rebuild", "type": "open TopologicalRank in ∀ (marker moved : Bool) (added : Edges) (r : Rank), reusable marker true moved added r = false"},
+    {"name": "Reach.walk_true_sound", "type": "open Reach in ∀ (g : Graph) (s t fuel : Nat), walk g s t fuel = some true → Path g s t"},
+    {"name": "Reach.walk_false_complete", "type": "open Reach in ∀ (g : Graph) (s t fuel : Nat), walk g s t fuel = some false → ¬ Path g s t"},
+    {"name": "Reach.rank_prune_sound", "type": "open Reach in ∀ (g : Graph) (r : Nat → Nat) (s t : Nat), Rises g r → (Path (prune g r t) s t ↔ Path g s t)"},
+    {"name": "Reach.prune_keeps_target", "type": "open Reach in ∀ (r : Nat → Nat) (t : Nat), keep r t t = true"},
+    {"name": "Reach.truncated_is_not_false", "type": "Reach.finish true ≠ some false"},
+    {"name": "Reach.vector_conforms", "type": "open Reach in [code (walk chain 0 0 0), code (walk chain 0 2 2), code (walk chain 0 3 2), code (walk chain 0 2 1), code (walk (prune chain id 0) 1 0 0)] = reach_vector"},
     {"name": "TopologicalRank.reuse", "type": "open TopologicalRank in ∀ (xs : List Nat) (o : Old), (∀ v ∈ xs, (o v).isSome = true) → (xs.map (hint o)).Nodup → (slots xs o).Perm (xs.map (hint o))"},
     {"name": "TopologicalRank.fast_iff", "type": "open TopologicalRank in ∀ (xs : List Nat) (es : Edges) (o : Old), fast xs es o = true ↔ (∀ v ∈ xs, (o v).isSome = true) ∧ Valid xs es (hint o)"},
     {"name": "TopologicalRank.accepted", "type": "open TopologicalRank in ∀ (xs : List Nat) (es : Edges) (o : Old) (r : Rank), settle xs es o = some r → ∀ u ∈ xs, ∀ v ∈ xs, (u ≠ v → r u ≠ r v) ∧ ((u,v) ∈ es → r u < r v)"},

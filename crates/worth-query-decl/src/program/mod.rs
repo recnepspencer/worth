@@ -33,25 +33,41 @@ pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Record, Relation, Rule, Settled,
+    Reach, Record, Relation, Rule, Settled,
 };
-pub use listed::{Declares, Listed, Listing, Place};
+pub use listed::{Contains, Declares, ListedIn, Listing, Member, PartAt, Place};
 pub use parts::ProgramParts;
 pub use plan::QueryAccessPlan;
 
 use worth_authz::BranchAuthorization;
 
+/// A program or a part. Its own declarations and the scopes visible to it
+/// are separate lists. An imported part never copies its dependencies.
+// v2-guard: law-trait
+pub trait ProgramScope: 'static {
+    const OWN: ProgramParts;
+    #[doc(hidden)]
+    type Declared: listed::sealed::Entries;
+    #[doc(hidden)]
+    type Parts: listed::sealed::Entries<listed::sealed::Members>;
+}
+
+/// A domain declared by `worth_part!`. Its scope includes its own entries
+/// and the parts it explicitly uses.
+// v2-guard: law-trait
+pub trait WorthPart: ProgramScope {}
+
 /// An application program. Declare one with `worth_program!`, and check
 /// and lower it with [`ProgramDecl::of`].
 // v2-guard: law-trait
-pub trait WorthProgram: 'static {
+pub trait WorthProgram:
+    ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+{
     /// The persisted program name.
     const NAME: &'static str;
     const VERSION: u16;
-    const PARTS: ProgramParts;
-    /// The same declarations as types, which [`Declares`] is decided by.
-    #[doc(hidden)]
-    type Declared: listed::sealed::Entries;
+    /// The whole program, with each part included exactly once.
+    const PARTS: ProgramParts = Self::OWN;
 
     /// How every read, write and merge of the program's branches is
     /// authorized.

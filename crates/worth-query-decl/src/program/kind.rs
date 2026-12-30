@@ -15,6 +15,8 @@ pub enum PairProducer {}
 pub enum Record {}
 /// Listed in `relations`.
 pub enum Relation {}
+/// A declared bounded precedence traversal.
+pub enum Reach {}
 /// Listed in `actions`.
 pub enum Action {}
 /// Listed in `queries`.

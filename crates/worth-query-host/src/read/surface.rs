@@ -299,10 +299,14 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     }
 
     /// As [`PinnedSnapshot::reaches`].
-    fn reaches<R>(&self, from: EntityRef<R::From>, to: EntityRef<R::From>) -> Result<bool, Error>
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    fn reaches<R: worth_query_decl::WorthReach>(
+        &self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error>
     where
-        R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<Relation, R>,
+        P: Declares<worth_query_decl::Reach, R>,
     {
         self.source(sealed::ACCESS).reaches::<R>(from, to)
     }

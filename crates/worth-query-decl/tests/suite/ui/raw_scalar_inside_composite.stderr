@@ -31,7 +31,7 @@ note: required by a bound in `SHAPE`
    |
    | pub trait FieldType: Sized + __DerivedFieldMarker {
    |                              ^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldType::SHAPE`
-   |     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
+...
    |     const SHAPE: FieldShape;
    |           ----- required by a bound in this associated constant
 

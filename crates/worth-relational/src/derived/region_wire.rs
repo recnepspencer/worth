@@ -121,7 +121,7 @@ impl WorthBinaryValue for RowRegion {
             _ => return Err(invalid()),
         };
         Ok(Self {
-            projected: Default::default(),
+            projected: crate::FieldSelection::Fields(Default::default()),
             lane,
             limit,
             predecessor: predecessor.map(Box::new),

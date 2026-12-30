@@ -117,6 +117,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         );
     }
     decl.extend(quote!(.linked(&[#(#linked),*])));
+    let check_memo = attrs.has("memo").then(|| {
+        let name = &input.ident;
+        quote! { const _: () = assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field belongs to a row outside reads(...)"); }
+    });
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;
         decl.extend(quote!(.memo(::worth_query_decl::MemoFootprint::new(&[#(#fields.id()),*]))));
@@ -213,6 +217,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #binding
         #label_checks
+        #check_memo
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {
             const NAME: &'static str = #name;

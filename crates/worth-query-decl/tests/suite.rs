@@ -16,6 +16,7 @@ mod suite {
     mod bound_rules;
     mod branch_policies;
     mod compile_fences;
+    mod composed_program;
     mod domain_abilities;
     mod evolved_layout_refusals;
     mod evolved_layouts;

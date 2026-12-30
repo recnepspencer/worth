@@ -40,6 +40,8 @@ pub struct ProgramDecl {
     expressions: Expressions,
     filters: BTreeMap<&'static str, RowFilter>,
     access: BTreeMap<&'static str, QueryAccessPlan>,
+    entities: BTreeMap<&'static str, &'static EntityDecl>,
+    relations: Vec<RelationDecl>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
     produced: BTreeMap<&'static str, FieldPolicy>,
@@ -120,6 +122,7 @@ impl ProgramDecl {
             records,
             relations,
             topological_ranks: _,
+            reaches: _,
             actions,
             // Checked above; they read and write the schemas below.
             queries: _,
@@ -143,7 +146,9 @@ impl ProgramDecl {
         for record in records {
             schemas.insert(record.name(), record.schema()?);
         }
-        for relation in relations {
+        let mut relations = relations.to_vec();
+        relations.sort_unstable_by_key(RelationDecl::name);
+        for relation in &relations {
             schemas.insert(relation.name(), relation.schema()?);
         }
         for action in actions {
@@ -153,6 +158,8 @@ impl ProgramDecl {
             name,
             version,
             parts: *parts,
+            entities: catalog.entities,
+            relations,
             schemas,
             filters,
             access,
@@ -265,10 +272,17 @@ impl ProgramDecl {
     }
 
     pub fn entity(&self, name: &str) -> Option<&EntityDecl> {
-        self.parts
-            .entities
-            .iter()
-            .find(|entity| entity.name() == name)
+        self.entities.get(name).copied()
+    }
+
+    /// Entities in name order for assigning derived output ordinals.
+    pub fn entities(&self) -> impl Iterator<Item = &'static EntityDecl> + '_ {
+        self.entities.values().copied()
+    }
+
+    /// Relations in name order for schema installation.
+    pub fn relations(&self) -> &[RelationDecl] {
+        &self.relations
     }
 
     /// The entity whose rows are the program's principals, if it declares
@@ -290,9 +304,8 @@ impl ProgramDecl {
         self.access.get(name)
     }
 
-    /// Every index: those declared as index types, then those declared on
-    /// entity fields, then ordered probes required on unique
-    /// keys, each named by the first query that required it.
+    /// Indexes in slot order. Shared unique probes sort by entity and key
+    /// fields, followed by explicit and field indexes in declared name order.
     pub fn indexes(&self) -> &[IndexDecl] {
         &self.indexes
     }
@@ -316,8 +329,8 @@ impl ProgramDecl {
             .policy()
             .clone()
             .with_abilities(self.abilities);
-        let policy = (self.parts.relations.iter())
-            .fold(declared, |policy, relation| relation.govern(policy));
+        let policy =
+            (self.relations.iter()).fold(declared, |policy, relation| relation.govern(policy));
         BranchAuthorization::all_from(policy)
     }
 }

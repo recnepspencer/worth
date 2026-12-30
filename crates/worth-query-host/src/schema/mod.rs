@@ -155,8 +155,9 @@ impl Lowered {
             path_producers: _,
             pair_producers: _,
             records,
-            relations,
+            relations: _,
             topological_ranks,
+            reaches: _, // Checked at assembly, read through the program.
             naming,
             observed: _, // Volatile channels have no stored schema.
             effects: _,  // Sent, never stored in a schema.
@@ -205,7 +206,7 @@ impl Lowered {
         }
         builder = class::lower_classes(entities, &mut layouts, builder);
         builder = formula::lower_formulas(program, &mut layouts, builder)?;
-        for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
+        for decl in program.entities().filter(|d| d.scope() == RowScope::Branch) {
             let parent = decl.owner().map(|owner| owner.table());
             let layout = layouts
                 .get(&decl.table())
@@ -215,7 +216,7 @@ impl Lowered {
         let (mut builder, rows) = record::lower_records((entities, records), &layouts, builder)?;
         homes.extend(rows.homes);
         let mut kinds = BTreeMap::new();
-        for decl in relations {
+        for decl in program.relations() {
             let mut lowered = lower_relation(program, decl, &inherited)?;
             if let Some(layout) = layouts.get(&lowered.from())
                 && let Some((i, field)) = layout
@@ -479,4 +480,20 @@ impl Lowered {
     ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
         Ok((self.layout(table)?.aspect_of(field)?, 0))
     }
+}
+
+/// Resolve the exact typed declaration, including on a program face.
+pub(crate) fn reach<R: worth_query_decl::WorthReach>(
+    installed: &[worth_query_decl::ReachDecl],
+) -> Result<worth_relational::ReachPlan, Error> {
+    let decl = R::REACH;
+    if !decl.matches::<R>() || !installed.contains(&decl) {
+        return Err(Error::Undeclared { name: decl.name() });
+    }
+    Ok(worth_relational::ReachPlan::new(
+        decl.name(),
+        decl.over().table(),
+        decl.along().iter().map(|r| r.kind().get()),
+        decl.limits(),
+    ))
 }

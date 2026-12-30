@@ -88,6 +88,7 @@ struct Catalog {
     footprints: BTreeMap<TableId, BTreeMap<u16, Binding>>,
     refined: bool,
     indexes: Vec<IndexDecl>,
+    named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
@@ -402,4 +403,12 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// The bound that stopped a precedence traversal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TraversalLimit {
+    Depth,
+    Rows,
+    Edges,
 }

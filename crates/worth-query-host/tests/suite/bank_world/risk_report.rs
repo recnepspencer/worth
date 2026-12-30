@@ -1,8 +1,6 @@
 //! A memoized risk report reads accounts field by field: declaring the
-//! fields it reads (`memo(Account::BALANCE, Account::CREDIT_LIMIT)`)
-//! keys its memo by their versions alone, so relabelling an account
-//! re-runs nothing while a limit change re-runs exactly that account's
-//! reading; the same report with no field footprint re-runs on any edit.
+//! fields it may read limits access. Both declarations record only actual
+//! reads, so a relabel leaves both reports valid.
 
 use worth_query_decl::{EntityRef, WorthProducer};
 use worth_query_host::{Confined, Disclosed, Error, PinnedSnapshot, Reading};
@@ -77,14 +75,13 @@ fn a_field_footprint_memo_is_moved_only_by_its_fields() {
         (2, 0),
         "a relabel invalidates no reading of a balance-and-limit footprint"
     );
-    // The twin without a field footprint: the relabelled account's row
-    // moved, so its reading re-runs.
+    // The twin observes the same fields without a permission ceiling.
     let before = home.memo_stats().unwrap();
     report::<HeadroomAnyField>(&teller.pin().unwrap(), &accounts);
     let after = home.memo_stats().unwrap();
     assert_eq!(
         (after.hits - before.hits, after.misses - before.misses),
-        (1, 1)
+        (2, 0)
     );
 
     act::<Teller, _>(&teller, |w| w.set(bea, Account::CREDIT_LIMIT, 900)).unwrap();

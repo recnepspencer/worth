@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::{
-    Declares, EndRef, FieldType, Index, IndexProbe, PairProducer, Query, QueryParam, WorthEntity,
-    WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
+    Declares, EndRef, EntityRef, FieldType, Index, IndexProbe, PairProducer, Query, QueryParam,
+    WorthEntity, WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
 };
-use worth_relational::{ReadView, RecordedRead as Read, WatchFootprint};
+use worth_relational::{FieldSelection, ReadView, RecordedRead as Read, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 use super::{Confined, Error, MemoDisclosure, Pinned};
@@ -20,11 +20,8 @@ use crate::schema::{EntityLayout, Predicate};
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Probe<'a> {
-    Spatial(
-        &'static str,
-        Option<&'a std::collections::BTreeSet<worth_id::SchemaAspectId>>,
-    ),
-    Query(&'static str),
+    Spatial(&'static str, &'a FieldSelection),
+    Query(&'static str, &'a FieldSelection),
 }
 
 impl<P> Confined<'_, P> {
@@ -52,7 +49,11 @@ impl<P> Confined<'_, P> {
                 },
             );
             let operands = super::record::spatial_operands(name, probe)?;
-            self.track(Probe::Spatial(name, None), operands, answer)
+            self.track(
+                Probe::Spatial(name, &FieldSelection::Whole),
+                operands,
+                answer,
+            )
         })
     }
 
@@ -113,7 +114,11 @@ impl<P> Confined<'_, P> {
                 .map(|i| layout.aspect_of(i))
                 .collect::<Result<_, _>>()?;
             let answer = self.paired::<W>(Ok(asked));
-            self.track(Probe::Spatial(name, Some(&keys)), operands, answer)
+            self.track(
+                Probe::Spatial(name, &FieldSelection::Fields(keys)),
+                operands,
+                answer,
+            )
         })
     }
 
@@ -195,11 +200,14 @@ impl<P> Confined<'_, P> {
     ) -> Result<QueryPage<Q::From>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
-            self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
+            let row = query::registered::<Q>(&pinned.core)?.name;
+            self.admit_source(row, self.queries || self.rows.is_none())?;
             let call = QueryCall::of(&pinned.core, query, window)?;
 
             let matcher =
                 Matcher::reading(pinned, &Q::QUERY, call.params(), query::Serves::Page(&[]))?;
+            self.admit_fields(row, matcher.selection().1)?;
+            let projected = FieldSelection::Fields(matcher.aspects()?.into_iter().collect());
             let params: Vec<_> = call
                 .params()
                 .iter()
@@ -214,11 +222,8 @@ impl<P> Confined<'_, P> {
                     self.record(row.entity(), matcher.selection().1.iter().copied());
                 }
             }
-            if !self.queries {
-                return answer;
-            }
             self.track(
-                Probe::Query(Q::QUERY.name()),
+                Probe::Query(Q::QUERY.name(), &projected),
                 encode_column(&params)?.into_vec(),
                 answer,
             )
@@ -247,10 +252,52 @@ impl<P> Confined<'_, P> {
             for row in answer.iter().flatten() {
                 self.record_row(row.entity());
             }
-            if !self.queries {
-                return answer;
-            }
-            self.track(Probe::Spatial(name, None), operands, answer)
+            self.track(
+                Probe::Spatial(name, &FieldSelection::Whole),
+                operands,
+                answer,
+            )
+        })
+    }
+
+    /// IDs in a disclosed spatial window. Only the box and partition
+    /// columns participate in the probe, including when it finds no rows.
+    pub fn probe_ids<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+    {
+        self.call.read(|| {
+            let name = I::INDEX.name();
+            let pinned = self.snapshot.pinned()?;
+            let index = pinned.core.lowered.index(name)?;
+            let layout = pinned.core.lowered.layout(index.table)?;
+            layout.admit_row_type::<I::On>()?;
+            self.admit_source(layout.name, self.queries || self.rows.is_none())?;
+            let fields = index
+                .plan
+                .membership_columns()
+                .ok_or(Error::Undeclared { name })?;
+            self.admit_fields(layout.name, &fields)?;
+            let keys = fields
+                .iter()
+                .map(|&i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?;
+            let operands = super::record::spatial_operands(name, probe)?;
+            let answer = crate::disclose::probe::<I::On>(pinned, name, probe, Some(&fields));
+            let rows = self.track(
+                Probe::Spatial(name, &FieldSelection::Fields(keys)),
+                operands,
+                answer,
+            )?;
+            rows.into_iter()
+                .map(|row| {
+                    self.record(row.entity(), fields.iter().copied());
+                    Ok(EntityRef::new(row.entity())?)
+                })
+                .collect()
         })
     }
 
@@ -316,7 +363,10 @@ pub(super) fn valid(
                 let watch = layout
                     .slots
                     .iter()
-                    .filter(|s| projection.is_none_or(|aspects| aspects.contains(&s.aspect)))
+                    .filter(|s| match projection {
+                        FieldSelection::Whole => true,
+                        FieldSelection::Fields(aspects) => aspects.contains(&s.aspect),
+                    })
                     .fold(WatchFootprint::new(), |w, slot| {
                         w.with(layout.table, slot.aspect)
                     });
@@ -336,7 +386,7 @@ pub(super) fn valid(
                     regions.iter().any(|region| row.matches(region))
                 })?
             }
-            Probe::Query(name) => {
+            Probe::Query(name, _) => {
                 let (decl, _) = core.lowered.registered_query(&core.program, name)?;
                 let matchers = operands
                     .into_iter()
