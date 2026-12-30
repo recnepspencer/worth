@@ -239,3 +239,119 @@ fn land(change: Change) {
         );
     }
 }
+
+#[test]
+fn refusing_a_note_to_a_deleted_frame_cannot_supply_an_arrival() {
+    resolve_note(worth_query_host::Side::Target);
+}
+
+#[test]
+fn choosing_a_note_from_one_merge_base_preserves_its_endpoint_through_a_miss() {
+    resolve_note(worth_query_host::Side::Source);
+}
+
+fn resolve_note(side: worth_query_host::Side) {
+    use worth_query_host::{ConflictKind, LandingOutcome, Side};
+    let Landing {
+        s,
+        frame,
+        first,
+        last,
+        seen,
+    } = setup(Route::Probe);
+    let who = s.principal();
+    let branches = s.branches();
+    let keep = side == Side::Source;
+    let (other, _) = s
+        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
+            d.set(last, Member::BIAS, if keep { 2 } else { 1 })?;
+            d.insert(Frame { revision: 0 })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    let z = pin.query(Studs).unwrap().rows()[2].id().unwrap();
+    assert_eq!(pin.name_of(z.id()).unwrap().is_none(), keep);
+    let draft = branches.create("plans").unwrap();
+    if keep {
+        // Only one of the two bases has the Note. Both merge heads
+        // inherit it before main retires the stud and drops its link.
+        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
+            .and_then(Acted::executed)
+            .unwrap();
+        branches.switch(draft).unwrap();
+        s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(other, z))
+            .and_then(Acted::executed)
+            .unwrap();
+        let linked = branches.create("linked").unwrap();
+        branches.merge_branch(MAIN, None, None).unwrap();
+        branches.switch(MAIN).unwrap();
+        branches.merge_branch(linked, None, None).unwrap();
+        assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
+    }
+    branches.switch(draft).unwrap();
+    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        d.set(first, Member::PLAN, text("t:2"))?;
+        if keep {
+            d.set(last, Member::PLAN, text("z:9"))
+        } else {
+            d.relate::<Note>(other, z)?;
+            d.set(last, Member::PLAN, text("y:8=z0|y:8"))
+        }
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert!(s.pin().unwrap().edge::<Note>(other, z).unwrap());
+    branches.switch(MAIN).unwrap();
+    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
+        if !keep {
+            d.delete(other)?;
+        }
+        d.set(last, Member::BIAS, 0)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
+    let review = branches.review(draft).unwrap();
+    let expected = if keep {
+        ConflictKind::BasesDisagree
+    } else {
+        ConflictKind::ModifyDelete
+    };
+    let mut choices = review.clone();
+    assert!(
+        review.edge_conflicts().next().is_some(),
+        "{:?}",
+        review.conflicts()
+    );
+    for conflict in review.edge_conflicts() {
+        assert_eq!(conflict.kind(), expected);
+        choices.choose_edge(conflict, side).unwrap();
+    }
+    seen.lock().unwrap().clear();
+    let result = branches.land(choices, None).unwrap();
+    assert!(
+        matches!(result, LandingOutcome::Landed { .. }),
+        "{result:?}"
+    );
+    let mut steps = seen.lock().unwrap().clone();
+    steps.dedup();
+    assert!(
+        steps.starts_with(&[Step::Original, Step::Empty, Step::Original]),
+        "{steps:?}"
+    );
+    let pin = s.pin().unwrap();
+    let current = pin.query(Studs).unwrap().rows()[2].id().unwrap();
+    if keep {
+        assert_eq!(current, z);
+        assert!(pin.edge::<Note>(other, z).unwrap());
+    } else {
+        assert!(!pin.exists(other).unwrap());
+        assert_eq!(pin.row(current).unwrap().key.as_str(), "y");
+        assert_eq!(
+            (current != z, pin.name_of(current.id()).unwrap()),
+            (true, None),
+            "retired {z:?}, current {current:?}"
+        );
+    }
+}

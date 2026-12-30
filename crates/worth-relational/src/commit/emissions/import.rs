@@ -4,15 +4,13 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
-use crate::git::{kept, law_of};
-use crate::kernel::{reached_by_source, source_arrival};
 use crate::lifecycle::Transition;
 use crate::naming::{
-    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState, Record,
 };
 use crate::rows::{
-    directory_key, ownership, presence_key, source_record, Edge, EmissionSource, NameHolderRow,
-    OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
+    directory_key, ownership, presence_key, source_record, Draft, Edge, EmissionSource,
+    NameHolderRow, OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -22,8 +20,8 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
-    /// Slots reached from live source assertions, by writer and mapped child.
-    /// Other references need remapping but give no prior ownership.
+    /// Imported children reached by authored references after the landing.
+    /// The writer and mapped child stay the same across local key changes.
     arrived: BTreeSet<RowKey>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
@@ -74,7 +72,6 @@ impl Tx {
     pub fn import_slots(
         &mut self,
         keys: &BTreeSet<RowKey>,
-        source_keys: &BTreeSet<RowKey>,
         (bases, source): (&[RowSpace], &RowSpace),
     ) -> Result<(), Error> {
         if !self.schema.derived().iter().any(|d| d.keyed()) {
@@ -84,13 +81,7 @@ impl Tx {
         self.imported.bases = bases.to_vec();
         self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
-        // Resolve source chains first. Otherwise a target-only reference
-        // can cache an ancestor in ids before a source write reaches it.
-        let refs = references(&self.schema, keys, source_keys, (bases, source))?;
-        let arriving = refs.iter().filter(|(_, reached)| **reached);
-        let remapped = refs.iter().filter(|(_, reached)| !**reached);
-        for (&start, &from_source) in arriving.chain(remapped) {
-            let mut id = start;
+        for mut id in references(keys, source)? {
             let mut chain = Vec::new();
             while !self.imported.ids.contains_key(&id) {
                 if !preview_sees(self.previewer.as_ref(), id)? {
@@ -126,7 +117,7 @@ impl Tx {
                     .get(&writer)
                     .and_then(|set| set.get(&local))
                     .copied();
-                self.import_slot((bases, source), writer, local, child, held, from_source)?;
+                self.import_slot((bases, source), writer, local, child, held)?;
             }
         }
         self.imported.ids.retain(|id, target| id != target);
@@ -142,7 +133,6 @@ impl Tx {
         local: Local,
         child: EntityId,
         held: Option<EntityId>,
-        from_source: bool,
     ) -> Result<(), Error> {
         let named = self.schema.disclosed_output(child.table());
         let name = source_name(source, child)?;
@@ -176,9 +166,6 @@ impl Tx {
             .entry(writer)
             .or_default()
             .insert(local, mapped);
-        if from_source {
-            self.imported.arrived.insert(writer.with_item(mapped));
-        }
         self.imported.ids.insert(child, mapped);
         Ok(())
     }
@@ -250,47 +237,17 @@ fn superseded(
     Ok(true)
 }
 
-/// Evaluate arrival on the referencing row. An added edge can bring a
-/// child whose own slot has not changed. A removed edge still needs its
-/// endpoints translated, but cannot establish their ownership.
-fn references(
-    schema: &crate::Schema,
-    keys: &BTreeSet<RowKey>,
-    patch: &BTreeSet<RowKey>,
-    (bases, source): (&[RowSpace], &RowSpace),
-) -> Result<BTreeMap<EntityId, bool>, Error> {
-    let mut refs = BTreeMap::new();
+fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<EntityId>, Error> {
+    let mut refs = BTreeSet::new();
     for key in keys {
-        let owner = key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE;
-        let edge = Edge::from_row_or_name(key);
-        if !owner && edge.is_none() && !key.bundled() && !is_lineage_row(key) {
-            continue;
-        }
-        let row = source.get(key)?;
-        // A merge can restamp a kept cell. Only the declared merge law
-        // can tell whether that stamp represents a new assertion.
-        let law = law_of(schema, key);
-        let mut differs = true;
-        for base in bases {
-            if kept(law, &base.get(key)?, &row, true) {
-                differs = false;
-                break;
-            }
-        }
-        let arrives = source_arrival(patch.contains(key), row.is_some(), differs);
-        let mut record = |id| {
-            let reached = refs.entry(id).or_default();
-            *reached = reached_by_source(*reached, arrives);
-        };
-        if owner {
-            record(key.item());
-        } else if let Some(edge) = edge {
-            record(edge.from);
-            record(edge.to);
-        } else if let Some(row) = row {
-            for id in row.cell().entities() {
-                record(id);
-            }
+        if key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE {
+            refs.insert(key.item());
+        } else if let Some(edge) = Edge::from_row_or_name(key) {
+            refs.extend([edge.from, edge.to]);
+        } else if (key.bundled() || is_lineage_row(key))
+            && let Some(row) = source.get(key)?
+        {
+            refs.extend(row.cell().entities());
         }
     }
     Ok(refs)
@@ -334,7 +291,52 @@ impl Remap {
         self.slots.get(&writer)?.get(local).copied()
     }
 
-    pub(super) fn owned(&self, at: RowKey) -> bool {
+    /// Only the final draft tells which references survived resolutions,
+    /// deletion settlement and link repair. Its IDs are already mapped.
+    pub(in crate::commit) fn record_arrivals(
+        &mut self,
+        rows: &Draft,
+        schema: &crate::Schema,
+    ) -> Result<(), Error> {
+        if self.slots.is_empty() {
+            return Ok(());
+        }
+        let mut writers = BTreeMap::new();
+        for (&writer, slots) in &self.slots {
+            for &child in slots.values() {
+                writers.insert(child, writer);
+            }
+        }
+        // Each imported child has one writer. Follow its emitted ancestors
+        // once, even when several landed links reach the same chain.
+        let mut mark = |mut child| {
+            while let Some(writer) = writers.remove(&child) {
+                self.arrived.insert(writer.with_item(child));
+                child = writer.entity();
+            }
+        };
+        for (key, authored) in rows.attempts() {
+            if !authored || schema.emitted_row(&key) {
+                continue;
+            }
+            let Some(cell) = rows.peek(&key)? else {
+                continue;
+            };
+            if let Some(edge) = Edge::from_row_or_name(&key) {
+                mark(edge.from);
+                mark(edge.to);
+            } else if key.bundled()
+                || (is_lineage_row(&key) && Record::decode(&cell)?.state.is_live())
+            {
+                for id in cell.entities() {
+                    mark(id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn arrived(&self, at: RowKey) -> bool {
         self.arrived.contains(&at)
     }
 

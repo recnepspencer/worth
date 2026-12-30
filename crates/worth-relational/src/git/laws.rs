@@ -127,7 +127,7 @@ fn field_outcome(
 
 /// The declared law of a key: an application aspect's; every other row
 /// merges three-way.
-pub(crate) fn law_of(schema: &Schema, key: &RowKey) -> Option<MergeLaw> {
+pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<MergeLaw> {
     aspect_of(schema, key).map(crate::AspectDecl::merge)
 }
 pub(super) fn aspect_of<'a>(schema: &'a Schema, key: &RowKey) -> Option<&'a crate::AspectDecl> {
@@ -167,7 +167,7 @@ pub(super) fn agree(
 /// where a rewrite of the base's value at a newer stamp is a write of its
 /// own that only the law may weigh: there only the same write (one stamp,
 /// one cell) is kept.
-pub(crate) fn kept(
+pub(super) fn kept(
     law: Option<MergeLaw>,
     base: &Option<Atom>,
     side: &Option<Atom>,

@@ -97,14 +97,7 @@ impl Home {
             )?
         };
         let rows = crate::merge_touches::Changes::merging(inputs, None);
-        self.three_way_on(
-            tx,
-            rows,
-            (&inputs.keys, &inputs.source_keys),
-            decided,
-            shared,
-            planning,
-        )
+        self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
     }
     /// Track each inspected key for the commit fence. Only a replay has no shared ancestry with
     /// its supplied base. Derived outputs and unique claims are rebuilt from the merged rows.
@@ -112,7 +105,7 @@ impl Home {
         &self,
         tx: &mut Tx,
         changes: crate::merge_touches::Changes<'_>,
-        (keys, source_keys): (&BTreeSet<RowKey>, &BTreeSet<RowKey>),
+        keys: &BTreeSet<RowKey>,
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         mut shared: SharedCounters,
         planning: Planning<'_>,
@@ -125,7 +118,7 @@ impl Home {
         let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
-        tx.import_slots(keys, source_keys, rows)?;
+        tx.import_slots(keys, rows)?;
         let mut keys = authored::select(
             schema,
             keys,
