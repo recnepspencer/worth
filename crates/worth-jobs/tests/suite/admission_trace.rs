@@ -137,7 +137,6 @@ fn outcome<T>(answer: Result<T, Error>) -> Test<&'static str> {
         Err(Error::LeaseExpired) => "expired",
         Err(Error::JobEnded) => "ended",
         Err(Error::StaleAttempt) => "stale",
-        Err(Error::RefusedAuthority) => "refused",
         Err(other) => return Err(format!("the script expects no other answer: {other}").into()),
     })
 }
@@ -224,7 +223,7 @@ impl Bench {
             }
             Call::Deactivate => {
                 let w = self.w()?;
-                w.home.governance().deactivate_principal(w.people.ana)?;
+                w.home.governance().deactivate_principal(w.people.bot)?;
                 ("deactivate", 0, "ok")
             }
             Call::Crash => {
@@ -290,7 +289,9 @@ impl Bench {
             1 => self.ticket,
             _ => return Err("unexpected extra blob".into()),
         };
-        let current = w.jobs.status(self.job.ok_or("no job")?)?;
+        let current = w
+            .jobs
+            .status(&w.home.session(w.people.ana)?, self.job.ok_or("no job")?)?;
         let progress = if let JobStatus::Running { progress, .. } = current {
             usize::try_from(progress.basis_points)?
         } else {
@@ -369,6 +370,19 @@ fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
         let (op, slot, done) = bench.call(call)?;
         bench.observe(op, slot, done)?;
     }
+    use super::answers::{direct, staged, Landing};
+    for (op, accepted) in [
+        ("direct", direct(false)?),
+        ("aba", direct(true)?),
+        ("expiredLand", staged(Landing::Clean)?),
+        ("changedOrigin", staged(Landing::OriginChanged)?),
+        ("changedMerge", staged(Landing::CandidateChanged)?),
+        ("withdrawn", staged(Landing::Revoked)?),
+    ] {
+        bench.observe(op, 0, if accepted { "ok" } else { "ended" })?;
+    }
+    let quiet = super::answers::transcript(true)? == super::answers::transcript(false)?;
+    bench.observe("hiddenProbe", 0, if quiet { "quiet" } else { "leak" })?;
     let produced = format!(
         "{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"trace\"],\n  \"states\": [\n{}\n  ]\n}}\n",
         bench.states.join(",\n")

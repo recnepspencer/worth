@@ -61,7 +61,7 @@ fn a_producer_cannot_read_the_reserved_contribution() {
     });
     let schema = builder()
         .derived(copy)
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .build()
         .unwrap();
     let home = open(&RamDisk::new(), schema, &clock());

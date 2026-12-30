@@ -156,8 +156,11 @@ impl Home {
         maintenance: bool,
         touches_home: bool,
     ) -> Result<i64, Error> {
+        let effects = action.map_or(&[][..], |a| a.prepared.effect_fences());
         let has_deadline = || {
-            movement.has_deadline()
+            !effects.is_empty()
+                || !movement.effects.is_empty()
+                || movement.has_deadline()
                 || reply.has_deadline()
                 || action.is_some_and(|a| a.lease_deadline.is_some() || a.prepared.has_deadline())
         };
@@ -197,6 +200,9 @@ impl Home {
             None => sample()?,
         };
         movement.check(at)?;
+        for fence in effects.iter().chain(&movement.effects) {
+            fence.check(self.schema(), base, next, at)?;
+        }
         if let Some((actor, ability)) = movement.branch {
             worth_relational::require_branch_right(
                 base,

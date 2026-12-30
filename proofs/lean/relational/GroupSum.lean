@@ -8,18 +8,18 @@ Modeled Rust paths in crates/worth-relational/src and assumptions:
   crates/worth-relational/src/commit/stage.rs::stage_commit supply complete
   before/after images of touched identities. The old head partitions into old and
   kept. Both sides are unique by full entity id
-  (crates/worth-relational/src/indexes/group.rs::collect_side) and the new head
+  (crates/worth-relational/src/indexes/group.rs::ReductionSlot::update) and the new head
   fits u64. These are explicit inputs, including on replay of a WAL suffix.
   A missing image violates the partition. The stale-key and value-only
-  mutants attack GroupSlot::update after collection. Removing all old keys
+  mutants attack ReductionSlot::update after collection. Removing all old keys
   includes the overwrite implicit in a same-key Put. Untouched identities
   are disjoint. Filter and append denote PTree::edit_batch up to order.
 * Root reuse abstracts equal output, memo writes and placement changes.
   Other authored fields, physical order and stamps are invisible here.
   Whole snapshot selection selects an already reachable head.
-* crates/worth-relational/src/indexes/wire.rs::SlotWire::GroupSum,
+* crates/worth-relational/src/indexes/wire.rs::SlotWire::Reduction,
   crates/worth-relational/src/pages/codec.rs::{put_tree,take_tree},
-  crates/worth-relational/src/indexes/group.rs::Measure::{unwire,validate_length}
+  crates/worth-relational/src/schema/reduction.rs::{unwire,validate_length}
   and
   crates/worth-relational/src/indexes/mod.rs::IndexSet::check_slots. One slot after
   arity and kind checking. Nat names the digest (including position and unit),

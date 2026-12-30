@@ -126,7 +126,7 @@ pub struct ImpactReport<F = SchemaAspectId> {
 
 impl ReadView {
     /// The derived graph every causal read of this pin answers from.
-    fn causal_state(&self) -> Result<Arc<DerivedState>, Error> {
+    pub(super) fn causal_state(&self) -> Result<Arc<DerivedState>, Error> {
         self.selected.graph(|| self.open_graph())
     }
 

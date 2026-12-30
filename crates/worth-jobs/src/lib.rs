@@ -63,6 +63,7 @@ mod plugin;
 mod record;
 mod serve;
 mod staging;
+mod uploads;
 mod verify;
 mod webhook;
 mod wire;
@@ -72,8 +73,11 @@ pub use blobs::JobInput;
 pub use control::Heartbeat;
 pub use dispatch::{enqueue, enqueue_with_inputs, EnqueuesJob, JobDispatch};
 pub use error::Error;
-pub use family::{pack_v1, FamilyManifest, PartIdentity};
-pub use family_custody::{open_part, release_parts, require_family, FamilyPart};
+pub use family::{pack_v1, FamilyManifest};
+pub use family_custody::{
+    release_parts, require_family, FamilyAnswer, FamilyJob, HistoricalChunk, PackedPart, Parts,
+    ReadPin,
+};
 pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,
@@ -97,10 +101,10 @@ pub use plugin::{
     PluginManifestSpec, PluginProgram, PluginRecord, PluginSection, PluginSession, PluginState,
     SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
-pub use record::uploads::{JobBlob, JobBlobs};
 pub use record::{IntakeDisposition, JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;
+pub use uploads::{JobBlob, JobBlobs, PartIdentity};
 pub use verify::{
     sign_webhook_request, Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier,
     SealedSecret, WebhookVerifier,

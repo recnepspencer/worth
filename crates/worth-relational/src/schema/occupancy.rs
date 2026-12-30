@@ -5,9 +5,36 @@ use super::{
 };
 use crate::rows::{class_child_id, RowKey, StoredCell, SystemCluster};
 use crate::Error;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{FieldPolicy, RelationKind};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{DeleteRule, GraphLaw, InlineBytes, Value};
+
+/// The relation kinds and two-ended row layouts in a component declaration.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// v2-guard: plain-data
+pub struct ComponentInputs {
+    pub prescribed: Option<SchemaAspectId>,
+    pub relations: BTreeSet<u32>,
+    pub links: BTreeMap<TableId, LinkInputs>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+// v2-guard: plain-data
+pub struct LinkInputs {
+    pub via: SchemaAspectId,
+    pub from: SchemaAspectId,
+    pub to: SchemaAspectId,
+    pub participates: Option<SchemaAspectId>,
+}
+
+impl LinkInputs {
+    fn fields(&self) -> impl Iterator<Item = SchemaAspectId> {
+        [self.via, self.from, self.to]
+            .into_iter()
+            .chain(self.participates)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 // v2-guard: plain-data
@@ -17,6 +44,7 @@ pub struct GroupInputs {
     pub owner: TableId,
     pub via: SchemaAspectId,
     pub fields: Vec<SchemaAspectId>,
+    pub components: Option<ComponentInputs>,
     pub output: SchemaAspectId,
     pub reference: SchemaAspectId,
     pub key: SchemaAspectId,
@@ -78,7 +106,15 @@ impl SchemaBuilder {
         let table = inputs.table();
         let owner = inputs.owner;
         let reference = inputs.reference;
-        if self.0.tables.contains(&table) || !(1..=4).contains(&inputs.fields.len()) {
+        let width = if let Some(c) = &inputs.components {
+            if !inputs.fields.is_empty() || (c.links.is_empty() && c.relations.is_empty()) {
+                return Err(Error::Schema("invalid component inputs"));
+            }
+            1
+        } else {
+            inputs.fields.len()
+        };
+        if self.0.tables.contains(&table) || !(1..=4).contains(&width) {
             return Err(Error::Schema("invalid managed group declaration"));
         }
         let kind = worth_id::name_id("disclosed", inputs.name);
@@ -107,13 +143,58 @@ impl SchemaBuilder {
             .emits(table)
             .disclosed_emission(table, reference)
             .observes(Observed::Names(inputs.row), Reach::Settled);
-        for &field in inputs.fields.iter().chain([&inputs.via]) {
+        let mut fields = inputs
+            .fields
+            .iter()
+            .copied()
+            .chain([inputs.via])
+            .map(|f| (inputs.row, f))
+            .collect::<Vec<_>>();
+        if let Some(components) = &inputs.components {
+            fields.extend(components.prescribed.map(|f| (inputs.row, f)));
+            for &relation in &components.relations {
+                let edge = self
+                    .0
+                    .relations
+                    .get(&relation)
+                    .ok_or(Error::UnknownRelation(relation))?;
+                if edge.from() != inputs.row
+                    || edge.to() != inputs.row
+                    || !edge.same_partition()
+                    || edge.identified().is_some()
+                {
+                    return Err(Error::Schema(
+                        "components require owner-local plain relations",
+                    ));
+                }
+                writer = writer.observes(
+                    Observed::Edges {
+                        relation,
+                        direction: super::EdgeDirection::Both,
+                    },
+                    Reach::Settled,
+                );
+            }
+            for (&row, link) in &components.links {
+                if row == inputs.row
+                    || link.from == link.to
+                    || std::sync::Arc::make_mut(&mut self.0.classes)
+                        .bind_reference(row, link.via)?
+                        != owner
+                {
+                    return Err(Error::Schema("invalid component link owner or endpoints"));
+                }
+                writer = writer.observes(Observed::Names(row), Reach::Settled);
+                fields.extend(link.fields().map(|f| (row, f)));
+            }
+        }
+        for (row, field) in fields {
             let aspect = self
                 .0
                 .aspects
                 .get(&field)
                 .ok_or(Error::UnknownAspect(field))?;
-            if aspect.table() != inputs.row || aspect.policies() != [FieldPolicy::Open] {
+            if aspect.table() != row || aspect.policies() != [FieldPolicy::Open] {
                 return Err(Error::Schema(
                     "group membership must be open on the grouped row",
                 ));
@@ -133,7 +214,7 @@ impl SchemaBuilder {
             .aspect(AspectDecl::fields(
                 inputs.key,
                 table,
-                &vec![FieldPolicy::Open; inputs.fields.len()],
+                &vec![FieldPolicy::Open; width],
             ));
         writer.occupancy = Some(std::sync::Arc::new(inputs));
         Ok(builder.derived(writer))
@@ -154,9 +235,36 @@ impl Schema {
 
 impl GroupInputs {
     pub(crate) fn relevant(&self, key: RowKey) -> bool {
-        key.entity().table() == self.row
-            && (key == crate::rows::directory_key(key.entity())
+        let entity = key.entity();
+        let presence = key == crate::rows::directory_key(entity);
+        if let Some(c) = &self.components {
+            if let Some(edge) = crate::rows::Edge::from_out_row(&key) {
+                return c.relations.contains(&edge.kind);
+            }
+            if let Some(link) = c.links.get(&entity.table()) {
+                return presence || key.bundled() && link.fields().any(|f| f == key.aspect());
+            }
+        }
+        entity.table() == self.row
+            && (presence
                 || key.bundled()
-                    && (key.aspect() == self.via || self.fields.contains(&key.aspect())))
+                    && (key.aspect() == self.via
+                        || self.fields.contains(&key.aspect())
+                        || self.components.as_ref().and_then(|c| c.prescribed)
+                            == Some(key.aspect())))
+    }
+
+    pub(crate) fn component_address(
+        &self,
+        cell: &StoredCell,
+    ) -> Result<(EntityId, EntityId), Error> {
+        match cell.fields()? {
+            [Value::Entity(owner), Value::Entity(label)]
+                if owner.table() == self.owner && label.table() == self.row =>
+            {
+                Ok((*owner, *label))
+            }
+            _ => Err(Error::Corrupt("component reverse posting")),
+        }
     }
 }

@@ -33,6 +33,10 @@ pub struct JobRun {
     origin: u64,
     ordinal: u64,
     requester: InlineBytes<16>,
+    requested_for: Option<u32>,
+    answer_row: InlineBytes<32>,
+    basis: InlineBytes<32>,
+    purpose: u32,
     runtime: u64,
     until: Timestamp,
     progress: u64,
@@ -75,10 +79,19 @@ pub(crate) struct Attempt {
     pub expires_at: Timestamp,
 }
 
+pub(crate) type Origin = (
+    BranchId,
+    u64,
+    EntityId,
+    [u8; 32],
+    Option<worth_query_host::PurposeId>,
+    CommitId,
+);
+
 impl JobRun {
     pub(crate) fn pending<J: WorthJob>(
         job: JobId,
-        (origin, ordinal, requester): (BranchId, u64, EntityId),
+        (origin, ordinal, requester, row, requested_for, basis): Origin,
         input: &[u8],
         authority: JobAuthority,
         (lease, runtime): (u64, u64),
@@ -98,6 +111,10 @@ impl JobRun {
             job: InlineBytes::new(job.to_bytes())?,
             origin: origin.get(),
             ordinal,
+            requested_for: requested_for.map(|p| p.get()),
+            answer_row: InlineBytes::new(row)?,
+            basis: InlineBytes::new(basis.to_bytes())?,
+            purpose: J::PURPOSE.get(),
             requester: InlineBytes::new(requester.to_le_bytes())?,
             runtime,
             until: Timestamp::from_unix_micros(0),
@@ -126,6 +143,61 @@ impl JobRun {
         })
     }
 
+    pub(crate) fn matches_dispatch<J: WorthJob>(
+        &self,
+        job: JobId,
+        input: &J::Input,
+    ) -> Result<bool, Error> {
+        let row = self
+            .answer_row
+            .as_bytes()
+            .try_into()
+            .map_err(|_| Error::Corrupt)?;
+        let encoded = worth_value::encode_column(input)?;
+        let digest = Derivation::new(Domain::Effect)
+            .fixed(b"worth.jobs.input\0")
+            .fixed(encoded.as_bytes())
+            .finish();
+        let runtime =
+            Timestamp::whole_micros(J::LIMITS.max_runtime).map_err(|_| Error::InvalidConfig)?;
+        Ok(self.kind() == (J::DESTINATION, J::OPERATION)
+            && self.runtime == runtime
+            && self.job.as_bytes() == job.to_bytes()
+            && self.purpose == J::PURPOSE.get()
+            && self.input.as_bytes() == digest
+            && job == JobId::for_row::<J>(self.origin(), row))
+    }
+
+    pub(crate) fn question(
+        &self,
+        effect: u64,
+        landing: bool,
+    ) -> Result<worth_query_host::EffectQuestion, Error> {
+        use worth_query_host::PurposeId;
+        let authority = self.authority()?;
+        let delegation = match authority {
+            JobAuthority::Delegated { target, grant, .. } => Some((target, grant)),
+            JobAuthority::Workload(_) => None,
+        };
+        Ok(worth_query_host::EffectQuestion {
+            basis: CommitId::from_bytes(
+                self.basis
+                    .as_bytes()
+                    .try_into()
+                    .map_err(|_| Error::Corrupt)?,
+            ),
+            effect,
+            origin: self.origin(),
+            kind: self.kind(),
+            agent: authority.agent(),
+            purpose: PurposeId::new(self.purpose),
+            requester: self.requester()?,
+            requested_for: self.requested_for.map(PurposeId::new),
+            delegation,
+            transport_until: (!landing).then_some(self.expires_at.min(self.until)),
+        })
+    }
+
     pub(crate) fn origin(&self) -> BranchId {
         BranchId::new(self.origin)
     }
@@ -142,7 +214,8 @@ impl JobRun {
                 grant: entity(grant.as_bytes())?,
                 target: decode_target(target.as_bytes())?,
             },
-            _ => JobAuthority::Workload(agent),
+            (None, None) => JobAuthority::Workload(agent),
+            (Some(_), None) | (None, Some(_)) => return Err(Error::Corrupt),
         })
     }
 
@@ -158,7 +231,15 @@ impl JobRun {
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     pub(crate) fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
         self.validate_state()?;
-        if self.state == CANCELLING {
+        if worth_query_host::job_admission(
+            false,
+            true,
+            true,
+            true,
+            !self.cancelling() && !self.is_ended(),
+            true,
+        ) == worth_query_host::JobDecision::JobEnded
+        {
             return Err(Error::JobEnded);
         }
         self.require_attempt(attempt)

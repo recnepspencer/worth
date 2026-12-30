@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/reduced_over_another_group.rs:7:37
+  |
+7 |     let _ = pin.reduced::<ByPocket>(&Other::of(owner,(7,)));
+  |                 ------------------- ^^^^^^^^^^^^^^^^^^^^^^ expected `&GroupRef<Pockets>`, found `&GroupRef<Other>`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+  = note: expected reference `&GroupRef<Pockets>`
+             found reference `&GroupRef<Other>`
+note: method defined here
+ --> src/read/group.rs
+  |
+  |     pub fn reduced<R: WorthReduction>(
+  |            ^^^^^^^

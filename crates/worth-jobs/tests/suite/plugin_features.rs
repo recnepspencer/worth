@@ -49,7 +49,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
                 .executed()?
                 .0;
             worker.drain_due()?;
-            let status = w.jobs.status(job)?;
+            let status = w.jobs.status(&w.home.session(w.owner)?, job)?;
             Ok(leases
                 .try_recv()
                 .map_err(|_| format!("round {round}: {status:?}"))?)
@@ -97,7 +97,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
             .all(|g| g.target() != GrantTarget::Branch(feature)));
         assert!(matches!(
             w.complete::<SyncOrder>(&stale, order + 1, 1),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
     }
     Ok(())

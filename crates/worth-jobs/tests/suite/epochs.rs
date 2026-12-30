@@ -25,7 +25,7 @@ fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
     w.pump(&mut worker, LEASE - Duration::from_secs(1))?;
     assert!(leases.try_recv().is_err());
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 1,
             progress: Default::default()
@@ -36,7 +36,7 @@ fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
     w.pump_to_retry(&mut worker, job, Duration::from_secs(62))?;
     let second = leases.try_recv()?;
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 2,
             progress: Default::default()
@@ -52,7 +52,10 @@ fn an_expired_attempt_is_fenced_reissued_and_its_zombie_refused() -> Test {
     assert_eq!(token.attempt(), 2);
     w.jobs
         .complete_job::<super::world::Render>(token, &OUT, |d, o, _| attach(d, o))?;
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 2 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 2 }
+    );
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -80,7 +83,7 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
     );
     let effect = w.jobs.verify(&only.lease)?.effect();
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::DeadLettered { effect_id: effect }
     );
     assert_eq!(
@@ -125,7 +128,10 @@ fn a_lease_issued_before_a_crash_is_refused_after_reopen() -> Test {
     assert_eq!(token.recovery_epoch(), w.home.recovery_epoch());
     w.jobs
         .complete_job::<super::world::Render>(token, &OUT, |d, o, _| attach(d, o))?;
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 2 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 2 }
+    );
     Ok(())
 }
 
@@ -155,7 +161,10 @@ fn a_fork_dispatches_nothing_and_neither_home_admits_the_others_lease() -> Test 
         fork_leases.try_recv().is_err(),
         "an inert fork sends nothing"
     );
-    assert_eq!(forked.status(job)?, JobStatus::Pending);
+    assert_eq!(
+        forked.status(&fork.session(w.people.ana)?, job)?,
+        JobStatus::Pending
+    );
     assert!(matches!(
         forked.verify(&production.lease),
         Err(Error::LeaseRefused)
@@ -236,7 +245,7 @@ fn a_fence_landing_while_an_admission_is_drafted_refuses_that_admission() -> Tes
     assert!(matches!(result, Err(Error::LeaseExpired)), "{result:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 2,
             progress: Default::default()
@@ -264,7 +273,7 @@ fn a_lease_expiring_before_its_admission_seals_lands_nothing() -> Test {
     assert!(matches!(result, Err(Error::LeaseExpired)), "{result:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 1,
             progress: Default::default()
@@ -314,7 +323,7 @@ fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
     assert!(w.home.effects().effect(effect)?.state().is_terminal());
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 1,
             progress: Default::default()

@@ -119,6 +119,7 @@ impl<P: JobProgram> JobHost<P> {
             {
                 return Err(Error::LeaseRefused);
             }
+            d.require_effect_question(run.question(token.effect(), false)?)?;
             token.require_generation(d.require_current_effect(
                 token.effect(),
                 run.origin(),
@@ -130,6 +131,6 @@ impl<P: JobProgram> JobHost<P> {
             }
             change(run, now)
         });
-        changed.map_err(Error::of_standing)
+        changed.map_err(Error::worker_refusal)
     }
 }

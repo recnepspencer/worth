@@ -64,7 +64,13 @@ impl<P: WorthProgram> Intakes<P> {
             return Err(Error::QuorumRequired);
         }
         let publication = (self.on_land)(&self.home, publication, policy, &name, branch)?;
-        Ok(publication.land(review, approval)?)
+        publication.land(review, approval).map_err(|error| {
+            if error.closed_effect().is_some() {
+                Error::JobEnded
+            } else {
+                Error::Home(error)
+            }
+        })
     }
 
     /// Rejects intake `branch` of `policy`: `reviewer` (which must belong to

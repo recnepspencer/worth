@@ -20,7 +20,7 @@ help: the trait `Writes<T>` is implemented for `Transition`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::move_scope`
   --> src/write/rows.rs
    |
-   |     pub fn move_scope<E: WorthEntity>(
+   |     pub fn move_scope<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
    |            ---------- required by a bound in this associated function
 ...
    |         A: Writes<E>,

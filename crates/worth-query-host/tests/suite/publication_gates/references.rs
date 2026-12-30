@@ -142,7 +142,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         ))
         .unwrap();
     assert!(edit(&s, |d| d.set(w.model, Model::REVISION, 9)).is_err());
-    let pin = s.pin().unwrap().part::<Geometry>();
+    let pin = s.pin().unwrap().program_part::<Geometry>();
     for (owner, row) in [(one, first), (two, second)] {
         let broken = pin.broken_references::<Resolve, _>(owner).unwrap();
         assert_eq!(broken.len(), 1);

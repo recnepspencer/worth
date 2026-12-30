@@ -11,11 +11,11 @@ Modeled Rust paths and premises (crates/worth-relational/src):
   GroupTree.
 * crates/worth-relational/src/view/mod.rs::ReadView::disclose_commit intersects
   selected and head rights.
-  crates/worth-relational/src/schema/group.rs::install requires open sources. Class
+  crates/worth-relational/src/schema/group.rs::install checks the open key prefix. This signed instance has open leaves. Class
   inheritance therefore needs an owner grant and the child's actual edge on each
   side. The two grant functions are inputs after owner lookup, including branch
   entry.
-* crates/worth-relational/src/view/group.rs::ReadView::group_total has checked head
+* crates/worth-relational/src/view/group.rs::ReadView::reduced has checked head
   origin, same branch, rewind generation, cluster and posture. Only on that forward
   line may we model intervening edge changes as CommitExactness.run. WF and fresh
   stamps are the premises of CommitExactness.summary_exact.

@@ -22,6 +22,13 @@ fn size(n: usize) -> Result<u64, Error> {
 /// Frame a single upload for a job with packed output enabled. Keys must be
 /// strictly increasing within a pack. The host checks the union at admission.
 pub fn pack_v1(parts: &[(u64, &[u8])]) -> Result<Vec<u8>, Error> {
+    encode_pack(parts.iter().copied().map(Ok))
+}
+
+/// Check the directory and cumulative budget as each body becomes available.
+pub(crate) fn encode_pack<B: AsRef<[u8]>>(
+    parts: impl ExactSizeIterator<Item = Result<(u64, B), Error>>,
+) -> Result<Vec<u8>, Error> {
     let count = u32::try_from(parts.len()).map_err(|_| Error::FamilyTooLarge)?;
     if !kernel::pack_fits(0, 0, count) {
         return Err(Error::FamilyTooLarge);
@@ -30,7 +37,10 @@ pub fn pack_v1(parts: &[(u64, &[u8])]) -> Result<Vec<u8>, Error> {
     out.extend(count.to_le_bytes());
     let mut at = 0;
     let mut last = None;
-    for &(key, bytes) in parts {
+    let mut bodies = Vec::with_capacity(parts.len());
+    for item in parts {
+        let (key, body) = item?;
+        let bytes = body.as_ref();
         if last.is_some_and(|k| k >= key) {
             return Err(Error::PartsMismatch);
         }
@@ -42,13 +52,14 @@ pub fn pack_v1(parts: &[(u64, &[u8])]) -> Result<Vec<u8>, Error> {
         out.extend(at.to_le_bytes());
         out.extend(len.to_le_bytes());
         out.extend(content(bytes)?);
+        bodies.push(body);
         at = end;
     }
     if !kernel::pack_fits(size(out.len())? + at, size(crate::MAX_UPLOAD_BYTES)?, count) {
         return Err(Error::FamilyTooLarge);
     }
-    for &(_, bytes) in parts {
-        out.extend_from_slice(bytes);
+    for body in bodies {
+        out.extend_from_slice(body.as_ref());
     }
     Ok(out)
 }

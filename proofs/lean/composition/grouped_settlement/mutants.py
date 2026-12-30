@@ -13,9 +13,16 @@ with tempfile.TemporaryDirectory() as tmp:
     file = project / "GroupedSettlement.lean"
     source = file.read_text()
     seam = "settle n removed added owned ++ peers"
-    if source.count(seam) != 1:
-        raise SystemExit("stale publication seam")
-    for replacement in (seam, "owned ++ peers", "settle n removed added owned"):
+    claims = "settle prior gone added claims ++ next"
+    for seam, replacement in (
+        (seam, seam),
+        (seam, "owned ++ peers"),
+        (seam, "settle n removed added owned"),
+        (claims, "claims ++ next"),
+        (claims, "settle prior gone added claims"),
+    ):
+        if source.count(seam) != 1:
+            raise SystemExit("stale publication seam")
         file.write_text(source.replace(seam, replacement))
         result = subprocess.run([str(Path.home() / ".elan/bin/lake"), "build"], cwd=project,
                                 capture_output=True, text=True)

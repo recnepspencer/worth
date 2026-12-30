@@ -23,6 +23,21 @@ verus_fn! {
     }
 }
 
+// The posting follows the authored reference even while its target is
+// absent. Only a live target has an owner to validate in this head.
+verus_fn! {
+    pub(crate) fn link_endpoint<T: Copy>(authored: Option<T>, present: bool) -> (ends: (Option<T>, Option<T>));
+    ensures {
+        ends.0 == authored,
+        ends.1 == (if present { authored } else { None }),
+    }
+    body {
+        (authored, if present { authored } else { None })
+    }
+}
+
+// Components::pair tests both ends against the live mobile set. Neither
+// a retained posting nor a prescribed member is evidence of mobility.
 verus_fn! {
     pub(crate) fn conducts(active: bool, from_mobile: bool, to_mobile: bool) -> (pass: bool);
     ensures {

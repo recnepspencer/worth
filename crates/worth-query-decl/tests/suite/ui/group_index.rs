@@ -1,4 +1,4 @@
-use worth_query_decl::{EntityRef, WorthManagedIndex, WorthSchema};
+use worth_query_decl::{EntityRef, WorthGroup, WorthSchema};
 
 #[derive(WorthSchema)]
 #[worth(entity = "bank.account")]
@@ -21,19 +21,12 @@ pub struct Allocation {
     pub amount: u64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-    group_sum(account, pocket, amount), unit = "bank.cent")]
-pub struct ByPocket;
+#[derive(WorthGroup)]
+#[worth(group="bank.pockets",groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.wrong_reference", on = Allocation,
-    group_sum(other, pocket, amount), unit = "bank.cent")]
-pub struct WrongReference;
-
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.not_a_reference", on = Allocation,
-    group_sum(amount, pocket, amount), unit = "bank.cent")]
-pub struct NotAReference;
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+pub struct Total;
 
 fn main() {}

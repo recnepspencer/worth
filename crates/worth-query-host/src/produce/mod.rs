@@ -67,7 +67,7 @@ struct Registration {
     /// The exact declaration of the subject entity, which the program
     /// must declare identically.
     subject: EntityDecl,
-    group: Option<worth_query_decl::GroupDecl>,
+    group: Option<(TypeId, worth_query_decl::GroupDecl)>,
     run: Run,
     production: Production,
 }
@@ -83,6 +83,8 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
+    pub(crate) recipes: crate::schema::recipe::Recipes,
+    pub(crate) reductions: crate::schema::reduction::Registry,
     pub(crate) settlement: Arc<crate::schema::Settlement>,
     settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
@@ -93,6 +95,25 @@ pub(crate) struct ProducerRegistry {
 }
 
 impl ProducerRegistry {
+    pub(crate) fn recipe<P: 'static, W: worth_query_decl::WorthRecipe>(
+        &mut self,
+        run: impl for<'a> AsyncFn(
+                crate::RecipeContext<'a, P>,
+                W::Question,
+            )
+                -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) {
+        if self
+            .recipes
+            .insert(W::NAME, crate::schema::recipe::install::<P, W>(run))
+            .is_some()
+        {
+            self.twice.get_or_insert(W::NAME);
+        }
+    }
     /// Registers `produce` as producer `W` over subjects of type `E`. A second
     /// registration of the same producer refuses every open.
     pub(crate) fn register<W: WorthProducer, E: worth_query_decl::WorthSubject>(
@@ -122,10 +143,10 @@ impl ProducerRegistry {
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
-            let (id, owner) = if let Some(group) = E::GROUP {
+            let (id, owner) = if E::GROUP.is_some() {
                 let (owner, key, members) = reads.reads.borrow_mut().group_subject()?;
                 let id = E::bind(owner, &key).map_err(refusal)?;
-                reads.group = Some((group.name, owner, key, members));
+                reads.group = Some((TypeId::of::<E>(), owner, key, members));
                 (id, owner)
             } else {
                 let owner =
@@ -150,7 +171,7 @@ impl ProducerRegistry {
             decl: W::PRODUCER,
             producer: TypeId::of::<W>(),
             subject: E::Input::ENTITY,
-            group: E::GROUP,
+            group: E::GROUP.map(|g| (TypeId::of::<E>(), g)),
             run,
             production,
         };
@@ -269,7 +290,20 @@ impl ProducerRegistry {
             return Err(Error::ReleaseUnavailable);
         }
         let linked = fetch::links(layouts, inputs)?;
+        let reductions = program
+            .parts()
+            .reductions
+            .iter()
+            .filter(|d| {
+                decl.reduction_inputs().contains(d)
+                    || decl.read_set().contains(&d.row.name())
+                        && !decl.earlier_tables().contains(&d.row.name())
+                        && !decl.emitted().any(|name| name == d.row.name())
+            })
+            .map(|d| (d.name, (*d, aspect_id(d.name, "reduction", 0))))
+            .collect();
         let read = reads::Inputs {
+            reductions,
             labels: decl.label_fields(),
             subject: *subject,
             linked: linked.clone(),
@@ -312,16 +346,20 @@ impl ProducerRegistry {
                 IndexPlan::Ordered { .. }
                 | IndexPlan::Interval { .. }
                 | IndexPlan::Spatial { .. } => true,
-                IndexPlan::Text { .. } | IndexPlan::GroupSum { .. } => false,
+                IndexPlan::Text { .. } => false,
+                IndexPlan::Reduction { .. } => true,
             }
         };
-        let dynamic_index = read
-            .indexes
-            .values()
-            .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
+        let dynamic_index = !read.reductions.is_empty()
+            || read.indexes.values().any(|(_, i)| {
+                probeable(i) && (i.derived_input || emitted_tables.contains(&i.table))
+            });
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         use worth_relational::{EdgeDirection, Observed, Reach};
         let mut observations = Vec::new();
+        for (_, aspect) in read.reductions.values() {
+            observations.push((Observed::Index(*aspect), Reach::Settled));
+        }
         for input in decl.earlier_outputs() {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
@@ -370,7 +408,10 @@ impl ProducerRegistry {
                         | IndexPlan::Postings { aspect, .. } => {
                             observations.push((Observed::Index(aspect), reach))
                         }
-                        IndexPlan::GroupSum { .. } | IndexPlan::Text { .. } => {}
+                        IndexPlan::Text { .. } => {}
+                        IndexPlan::Reduction { aspect, .. } => {
+                            observations.push((Observed::Index(aspect), reach))
+                        }
                     }
                 }
             } else if let Some(relation) =
@@ -446,7 +487,7 @@ impl ProducerRegistry {
             }
         }
         let mut table = subject.table();
-        let group = if let Some(group) = registration.group {
+        let group = if let Some((subject_type, group)) = registration.group {
             let layout = layouts.get(&table).ok_or(Error::Undeclared { name })?;
             let Some(ClassSide::Child { via, owner }) = layout.class else {
                 return Err(Error::unsupported(
@@ -484,13 +525,17 @@ impl ProducerRegistry {
                 owner,
                 via: layout.aspect_of(via)?,
                 fields,
+                components: group
+                    .components
+                    .map(|c| lower_components(c, program, layouts, layout, owner))
+                    .transpose()?,
                 output: aspect_id(group.name, "occupancy", 0),
                 reference: aspect_id(group.name, "owner", 0),
                 key: aspect_id(group.name, "key", 0),
             };
             table = TableId::derive(group.name);
             derived = derived.observes(Observed::Aspect(inputs.key), Reach::Settled);
-            Some(inputs)
+            Some((subject_type, inputs))
         } else {
             None
         };
@@ -515,4 +560,72 @@ impl From<Error> for Unproduced {
     fn from(error: Error) -> Self {
         refusal(error)
     }
+}
+
+fn lower_components(
+    decl: worth_query_decl::ComponentDecl,
+    program: &ProgramDecl,
+    layouts: &BTreeMap<TableId, EntityLayout>,
+    member: &EntityLayout,
+    owner: TableId,
+) -> Result<worth_relational::ComponentInputs, Error> {
+    use worth_query_decl::ComponentJoin;
+    let mut inputs = worth_relational::ComponentInputs {
+        prescribed: decl
+            .prescribed
+            .map(|p| member.aspect_of(usize::from(p)))
+            .transpose()?,
+        ..Default::default()
+    };
+    for &join in decl.joins {
+        match join {
+            ComponentJoin::Relation(edge) => {
+                if !program.parts().relations.contains(&edge)
+                    || !inputs.relations.insert(edge.kind().get())
+                {
+                    return Err(Error::unsupported(
+                        edge.name(),
+                        "unknown or repeated component relation",
+                    ));
+                }
+            }
+            ComponentJoin::Link {
+                row,
+                from,
+                to,
+                participates,
+            } => {
+                let name = row.name();
+                let layout = layouts
+                    .get(&row.table())
+                    .ok_or(Error::Undeclared { name })?;
+                let Some(ClassSide::Child { via, owner: parent }) = layout.class else {
+                    return Err(Error::unsupported(
+                        name,
+                        "components require co-disclosed links",
+                    ));
+                };
+                if owner != parent
+                    || program.entity(name) != Some(&row)
+                    || inputs.links.contains_key(&row.table())
+                {
+                    return Err(Error::unsupported(
+                        name,
+                        "invalid or repeated component link",
+                    ));
+                }
+                let field = |pos| layout.aspect_of(usize::from(pos));
+                inputs.links.insert(
+                    row.table(),
+                    worth_relational::LinkInputs {
+                        via: layout.aspect_of(via)?,
+                        from: field(from)?,
+                        to: field(to)?,
+                        participates: participates.map(field).transpose()?,
+                    },
+                );
+            }
+        }
+    }
+    Ok(inputs)
 }

@@ -12,6 +12,7 @@ mod class_owner;
 mod commit_meta;
 mod diff;
 mod diff_scope;
+mod effect_line;
 mod fields;
 mod footprint;
 mod selected;
@@ -405,7 +406,12 @@ impl ReadView {
         self.disclose(|disclosure| {
             Ok(
                 match self.projected((entity, aspect), &shape, disclosure)? {
-                    DisclosedLookup::Visible(row) => Some(row),
+                    DisclosedLookup::Visible(row) => {
+                        if matches!(row.field(0), Some(worth_authz::DisclosedField::Value(_))) {
+                            self.reduction_deadlines(entity, aspect)?;
+                        }
+                        Some(row)
+                    }
                     DisclosedLookup::Hidden => None,
                 },
             )
@@ -432,5 +438,28 @@ impl ReadView {
         let key = crate::schema::GroupInputs::encode(&values)?;
         let row = self.rows().get(&group.address(owner, &key))?;
         Ok(group.prior(row.as_ref().map(|r| r.cell()), &key)?.0)
+    }
+}
+
+impl ReadView {
+    /// The member's occupied component in this disclosed root, if mobile.
+    pub fn component_of(
+        &self,
+        table: worth_id::TableId,
+        member: EntityId,
+    ) -> Result<Option<(EntityId, EntityId)>, Error> {
+        let (_, g) = self
+            .schema
+            .groups()
+            .find(|(_, g)| g.table() == table && g.row == member.table() && g.components.is_some())
+            .ok_or(Error::Schema("unknown component declaration"))?;
+        if !self.exists(member)? {
+            return Ok(None);
+        }
+        let Some(posting) = self.rows().get(&g.reverse(member))? else {
+            return Ok(None);
+        };
+        let (owner, label) = g.component_address(posting.cell())?;
+        Ok(self.exists(owner)?.then_some((owner, label)))
     }
 }

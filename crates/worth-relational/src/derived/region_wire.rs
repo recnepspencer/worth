@@ -45,7 +45,7 @@ impl WorthBinaryValue for Lane {
 
 impl WorthBinaryValue for RowRegion {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.index_read", 3)
+        TypeFingerprint::__derived_new("worth.relational.index_read", 4)
             .__derived_field("lane", Lane::FINGERPRINT)
             .__derived_field("range", KeyRange::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = Lane::MIN_WIRE_BYTES + 2;
@@ -83,6 +83,11 @@ impl WorthBinaryValue for RowRegion {
                 out.write_opaque(key, KeyRange::MAX_KEY_BYTES)?;
                 out.write(corners)
             }
+            Extent::Reduction(owner, key) => {
+                out.write_tag_u8(5);
+                out.write(owner)?;
+                out.write_opaque(key, KeyRange::MAX_KEY_BYTES)
+            }
             // Only an ordered edit asks for these, and it settles nothing.
             Extent::Every(_) | Extent::Any(_) | Extent::Grid(_) => Err(invalid()),
         }
@@ -110,6 +115,9 @@ impl WorthBinaryValue for RowRegion {
                     return Err(invalid());
                 }
                 Extent::First(range, reverse, hit)
+            }
+            5 if predecessor.is_none() && limit == u64::MAX && matches!(lane, Lane::Global(_)) => {
+                Extent::Reduction(input.read()?, input.read_opaque(KeyRange::MAX_KEY_BYTES)?)
             }
             4 => {
                 let key = input.read_opaque(KeyRange::MAX_KEY_BYTES)?;

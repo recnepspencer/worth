@@ -1,5 +1,46 @@
 # Memoized readings
 
+## Installed questions
+
+Implement `WorthQuestion` on a binary value containing every variable
+input to the recipe. Its encoded form may occupy at most 4,096 bytes.
+`about()` may name a subject and grants no access. Implement `WorthRecipe`
+on the reusable fresh producer to associate its question and rejection
+types with its existing output. Bump the producer version whenever any
+of those types or the meaning of the answer changes.
+
+Install the implementation once when opening the Home. For example, a
+summary that forwards its component's answer can use the following pattern
+when both producers have the same output and rejection types.
+
+```rust
+let builder = builder.recipe::<Summary>(
+    async |mut ctx, q| ctx.ask::<Mass>(q.component).await,
+);
+let (home, _) = builder.open()?;
+let pin = home.session(reader)?.pin()?;
+let answer = home.ask_persisted::<Summary>(&pin, question)?;
+```
+
+Use `pin.ask::<Summary>(question)?` for in-memory reuse. A preview uses
+the same validator on its candidate. In a compute job use `job.ask` to
+charge the job budget. Inside a recipe only `ctx.ask` may suspend. Read
+the pin through `ctx.row_dynamic`, `ctx.project` or `ctx.pairs_of_right`.
+Both `Answer::Answered` and `Answer::Declined` are reusable, with distinct
+digest tags. A stopped child aborts the entire settlement and discards
+staged answers.
+
+The host records each ask in order, including duplicates. Each costs two
+read units plus one per started 64 bytes of question. A crossed or evicted
+child makes its ancestors suspect. The validator checks disclosure and
+direct reads, then settles suspect children on the same pin until one
+answer changes. At that point the parent runs and chooses its remaining
+questions afresh. Equal answers still require the current children's
+witnesses and deadlines at release. The explicit stack has no callback
+depth limit. Repeating an active question refuses the cycle.
+
+## Callback readings
+
 A fresh producer names its inputs, declared tables and optional fields.
 Choose the narrowest direct reading that covers the callback's own reads.
 Include every other input that can change its answer in the recipe bytes.
@@ -117,7 +158,7 @@ witnesses and nested demands. It returns `None` above the representation
 ceiling of 65,536. Lowering admission leaves previously stored rows readable.
 `graph_retention(branches, positions)` controls the history kept for fast
 comparisons. `diff_page` bounds the comparison buffer. `producer_depth`
-counts the root call and accepts depths from 1 to 16 (default 16).
+applies to callback readings, counts the root call and accepts depths from 1 to 16 (default 16).
 `previews` and `merge_rehearsals` retain up to 8 preview roots and the
 latest settlements for up to 16 principals by default. Set either to zero
 to disable that reuse.
@@ -129,8 +170,9 @@ is the union of the original observations. Whole authored rows stay whole
 and each explicitly read output stays attached to its subject. If the
 evidence still cannot fit, the host skips retention.
 
-Stored layout 6 records selected deadline row identities before the tagged
-observations introduced in layout 5. Whole rows remain distinct from empty
+Stored layout 7 records the ordered child questions and distinguishes
+direct witnesses and deadline rows from those inherited from children.
+A durable parent is saved in the same batch as its children or later. Whole rows remain distinct from empty
 field selections. On a display hit, the host checks the selected rows for
 disclosed deadlines at the new sample. Earlier generations are skipped before
 decoding. The first new persisted demand computes and saves the answer under

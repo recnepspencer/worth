@@ -66,6 +66,7 @@ pub(crate) enum ProbeRows<'a> {
     First(&'a mut Option<EntityId>),
 }
 
+type Reduce<'a> = dyn Fn(usize, EntityId, &[u8]) -> Result<Vec<u8>, crate::Error> + 'a;
 type Probe<'a> = dyn FnMut(
         Option<EntityId>,
         SchemaAspectId,
@@ -140,6 +141,7 @@ pub struct DerivedReads<'r, 'g> {
     subject_placement: Option<Option<DirectoryRow>>,
     remote_placements: BTreeMap<EntityId, Option<DirectoryRow>>,
     position: Option<rank::Position>,
+    reduce: Option<&'r Reduce<'r>>,
     probe: Option<&'r mut Probe<'r>>,
     emitted: emission::Building,
     emission_failed: bool,
@@ -177,6 +179,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             remote_placements: BTreeMap::new(),
             position: None,
             probe: None,
+            reduce: None,
             emitted: emission::Building::default(),
             emission_failed: false,
             failure: None,
@@ -188,7 +191,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
     }
 
-    pub(crate) fn with_probe(mut self, probe: &'r mut Probe<'r>) -> Self {
+    pub(crate) fn with_probe(mut self, reduce: &'r Reduce<'r>, probe: &'r mut Probe<'r>) -> Self {
+        self.reduce = Some(reduce);
         self.probe = Some(probe);
         self
     }
@@ -439,5 +443,39 @@ impl DerivedReads<'_, '_> {
             return Err(bad());
         }
         Ok((owner, key.to_vec(), members))
+    }
+}
+
+impl DerivedReads<'_, '_> {
+    /// Observe the whole address, including a miss. Only the complete
+    /// prefix installed by a settled predecessor can answer a reduction.
+    pub fn reduced<S: worth_value::WorthSummary>(
+        &mut self,
+        aspect: SchemaAspectId,
+        owner: EntityId,
+        key: &[Value],
+    ) -> Result<S, Unproduced> {
+        use crate::regions::{Extent, Lane, RowRegion};
+        let schema = self.schema;
+        let bad = || Unproduced::refused("invalid reduction read");
+        let plan = schema.reduction(aspect).map_err(|_| bad())?;
+        if plan.fingerprint != S::FINGERPRINT.wire_tag()
+            || plan.keys != key.len()
+            || self.subject_scope()? != owner
+            || !schema.completed_before(aspect, self.output)
+        {
+            return Err(self.out_of_order());
+        }
+        for &source in &plan.sources {
+            self.admit_fields(source)?;
+        }
+        let slot = schema.group_slot(aspect).map_err(|_| bad())?;
+        let key = super::key_bytes(key).map_err(|_| bad())?;
+        let region = RowRegion::whole(Lane::Global(aspect), Extent::Reduction(owner, key.clone()));
+        let read = self.reads.region(self.source, region);
+        self.record(read)?;
+        let bytes = self.reduce.ok_or_else(bad)?(slot, owner, &key)
+            .map_err(|_| self.refuse_standing("unavailable reduction"))?;
+        worth_value::decode_admitted(&bytes, worth_value::DecodeBudget::STORED).map_err(|_| bad())
     }
 }

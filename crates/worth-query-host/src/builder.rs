@@ -149,6 +149,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             later: LaterAuthority::default(),
             program: PhantomData,
         }
+        .register_reductions()
     }
 
     /// Enrolls one active principal with exactly these root allows in the
@@ -189,15 +190,25 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         P: worth_query_decl::Contains<M>,
     {
-        bind(PartBuilder {
-            bindings: &mut self.bindings,
-            part: PhantomData,
-        });
+        bind(
+            PartBuilder {
+                bindings: &mut self.bindings,
+                part: PhantomData,
+            }
+            .register_reductions(),
+        );
         self
     }
 }
 
 registrations! {
+    // Typed declarations need no user-supplied closure. Visiting a part
+    // again shares the registry keyed by its program-wide declaration.
+    fn register_reductions(mut self) -> Self {
+        P::register_reductions(&mut self.bindings().producers.reductions);
+        self
+    }
+
     /// Settle one row per reached path. Returning None prunes the subtree.
     #[must_use]
     pub fn produce_paths<W>(
@@ -428,5 +439,27 @@ impl<P: WorthProgram> HomeBuilder<P> {
             lowered,
             site,
         )
+    }
+}
+
+registrations! {
+    /// Install the deterministic implementation of a fresh question.
+    /// Change its producer version when its meaning or its types change.
+    #[must_use]
+    pub fn recipe<W: worth_query_decl::WorthRecipe>(
+        mut self,
+        run: impl for<'a> AsyncFn(
+                crate::RecipeContext<'a, P>,
+                W::Question,
+            ) -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        P: Declares<Producer, W> + 'static,
+    {
+        self.bindings().producers.recipe::<P, W>(run);
+        self
     }
 }

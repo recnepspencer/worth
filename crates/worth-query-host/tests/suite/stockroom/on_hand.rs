@@ -1,0 +1,470 @@
+//! A warehouse's reorder signal stays public to clerks. Cost never does.
+use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
+use std::cell::Cell;
+use worth_query_decl::{
+    encode_column, worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Reduced,
+    ReductionLeaf, WorthAction, WorthBinaryValue, WorthGroup, WorthProducer, WorthReduction,
+    WorthSchema, WorthSummary,
+};
+use worth_query_host::{
+    CancellationSource, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Reading, Run,
+    Session, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.warehouse")]
+pub struct Warehouse {
+    pub reorder: i64,
+}
+#[derive(WorthSchema)]
+#[worth(entity="stock.movement",disclosed_with=Warehouse,via=warehouse)]
+pub struct Movement {
+    pub warehouse: EntityRef<Warehouse>,
+    pub bin: i64,
+    pub posted: u64,
+    pub delta: i64,
+    #[worth(valid_until)]
+    pub until: Option<worth_query_decl::Timestamp>,
+    #[worth(sensitive)]
+    pub unit_cost_cents: i64,
+}
+
+#[derive(WorthGroup)]
+#[worth(group="stock.by_bin",groups(Movement by (Movement::BIN)))]
+pub struct ByBin;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "stock.units")]
+pub struct Units(pub i64);
+
+#[derive(WorthReduction)]
+#[worth(reduction="stock.on_hand",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=ExactSum<Units>)]
+pub struct OnHand;
+
+#[derive(WorthReduction)]
+#[worth(reduction="stock.value",group=ByBin,leaf(Movement::UNIT_COST_CENTS),summary=ExactSum<i64>)]
+pub struct StockValue;
+
+// A noncommutative summary exposes both levels of the ordering contract.
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "stock.latest")]
+pub struct Latest(Option<i64>);
+impl WorthSummary for Latest {
+    const MAX_WIRE_BYTES: usize = 9;
+    fn empty() -> Self {
+        Self(None)
+    }
+    fn combine(&self, later: &Self) -> Self {
+        Self(later.0.or(self.0))
+    }
+    fn samples() -> Vec<Self> {
+        vec![Self(None), Self(Some(i64::MIN)), Self(Some(i64::MAX))]
+    }
+}
+impl ReductionLeaf<i64> for Latest {
+    fn leaf(delta: i64) -> Self {
+        Self(Some(delta))
+    }
+}
+#[derive(WorthReduction)]
+#[worth(reduction="stock.last",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=Latest)]
+pub struct Last;
+
+// Returns the price of the most recent receipt, ignoring withdrawals.
+// The second input alone must protect the whole producer output.
+impl ReductionLeaf<(i64, i64)> for Latest {
+    fn leaf((delta, price): (i64, i64)) -> Self {
+        Self((delta > 0).then_some(price))
+    }
+}
+#[derive(WorthReduction)]
+#[worth(reduction="stock.receipt_cost",group=ByBin,ordered_by=Movement::POSTED,
+        leaf(Movement::DELTA,Movement::UNIT_COST_CENTS),summary=Latest)]
+pub struct ReceiptCost;
+
+#[derive(WorthProducer)]
+#[worth(producer="stock.below",evaluation=fresh,required,reads(Warehouse),reductions(OnHand),output=bool)]
+pub struct BelowReorder;
+
+#[derive(WorthProducer)]
+#[worth(producer="stock.order",evaluation=fresh,required,reads(Warehouse),output=bool)]
+pub struct OrderNeeded;
+
+#[derive(WorthProducer)]
+#[worth(producer="stock.badge",evaluation=fresh,reads(Warehouse),output=bool)]
+pub struct ReorderBadge;
+
+#[derive(WorthProducer)]
+#[worth(producer="stock.expensive",evaluation=fresh,required,reads(Warehouse),reductions(ReceiptCost),output=bool)]
+pub struct Expensive;
+type Cost = Reduced<ExactSum<i64>>;
+#[derive(WorthProducer)]
+#[worth(producer="stock.cost",evaluation=fresh,reads(Warehouse),reductions(StockValue),output=Cost)]
+pub struct CostReading;
+
+#[derive(WorthAction)]
+#[worth(action = "stock.post", writes(Warehouse, Movement))]
+pub struct Post {}
+
+worth_query_decl::worth_part! {
+    pub struct Totals;
+    reductions:[OnHand,StockValue,Last,ReceiptCost],
+}
+worth_program! {
+    pub struct Inventory;
+    name:"stock.inventory",
+    entities:[Warehouse,Movement],
+    actions:[Post],
+    parts:[Totals],
+    producers:[BelowReorder,OrderNeeded,ReorderBadge,Expensive,CostReading],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(disk: &RamDisk, workers: usize) -> Result<Home<Inventory>, Error> {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    Ok(
+        Home::<Inventory>::builder(RamMedia::new(disk), config().workers(policy))
+            .produce::<BelowReorder, Warehouse>(|reads, owner| {
+                let total = reads.reduced::<OnHand>(&ByBin::of(owner, (7,)))?;
+                Ok(total.total().unwrap().1 < i128::from(reads.field(owner, Warehouse::REORDER)?))
+            })
+            .produce::<OrderNeeded, Warehouse>(|reads, owner| {
+                Ok(reads.produced::<BelowReorder, _>(owner)?.unwrap())
+            })
+            .produce::<Expensive, Warehouse>(|reads, owner| {
+                let latest = reads.reduced::<ReceiptCost>(&ByBin::of(owner, (7,)))?;
+                Ok(latest.0.is_some_and(|price| price > 40))
+            })
+            .open()?
+            .0,
+    )
+}
+
+fn setup(home: &Home<Inventory>) -> Result<(Session<Inventory>, EntityRef<Warehouse>), Error> {
+    let s = home.session(principal(home, "owner", OWNER))?;
+    let owner = s
+        .act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+            d.insert(Warehouse { reorder: 5 })
+        })?
+        .executed()?
+        .0;
+    Ok((s, owner))
+}
+fn insert(
+    s: &Session<Inventory>,
+    warehouse: EntityRef<Warehouse>,
+    posted: u64,
+    delta: i64,
+) -> Result<EntityRef<Movement>, Error> {
+    Ok(s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        d.insert(Movement {
+            warehouse,
+            bin: 7,
+            posted,
+            delta,
+            until: None,
+            unit_cost_cents: 50,
+        })
+    })?
+    .executed()?
+    .0)
+}
+
+#[test]
+fn rights_alone_decide_disclosure_and_hidden_edits_never_wake_a_reading() -> Result<(), Error> {
+    let home = open(&RamDisk::new(), 2)?;
+    let (s, owner) = setup(&home)?;
+    let clerk = home.session(principal(&home, "clerk", VIEWER))?;
+    let outside = home.session(entrant(&home, "outside"))?;
+    let at = ByBin::of(owner, (7,));
+    let calls = Cell::new(0);
+    let mut observations = Vec::new();
+    for count in [0, 1, 3] {
+        for n in (count / 2)..count {
+            insert(&s, owner, n, 2)?;
+        }
+        let diagnostics = home.diagnostics();
+        let before = diagnostics.reduction_reads();
+        assert_eq!(diagnostics.reading_stats().marked, 0);
+        let job = clerk.compute_job(budget(100_000, 1 << 20), CancellationSource::new().token())?;
+        let (hidden, work) = job.run(|ctx| ctx.snapshot().reduced::<StockValue>(&at))?;
+        assert_eq!(hidden, Reduced::Undisclosed);
+        observations.push((encode_column(&hidden).unwrap().into_vec(), work));
+        assert_eq!(outside.pin()?.reduced::<OnHand>(&at)?, Reduced::Undisclosed);
+        let pin = clerk.pin()?;
+        assert_eq!(
+            pin.produce::<CostReading>(Reading::for_rows(b"cost", &[owner.id()]), |c| {
+                calls.set(calls.get() + 1);
+                c.reduced::<StockValue>(&at)
+            })?,
+            Reduced::Undisclosed
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(pin.reduced::<ReceiptCost>(&at)?, Reduced::Undisclosed);
+        assert_eq!(diagnostics.reduction_reads(), before);
+        assert_eq!(pin.produced::<BelowReorder>(owner)?, Some(count < 3));
+        assert!(matches!(
+            pin.produced::<Expensive>(owner),
+            Err(Error::Withheld { .. })
+        ));
+        let expected = (0..count).fold(ExactSum::empty(), |a, _| a.combine(&ExactSum::of(2)));
+        assert_eq!(pin.reduced::<OnHand>(&at)?, Reduced::Complete(expected));
+        assert_eq!(diagnostics.reduction_reads(), before + 1);
+        let Reduced::Complete(cost) = s.pin()?.reduced::<StockValue>(&at)? else {
+            panic!("owner lost cost")
+        };
+        assert_eq!(s.pin()?.produced::<Expensive>(owner)?, Some(count > 0));
+        assert_eq!(cost.total(), Some((count, i128::from(count) * 50)));
+    }
+    assert!(observations.windows(2).all(|w| w[0] == w[1]));
+    Ok(())
+}
+
+#[test]
+fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Result<(), Error> {
+    for workers in [1, 2, 8] {
+        for reverse in [false, true] {
+            let disk = RamDisk::new();
+            let home = open(&disk, workers)?;
+            let (s, owner) = setup(&home)?;
+            let who = s.principal();
+            let at = ByBin::of(owner, (7,));
+            let moved = insert(&s, owner, 90, i64::MIN)?;
+            let deleted = insert(&s, owner, 91, i64::MAX)?;
+            assert_eq!(
+                s.pin()?.reduced::<OnHand>(&at)?,
+                Reduced::Complete(ExactSum::of(i64::MIN).combine(&ExactSum::of(i64::MAX)))
+            );
+            s.act::<Post, _>(Run::Fresh, who, None, |d| {
+                d.set(moved, Movement::BIN, 8)?;
+                d.delete(deleted)
+            })?
+            .executed()?;
+            assert_eq!(
+                s.pin()?.reduced::<OnHand>(&at)?,
+                Reduced::Complete(ExactSum::empty())
+            );
+            assert_eq!(
+                s.pin()?.reduced::<OnHand>(&ByBin::of(owner, (8,)))?,
+                Reduced::Complete(ExactSum::of(i64::MIN))
+            );
+            let branches = s.branches();
+            let side = branches.create("side")?;
+            let a = insert(&s, owner, 2, 4)?;
+            branches.switch(side)?;
+            let b = insert(&s, owner, 2, 5)?;
+            insert(&s, owner, 1, -1)?;
+            let source = if reverse {
+                MAIN
+            } else {
+                branches.switch(MAIN)?;
+                side
+            };
+            let review = branches.review(source)?;
+            branches.ref_transaction()?.land(review, None)?;
+            let check = |s: &Session<Inventory>| -> Result<(), Error> {
+                let pin = s.pin()?;
+                assert_eq!(
+                    pin.reduced::<Last>(&at)?,
+                    Reduced::Complete(Latest(Some(if a.id() > b.id() { 4 } else { 5 })))
+                );
+                assert_eq!(
+                    pin.reduced::<OnHand>(&at)?,
+                    Reduced::Complete(
+                        ExactSum::of(4)
+                            .combine(&ExactSum::of(5))
+                            .combine(&ExactSum::of(-1))
+                    )
+                );
+                assert_eq!(pin.produced::<BelowReorder>(owner)?, Some(false));
+                Ok(())
+            };
+            check(&s)?;
+            home.checkpoint()?;
+            drop(s);
+            drop(home);
+            let home = open(&disk, workers)?;
+            let s = home.session(who)?;
+            if reverse {
+                s.branches().switch(side)?;
+            }
+            check(&s)?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "stock.broken")]
+pub struct Broken(i64);
+impl WorthSummary for Broken {
+    const MAX_WIRE_BYTES: usize = 8;
+    fn empty() -> Self {
+        Self(0)
+    }
+    fn combine(&self, _: &Self) -> Self {
+        self.clone()
+    }
+    fn samples() -> Vec<Self> {
+        vec![Self(0), Self(1), Self(2)]
+    }
+}
+impl ReductionLeaf<i64> for Broken {
+    fn leaf(n: i64) -> Self {
+        Self(n)
+    }
+}
+#[derive(WorthReduction)]
+#[worth(reduction="stock.unlawful",group=ByBin,leaf(Movement::DELTA),summary=Broken)]
+pub struct Unlawful;
+worth_program! {
+    pub struct Invalid;
+    name:"stock.invalid",
+    entities:[Warehouse,Movement],
+    reductions:[Unlawful],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn open_refuses_an_unlawful_summary() {
+    assert!(matches!(
+        Home::<Invalid>::builder(RamMedia::new(&RamDisk::new()), config()).open(),
+        Err(Error::UnlawfulSummary {
+            reduction: "stock.unlawful",
+            ..
+        })
+    ));
+}
+#[test]
+fn exact_endpoints_reach_the_count_cap_then_overflow() {
+    for delta in [i64::MIN, i64::MAX] {
+        let leaf = ExactSum::<Units>::of(delta);
+        let full = (0..64).fold(ExactSum::empty(), |n, _| n.combine(&n).combine(&leaf));
+        assert_eq!(
+            full.total(),
+            Some((u64::MAX, i128::from(u64::MAX) * i128::from(delta)))
+        );
+        assert_eq!(full.combine(&leaf).total(), None);
+    }
+}
+
+#[test]
+fn equal_cost_replays_the_current_member_deadline_on_a_memo_hit() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    let entry = insert(&s, owner, 1, 5)?;
+    let at = ByBin::of(owner, (7,));
+    let mut display = s.live_display()?;
+    let calls = Cell::new(0);
+    for end in [None, Some(1_000_004), Some(1_000_002)] {
+        let until = end.map(Timestamp::from_unix_micros);
+        if until.is_some() {
+            s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+                d.set(entry, Movement::UNTIL, until)
+            })?
+            .executed()?;
+        }
+        let offer = offered(&mut display);
+        let cost = offer.shown().pin().produce::<CostReading>(
+            Reading::for_rows(b"cost", &[owner.id()]),
+            |c| {
+                calls.set(calls.get() + 1);
+                c.reduced::<StockValue>(&at)
+            },
+        )?;
+        assert_eq!(cost, Reduced::Complete(ExactSum::of(50)));
+        assert_eq!(display.accept(offer)?, Accepted::Shown);
+        assert_eq!(display.next_wake()?, until);
+    }
+    assert_eq!(calls.get(), 1);
+    Ok(())
+}
+
+#[test]
+fn equal_required_output_inherits_the_current_reduction_deadline() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let home = open(&RamDisk::new(), 2)?;
+    let (s, owner) = setup(&home)?;
+    let entry = insert(&s, owner, 1, 5)?;
+    let mut display = s.live_display()?;
+    for end in [1_000_004, 1_000_002] {
+        let until = Some(Timestamp::from_unix_micros(end));
+        s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+            d.set(entry, Movement::UNTIL, until)
+        })?
+        .executed()?;
+        let offer = offered(&mut display);
+        assert_eq!(
+            offer.shown().pin().produced::<BelowReorder>(owner)?,
+            Some(false)
+        );
+        assert_eq!(display.accept(offer)?, Accepted::Shown);
+        assert_eq!(display.next_wake()?, until);
+    }
+    Ok(())
+}
+
+fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) -> Result<(), Error> {
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        d.insert(Movement {
+            warehouse,
+            bin: 7,
+            posted: 1,
+            delta: 1,
+            until: Some(worth_query_host::Timestamp::from_unix_micros(end)),
+            unit_cost_cents: 50,
+        })
+    })?
+    .executed()?;
+    Ok(())
+}
+
+#[test]
+fn memo_hit_resolves_new_members_of_an_equal_output() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    let mut display = s.live_display()?;
+    let calls = Cell::new(0);
+    for end in [1_000_004, 1_000_002] {
+        receipt(&s, owner, end)?;
+        let offer = offered(&mut display);
+        let below = offer.shown().pin().produce::<ReorderBadge>(
+            Reading::for_rows(b"badge", &[owner.id()]),
+            |c| {
+                calls.set(calls.get() + 1);
+                Ok(c.produced::<BelowReorder, _>(owner)?.unwrap())
+            },
+        )?;
+        assert!(below);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(display.accept(offer)?, Accepted::Shown);
+        assert_eq!(display.next_wake()?, Some(Timestamp::from_unix_micros(end)));
+    }
+    Ok(())
+}
+
+#[test]
+fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    receipt(&s, owner, 1_000_002)?;
+    let mut display = s.live_display()?;
+    let offer = offered(&mut display);
+    assert_eq!(
+        offer.shown().pin().produced::<OrderNeeded>(owner)?,
+        Some(true)
+    );
+    assert_eq!(display.accept(offer)?, Accepted::Shown);
+    assert_eq!(
+        display.next_wake()?,
+        Some(Timestamp::from_unix_micros(1_000_002))
+    );
+    Ok(())
+}

@@ -115,6 +115,9 @@ impl From<worth_relational::Error> for Error {
 impl From<worth_query_decl::Error> for Error {
     fn from(error: worth_query_decl::Error) -> Self {
         match error {
+            worth_query_decl::Error::UnlawfulSummary { reduction, law } => {
+                Self::UnlawfulSummary { reduction, law }
+            }
             worth_query_decl::Error::RuleViolated { rule, message } => Self::Invariant {
                 rule,
                 message: message.into(),
@@ -132,7 +135,6 @@ impl From<worth_query_decl::Error> for Error {
             | worth_query_decl::Error::QueryRequiresIndex { .. }
             | worth_query_decl::Error::Interrupted { .. }
             | worth_query_decl::Error::RuleBinding { .. }
-            | worth_query_decl::Error::UnlawfulSummary { .. }
             | worth_query_decl::Error::Filter { .. }) => Self::Declaration(Box::new(other)),
         }
     }

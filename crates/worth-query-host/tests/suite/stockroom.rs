@@ -1,6 +1,8 @@
 //! Structural storage through the consumer facades, including an imported child.
+mod on_hand;
 mod pick_order;
 mod waves;
+mod zones;
 
 use super::fixture::{config, principal, OWNER};
 use std::sync::{

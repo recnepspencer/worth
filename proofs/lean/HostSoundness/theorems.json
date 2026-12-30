@@ -1,6 +1,13 @@
 {
-  "imports": ["FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
+  "imports": ["ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
   "theorems": [
+    {"name":"ChildCutoff.settle_eq_cold","type":"open ChildCutoff in ∀ run xs direct allowed value, Clean xs → settle run xs direct allowed = some value → allowed = true ∧ value = run (xs.map Edge.now)"},
+    {"name":"ChildCutoff.settle_asks_subset","type":"open ChildCutoff in ∀ xs, (inspect xs).1 <+: xs.filter needs"},
+    {"name":"ChildCutoff.evicted_child_is_recomputed","type":"open ChildCutoff in ∀ (e : Edge) xs, e.resident = false → (inspect (e :: xs)).1.head? = some e"},
+    {"name":"ChildCutoff.equal_revoked_never_released","type":"open ChildCutoff in ∀ run xs direct, settle run xs direct false = none"},
+    {"name":"ChildCutoff.band_vector","type":"open ChildCutoff in edits.map band = [(1,0),(3,1),(3,9)]"},
+    {"name":"ChildCutoff.switch_vector","type":"open ChildCutoff in inspect [changed,retired] = ([changed], .run)"},
+    {"name":"ChildCutoff.stopped_vector","type":"open ChildCutoff in inspect [retired] = ([retired], .abort)"},
     {"name": "FieldSelection.empty_observes_presence_only", "type": "∀ c, FieldSelection.observes FieldSelection.empty c = true ↔ c = FieldSelection.Column.presence"},
     {"name": "FieldSelection.union_covers", "type": "∀ a b c, FieldSelection.observes (FieldSelection.union a b) c = (FieldSelection.observes a c || FieldSelection.observes b c)"},
     {"name": "FieldSelection.coarsen_covers", "type": "∀ xs c, FieldSelection.coarsen xs c = true ↔ ∃ x ∈ xs, FieldSelection.observes x c = true"},

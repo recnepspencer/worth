@@ -63,6 +63,11 @@ impl Diagnostics {
         self.lowered.schema.rank_reads()
     }
 
+    /// Authorized reduction range lookups, including producer evaluations.
+    pub fn reduction_reads(&self) -> u64 {
+        self.lowered.schema.reduction_reads()
+    }
+
     /// Rows entered and visible edges consumed in bounded searches since open.
     pub fn reach_visits(&self) -> (u64, u64) {
         self.lowered.schema.reach_visits()
@@ -84,6 +89,9 @@ impl Diagnostics {
         let worth_relational::SettlementStats {
             executions,
             group_key_visits,
+            component_joins,
+            component_splits,
+            component_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,
@@ -93,6 +101,9 @@ impl Diagnostics {
         Ok(crate::ProducerStats {
             executions,
             group_key_visits,
+            component_joins,
+            component_splits,
+            component_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,

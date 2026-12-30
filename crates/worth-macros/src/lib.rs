@@ -52,9 +52,18 @@ mod evolution;
 mod field_index;
 mod fields;
 mod group;
+#[proc_macro_derive(WorthComponents, attributes(worth))]
+pub fn worth_components(input: TokenStream) -> TokenStream {
+    emit(group::components(parse_macro_input!(input as DeriveInput)))
+}
 #[proc_macro_derive(WorthGroup, attributes(worth))]
 pub fn worth_group(input: TokenStream) -> TokenStream {
     emit(group::derive(parse_macro_input!(input as DeriveInput)))
+}
+mod reduction;
+#[proc_macro_derive(WorthReduction, attributes(worth))]
+pub fn worth_reduction(input: TokenStream) -> TokenStream {
+    emit(reduction::derive(parse_macro_input!(input as DeriveInput)))
 }
 mod index;
 mod key;
@@ -82,6 +91,7 @@ mod record;
 pub fn worth_reach(input: TokenStream) -> TokenStream {
     emit(reach::derive(parse_macro_input!(input as DeriveInput)))
 }
+mod parts;
 mod schema;
 mod scheme;
 mod settled_row;

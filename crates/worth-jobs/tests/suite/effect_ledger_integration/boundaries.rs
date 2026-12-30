@@ -153,14 +153,19 @@ fn cancelling_a_send_exhausted_dead_lettered_job_refuses_and_preserves_dead_lett
     for _ in 0..16 {
         worker.drain_due()?;
         while leases.try_recv().is_ok() {}
-        if matches!(w.jobs.status(job)?, JobStatus::DeadLettered { .. }) {
+        if matches!(
+            w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+            JobStatus::DeadLettered { .. }
+        ) {
             break;
         }
         let now = w.home.clock()?;
         let wait = worker.wake_in(now).unwrap_or(Duration::from_secs(60));
         w.clock.advance(wait.max(LEASE + Duration::from_secs(1)))?;
     }
-    let JobStatus::DeadLettered { effect_id } = w.jobs.status(job)? else {
+    let JobStatus::DeadLettered { effect_id } =
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?
+    else {
         return Err("expected dead-lettered job after exhausting max_attempts".into());
     };
     let cancel = w.jobs.cancel(w.people.ana, job);
@@ -168,7 +173,10 @@ fn cancelling_a_send_exhausted_dead_lettered_job_refuses_and_preserves_dead_lett
         matches!(cancel, Err(Error::JobEnded)),
         "cancelling a dead-lettered job must fail with JobEnded, got {cancel:?}"
     );
-    assert_eq!(w.jobs.status(job)?, JobStatus::DeadLettered { effect_id });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::DeadLettered { effect_id }
+    );
     Ok(())
 }
 

@@ -45,7 +45,7 @@ impl Declarations {
                 },
             };
             hash = match *index {
-                IndexDecl::GroupSum { unit, .. } => {
+                IndexDecl::Reduction { unit, .. } => {
                     schema.group_binding(hash, position, aspect, unit)?
                 }
                 IndexDecl::Ordered { field, .. } => hash.fixed(&[0]).u64(usize_to_u64(field)),

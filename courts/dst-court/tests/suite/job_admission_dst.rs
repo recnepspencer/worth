@@ -27,6 +27,7 @@
 //! them, and a landing nobody else approved refused.
 
 mod isolation;
+mod output_families;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
@@ -249,6 +250,16 @@ fn land(w: &mut World, i: usize, approved: bool) {
         w.coverage.note("unapproved landing refused");
         return;
     }
+    let owner = w
+        .jobs
+        .iter()
+        .find(|job| job.intake == Some(intake))
+        .expect("recorded intake");
+    if !w.stands(owner) {
+        assert!(matches!(landed, Err(Error::JobEnded)), "{landed:?}");
+        w.coverage.note("withdrawn intake refused");
+        return;
+    }
     let merge_commit = landed
         .expect("an approved landing")
         .commit()
@@ -334,7 +345,10 @@ fn check(w: &mut World) {
     }
     let live = w.live.as_ref().expect("a live home");
     for (i, j) in w.jobs.iter().enumerate() {
-        let status = live.jobs.status(j.id).expect("a status");
+        let status = live
+            .jobs
+            .status(&live.home.session(w.people.clerk).expect("clerk"), j.id)
+            .expect("a status");
         let expected = match j.state {
             State::Pending => JobStatus::Pending,
             State::Running => JobStatus::Running {
@@ -368,6 +382,21 @@ fn check(w: &mut World) {
         };
         assert_eq!(status, expected, "job {i}'s status");
     }
+}
+
+#[test]
+fn revoking_a_delegation_preserves_the_landed_receipt_but_blocks_fresh_work() {
+    let mut w = World::create();
+    w.request(Kind::Delegated);
+    w.request(Kind::Delegated);
+    pump(&mut w, 1);
+    complete(&mut w, 0, 1);
+    apply(&mut w, Op::Revoke);
+    complete(&mut w, 0, 1);
+    complete(&mut w, 1, 1);
+    assert!(w.coverage.reached("same result replayed"));
+    assert!(w.coverage.reached("refused: delegation no longer stands"));
+    check(&mut w);
 }
 
 #[test]

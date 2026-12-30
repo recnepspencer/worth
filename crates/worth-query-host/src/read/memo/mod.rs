@@ -4,6 +4,7 @@
 mod answer_line;
 mod approved_case;
 pub use approved_case::{AnswerRef, CaseOutput};
+mod asked;
 mod compute;
 mod dependencies;
 mod dynamic;

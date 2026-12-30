@@ -87,6 +87,27 @@ pub(crate) fn standing(
     ))
 }
 
+/// Read immutable source bindings even after transport custody is released.
+pub(crate) fn question_inputs(
+    rows: &RowSpace,
+    effect: u64,
+    origin: BranchId,
+    kind: (u64, u64),
+) -> Result<Vec<crate::EffectInput>, Error> {
+    let row = rows
+        .get(&effect_key(effect))?
+        .ok_or(Error::EffectClosed { effect })?;
+    let record = record::decode_effect(row.cell())?;
+    let intent = record.intent();
+    if record.origin() != origin
+        || record.state().cancelled()
+        || (intent.destination, intent.operation) != kind
+    {
+        return Err(Error::EffectClosed { effect });
+    }
+    Ok(intent.payload.inputs().to_vec())
+}
+
 pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {
     effect_key(0)..=effect_key(u64::MAX)
 }

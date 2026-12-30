@@ -30,7 +30,7 @@ fn a_suspended_plugin_loses_its_token_session_lease_webhooks_and_dispatch() -> T
     };
     let around = session.act::<ErpSynced, _>(Run::Fresh, |d| land_sync(d, &ack));
     assert!(around.is_err(), "its open session is closed");
-    assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 403);
+    assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);
     w.pump(&mut worker, || {
         Ok(!matches!(
             w.shipments.status(pending)?,
@@ -50,7 +50,7 @@ fn a_suspended_plugin_loses_its_token_session_lease_webhooks_and_dispatch() -> T
         "nothing more is dispatched to it"
     );
     assert!(matches!(
-        w.desk.jobs().status(next)?,
+        w.desk.jobs().status(&w.buyer_session()?, next)?,
         JobStatus::RefusedAuthority { .. }
     ));
     assert!(w.token(&w.sync, 2).is_err(), "it is issued no new token");
