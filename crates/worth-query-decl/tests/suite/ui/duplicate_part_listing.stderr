@@ -1,0 +1,9 @@
+error[E0119]: conflicting implementations of trait `worth_query_decl::ListedIn<_, Effect>` for type `Notice`
+ --> tests/suite/ui/duplicate_part_listing.rs:6:1
+  |
+5 | worth_part! { pub struct First; effects: [Notice] }
+  | ------------------------------------------------ first implementation here
+6 | worth_part! { pub struct Second; effects: [Notice] }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `Notice`
+  |
+  = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)

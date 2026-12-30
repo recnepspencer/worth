@@ -1,0 +1,18 @@
+[package]
+name = "part-assembly"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+path = "lib.rs"
+test = false
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+worth-query-decl.workspace = true
+part-model = { path = "../model" }

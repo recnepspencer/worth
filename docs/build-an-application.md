@@ -288,6 +288,15 @@ worth_program! {
 }
 ```
 
+**Programs across crates.** Use `worth_part! { pub struct Projects; entities: [Project] }`
+in the crate that defines `Project`. A second crate can declare
+`worth_part! { pub struct Scheduling; uses: [Projects], entities: [Task] }`.
+List both in `worth_program!` with `parts: [Projects, Scheduling]` and remove
+those entities from the direct list. Each part sees its own declarations
+and the parts it names in `uses`. The program must list every dependency
+explicitly. Each declaration list follows part order, then direct items.
+The program still owns the name, version and branch authorization.
+
 **Invariants.**
 
 - `prepare_scope` names the rows the rule reads: `Scope::row`,
