@@ -29,6 +29,7 @@ pub(super) fn materialize(
     let mut waiting = settled.to_vec();
     while !waiting.is_empty() {
         let mut later = Vec::new();
+        let mut ranked = Vec::new();
         for node in &waiting {
             let Some(target) = state.target_of(*node) else {
                 continue;
@@ -98,16 +99,18 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            if declared.references()
-                && names.cohort.collect(
+            if declared.references() {
+                if let Some(batch) = names.cohort.collect(
                     tx,
                     entity,
                     declared,
                     placement,
                     (output.cell().cloned(), emitted.clone()),
-                )?
-            {
-                names.outputs.insert(aspect);
+                )? {
+                    ranked.push(batch);
+                } else {
+                    names.outputs.insert(aspect);
+                }
                 continue;
             }
             if declared.keyed() && !declared.has_children() {
@@ -115,6 +118,7 @@ pub(super) fn materialize(
             }
             outputs.push((entity, placement, aspect, output.cell().cloned()));
         }
+        names.write_batches(tx, ranked, &mut outputs, work)?;
         if later.len() == waiting.len() {
             break;
         }

@@ -29,6 +29,10 @@ pub struct Raise;
 #[worth(action = "assembly.edit", writes(Frame, Member))]
 pub struct Edit {}
 
+#[derive(WorthNamingScheme)]
+#[worth(scheme="assembly.stud_names", entity=Stud, role=Role, split(Side=Side))]
+pub struct AssemblyNames;
+
 worth_program! {
     pub struct Assembly;
     name:"assembly.frame",
@@ -37,6 +41,7 @@ worth_program! {
     actions:[Edit],
     producers:[Layout,Raise],
     queries:[Studs,Pegs],
+    naming:[AssemblyNames],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -160,5 +165,77 @@ pub(super) fn move_peg(length: u64) -> Observation {
         notes: 0,
         bookmarks: 0,
         bound: stud.frame == pin.get(first).unwrap().unwrap().frame,
+    }
+}
+
+#[test]
+fn a_later_rank_can_refill_an_earlier_ranks_split_parent() {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout, Member>(|r, id, rows| {
+            let rank = r.field(id, Member::POSITION)?;
+            let step = r.field(id, Member::BIAS)?;
+            let parent = PlanKey::word("parent");
+            match (rank, step) {
+                (0, 0) => {
+                    let row = rows.put(parent, NewStud { position: 0 })?;
+                    rows.name(row, NamePlan::birth::<AssemblyNames>(&parent))?;
+                }
+                (0, 1) => {
+                    for (index, key) in [(1, "left"), (2, "right")] {
+                        let row = rows.put(PlanKey::word(key), NewStud { position: index })?;
+                        rows.name(
+                            row,
+                            NamePlan::split::<AssemblyNames, _>(parent, Role::Side, Side { index }),
+                        )?;
+                    }
+                }
+                (1, 1) => {
+                    rows.put(parent, NewStud { position: 0 })?;
+                }
+                _ => {}
+            }
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (members, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            let member = |position| Member {
+                frame,
+                position,
+                plan: text(""),
+                pegs: text(""),
+                host: None,
+                after: None,
+                bias: 0,
+            };
+            Ok([d.insert(member(0))?, d.insert(member(1))?])
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = s.pin().unwrap();
+    let parent = before.query(Studs).unwrap().rows()[0].id().unwrap();
+    assert!(before.name_of(parent.id()).unwrap().is_some());
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        for member in members {
+            d.set(member, Member::BIAS, 1)?;
+        }
+        Ok(())
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let after = s.pin().unwrap();
+    let studs = after.query(Studs).unwrap();
+    assert_eq!(studs.rows().len(), 3);
+    for (i, row) in studs.rows().iter().enumerate() {
+        let id = row.id().unwrap();
+        assert_ne!(id, parent);
+        assert_eq!(after.name_of(id.id()).unwrap().is_some(), i != 0);
     }
 }

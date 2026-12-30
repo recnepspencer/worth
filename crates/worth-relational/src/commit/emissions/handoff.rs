@@ -147,7 +147,7 @@ impl Pending {
                 prior.values().copied().find(|id| {
                     crate::kernel::sibling_handoff(
                         self.withdrawn(id),
-                        self.cohort.keepers.contains(id),
+                        self.cohort.reserved.contains(id),
                     )
                 })
             } else {

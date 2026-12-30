@@ -443,29 +443,12 @@ impl Pool {
         (settled, kept): (&Settled, &BTreeSet<PersistentNameId>),
     ) -> Result<Lineage, Error> {
         let named = held(tx, id)?.is_some();
-        let needs: Vec<_> = match plan {
-            PlannedName::Birth(spec) => {
-                let wait = !named && !kept.is_empty() && kept.contains(&birth_name(spec));
-                return Ok((wait, Vec::new()));
-            }
-            PlannedName::Retire => return Ok((false, Vec::new())),
-            PlannedName::Split(..) | PlannedName::Merge(_) if named => {
-                return Ok((false, Vec::new()));
-            }
-            PlannedName::Split(..) | PlannedName::Merge(_) => plan.parents(local.0),
-            PlannedName::MergeKeeping(keeper, absorbed) => {
-                let stood = settled.get(&id).map(|stood| &stood.merge);
-                if named
-                    && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)))
-                {
-                    return Ok((false, Vec::new()));
-                }
-                let keeps = (!named).then(|| (local.0, keeper.clone()));
-                (absorbed.iter().map(|key| (local.0, key.clone())))
-                    .chain(keeps)
-                    .collect()
-            }
-        };
+        if let PlannedName::Birth(spec) = plan {
+            let wait = !named && !kept.is_empty() && kept.contains(&birth_name(spec));
+            return Ok((wait, Vec::new()));
+        }
+        let stood = settled.get(&id).map(|stood| &stood.merge);
+        let needs = super::names::needed(local, plan, named, stood);
         let priors: Vec<_> = needs
             .iter()
             .filter_map(|key| self.prior(subject, key).ok())

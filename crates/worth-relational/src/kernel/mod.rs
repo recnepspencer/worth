@@ -37,8 +37,8 @@ mod split_lineage;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use cohort_close::{
-    after_close, contested_claim, first_pending, handoff_waits, pool_waits, sibling_handoff,
-    CloseStep,
+    after_close, consumes_input, contested_claim, first_pending, handoff_waits, pool_waits,
+    prior_source, sibling_handoff, CloseStep, PlanInput, PriorSource,
 };
 pub(crate) use deadline::deadline_meet;
 pub use idempotency::ReconcileOutcome;

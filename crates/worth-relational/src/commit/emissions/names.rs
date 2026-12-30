@@ -6,6 +6,7 @@
 use super::import::Remap;
 use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
+use crate::kernel::{consumes_input, prior_source, PlanInput, PriorSource};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
     NamingBatch, OfEntity, PersistentName,
@@ -35,6 +36,56 @@ pub(super) fn keeper_slot<B>(local: &Local, plan: &PlannedName<B>) -> Option<Loc
         return None;
     };
     absorbed.is_empty().then(|| (local.0, key.clone()))
+}
+
+pub(super) fn inputs<B>(
+    tx: &mut Tx,
+    local: &Local,
+    plan: &PlannedName<B>,
+    id: Option<EntityId>,
+    settled: &Settled,
+) -> Result<Vec<Local>, Error> {
+    if matches!(plan, PlannedName::Birth(_) | PlannedName::Retire) {
+        return Ok(Vec::new());
+    }
+    let named = id.map(|id| held(tx, id)).transpose()?.flatten().is_some();
+    let stood = id.and_then(|id| settled.get(&id)).map(|s| &s.merge);
+    Ok(needed(local, plan, named, stood))
+}
+
+/// Inputs still needed from the departure pool. A standing split side
+/// or merged output already has its name. A keeper can absorb more rows
+/// in place, so its recorded merge must match before we skip its inputs.
+pub(super) fn needed<B>(
+    local: &Local,
+    plan: &PlannedName<B>,
+    named: bool,
+    stood: Option<&KeptMerge>,
+) -> Vec<Local> {
+    let mut needs = Vec::new();
+    let mut take = |role, key: &InlineBytes, settled| {
+        if consumes_input(role, named, settled) {
+            needs.push((local.0, key.clone()));
+        }
+    };
+    match plan {
+        PlannedName::Birth(_) | PlannedName::Retire => {}
+        PlannedName::Split(parent, _) => take(PlanInput::SplitParent, parent, named),
+        PlannedName::Merge(keys) => {
+            for key in keys {
+                take(PlanInput::MergeParent, key, named);
+            }
+        }
+        PlannedName::MergeKeeping(keeper, absorbed) => {
+            let settled =
+                named && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)));
+            take(PlanInput::Keeper, keeper, settled);
+            for key in absorbed {
+                take(PlanInput::Absorbed, key, settled);
+            }
+        }
+    }
+    needs
 }
 
 /// A split needs at least two sides with pairwise distinct labels.
@@ -190,8 +241,14 @@ impl Pool {
 
     pub(super) fn prior(&self, subject: EntityId, prior: &Local) -> Result<EntityId, Error> {
         let held = (self.departing.get(prior)).ok_or(Error::Naming("missing prior key"))?;
-        let only = held.values().next().filter(|_| held.len() == 1);
-        (held.get(&subject).or(only).copied()).ok_or(Error::Naming("ambiguous prior key"))
+        let own = held.get(&subject);
+        match prior_source(own.is_some(), held.len()) {
+            PriorSource::Own => own,
+            PriorSource::Sole => held.values().next(),
+            PriorSource::Ambiguous => None,
+        }
+        .copied()
+        .ok_or(Error::Naming("ambiguous prior key"))
     }
 
     /// Merges the rows one kept name joins, and answers what that settles. A

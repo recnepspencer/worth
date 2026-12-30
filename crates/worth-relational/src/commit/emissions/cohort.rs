@@ -13,7 +13,7 @@ use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 #[derive(Clone)]
-struct Batch {
+pub(in crate::commit) struct Batch {
     owner: EntityId,
     at: DirectoryRow,
     output: Option<StoredCell>,
@@ -28,13 +28,13 @@ pub(in crate::commit) struct Cohort {
     ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
     pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
-    /// A sibling may refill a released key, but the keeper moves with its writer.
-    pub(super) keepers: BTreeSet<EntityId>,
+    /// A released key may be refilled while its row still supplies a name.
+    pub(super) reserved: BTreeSet<EntityId>,
     refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Error>,
 }
 
 impl Cohort {
-    /// Returns whether the writer must also defer its rows and scalar.
+    /// Ranked writers publish together in this wave. Others wait for close.
     pub(in crate::commit) fn collect(
         &mut self,
         tx: &mut Tx,
@@ -42,24 +42,20 @@ impl Cohort {
         decl: &super::DerivedDecl,
         at: DirectoryRow,
         (output, rows): (Option<StoredCell>, Emissions),
-    ) -> Result<bool, Error> {
-        let owner = owner_of(tx, subject)?;
-        let ranked = matches!(decl.order, super::Order::Ranked { .. });
-        let sets = if ranked {
-            &mut self.ranked
-        } else {
-            &mut self.batches
+    ) -> Result<Option<(RowKey, Batch)>, Error> {
+        let writer = ownership(subject, decl.output());
+        let batch = Batch {
+            owner: owner_of(tx, subject)?,
+            at,
+            output,
+            rows,
         };
-        sets.insert(
-            ownership(subject, decl.output()),
-            Batch {
-                owner,
-                at,
-                output,
-                rows,
-            },
-        );
-        Ok(!ranked)
+        if matches!(decl.order, super::Order::Ranked { .. }) {
+            Ok(Some((writer, batch)))
+        } else {
+            self.batches.insert(writer, batch);
+            Ok(None)
+        }
     }
 
     pub(super) fn cancel(&mut self, writer: RowKey) {
@@ -332,26 +328,6 @@ impl Cohort {
             return Ok(false);
         }
         self.ranked.retain(|writer, batch| running(writer, batch));
-        for (&writer, batch) in &self.batches {
-            for (local, child) in super::slots(tx, writer, &mut names.settled)? {
-                if !batch.rows.rows.contains_key(&local) {
-                    names.depart(tx, writer, local, child)?;
-                }
-            }
-            // Writers can refill one another's vacated keys. Reserve all
-            // departing keepers before any writer starts claiming rows.
-            for (local, plan) in batch.rows.names.iter() {
-                if index.is_multiple_of(1024) {
-                    work.checkpoint()?;
-                }
-                index += 1;
-                if let Some(prior) = super::names::keeper_slot(local, plan)
-                    && let Some(child) = names.departing_keeper(writer, batch.owner, &prior)
-                {
-                    self.keepers.insert(child);
-                }
-            }
-        }
         Ok(true)
     }
 
@@ -433,13 +409,111 @@ impl Cohort {
 }
 
 impl Pending {
+    /// Release every address first. Only then can a plan see a sole
+    /// departing holder supplied by a writer later in this wave.
+    fn reserve_inputs(
+        &mut self,
+        tx: &mut Tx,
+        batches: &[(RowKey, Batch)],
+        work: &Work,
+    ) -> Result<(), Error> {
+        let mut standing = BTreeMap::new();
+        let mut replacing = BTreeSet::new();
+        for (writer, batch) in batches {
+            replacing.insert(*writer);
+            for (local, child) in super::slots(tx, *writer, &mut self.settled)? {
+                if !batch.rows.rows.contains_key(&local) {
+                    self.depart(tx, *writer, local, child)?;
+                } else if batch.rows.names.contains_key(&local) {
+                    standing.insert((*writer, local), child);
+                }
+            }
+        }
+
+        let mut visited = BTreeSet::new();
+        let mut index = 0usize;
+        for (writer, batch) in batches {
+            let key = (writer.aspect(), batch.owner);
+            let Some(pool) = self.pools.get(&key) else {
+                continue;
+            };
+            if pool.departing.is_empty() {
+                continue;
+            }
+            let mut reserve = |subject, needs: Vec<super::Local>| -> Result<(), Error> {
+                for prior in needs {
+                    if index.is_multiple_of(1024) {
+                        work.checkpoint()?;
+                    }
+                    index += 1;
+                    // Missing or ambiguous inputs remain for ordinary name
+                    // settlement, which may still receive another writer.
+                    if let Ok(child) = pool.prior(subject, &prior) {
+                        self.cohort.reserved.insert(child);
+                    }
+                }
+                Ok(())
+            };
+            for (local, plan) in batch.rows.names.iter() {
+                let id = standing.get(&(*writer, local.clone())).copied();
+                let needs = super::names::inputs(tx, local, plan, id, &self.settled)?;
+                reserve(writer.entity(), needs)?;
+            }
+            // A previous rank can still be waiting for other split sides
+            // or a parent. Its plans must survive this wave's refills too.
+            if visited.insert(key) {
+                for (&subject, set) in &pool.plans {
+                    if replacing.contains(&ownership(subject, key.0)) {
+                        continue;
+                    }
+                    for (local, plan) in &set.plans {
+                        let id = set.rows.get(local).copied();
+                        let needs = super::names::inputs(tx, local, plan, id, &self.settled)?;
+                        reserve(subject, needs)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::commit) fn write_batches(
+        &mut self,
+        tx: &mut Tx,
+        batches: Vec<(RowKey, Batch)>,
+        outputs: &mut Vec<Held>,
+        work: &Work,
+    ) -> Result<(), Error> {
+        if batches.is_empty() {
+            return Ok(());
+        }
+        self.reserve_inputs(tx, &batches, work)?;
+        let schema = tx.schema.clone();
+        for (writer, mut batch) in batches {
+            let (_, decl) = schema
+                .producer(writer.aspect())
+                .ok_or(Error::Corrupt("missing emitter"))?;
+            materialize(tx, decl, writer.entity(), batch.at, &batch.rows, self)?;
+            outputs.push((
+                writer.entity(),
+                batch.at,
+                writer.aspect(),
+                batch.output.take(),
+            ));
+            if matches!(decl.order, super::Order::Ranked { .. }) {
+                self.cohort.ranked.insert(writer, batch);
+            }
+        }
+        self.cohort.reserved.clear();
+        Ok(())
+    }
+
     pub(in crate::commit) fn close(
         &mut self,
         tx: &mut Tx,
         boundary: &Boundary,
         work: &Work,
     ) -> Result<(), Error> {
-        let schema = tx.schema.clone();
         let mut cohort = std::mem::take(&mut self.cohort);
         // Other groups may still have unfinished suppliers. Their scalars,
         // claims and rows must remain frozen until their own boundary.
@@ -458,14 +532,7 @@ impl Pending {
         batches.sort_by_key(|(w, b)| (b.at.scope, b.owner, w.aspect(), w.entity()));
         self.cohort = cohort;
         let mut outputs = Vec::with_capacity(batches.len());
-        for (writer, batch) in batches {
-            let (_, decl) = schema
-                .producer(writer.aspect())
-                .ok_or(Error::Corrupt("missing emitter"))?;
-            materialize(tx, decl, writer.entity(), batch.at, &batch.rows, self)?;
-            outputs.push((writer.entity(), batch.at, writer.aspect(), batch.output));
-        }
-        self.cohort.keepers.clear();
+        self.write_batches(tx, batches, &mut outputs, work)?;
         erase_unclaimed(tx, self)?;
         self.settle(tx, boundary)?;
         self.cohort.take_claims(tx)?;

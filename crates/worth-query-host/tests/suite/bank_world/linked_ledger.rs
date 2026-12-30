@@ -4,7 +4,8 @@ use crate::suite::lean_vectors::{definition, items, numbers};
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, ReferenceBreach, Run};
 
@@ -548,7 +549,7 @@ pub enum Role {
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "ledger.names", entity = Entry, role = Role)]
+#[worth(scheme = "ledger.names", entity = Entry, role = Role, split(Entry=Side))]
 pub struct Names;
 
 worth_program! {
@@ -749,4 +750,196 @@ fn a_sibling_cannot_take_the_keeper_of_a_renamed_entry() {
 #[test]
 fn two_keepers_can_refill_each_others_vacated_keys() {
     check_both_orders(true);
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace="ledger.side", role=Role)]
+pub struct Side {
+    key: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Absorb,
+    Merge,
+    Split,
+    Transfer,
+}
+
+fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
+    // A consumes a prior, B refills its address, C supplies the cross-writer
+    // prior. On a second edit C takes B's row while A repeats the same plan.
+    let refilled = match change {
+        Change::Absorb | Change::Merge => 3,
+        Change::Split | Change::Transfer => 1,
+    };
+    let result = if change == Change::Absorb { 1 } else { 2 };
+    let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<PostInvoice, Invoice>(move |reads, invoice, rows| {
+            let writer = reads.field(invoice, Invoice::NUMBER)?;
+            let step = reads.field(invoice, Invoice::CENTS)?;
+            let mut emit = |key, plan| {
+                let payment = rows.target::<Settlement>(Number(7))?.into();
+                let entry = rows.put(
+                    Number(key),
+                    NewEntry {
+                        cents: key,
+                        payment,
+                    },
+                )?;
+                if let Some(plan) = plan {
+                    rows.name(entry, plan)
+                } else {
+                    Ok(())
+                }
+            };
+            let birth = |n| Some(NamePlan::birth::<Names>(&Number(n)));
+            match (writer, step) {
+                (1, 0) if change != Change::Transfer => {
+                    emit(1, birth(1))?;
+                    if refilled == 3 {
+                        emit(3, birth(3))?;
+                    }
+                }
+                (3, 0) if change == Change::Transfer => emit(1, birth(1))?,
+                (2, 0) => emit(5, None)?,
+                (2, 1) | (3, 2) => emit(refilled, None)?,
+                (1, 1 | 2) => match change {
+                    Change::Absorb => {
+                        emit(1, Some(NamePlan::merge_keeping(Number(1), &[Number(3)])))?
+                    }
+                    Change::Merge => emit(2, Some(NamePlan::merge(&[Number(1), Number(3)])))?,
+                    Change::Split => {
+                        for key in [2, 4] {
+                            emit(
+                                key,
+                                Some(NamePlan::split::<Names, _>(
+                                    Number(1),
+                                    Role::Entry,
+                                    Side { key },
+                                )),
+                            )?;
+                        }
+                    }
+                    Change::Transfer => emit(2, Some(NamePlan::merge_keeping(Number(1), &[])))?,
+                },
+                _ => {}
+            }
+            Ok(step)
+        })
+        .produce_rows::<PostPayment, Payment>(|reads, payment, rows| {
+            let key = reads.field(payment, Payment::NUMBER)?;
+            let entry = rows.target::<Entry>(Number(key))?.into();
+            rows.put(Number(7), NewSettlement { entry })?;
+            Ok(key)
+        })
+        .open()
+        .unwrap();
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who)?;
+    let ((writers, payment), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            let mut writers = Vec::new();
+            for number in order {
+                writers.push(d.insert(Invoice {
+                    book,
+                    number,
+                    cents: 0,
+                })?);
+            }
+            let payment = d.insert(Payment {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            Ok((writers, payment))
+        })
+        .and_then(Acted::executed)?;
+    let entries = || {
+        let view = s.pin().unwrap();
+        view.query(Entries)
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|row| {
+                let id = row.id().unwrap();
+                (view.row(id).unwrap().cents, id)
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let opening = entries();
+    let name = s.pin()?.name_of(opening[&1].id())?.unwrap();
+    let advance = |step| {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            for &writer in &writers {
+                d.set(writer, Invoice::CENTS, step)?;
+            }
+            d.set(payment, Payment::NUMBER, result)
+        })
+        .and_then(Acted::executed)
+    };
+    advance(1)?;
+    let current = entries();
+    let arrival = current[&refilled];
+    assert!(!opening.values().any(|&id| id == arrival));
+    let after = s.pin()?;
+    assert_eq!(after.name_of(arrival.id())?, None);
+    assert_eq!(
+        after.row(after.row(arrival)?.payment)?.entry,
+        current[&result]
+    );
+    let kept = after.name_of(current[&result].id())?.unwrap();
+    match change {
+        Change::Absorb => {
+            assert_eq!(opening[&1], current[&1]);
+            assert_eq!(name, kept);
+        }
+        Change::Transfer => assert_eq!(name, kept),
+        Change::Merge => assert_ne!(name, kept),
+        Change::Split => {
+            assert_ne!(name, kept);
+            assert_ne!(after.name_of(current[&4].id())?.unwrap(), kept);
+        }
+    }
+    advance(2)?;
+    assert_eq!(
+        entries(),
+        current,
+        "a settled plan must allow ordinary handoff"
+    );
+    Ok(())
+}
+
+fn check_refills(change: Change) {
+    let cases = [
+        [1, 2, 3],
+        [3, 2, 1],
+        [2, 1, 3],
+        [3, 1, 2],
+        [1, 3, 2],
+        [2, 3, 1],
+    ]
+    .map(|order| (order, consume_and_refill(change, order)));
+    assert!(cases.iter().all(|(_, r)| r.is_ok()), "{cases:?}");
+}
+
+#[test]
+fn a_sibling_can_refill_an_absorbed_key() {
+    check_refills(Change::Absorb);
+}
+
+#[test]
+fn a_sibling_can_refill_a_merge_parent() {
+    check_refills(Change::Merge);
+}
+
+#[test]
+fn a_sibling_can_refill_a_split_parent() {
+    check_refills(Change::Split);
+}
+
+#[test]
+fn a_sibling_can_refill_a_keeper_supplied_by_another_writer() {
+    check_refills(Change::Transfer);
 }
