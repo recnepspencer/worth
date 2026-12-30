@@ -80,6 +80,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::BranchPinned(_)
             | Rel::MainBranch
             | Rel::MergeConflicts { .. }
+            | Rel::AskedThenChanged
             | Rel::StalePlan
             | Rel::ActionPlanSpent
             | Rel::MergePlanChanged

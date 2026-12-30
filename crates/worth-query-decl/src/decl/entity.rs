@@ -161,6 +161,7 @@ pub struct EntityDecl {
     deadline: Option<(u16, &'static str)>,
     structural: bool,
     witnessed: bool,
+    answers: Option<&'static str>,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
     freeze: Option<FrozenWhen>,
@@ -212,6 +213,7 @@ impl EntityDecl {
             deadline: None,
             structural: false,
             witnessed: false,
+            answers: None,
             isolated: false,
             disclosed: None,
             freeze: None,
@@ -236,6 +238,31 @@ impl EntityDecl {
     }
     pub const fn emission_key(&self) -> Option<(crate::KeyDecl, bool)> {
         self.key
+    }
+
+    #[doc(hidden)]
+    pub const fn __answers<Q: crate::WorthProducer, S: WorthEntity>(mut self) -> Self {
+        let question = Q::PRODUCER;
+        assert!(
+            matches!(question.evaluation(), crate::Evaluation::Fresh)
+                && !question.requires_fresh_occurrence(),
+            "answers require a reusable fresh producer"
+        );
+        assert!(
+            matches!(S::ENTITY.scope(), RowScope::Branch),
+            "answer subjects live on a branch"
+        );
+        assert!(
+            question.reads_row(S::ROW_NAME),
+            "the question must declare its subject in reads(...)"
+        );
+        self.answers = Some(question.name());
+        self.witnessed()
+    }
+
+    /// The producer whose evidence this witnessed entity stores.
+    pub const fn answers(&self) -> Option<&'static str> {
+        self.answers
     }
 
     /// Each authored row is disclosed through all of its witnesses.

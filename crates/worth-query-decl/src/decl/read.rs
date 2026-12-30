@@ -54,20 +54,47 @@ impl Read {
         false
     }
 
-    pub(crate) fn add_rows(self, rows: &mut Vec<&'static str>) {
+    /// The rows this input observes. An included set names its own.
+    const fn rows(self) -> [Option<&'static str>; 3] {
         match self {
-            Self::Field(f) | Self::Earlier(f) | Self::Evaluates(f) => rows.push(f.row()),
+            Self::Field(f) | Self::Earlier(f) | Self::Evaluates(f) => [Some(f.row()), None, None],
             Self::Outgoing(r) | Self::Incoming(r) | Self::Predecessor(r) | Self::Disputes(r) => {
-                rows.extend([r.name(), r.from(), r.to()])
+                [Some(r.name()), Some(r.from()), Some(r.to())]
             }
-            Self::Uses(_, row) | Self::UsesEarlier(_, row) => rows.push(row),
-            Self::Probes(i) | Self::ProbesEarlier(i) => rows.push(i.on()),
-            Self::Names(s) => rows.push(s.entity()),
-            Self::Reaches(r) => rows.push(r.over().name()),
-            Self::Rank(rank, owner) => rows.extend([rank.row(), owner.row()]),
-            Self::Linked(l) => rows.push(l.relation().from()),
+            Self::Uses(_, row) | Self::UsesEarlier(_, row) => [Some(row), None, None],
+            Self::Probes(i) | Self::ProbesEarlier(i) => [Some(i.on()), None, None],
+            Self::Names(s) => [Some(s.entity()), None, None],
+            Self::Reaches(r) => [Some(r.over().name()), None, None],
+            Self::Rank(rank, owner) => [Some(rank.row()), Some(owner.row()), None],
+            Self::Linked(l) => [Some(l.relation().from()), None, None],
             // A fold supplies its summary, never the rows beneath it.
-            Self::Includes(_) | Self::Departing(_) | Self::Reduces(_) => (),
+            Self::Includes(_) | Self::Departing(_) | Self::Reduces(_) => [None; 3],
         }
+    }
+
+    pub(crate) fn add_rows(self, rows: &mut Vec<&'static str>) {
+        rows.extend(self.rows().into_iter().flatten());
+    }
+
+    pub(crate) const fn contains_row(mut reads: &[Self], row: &str) -> bool {
+        while let [read, tail @ ..] = reads {
+            if let Self::Includes(inputs) = read
+                && Self::contains_row(inputs, row)
+            {
+                return true;
+            }
+            let rows = read.rows();
+            let mut rows = rows.as_slice();
+            while let [name, rest @ ..] = rows {
+                if let Some(name) = name
+                    && crate::names::same_name(name, row)
+                {
+                    return true;
+                }
+                rows = rest;
+            }
+            reads = tail;
+        }
+        false
     }
 }

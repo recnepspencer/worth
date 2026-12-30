@@ -34,9 +34,12 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 143] = [
+const CHECK_ONLY_UI_FILES: [&str; 146] = [
     "leaf_field_of_another_row.rs",
     "reduced_over_another_group.rs",
+    "answer_authority.rs",
+    "answer_subject.rs",
+    "spatial_box_of_four_axes.rs",
     "summary_without_eq.rs",
     "producer_current_as_earlier.rs",
     "producer_earlier_as_current.rs",

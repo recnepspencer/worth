@@ -431,6 +431,16 @@ impl ProducerDecl {
         inputs
     }
 
+    /// Whether [`Self::read_set`] names `row`, decided at compile time.
+    pub(crate) const fn reads_row(&self, row: &str) -> bool {
+        if let Some(subject) = self.subject
+            && crate::names::same_name(subject.name(), row)
+        {
+            return true;
+        }
+        Read::contains_row(self.reads, row)
+    }
+
     pub fn read_set(&self) -> Vec<&'static str> {
         let mut rows = Vec::new();
         if let Some(subject) = self.subject {

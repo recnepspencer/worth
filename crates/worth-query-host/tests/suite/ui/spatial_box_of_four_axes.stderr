@@ -1,0 +1,67 @@
+error[E0080]: evaluation panicked: a SpatialBox has 1, 2 or 3 axes
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `worth_query_decl::SpatialBox::<4>::AXES` failed here
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |         assert!(D >= 1 && D <= 3, "a SpatialBox has 1, 2 or 3 axes");
+  |         ------------------------------------------------------------ in this macro invocation
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |     const SHAPE: FieldShape = FieldShape::atomic().spatial(Self::AXES);
+  |                                                            ^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:3:10
+  |
+3 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |         .__derived_variant(u16::from_le_bytes([Self::AXES, 0]), "axes")
+  |                                                ^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
+  |                                       ^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/row/field_ref.rs
+  |
+  |             matches!(declared, Some(field) if field.identity().identity_tag() == T::IDENTITY.identity_tag()),
+  |                                                                                  ^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:74
+  |
+8 | #[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
+  |                                                                          ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
+  |
+  |             shape: T::SHAPE,
+  |                    ^^^^^^^^
+
+note: erroneous constant encountered
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:7:10
+  |
+7 | #[derive(WorthProducer)]
+  |          ^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:91
+  |
+8 | #[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::AREA), memo(Lot::AREA))]
+  |                                                                                           ^^^^^^^^^

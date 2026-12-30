@@ -107,6 +107,10 @@ fn field_aspect(
     }
 }
 
+pub(crate) fn answer_aspect(name: &str) -> SchemaAspectId {
+    aspect_id(name, "answer", 0)
+}
+
 impl EntityLayout {
     /// Admits `R`, a typed row standing for this entity: it names this
     /// entity's table and its fields, which its field references check
@@ -246,6 +250,14 @@ impl EntityLayout {
         let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
         let (mut layout, mut aspects) =
             Self::fields_of(program, (name, table), fields, decl.is_partition_isolated())?;
+        if decl.answers().is_some() {
+            // No field address, projection or row decoder for the payload.
+            aspects.push(AspectDecl::field(
+                answer_aspect(name),
+                table,
+                FieldPolicy::Open,
+            ));
+        }
         let owner = decl.owner().map(|_| Owner {
             relation: name_id("owned", name),
             aspect: aspect_id(name, "owner", 0),

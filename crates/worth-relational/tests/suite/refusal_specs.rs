@@ -95,6 +95,7 @@ every_variant! {
     Error::BranchPinned(_) => Error::BranchPinned(BranchId::new(2)),
     Error::MainBranch => Error::MainBranch,
     Error::MergeConflicts { .. } => Error::MergeConflicts { conflicts: 2 },
+    Error::AskedThenChanged => Error::AskedThenChanged,
     Error::StalePlan => Error::StalePlan,
     Error::ActionPlanSpent => Error::ActionPlanSpent,
     Error::MergePlanChanged => Error::MergePlanChanged,
@@ -185,6 +186,7 @@ fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
         "REL_IDENTIFIED_EDGE",
         "REL_STILL_REFERENCED",
         "REL_MERGE_CONFLICTS",
+        "REL_ASKED_THEN_CHANGED",
         "REL_GATE_REFUSED",
         "AUTHZ_SECRET_FIELD_NOT_INDEXABLE",
     ] {

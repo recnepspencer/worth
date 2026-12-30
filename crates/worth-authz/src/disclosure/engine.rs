@@ -255,6 +255,25 @@ impl DisclosureReads {
             .collect()
     }
 
+    /// Ordinary rows also become witnesses when an answer leaves the
+    /// audience it was computed for. A partition summary or a cross-branch
+    /// observation cannot be represented by a list of branch rows.
+    pub fn answer_rows(&self, branch: BranchId) -> Option<Vec<(EntityId, ScopeKey, Rights)>> {
+        let reads = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut rows = Vec::new();
+        for (&(on, requirement), &needed) in reads.iter() {
+            if on != branch {
+                return None;
+            }
+            match requirement {
+                Requirement::Row(row) => rows.push((row.entity(), row.scope(), needed)),
+                Requirement::Witness { .. } => {}
+                Requirement::Whole(_) => return None,
+            }
+        }
+        Some(rows)
+    }
+
     /// Re-decide only the dependencies of this branch, outside the lock.
     pub fn still_allowed(&self, head: &Disclosure<'_>) -> Result<bool, Error> {
         self.stand(head, |_| true)

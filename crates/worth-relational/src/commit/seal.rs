@@ -277,6 +277,9 @@ pub(crate) fn seal(
     // Break glass must be able to record its audit while a gate refuses.
     let mut snapshot = if governed || tx.audits {
         let mut snapshot = tx.candidate(materialized)?;
+        for check in &tx.answer_checks {
+            check(&tx, &snapshot, &work)?;
+        }
         snapshot.derived = state;
         snapshot.gesture = gesture;
         if governed {

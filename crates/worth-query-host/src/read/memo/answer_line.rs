@@ -26,6 +26,17 @@ impl<P> PinnedSnapshot<P> {
             Error::unsupported(W::PRODUCER.name(), "a published evidence field is required")
         })?;
         let layout = pinned.core.lowered.layout(id.table())?;
+        if pinned
+            .core
+            .program
+            .entity(layout.name)
+            .is_some_and(|entity| entity.answers().is_some())
+        {
+            return Err(Error::unsupported(
+                layout.name,
+                "only Draft::ask publishes answer evidence",
+            ));
+        }
         let aspect = layout.aspect_of(field)?;
         if !layout.fields.get(field).is_some_and(|decl| {
             decl.identity().identity_tag() == <[u8; 32]>::IDENTITY.identity_tag()
@@ -66,25 +77,26 @@ impl<P> PinnedSnapshot<P> {
         work: &Work,
     ) -> Result<StandingVerdict, Error> {
         let pinned = self.pinned()?;
-        pinned.read(|view| {
-            let posture = view.posture()?.into();
-            pinned
-                .core
-                .rel
-                .answer_standing(view, line, work, |reads, old, new| {
-                    let disclosure = MemoDisclosure {
-                        posture,
-                        view: Arc::new(new),
-                    };
-                    Ok(record::installed(pinned, reads)
-                        && dependencies::compare(
-                            pinned,
-                            &disclosure,
-                            reads,
-                            old,
-                            &ReadsToCompare::All,
-                        )?)
-                })
-        })
+        pinned.read(|view| inspect(pinned, view, line, work))
     }
+}
+
+pub(super) fn inspect(
+    pinned: &super::Pinned,
+    view: &worth_relational::ReadView,
+    line: &mut AnswerLine,
+    work: &Work,
+) -> Result<StandingVerdict, Error> {
+    let posture = view.posture()?.into();
+    pinned
+        .core
+        .rel
+        .answer_standing(view, line, work, |reads, old, new| {
+            let disclosure = MemoDisclosure {
+                posture,
+                view: Arc::new(new),
+            };
+            Ok(record::installed(pinned, reads)
+                && dependencies::compare(pinned, &disclosure, reads, old, &ReadsToCompare::All)?)
+        })
 }

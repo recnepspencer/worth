@@ -79,7 +79,7 @@ impl PinnedCore {
         let pinned = &self.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = disclosure.key(identity);
-        let reusable = !decl.requires_fresh_occurrence();
+        let reusable = !call.inherited.answering && !decl.requires_fresh_occurrence();
         if reusable && disclosure.view.epoch_certified() {
             if let Some(local) = pinned.kept(&key)
                 && let Some(view) = disclosure.relying(pinned, &local)?

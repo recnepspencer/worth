@@ -79,6 +79,18 @@ FOLD_INPUTS = (
 )
 
 ANSWER_LINE_INPUTS = (
+    "crates/worth-authz/src/disclosure/engine.rs",
+    "crates/worth-relational/src/view/release.rs",
+    "crates/worth-relational/src/commit/seal.rs",
+    "crates/worth-query-decl/src/decl/entity.rs",
+    "crates/worth-query-host/src/schema/entity.rs",
+    "crates/worth-query-host/src/read/memo/previewed.rs",
+    "crates/worth-macros/src/answer.rs",
+    "crates/worth-query-decl/src/answer.rs",
+    "crates/worth-query-host/src/read/memo/answer.rs",
+    "crates/worth-query-host/src/write/answer.rs",
+    "crates/worth-query-host/tests/suite/appraisal.rs",
+    "crates/worth-relational/src/memo/stored.rs",
     "crates/worth-relational/src/kernel/approved_case.rs",
     "crates/worth-relational/src/approval.rs",
     "crates/worth-relational/src/approval/",

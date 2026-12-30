@@ -32,6 +32,9 @@ use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
 use worth_ptree::Aabb;
 use worth_value::Value;
 
+/// The reading owner captures its routes. Seal supplies the final snapshot.
+type AnswerCheck = Arc<dyn Fn(&Tx, &Snapshot, &Work) -> Result<(), Error> + Send + Sync>;
+
 /// One action's pending writes to one branch (and to home rows).
 pub struct Tx {
     pub(crate) schema: Schema,
@@ -59,6 +62,7 @@ pub struct Tx {
     pub(crate) stages: usize,
     pub(super) field_conflict_checks: usize,
     /// Preconditions on the head this action read.
+    pub(crate) answer_checks: Vec<AnswerCheck>,
     pub(crate) expectations: Vec<Expectation>,
     /// Index predicates this action ran, re-run at the fence.
     pub(super) probes: RefCell<Vec<IndexProbe>>,

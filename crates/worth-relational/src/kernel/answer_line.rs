@@ -123,3 +123,11 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// The final candidate must retain the evidence and leave the
+    /// observations relied upon in this action untouched.
+    pub(crate) fn line_seals(stamped: bool, crossed: bool, epoch: LineEpoch) -> (ok: bool);
+    ensures { ok <==> stamped && !crossed && epoch != LineEpoch::Retire, }
+    body { stamped && !crossed && !matches!(epoch, LineEpoch::Retire) }
+}
