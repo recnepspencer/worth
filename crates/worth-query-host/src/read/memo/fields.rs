@@ -18,14 +18,7 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit_row(E::ROW_NAME, Some(id.id()))?;
-            if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {
-                return Err(Error::OutsideFootprint {
-                    reading: self.reading,
-                    row: E::ROW_NAME,
-                });
-            }
-            self.record(id.id(), [field.index()]);
+            self.observe_fields(id.id(), &[field.index()])?;
             let slot = self.snapshot.disclosed_field(id, field.index())?;
             Ok(disclosed_slot(slot.as_ref(), field.name())?)
         })
@@ -40,7 +33,7 @@ impl<P> Confined<'_, P> {
         P: Declares<Producer, Pr> + Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.admit_row(E::ROW_NAME, Some(subject.id()))?;
+            self.admit_row(E::ROW_NAME, subject.id())?;
             let pinned = self.snapshot.pinned()?;
             let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {

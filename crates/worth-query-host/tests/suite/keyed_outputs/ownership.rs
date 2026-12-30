@@ -148,7 +148,12 @@ fn private_inputs_cannot_determine_row_existence() {
 #[test]
 fn an_emitted_row_cannot_own_a_disclosure_class() {
     let error = ProgramDecl::of::<Shared>().err().unwrap();
-    assert!(error.to_string().contains("outermost owner"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("an emitted row cannot own a disclosure class"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -58,6 +58,10 @@ pub(super) fn materialize(
                 Ok(value) => value,
                 Err(error) => {
                     let refusal = match error {
+                        ProducerFailure::ReachIncomplete(reach, limit) => Error::ReachIncomplete {
+                            reach,
+                            limit: *limit,
+                        },
                         ProducerFailure::Stopped(stop) => return Err(Error::Exec(*stop)),
                         ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
                         ProducerFailure::Undisclosed => Error::ReleaseUnavailable,

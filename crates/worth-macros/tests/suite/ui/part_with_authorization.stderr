@@ -1,0 +1,5 @@
+error: unknown key `authorization`; worth_part! accepts uses, settled, path_producers, pair_producers, entities, records, relations, reaches, topological_ranks, actions, queries, producers, indexes, rules, abilities, branches, policies, naming, observed, effects
+ --> tests/suite/ui/part_with_authorization.rs:3:5
+  |
+3 |     authorization: policy(),
+  |     ^^^^^^^^^^^^^

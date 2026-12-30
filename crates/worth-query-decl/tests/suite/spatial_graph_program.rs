@@ -105,6 +105,7 @@ fn spatial_graph_program_assembles_with_partition_and_symmetric_laws() {
             .collect::<Vec<_>>(),
         [("graph.region_capacity", "graph.node")]
     );
+    assert_eq!(program.relations(), &[Adjacent::RELATION, Next::RELATION]);
     let next = Next::RELATION;
     assert!(next.has(GraphLaw::SamePartition));
     assert!(next.has(GraphLaw::OnDelete(DeleteRule::Cascade)));
@@ -180,4 +181,22 @@ fn spatial_graph_rows_round_trip_through_their_slots() {
         .then_by(0, SortDirection::Descending)
         .then_by(1, SortDirection::Ascending);
     assert_eq!(WideSpans::QUERY.row_order(), order);
+}
+
+#[test]
+fn duplicate_index_and_relation_names_are_refused_before_lowering() {
+    use worth_query_decl::{Error, WorthProgram};
+    for (parts, expected) in [
+        (
+            SpatialGraph::PARTS.indexes(&[NodeGrid::INDEX, NodeGrid::INDEX]),
+            "graph.node_grid",
+        ),
+        (
+            SpatialGraph::PARTS.relations(&[Next::RELATION, Next::RELATION]),
+            "graph.next",
+        ),
+    ] {
+        assert!(matches!(ProgramDecl::assemble("graph.core", 1, &parts),
+            Err(Error::DuplicateName { name }) if name == expected));
+    }
 }

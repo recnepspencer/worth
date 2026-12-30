@@ -178,7 +178,7 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows, |_| Ok(()))
     }
 
     /// Incoming adjacency with the same bound as [`Self::neighbors_many`].
@@ -192,7 +192,7 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::In, rows, |_| Ok(()))
     }
 
     pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
@@ -200,6 +200,7 @@ impl<P> PinnedSnapshot<P> {
         sources: &[EntityRef<S>],
         direction: EdgeDirection,
         rows: usize,
+        observe: impl Fn(&[EntityId]) -> Result<(), Error>,
     ) -> Result<NeighborBatch<S, M>, Error> {
         let pinned = self.pinned()?;
         let relation = pinned.core.lowered.relation(R::RELATION.name())?;
@@ -216,6 +217,7 @@ impl<P> PinnedSnapshot<P> {
                     .push(EntityRef::new(to)?);
                 ids.push(to);
             }
+            observe(&ids)?;
             let (targets, values) = crate::disclose::projected::<M>(view, layout, &ids)?
                 .into_iter()
                 .unzip();
@@ -292,20 +294,19 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Whether `to` is reachable from `from` over relation `R`'s edges
-    /// through rows and edges the reader may see.
-    pub fn reaches<R>(
+    /// Reachability within the declared owner's disclosed precedence graph.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
         &self,
-        from: EntityRef<R::From>,
-        to: EntityRef<R::From>,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<Relation, R>,
+        P: Declares<worth_query_decl::Reach, R>,
     {
-        let relation = self.pinned()?.core.lowered.relation(R::RELATION.name())?;
-        self.pinned()?
-            .read(|view| Ok(view.reaches(relation, from.id(), to.id())?))
+        let pin = self.pinned()?;
+        let plan = crate::schema::reach::<R>(pin.core.program.parts().reaches)?;
+        pin.read(|view| Ok(view.reaches(&plan, from.id(), to.id(), &mut |_| {})?))
     }
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(

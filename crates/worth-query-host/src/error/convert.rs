@@ -4,6 +4,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::ReachIncomplete { reach, limit } => Self::ReachIncomplete { reach, limit },
             Rel::Contended => Self::Contended {
                 attempts: worth_relational::DEFAULT_RACE_RETRY_LIMIT,
             },
@@ -21,6 +22,7 @@ impl From<worth_relational::Error> for Error {
             Rel::LeaseChanged => Self::LeaseChanged,
             Rel::ReleaseUnavailable => Self::ReleaseUnavailable,
             Rel::ForeignView => Self::ForeignView,
+            Rel::Frozen { owner } => Self::Frozen { owner },
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::BrokenReference(b) => Self::BrokenReference(b),
             Rel::ContestedKey { row, subject } => Self::ContestedKey { row, subject },

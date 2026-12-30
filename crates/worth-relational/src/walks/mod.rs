@@ -13,6 +13,9 @@
 
 mod derived;
 mod draft;
+mod reach;
+pub(crate) use reach::{excluded, Frontier, ReachSource};
+pub use reach::{ReachPlan, ReachProbe};
 
 use std::collections::BTreeSet;
 
@@ -55,6 +58,7 @@ impl WalkLimit {
 pub struct Walked {
     steps: Vec<(usize, EntityId)>,
     truncated: bool,
+    depth_cut: bool,
 }
 
 impl Walked {
@@ -125,6 +129,10 @@ pub(crate) trait Adjacency {
     ) -> Result<(), Self::Fault>;
     /// Whether the walk may enter `entity`.
     fn admits(&mut self, entity: EntityId) -> Result<bool, Self::Fault>;
+    /// A target search can finish partway through a range.
+    fn found(&self) -> bool {
+        false
+    }
     /// A budgeted reader stopped at a visible edge it could not take.
     fn truncated(&self) -> bool {
         false
@@ -204,8 +212,17 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
             if seen.contains(&entity) || !reader.admits(entity)? {
                 continue;
             }
+            // A boolean search must distinguish a closed tail at the
+            // depth bound from an unvisited next level.
+            if distance > limit.depth {
+                walked.depth_cut = true;
+                return Ok(walked);
+            }
             if !walked.take((distance, entity), limit) {
                 break;
+            }
+            if target == Some(entity) {
+                return Ok(walked);
             }
             // A path deduplicates within a level only, which the
             // candidate set already guarantees.
@@ -214,11 +231,9 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
             }
         }
         let level = walked.steps.get(start..).unwrap_or_default();
-        let found = target.is_some_and(|target| level.iter().any(|(_, id)| *id == target));
         let hops = route.hops(distance);
         if walked.truncated
-            || found
-            || distance >= limit.depth
+            || (target.is_none() && distance >= limit.depth)
             || level.is_empty()
             || hops.is_empty()
         {
@@ -228,6 +243,9 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
         'expand: for &(_, entity) in level {
             for &(relation, direction) in hops {
                 neighbours(reader, relation, direction, entity, &mut candidates)?;
+                if reader.found() {
+                    break 'expand;
+                }
                 if reader.truncated() {
                     // Return the sorted part of the next level already reached.
                     walked.truncated = true;

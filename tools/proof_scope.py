@@ -18,7 +18,8 @@ Prints GitHub step outputs on stdout:
 Proof selection follows proof inputs and the ranked settlement contract:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
-  the merge review or its replay also select the merge_candidate contract;
+  the merge review or its replay also select the merge_candidate contract.
+  Changes to memo selection recording or replay select HostSoundness;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`. Ranked cohort changes also select relational Quint and Verus;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
@@ -63,6 +64,15 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+MEMO_SELECTION_INPUTS = (
+    "crates/worth-relational/src/selection.rs",
+    "crates/worth-relational/src/readings/",
+    "crates/worth-relational/src/memo/stored.rs",
+    "crates/worth-query-host/src/read/memo/",
+    "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/selection.rs",
+)
 MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/src/session/review.rs",
     "crates/worth-query-host/src/session/review/",
@@ -237,6 +247,16 @@ def proof_texts() -> dict[str, str]:
             for path in lean_sources() + models if path.suffix in (".lean", ".qnt")}
 
 
+def composition_sources(project: str) -> list[pathlib.Path]:
+    """Sibling libraries compiled in place, e.g. FrozenClass uses ClassOwnerProjection."""
+    if not project.startswith("composition/"):
+        return []
+    root = ROOT / LEAN_ROOT / project
+    libs = tomllib.loads((root / "lakefile.toml").read_text())["lean_lib"]
+    return [(root / lib["srcDir"] / (lib["name"] + ".lean")).resolve()
+            for lib in libs if "srcDir" in lib]
+
+
 def drift() -> list[str]:
     """Every way the tree has drifted from this selector's tables."""
     problems: list[str] = []
@@ -300,6 +320,10 @@ def drift() -> list[str]:
         if path.suffix == ".lean" and len(owners := lean_owners(relative, projects)) != 1:
             problems.append(f"`{relative}` belongs to {len(owners)} Lean projects {owners}; "
                             "every Lean source must sit in exactly one `lakefile.toml` directory")
+    for project in projects:
+        for source in composition_sources(project):
+            if not source.is_file():
+                problems.append(f"Lean composition `{project}` names missing source `{source}`")
     problems += verus_kernel_inputs()[1]
     proof_files = lean_sources() + [p for claims in QUINT_TRACKS.values() for p in track_files(claims)
                                     if p.exists()]
@@ -331,15 +355,15 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
         "crates/worth-relational/src/commit/emissions/links.rs",
     )):
         lean.append("relational")
+    if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
+        lean.append("HostSoundness")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
         lean.append("merge_candidate")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
-        if project.startswith("composition/") and project not in lean:
-            root = ROOT / LEAN_ROOT / project
-            libs = tomllib.loads((root / "lakefile.toml").read_text())["lean_lib"]
-            sources = [(root / lib["srcDir"]).resolve().relative_to(ROOT).as_posix() + "/"
-                       for lib in libs if "srcDir" in lib]
+        if project not in lean:
+            sources = [source.parent.relative_to(ROOT).as_posix() + "/"
+                       for source in composition_sources(project)]
             if touches(changed, sources):
                 lean.append(project)
     lean.sort()

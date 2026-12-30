@@ -23,6 +23,11 @@ pub enum Error {
         row: &'static str,
         subject: EntityId,
     },
+    /// A bounded reach query could not close its visible frontier.
+    ReachIncomplete {
+        reach: &'static str,
+        limit: crate::TraversalLimit,
+    },
     /// A disclosed group exceeds the exact measure representation.
     AggregateOverflow {
         index: &'static str,
@@ -56,6 +61,10 @@ pub enum Error {
     /// The entity does not exist on the read branch, or the reader may not
     /// see it; the two are never told apart.
     NotFound(EntityId),
+    /// A frozen class admits only a separate state transition.
+    Frozen {
+        owner: EntityId,
+    },
     /// A pagination cursor was refused.
     Cursor(CursorRefusal),
     /// A declared invariant refused the write.
@@ -207,6 +216,7 @@ impl fmt::Display for Error {
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
+            Self::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
@@ -228,6 +238,7 @@ impl fmt::Display for Error {
             Self::NoMergeContribution=>f.write_str("the target already contains this contribution"),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
+            Self::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
             Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),

@@ -83,3 +83,40 @@ fn refers_to(ty: &Type, owner: &str) -> bool {
     last.ident == "EntityRef"
         && matches!(args.args.first(), Some(GenericArgument::Type(inner)) if quote!(#inner).to_string() == owner)
 }
+
+/// Resolve the generated field constant and let Rust check the variant's
+/// nominal type before erasing it to its stored column.
+pub(crate) fn frozen_when(attrs: &mut Attrs, fields: &[Field], child: bool) -> Result<TokenStream> {
+    let Some(rule) = attrs.take("frozen_when")? else {
+        return Ok(TokenStream::new());
+    };
+    if child {
+        return Err(Error::new(
+            rule.span(),
+            "declare frozen_when on the class root",
+        ));
+    }
+    let shape = "frozen_when(STATE = State::Released)";
+    let [state] = rule.list(shape)? else {
+        return Err(Error::new(rule.span(), format!("write `{shape}`")));
+    };
+    let Some(field) = fields
+        .iter()
+        .find(|f| state.path.is_ident(&constant(&f.ident)))
+    else {
+        return Err(Error::new(
+            state.span(),
+            "name the state field by its generated constant",
+        ));
+    };
+    let ty = &field.ty;
+    let name = &state.path;
+    let variant = state.path()?;
+    Ok(quote! {
+        .__frozen_when({
+            const { ::core::assert!(<#ty as ::worth_query_decl::FieldType>::IS_ENUM,
+                "frozen_when requires an enum field"); }
+            Self::#name.position()
+        }, || <#ty as ::worth_query_decl::FieldType>::to_value(#variant))
+    })
+}

@@ -110,9 +110,15 @@ fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
         ([false, false], 0, 1),
         "the import left both rows alone"
     );
+    // The tag reading observes both identities but reads only tag's name.
     graph_edit(&editor, |w| w.set(other, Tag::NAME, text("changed")));
-    assert_eq!(observe(), ([false, true], 0, 1), "only the tag changed");
     assert_eq!(observe(), ([false, false], 0, 1));
+    graph_edit(&editor, |w| w.set(tag, Tag::NAME, text("changed")));
+    assert_eq!(observe(), ([false, true], 0, 0));
+    assert_eq!(observe(), ([false, false], 0, 0));
     graph_edit(&editor, |w| w.set(node, Node::LABEL, text("moved")));
-    assert_eq!(observe(), ([true, false], 1, 1));
+    assert_eq!(observe(), ([true, false], 1, 0));
+    graph_edit(&editor, |w| w.delete(other));
+    assert_eq!(observe(), ([false, true], 1, 0));
+    assert_eq!(observe(), ([false, false], 1, 0));
 }

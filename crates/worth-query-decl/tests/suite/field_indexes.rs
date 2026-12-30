@@ -97,9 +97,13 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
         kinds,
         [
             (
-                "grep.file.path.ordered",
+                "grep.file.body.bm25",
                 "grep.file",
-                IndexKind::Ordered { fields: &[0] }
+                IndexKind::Bm25 {
+                    fields: &[2],
+                    extractor: Some(words),
+                    rank: RankOrder::RelevanceThen { field: 0 }
+                },
             ),
             (
                 "grep.file.body.multikey",
@@ -110,13 +114,22 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
                 }
             ),
             (
-                "grep.file.body.bm25",
+                "grep.file.first_line.interval",
                 "grep.file",
-                IndexKind::Bm25 {
-                    fields: &[2],
-                    extractor: Some(words),
-                    rank: RankOrder::RelevanceThen { field: 0 }
-                },
+                IndexKind::Interval { start: 5, end: 6 }
+            ),
+            (
+                "grep.file.path.ordered",
+                "grep.file",
+                IndexKind::Ordered { fields: &[0] }
+            ),
+            (
+                "grep.file.region.spatial",
+                "grep.file",
+                IndexKind::Spatial {
+                    field: 7,
+                    partition: None
+                }
             ),
             (
                 "grep.file.summary.bm25",
@@ -133,19 +146,6 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
                 IndexKind::Each {
                     field: 4,
                     keys: ElementKeys::of::<BTreeSet<BoundedString<16>>>()
-                }
-            ),
-            (
-                "grep.file.first_line.interval",
-                "grep.file",
-                IndexKind::Interval { start: 5, end: 6 }
-            ),
-            (
-                "grep.file.region.spatial",
-                "grep.file",
-                IndexKind::Spatial {
-                    field: 7,
-                    partition: None
                 }
             ),
             (

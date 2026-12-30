@@ -306,6 +306,7 @@ impl ProducerRegistry {
                 })
                 .collect::<Result<_, Error>>()?,
             relations: program.parts().relations,
+            reaches: program.parts().reaches,
             outputs: self
                 .registered
                 .iter()
@@ -429,4 +430,12 @@ fn parts_of_peers(
 
 fn refusal(error: impl std::fmt::Display) -> Unproduced {
     Unproduced::refused(error.to_string())
+}
+
+/// A producer propagates host read refusals with `?`. The relational
+/// reader retains the original stop, wait or traversal exhaustion.
+impl From<Error> for Unproduced {
+    fn from(error: Error) -> Self {
+        refusal(error)
+    }
 }

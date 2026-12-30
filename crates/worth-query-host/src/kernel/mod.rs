@@ -17,7 +17,9 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod frozen;
 mod pacer_kernel;
+pub(crate) use frozen::member_guard;
 
 pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 

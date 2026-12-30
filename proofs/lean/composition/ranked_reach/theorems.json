@@ -1,0 +1,8 @@
+{
+  "imports": ["RankedReach"],
+  "theorems": [
+    {"name": "RankedReach.settled_reach_eq_graph", "type": "open RankedReach Reach TopologicalRank in ∀ (g : Graph) (xs : List Nat) (es : Edges) (r : Rank), Valid xs es r → Within g xs es → ∀ (s t fuel : Nat) (b : Bool), answer g r s t fuel = some b → (b = true ↔ Path g s t)"},
+    {"name": "RankedReach.settled_conforms", "type": "open RankedReach Reach TopologicalRank in (settle [0,1,2,3] mixed hints).map (fun r => [r 0,r 1,r 2,r 3,code (answer chain r 0 2 2),code (answer chain r 0 3 2)]) = some settled_vector ∧ Within chain [0,1,2,3] mixed"}
+  ],
+  "allowed_axioms": []
+}

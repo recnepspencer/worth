@@ -1,7 +1,7 @@
 //! A schema whose policy or relation laws could disclose a class apart is
 //! refused when it is built: a `via` that is not one same-scope,
 //! same-cluster, non-detaching edge to the owner the policy inherits
-//! through; an owner that is itself a child; a table declared twice; and a
+//! through; an ownership cycle; a table declared twice; and a
 //! policy rule over a disclosing ability that reads a class table's
 //! relations or fields, or inherits out of a child by another relation. A
 //! rule over writes alone leaves the class valid.
@@ -119,9 +119,9 @@ fn a_via_the_policy_does_not_inherit_through_or_the_laws_do_not_hold_together_is
 }
 
 #[test]
-fn an_owner_that_is_itself_disclosed_with_another_or_a_table_declared_twice_is_refused() {
+fn nested_ownership_is_acyclic_and_single_parent() {
     // Sheets disclosed with loose rows, through a lawful relation of their
-    // own, make a valid class alone; nested under it, cells' is refused.
+    // own, can themselves own cells.
     let sheets = |class: SchemaBuilder| {
         let nests = RelationDecl::new(NESTS, SHEET, LOOSE).laws(&lawful());
         (class.relation(nests))
@@ -134,9 +134,18 @@ fn an_owner_that_is_itself_disclosed_with_another_or_a_table_declared_twice_is_r
     );
     let lawful_class = || with_via(via(&lawful()), inherited());
     assert!(
-        refused(sheets(lawful_class())),
-        "an owner disclosed with another table"
+        !refused(sheets(lawful_class())),
+        "a sheet may own cells while disclosed with a loose row"
     );
+    let cycle = sheets(lawful_class())
+        .relation(RelationDecl::new(TAGGED, LOOSE, CELL).laws(&lawful()))
+        .disclosed_with(LOOSE, CELL, TAGGED)
+        .policy(
+            inherited()
+                .inherit_through(RelationKind::new(NESTS))
+                .inherit_through(RelationKind::new(TAGGED)),
+        );
+    assert!(refused(cycle));
     let twice = lawful_class().disclosed_with(CELL, LOOSE, TAGGED);
     assert!(refused(twice), "a child with two owners");
 }

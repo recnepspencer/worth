@@ -39,6 +39,26 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path)) {
     fs::remove_dir_all(parent).unwrap();
 }
 
+/// The declaration digest in a real backup of this directory.
+pub(super) fn layout_digest(
+    path: &Path,
+    storage: worth_query_host::HomeStorage<'_>,
+    attempt: u8,
+) -> [u8; 32] {
+    use worth_query_host::{BackupArchive, BackupRequest, RecoveryLimits};
+    let request = BackupRequest {
+        attempt: [attempt; 32],
+        deployment: [1; 32],
+        limits: RecoveryLimits::default(),
+    };
+    let mut archive = BackupArchive::create(path.with_extension(attempt.to_string())).unwrap();
+    storage
+        .backup(&mut archive, request)
+        .unwrap()
+        .cut
+        .declarations
+}
+
 // Include empty directories and the lock file. Missing and empty differ.
 pub(super) fn image(path: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut files = BTreeMap::new();

@@ -142,6 +142,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
 | `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthSchema` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
 | `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
@@ -286,6 +287,15 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 ```
+
+**Programs across crates.** Use `worth_part! { pub struct Projects; entities: [Project] }`
+in the crate that defines `Project`. A second crate can declare
+`worth_part! { pub struct Scheduling; uses: [Projects], entities: [Task] }`.
+List both in `worth_program!` with `parts: [Projects, Scheduling]` and remove
+those entities from the direct list. Each part sees its own declarations
+and the parts it names in `uses`. The program must list every dependency
+explicitly. Each declaration list follows part order, then direct items.
+The program still owns the name, version and branch authorization.
 
 **Invariants.**
 
@@ -724,7 +734,14 @@ elects another owner, restores revoked rights or reactivates a suspended
 principal. Write application data separately through an authorized action.
 
 Alongside `HomeId`, recovery requires the same declared program name,
-ordered index slots and derived output ordinals. A different name returns
+index definitions, physical slots and derived output ordinals. Assembly
+orders implicit probes by entity and key fields, then explicit and field
+indexes by declared name. It installs relations in name order and assigns
+formula and uniqueness outputs in entity name order. Moving these declarations
+between crates or reordering their lists preserves the layout. The order
+of fields within a composite key still matters. Renaming an index changes
+the layout, even when it shares a tree with another index. A different
+program name returns
 `REL_SCHEMA` with `incompatible program name`, even with identical layouts.
 A direct relational schema without a name is a distinct installation.
 Every relation the Home was written under must still join the same entities,
@@ -1288,6 +1305,47 @@ duplicate positions cause the whole scope to be numbered from zero. Only
 changed positions are written. The
 [executable example](../crates/worth-query-host/tests/suite/topological_ranks.rs)
 shows branch edits, preview, landing and reopen.
+
+**Asking whether one task precedes another.** Import `WorthReach` from
+`worth_query_decl`. Give each question a name, its row type and a finite
+budget. For example, a stockroom can follow both kinds of precedence.
+
+```rust,ignore
+#[derive(WorthReach)]
+#[worth(reach = "stock.pick_order", over = PickTask,
+        along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
+pub struct PickOrder;
+
+// In worth_program!
+topological_ranks: [TopologicalRank::new(PickTask::RANK, &Member::RELATION,
+    &[AuthoredBefore::RELATION, AisleBefore::RELATION])],
+reaches: [PickOrder],
+```
+
+Opening the program checks that every relation belongs to one rank rule
+on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
+question. A required producer declares `reads(PickTask)`. Like producer
+adjacency, `ProducerReads::reaches` supports only plain relations. An
+identifiable edge has its own disclosure rules, so including even one
+identifiable relation in `along` refuses the producer before the walk.
+Catching the error still refuses the commit.
+
+`PinnedSnapshot`, `Confined` and `Draft` support both plain and identifiable
+relations. They follow an identifiable edge only when the reader can see
+its row. A confined memo declares the table and the relations and enables
+dynamic reads. Probing an empty adjacency records a dependency too, so
+inserting the first edge can change a cached answer.
+
+A visible, admitted task reaches itself. Other paths stay inside one
+membership owner. Only disclosed edges and rows spend fuel. The root
+counts as one row, at depth zero. Optional `depth` defaults to `rows`.
+A settled rank can exclude a branch at or above the target, but only a
+path proves a positive answer. Drafts follow provisional edges without
+using ranks. If the walk cannot decide within its budget, propagate
+`Error::ReachIncomplete { reach, limit }`. The limit is
+`TraversalLimit::Depth`, `Rows` or `Edges`. Only a completed negative
+search returns `Ok(false)`. See the
+[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/pick_order.rs).
 
 **Deriving stages.** Schema assembly always assigns each ranked producer
 to its earliest layer. Manual stage numbers are rejected. For example, suppose a
@@ -2414,9 +2472,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   An open, orderable `unique(number)` or `unique(sku, revision)` also
   qualifies. A bound on `sku` alone can drive the composite lookup.
   A bound on `revision` alone cannot. Every key field must be open.
-  Assembly reuses a suitable index or adds one ordered probe on the
-  leading field, shared across queries. The implicit index in
-  `QueryPlan::Ordered` takes the name of the first query that needs it.
+  Assembly reuses suitable declared indexes first. For queries that still
+  need a probe, it considers the fewest usable unique keys first, breaking
+  ties by entity and the sorted list of candidate keys. It reuses a selected
+  key when possible and otherwise adds the first candidate. Queries with
+  identical choices supply the alphabetically first query name as the
+  `QueryPlan::Ordered` label. Renaming a query can change this label while
+  the probe's storage identity stays tied to the entity and ordered key fields.
   An empty membership list matches no rows. The query's `limit` still
   controls page size. When an index over open fields also lists the
   query's leading order keys, a page reads it in order and stops once it
@@ -2444,8 +2506,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
   returns a memoized producer output, confined to the producer's declared
-  read set and the rows the reading names. `Reading::whole_tables` reads
-  every row of those tables, and any change to one moves it.
+  read set and the rows the reading names. Each seed checks presence and disclosure,
+  as does `confined.exists(id)?`. Without a field list, `Reading::whole_tables`
+  subscribes to the producer's declared tables and relations.
   On a whole-table reading or with `.with_dynamic_reads()`, use
   `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
   to follow disclosed successors. Declare the holder entities in `reads(..)`
@@ -2466,8 +2529,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   callbacks returning domain errors. Match `ProduceError::Host` and
   `ProduceError::Callback` separately.
   Include variable bounds and parameters in the recipe inputs.
-  A producer declaring `memo(Account::BALANCE, ..)` reads only those
-  authored fields through `confined.field(id, Account::BALANCE)`.
+  A declaration such as `memo(Account::BALANCE, ..)` permits those authored
+  fields. The callback depends on the fields it uses through
+  `confined.field(id, Account::BALANCE)?`, `confined.project::<Balance>(id)?`
+  or `confined.project_many::<Balance>(&ids)?`, including discovered rows.
+  Declare all query filters, ordering and selected columns. For spatial
+  IDs alone use `confined.probe_ids::<Areas>(&IndexProbe::overlapping(bounds)?)?`
+  and permit the index's membership columns. An undeclared field or a full
+  row under a field list returns `Error::OutsideFootprint`.
   Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings
   and `confined.produced::<Required, _>(id)?` for a settled output on an
   admitted subject. Both add dependencies to the parent [memo](memoization.md).
@@ -2577,7 +2646,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   once however many paths reach it. `WalkLimit::new(depth, rows)` bounds
   it; `truncated()` says the row bound left rows out, always the last
   ones. `neighbors` lists the rows one edge away, the start itself for a
-  self-loop. `reaches` asks whether any path joins two rows. A hidden row,
+  self-loop. Use a declared `WorthReach` for a bounded precedence question.
+  A hidden row,
   or an identified edge whose own row is hidden, is never entered nor
   counted: it answers exactly like one that does not exist.
 

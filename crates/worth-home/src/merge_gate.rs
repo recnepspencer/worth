@@ -326,6 +326,15 @@ impl Home {
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
         let admission = admitted?;
+        if judged.advance.is_some() {
+            self.schema().check_frozen_forward(
+                head,
+                source_rows,
+                keys,
+                &root.home_rows,
+                admission.mover,
+            )?;
+        }
         if let Some(actor) = admission.mover {
             for who in std::iter::once(actor.principal()).chain(admission.approvers) {
                 for branch in [target, source] {

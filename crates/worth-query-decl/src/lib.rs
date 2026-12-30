@@ -69,12 +69,12 @@ pub use decl::{
     FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
     LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
     OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
-    QueryDecl, QueryParam, RankOrder, Reads, RecordAccess, RecordDecl, RecordExpiry,
+    QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry,
     RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitsWith, StageFootprint,
     TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
     WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    WorthProducer, WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthRelation,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -101,12 +101,13 @@ pub use pending::{
     PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, Targets, UnboundRelation,
 };
 pub use program::{
-    Action, Behind, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction, Effect,
-    EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, Listed, ListedOrder, Listing, Naming,
-    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl, PathProducer, Place, Producer,
-    ProgramDecl, ProgramParts, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource,
-    Record, Relation, Rule, Settled, SettledDecl, SettledKey, SettledRef, ValueRange,
-    WorthPairProducer, WorthPathProducer, WorthProgram, WorthSettledRow,
+    Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
+    Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
+    Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
+    PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Relation, Rule, Settled, SettledDecl,
+    SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart, WorthPathProducer,
+    WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -122,10 +123,10 @@ pub use worth_authz::{
 };
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
-    worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthKey,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
+    worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
+    WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthSchema, WorthSettledRow,
+    WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

@@ -81,6 +81,7 @@ mod suite {
     mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;
+    mod frozen_class;
     mod gate_expiry;
     mod gate_subjects;
     mod gesture_vectors;
@@ -189,6 +190,7 @@ mod suite {
     mod steward_fences;
     mod steward_governance;
     mod stock_movement;
+    mod stockroom;
     mod tier_one_producers;
     mod topological_ranks;
     mod transition_gates;

@@ -61,7 +61,8 @@ fn settles(produced: &Produced) -> bool {
     match produced {
         Ok(_) | Err(ProducerFailure::Refused(_)) => true,
         Err(
-            ProducerFailure::Stopped(_)
+            ProducerFailure::ReachIncomplete(..)
+            | ProducerFailure::Stopped(_)
             | ProducerFailure::Store(_)
             | ProducerFailure::Undisclosed
             | ProducerFailure::Order(_),
@@ -93,7 +94,8 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write(fields)
         }
         Err(
-            ProducerFailure::Stopped(_)
+            ProducerFailure::ReachIncomplete(..)
+            | ProducerFailure::Stopped(_)
             | ProducerFailure::Store(_)
             | ProducerFailure::Undisclosed
             | ProducerFailure::Order(_),
