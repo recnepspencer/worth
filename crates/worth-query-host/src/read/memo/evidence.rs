@@ -133,6 +133,7 @@ impl Evidence {
     /// to unprojected deadlines and to the display's sample.
     pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) -> Result<(), Error> {
         view.collect_selected(cached.deadline_rows.iter().copied())?;
+        cached.reads.collect_output_deadlines(&view)?;
         self.completed = Some(cached.reads.clone());
         self.witnesses = cached.witnesses.clone();
         self.deadline_rows = cached.deadline_rows.clone();

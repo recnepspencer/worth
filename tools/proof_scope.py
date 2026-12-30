@@ -447,6 +447,9 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         "crates/worth-ptree/src/node.rs",
         "crates/worth-ptree/src/rebalance.rs",
         "crates/worth-query-decl/src/summary.rs",
+        "crates/worth-relational/src/schema/reduction.rs",
+        "crates/worth-macros/src/reduction.rs",
+        "crates/worth-query-decl/src/reduction.rs",
         "crates/worth-ptree/src/folded.rs",
         "crates/worth-value/src/summary.rs",
         "crates/worth-value/src/summary/exact_sum/",
@@ -459,7 +462,13 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     )):
         lean.append("relational")
     if ("composition/reduced_disclosure" not in lean
-            and "crates/worth-value/src/summary/reduced.rs" in changed):
+            and touches(changed, (
+                "crates/worth-value/src/summary/reduced.rs",
+                "crates/worth-value/src/summary/exact_sum/",
+                "crates/worth-relational/src/view/group.rs",
+                "crates/worth-query-host/src/disclose/pinned/group.rs",
+                "crates/worth-query-host/src/read/group.rs",
+            ))):
         lean.append("composition/reduced_disclosure")
     if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
         lean.append("HostSoundness")

@@ -1,46 +1,89 @@
 //! A measured projection is a reserved output, never an application callback.
-use super::{contribution, Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, Unproduced};
+use super::ReductionPlan;
+use super::{Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, SchemaBuilder, Unproduced};
 use crate::Error;
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_id::{usize_to_u64, Derivation, SchemaAspectId, TableId};
-use worth_schema::GroupProjection;
 use worth_value::Value;
 
+impl SchemaBuilder {
+    #[must_use]
+    pub fn reduction(mut self, plan: ReductionPlan) -> Self {
+        self.0.indexes.push(IndexDecl::Reduction {
+            aspect: plan.aspect,
+            unit: plan.unit,
+        });
+        self.0.reductions.insert(plan.aspect, plan);
+        self
+    }
+}
+
+impl Schema {
+    pub(crate) fn reduction(&self, aspect: SchemaAspectId) -> Result<&ReductionPlan, Error> {
+        self.0
+            .reductions
+            .get(&aspect)
+            .ok_or(Error::Schema("missing reduction binding"))
+    }
+
+    pub(crate) fn signed_sources(
+        &self,
+        aspect: SchemaAspectId,
+    ) -> Result<[SchemaAspectId; 3], Error> {
+        let sources = self.reduction(aspect)?.signed_sources()?;
+        if self.aspect(aspect)?.policies() != [worth_authz::FieldPolicy::Open; 3] {
+            return Err(Error::Schema("a staged reduction must be open"));
+        }
+        Ok(sources)
+    }
+}
+
 pub(super) fn install(catalog: &mut Catalog) -> Result<(), Error> {
-    let mut units = BTreeMap::new();
-    for slot in 0..catalog.indexes.len() {
-        let Some(GroupProjection {
-            aspect,
-            sources,
-            owner,
-        }) = worth_schema::install_group(
-            slot,
-            &catalog.indexes,
-            Arc::make_mut(&mut catalog.aspects),
-            Arc::make_mut(&mut catalog.classes),
-            &mut units,
-            &|input| catalog.derived.iter().any(|d| d.output() == input),
-        )?
-        else {
+    for (slot, decl) in catalog.indexes.iter().enumerate() {
+        let IndexDecl::Reduction { aspect, unit } = *decl else {
             continue;
         };
+        let plan = catalog
+            .reductions
+            .get(&aspect)
+            .ok_or(Error::Schema("missing reduction binding"))?;
+        let sources = plan.sources.clone();
+        if unit.is_empty()
+            || plan.keys == 0
+            || sources.len() <= plan.prefix()
+            || catalog
+                .derived
+                .iter()
+                .any(|d| d.output() == aspect || sources.contains(&d.output()))
+        {
+            return Err(Error::Schema("invalid reduction sources"));
+        }
+        let owner = worth_schema::install_group(
+            slot,
+            aspect,
+            &sources,
+            plan.prefix(),
+            Arc::make_mut(&mut catalog.aspects),
+            Arc::make_mut(&mut catalog.classes),
+        )?;
         catalog
             .derived
             .push(DerivedDecl::tracked(aspect, move |reads, row| {
                 if !reads.exists(row)? {
                     return Ok(DerivedOutput::Absent);
                 }
-                let [a, b, c] = sources.map(|key| reads.get(row, key));
-                contribution(owner, [a?.as_deref(), b?.as_deref(), c?.as_deref()])
-                    .map(|(id, key, value)| {
-                        DerivedOutput::Inline(vec![
-                            Value::Entity(id),
-                            Value::Int(key),
-                            Value::Int(value),
-                        ])
-                    })
-                    .map_err(Unproduced::refused)
+                let mut values = Vec::with_capacity(sources.len());
+                for &source in &sources {
+                    let cell = reads.get(row, source)?;
+                    let Some([v]) = cell.as_deref() else {
+                        return Err(Unproduced::refused("missing reduction input"));
+                    };
+                    values.push(v.clone());
+                }
+                if !matches!(values.first(),Some(Value::Entity(id)) if id.table()==owner) {
+                    return Err(Unproduced::refused("invalid disclosure owner"));
+                }
+                Ok(DerivedOutput::Inline(values))
             }));
     }
     Ok(())
@@ -62,16 +105,18 @@ pub(super) fn bind_floors(catalog: &mut Catalog) -> Result<(), Error> {
             .aspects
             .get(&aspect)
             .ok_or(Error::UnknownAspect(aspect))?;
-        let Some(IndexDecl::GroupSum { sources, .. }) = output
-            .group_slot()
-            .and_then(|slot| catalog.indexes.get(slot))
-        else {
-            return Err(Error::Schema("expected a measured floor input"));
-        };
+        let sources = catalog
+            .reductions
+            .get(&aspect)
+            .ok_or(Error::Schema("expected a signed reduction"))?
+            .signed_sources()?;
+        if output.policies() != [worth_authz::FieldPolicy::Open; 3] {
+            return Err(Error::Schema("floor requires open inputs"));
+        }
         if rule.table != output.table()
             || rule.owner.is_some()
             || !rule.follows.is_empty()
-            || !floors.insert(*sources)
+            || !floors.insert(sources)
         {
             return Err(Error::Schema(
                 "expected one floor per measured input on its own table",
@@ -93,6 +138,10 @@ impl Schema {
         self.invariants()
             .iter()
             .any(|rule| matches!(rule.input, super::InvariantInput::Nonnegative(_)))
+    }
+
+    pub(crate) fn has_reductions(&self) -> bool {
+        !self.0.reductions.is_empty()
     }
 
     pub(crate) fn measured(&self, aspect: SchemaAspectId) -> bool {
@@ -153,6 +202,8 @@ impl Schema {
             .fixed(&class.owner.get().to_le_bytes())
             .fixed(&class.via.to_le_bytes())
             .framed(unit.as_bytes())
-            .fixed(&[1]))
+            .u64(self.reduction(aspect)?.fingerprint)
+            .u64(usize_to_u64(self.reduction(aspect)?.keys))
+            .u64(usize_to_u64(self.reduction(aspect)?.order)))
     }
 }

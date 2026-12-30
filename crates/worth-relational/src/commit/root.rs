@@ -201,7 +201,7 @@ impl BranchCatalog<DerivedHeads> {
     pub(super) fn scratch(&self, branch: BranchId) -> DerivedHeads {
         self.get(&branch).cloned().unwrap_or_default()
     }
-    pub(super) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
+    pub(crate) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
         self.get(&branch)?.entry(branch)
     }
     pub(super) fn unaffected(

@@ -21,9 +21,12 @@ pub struct Allocation {
     pub amount: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-    group_sum(account, pocket, amount), unit = "bank.cent")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
@@ -42,8 +45,8 @@ worth_program! {
 }
 
 fn cannot_read(pin: &PinnedSnapshot<Bank>, owner: EntityRef<Account>) {
-    let _ = pin.group_total::<Ordinary>(owner, 7);
-    let _ = pin.group_total::<ByPocket>(owner, 7);
+    let _ = pin.reduced::<Ordinary>(&Pockets::of(owner,(7,)));
+    let _ = pin.reduced::<ByPocket>(&Pockets::of(owner,(7,)));
 }
 
 fn main() {}

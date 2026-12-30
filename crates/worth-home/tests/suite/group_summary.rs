@@ -13,8 +13,7 @@ use worth_authz::{Ability, FieldPolicy, RebacPolicy};
 use worth_home::{Home, HomeConfig, ReplayActor};
 use worth_id::{EntityId, HomeId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, Error, IndexDecl, ReadView, Schema, SchemaBuilder, Tx,
-    MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, Error, ReadView, Schema, SchemaBuilder, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{encode_column, Value};
@@ -35,15 +34,36 @@ pub(super) fn builder() -> SchemaBuilder {
     b
 }
 
-pub(super) fn measure(unit: &'static str) -> IndexDecl {
-    IndexDecl::GroupSum {
-        aspect: SUM,
-        sources: [OWNER, BUCKET, PRICE],
-        unit,
+pub(super) struct Amount;
+impl worth_relational::ReductionSource for Amount {
+    type Summary = worth_value::ExactSum<i64>;
+    const SIGNED: Option<fn(&Self::Summary) -> Option<(u64, i128)>> = Some(|sum| sum.total());
+    fn leaf(values: &[Value]) -> Result<Self::Summary, Error> {
+        let [Value::Int(amount)] = values else {
+            return Err(Error::Schema("expected amount"));
+        };
+        Ok(Self::Summary::of(*amount))
     }
 }
+pub(super) fn measure(unit: &'static str) -> worth_relational::ReductionPlan {
+    worth_relational::ReductionPlan::new::<Amount>(SUM, unit, vec![OWNER, BUCKET, PRICE], 1, 0)
+}
+pub(super) fn read(
+    head: &ReadView,
+    pin: &ReadView,
+    owner: EntityId,
+    bucket: i64,
+) -> Result<worth_value::Reduced<worth_value::ExactSum<i64>>, Error> {
+    head.reduced(pin, 0, owner, &[Value::Int(bucket)])
+}
+fn complete(head: &ReadView, pin: &ReadView, owner: EntityId, bucket: i64) -> (u64, i128) {
+    let worth_value::Reduced::Complete(sum) = read(head, pin, owner, bucket).unwrap() else {
+        panic!("expected complete reduction")
+    };
+    sum.total().unwrap()
+}
 pub(super) fn schema() -> Schema {
-    builder().index(measure("bank.cent")).build().unwrap()
+    builder().reduction(measure("bank.cent")).build().unwrap()
 }
 
 pub(super) fn setup(disk: &RamDisk) -> (Home, EntityId) {
@@ -73,7 +93,7 @@ pub(super) fn view(home: &Home) -> ReadView {
 }
 pub(super) fn total(home: &Home, owner: EntityId, bucket: i64) -> (u64, i128) {
     let pin = view(home);
-    pin.group_total(&pin, 0, owner, bucket).unwrap()
+    complete(&pin, &pin, owner, bucket)
 }
 
 #[test]
@@ -86,7 +106,7 @@ fn only_the_class_projection_can_write_a_group() {
     });
     assert!(builder()
         .derived(fake)
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .build()
         .is_err());
     let (home, owner) = setup(&RamDisk::new());
@@ -141,12 +161,12 @@ fn class_move_changes_the_audience_at_the_fanout_limit() {
     assert_eq!(total(&home, owner, 7), (512, -512));
     home.act(MAIN, |tx| tx.move_scope(owner, HIDDEN)).unwrap();
     assert_eq!(
-        view(&home).group_total(&before, 0, owner, 7),
-        Err(Error::UnknownEntity(owner))
+        read(&view(&home), &before, owner, 7),
+        Ok(worth_value::Reduced::Undisclosed)
     );
     let shown = || {
         let head = home.view(MAIN, principal(2), None).unwrap();
-        head.group_total(&head, 0, owner, 7).unwrap()
+        complete(&head, &head, owner, 7)
     };
     assert_eq!(shown(), (512, -512));
     home.act(MAIN, |tx| insert(tx, owner, 7, 1)).unwrap();
@@ -184,8 +204,8 @@ fn cold_prefix_reuses_pages_and_denied_requests_never_enter_the_tree() {
         hidden.require_on_branch(Ability::Enter).unwrap();
         let loads = home.tree_loads().unwrap();
         assert_eq!(
-            hidden.group_total(&hidden, 0, id, 7),
-            Err(Error::UnknownEntity(id))
+            read(&hidden, &hidden, id, 7),
+            Ok(worth_value::Reduced::Undisclosed)
         );
         assert_eq!(
             home.tree_loads().unwrap() - loads,
@@ -196,10 +216,7 @@ fn cold_prefix_reuses_pages_and_denied_requests_never_enter_the_tree() {
     assert!(pin.exists(owner).unwrap());
     pin.require_on_branch(Ability::Enter).unwrap();
     let loads = home.tree_loads().unwrap();
-    assert_eq!(
-        pin.group_total(&pin, 0, owner, 7).unwrap(),
-        (257, i128::from(i64::MAX))
-    );
+    assert_eq!(complete(&pin, &pin, owner, 7), (257, i128::from(i64::MAX)));
     assert!(home.tree_loads().unwrap() > loads);
     let (_, receipt) = home
         .act(MAIN, |tx| tx.put(row, MEMO, vec![Value::Int(1)]))
@@ -217,7 +234,7 @@ fn cold_prefix_reuses_pages_and_denied_requests_never_enter_the_tree() {
     home.checkpoint().unwrap();
     assert_eq!(total(&home, owner, 7), (257, -1));
     assert_eq!(
-        view(&home).group_total(&pin, 0, owner, 7).unwrap(),
+        complete(&view(&home), &pin, owner, 7),
         (257, i128::from(i64::MAX))
     );
 }
@@ -275,11 +292,13 @@ fn binding_is_checked_for_both_wal_and_checkpoint_suffix() {
             match change {
                 0 => index = measure("bank.dollar"),
                 1 => {
-                    index = IndexDecl::GroupSum {
-                        aspect: SUM,
-                        sources: [OWNER, PRICE, BUCKET],
-                        unit: "bank.cent",
-                    }
+                    index = worth_relational::ReductionPlan::new::<Amount>(
+                        SUM,
+                        "bank.cent",
+                        vec![OWNER, PRICE, BUCKET],
+                        1,
+                        0,
+                    )
                 }
                 _ => {
                     b = b.derived(DerivedDecl::new(MEMO, &[], |_, _| {
@@ -287,7 +306,7 @@ fn binding_is_checked_for_both_wal_and_checkpoint_suffix() {
                     }))
                 }
             }
-            let bad = b.index(index).build().unwrap();
+            let bad = b.reduction(index).build().unwrap();
             assert!(matches!(
                 Home::open(RamMedia::new(&disk), bad, config(&clock())),
                 Err(Error::Schema("incompatible index or derived declarations"))
@@ -304,15 +323,26 @@ fn binding_is_checked_for_both_wal_and_checkpoint_suffix() {
 }
 
 #[test]
-fn member_and_measure_have_fixed_wire_widths() {
+fn member_keys_frame_the_address_and_sums_preserve_their_unit() {
+    use worth_value::{ExactSum, WorthBinaryValue};
     let id = EntityId::new(CELL, 1, 2);
-    // Each standalone column also carries its eight-byte type tag.
-    fn payload<T: worth_value::WorthBinaryValue>(v: &T) -> usize {
-        encode_column(v).unwrap().as_bytes().len() - 8
-    }
-    assert_eq!(payload(&(id, (i64::MIN, id))), 40);
-    assert_eq!(payload(&i64::MAX), 8);
-    assert_eq!(payload(&(4u64, -2i128)), 24);
+    let key = encode_column(&vec![Value::Int(i64::MIN)])
+        .unwrap()
+        .into_vec();
+    let member = ((id, key.clone()), (Vec::<Vec<u8>>::new(), id));
+    // Two ids, two vector lengths, the encoded key and the column tag.
+    assert_eq!(
+        encode_column(&member).unwrap().as_bytes().len(),
+        40 + key.len() + 8
+    );
+    assert_eq!(
+        encode_column(&ExactSum::<i64>::of(i64::MAX))
+            .unwrap()
+            .as_bytes()
+            .len(),
+        8 + 1 + 8 + 16
+    );
+    assert_ne!(ExactSum::<u64>::FINGERPRINT, ExactSum::<i64>::FINGERPRINT);
 }
 
 #[test]

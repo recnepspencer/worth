@@ -13,7 +13,7 @@ use crate::rows::{
     aspect_key, directory_key, locate, out_range, presence_key, DirectoryRow, Edge, RowKey,
     StoredCell, PRESENCE, RESERVED_CLUSTERS,
 };
-use crate::schema::{contribution, IndexDecl, InvariantInput, Schema};
+use crate::schema::{contribution, InvariantInput, Schema};
 use crate::Error;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -228,9 +228,7 @@ impl Tx {
 impl Projection {
     fn installed(schema: &Schema, aspect: SchemaAspectId) -> Result<(usize, Self), Error> {
         let slot = schema.group_slot(aspect)?;
-        let Some(IndexDecl::GroupSum { sources, .. }) = schema.indexes().get(slot) else {
-            return Err(Error::Schema("expected group index"));
-        };
+        let sources = schema.signed_sources(aspect)?;
         let table = schema.aspect(aspect)?.table();
         let class = schema
             .classes()
@@ -242,7 +240,7 @@ impl Projection {
                 table,
                 owner: class.owner,
                 via: class.via,
-                sources: *sources,
+                sources,
             },
         ))
     }

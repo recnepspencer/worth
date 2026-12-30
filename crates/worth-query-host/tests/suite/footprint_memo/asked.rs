@@ -399,7 +399,7 @@ fn eviction_recomputes_the_missing_leaf_then_reopen_fork_merge_and_undo_reuse_it
     s.branches().switch(MAIN).unwrap();
     s.branches().merge_branch(branch, None, None).unwrap();
     ask();
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     ask();
     assert!(runs(&log).is_empty());
 }

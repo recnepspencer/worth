@@ -77,6 +77,7 @@ impl Posted {
                 .and_then(|value| value.ordered_key())
                 .map(|key| Self::new(ImageAt::Key(key))),
             IndexDecl::Spatial { .. }
+            | IndexDecl::Reduction { .. }
             | IndexDecl::Ordered { .. }
             | IndexDecl::Multikey { .. }
             | IndexDecl::Interval { .. } => Self::from_fields(
@@ -86,7 +87,7 @@ impl Posted {
                 image.area,
                 rows.pages(),
             )?,
-            IndexDecl::GroupSum { .. } | IndexDecl::Text { .. } => None,
+            IndexDecl::Text { .. } => None,
         };
         let Some(mut post) = post else {
             return Ok(None);
@@ -140,7 +141,11 @@ impl Posted {
                     return Ok(Some(post));
                 }
             }
-            IndexDecl::Text { .. } | IndexDecl::GroupSum { .. } => None,
+            IndexDecl::Reduction { aspect, .. } => {
+                let (owner, key) = schema.reduction(aspect)?.address(fields)?;
+                Some(ImageAt::Key(crate::regions::posting(owner, &key)))
+            }
+            IndexDecl::Text { .. } => None,
         };
         Ok(at.map(Self::new))
     }
@@ -218,6 +223,13 @@ pub(crate) fn crossings(
                 let Some(via) = via else { return Ok(None) };
                 Ok(field(rows, id, via)?.as_ref().and_then(crate::rows::named))
             };
+            if matches!(decl, IndexDecl::Reduction { .. }) {
+                // A changed contribution at a stationary address still crosses the fold.
+                let [old, new] = Posted::pair(schema, rows, id, decl)?;
+                lanes((aspect, id), [None, None], [old, None], &mut found);
+                lanes((aspect, id), [None, None], [None, new], &mut found);
+                continue;
+            }
             lanes(
                 (aspect, id),
                 [owner(rows.0)?, owner(rows.1)?],
@@ -250,7 +262,23 @@ pub(crate) fn stage_crossings(
             let Some(fields) = fields else { continue };
             *image = Posted::from_fields(schema, decl, fields, area, pages)?;
         }
-        lanes((aspect, change.key.entity()), change.owners, images, into);
+        if matches!(decl, IndexDecl::Reduction { .. }) {
+            let [old, new] = images;
+            lanes(
+                (aspect, change.key.entity()),
+                [None, None],
+                [old, None],
+                into,
+            );
+            lanes(
+                (aspect, change.key.entity()),
+                [None, None],
+                [None, new],
+                into,
+            );
+        } else {
+            lanes((aspect, change.key.entity()), change.owners, images, into);
+        }
     }
     Ok(())
 }

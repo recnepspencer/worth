@@ -25,7 +25,13 @@ pub(crate) fn index_images(
     pages: [&Pages; 2],
     mut read: impl FnMut(SchemaAspectId) -> Result<[Option<StoredCell>; 2], Error>,
 ) -> Result<[IndexImage; 2], Error> {
-    let inputs = match index_source(index.id(), index.index_sources()) {
+    // A reduction posts its own stored cell. Its sources govern invalidation.
+    let sources: &[_] = if index.group_slot().is_some() {
+        &[]
+    } else {
+        index.index_sources()
+    };
+    let inputs = match index_source(index.id(), sources) {
         IndexSource::Direct(aspect) => {
             return Ok(read(aspect)?.map(|cell| IndexImage { cell, area: None }));
         }

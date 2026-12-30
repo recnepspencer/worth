@@ -405,7 +405,12 @@ impl ReadView {
         self.disclose(|disclosure| {
             Ok(
                 match self.projected((entity, aspect), &shape, disclosure)? {
-                    DisclosedLookup::Visible(row) => Some(row),
+                    DisclosedLookup::Visible(row) => {
+                        if matches!(row.field(0), Some(worth_authz::DisclosedField::Value(_))) {
+                            self.reduction_deadlines(entity, aspect)?;
+                        }
+                        Some(row)
+                    }
                     DisclosedLookup::Hidden => None,
                 },
             )

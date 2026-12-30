@@ -9,13 +9,12 @@ use crate::Error;
 impl Pinned {
     /// Fence the entire observation, including errors, against a fresh head.
     /// The selected root is retained directly, without a history walk.
-    pub(crate) fn group_total(
+    pub(crate) fn reduced<S: worth_value::WorthSummary>(
         &self,
         slot: usize,
         owner: EntityId,
-        bucket: i64,
-        index: &'static str,
-    ) -> Result<(u64, i128), Error> {
+        key: &[worth_value::Value],
+    ) -> Result<worth_value::Reduced<S>, Error> {
         let stale = || Error::SnapshotStale {
             commit: self.origin.commit(),
         };
@@ -31,12 +30,7 @@ impl Pinned {
             let head = open()?;
             let fence = ReleaseFence::Head(&head.view);
             self.core.release_after(fence, None, || {
-                match head.view.group_total(&self.origin, slot, owner, bucket) {
-                    Err(worth_relational::Error::AggregateOverflow) => {
-                        Err(Error::AggregateOverflow { index })
-                    }
-                    total => Ok(total?),
-                }
+                Ok(head.view.reduced(&self.origin, slot, owner, key)?)
             })
         })
     }

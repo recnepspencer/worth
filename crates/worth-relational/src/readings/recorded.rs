@@ -122,6 +122,20 @@ pub struct RecordedReads {
     units: usize,
 }
 impl RecordedReads {
+    /// A memo can outlive its output's input set. Disclose each output
+    /// again on this pin before traversing its current settled reads.
+    pub fn collect_output_deadlines(&self, view: &crate::ReadView) -> Result<(), crate::Error> {
+        use crate::kernel::{follow_output, DeadlineSource};
+        if follow_output(view.tracks_reductions(), DeadlineSource::Memo) {
+            for read in self.reads() {
+                if let RecordedRead::Output { row, aspect, .. } = read {
+                    view.get(*row, *aspect)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Categories already widened, inherited when a parent includes these reads.
     pub fn coarsening(&self) -> u8 {
         self.coarse

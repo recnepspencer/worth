@@ -1,103 +1,89 @@
-error[E0308]: mismatched types
+error[E0080]: evaluation panicked: a group key must be non-optional
   --> tests/suite/ui/group_index.rs:24:10
    |
-24 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
-   |          expected because of the type of the constant
+24 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `_::{constant#0}` failed inside this call
    |
-   = note: expected struct `FieldRef<Allocation, i64, 2>`
-              found struct `FieldRef<Allocation, Option<i64>, 2>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   |             assert!(!shape.is_optional(), "a group key must be non-optional");
+   |             ----------------------------------------------------------------- in this macro invocation
 
-error[E0308]: mismatched types
+error[E0080]: evaluation panicked: a group key must be non-optional
   --> tests/suite/ui/group_index.rs:24:10
    |
-24 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
-   |          expected because of the type of the constant
+24 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::WorthGroup>::Key::{constant#0}` failed inside this call
    |
-   = note: expected struct `FieldRef<Allocation, i64, 3>`
-              found struct `FieldRef<Allocation, u64, 3>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   |             assert!(!shape.is_optional(), "a group key must be non-optional");
+   |             ----------------------------------------------------------------- in this macro invocation
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:29:10
+error[E0277]: the trait bound `ExactSum<i64>: ReductionLeaf<u64>` is not satisfied
+  --> tests/suite/ui/group_index.rs:29:80
    |
-29 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, EntityRef<_>, 0>`, found `FieldRef<Allocation, _, 1>`
-   |          expected because of the type of the constant
+29 | #[worth(reduction="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+   |                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    |
-   = note: expected struct `FieldRef<Allocation, EntityRef<Account>, 0>`
-              found struct `FieldRef<Allocation, EntityRef<Other>, 1>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
+      but trait `ReductionLeaf<i64>` is implemented for it
+  --> src/reduction.rs
+   |
+   | impl<U: WorthBinaryValue + 'static> ReductionLeaf<i64> for ExactSum<U> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `i64`, found `u64`
+note: required by a bound in `worth_query_decl::WorthReduction::Summary`
+  --> src/reduction.rs
+   |
+   |     type Summary: ReductionLeaf<Self::Input>;
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthReduction::Summary`
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:29:10
+error[E0277]: the trait bound `ExactSum<i64>: ReductionLeaf<u64>` is not satisfied
+  --> tests/suite/ui/group_index.rs:28:10
    |
-29 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
-   |          expected because of the type of the constant
+28 | #[derive(worth_query_decl::WorthReduction)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    |
-   = note: expected struct `FieldRef<Allocation, i64, 2>`
-              found struct `FieldRef<Allocation, Option<i64>, 2>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
+      but trait `ReductionLeaf<i64>` is implemented for it
+  --> src/reduction.rs
+   |
+   | impl<U: WorthBinaryValue + 'static> ReductionLeaf<i64> for ExactSum<U> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `i64`, found `u64`
+   = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:29:10
+error[E0080]: evaluation panicked: a group key must be non-optional
+  --> tests/suite/ui/group_index.rs:24:10
    |
-29 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
-   |          expected because of the type of the constant
+24 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Pockets as worth_query_decl::WorthSubject>::GROUP` failed inside this call
    |
-   = note: expected struct `FieldRef<Allocation, i64, 3>`
-              found struct `FieldRef<Allocation, u64, 3>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   |             assert!(!shape.is_optional(), "a group key must be non-optional");
+   |             ----------------------------------------------------------------- in this macro invocation
 
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:34:10
+note: erroneous constant encountered
+  --> tests/suite/ui/group_index.rs:24:10
    |
-34 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, EntityRef<_>, 0>`, found `FieldRef<Allocation, u64, 3>`
-   |          expected because of the type of the constant
+24 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^
    |
-   = note: expected struct `FieldRef<Allocation, EntityRef<Account>, 0>`
-              found struct `FieldRef<Allocation, u64, 3>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:34:10
-   |
-34 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Allocation, Option<i64>, 2>`
-   |          expected because of the type of the constant
-   |
-   = note: expected struct `FieldRef<Allocation, i64, 2>`
-              found struct `FieldRef<Allocation, Option<i64>, 2>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-  --> tests/suite/ui/group_index.rs:34:10
-   |
-34 | #[derive(WorthManagedIndex)]
-   |          ^^^^^^^^^^^^^^^^^
-   |          |
-   |          expected `FieldRef<Allocation, i64, 3>`, found `FieldRef<Allocation, u64, 3>`
-   |          expected because of the type of the constant
-   |
-   = note: expected struct `FieldRef<Allocation, i64, 3>`
-              found struct `FieldRef<Allocation, u64, 3>`
-   = note: this error originates in the derive macro `WorthManagedIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

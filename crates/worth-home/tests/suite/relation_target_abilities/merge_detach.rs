@@ -260,7 +260,7 @@ fn replay_detach_with_an_unrelated_floor() {
     let declared = RebacPolicy::new().with_abilities(Rights::NONE.with(LINK_PART));
     let schema = builder()
         .policy(CELLS.inherited(declared))
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .program_transitions(Ability::Approve)
         .invariant(worth_relational::InvariantDecl::nonnegative(
             "bank.floor",

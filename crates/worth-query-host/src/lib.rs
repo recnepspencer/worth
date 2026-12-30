@@ -131,9 +131,9 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, GroupTotal, Incomplete, MemoWriter,
-    NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading,
-    ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
+    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, Incomplete, MemoWriter, NeighborBatch,
+    Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading, ReviewedHead,
+    SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
 };
 pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};

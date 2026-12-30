@@ -97,6 +97,7 @@ pub use schema::{
     SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
     MAX_FOLLOW_NODES,
 };
+pub use schema::{ReductionPlan, ReductionSource};
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{

@@ -64,12 +64,20 @@ pub struct RowImage {
     pub(crate) at: ImageAt,
 }
 
+pub(crate) fn posting(owner: EntityId, key: &[u8]) -> Vec<u8> {
+    let mut bytes = owner.to_le_bytes().to_vec();
+    bytes.extend_from_slice(key);
+    bytes
+}
+
 /// The exact set of index entries a probe asked for.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Extent {
     Keys(Value, Value),
     Point(Value),
     Gap(KeyRange),
+    /// A complete settled prefix, including an empty key.
+    Reduction(EntityId, Vec<u8>),
     /// Boxed, since a watched range holds no answer.
     First(KeyRange, bool, Option<Box<(Vec<u8>, EntityId)>>),
     /// Exact corners inside one partition key, empty for an unkeyed grid.
@@ -149,6 +157,9 @@ pub(crate) fn holds(image: &RowImage, region: &RowRegion) -> bool {
             }
             (ImageAt::Keys(keys), Extent::Every(asked)) => KeyProbe::All(asked).matcher()(keys),
             (ImageAt::Keys(keys), Extent::Any(asked)) => KeyProbe::Any(asked).matcher()(keys),
+            (ImageAt::Key(post), Extent::Reduction(owner, key)) => {
+                post.strip_prefix(owner.to_le_bytes().as_slice()) == Some(key.as_slice())
+            }
             (ImageAt::Key(key), Extent::Gap(range)) => range.contains(key),
             (ImageAt::Key(key), Extent::First(range, _, hit)) => {
                 // A later row at the winning key is not the answer.
@@ -165,6 +176,7 @@ pub(crate) fn holds(image: &RowImage, region: &RowRegion) -> bool {
                 | ImageAt::Keys(_),
                 Extent::Keys(..)
                 | Extent::Point(_)
+                | Extent::Reduction(..)
                 | Extent::Gap(_)
                 | Extent::First(..)
                 | Extent::Box(..)

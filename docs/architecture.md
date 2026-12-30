@@ -596,8 +596,8 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
-- **Staged group reads.** `Draft::group_total::<I>(owner, bucket)` uses the
-  pin's declaration and result type. It requires no write permission on
+- **Staged group reads.** `Draft::reduced::<R>(&at)` uses the
+  pin's group address for open signed reductions and returns the count and sum. It requires no write permission on
   the member type. `Draft::query` still reads the starting head. For a total,
   the spine checks branch entry and owner visibility against committed
   authority, including both placements after a move. A newly placed owner
@@ -797,10 +797,16 @@ membership maintenance.
   principal, immutable and shareable. `pin_at(commit)` reads history,
   and `pin.diff_from(&earlier)` compares two pins, under the authority that
   holds today.
-- `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
-  bucket from the pin's measured tree. The relational view checks branch
-  entry and the owner under current authority at both placements before
-  probing. Missing and hidden owners both yield `NotFound`. A retained
+- `pin.reduced::<R>(&at)` and `Confined::reduced::<R>(&at)` read one
+  co-disclosed group. Each registered reduction has a typed tree ordered
+  by owner, key, declared order fields and immutable member id. Its fold
+  combines adjacent runs in this order. Opening a home checks the summary
+  laws on the declaration's samples. Before a range lookup, the view checks
+  the owner at both placements and every input field under current rights.
+  Missing authority yields `Reduced::Undisclosed` without observing group
+  membership. A visible empty key yields `Reduced::Complete(S::empty())`.
+  Required producers consume complete summaries in settlement order and
+  their outputs inherit the policies of all declared leaves. A retained
   head can survive repricing and bucket edits on its forward line.
   The branch, original head selection, rewind generation, owner placement,
   grant basis and incoming via range (count and newest write) must still
@@ -1238,7 +1244,7 @@ plan. Home checks the retained prefix against the installed schema and permits
 appended keyed writers only on fresh subjects, emission tables and emission
 relations. A live archive can therefore span such an extension. Inspection
 decodes program data in a private RAM store. It walks cold trees, recomputes
-leaf measures and checks every parent edge, including GroupSum totals and
+leaf measures and checks every parent edge, including reduction summaries and
 child lengths. Graph history remains structurally checkable even when its
 unretained blobs have been collected. Branches, redo tips, tags and attached
 records retain content; upload tickets alone do not. Custody rows are

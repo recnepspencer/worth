@@ -1,103 +1,48 @@
-//! Typed exact answers from an installed measured index.
+//! A typed address determines the whole range, even before the first insert.
 use super::PinnedSnapshot;
-use crate::schema::IndexPlan;
-use crate::Error;
-use std::marker::PhantomData;
-use worth_query_decl::{Declares, Entity, EntityRef, GroupIndex, Index, WorthEntity, WorthRow};
-
-/// Count and signed sum in the fixed unit declared by I.
-pub struct GroupTotal<I: GroupIndex> {
-    count: u64,
-    sum: i128,
-    index: PhantomData<fn() -> I>,
-}
-
-impl<I: GroupIndex> GroupTotal<I> {
-    pub(crate) fn new(count: u64, sum: i128) -> Self {
-        Self {
-            count,
-            sum,
-            index: PhantomData,
-        }
-    }
-
-    pub fn count(&self) -> u64 {
-        self.count
-    }
-    pub fn sum(&self) -> i128 {
-        self.sum
-    }
-}
+use crate::{schema::IndexPlan, Error};
+use worth_query_decl::{
+    Declares, GroupKey, GroupRef, Reduced, Reduction, ReductionDecl, WorthReduction,
+};
 
 impl<P> PinnedSnapshot<P> {
-    /// Return the entire visible class bucket, or refuse before probing it.
-    #[inline]
-    pub fn group_total<I: GroupIndex>(
+    /// Fold a declared group in its total order. Missing field or owner
+    /// rights withhold even the distinction between empty and occupied.
+    pub fn reduced<R: WorthReduction>(
         &self,
-        owner: EntityRef<I::Owner>,
-        bucket: i64,
-    ) -> Result<GroupTotal<I>, Error>
+        at: &GroupRef<R::Group>,
+    ) -> Result<Reduced<R::Summary>, Error>
     where
-        I::On: WorthEntity,
-        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+        P: Declares<Reduction, R>,
     {
-        self.inner.group_total::<I>(owner, bucket)
+        self.inner.reduced::<R>(at)
     }
 }
-
-impl crate::read::PinnedCore {
-    pub(super) fn group_total<I: GroupIndex>(
+impl super::PinnedCore {
+    pub(super) fn reduced<R: WorthReduction>(
         &self,
-        owner: EntityRef<I::Owner>,
-        bucket: i64,
-    ) -> Result<GroupTotal<I>, Error>
-    where
-        I::On: WorthEntity,
-    {
-        let pinned = self.pinned()?;
-        let (slot, _) = pinned.core.group_slot::<I>()?;
-        let (count, sum) = pinned.group_total(slot, owner.id(), bucket, I::INDEX.name())?;
-        Ok(GroupTotal::new(count, sum))
+        at: &GroupRef<R::Group>,
+    ) -> Result<Reduced<R::Summary>, Error> {
+        let pin = self.pinned()?;
+        let (slot, _) = pin.core.reduction_slot::<R>()?;
+        pin.reduced(slot, at.owner().id(), &at.key().values()?)
     }
 }
-
 impl crate::home::Core {
-    pub(crate) fn group_slot<I: GroupIndex>(
+    pub(crate) fn reduction_slot<R: WorthReduction>(
         &self,
-    ) -> Result<(usize, worth_id::SchemaAspectId), Error>
-    where
-        I::On: WorthEntity,
-    {
-        let (index, on, owner) = (&I::INDEX, &I::On::ENTITY, &I::Owner::ENTITY);
-        let name = I::INDEX.name();
-        if I::On::ROW_NAME != I::On::ENTITY.name() || I::Owner::ROW_NAME != I::Owner::ENTITY.name()
-        {
-            return Err(Error::unsupported(
-                name,
-                "group row name differs from its declaration",
-            ));
-        }
-        let program = &self.program;
-        let plan = self.lowered.index(name)?;
-        let invalid = || Error::unsupported(name, "request differs from the installed group index");
-        let IndexPlan::GroupSum {
-            owner: class,
+    ) -> Result<(usize, worth_id::SchemaAspectId), Error> {
+        let name = R::NAME;
+        if let IndexPlan::Reduction {
+            aspect,
             logical,
             slot,
-            aspect,
-        } = plan.plan
-        else {
-            return Err(invalid());
-        };
-        if program.indexes().get(logical) != Some(index)
-            || index.on() != on.name()
-            || plan.table != on.table()
-            || class != owner.table()
-            || program.entity(owner.name()) != Some(owner)
-            || program.entity(on.name()) != Some(on)
+            ..
+        } = self.lowered.index(name)?.plan
+            && self.program.parts().reductions.get(logical) == Some(&ReductionDecl::of::<R>())
         {
-            return Err(invalid());
+            return Ok((slot, aspect));
         }
-        Ok((slot, aspect))
+        Err(Error::unsupported(name, "foreign reduction"))
     }
 }

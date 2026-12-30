@@ -50,6 +50,7 @@ pub(crate) use delta::DerivedDelta;
 pub(crate) use fault::signal;
 pub use heads::BranchDerived;
 pub use heads::DerivedHeads;
+pub(crate) use recorded::Read;
 pub(crate) use rehearsal::{Gesture, Opening, Rehearsed};
 pub(crate) use rewind::rebase_holds;
 pub(crate) use state::DerivedState;

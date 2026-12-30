@@ -14,6 +14,8 @@ use super::refusal;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) reductions:
+        BTreeMap<&'static str, (worth_query_decl::ReductionDecl, worth_id::SchemaAspectId)>,
     pub(super) labels: &'static [worth_query_decl::FieldId],
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
@@ -60,6 +62,26 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             subject,
             group: None,
         }
+    }
+
+    /// An owner may read a complete fold only in its own disclosure class.
+    pub fn reduced<R: worth_query_decl::WorthReduction>(
+        &self,
+        at: &worth_query_decl::GroupRef<R::Group>,
+    ) -> Result<R::Summary, Unproduced> {
+        use worth_query_decl::GroupKey;
+        let mut reads = self.reads.borrow_mut();
+        let Some((decl, aspect)) = self.inputs.reductions.get(R::NAME) else {
+            return Err(reads.out_of_order());
+        };
+        if *decl != worth_query_decl::ReductionDecl::of::<R>() {
+            return Err(reads.out_of_order());
+        }
+        reads.reduced(
+            *aspect,
+            at.owner().id(),
+            &at.key().values().map_err(refusal)?,
+        )
     }
 
     /// The complete membership of the current group, ordered by member id.

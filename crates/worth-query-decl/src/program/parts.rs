@@ -23,6 +23,7 @@ pub struct ProgramParts {
     pub actions: &'static [ActionDecl],
     pub queries: &'static [QueryDecl],
     pub producers: &'static [ProducerDecl],
+    pub reductions: &'static [crate::ReductionDecl],
     pub indexes: &'static [IndexDecl],
     pub rules: &'static [RuleDecl],
     pub abilities: &'static [AbilitySetDecl],
@@ -69,6 +70,7 @@ impl ProgramParts {
         actions: ActionDecl,
         queries: QueryDecl,
         producers: ProducerDecl,
+        reductions: crate::ReductionDecl,
         indexes: IndexDecl,
         rules: RuleDecl,
         /// The domain ability sets queries, grants and conflict rules may use.
