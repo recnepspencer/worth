@@ -98,6 +98,13 @@ impl DerivedReads<'_, '_> {
         from: EntityId,
         to: EntityId,
     ) -> Result<bool, crate::Error> {
+        // Check the whole declaration before even a reflexive or empty
+        // search. An independent edge row has no producer disclosure class.
+        if !plan.plain(self.reach_schema()) {
+            let reason = "required producers cannot follow identifiable edges in a reach";
+            self.refuse_standing(reason);
+            return Err(crate::Error::Producer(reason.into()));
+        }
         let result = self
             .search(plan, from, to)
             .map_err(|_| crate::Error::Producer("precedence input unavailable".into()))?;

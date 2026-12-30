@@ -171,6 +171,27 @@ fn exact_row_edge_and_depth_bounds_distinguish_closed_from_unfinished() {
 }
 
 #[test]
+fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
+    let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+        .produce::<Ready, PickTask>(|reads, id| {
+            let answer = reads.reaches::<Unlisted>(id, id);
+            assert!(matches!(answer, Err(Error::Undeclared { .. })));
+            Ok(answer.unwrap_or(false))
+        })
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(principal(&home, "picker", OWNER)).unwrap();
+    let result = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
+        .and_then(Acted::executed);
+    assert!(
+        matches!(result, Err(Error::ProducerRefused { reason }) if reason.contains("undeclared reach"))
+    );
+}
+
+#[test]
 fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
     let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
@@ -178,10 +199,6 @@ fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
             let Some(start) = reads.field(id, PickTask::START)? else {
                 return Ok(false);
             };
-            assert!(matches!(
-                reads.reaches::<Unlisted>(start, id),
-                Err(Error::Undeclared { .. })
-            ));
             Ok(reads.reaches::<One>(start, id).unwrap_or(false))
         })
         .open()

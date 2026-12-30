@@ -105,11 +105,13 @@ fn observed(session: &Session<Graph>, starts: &[EntityRef<Node>]) -> Vec<String>
             ));
             seen.push(format!("{:?} {}", tags.steps(), tags.truncated()));
         }
+        let walk = pin
+            .walk::<Link>(from, EdgeDirection::Out, WalkLimit::new(8, 8))
+            .unwrap();
+        assert!(!walk.truncated());
         for &to in starts {
             let edges = (pin.edge::<Link>(from, to), pin.edge::<Bridge>(from, to));
-            let reached = pin
-                .walk::<Link>(from, EdgeDirection::Out, WalkLimit::new(8, 8))
-                .map(|walk| walk.rows().any(|row| row.entity() == to.id()));
+            let reached = walk.rows().any(|row| row.entity() == to.id());
             seen.push(format!("{from:?} {to:?} {edges:?} {reached:?}"));
         }
     }
@@ -137,11 +139,11 @@ fn hidden_rows_and_edges_read_exactly_as_absent_ones() {
     );
     // The editor sees what the reader may not, so the agreement is not vacuous.
     let pin = crowded.editor.pin().unwrap();
-    let reached = pin
+    let walk = pin
         .walk::<Link>(crowded.seen[0], EdgeDirection::Out, WalkLimit::new(8, 8))
-        .unwrap()
-        .rows()
-        .any(|row| row.entity() == crowded.seen[3].id());
+        .unwrap();
+    assert!(!walk.truncated());
+    let reached = walk.rows().any(|row| row.entity() == crowded.seen[3].id());
     assert!(
         reached
             && pin

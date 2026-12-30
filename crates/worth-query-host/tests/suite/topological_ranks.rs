@@ -25,6 +25,8 @@ pub struct Task {
     pub plan: EntityRef<Plan>,
     pub position: u64,
     pub effort: u64,
+    #[worth(weak_ref = "the previous task may have been deleted")]
+    pub previous: Option<EntityRef<Task>>,
 }
 
 #[derive(WorthSchema)]
@@ -108,6 +110,7 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
                 plan,
                 position,
                 effort: 1,
+                previous: None,
             })?;
             w.relate::<Member>(id, plan)?;
             Ok::<_, Error>(id)
@@ -147,6 +150,49 @@ fn merge(s: &Session<Schedule>, side: BranchId, tasks: Tasks) -> [u64; 5] {
         .unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), preview);
     preview
+}
+
+#[test]
+fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_error() {
+    for catch in [false, true] {
+        let home = Home::<Schedule>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce::<Slot, Task>(move |reads, id| {
+                let Some(previous) = reads.field(id, Task::PREVIOUS)? else {
+                    return reads.field(id, Task::POSITION);
+                };
+                let answer = reads.reaches::<ScheduleOrder>(previous, id);
+                if catch {
+                    return Ok(u64::from(answer.unwrap_or(false)));
+                }
+                assert!(
+                    matches!(answer, Err(Error::ProducerRefused { .. })),
+                    "{answer:?}"
+                );
+                Ok(u64::from(answer?))
+            })
+            .open()
+            .unwrap()
+            .0;
+        let (s, [_, _, _, c, d]) = seed(&home);
+        edit(&s, |w| {
+            w.relate_identified(c, d, Before { weight: 1 })?;
+            assert!(w.reaches::<ScheduleOrder>(c, d)?);
+            Ok(())
+        })
+        .unwrap();
+        assert!(s.pin().unwrap().reaches::<ScheduleOrder>(c, d).unwrap());
+        // The whole union must be admitted even for a reflexive query.
+        for previous in [c, d] {
+            let attempt = edit(&s, |w| w.set(d, Task::PREVIOUS, Some(previous)));
+            assert!(
+                matches!(&attempt, Err(Error::ProducerRefused { reason }) if reason.contains("identifiable")),
+                "{attempt:?}"
+            );
+        }
+        let pin = s.pin().unwrap();
+        assert_eq!(pin.row(d).unwrap().previous, None);
+        assert_eq!(pin.produced::<Slot, _>(d).unwrap(), Some(40));
+    }
 }
 
 #[test]
@@ -299,6 +345,7 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
             plan,
             position: u64::MAX,
             effort: 1,
+            previous: None,
         })?;
         w.relate::<Member>(e, plan)?;
         w.relate::<Precedes>(base, e)?;

@@ -43,6 +43,15 @@ impl ReachPlan {
         }
     }
 
+    /// Required producers can follow only edges disclosed with their endpoints.
+    pub(super) fn plain(&self, schema: &Schema) -> bool {
+        self.hops.iter().all(|&(kind, _)| {
+            schema
+                .relation(kind)
+                .is_ok_and(|edge| edge.identified().is_none())
+        })
+    }
+
     pub(crate) fn rule<'a>(
         &self,
         schema: &'a Schema,

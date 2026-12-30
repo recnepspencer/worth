@@ -309,19 +309,26 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// A registered precedence query over a declared co-disclosed input.
+    /// Any identifiable relation in the union refuses the output, even
+    /// when the callback catches the error.
     #[must_use = "an incomplete traversal cannot establish absence"]
     pub fn reaches<R: worth_query_decl::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, crate::Error> {
-        let plan = crate::schema::reach::<R>(self.inputs.reaches)?;
-        self.layout(from)
-            .and_then(|_| self.layout(to))
-            .map_err(|_| crate::Error::OutsideFootprint {
+        let plan = crate::schema::reach::<R>(self.inputs.reaches).inspect_err(|_| {
+            self.reads
+                .refuse_standing("required producer used an undeclared reach");
+        })?;
+        if self.layout(from).and_then(|_| self.layout(to)).is_err() {
+            self.reads
+                .refuse_standing("reach endpoints outside the required producer's footprint");
+            return Err(crate::Error::OutsideFootprint {
                 reading: self.producer,
                 row: R::REACH.over().name(),
-            })?;
+            });
+        }
         Ok(self.reads.reaches(&plan, from.id(), to.id())?)
     }
 

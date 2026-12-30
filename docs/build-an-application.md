@@ -1307,11 +1307,18 @@ reaches: [PickOrder],
 ```
 
 Opening the program checks that every relation belongs to one rank rule
-on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` on producer
-reads, a confined reader, a pinned snapshot or a draft. A required producer
-declares `reads(PickTask)`. A confined memo declares the table and the
-relations and enables dynamic reads. Probing an empty adjacency records a
-dependency too, so inserting the first edge can change a cached answer.
+on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
+question. A required producer declares `reads(PickTask)`. Like producer
+adjacency, `ProducerReads::reaches` supports only plain relations. An
+identifiable edge has its own disclosure rules, so including even one
+identifiable relation in `along` refuses the producer before the walk.
+Catching the error still refuses the commit.
+
+`PinnedSnapshot`, `Confined` and `Draft` support both plain and identifiable
+relations. They follow an identifiable edge only when the reader can see
+its row. A confined memo declares the table and the relations and enables
+dynamic reads. Probing an empty adjacency records a dependency too, so
+inserting the first edge can change a cached answer.
 
 A visible, admitted task reaches itself. Other paths stay inside one
 membership owner. Only disclosed edges and rows spend fuel. The root
