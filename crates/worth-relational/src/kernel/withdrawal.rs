@@ -263,11 +263,11 @@ verus_fn! {
 
 verus_fn! {
     /// Each side must reach every occupied base at its exact holder.
-    /// An intersection through a third branch alone cannot restore a life.
+    /// No reached holder may predate an empty base, even via a third branch.
     pub(crate) fn accepted_correspondence(common: bool, target_preserved: bool,
-                                          source_preserved: bool) -> (accepted: bool);
-    ensures { accepted <==> common && target_preserved && source_preserved, }
-    body { common && (target_preserved && source_preserved) }
+                                          source_preserved: bool, empty_bases_clear: bool) -> (accepted: bool);
+    ensures { accepted <==> common && target_preserved && source_preserved && empty_bases_clear, }
+    body { common && (target_preserved && source_preserved) && empty_bases_clear }
 }
 
 verus_fn! {

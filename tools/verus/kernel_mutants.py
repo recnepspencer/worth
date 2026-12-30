@@ -314,6 +314,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "target_preserved && source_preserved)", "target_preserved || source_preserved)"),
     ("relational: certify preserved bases without intersection", "relational", "withdrawal.rs",
      "common && (target_preserved && source_preserved)", "target_preserved && source_preserved"),
+    ("relational: certify a partner despite a withdrawn holder at an empty base", "relational", "withdrawal.rs",
+     "(target_preserved && source_preserved) && empty_bases_clear", "(target_preserved && source_preserved)"),
     ("relational: forget an incoming holder before an empty base", "relational", "withdrawal.rs",
      "prior && !(occupied || local || incoming)", "prior && !(occupied || local)"),
     ("relational: discard an accepted correspondence", "relational", "withdrawal.rs",

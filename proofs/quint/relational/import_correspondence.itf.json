@@ -7,12 +7,14 @@
     { "#meta": { "index": 2 }, "op": "main", "main": { "#bigint": "3" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "0" }, "refused": false },
     { "#meta": { "index": 3 }, "op": "fork", "main": { "#bigint": "3" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
     { "#meta": { "index": 4 }, "op": "withdraw", "main": { "#bigint": "0" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 5 }, "op": "main", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 6 }, "op": "merge_accept", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 7 }, "op": "through", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 8 }, "op": "pickThird", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": true },
-    { "#meta": { "index": 9 }, "op": "sync", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 10 }, "op": "sync", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
-    { "#meta": { "index": 11 }, "op": "pickMain", "main": { "#bigint": "9" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false }
+    { "#meta": { "index": 5 }, "op": "merge_conflict_keep", "main": { "#bigint": "0" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 6 }, "op": "main", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 7 }, "op": "merge_accept", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 8 }, "op": "through", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 9 }, "op": "syncThird", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": true },
+    { "#meta": { "index": 10 }, "op": "pickThird", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": true },
+    { "#meta": { "index": 11 }, "op": "sync", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 12 }, "op": "sync", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false },
+    { "#meta": { "index": 13 }, "op": "pickMain", "main": { "#bigint": "11" }, "dev": { "#bigint": "1" }, "third": { "#bigint": "3" }, "refused": false }
   ]
 }

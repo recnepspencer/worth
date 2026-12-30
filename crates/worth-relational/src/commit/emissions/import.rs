@@ -17,6 +17,10 @@ use crate::rows::{
     OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+mod search;
+use search::{Bridge, Point, Search};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 #[derive(Clone, Default)]
@@ -240,7 +244,7 @@ impl Tx {
 
 /// Reconstruct a previously accepted pairing from retained merge parents.
 /// Each bridge needs independent births or a certificate for its own
-/// parents, including the occupied bases of that earlier reconciliation.
+/// parents, including all bases of that earlier reconciliation.
 struct ImportAddress<'a> {
     schema: &'a crate::Schema,
     original: &'a Occupant,
@@ -282,58 +286,12 @@ impl ImportAddress<'_> {
     }
 }
 
-/// A holder can be reached through more than one commit. Keep all paths
-/// until they converge at the same commit and holder.
-#[derive(Default)]
-struct HolderWalk {
-    pending: Vec<(CommitId, EntityId)>,
-    seen: BTreeSet<(CommitId, EntityId)>,
-    reached: BTreeSet<EntityId>,
-}
-
-impl HolderWalk {
-    fn enqueue(&mut self, at: (CommitId, EntityId)) {
-        if self.seen.insert(at) {
-            self.reached.insert(at.1);
-            self.pending.push(at);
-        }
-    }
-}
-
-type Point = (CommitId, EntityId);
-type Pair = (Point, Point);
-
-#[derive(Clone, Copy)]
-enum Bridge {
-    Fresh,
-    Certified,
-    Unrelated,
-}
-
-struct Search {
-    target: HolderWalk,
-    source: HolderWalk,
-    required: BTreeSet<Point>,
-    common: bool,
-    reverse: bool,
-}
-
-impl Search {
-    fn accepted(&self) -> bool {
-        accepted_correspondence(
-            self.common,
-            self.required.is_subset(&self.target.seen),
-            self.required.is_subset(&self.source.seen),
-        )
-    }
-}
-
 struct Correspondences<'a> {
     graph: &'a crate::git::CommitGraph,
     target: Option<CommitId>,
     source: Option<CommitId>,
     bases: BTreeMap<(CommitId, CommitId), Vec<CommitId>>,
-    prior: BTreeMap<Vec<CommitId>, BTreeSet<EntityId>>,
+    prior: BTreeMap<Vec<CommitId>, Arc<BTreeSet<EntityId>>>,
     withdrawn_on_source: BTreeSet<EntityId>,
     remaining: usize,
 }
@@ -375,7 +333,7 @@ impl<'a> Correspondences<'a> {
         Ok(bases.clone())
     }
 
-    fn node(&mut self, id: CommitId) -> Result<std::sync::Arc<crate::git::CommitNode>, Error> {
+    fn node(&mut self, id: CommitId) -> Result<Arc<crate::git::CommitNode>, Error> {
         self.remaining = self
             .remaining
             .checked_sub(1)
@@ -386,37 +344,14 @@ impl<'a> Correspondences<'a> {
     /// Directory writes record every placement since the empty root.
     /// A base set is sorted by CommitGraph. Cache its prior addressable
     /// IDs across all keys in this import, including holders since deleted.
-    fn fresh_pair(
-        &mut self,
-        address: &ImportAddress<'_>,
-        bases: &[CommitId],
-        (left, right): (EntityId, EntityId),
-    ) -> Result<bool, Error> {
-        for &base in bases {
-            if address.holder(&self.node(base)?.snapshot.rows)?.is_some() {
-                return Ok(false);
-            }
-        }
-        let prior = match self.prior.get(bases) {
-            Some(prior) => prior,
-            None => {
-                let prior = self.prior_placements(address.schema, bases)?;
-                self.prior.entry(bases.to_vec()).or_insert(prior)
-            }
-        };
-        Ok(crate::kernel::extend_freshness(
-            !bases.is_empty(),
-            prior.contains(&left),
-            prior.contains(&right),
-            false,
-        ))
-    }
-
     fn prior_placements(
         &mut self,
         schema: &crate::Schema,
-        bases: &[CommitId],
-    ) -> Result<BTreeSet<EntityId>, Error> {
+        bases: Vec<CommitId>,
+    ) -> Result<Arc<BTreeSet<EntityId>>, Error> {
+        if let Some(prior) = self.prior.get(&bases) {
+            return Ok(Arc::clone(prior));
+        }
         let mut prior = BTreeSet::new();
         let mut seen: BTreeSet<_> = bases.iter().copied().collect();
         let mut pending = bases.to_vec();
@@ -433,6 +368,8 @@ impl<'a> Correspondences<'a> {
             }
             pending.extend(node.parents.iter().copied().filter(|p| seen.insert(*p)));
         }
+        let prior = Arc::new(prior);
+        self.prior.insert(bases, Arc::clone(&prior));
         Ok(prior)
     }
 
@@ -448,12 +385,17 @@ impl<'a> Correspondences<'a> {
             (Some(left), Some(right)) if eligible => self.merge_bases(left, right)?,
             _ => Vec::new(),
         };
-        let fresh = eligible
-            && address.fresh(delta_bases, pair)?
-            && (self.source.is_none() || self.fresh_pair(address, &bases, pair)?);
+        let fresh = eligible && address.fresh(delta_bases, pair)?;
+        let bridge = if !eligible {
+            Bridge::Unrelated
+        } else if fresh && self.source.is_none() {
+            Bridge::Fresh
+        } else {
+            self.compare(address, &bases, fresh)?
+        };
         Ok(ImportLife {
-            fresh_at_bases: fresh,
-            accepted_merge_correspondence: eligible && !fresh && self.accepted(address, &bases)?,
+            fresh_at_bases: matches!(bridge, Bridge::Fresh),
+            accepted_merge_correspondence: matches!(bridge, Bridge::Certified),
             target_life_retired: !eligible,
         })
     }
@@ -464,96 +406,71 @@ impl<'a> Correspondences<'a> {
         bases: &[CommitId],
         heads: (Option<CommitId>, Option<CommitId>),
         holders: (EntityId, EntityId),
+        fresh: bool,
     ) -> Result<Search, Error> {
         let mut required = BTreeSet::new();
+        let mut empty = Vec::new();
         for &id in bases {
             if let Some(holder) = address.holder(&self.node(id)?.snapshot.rows)? {
                 required.insert((id, holder));
+            } else {
+                empty.push(id);
             }
         }
-        let mut target = HolderWalk::default();
-        let mut source = HolderWalk::default();
-        if let Some(into) = heads.0 {
-            target.enqueue((into, holders.0));
-        }
-        if let Some(from) = heads.1 {
-            source.enqueue((from, holders.1));
-        } else {
-            source.reached.insert(holders.1);
-        }
-        Ok(Search {
-            target,
-            source,
+        Ok(Search::new(
+            heads,
+            holders,
             required,
-            common: false,
-            reverse: false,
-        })
+            self.prior_placements(address.schema, empty)?,
+            fresh && !bases.is_empty(),
+        ))
     }
 
-    fn accepted(&mut self, address: &ImportAddress<'_>, bases: &[CommitId]) -> Result<bool, Error> {
+    fn compare(
+        &mut self,
+        address: &ImportAddress<'_>,
+        bases: &[CommitId],
+        fresh: bool,
+    ) -> Result<Bridge, Error> {
         let mut search = self.search(
             address,
             bases,
             (self.target, self.source),
             (address.target, address.original.id),
+            fresh,
         )?;
         // Only strictly older parents can suspend a search. Keep the
         // recursion off the native stack. Certificates are address-local.
         let mut suspended = Vec::new();
         let mut bridges = BTreeMap::new();
         loop {
-            let accepted = search.accepted();
-            if accepted || (search.target.pending.is_empty() && search.source.pending.is_empty()) {
+            if let Some(decision) = search.decision() {
                 if let Some((outer, pair)) = suspended.pop() {
-                    bridges.insert(
-                        pair,
-                        if accepted {
-                            Bridge::Certified
-                        } else {
-                            Bridge::Unrelated
-                        },
-                    );
+                    bridges.insert(pair, decision);
                     search = outer;
                     continue;
                 }
                 // Only the outer comparison can withdraw a target posting.
-                if !accepted
-                    && search.required.iter().any(|at| {
-                        search.target.seen.contains(at) && !search.source.seen.contains(at)
-                    })
-                {
+                if matches!(decision, Bridge::Unrelated) && search.withdrawn_on_source() {
                     self.withdrawn_on_source.insert(address.target);
                 }
-                return Ok(accepted);
+                return Ok(decision);
             }
-            let (walk, opposite) = if search.reverse {
-                (&mut search.source, &search.target.reached)
-            } else {
-                (&mut search.target, &search.source.reached)
-            };
             if let Some(pair @ ((left, a), (right, b))) =
-                self.visit(address, walk, opposite, &mut bridges, &mut search.common)?
+                search.visit(&bridges, |id| self.parents(address, id))?
             {
                 let bases = self.merge_bases(left, right)?;
                 suspended.push((search, pair));
-                search = self.search(address, &bases, (Some(left), Some(right)), (a, b))?;
-            } else {
-                search.reverse = !search.reverse;
+                search = self.search(address, &bases, (Some(left), Some(right)), (a, b), true)?;
             }
         }
     }
 
-    fn visit(
+    fn parents(
         &mut self,
         address: &ImportAddress<'_>,
-        walk: &mut HolderWalk,
-        opposite: &BTreeSet<EntityId>,
-        bridges: &mut BTreeMap<Pair, Bridge>,
-        common: &mut bool,
-    ) -> Result<Option<Pair>, Error> {
-        let Some((id, kept)) = walk.pending.pop() else {
-            return Ok(None);
-        };
+        id: CommitId,
+    ) -> Result<(Option<Point>, Option<Point>), Error> {
         let node = self.node(id)?;
         let mut parent = |id: &CommitId| -> Result<_, Error> {
             let rows = &self.node(*id)?.snapshot.rows;
@@ -561,46 +478,7 @@ impl<'a> Correspondences<'a> {
         };
         let first = node.parents.first().map(&mut parent).transpose()?.flatten();
         let second = node.parents.get(1).map(parent).transpose()?.flatten();
-        let first_kept = first.is_some_and(|(_, holder)| holder == kept);
-        let second_kept = second.is_some_and(|(_, holder)| holder == kept);
-        let bridge = match (first, second) {
-            (Some(a), Some(b)) if first_kept != second_kept => {
-                let pair = (a.min(b), a.max(b));
-                if let Some(&known) = bridges.get(&pair) {
-                    known
-                } else {
-                    let bases = self.merge_bases(a.0, b.0)?;
-                    if !self.fresh_pair(address, &bases, (a.1, b.1))? {
-                        // Resume this node once the parent pair is memoized.
-                        walk.pending.push((id, kept));
-                        return Ok(Some(pair));
-                    }
-                    bridges.insert(pair, Bridge::Fresh);
-                    Bridge::Fresh
-                }
-            }
-            _ => Bridge::Unrelated,
-        };
-        let step = correspondence_step(Correspondence::Parents {
-            first_kept,
-            second_kept,
-            fresh_pair: matches!(bridge, Bridge::Fresh),
-            recursive_certified: matches!(bridge, Bridge::Certified),
-            first_common: first.is_some_and(|(_, holder)| opposite.contains(&holder)),
-            second_common: second.is_some_and(|(_, holder)| opposite.contains(&holder)),
-        });
-        if step.second
-            && let Some(at) = second
-        {
-            walk.enqueue(at);
-        }
-        if step.first
-            && let Some(at) = first
-        {
-            walk.enqueue(at);
-        }
-        *common |= step.common;
-        Ok(None)
+        Ok((first, second))
     }
 }
 

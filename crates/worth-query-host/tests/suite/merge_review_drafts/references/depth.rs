@@ -121,9 +121,12 @@ fn import_correspondence_trace() {
     let mut births = Vec::new();
     let lot = |branch| {
         b.switch(branch).unwrap();
-        s.pin()
-            .unwrap()
-            .query(Lots)
+        let pin = s.pin().unwrap();
+        // Observe only the address at number 7.
+        if pin.row(receipt).unwrap().number != 7 {
+            return None;
+        }
+        pin.query(Lots)
             .unwrap()
             .rows()
             .first()
@@ -138,9 +141,11 @@ fn import_correspondence_trace() {
         "main",
         "fork",
         "withdraw",
+        "merge_conflict_keep",
         "main",
         "merge_accept",
         "through",
+        "syncThird",
         "pickThird",
         "sync",
         "sync",
@@ -156,11 +161,20 @@ fn import_correspondence_trace() {
                 b.switch(MAIN).unwrap();
                 third = Some(b.create("hotfix").unwrap());
             }
+            "merge_conflict_keep" => {
+                b.switch(third.unwrap()).unwrap();
+                keep_lot(&s, who, book, receipt);
+            }
             "main" | "dev" | "withdraw" => {
                 let branch = if op == "dev" { dev } else { MAIN };
                 b.switch(branch).unwrap();
                 s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-                    d.set(receipt, ReceiptRow::ACTIVE, op != "withdraw")
+                    d.set(receipt, ReceiptRow::ACTIVE, true)?;
+                    d.set(
+                        receipt,
+                        ReceiptRow::NUMBER,
+                        if op == "withdraw" { 8 } else { 7 },
+                    )
                 })
                 .unwrap();
                 if op != "withdraw" {
@@ -170,7 +184,7 @@ fn import_correspondence_trace() {
                 }
             }
             _ => {
-                let from = if op == "pickThird" {
+                let from = if matches!(op, "pickThird" | "syncThird") {
                     third.unwrap()
                 } else {
                     dev

@@ -50,6 +50,8 @@ RANKED_DEFECTS = {
 }
 IMPORT = HERE / "ImportCorrespondence.qnt"
 IMPORT_DEFECTS = {
+    "DropAcceptedEmptyBaseCheckMutant": "NoSilentRebind",
+    "EndpointOnlyEmptyBaseCheckMutant": "NoSilentRebind",
     "DropBasePreservationMutant": "NoSilentRebind",
     "FreshBridgeOnlyMutant": "CertifiedSyncPreserved",
     "DropEmptyBasePriorCheckMutant": "NoSilentRebind",
@@ -184,7 +186,8 @@ COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessW
 for model, clean, defects, scenarios in (
     (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
     (IMPORT, "Correspondence", tuple(IMPORT_DEFECTS),
-     ("Four", "Alternating", "Chain", "ForwardPick", "BackPick", "Withdrawal", "Keep")),
+     ("Four", "Alternating", "Chain", "ForwardPick", "BackPick", "Withdrawal", "Keep",
+      "KeptPartner", "InheritedWithdrawal")),
     (HISTORY, "History", ("WatchIdOnly", "IgnoreLife", "LoseEdge"),
      ("Transfer", "Withdrawal", "Recovery", "Release")),
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
@@ -250,7 +253,7 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
         if spec == IMPORT:
-            return "5000", "8", "8"
+            return "5000", "10", "10"
         if spec in (REFERENCES, HISTORY):
             return "5000", "32", "12"
         if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
@@ -356,7 +359,7 @@ def main(argv: list[str]) -> int:
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
-        "ImportTrace": [(5, "main", "3"), (8, "refused", False)],
+        "ImportTrace": [(6, "main", "3"), (9, "refused", False)],
         "HistoryTrace": [(1, "refused", False), (2,"same",False), (4,"linked",False)],
         "HistoryHeadsTrace": [(3, "dstGen", "0"), (5, "dst", "0")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
