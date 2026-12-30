@@ -288,29 +288,105 @@ worth_program! {
 }
 ```
 
-**Programs across crates.** Use `worth_part! { pub struct Projects; entities: [Project] }`
-in the crate that defines `Project`. A second crate can declare
-`worth_part! { pub struct Scheduling; uses: [Projects], entities: [Task] }`.
-List both in `worth_program!` with `parts: [Projects, Scheduling]` and remove
-those entities from the direct list. Each part sees its own declarations
-and the parts it names in `uses`. The program must list every dependency
-explicitly. Each declaration list follows part order, then direct items.
-The program still owns the name, version and branch authorization.
-Make each part as visible as the declarations it lists.
+**Programs across crates.** Give each domain a part, an installer and a
+small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
+the application depends on both domains. The assembly crate depends on the
+model crate. Neither domain needs to import the application.
 
-A domain can export `fn bind(b: PartBuilder<Scheduling>) -> PartBuilder<Scheduling>`
-and register its producers, rules, footprint projections and schedule handlers
-there. Call `builder.part::<Scheduling>(bind)` before opening the home.
-List managed indexes in the part declaration. They need no separate binding.
+The [model crate](../courts/composed-program-court/tests/suite/model/lib.rs)
+owns `Body`, its index and rule, and a required producer that computes
+diameter from radius. Declare the index once. It needs no runtime binding.
 
-Pass `session.part::<Scheduling>()` to domain code. It starts on the same
-branch with the same principal and purpose. A later switch on either handle
-leaves the other where it stood. A scheduling pin can call
-`pin.part::<Projects>()` because Scheduling uses Projects. The same narrowing
-works on homes, memo writers, confined reads, drafts and borrowed previews.
-A draft reborrows the original action's transaction. Use the parent again
-after the part's last write. Keep approval, lease changes, branch publication
-and operations on program-wide names or nonce spaces in the application.
+```rust
+worth_part! {
+    pub struct ModelPart;
+    entities: [Body],
+    indexes: [ByRadius],
+    rules: [PositiveRadius],
+    producers: [Diameter],
+}
+
+pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
+    builder.produce::<Diameter, Body>(diameter)
+}
+```
+
+The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.rs)
+imports `ModelPart` and lists it in `uses`. Its `clearance` callback subtracts
+`reads.produced::<Diameter, _>(body)?` from the seat's bore after checking
+that the diameter is present. The installer binds required producers.
+`Quote` runs on demand through the pin. Installers can also register
+host-bound rules, footprint projections and schedule handlers.
+
+```rust
+worth_part! {
+    pub struct AssemblyPart;
+    uses: [ModelPart],
+    entities: [Seat],
+    producers: [Clearance, Quote],
+}
+
+pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
+    builder.produce::<Clearance, Seat>(clearance)
+}
+
+pub struct AssemblyRead {
+    at: PinnedSnapshot<AssemblyPart>,
+}
+
+impl AssemblyRead {
+    pub fn new(at: PinnedSnapshot<AssemblyPart>) -> Self {
+        Self { at }
+    }
+
+    pub fn model(&self) -> ModelRead {
+        ModelRead::new(self.at.part::<ModelPart>())
+    }
+
+    pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
+        self.at.produced::<Clearance, _>(seat)
+    }
+}
+```
+
+The app owns the name, version, branch authorization and any actions that
+span domains. List every part explicitly, including dependencies. Each
+declaration list follows part order, then direct items. Keep parts as
+visible as their declarations and omit imported items from the direct lists.
+
+```rust
+worth_program! {
+    pub struct ComposedCadApp;
+    name: "cad.app",
+    parts: [ModelPart, AssemblyPart],
+    actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+let (home, _) = Home::<ComposedCadApp>::builder(media, config)
+    .part::<ModelPart>(install_model)
+    .part::<AssemblyPart>(install_assembly)
+    .open()?;
+let session = home.session(actor)?;
+let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
+let gap = assembly.clearance(seat)?;
+let diameter = assembly.model().diameter(body)?;
+```
+
+Both reads use the same commit, principal and purpose. Narrow once at the
+app boundary. The handle's inherent methods need no `Ext` trait imports or
+generic program bounds. Their concrete receiver gives Rust one domain
+implementation to compile, avoiding a new monomorphization of each method
+for every application that installs the part.
+
+Inside an `Edit` action, `draft.part::<ModelPart>().set(body, Body::RADIUS, 6)?`
+and `draft.part::<AssemblyPart>().set(seat, Seat::BORE, 20)?` reborrow the
+same transaction with the action's write permissions. The parent draft is
+usable after each borrow ends. Narrowing also works on homes, memo writers,
+confined reads and borrowed previews. A narrowed session starts on the same
+branch with the same principal and purpose. Later branch switches affect
+only the session switched. Keep approval, lease changes, branch publication
+and program-wide names and nonce spaces in the app.
 
 **Invariants.**
 

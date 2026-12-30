@@ -1,0 +1,277 @@
+//! The application has two independent homes with the same identity and inputs.
+//! Only the flat reference program binds and reads the declarations directly.
+#![forbid(unsafe_code)]
+
+mod suite {
+    mod recovery;
+    mod supplier_quotes;
+
+    use std::sync::Arc;
+
+    use cad_assembly::{
+        clearance, install_assembly, AssemblyPart, AssemblyRead, Clearance, Quote, Seat,
+    };
+    use cad_model::{diameter, install_model, Body, ByRadius, Diameter, ModelPart, PositiveRadius};
+    use worth_query_decl::{
+        worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
+        WorthAction, WorthProgram,
+    };
+    use worth_query_host::{
+        Ability, CursorKey, Disclosed, Draft, Error, Grant, GrantTarget, Home, HomeBuilder,
+        HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
+        Session, Timestamp, MAIN,
+    };
+
+    #[derive(WorthAction)]
+    #[worth(action = "cad.edit", writes(Body, Seat))]
+    pub struct Edit {}
+
+    worth_program! {
+        pub struct ComposedCadApp;
+        name: "cad.app",
+        parts: [ModelPart, AssemblyPart],
+        actions: [Edit],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    worth_program! {
+        pub struct FlatCadApp;
+        name: "cad.app",
+        entities: [Body, Seat],
+        indexes: [ByRadius],
+        rules: [PositiveRadius],
+        producers: [Diameter, Clearance, Quote],
+        actions: [Edit],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    fn config() -> HomeConfig {
+        HomeConfig::new(
+            HomeId::from_bytes([42; 16]),
+            Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
+            CursorKey::new([7; 32]),
+        )
+    }
+
+    struct Homes {
+        composed: Home<ComposedCadApp>,
+        flat: Home<FlatCadApp>,
+    }
+
+    impl Homes {
+        fn open(
+            composed: HomeBuilder<ComposedCadApp>,
+            flat: HomeBuilder<FlatCadApp>,
+        ) -> Result<Self, Error> {
+            let (composed, _) = composed
+                .part::<ModelPart>(install_model)
+                .part::<AssemblyPart>(install_assembly)
+                .open()?;
+            let (flat, _) = flat
+                .produce::<Diameter, Body>(diameter)
+                .produce::<Clearance, Seat>(clearance)
+                .open()?;
+            Ok(Self { composed, flat })
+        }
+
+        fn ram() -> Result<Self, Error> {
+            Self::open(
+                Home::builder(RamMedia::new(&RamDisk::new()), config()),
+                Home::builder(RamMedia::new(&RamDisk::new()), config()),
+            )
+        }
+
+        fn seed(&self, cost: i64) -> Result<Drawing, Error> {
+            let composed = enroll(&self.composed, "editor", EDITOR)?;
+            let flat = enroll(&self.flat, "editor", EDITOR)?;
+            assert_eq!(composed.principal(), flat.principal());
+            let (body, seat) = edit(&composed, |draft| {
+                let body = draft.part::<ModelPart>().insert(Body { radius: 4, cost })?;
+                let seat = draft
+                    .part::<AssemblyPart>()
+                    .insert(Seat { body, bore: 15 })?;
+                Ok((body, seat))
+            })?;
+            let reference = edit(&flat, |draft| {
+                let body = draft.insert(Body { radius: 4, cost })?;
+                Ok((body, draft.insert(Seat { body, bore: 15 })?))
+            })?;
+            assert_eq!((body, seat), reference);
+            Ok(Drawing {
+                composed,
+                flat,
+                body,
+                seat,
+            })
+        }
+    }
+
+    const EDITOR: &[Ability] = &[
+        Ability::Read,
+        Ability::ReadSensitive,
+        Ability::Write,
+        Ability::Enter,
+        Ability::Commit,
+        Ability::Fork,
+        Ability::Merge,
+    ];
+
+    fn enroll<P: WorthProgram>(
+        home: &Home<P>,
+        name: &str,
+        abilities: &[Ability],
+    ) -> Result<Session<P>, Error> {
+        let governance = home.governance();
+        let actor = governance.register_principal(name.as_bytes())?;
+        for (label, target) in [
+            ("rows", GrantTarget::Scope(ScopeKey::DEFAULT)),
+            ("main", GrantTarget::Branch(MAIN)),
+        ] {
+            let id = governance.grant_id(format!("{name}-{label}").as_bytes());
+            governance.grant(&Grant::allow(id, actor, Rights::of(abilities), target))?;
+        }
+        home.session(actor)
+    }
+
+    fn edit<P: WorthProgram + Declares<Action, Edit>, T>(
+        session: &Session<P>,
+        write: impl FnMut(&mut Draft<'_, P, Edit>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        Ok(session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, write)?
+            .executed()?
+            .0)
+    }
+
+    struct Drawing {
+        composed: Session<ComposedCadApp>,
+        flat: Session<FlatCadApp>,
+        body: EntityRef<Body>,
+        seat: EntityRef<Seat>,
+    }
+
+    impl Drawing {
+        fn resize(&self, radius: i64) -> Result<(), Error> {
+            edit(&self.composed, |d| {
+                d.part::<ModelPart>().set(self.body, Body::RADIUS, radius)
+            })?;
+            edit(&self.flat, |d| d.set(self.body, Body::RADIUS, radius))
+        }
+
+        fn rebore(&self, bore: i64) -> Result<(), Error> {
+            edit(&self.composed, |d| {
+                d.part::<AssemblyPart>().set(self.seat, Seat::BORE, bore)
+            })?;
+            edit(&self.flat, |d| d.set(self.seat, Seat::BORE, bore))
+        }
+
+        fn check(
+            &self,
+            radius: i64,
+            bore: i64,
+            diameter: i64,
+            clearance: i64,
+        ) -> Result<(), Error> {
+            let assembly = AssemblyRead::new(self.composed.pin()?.part::<AssemblyPart>());
+            let model = assembly.model();
+            let body = model.body(self.body)?;
+            let seat = assembly.seat(self.seat)?;
+            let flat = self.flat.pin()?;
+            let flat_body = flat.view(self.body)?;
+            let flat_seat = flat.view(self.seat)?;
+            assert_eq!((body.radius, body.cost), (flat_body.radius, flat_body.cost));
+            assert_eq!((seat.body, seat.bore), (flat_seat.body, flat_seat.bore));
+            assert_eq!(
+                (body.radius, seat.body, seat.bore),
+                (radius, self.body, bore)
+            );
+            let outputs = (model.diameter(self.body)?, assembly.clearance(self.seat)?);
+            assert_eq!(
+                outputs,
+                (
+                    flat.produced::<Diameter, _>(self.body)?,
+                    flat.produced::<Clearance, _>(self.seat)?
+                )
+            );
+            assert_eq!(outputs, (Some(diameter), Some(clearance)));
+            let hits = model.by_radius(radius)?;
+            let reference = flat
+                .probe::<ByRadius>(&IndexProbe::Successor {
+                    key: vec![Value::Int(radius)],
+                    inclusive: true,
+                    upper: Some(vec![Value::Int(radius)]),
+                })?
+                .iter()
+                .map(|row| row.id())
+                .collect::<Result<Vec<_>, _>>()?;
+            assert_eq!(hits, reference);
+            assert_eq!(hits, [self.body]);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn edits_settle_only_dependent_outputs_and_reject_invalid_dimensions() -> Result<(), Error> {
+        fn executions<P: WorthProgram>(home: &Home<P>) -> Result<(u64, u64), Error> {
+            let stats = home.diagnostics();
+            Ok((
+                stats.settlement_stats::<Diameter>(None)?.executions,
+                stats.settlement_stats::<Clearance>(None)?.executions,
+            ))
+        }
+
+        let homes = Homes::ram()?;
+        let drawing = homes.seed(17)?;
+        drawing.check(4, 15, 8, 7)?;
+        let check_runs = |expected| -> Result<(), Error> {
+            assert_eq!(executions(&homes.composed)?, expected);
+            assert_eq!(executions(&homes.flat)?, expected);
+            Ok(())
+        };
+        check_runs((0, 0))?;
+        drawing.rebore(19)?;
+        drawing.check(4, 19, 8, 11)?;
+        check_runs((0, 1))?;
+        drawing.resize(6)?;
+        drawing.check(6, 19, 12, 7)?;
+        check_runs((1, 2))?;
+
+        let body = drawing.body;
+        for result in [
+            edit(&drawing.composed, |d| {
+                d.part::<ModelPart>().set(body, Body::RADIUS, 0)
+            }),
+            edit(&drawing.flat, |d| d.set(body, Body::RADIUS, 0)),
+        ] {
+            assert!(matches!(
+                result,
+                Err(Error::Invariant {
+                    rule: "cad.positive_radius",
+                    ..
+                })
+            ));
+        }
+        drawing.check(6, 19, 12, 7)
+    }
+
+    #[test]
+    fn merging_independent_edits_recomputes_clearance_from_both_heads() -> Result<(), Error> {
+        let homes = Homes::ram()?;
+        let drawing = homes.seed(17)?;
+        let composed = drawing.composed.branches();
+        let flat = drawing.flat.branches();
+        let branch = composed.create("fit")?;
+        assert_eq!(branch, flat.create("fit")?);
+        composed.switch(branch)?;
+        flat.switch(branch)?;
+        drawing.rebore(20)?;
+        drawing.check(4, 20, 8, 12)?;
+        composed.switch(MAIN)?;
+        flat.switch(MAIN)?;
+        drawing.resize(6)?;
+        drawing.check(6, 15, 12, 3)?;
+        composed.merge_branch(branch, None, None)?;
+        flat.merge_branch(branch, None, None)?;
+        drawing.check(6, 20, 12, 8)
+    }
+}
