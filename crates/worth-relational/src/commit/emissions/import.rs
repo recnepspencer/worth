@@ -76,6 +76,7 @@ impl Tx {
         &mut self,
         keys: &BTreeSet<RowKey>,
         (bases, source): (&[RowSpace], &RowSpace),
+        selected: Option<CommitId>,
     ) -> Result<(), Error> {
         if !self.schema.derived().iter().any(|d| d.keyed()) {
             return Ok(());
@@ -159,12 +160,17 @@ impl Tx {
                 inverse: unique,
             };
             let eligible = crate::kernel::same_life(original.compare(local.as_ref()), Some(claim));
-            let fresh = address.fresh(bases)?;
+            let fresh = address.fresh(bases, (child, target))?;
             let life = ImportLife {
                 fresh_at_bases: fresh,
                 accepted_merge_correspondence: eligible
                     && !fresh
-                    && history.accepted(&address, self.base_head(), self.advancing.merge_source)?,
+                    && history.accepted(
+                        &address,
+                        self.base_head(),
+                        self.advancing.merge_source,
+                        selected,
+                    )?,
                 target_life_retired: !eligible,
             };
             if transport(life, false) == TransportDecision::Ignore {
@@ -261,17 +267,39 @@ impl ImportAddress<'_> {
         )
     }
 
-    fn fresh(&self, bases: &[RowSpace]) -> Result<bool, Error> {
+    fn fresh(
+        &self,
+        bases: &[RowSpace],
+        (left, right): (EntityId, EntityId),
+    ) -> Result<bool, Error> {
         let mut fresh = !bases.is_empty();
         for base in bases {
             fresh = crate::kernel::extend_freshness(
                 fresh,
-                base.placement(self.original.id)?.is_some(),
-                base.placement(self.target)?.is_some(),
+                base.placement(left)?.is_some(),
+                base.placement(right)?.is_some(),
                 self.holder(base)?.is_some(),
             );
         }
         Ok(fresh)
+    }
+}
+
+/// A holder can be reached through more than one commit. Keep all paths
+/// until they converge at the same commit and holder.
+#[derive(Default)]
+struct HolderWalk {
+    pending: Vec<(CommitId, EntityId)>,
+    seen: BTreeSet<(CommitId, EntityId)>,
+    reached: BTreeSet<EntityId>,
+}
+
+impl HolderWalk {
+    fn enqueue(&mut self, at: (CommitId, EntityId)) {
+        if self.seen.insert(at) {
+            self.reached.insert(at.1);
+            self.pending.push(at);
+        }
     }
 }
 
@@ -313,67 +341,88 @@ impl<'a> Correspondences<'a> {
         &mut self,
         address: &ImportAddress<'_>,
         into: CommitId,
-        from: Option<CommitId>,
+        merge_source: Option<CommitId>,
+        selected: Option<CommitId>,
     ) -> Result<bool, Error> {
-        let (local, incoming) = (address.target, address.original.id);
         let heads = correspondence_step(Correspondence::Heads {
-            has_source: from.is_some(),
+            merge: merge_source.is_some(),
+            replay: selected.is_some(),
         });
-        let target = heads.first.then_some((into, local, incoming));
-        let source = from
-            .filter(|_| heads.second)
-            .map(|id| (id, incoming, local));
-        // A back-merge reverses the pairing. Each walk follows the exact
-        // holder at its own head through every continuous path.
-        for (head, kept, other) in target.into_iter().chain(source) {
-            let mut seen = BTreeSet::from([head]);
-            let mut pending = vec![self.graph.get(head)?];
-            while let Some(node) = pending.pop() {
-                self.remaining = self
-                    .remaining
-                    .checked_sub(1)
-                    .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
-                let Some(&first) = node.parents.first() else {
-                    continue;
-                };
-                let left = self.graph.get(first)?;
-                let first_kept = address.holder(&left.snapshot.rows)? == Some(kept);
-                let right = node
-                    .parents
-                    .get(1)
-                    .map(|&id| self.graph.get(id))
-                    .transpose()?;
-                let second_holder = match &right {
-                    Some(parent) => address.holder(&parent.snapshot.rows)?,
-                    None => None,
-                };
-                let second_other = second_holder == Some(other);
-                // Only a possible birth pair needs the merge-base walk.
-                let fresh = match &right {
-                    Some(parent) if first_kept && second_other => {
-                        address.fresh(self.merge_bases(node.id, (first, parent.id))?)?
-                    }
-                    _ => false,
-                };
-                let step = correspondence_step(Correspondence::Parents {
-                    first_kept,
-                    second_kept: second_holder == Some(kept),
-                    second_other,
-                    fresh,
-                });
-                if step.accepted {
-                    return Ok(true);
-                }
-                if step.second
-                    && let Some(parent) = right
-                    && seen.insert(parent.id)
-                {
-                    pending.push(parent);
-                }
-                if step.first && seen.insert(first) {
-                    pending.push(left);
-                }
+        let evidence_source = merge_source.or(selected);
+        let mut target = HolderWalk::default();
+        let mut source = HolderWalk::default();
+        if heads.first {
+            target.enqueue((into, address.target));
+        }
+        if heads.second
+            && let Some(from) = evidence_source
+        {
+            source.enqueue((from, address.original.id));
+        } else {
+            // A gesture supplies the incoming holder without a history walk.
+            source.reached.insert(address.original.id);
+        }
+        // The two initial IDs differ. Test for intersection whenever either
+        // walk reaches a parent, before spending budget on older history.
+        while !target.pending.is_empty() || !source.pending.is_empty() {
+            if self.visit(address, &mut target, &source.reached)?
+                || self.visit(address, &mut source, &target.reached)?
+            {
+                return Ok(true);
             }
+        }
+        Ok(false)
+    }
+
+    fn visit(
+        &mut self,
+        address: &ImportAddress<'_>,
+        walk: &mut HolderWalk,
+        opposite: &BTreeSet<EntityId>,
+    ) -> Result<bool, Error> {
+        let Some((id, kept)) = walk.pending.pop() else {
+            return Ok(false);
+        };
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
+        let node = self.graph.get(id)?;
+        let parent = |id: &CommitId| -> Result<_, Error> {
+            let rows = &self.graph.get(*id)?.snapshot.rows;
+            Ok(address.holder(rows)?.map(|holder| (*id, holder)))
+        };
+        let first = node.parents.first().map(parent).transpose()?.flatten();
+        let second = node.parents.get(1).map(parent).transpose()?.flatten();
+        let first_kept = first.is_some_and(|(_, holder)| holder == kept);
+        let second_kept = second.is_some_and(|(_, holder)| holder == kept);
+        // Check the actual two births at this step. An intermediate
+        // holder need not equal either endpoint of the import.
+        let fresh_pair = match (first, second) {
+            (Some((left, a)), Some((right, b))) if first_kept != second_kept => {
+                address.fresh(self.merge_bases(id, (left, right))?, (a, b))?
+            }
+            _ => false,
+        };
+        let step = correspondence_step(Correspondence::Parents {
+            first_kept,
+            second_kept,
+            fresh_pair,
+            first_common: first.is_some_and(|(_, holder)| opposite.contains(&holder)),
+            second_common: second.is_some_and(|(_, holder)| opposite.contains(&holder)),
+        });
+        if step.accepted {
+            return Ok(true);
+        }
+        if step.second
+            && let Some(at) = second
+        {
+            walk.enqueue(at);
+        }
+        if step.first
+            && let Some(at) = first
+        {
+            walk.enqueue(at);
         }
         Ok(false)
     }

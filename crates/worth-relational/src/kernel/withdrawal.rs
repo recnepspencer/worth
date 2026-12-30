@@ -208,8 +208,11 @@ verus_fn! {
 
 verus_items! {
     pub(crate) enum Correspondence {
-        Heads { has_source: bool },
-        Parents { first_kept: bool, second_kept: bool, second_other: bool, fresh: bool },
+        Heads { merge: bool, replay: bool },
+        Parents {
+            first_kept: bool, second_kept: bool, fresh_pair: bool,
+            first_common: bool, second_common: bool,
+        },
     }
 
     pub(crate) struct WalkStep {
@@ -220,28 +223,37 @@ verus_items! {
 }
 
 verus_fn! {
-    /// A pick has only the target head. At a commit, either parent can
-    /// carry the retained holder, but only the original ordered pair of
-    /// independent births can certify the correspondence.
+    /// A selected replay supplies evidence even without a merge parent.
+    /// Each parent is reachable by continuity or through its sibling's
+    /// fresh birth pair. Only a reachable holder on both sides certifies.
     pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
     ensures {
         match at {
-            Correspondence::Heads { has_source } =>
-                step.first && step.second == has_source && !step.accepted,
-            Correspondence::Parents { first_kept, second_kept, second_other, fresh } =>
-                step.first == first_kept && step.second == second_kept &&
-                (step.accepted <==> first_kept && second_other && fresh),
+            Correspondence::Heads { merge, replay } =>
+                step.first && (step.second <==> merge || replay) && !step.accepted,
+            Correspondence::Parents {
+                first_kept, second_kept, fresh_pair, first_common, second_common,
+            } =>
+                (step.first <==> first_kept || (second_kept && fresh_pair)) &&
+                (step.second <==> second_kept || (first_kept && fresh_pair)) &&
+                (step.accepted <==> (step.first && first_common) || (step.second && second_common)),
         },
     }
     body {
         match at {
-            Correspondence::Heads { has_source } => WalkStep {
-                first: true, second: has_source, accepted: false,
+            Correspondence::Heads { merge, replay } => WalkStep {
+                first: true, second: merge || replay, accepted: false,
             },
-            Correspondence::Parents { first_kept, second_kept, second_other, fresh } => WalkStep {
-                first: first_kept,
-                second: second_kept,
-                accepted: fresh && first_kept && second_other,
+            Correspondence::Parents {
+                first_kept, second_kept, fresh_pair, first_common, second_common,
+            } => {
+                let bridge = fresh_pair && (first_kept || second_kept);
+                let first = first_kept || bridge;
+                let second = second_kept || bridge;
+                WalkStep {
+                    first, second,
+                    accepted: (first && first_common) || (second && second_common),
+                }
             },
         }
     }

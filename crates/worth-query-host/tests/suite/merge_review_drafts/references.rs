@@ -516,22 +516,55 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
 
 #[test]
 fn cherry_pick_finds_the_correspondence_in_the_target_history() {
-    sync_postings(SyncRoute::Pick);
+    sync_postings(Births::Direct, SyncRoute::Pick);
 }
 
 #[test]
 fn a_merge_through_integration_preserves_the_accepted_lot() {
-    sync_postings(SyncRoute::IntoMain);
+    sync_postings(Births::Inherited, SyncRoute::IntoMain);
 }
 
 #[test]
 fn a_back_merge_through_integration_preserves_the_development_lot() {
-    sync_postings(SyncRoute::IntoDev);
+    sync_postings(Births::Inherited, SyncRoute::IntoDev);
 }
 
 #[test]
 fn a_replacement_lot_does_not_inherit_an_accepted_correspondence() {
-    sync_postings(SyncRoute::Replace);
+    sync_postings(Births::Direct, SyncRoute::Replace);
+}
+
+#[test]
+fn cherry_pick_finds_the_correspondence_in_the_picked_history() {
+    sync_postings(Births::BackMerge, SyncRoute::Pick);
+}
+
+#[test]
+fn independent_lots_correspond_through_an_intermediate_birth() {
+    sync_postings(Births::Independent, SyncRoute::IntoMain);
+}
+
+#[test]
+fn a_back_merge_follows_both_accepted_births() {
+    sync_postings(Births::Independent, SyncRoute::IntoDev);
+}
+
+#[test]
+fn two_branches_can_reach_the_same_third_lot_without_reaching_each_other() {
+    sync_postings(Births::Common, SyncRoute::IntoMain);
+}
+
+#[test]
+fn a_fourth_lot_cannot_reuse_the_three_branches_correspondence() {
+    sync_postings(Births::Independent, SyncRoute::Replace);
+}
+
+enum Births {
+    Direct,
+    BackMerge,
+    Inherited,
+    Independent,
+    Common,
 }
 
 enum SyncRoute {
@@ -541,7 +574,7 @@ enum SyncRoute {
     Replace,
 }
 
-fn sync_postings(route: SyncRoute) {
+fn sync_postings(births: Births, route: SyncRoute) {
     let home = open(&RamDisk::new(), config(), &Default::default());
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();
@@ -562,9 +595,11 @@ fn sync_postings(route: SyncRoute) {
     let branches = s.branches();
     let dev = branches.create("dev").unwrap();
     branches.switch(MAIN).unwrap();
-    let accepting = match route {
-        SyncRoute::IntoMain | SyncRoute::IntoDev => branches.create("integration").unwrap(),
-        SyncRoute::Pick | SyncRoute::Replace => MAIN,
+    let accepting = match births {
+        Births::Inherited | Births::Independent | Births::Common => {
+            branches.create("integration").unwrap()
+        }
+        Births::Direct | Births::BackMerge => MAIN,
     };
     let lot = || {
         s.pin().unwrap().query(Lots).unwrap().rows()[0]
@@ -593,21 +628,44 @@ fn sync_postings(route: SyncRoute) {
         lot()
     };
     let original = activate(dev);
-    let first = post();
-    let accepted = activate(accepting);
-    assert_ne!(original, accepted);
-    branches.merge_branch(dev, None, None).unwrap();
-    assert_eq!(lot(), accepted);
-    if accepting != MAIN {
-        branches.switch(MAIN).unwrap();
-        // Force a real merge whose first parent never held the lot.
-        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
-            .unwrap();
-        let before = s.pin().unwrap();
-        assert!(before.query(Lots).unwrap().rows().is_empty());
-        branches.merge_branch(accepting, None, None).unwrap();
-        assert_eq!(lot(), accepted);
-    }
+    let (first, intermediate, accepted) = if matches!(births, Births::BackMerge) {
+        let main = activate(MAIN);
+        assert_ne!(original, main);
+        let first = post();
+        branches.switch(dev).unwrap();
+        branches.merge_branch(MAIN, None, None).unwrap();
+        assert_eq!(lot(), original);
+        (first, main, main)
+    } else {
+        let first = post();
+        let retained = activate(accepting);
+        assert_ne!(original, retained);
+        if matches!(births, Births::Common) {
+            // Both tips will have accepted integration independently.
+            branches.switch(dev).unwrap();
+            branches.merge_branch(accepting, None, None).unwrap();
+            assert_eq!(lot(), original);
+        } else {
+            branches.merge_branch(dev, None, None).unwrap();
+            assert_eq!(lot(), retained);
+        }
+        let mut main = retained;
+        if accepting != MAIN {
+            branches.switch(MAIN).unwrap();
+            // Force a real merge even when MAIN inherits the integration lot.
+            s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
+                .unwrap();
+            assert!(s.pin().unwrap().query(Lots).unwrap().rows().is_empty());
+            if matches!(births, Births::Independent | Births::Common) {
+                main = activate(MAIN);
+                assert_ne!(main, original);
+                assert_ne!(main, retained);
+            }
+            branches.merge_branch(accepting, None, None).unwrap();
+            assert_eq!(lot(), main);
+        }
+        (first, retained, main)
+    };
     if matches!(route, SyncRoute::Replace) {
         s.act::<Edit, _>(Run::Fresh, who, None, |d| {
             d.delete(first)?;
@@ -615,6 +673,7 @@ fn sync_postings(route: SyncRoute) {
         })
         .unwrap();
         let replacement = activate(MAIN);
+        assert_ne!(replacement, intermediate);
         assert_ne!(replacement, accepted);
         assert_ne!(replacement, original);
     }
@@ -629,7 +688,11 @@ fn sync_postings(route: SyncRoute) {
     };
     match route {
         SyncRoute::Pick => {
+            let head = s.pin().unwrap().commit();
             branches.cherry_pick(change).unwrap();
+            let info = s.commit_info(s.pin().unwrap().commit()).unwrap().unwrap();
+            assert_eq!(info.parents(), &[head]);
+            assert_eq!(info.replayed_from(), Some(change));
         }
         SyncRoute::IntoMain | SyncRoute::IntoDev => {
             let source = if matches!(route, SyncRoute::IntoDev) {
