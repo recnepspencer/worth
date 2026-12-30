@@ -3,7 +3,7 @@
 use super::*;
 
 /// Gives shelves new plans and the first shelf a crate, in one commit.
-fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
+pub(super) fn crated(w: &World, plans: &[(usize, &str)]) -> Result<(), Error> {
     w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
         for &(shelf, plan) in plans {
             d.set(w.shelves[shelf], Shelf::PARCELS, text(plan))?;
@@ -76,4 +76,33 @@ fn a_parcel_dropped_only_by_the_last_wave_lands_where_a_draft_restored_it() {
         assert_eq!(w.name(to as u64, "there"), name);
         assert_eq!(w.now(name), [format!("{to}/there")]);
     }
+}
+
+fn compare_split_waves(w: &World) {
+    let both = [(0, "a<w#1 b<w#2")];
+    w.plan(&both).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    w.plan(&[(0, "b<w#2")]).unwrap();
+    w.runs.lock().unwrap().clear();
+    crated(w, &[(0, "~other=o ^a<w#1 ^b<w#2")]).unwrap();
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&2));
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+}
+
+#[test]
+fn a_departing_split_sibling_prevents_theft_from_another_shelf() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second"]);
+    w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#2")]).unwrap();
+    w.plan(&[(0, "b<w#2"), (1, "")]).unwrap();
+    compare_split_waves(&w);
+}
+
+#[test]
+fn a_departing_split_sibling_needs_no_retired_copy() {
+    let w = setup(&RamDisk::new(), &["w=first"]);
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    w.plan(&[(0, "b<w#2")]).unwrap();
+    compare_split_waves(&w);
 }

@@ -18,6 +18,7 @@ mod landings;
 mod lineage;
 mod nested;
 mod placements;
+mod quint_traces;
 mod ranked;
 mod rebirth;
 mod refusals;

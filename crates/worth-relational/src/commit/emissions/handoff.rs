@@ -80,6 +80,16 @@ impl Pending {
         tx.rows.put(at, OwnershipRow { key, settled }.cell())
     }
 
+    pub(super) fn unclaimed_slot(
+        &self,
+        rows: &BTreeMap<EntityId, EntityId>,
+        subject: EntityId,
+    ) -> Option<EntityId> {
+        rows.get(&subject)
+            .filter(|id| self.unclaimed.contains_key(id))
+            .copied()
+    }
+
     /// The unclaimed row that last left the slot `local` of `writer`, if it
     /// may settle under `plan`: the slot was empty for some waves only.
     pub(super) fn left(
@@ -95,8 +105,9 @@ impl Pending {
                 .get(&(writer.aspect(), owner))
                 .map(|p| &p.departing)
         });
-        let left = departures.and_then(|rows| rows.get(local)?.get(&writer.entity()));
-        let Some(&child) = left.filter(|id| self.unclaimed.contains_key(id)) else {
+        let Some(child) =
+            departures.and_then(|rows| self.unclaimed_slot(rows.get(local)?, writer.entity()))
+        else {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {

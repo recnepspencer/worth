@@ -15,12 +15,13 @@ Prints GitHub step outputs on stdout:
   quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
          part of a track QUINT_PARTS splits across parallel jobs>
 
-A proof runs when a file it reads changes, and only then:
+A proof runs when its inputs change:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
   the merge review or its replay also select the merge_candidate contract;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
-  `tools/quint/`; Quint never reads Rust;
+  `tools/quint/`. Split restoration also selects its model and kernel
+  when the Rust projection or decision changes;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
   directory of its root plus the module closure `tools/verus/run_verus.py`
   computes from that root, and `tools/verus/`.
@@ -75,6 +76,12 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_drafts/",
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
+)
+SPLIT_INPUTS = (
+    "crates/worth-relational/src/commit/emissions/split.rs",
+    "crates/worth-relational/src/commit/emissions/handoff.rs",
+    "crates/worth-relational/src/commit/emissions/write.rs",
+    "crates/worth-relational/src/kernel/split_lineage.rs",
 )
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
@@ -135,7 +142,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
-    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time"),
+    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "split-lineage"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
@@ -338,6 +345,11 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, SPLIT_INPUTS):
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational split-lineage")
     return lean, verus, quint
 
 

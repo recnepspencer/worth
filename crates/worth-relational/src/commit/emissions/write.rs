@@ -220,7 +220,7 @@ impl Context {
             writer, owner, at, ..
         } = self;
         let held = previous(tx, writer)?;
-        let mut sides = names.returning_sides(tx, (writer, owner), &held, set)?;
+        let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
@@ -249,6 +249,7 @@ impl Context {
                 .or(keeper)
                 .or_else(|| returning.as_ref().map(|(id, _)| *id))
             {
+                None if matches!(plan, Some(PlannedName::Split(..))) => None,
                 None => names.left(tx, (writer, owner), local, plan, departures)?,
                 child => child,
             };
@@ -262,7 +263,7 @@ impl Context {
                 let place = placement(tx, child.table(), fields, (owner, at))?;
                 names.claim(tx, writer, child, place)?;
                 names.hold(tx, writer, local, child)?;
-                if let Some((_, record)) = returning {
+                if let Some((_, Some(record))) = returning {
                     links::disclose(tx, child, owner)?;
                     tx.with_naming(|n| n.revive(record))?;
                 }
