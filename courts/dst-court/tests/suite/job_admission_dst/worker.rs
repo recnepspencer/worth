@@ -139,7 +139,7 @@ fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let full = w.intakes().len() >= usize::from(INTAKE.max_open_branches);
     match direct {
         // A receipt needs current origin access, without reserving an intake.
-        Ok(true) if !w.stands(job) => Err("refused"),
+        Ok(true) if !w.can_enter(job) => Err("refused"),
         Ok(false) | Err("refused") if staged && full => Err("full"),
         direct => direct,
     }

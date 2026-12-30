@@ -116,7 +116,7 @@ pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
 pub use worth_relational::{
-    job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
+    job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
 };
 pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
 

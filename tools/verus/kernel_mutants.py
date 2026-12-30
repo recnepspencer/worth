@@ -11,13 +11,17 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("jobs: require post-landing applicability for a receipt", "job_admission", "job_admission.rs",
+     "authorized && (replay || applicable == Some(true))", "authorized && applicable == Some(true)"),
+    ("jobs: replay despite lost origin entry", "job_admission", "job_admission.rs",
+     "authorized && (replay || applicable == Some(true))", "replay || (authorized && applicable == Some(true))"),
     ("jobs: skip landing applicability", "job_admission", "job_admission.rs",
-     "if !origin || !candidate || !authority || !live {", "if (!landing && (!origin || !candidate)) || !authority || !live {"),
+     "job_access(false, authority, Some(origin && candidate))", "job_access(landing, authority, Some(origin && candidate))"),
     ("jobs: demand expired transport at landing", "job_admission", "job_admission.rs",
      "else if !landing && !transport", "else if !transport"),
     ("jobs: distinguish retired from cancelled", "job_admission", "job_admission.rs",
-     "if !origin || !candidate || !authority || !live {\n            JobDecision::JobEnded",
-     "if !origin || !candidate { JobDecision::UnknownJob } else if !authority || !live {\n            JobDecision::JobEnded"),
+     "if !job_access(false, authority, Some(origin && candidate)) || !live {",
+     "if !origin || !candidate { JobDecision::UnknownJob } else if !authority || !live {"),
     ("jobs: disclose foreign status", "job_admission", "job_admission.rs",
      "if present && requester && access", "if present"),
     ("jobs: reuse the old asking row", "job_admission", "job_admission.rs",

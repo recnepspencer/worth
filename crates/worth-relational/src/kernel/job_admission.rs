@@ -23,6 +23,20 @@ verus_items! {
 }
 
 verus_fn! {
+    /// Once the same attempt and result have landed, only entry on the
+    /// signed origin controls the receipt. A replay observes no evidence.
+    /// A fresh publication requires both authority and positive evidence.
+    pub fn job_access(replay: bool, authorized: bool, applicable: Option<bool>) -> (allowed: bool);
+    ensures {
+        replay ==> (allowed == authorized),
+        !replay ==> (allowed == (authorized && applicable == Some(true))),
+    }
+    body {
+        authorized && (replay || applicable == Some(true))
+    }
+}
+
+verus_fn! {
     /// A staged publication has no live transport claim. Both paths need
     /// origin continuity and the actual result, including merge resolutions.
     pub fn job_admission(landing: bool, origin: bool, candidate: bool, authority: bool, live: bool, transport: bool) -> (result: JobDecision);
@@ -32,7 +46,7 @@ verus_fn! {
         (result == JobDecision::LeaseExpired) == (origin && candidate && authority && live && !landing && !transport),
     }
     body {
-        if !origin || !candidate || !authority || !live {
+        if !job_access(false, authority, Some(origin && candidate)) || !live {
             JobDecision::JobEnded
         } else if !landing && !transport {
             JobDecision::LeaseExpired

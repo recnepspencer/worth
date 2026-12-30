@@ -384,6 +384,21 @@ fn check(w: &mut World) {
 }
 
 #[test]
+fn revoking_a_delegation_preserves_the_landed_receipt_but_blocks_fresh_work() {
+    let mut w = World::create();
+    w.request(Kind::Delegated);
+    w.request(Kind::Delegated);
+    pump(&mut w, 1);
+    complete(&mut w, 0, 1);
+    apply(&mut w, Op::Revoke);
+    complete(&mut w, 0, 1);
+    complete(&mut w, 1, 1);
+    assert!(w.coverage.reached("same result replayed"));
+    assert!(w.coverage.reached("refused: delegation no longer stands"));
+    check(&mut w);
+}
+
+#[test]
 fn a_deactivated_importer_cannot_replay_a_receipt_even_at_the_intake_cap() {
     let mut w = World::create();
     for _ in 0..INTAKE.max_open_branches {

@@ -243,10 +243,16 @@ impl<P: JobProgram> Inner<P> {
             return Err(Error::LeaseRefused);
         }
         if run.replays(&attempt, digest) {
-            let question = run.question(token.effect(), false)?;
-            self.home
-                .govern_read(|g| g.require_effect_question(question))
-                .map_err(|error| Error::from(error).worker_refusal())?;
+            // A receipt acknowledges the earlier publication. Reading the
+            // question here would disclose subsequent edits to the supplier.
+            let agent = self
+                .home
+                .session(token.agent())?
+                .with_purpose(Some(purpose));
+            let entered = agent.branches().switch(token.origin()).is_ok();
+            if !worth_query_host::job_access(true, entered, None) {
+                return Err(Error::JobEnded);
+            }
             return Ok(Gate::Landed(attempt, run.intake()));
         }
         run.require_live(&attempt)?;

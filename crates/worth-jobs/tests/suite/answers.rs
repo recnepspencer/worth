@@ -262,3 +262,51 @@ fn a_requester_from_another_open_home_is_not_a_viewer() -> Test {
     ));
     Ok(())
 }
+
+#[test]
+fn landed_replay_keeps_the_closed_intake_receipt_after_an_origin_edit() -> Test {
+    let s = Staging::new()?;
+    let row = attach(&s.w, MAIN, None, b"A")?;
+    request::<Import>(&s.w, MAIN, &[row], JobAuthority::Workload(s.importer), 3)?;
+    let (mut worker, rx) = s.worker::<Import>()?;
+    worker.drain_due()?;
+    let lease = rx.try_recv()?;
+    let first = s.complete::<Import>(&lease, 4)?;
+    let intake = first.intake.ok_or("missing intake")?;
+    let lead = s.session(s.lead)?;
+    let intakes = s.w.jobs.intakes();
+    let review = intakes.preview_land(&lead, intake)?;
+    intakes.land(BULK, &lead, review, None)?;
+    attach(&s.w, MAIN, Some(row), b"B")?;
+    let replay = s.complete::<Import>(&lease, 4)?;
+    assert_eq!(
+        replay,
+        worth_jobs::JobAdmission {
+            stamp: None,
+            ..first
+        }
+    );
+    assert!(s.open(BULK)?.is_empty());
+    assert_eq!(s.pages_on(MAIN)?, [4]);
+    Ok(())
+}
+
+#[test]
+fn landed_replay_requires_current_origin_entry() -> Test {
+    let w = World::new()?;
+    let row = attach(&w, MAIN, None, b"A")?;
+    request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
+    let leased = issue(&w)?;
+    let complete = || {
+        let token = w.jobs.verify(&leased.lease)?;
+        w.jobs
+            .complete_job::<Render>(token, &RenderOutput { pages: 7 }, |d, o, _| publish(d, o))
+    };
+    assert!(complete()?.stamp.is_some());
+    let g = w.home.governance();
+    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"robot@main"))?;
+    let replay = complete();
+    assert!(matches!(replay, Err(Error::JobEnded)), "{replay:?}");
+    assert_eq!(w.renderings()?, 1);
+    Ok(())
+}

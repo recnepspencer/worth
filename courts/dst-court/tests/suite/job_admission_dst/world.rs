@@ -208,15 +208,19 @@ impl World {
         self.stands_at(job, self.now())
     }
 
+    /// Every agent in this world has its own origin entry grant.
+    pub fn can_enter(&self, job: &Job) -> bool {
+        match job.kind {
+            Kind::Workload => self.robot,
+            Kind::Staged => self.importer,
+            Kind::Delegated => self.bot,
+        }
+    }
+
     /// A pump may advance across a delegation deadline after dispatch.
     pub fn stands_at(&self, job: &Job, issued: i64) -> bool {
-        match job.kind {
-            Kind::Workload => return self.robot,
-            Kind::Staged => return self.importer,
-            Kind::Delegated => {}
-        }
         let live = self.lapses.is_none_or(|at| issued < at);
-        self.bot && self.ana && !self.revoked && live
+        self.can_enter(job) && (job.kind != Kind::Delegated || (self.ana && !self.revoked && live))
     }
 
     /// Delegates the scope's rows to the bot again, until `until`.

@@ -178,3 +178,41 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }
+
+#[test]
+fn landed_replay_hides_later_input_edits_from_the_supplier() -> Test {
+    use super::input_blobs::{attach as source, issue, request};
+    use worth_query_host::MAIN;
+
+    let twin = |edit| -> Test<Vec<u8>> {
+        let w = World::new()?;
+        let row = source(&w, MAIN, None, b"A")?;
+        let job = request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
+        let leased = issue(&w)?;
+        let output = RenderOutput { pages: 6 };
+        let complete = || {
+            let token = w.jobs.verify(&leased.lease)?;
+            w.jobs
+                .complete_job::<Render>(token, &output, |d, o, _| attach(d, o))
+        };
+        let first = complete()?;
+        assert_eq!(first.job, job);
+        assert!(first.stamp.is_some());
+        if edit {
+            source(&w, MAIN, Some(row), b"B")?;
+        }
+        let (status, body) = post(&server(&w)?, &completion(leased.lease.as_bytes(), &output)?)?;
+        assert_eq!(status, 200);
+        assert_eq!(
+            complete()?,
+            worth_jobs::JobAdmission {
+                stamp: None,
+                ..first
+            }
+        );
+        assert_eq!(w.renderings()?, 1);
+        Ok(body)
+    };
+    assert_eq!(twin(false)?, twin(true)?);
+    Ok(())
+}
