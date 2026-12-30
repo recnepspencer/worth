@@ -4,7 +4,6 @@
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
@@ -14,6 +13,7 @@ use worth_query_host::{
     GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia,
     Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
+use worth_value::{Clock, SystemClock};
 
 #[derive(WorthSchema)]
 #[worth(entity = "assembly.part")]
@@ -119,12 +119,13 @@ fn main() {
             |job| Ok(home.produce_persisted::<Size>(job, reading, |r, _| Ok(r.view(seed)?.width))?),
         )
         .unwrap();
+    let timer = SystemClock::new();
     let mut settle = 0;
     let mut preview = 0;
     let mut publish = 0;
     let mut parts = Vec::new();
     for batch in 0..3 {
-        let start = Instant::now();
+        let start = timer.monotonic();
         let ((settled, inspected), staged) = session
             .prepare_preview::<Add, _, _>(
                 Run::Fresh,
@@ -136,24 +137,30 @@ fn main() {
                         .collect::<Result<Vec<_>, _>>()
                 },
                 |_, snapshot| {
-                    let settled = start.elapsed();
+                    let settled = timer.monotonic().saturating_duration_since(start);
                     let size = snapshot.with_job(|job| {
                         Ok(job.produce::<Size>(reading, |_, _| panic!("unchanged seed"))?)
                     })?;
                     assert_eq!(size, 17);
-                    Ok((settled, start.elapsed() - settled))
+                    Ok((
+                        settled,
+                        timer.monotonic().saturating_duration_since(start) - settled,
+                    ))
                 },
             )
             .and_then(PreparedPreview::settled)
             .unwrap();
         settle += settled.as_micros();
         preview += inspected.as_micros();
-        let start = Instant::now();
+        let start = timer.monotonic();
         let (added, _) = session
             .publish_preview(staged)
             .and_then(Acted::executed)
             .unwrap();
-        publish += start.elapsed().as_micros();
+        publish += timer
+            .monotonic()
+            .saturating_duration_since(start)
+            .as_micros();
         parts.extend(added);
     }
     let head = session.pin().unwrap().commit();
@@ -161,10 +168,13 @@ fn main() {
     drop(home);
     disk.crash();
     calls.store(0, Ordering::Relaxed);
-    let start = Instant::now();
+    let start = timer.monotonic();
     let recovered = open();
-    let reopen = start.elapsed().as_micros();
-    let start = Instant::now();
+    let reopen = timer
+        .monotonic()
+        .saturating_duration_since(start)
+        .as_micros();
+    let start = timer.monotonic();
     let pin = recovered.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.commit(), head);
     for (n, id) in (1u64..).zip(parts) {
@@ -173,6 +183,9 @@ fn main() {
         assert_eq!(bytes.len(), if n.is_multiple_of(10) { 20 << 10 } else { 8 });
     }
     assert_eq!(calls.load(Ordering::Relaxed), 0);
-    let inspect = start.elapsed().as_micros();
+    let inspect = timer
+        .monotonic()
+        .saturating_duration_since(start)
+        .as_micros();
     println!("microseconds settle={settle} preview={preview} publish={publish} reopen={reopen} inspect={inspect}");
 }
