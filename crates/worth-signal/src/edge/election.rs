@@ -92,7 +92,9 @@ impl<F: FnMut()> Drop for Waiting<F> {
 }
 
 impl<V: Clone> Landing<V> {
-    /// A one-shot flight has no clock. Its waiter can still abandon it.
+    /// Release the table first so the leader can land. A leader that
+    /// leaves no outcome wakes its waiters to join the next election.
+    /// On exit, including cancellation, `unwait` releases this wait edge.
     pub fn wait_cancellable(
         &self,
         cancel: &CancellationToken,
@@ -105,14 +107,6 @@ impl<V: Clone> Landing<V> {
             }
         }
         Ok(self.outcome.get().cloned())
-    }
-
-    /// Blocks until the leader lands, and answers with its outcome. `None`
-    /// when it left none: join again, and one of the waiters leads. Release
-    /// the table first, since the leader needs it to land.
-    pub fn wait(self) -> Option<V> {
-        self.ended.wait();
-        self.outcome.get().cloned()
     }
 }
 

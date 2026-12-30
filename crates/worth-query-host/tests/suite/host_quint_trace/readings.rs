@@ -54,7 +54,10 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     }));
     assert!(failed.is_err());
     table.land(first, None);
-    record("unwind", usize::from(waiter.wait().is_some()));
+    let outcome = waiter
+        .wait_cancellable(&worth_exec::uncancellable_token(), || {})
+        .unwrap();
+    record("unwind", usize::from(outcome.is_some()));
     table.land(other, None);
     let branch = editor.branches().create("scratch").unwrap();
     editor.branches().switch(branch).unwrap();

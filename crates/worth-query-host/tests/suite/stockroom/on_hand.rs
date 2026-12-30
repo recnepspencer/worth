@@ -28,6 +28,25 @@ pub struct Movement {
     pub unit_cost_cents: i64,
 }
 
+// The quantity is public even when the reservation's expiry is private.
+#[derive(WorthSchema)]
+#[worth(entity = "stock.reservation", disclosed_with = Warehouse, via = warehouse)]
+pub struct Reservation {
+    pub warehouse: EntityRef<Warehouse>,
+    pub bin: i64,
+    pub quantity: i64,
+    #[worth(sensitive, valid_until)]
+    pub until: worth_query_decl::Timestamp,
+}
+
+#[derive(WorthGroup)]
+#[worth(group = "stock.reservations", groups(Reservation by (Reservation::BIN)))]
+pub struct Reservations;
+
+#[derive(WorthReduction)]
+#[worth(reduction = "stock.reserved", group = Reservations, leaf(Reservation::QUANTITY), summary = ExactSum<i64>)]
+pub struct Reserved;
+
 #[derive(WorthGroup)]
 #[worth(group="stock.by_bin",groups(Movement by (Movement::BIN)))]
 pub struct ByBin;
@@ -118,17 +137,20 @@ type Cost = Reduced<ExactSum<i64>>;
 pub struct CostReading;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.post", writes(Warehouse, Movement, Decision))]
+#[worth(
+    action = "stock.post",
+    writes(Warehouse, Movement, Decision, Reservation)
+)]
 pub struct Post {}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
-    reductions:[OnHand,StockValue,Last,ReceiptCost],
+    reductions:[OnHand,StockValue,Last,ReceiptCost,Reserved],
 }
 worth_program! {
     pub struct Inventory;
     name:"stock.inventory",
-    entities:[Warehouse,Movement,Decision],
+    entities:[Warehouse,Movement,Decision,Reservation],
     actions:[Post],
     parts:[Totals],
     producers:[BelowReorder,OrderNeeded,ReorderBadge,Expensive,CostReading],
@@ -582,6 +604,44 @@ fn undisclosed_cost_members_cannot_change_a_clerks_wake() -> Result<(), Error> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_public_reduction_keeps_sensitive_member_deadlines_private() -> Result<(), Error> {
+    use crate::suite::live_frames::offered;
+    use worth_query_host::{Accepted, Timestamp};
+
+    let twin = |micros| -> Result<Vec<u8>, Error> {
+        let home = open(&RamDisk::new(), 1)?;
+        let (owner, warehouse) = setup(&home)?;
+        let clerk = home.session(principal(&home, "clerk", VIEWER))?;
+        let until = Timestamp::from_unix_micros(micros);
+        owner
+            .act::<Post, _>(Run::Fresh, owner.principal(), None, |d| {
+                d.insert(Reservation {
+                    warehouse,
+                    bin: 7,
+                    quantity: 3,
+                    until,
+                })
+            })?
+            .executed()?;
+        let at = Reservations::of(warehouse, (7,));
+        let observe = |viewer: &Session<Inventory>, wake| -> Result<Vec<u8>, Error> {
+            let mut display = viewer.live_display()?;
+            let offer = offered(&mut display);
+            let total = offer.shown().pin().reduced::<Reserved>(&at)?;
+            assert_eq!(total, Reduced::Complete(ExactSum::of(3)));
+            assert_eq!(display.accept(offer)?, Accepted::Shown);
+            let next = display.next_wake()?;
+            assert_eq!(next, wake);
+            Ok(encode_column(&(total, next))?.into_vec())
+        };
+        observe(&owner, Some(until))?;
+        observe(&clerk, None)
+    };
+    assert_eq!(twin(1_000_002)?, twin(1_000_008)?);
     Ok(())
 }
 

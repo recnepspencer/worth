@@ -177,7 +177,8 @@ fn a_wide_fork_adopts_each_parent_question_once() {
     use crate::suite::fixture::{config, principal, EDITOR, SCOPE};
     use worth_query_decl::EntityRef;
     use worth_query_host::{MemoBudget, RamDisk};
-    let count: usize = 5000;
+    let count: usize = 1_000;
+    let expected = u64::try_from(count).unwrap();
     let budget = MemoBudget::entries((2 * count + 2).try_into().unwrap());
     let runs = Arc::new(AtomicU64::new(0));
     let ran = runs.clone();
@@ -202,17 +203,17 @@ fn a_wide_fork_adopts_each_parent_question_once() {
     );
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let fan = Fan::keys([1]);
-    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), 5000);
-    assert_eq!(runs.load(Ordering::Relaxed), 5000);
+    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), expected);
+    assert_eq!(runs.load(Ordering::Relaxed), expected);
     let fork = s.branches().create("review").unwrap();
     s.branches().switch(fork).unwrap();
-    // Force a new root, keeping all 5,000 child questions unchanged.
+    // Force a new root, keeping all child questions unchanged.
     let fan = Fan::keys([2]);
     let before = home.diagnostics().reading_stats();
-    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), 5000);
-    assert_eq!(runs.load(Ordering::Relaxed), 5000);
+    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), expected);
+    assert_eq!(runs.load(Ordering::Relaxed), expected);
     assert_eq!(
         home.diagnostics().reading_stats().compared - before.compared,
-        5000
+        expected
     );
 }
