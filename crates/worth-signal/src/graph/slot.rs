@@ -8,11 +8,10 @@ use super::regions::Crossings;
 use crate::time::{TemporalState, Tick};
 use worth_ptree::RegionLaw;
 
-/// Only tolerant, temporal and pending history nodes need this state. Keep it off the
+/// Only temporal and pending history nodes need this state. Keep it off the
 /// pages copied when a branch updates ordinary formula outputs.
 #[derive(Clone)]
 pub(super) struct Gates<V> {
-    pub(super) anchor: Option<V>,
     /// Last publication while history has no current output.
     pub(super) prior: Option<std::sync::Arc<V>>,
     pub(super) timing: TemporalState,
@@ -47,7 +46,6 @@ impl<K, V, G: RegionLaw> Slot<K, V, G> {
     pub(super) fn gates(&mut self) -> &mut Gates<V> {
         self.gates.get_or_insert_with(|| {
             Box::new(Gates {
-                anchor: None,
                 prior: None,
                 timing: TemporalState::default(),
                 wake: None,
@@ -72,10 +70,6 @@ impl<K, V, G: RegionLaw> Slot<K, V, G> {
         } else if let Some(last) = self.value.clone() {
             self.gates().prior = Some(std::sync::Arc::new(last));
         }
-    }
-
-    pub(super) fn anchor(&self) -> Option<&V> {
-        self.gates.as_ref()?.anchor.as_ref()
     }
 
     pub(super) fn wake(&self) -> Option<Tick> {

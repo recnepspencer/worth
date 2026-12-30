@@ -23,7 +23,7 @@ pub(crate) enum Read {
         target: Target,
         row: RowKey,
         seen: Stamp,
-        tolerant: bool,
+        observed: bool,
     },
     Range(Scan),
     Region {
@@ -63,12 +63,12 @@ impl DerivedState {
             SettledRead::Node {
                 node,
                 seen,
-                tolerant,
+                observed,
             } => Some(Read::Output {
                 target: self.target_of(*node)?,
                 row: self.output_of(*node)?,
                 seen: *seen,
-                tolerant: *tolerant,
+                observed: *observed,
             }),
         }
     }
@@ -91,12 +91,12 @@ impl DerivedState {
             Read::Output {
                 target,
                 seen,
-                tolerant,
+                observed,
                 ..
             } => Some(SettledRead::Node {
                 node: self.node_of(target)?,
                 seen,
-                tolerant,
+                observed,
             }),
         }
     }

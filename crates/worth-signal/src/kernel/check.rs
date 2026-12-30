@@ -7,7 +7,7 @@
 //! stamp, and a read node kept its change stamp. A
 //! recomputed node whose output is unchanged keeps both change stamps (early
 //! cutoff); one whose output changed always moves its exact stamp, so a
-//! tolerance comparator never hides an exact change from exact readers.
+//! projection never hides an exact change from exact readers.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -26,10 +26,10 @@ verus_items! {
     }
 
     /// A node's two change stamps: when its output last changed at all, and
-    /// when it last moved beyond its tolerance.
+    /// when its projection last changed.
     pub(crate) struct Stamps {
         pub(crate) exact: u128,
-        pub(crate) tolerant: u128,
+        pub(crate) observed: u128,
     }
 }
 
@@ -45,7 +45,7 @@ verus! {
     }
 
     pub(crate) open spec fn ordered(stamps: Stamps, now: u128) -> bool {
-        stamps.tolerant <= stamps.exact && stamps.exact <= now
+        stamps.observed <= stamps.exact && stamps.exact <= now
     }
 }
 
@@ -65,24 +65,24 @@ verus_fn! {
 verus_fn! {
     /// The change stamps of a node recomputed at `now`. An `equal` output
     /// keeps both stamps, so nothing downstream reruns; any other output
-    /// moves the exact stamp, and moves the tolerant stamp unless the change
-    /// stays `within_tolerance`.
-    pub(crate) fn settle_stamps(previous: Stamps, equal: bool, within_tolerance: bool, now: u128) -> (next: Stamps);
-    requires { ordered(previous, now), }
+    /// moves the exact stamp, and moves the observed stamp only on a
+    /// change to the projection.
+    pub(crate) fn settle_stamps(previous: Stamps, equal: bool, same_observed: bool, now: u128) -> (next: Stamps);
+    requires { ordered(previous, now), equal ==> same_observed, }
     ensures {
         ordered(next, now),
         equal ==> next == previous,
         !equal ==> next.exact == now,
-        !equal && within_tolerance ==> next.tolerant == previous.tolerant,
-        !equal && !within_tolerance ==> next.tolerant == now,
+        !equal && same_observed ==> next.observed == previous.observed,
+        !same_observed ==> next.observed == now,
     }
     body {
         if equal {
             previous
-        } else if within_tolerance {
-            Stamps { exact: now, tolerant: previous.tolerant }
+        } else if same_observed {
+            Stamps { exact: now, observed: previous.observed }
         } else {
-            Stamps { exact: now, tolerant: now }
+            Stamps { exact: now, observed: now }
         }
     }
 }

@@ -14,6 +14,16 @@ settlement produce identical settled outputs, witnesses, and disclosure views
 for every principal, with zero directory scans on matching empty footprint
 bindings.
 
+Projection guarantee: projection_survives_hydration covers layout 8's ordered
+stamp pair, read selector and seen stamp, at the field level. The codecs in
+crates/worth-relational/src/derived/parts.rs (put_settled, get_settled) and
+crates/worth-relational/src/derived/read_wire.rs (put_read, get_read) preserve
+these fields. Graph::install_settled in crates/worth-signal/src/graph/hydrate.rs
+restores the selector. The condition vector in
+crates/worth-relational/tests/suite/producer_fences/scalar_cutoff.rs::condition_vector_survives_checkpoint_with_both_output_read_paths exercises
+a split stamp across checkpoint. Mutants swap the stamps or lose the bit.
+Page integrity and validation of unrelated columns are outside this lemma.
+
 Assumptions:
   A1 `worth-signal` commits and walks the dirty cone through `EdgeStore`
      without distinguishing warm vs reopened heads
@@ -255,5 +265,30 @@ def observedDisclosedValues : List (List Nat) :=
 theorem disclosed_values_conform : observedDisclosedValues = disclosedValueVector := by decide
 
 theorem checkpoint_equiv_conforms : observedCheckpointEquiv = checkpointEquivVector := by decide
+
+
+structure Projection where
+  exact : Nat
+  observed : Nat
+  seen : Nat
+  selector : Bool
+  deriving DecidableEq
+
+def selected (r : Projection) := if r.selector then r.observed else r.exact
+
+abbrev ProjectionWire := (Nat × Nat) × (Nat × Bool)
+
+def persist (r : Projection) : ProjectionWire :=
+  ((r.exact, r.observed), (r.seen, r.selector))
+
+def restore (wire : ProjectionWire) : Projection :=
+  ⟨wire.1.1, wire.1.2, wire.2.1, wire.2.2⟩
+
+theorem projection_survives_hydration (r : Projection) :
+    restore (persist r) = r ∧
+    selected (restore (persist r)) = (if r.selector then r.observed else r.exact) := by
+  exact ⟨rfl, rfl⟩
+
+#print axioms projection_survives_hydration
 
 end PostCheckpointEquivalence

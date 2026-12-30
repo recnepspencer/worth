@@ -183,8 +183,8 @@ fn reads_changed(settled: &Settled, key: &RowKey, now: Option<&Settled>) -> bool
     settled.reads.iter().any(|read| {
         read_touches(read, key, |_| true)
             && now.is_none_or(|now| match read {
-                Read::Output { seen, tolerant, .. } => {
-                    *seen != if *tolerant { now.tolerant } else { now.changed }
+                Read::Output { seen, observed, .. } => {
+                    *seen != if *observed { now.observed } else { now.changed }
                 }
                 Read::Range(scan) => scan.newest.is_none_or(|newest| newest < now.changed),
                 Read::Row { .. } | Read::Region { .. } => true,

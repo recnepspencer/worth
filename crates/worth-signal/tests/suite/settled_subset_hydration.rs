@@ -346,8 +346,7 @@ fn reads_that_lead_a_held_node_back_to_itself_are_refused() {
         },
         value: Some(3),
         changed: stamp(1),
-        changed_beyond_tolerance: stamp(1),
-        anchor: None,
+        observed: stamp(1),
         reads,
     };
     let parts = |nodes| SettledParts {
@@ -366,7 +365,7 @@ fn reads_that_lead_a_held_node_back_to_itself_are_refused() {
     let reading = |node| SettledRead::Node {
         node,
         seen: stamp(1),
-        tolerant: false,
+        observed: false,
     };
     let refused = graph.extend_settled(parts(vec![settled(held, vec![reading(far)])]));
     assert!(matches!(

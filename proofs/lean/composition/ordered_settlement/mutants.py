@@ -1,0 +1,47 @@
+"""A mutation must falsify the executable condition vector."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+MUTANTS = [
+    ("exact output row stamp", "if saved.selector then observedStamp else exactStamp", "exactStamp"),
+    ("keep stale operands on scalar cutoff", "let operand := fresh.operand",
+     "let operand := if ran then fresh.operand else old.operand"),
+    ("hydrate the edge as exact", "restore (persist ⟨ex, ob, ob, true⟩)",
+     "restore (persist ⟨ex, ob, ob, false⟩)"),
+    ("suppress row materialization", "if changed then fresh.rows", "if ran then fresh.rows"),
+]
+
+
+def build(project):
+    return subprocess.run([str(Path.home() / ".elan/bin/lake"), "build"], cwd=project,
+                          text=True, capture_output=True)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / HERE.name
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake"))
+        config = project / "lakefile.toml"
+        config.write_text(config.read_text().replace("../../", HERE.parents[1].as_posix() + "/"))
+        clean = build(project)
+        if clean.returncode:
+            raise SystemExit(clean.stdout + clean.stderr)
+        file = project / "OrderedSettlement.lean"
+        original = file.read_text()
+        for label, rule, mutant in MUTANTS:
+            if original.count(rule) != 1:
+                raise SystemExit(f"stale rule: {label}")
+            file.write_text(original.replace(rule, mutant))
+            result = build(project)
+            output = result.stdout + result.stderr
+            if not result.returncode or "Tactic `decide` proved that the proposition" not in output or "is false" not in output:
+                raise SystemExit(f"{label}: no counterexample\n{output}")
+            print(label, "killed by condition_vector")
+        print(f"{len(MUTANTS)}/{len(MUTANTS)} killed")
+
+
+if __name__ == "__main__":
+    main()

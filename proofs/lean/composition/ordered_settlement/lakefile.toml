@@ -1,0 +1,14 @@
+name = "ordered_settlement"
+version = "0.1.0"
+defaultTargets = ["OrderedSettlement"]
+
+[[lean_lib]]
+name = "OrderedSettlement"
+
+[[lean_lib]]
+name = "SignalEquiv"
+srcDir = "../../signal_equiv"
+
+[[lean_lib]]
+name = "PostCheckpointEquivalence"
+srcDir = "../../RelationalSignal"

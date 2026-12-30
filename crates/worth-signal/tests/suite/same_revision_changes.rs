@@ -1,8 +1,8 @@
 //! A producer declared between commits changes its key's readers at the
 //! revision they last changed at, so their change stamps cannot move. The
 //! readers of what moved recompute anyway, and only those: an output the
-//! recomputation leaves equal is still cut off, a move within tolerance
-//! still spares tolerant readers, a pending debounce restarts its quiet
+//! recomputation leaves equal is still cut off, a sibling-only change
+//! still spares observed readers, a pending debounce restarts its quiet
 //! span, and no node hydration started stands for a later subset hydration
 //! once anything changed.
 

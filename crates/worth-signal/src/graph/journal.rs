@@ -6,7 +6,7 @@
 //! running out keeps what was settled, every settled node consistent.
 //!
 //! Journaling copies nothing that settling would not drop anyway: a node's
-//! flags are copied when it is first touched, and its output, anchor and
+//! flags are copied when it is first touched, and its output and
 //! reads are moved into the journal as settling replaces them.
 
 use std::sync::Arc;
@@ -22,8 +22,8 @@ use crate::graph::Graph;
 use crate::time::{TemporalState, Tick};
 use crate::{Error, StoreFault};
 
-/// One node as it stood before a settlement first changed it. The output,
-/// anchor and reads are kept once replaced; `None` means not replaced.
+/// One node as it stood before a settlement first changed it. The output
+/// and reads are kept once replaced; `None` means not replaced.
 pub(crate) struct Undo<K, V, G: RegionLaw> {
     node: usize,
     hot: Option<Hot>,
@@ -35,7 +35,6 @@ pub(crate) struct Undo<K, V, G: RegionLaw> {
     wake: Option<Tick>,
     marked: bool,
     value: Option<Option<V>>,
-    anchor: Option<Option<V>>,
     prior: Option<Arc<V>>,
     deps: Option<Recorded<K, G>>,
 }
@@ -57,12 +56,6 @@ impl<K, V, G: RegionLaw> Scratch<K, V, G> {
     pub(crate) fn keep_value(&mut self, node: usize, old: Option<V>) {
         if let Some(undo) = self.entry(node) {
             undo.value.get_or_insert(old);
-        }
-    }
-
-    pub(super) fn keep_anchor(&mut self, node: usize, old: Option<V>) {
-        if let Some(undo) = self.entry(node) {
-            undo.anchor.get_or_insert(old);
         }
     }
 
@@ -107,7 +100,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             wake: slot.wake(),
             marked: self.branch.marks[node],
             value: None,
-            anchor: None,
             prior: slot.prior().cloned(),
             deps: None,
         };
@@ -176,9 +168,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             }
             if undo.prior.is_some() || slot.prior().is_some() {
                 slot.gates().prior = undo.prior;
-            }
-            if let Some(anchor) = undo.anchor {
-                slot.gates().anchor = anchor;
             }
         }
         self.branch.marks.set(node, undo.marked);

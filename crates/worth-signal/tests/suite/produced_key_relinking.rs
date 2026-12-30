@@ -238,7 +238,7 @@ fn a_ranked_producer_is_an_exact_body_read_after_both_gate_operands() {
     assert!(matches!(g.explain(consumer).unwrap().readings.as_slice(), [
         Reading::Node { role: ReadRole::Predicate, .. },
         Reading::Node { role: ReadRole::Boundary, .. },
-        Reading::Node { role: ReadRole::Body, node, tolerant: false, .. },
+        Reading::Node { role: ReadRole::Body, node, observed: false, .. },
     ] if *node == producer));
     tick(&mut g, 2, 3, &[(value, 9)]);
     assert_eq!(g.peek(consumer), Ok(Some(&9)));
