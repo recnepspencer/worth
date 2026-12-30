@@ -430,8 +430,16 @@ impl Pending {
             }
         }
 
-        let mut visited = BTreeSet::new();
+        let mut lineages = BTreeMap::new();
         let mut index = 0usize;
+        let mut reserve = |needs: super::names::Inputs| -> Result<(), Error> {
+            if index.is_multiple_of(1024) {
+                work.checkpoint()?;
+            }
+            index += 1;
+            self.cohort.reserved.extend(needs.priors);
+            Ok(())
+        };
         for (writer, batch) in batches {
             let key = (writer.aspect(), batch.owner);
             let Some(pool) = self.pools.get(&key) else {
@@ -440,37 +448,34 @@ impl Pending {
             if pool.departing.is_empty() {
                 continue;
             }
-            let mut reserve = |subject, needs: Vec<super::Local>| -> Result<(), Error> {
-                for prior in needs {
-                    if index.is_multiple_of(1024) {
-                        work.checkpoint()?;
-                    }
-                    index += 1;
-                    // Missing or ambiguous inputs remain for ordinary name
-                    // settlement, which may still receive another writer.
-                    if let Ok(child) = pool.prior(subject, &prior) {
-                        self.cohort.reserved.insert(child);
-                    }
-                }
-                Ok(())
-            };
+            let (_, lineage) = lineages
+                .entry(key)
+                .or_insert_with(|| (pool, pool.lineage(&self.settled)));
             for (local, plan) in batch.rows.names.iter() {
                 let id = standing.get(&(*writer, local.clone())).copied();
-                let needs = super::names::inputs(tx, local, plan, id, &self.settled)?;
-                reserve(writer.entity(), needs)?;
+                reserve(lineage.inputs(
+                    tx,
+                    (writer.entity(), local, id),
+                    plan,
+                    |tx, occurrence| {
+                        let spec = super::birth::spec(tx, batch.owner, batch.at.scope, occurrence)?;
+                        Ok(super::names::birth_name(&spec))
+                    },
+                )?)?;
             }
-            // A previous rank can still be waiting for other split sides
-            // or a parent. Its plans must survive this wave's refills too.
-            if visited.insert(key) {
-                for (&subject, set) in &pool.plans {
-                    if replacing.contains(&ownership(subject, key.0)) {
-                        continue;
-                    }
-                    for (local, plan) in &set.plans {
-                        let id = set.rows.get(local).copied();
-                        let needs = super::names::inputs(tx, local, plan, id, &self.settled)?;
-                        reserve(subject, needs)?;
-                    }
+        }
+        // Earlier ranks can still be waiting on names or parent keys.
+        // Only their latest complete sets participate in this wave.
+        for ((output, _), (pool, mut lineage)) in lineages {
+            for (&subject, set) in &pool.plans {
+                if replacing.contains(&ownership(subject, output)) {
+                    continue;
+                }
+                for (local, plan) in &set.plans {
+                    let id = set.rows.get(local).copied();
+                    reserve(lineage.inputs(tx, (subject, local, id), plan, |_, spec| {
+                        Ok(super::names::birth_name(spec))
+                    })?)?;
                 }
             }
         }

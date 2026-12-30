@@ -170,15 +170,28 @@ pub(super) fn move_peg(length: u64) -> Observation {
 
 #[test]
 fn a_later_rank_can_refill_an_earlier_ranks_split_parent() {
+    ranked_refill(false);
+}
+
+#[test]
+fn a_later_rank_can_refill_the_old_key_of_a_moved_birth() {
+    ranked_refill(true);
+}
+
+fn ranked_refill(move_birth: bool) {
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(|r, id, rows| {
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
             let rank = r.field(id, Member::POSITION)?;
             let step = r.field(id, Member::BIAS)?;
             let parent = PlanKey::word("parent");
             match (rank, step) {
                 (0, 0) => {
                     let row = rows.put(parent, NewStud { position: 0 })?;
+                    rows.name(row, NamePlan::birth::<AssemblyNames>(&parent))?;
+                }
+                (0, 1) if move_birth => {
+                    let row = rows.put(PlanKey::word("moved"), NewStud { position: 1 })?;
                     rows.name(row, NamePlan::birth::<AssemblyNames>(&parent))?;
                 }
                 (0, 1) => {
@@ -221,7 +234,7 @@ fn a_later_rank_can_refill_an_earlier_ranks_split_parent() {
         .unwrap();
     let before = s.pin().unwrap();
     let parent = before.query(Studs).unwrap().rows()[0].id().unwrap();
-    assert!(before.name_of(parent.id()).unwrap().is_some());
+    let name = before.name_of(parent.id()).unwrap().unwrap();
     s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         for member in members {
             d.set(member, Member::BIAS, 1)?;
@@ -232,10 +245,14 @@ fn a_later_rank_can_refill_an_earlier_ranks_split_parent() {
     .unwrap();
     let after = s.pin().unwrap();
     let studs = after.query(Studs).unwrap();
-    assert_eq!(studs.rows().len(), 3);
+    assert_eq!(studs.rows().len(), if move_birth { 2 } else { 3 });
     for (i, row) in studs.rows().iter().enumerate() {
         let id = row.id().unwrap();
         assert_ne!(id, parent);
-        assert_eq!(after.name_of(id.id()).unwrap().is_some(), i != 0);
+        let held = after.name_of(id.id()).unwrap();
+        assert_eq!(held.is_some(), i != 0);
+        if move_birth && i == 1 {
+            assert_eq!(held, Some(name));
+        }
     }
 }

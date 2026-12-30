@@ -10,6 +10,20 @@ use crate::Transition;
 use std::collections::BTreeMap;
 use worth_id::{derive, Domain, EntityId, ScopeKey};
 
+/// Reservation projects the current name without binding a renewable
+/// root. Its ordinal can still advance when live successors consume it.
+pub(super) fn spec(
+    tx: &mut Tx,
+    owner: EntityId,
+    scope: ScopeKey,
+    (scheme, occurrence): &(u32, Occurrence),
+) -> Result<NameSpec, Error> {
+    match occurrence {
+        Occurrence::Authored(key) => Ok(NameSpec::new(*scheme, key.as_bytes())),
+        Occurrence::Renewable(key) => available(tx, owner, scope, *scheme, key.as_bytes()),
+    }
+}
+
 pub(super) fn bind(
     tx: &mut Tx,
     (writer, owner): (RowKey, EntityId),
@@ -19,12 +33,11 @@ pub(super) fn bind(
     let mut plans = BTreeMap::new();
     for (local, plan) in rows.names.iter() {
         let bound = match plan {
-            PlannedName::Birth((scheme, Occurrence::Authored(key))) => {
-                PlannedName::Birth(NameSpec::new(*scheme, key.as_bytes()))
-            }
-            PlannedName::Birth((scheme, Occurrence::Renewable(key))) => {
-                let spec = available(tx, owner, scope, *scheme, key.as_bytes())?;
-                check_incoming(tx, writer, local, &spec)?;
+            PlannedName::Birth(birth) => {
+                let spec = spec(tx, owner, scope, birth)?;
+                if matches!(birth.1, Occurrence::Renewable(_)) {
+                    check_incoming(tx, writer, local, &spec)?;
+                }
                 PlannedName::Birth(spec)
             }
             PlannedName::Split(key, side) => PlannedName::Split(key.clone(), side.clone()),

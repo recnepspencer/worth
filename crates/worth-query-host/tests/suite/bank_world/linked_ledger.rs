@@ -760,6 +760,9 @@ pub struct Side {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
+    MoveBirth,
+    RenewBirth,
+    SameKey,
     Absorb,
     Merge,
     Split,
@@ -771,9 +774,17 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     // prior. On a second edit C takes B's row while A repeats the same plan.
     let refilled = match change {
         Change::Absorb | Change::Merge => 3,
-        Change::Split | Change::Transfer => 1,
+        Change::Split
+        | Change::Transfer
+        | Change::MoveBirth
+        | Change::RenewBirth
+        | Change::SameKey => 1,
     };
-    let result = if change == Change::Absorb { 1 } else { 2 };
+    let result = if matches!(change, Change::Absorb | Change::SameKey) {
+        1
+    } else {
+        2
+    };
     let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<PostInvoice, Invoice>(move |reads, invoice, rows| {
             let writer = reads.field(invoice, Invoice::NUMBER)?;
@@ -793,7 +804,13 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
                     Ok(())
                 }
             };
-            let birth = |n| Some(NamePlan::birth::<Names>(&Number(n)));
+            let birth = |n| {
+                Some(if change == Change::RenewBirth {
+                    NamePlan::renewable_birth::<Names>(&Number(n))
+                } else {
+                    NamePlan::birth::<Names>(&Number(n))
+                })
+            };
             match (writer, step) {
                 (1, 0) if change != Change::Transfer => {
                     emit(1, birth(1))?;
@@ -803,6 +820,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
                 }
                 (3, 0) if change == Change::Transfer => emit(1, birth(1))?,
                 (2, 0) => emit(5, None)?,
+                (2, 1) if change == Change::SameKey => emit(1, birth(1))?,
                 (2, 1) | (3, 2) => emit(refilled, None)?,
                 (1, 1 | 2) => match change {
                     Change::Absorb => {
@@ -821,6 +839,8 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
                             )?;
                         }
                     }
+                    Change::SameKey => {}
+                    Change::MoveBirth | Change::RenewBirth => emit(2, birth(1))?,
                     Change::Transfer => emit(2, Some(NamePlan::merge_keeping(Number(1), &[])))?,
                 },
                 _ => {}
@@ -882,9 +902,11 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     advance(1)?;
     let current = entries();
     let arrival = current[&refilled];
-    assert!(!opening.values().any(|&id| id == arrival));
     let after = s.pin()?;
-    assert_eq!(after.name_of(arrival.id())?, None);
+    if change != Change::SameKey {
+        assert!(!opening.values().any(|&id| id == arrival));
+        assert_eq!(after.name_of(arrival.id())?, None);
+    }
     assert_eq!(
         after.row(after.row(arrival)?.payment)?.entry,
         current[&result]
@@ -894,6 +916,14 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
         Change::Absorb => {
             assert_eq!(opening[&1], current[&1]);
             assert_eq!(name, kept);
+        }
+        Change::SameKey => {
+            assert_eq!(name, kept);
+            assert_eq!(opening[&1], arrival);
+        }
+        Change::MoveBirth | Change::RenewBirth => {
+            assert_eq!(name, kept);
+            assert_ne!(opening[&1], current[&2]);
         }
         Change::Transfer => assert_eq!(name, kept),
         Change::Merge => assert_ne!(name, kept),
@@ -942,4 +972,19 @@ fn a_sibling_can_refill_a_split_parent() {
 #[test]
 fn a_sibling_can_refill_a_keeper_supplied_by_another_writer() {
     check_refills(Change::Transfer);
+}
+
+#[test]
+fn a_sibling_can_refill_the_old_key_of_a_moved_birth() {
+    check_refills(Change::MoveBirth);
+}
+
+#[test]
+fn a_sibling_can_refill_the_old_key_of_a_moved_renewable_birth() {
+    check_refills(Change::RenewBirth);
+}
+
+#[test]
+fn a_sibling_repeating_the_same_birth_at_the_same_key_keeps_the_holder() {
+    check_refills(Change::SameKey);
 }

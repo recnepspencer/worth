@@ -2,7 +2,7 @@
 //! departures while their pool may still run. Splits, merges and births
 //! that need a later handoff wait without blocking readers.
 use super::landing::Landed;
-use super::names::{birth_name, complete_split, held, Pool};
+use super::names::{birth_name, complete_split, Pool};
 use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
 use crate::derived::{signal, DerivedState};
@@ -13,7 +13,6 @@ use crate::schema::{GroupSet, PlannedName, Schema};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::SettledRead;
-use worth_value::PersistentNameId;
 
 /// A writer's output and the disclosure owner its subject's rows share.
 pub(super) type PoolKey = (SchemaAspectId, EntityId);
@@ -350,10 +349,6 @@ impl Pending {
     }
 }
 
-/// Whether a planned name's lineage may yet change, and the departing rows
-/// whose names it takes.
-type Lineage = (bool, Vec<EntityId>);
-
 impl Pool {
     /// Move held writers' ranks and plans, leaving their departures.
     fn defer(&mut self, output: SchemaAspectId, boundary: &Boundary) -> Pool {
@@ -380,10 +375,7 @@ impl Pool {
         if self.plans.is_empty() {
             return Ok(());
         }
-        let mut kept = BTreeSet::new();
-        for &id in self.departing.values().flat_map(BTreeMap::values) {
-            kept.extend(held(tx, id)?);
-        }
+        let mut lineage = self.lineage(settled);
         // A subject's plans settle together. Follow shared priors once,
         // without rereading the naming index on each transitive step.
         let mut splits = BTreeMap::<_, Vec<_>>::new();
@@ -403,12 +395,13 @@ impl Pool {
                 if landed.rows.contains(&id) || landed.merges.contains_key(&id) {
                     continue;
                 }
-                let (wait, priors) =
-                    self.lineage(tx, (subject, local, id), plan, (settled, &kept))?;
-                if wait {
+                let needs = lineage.inputs(tx, (subject, local, Some(id)), plan, |_, spec| {
+                    Ok(birth_name(spec))
+                })?;
+                if needs.wait {
                     waiting.push(subject);
                 }
-                for prior in priors {
+                for prior in needs.priors {
                     if let PlannedName::Split(_, side) = plan {
                         splits.entry(prior).or_default().push(side);
                     }
@@ -432,28 +425,6 @@ impl Pool {
             }
         }
         Ok(())
-    }
-
-    /// Resolve the plan against names still held by departing rows.
-    fn lineage(
-        &self,
-        tx: &mut Tx,
-        (subject, local, id): (EntityId, &super::Local, EntityId),
-        plan: &PlannedName<crate::naming::NameSpec>,
-        (settled, kept): (&Settled, &BTreeSet<PersistentNameId>),
-    ) -> Result<Lineage, Error> {
-        let named = held(tx, id)?.is_some();
-        if let PlannedName::Birth(spec) = plan {
-            let wait = !named && !kept.is_empty() && kept.contains(&birth_name(spec));
-            return Ok((wait, Vec::new()));
-        }
-        let stood = settled.get(&id).map(|stood| &stood.merge);
-        let needs = super::names::needed(local, plan, named, stood);
-        let priors: Vec<_> = needs
-            .iter()
-            .filter_map(|key| self.prior(subject, key).ok())
-            .collect();
-        Ok((priors.len() < needs.len(), priors))
     }
 
     fn is_empty(&self) -> bool {

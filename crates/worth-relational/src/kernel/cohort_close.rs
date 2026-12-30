@@ -58,7 +58,7 @@ verus_fn! {
 
 verus_items! {
     #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(crate) enum PlanInput { Keeper, Absorbed, MergeParent, SplitParent }
+    pub(crate) enum PlanInput { Birth, Keeper, Absorbed, MergeParent, SplitParent }
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(crate) enum PriorSource { Own, Sole, Ambiguous }
@@ -71,10 +71,12 @@ verus_fn! {
     ensures {
         reserve <==> !settled && (!named || role == PlanInput::Absorbed),
         settled ==> !reserve,
+        role == PlanInput::Birth ==> (reserve <==> !settled && !named),
         !settled && role == PlanInput::Absorbed ==> reserve,
     }
     body {
         !settled && match role {
+            PlanInput::Birth => !named,
             PlanInput::Keeper => !named,
             PlanInput::Absorbed => true,
             PlanInput::MergeParent => !named,

@@ -38,54 +38,99 @@ pub(super) fn keeper_slot<B>(local: &Local, plan: &PlannedName<B>) -> Option<Loc
     absorbed.is_empty().then(|| (local.0, key.clone()))
 }
 
-pub(super) fn inputs<B>(
-    tx: &mut Tx,
-    local: &Local,
-    plan: &PlannedName<B>,
-    id: Option<EntityId>,
-    settled: &Settled,
-) -> Result<Vec<Local>, Error> {
-    if matches!(plan, PlannedName::Birth(_) | PlannedName::Retire) {
-        return Ok(Vec::new());
-    }
-    let named = id.map(|id| held(tx, id)).transpose()?.flatten().is_some();
-    let stood = id.and_then(|id| settled.get(&id)).map(|s| &s.merge);
-    Ok(needed(local, plan, named, stood))
+/// Resolve all plans against one pool snapshot. Index the names of
+/// departures only if a birth needs to find its previous holder.
+pub(super) struct Lineage<'a> {
+    pool: &'a Pool,
+    settled: &'a Settled,
+    holders: Option<BTreeMap<PersistentNameId, (&'a Local, EntityId)>>,
 }
 
-/// Inputs still needed from the departure pool. A standing split side
-/// or merged output already has its name. A keeper can absorb more rows
-/// in place, so its recorded merge must match before we skip its inputs.
-pub(super) fn needed<B>(
-    local: &Local,
-    plan: &PlannedName<B>,
-    named: bool,
-    stood: Option<&KeptMerge>,
-) -> Vec<Local> {
-    let mut needs = Vec::new();
-    let mut take = |role, key: &InlineBytes, settled| {
-        if consumes_input(role, named, settled) {
-            needs.push((local.0, key.clone()));
-        }
-    };
-    match plan {
-        PlannedName::Birth(_) | PlannedName::Retire => {}
-        PlannedName::Split(parent, _) => take(PlanInput::SplitParent, parent, named),
-        PlannedName::Merge(keys) => {
-            for key in keys {
-                take(PlanInput::MergeParent, key, named);
-            }
-        }
-        PlannedName::MergeKeeping(keeper, absorbed) => {
-            let settled =
-                named && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)));
-            take(PlanInput::Keeper, keeper, settled);
-            for key in absorbed {
-                take(PlanInput::Absorbed, key, settled);
-            }
+#[derive(Default)]
+pub(super) struct Inputs {
+    pub(super) wait: bool,
+    pub(super) priors: Vec<EntityId>,
+}
+
+impl Pool {
+    pub(super) fn lineage<'a>(&'a self, settled: &'a Settled) -> Lineage<'a> {
+        Lineage {
+            pool: self,
+            settled,
+            holders: None,
         }
     }
-    needs
+}
+
+impl Lineage<'_> {
+    /// Reservation and provisional settlement must agree on every input.
+    /// Before binding we project the birth occurrence. After binding we
+    /// use the exact specification already chosen for that row.
+    pub(super) fn inputs<B>(
+        &mut self,
+        tx: &mut Tx,
+        (subject, local, id): (EntityId, &Local, Option<EntityId>),
+        plan: &PlannedName<B>,
+        birth: impl FnOnce(&mut Tx, &B) -> Result<PersistentNameId, Error>,
+    ) -> Result<Inputs, Error> {
+        let named = id.map(|id| held(tx, id)).transpose()?.flatten().is_some();
+        let mut inputs = Inputs::default();
+        let mut take = |role, key: &InlineBytes, settled| {
+            if consumes_input(role, named, settled) {
+                // A missing or ambiguous key can still be resolved by
+                // another writer before the final naming pass.
+                if let Ok(child) = self.pool.prior(subject, &(local.0, key.clone())) {
+                    inputs.priors.push(child);
+                } else {
+                    inputs.wait = true;
+                }
+            }
+        };
+        match plan {
+            PlannedName::Birth(spec) => {
+                if !named && !self.pool.departing.is_empty() {
+                    if self.holders.is_none() {
+                        let mut holders = BTreeMap::new();
+                        for (slot, rows) in &self.pool.departing {
+                            for &child in rows.values() {
+                                if let Some(name) = held(tx, child)? {
+                                    holders.insert(name, (slot, child));
+                                }
+                            }
+                        }
+                        self.holders = Some(holders);
+                    }
+                    let name = birth(tx, spec)?;
+                    if let Some(&(slot, child)) = self.holders.as_ref().and_then(|m| m.get(&name)) {
+                        // Repeating the same birth at the same empty slot
+                        // lets handoff retain that holder directly.
+                        let continues = id.is_none() && slot == local;
+                        if consumes_input(PlanInput::Birth, named, continues) {
+                            inputs.wait = true;
+                            inputs.priors.push(child);
+                        }
+                    }
+                }
+            }
+            PlannedName::Retire => {}
+            PlannedName::Split(parent, _) => take(PlanInput::SplitParent, parent, named),
+            PlannedName::Merge(keys) => {
+                for key in keys {
+                    take(PlanInput::MergeParent, key, named);
+                }
+            }
+            PlannedName::MergeKeeping(keeper, absorbed) => {
+                let stood = id.and_then(|id| self.settled.get(&id)).map(|s| &s.merge);
+                let settled = named
+                    && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)));
+                take(PlanInput::Keeper, keeper, settled);
+                for key in absorbed {
+                    take(PlanInput::Absorbed, key, settled);
+                }
+            }
+        }
+        Ok(inputs)
+    }
 }
 
 /// A split needs at least two sides with pairwise distinct labels.
