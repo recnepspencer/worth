@@ -296,3 +296,39 @@ fn a_saturated_map_recruits_a_finished_sibling_for_its_remaining_items() {
     assert_eq!(workers[0], caller);
     assert_ne!(workers[1], workers[2]);
 }
+
+#[test]
+fn nested_checked_maps_and_each_new_wave_can_speculate_at_their_opening() {
+    let policy = ExecutionRequestPolicy::Automatic(2.try_into().unwrap());
+    let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
+    let observed = work.map_ordered(&[()], |child, ()| {
+        // Validation only runs for speculative attempts. A spare slot is
+        // available at the start of the map and again at each wave.
+        let mut checked = Vec::new();
+        child.map_ordered_checked(
+            &[0, 1],
+            |_, _| Ok::<_, Error>(()),
+            |&item| {
+                checked.push(item);
+                true
+            },
+        )?;
+        let validations = AtomicUsize::new(0);
+        let count = child.speculate_ordered_waves(
+            &0,
+            &[0, 0, 2, 2],
+            |count, ready_at| count >= ready_at,
+            |_, _, _| Ok::<_, Error>(((), ())),
+            |_, _| {
+                validations.fetch_add(1, Ordering::Relaxed);
+                false
+            },
+            |count, (), ()| {
+                *count += 1;
+                Ok(())
+            },
+        )?;
+        Ok::<_, Error>((checked, count, validations.into_inner()))
+    });
+    assert_eq!(observed, Ok(vec![(vec![0, 1], 4, 2)]));
+}

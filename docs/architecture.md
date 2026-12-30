@@ -484,7 +484,10 @@ job and merge review roots. Admission counts callers and helpers together
 for each managed job and outer ordered batch. A waiting caller can cancel.
 An idle root holds no slots. Nested ordered maps reuse the caller’s slot
 and claim work alongside spare helpers. Each helper returns its slot when
-it finishes, so a nested map can recruit it at the next item boundary.
+it finishes, so a plain `map_ordered` can recruit it at the next item
+boundary. Checked maps and ordered waves decide whether to speculate
+only at their first item. That keeps memo accounting and conflict
+registration on the same opening state as their speculative reads.
 Each root owns its ledger and cancellation token. Detached work owns
 its own team.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
