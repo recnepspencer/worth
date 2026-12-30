@@ -95,7 +95,7 @@ pub struct PoLines;
 /// The buyer drafts an order with its lines, each approved at the price
 /// it is drafted at. Only a writer of [`line_scope`] inserts a line.
 #[derive(WorthAction)]
-#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine, LineOf))]
+#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
 pub struct DraftOrder {}
 
 /// The buyer submits an order: its status and its ERP sync, one commit.

@@ -50,9 +50,8 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
         .produce_rows::<Link, Booking>(move |r, id, rows| {
             if r.rank()? == Some(0) {
                 let span = rows.put(
-                    b"stock",
-                    Span {
-                        track: r.field(id, Booking::TRACK)?,
+                    Ordinal(0),
+                    NewSpan {
                         start: 0,
                         end: 1,
                         label: 1,
@@ -110,12 +109,11 @@ fn a_new_uncovered_hit_restarts_placement() {
                 r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
             Ok(area(hits.len() as f64))
         })
-        .produce_rows::<Machine, Booking>(|r, id, rows| {
+        .produce_rows::<Machine, Booking>(|r, _, rows| {
             if r.rank()? == Some(0) {
                 rows.put(
-                    b"stock",
-                    Span {
-                        track: r.field(id, Booking::TRACK)?,
+                    Ordinal(0),
+                    NewSpan {
                         start: 0,
                         end: 1,
                         label: 1,
@@ -172,9 +170,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
             }
             if r.field(id, Booking::END)? == 1 {
                 rows.put(
-                    b"stock",
-                    Span {
-                        track: r.field(id, Booking::TRACK)?,
+                    Ordinal(0),
+                    NewSpan {
                         start: 0,
                         end: 1,
                         label: r.field(id, Booking::START)? as u64,

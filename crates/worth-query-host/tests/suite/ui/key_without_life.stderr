@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a WorthKey needs an authored EntityRef or life = owner
+ --> tests/suite/ui/key_without_life.rs:3:12
+  |
+3 | pub struct Bad(pub u64);
+  |            ^^^ evaluation of `_` failed here

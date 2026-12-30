@@ -187,7 +187,9 @@ impl Tx {
         let high = ((ordinal >> 24) ^ seed.clone().u64(0).u64(low).word()) & MASK;
         let low = low ^ (seed.clone().u64(1).u64(high).word() & MASK);
         let slot = (seed.slot() + (high << 24 | low)) & (u64::MAX >> 1);
-        EntityId::new(table, slot, 0)
+        // In a typed key's disclosure class only fresh authored births
+        // carry life. Caller-keyed and owner-relative handles use zero.
+        EntityId::new(table, slot, u32::from(self.schema.key_origin_table(table)))
     }
     /// A ranked child may itself be a callback subject. Its identity has
     /// to be known before other ranks reveal how many rows they emit.
@@ -273,6 +275,7 @@ impl Tx {
             aspect,
             (before.as_ref(), Some(&after)),
         )?;
+        self.follow_bound_field(entity, aspect, Some(&after))?;
         self.note_endpoints(aspect);
         self.rows.put(key, after)
     }
@@ -308,6 +311,7 @@ impl Tx {
             aspect,
             (before.as_ref(), None),
         )?;
+        self.follow_bound_field(entity, aspect, None)?;
         self.note_endpoints(aspect);
         self.rows.delete(key)
     }

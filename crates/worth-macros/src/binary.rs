@@ -18,9 +18,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         attrs.finish(KEYS)?;
         return crate::opaque::emit(input, opaque);
     }
+    let part = if matches!(&input.data, Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields,Fields::Unit)))
+    {
+        let ident = &input.ident;
+        quote!(impl ::worth_query_decl::__KeyRecord for #ident {})
+    } else {
+        TokenStream::new()
+    };
     let codec = emit(input, &mut attrs)?;
     attrs.finish(KEYS)?;
-    Ok(codec)
+    Ok(quote!(#codec #part))
 }
 
 /// The codec impls, taking `namespace` and `version` from `attrs`.

@@ -10,7 +10,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
+const ENTITY_KEYS: &str = "entity, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -22,9 +22,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         pair_names(&mut fields)?;
-        let new = new_entity(ident, &input.vis, &fields, &mut attrs)?;
+        let (new, origin, key_decl) = if attrs.has("local_key") || attrs.has("emitted_key") {
+            pending(ident, &input.vis, &fields, &mut attrs)?
+        } else {
+            (
+                new_entity(ident, &input.vis, &fields, &mut attrs)?,
+                quote!(Authored),
+                TokenStream::new(),
+            )
+        };
         let row = emit_row(ident, &name, version, &mut fields, false)?;
-        let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
+        let entity = entity(
+            (ident, &input.vis, origin, key_decl),
+            &name,
+            &mut attrs,
+            &fields,
+            indexes,
+        )?;
         attrs.finish(ENTITY_KEYS)?;
         Ok(quote!(#row #entity #new))
     } else if let Some(entry) = attrs.take("relation")? {
@@ -177,7 +191,7 @@ fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
 }
 
 fn entity(
-    (ident, vis): (&Ident, &Visibility),
+    (ident, vis, origin, key_decl): (&Ident, &Visibility, TokenStream, TokenStream),
     name: &str,
     attrs: &mut Attrs,
     fields: &[Field],
@@ -270,6 +284,7 @@ fn entity(
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
+            type Origin = ::worth_query_decl::#origin;
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
                 <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 ::worth_query_decl::TableId::new(#table),
@@ -284,6 +299,7 @@ fn entity(
             #witnessed
             #isolated
             #principal
+            #key_decl
             #disclosed
             #frozen;
             #view_items
@@ -371,6 +387,12 @@ fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
     };
     Ok(quote! {
         #identity
+        impl ::worth_query_decl::__Emission for #ident {
+            type Allowed = ::worth_query_decl::Openness<{::worth_query_decl::__unbound(
+                <#from as ::worth_query_decl::WorthRow>::FIELDS,
+                <#ident as ::worth_query_decl::WorthRow>::ROW_NAME
+            )}>;
+        }
         impl ::worth_query_decl::WorthRelation for #ident {
             type From = #from;
             type To = #to;
@@ -393,4 +415,68 @@ fn optional(value: Option<u64>) -> TokenStream {
         Some(value) => quote!(::core::option::Option::Some(#value)),
         None => quote!(::core::option::Option::None),
     }
+}
+
+fn pending(
+    ident: &Ident,
+    vis: &Visibility,
+    fields: &[Field],
+    attrs: &mut Attrs,
+) -> Result<(TokenStream, TokenStream, TokenStream)> {
+    let wide = attrs.has("emitted_key");
+    let entry = attrs.required(
+        if wide { "emitted_key" } else { "local_key" },
+        "expected a WorthKey",
+    )?;
+    let key = entry.path()?;
+    let reach = if wide {
+        quote!(OwnerKeyed)
+    } else {
+        quote!(SubjectKeyed)
+    };
+    if !attrs.has("disclosed_with") || !attrs.has("via") {
+        return Err(Error::new(
+            entry.span(),
+            "emitted tables require disclosed_with = Owner, via = field",
+        ));
+    }
+    let via = position(fields, attrs.get("via")?.path()?)?;
+    let new = generated_name(ident, attrs, "new", format_ident!("New{}", ident))?;
+    let mut members = Vec::new();
+    let mut lower = Vec::new();
+    for (index, field) in fields.iter().enumerate() {
+        if index == usize::from(via) || field.attrs.has("derived") || field.standing_for.is_some() {
+            continue;
+        }
+        let (name, ty, visibility) = (&field.ident, &field.ty, &field.vis);
+        let handle = crate::fields::constant(name);
+        if field.attrs.has("link") {
+            members
+                .push(quote!(#visibility #name: <#ty as ::worth_query_decl::__LinkField>::Input));
+            lower.push(quote!(sink.link(#ident::#handle,self.#name)?;));
+        } else {
+            members.push(quote!(#visibility #name:#ty));
+            lower.push(quote!(sink.field(#ident::#handle,self.#name)?;));
+        }
+    }
+    Ok((
+        quote! {
+            #vis struct #new { #(#members),* }
+            impl ::worth_query_decl::__LowerRow for #new {
+                type Row=#ident;
+                fn lower(self, sink:&mut ::worth_query_decl::RowSink<#ident>)->::core::result::Result<(),::worth_query_decl::Error>{
+                    #(#lower)*
+                    Ok(())
+                }
+            }
+            impl ::worth_query_decl::__Emission for #ident {type Allowed=::worth_query_decl::Openness<true>;}
+            impl ::worth_query_decl::EmittedEntity for #ident {
+                type New=#new;
+                type Key=#key;
+                type Reach=::worth_query_decl::#reach;
+            }
+        },
+        quote!(Emitted),
+        quote!(.emitted(<#key as ::worth_query_decl::WorthKey>::KEY,#wide)),
+    ))
 }

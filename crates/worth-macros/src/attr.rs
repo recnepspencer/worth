@@ -189,6 +189,13 @@ impl Attrs {
         Ok(first)
     }
 
+    pub(crate) fn get(&self, key: &str) -> Result<&Entry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.key() == key)
+            .ok_or_else(|| Error::new(self.span, format!("missing {key}")))
+    }
+
     pub(crate) fn has(&self, key: &str) -> bool {
         self.entries.iter().any(|entry| entry.path.is_ident(key))
     }

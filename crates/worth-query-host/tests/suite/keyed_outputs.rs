@@ -6,14 +6,16 @@ mod inherited_rank;
 mod links_and_lineage;
 mod ownership;
 mod previews;
+mod reference_keys;
 
 use super::fixture::{config, principal, EDITOR};
+use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Emit, Error, Home, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
+    Acted, Committed, Error, Home, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -26,17 +28,21 @@ pub struct Invoice {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "billing.line", unique(code))]
+#[worth(entity = "billing.line", unique(code), disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Line {
     pub number: u64,
     pub code: u64,
     pub price: u64,
+
+    pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "billing.charge")]
+#[worth(entity = "billing.charge", disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Charge {
     pub total: u64,
+
+    pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
 #[derive(WorthQuery)]
@@ -91,21 +97,21 @@ fn open(disk: &RamDisk) -> Home<Billing> {
                         number
                     };
                 let price = if number == 0 { price } else { 20 };
-                let key = number.to_be_bytes();
+                let key = Ordinal(i64::try_from(number).unwrap());
                 let slot = rows.put(
-                    &key,
-                    Line {
+                    key,
+                    NewLine {
                         number,
                         code,
                         price,
                     },
                 )?;
-                assert_eq!(slot.key(), key);
+                assert_eq!(*slot.key(), key);
                 if revision == 2 {
                     // Ignoring a duplicate cannot authorize a partial result.
                     let _ = rows.put(
-                        &key,
-                        Line {
+                        key,
+                        NewLine {
                             number,
                             code,
                             price,
@@ -117,7 +123,7 @@ fn open(disk: &RamDisk) -> Home<Billing> {
         })
         .produce_rows::<Bill, Line>(|reads, id, rows| {
             let price = reads.field(id, Line::PRICE)?;
-            rows.put(b"total", Charge { total: price * 2 })?;
+            rows.put(Ordinal(0), NewCharge { total: price * 2 })?;
             Ok(price * 2)
         })
         .produce::<Tax, Charge>(|reads, id| {

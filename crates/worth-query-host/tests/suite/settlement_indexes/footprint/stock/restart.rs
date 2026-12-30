@@ -4,7 +4,7 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity="shop.chip",disclosed_with=Track)]
+#[worth(entity="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Chip {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<2>,
@@ -70,9 +70,8 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                         .ok_or_else(|| Unproduced::refused("missing upstream cut"))?;
                     if r.produced::<Finish, _>(prev)? == Some(1) {
                         rows.put(
-                            b"edge",
-                            Span {
-                                track,
+                            Ordinal(0),
+                            NewSpan {
                                 area: area(30.),
                                 start: 0,
                                 end: 1,
@@ -98,13 +97,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
             let x = r.produced::<Shape, _>(id)?.unwrap();
             match r.rank()?.unwrap() {
                 U if edit != 0 => {
-                    rows.put(
-                        b"chip",
-                        Chip {
-                            track,
-                            area: area(10.),
-                        },
-                    )?;
+                    rows.put(Ordinal(0), NewChip { area: area(10.) })?;
                     Ok(1)
                 }
                 V => Ok(r

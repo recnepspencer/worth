@@ -24,7 +24,7 @@ fn recovery_refuses_a_missing_pointer_endpoint_or_either_missing_half_edge() {
     let member = tx.create(MEMBER, 0, scope).unwrap();
     let team = tx.create(TEAM, 0, scope).unwrap();
     tx.put(member, OWNER, vec![Value::Entity(team)]).unwrap();
-    tx.relate(VIA, member, team).unwrap();
+    assert_eq!(tx.targets(VIA, member).unwrap(), [team]);
     let (delta, _) = db
         .seal(tx)
         .admit_on_root(&db.genesis, None)
@@ -54,6 +54,19 @@ fn recovery_refuses_a_missing_pointer_endpoint_or_either_missing_half_edge() {
             Err(Error::DanglingReference { .. })
         ));
     }
+
+    // Keep the reverse half but point it at a different source generation.
+    let mut corrupt = delta.clone();
+    let mirror = writes(&mut corrupt)
+        .iter_mut()
+        .find(|w| w.key.entity() == team && w.key.aspect().get() == VIA)
+        .unwrap();
+    assert_eq!(mirror.key.item(), member);
+    mirror.key = mirror.key.with_item(member.next_generation().unwrap());
+    assert!(matches!(
+        replay(&corrupt),
+        Err(Error::DanglingReference { .. })
+    ));
 
     // Retain only the target deletion. Neither the pointer nor its edge changed.
     let mut tx = db.begin(&base, 2);
