@@ -280,3 +280,45 @@ fn a_shared_unique_probe_has_the_same_name_in_either_query_order() {
     assert_eq!(first.indexes(), second.indexes());
     assert_eq!(first.indexes().first().unwrap().name(), "plan.lookup");
 }
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.item", unique(code), unique(sku), unique(number))]
+struct Item {
+    number: i64,
+    sku: i64,
+    code: i64,
+}
+
+#[test]
+fn equally_flexible_queries_choose_probes_by_ordered_candidate_lists() {
+    const FIRST: QueryDecl = QueryDecl::new("plan.first", "plan.item")
+        .public()
+        .require_index();
+    const LAST: QueryDecl = QueryDecl::new("plan.last", "plan.item")
+        .public()
+        .require_index();
+    const NUMBER: ParamDecl = ParamDecl::new("number", Item::NUMBER, CompareOp::Eq);
+    const SKU: ParamDecl = ParamDecl::new("sku", Item::SKU, CompareOp::Eq);
+    const CODE: ParamDecl = ParamDecl::new("code", Item::CODE, CompareOp::Eq);
+    const CASES: &[&[QueryDecl]] = &[
+        &[FIRST.params(&[SKU, CODE]), LAST.params(&[NUMBER, SKU])],
+        &[FIRST.params(&[NUMBER, SKU]), LAST.params(&[SKU, CODE])],
+        &[LAST.params(&[NUMBER, SKU]), FIRST.params(&[SKU, CODE])],
+    ];
+    // [number, sku] chooses number first. Visiting [sku, code] first
+    // would instead make both queries share sku.
+    for queries in CASES {
+        let parts = ProgramParts::new()
+            .entities(&[Item::ENTITY])
+            .queries(queries);
+        let program = ProgramDecl::assemble("plan.core", 1, &parts).unwrap();
+        let probes: Vec<_> = program.indexes().iter().map(IndexDecl::kind).collect();
+        assert_eq!(
+            probes,
+            [
+                IndexKind::Ordered { fields: &[0] },
+                IndexKind::Ordered { fields: &[1] }
+            ]
+        );
+    }
+}

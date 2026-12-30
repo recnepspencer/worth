@@ -1,10 +1,12 @@
 //! Required lookups over the keys of rows with computed fields.
+use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery,
-    WorthSchema,
+    worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity, IndexKind,
+    ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run};
+use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
+use worth_query_host::{Acted, EntityId, Home, QueryPlan, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "orders.line", unique(number), unique(sku, revision))]
@@ -44,14 +46,21 @@ pub struct Pair {
     pub revision: i64,
 }
 
-worth_program! {
-    pub struct Orders;
-    name: "orders",
-    entities: [Line],
-    queries: [Number, Prefix, Pair],
-    actions: [Add],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+macro_rules! orders {
+    ($program:ident, [$($query:ident),+]) => {
+        worth_program! {
+            pub struct $program;
+            name: "orders",
+            entities: [Line],
+            queries: [$($query),+],
+            actions: [Add],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        }
+    };
 }
+
+orders!(Orders, [Number, Prefix, Pair]);
+orders!(PrefixOrders, [Number, Prefix]);
 
 #[test]
 fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
@@ -98,48 +107,44 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
     assert_eq!(exact.rows()[0].entity(), one.rows()[0].entity());
 }
 
-worth_program! {
-    pub struct PrefixOrders;
-    name: "orders",
-    entities: [Line],
-    queries: [Number, Prefix],
-    actions: [Add],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+fn checkpoint_line<P>(path: &std::path::Path) -> (EntityId, EntityId, [u8; 32])
+where
+    P: WorthProgram + Declares<Action, Add> + Declares<Entity, Line>,
+{
+    let (home, _) = Home::<P>::directory(path, CreateOnly, config())
+        .open()
+        .unwrap();
+    let who = principal(&home, "editor", EDITOR);
+    let (line, _) = home
+        .session(who)
+        .unwrap()
+        .act::<Add, _>(Run::Fresh, who, None, |w| {
+            w.insert(
+                NewLine {
+                    number: 7,
+                    sku: text("red"),
+                    revision: 2,
+                    quantity: 3,
+                    unit_price: 25,
+                }
+                .build()?,
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    home.checkpoint().unwrap();
+    let before = layout_digest(path, home.storage(), 1);
+    drop(home);
+
+    (who, line.id(), before)
 }
 
 #[test]
 fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
-    use super::directory_open::{in_directory, layout_digest};
-    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-
     // The composite probe's query label moves from orders.prefix to
     // orders.exact, crossing the single-field probe orders.number.
     in_directory("shared-unique-probe", |path| {
-        let (home, _) = Home::<PrefixOrders>::directory(path, CreateOnly, config())
-            .open()
-            .unwrap();
-        let who = principal(&home, "editor", EDITOR);
-        let (line, _) = home
-            .session(who)
-            .unwrap()
-            .act::<Add, _>(Run::Fresh, who, None, |w| {
-                w.insert(
-                    NewLine {
-                        number: 7,
-                        sku: text("red"),
-                        revision: 2,
-                        quantity: 3,
-                        unit_price: 25,
-                    }
-                    .build()?,
-                )
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        home.checkpoint().unwrap();
-        let before = layout_digest(path, home.storage(), 1);
-        drop(home);
-
+        let (who, line, before) = checkpoint_line::<PrefixOrders>(path);
         let (home, report) = Home::<Orders>::directory(path, ExistingOnly, config())
             .open()
             .unwrap();
@@ -157,7 +162,89 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
         for page in [prefix, exact, pin.query(Number { number: 7 }).unwrap()] {
             assert!(matches!(page.plan(), QueryPlan::Ordered { .. }));
             assert_eq!(page.rows().len(), 1);
-            assert_eq!(page.rows()[0].entity(), line.id());
+            assert_eq!(page.rows()[0].entity(), line);
+        }
+    });
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+pub struct Lookup {
+    pub number: i64,
+    pub sku: BoundedString<16>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "orders.prefix", from = Line, public, require_index))]
+pub struct RenamedLookup {
+    pub number: i64,
+    pub sku: BoundedString<16>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+pub struct RenamedPrefix {
+    #[worth(cmp = "starts_with")]
+    pub sku: BoundedString<16>,
+}
+
+orders!(OnlyPrefix, [Prefix]);
+orders!(WithLookup, [Lookup, Prefix]);
+orders!(SwappedNames, [RenamedLookup, RenamedPrefix]);
+
+#[test]
+fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe() {
+    in_directory("alternative-unique-keys", |path| {
+        let (who, line, before) = checkpoint_line::<OnlyPrefix>(path);
+        let (home, report) = Home::<WithLookup>::directory(path, ExistingOnly, config())
+            .open()
+            .unwrap();
+        assert!(report.from_checkpoint && !report.created);
+        assert_eq!(layout_digest(path, home.storage(), 2), before);
+        {
+            let pin = home.session(who).unwrap().pin().unwrap();
+            let page = pin
+                .query(Lookup {
+                    number: 7,
+                    sku: text("red"),
+                })
+                .unwrap();
+            assert_eq!(
+                page.plan(),
+                pin.query(Prefix { sku: text("re") }).unwrap().plan()
+            );
+            assert_eq!(page.rows()[0].entity(), line);
+        }
+        drop(home);
+
+        let (home, report) = Home::<SwappedNames>::directory(path, ExistingOnly, config())
+            .open()
+            .unwrap();
+        assert!(report.from_checkpoint && !report.created);
+        assert_eq!(layout_digest(path, home.storage(), 3), before);
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let page = pin
+            .query(RenamedLookup {
+                number: 7,
+                sku: text("red"),
+            })
+            .unwrap();
+        assert_eq!(
+            page.plan(),
+            pin.query(RenamedPrefix { sku: text("re") }).unwrap().plan()
+        );
+        assert_eq!(page.rows()[0].entity(), line);
+
+        for program in [
+            ProgramDecl::of::<OnlyPrefix>(),
+            ProgramDecl::of::<WithLookup>(),
+            ProgramDecl::of::<SwappedNames>(),
+        ] {
+            let program = program.unwrap();
+            assert_eq!(program.indexes().len(), 1);
+            let probe = program.indexes()[0];
+            assert_eq!(probe.on(), "orders.line");
+            assert_eq!(probe.kind(), IndexKind::Ordered { fields: &[1, 2] });
         }
     });
 }

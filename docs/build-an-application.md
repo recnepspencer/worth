@@ -2375,11 +2375,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   An open, orderable `unique(number)` or `unique(sku, revision)` also
   qualifies. A bound on `sku` alone can drive the composite lookup.
   A bound on `revision` alone cannot. Every key field must be open.
-  Assembly reuses a suitable index or adds one ordered probe on the
-  leading field, shared across queries. The implicit index in
-  `QueryPlan::Ordered` takes the name of the first query that needs it in
-  query name order. This label can change when another query shares the
-  probe. Its storage identity stays tied to the entity and ordered key fields.
+  Assembly reuses suitable declared indexes first. For queries that still
+  need a probe, it considers the fewest usable unique keys first, breaking
+  ties by entity and the sorted list of candidate keys. It reuses a selected
+  key when possible and otherwise adds the first candidate. Queries with
+  identical choices supply the alphabetically first query name as the
+  `QueryPlan::Ordered` label. Renaming a query can change this label while
+  the probe's storage identity stays tied to the entity and ordered key fields.
   An empty membership list matches no rows. The query's `limit` still
   controls page size. When an index over open fields also lists the
   query's leading order keys, a page reads it in order and stops once it

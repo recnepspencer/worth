@@ -9,7 +9,7 @@
 //! fields bound anything, so a choice tells nothing of a withheld value.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{FieldPolicy, SortDirection};
 use worth_value::Value;
@@ -312,32 +312,47 @@ impl QueryAccessPlan {
     }
 }
 
-/// Requires an index to narrow every call of `query`.
-pub(super) fn require_index(
+/// Collect alternatives against the same declared indexes for every query.
+/// A query label can break a tie between identical requests, but must never
+/// decide which physical keys are installed.
+pub(super) fn install_unique_probes(
     indexes: &mut Vec<IndexDecl>,
-    query: &QueryDecl,
-    entity: &EntityDecl,
-    filter: Option<&ExpressionFilter>,
+    queries: &[(&QueryDecl, &EntityDecl, Option<ExpressionFilter>)],
 ) -> Result<(), Error> {
-    let narrows = |indexes: &[IndexDecl]| {
-        QueryAccessPlan::new(query, entity, filter, indexes).always_narrows()
-    };
-    if narrows(indexes) {
-        return Ok(());
+    let mut requests = BTreeMap::new();
+    for (query, entity, filter) in queries {
+        let narrows = |indexes: &[IndexDecl]| {
+            QueryAccessPlan::new(query, entity, filter.as_ref(), indexes).always_narrows()
+        };
+        if !query.requires_index() || narrows(indexes) {
+            continue;
+        }
+        let mut keys = Vec::new();
+        for unique in entity.unique_decls() {
+            let probe = IndexDecl::unique_probe(query.name(), entity.name(), unique.fields);
+            if narrows(&[probe]) && probe.validate(entity).is_ok() {
+                keys.push(unique.fields);
+            }
+        }
+        keys.sort_unstable();
+        let request = (keys.len(), entity.name(), keys);
+        let label = requests.entry(request).or_insert(query.name());
+        *label = (*label).min(query.name());
     }
-    // Claim hashes enforce uniqueness but cannot narrow an ordered prefix.
-    // Append just the missing access path, shared by subsequent queries.
-    for unique in entity.unique_decls() {
-        let fields = unique.fields;
-        let probe = IndexDecl::unique_probe(query.name(), entity.name(), fields);
-        if narrows(&[probe]) && probe.validate(entity).is_ok() {
-            indexes.push(probe);
-            return Ok(());
+
+    // Satisfy the most constrained requests first. For equal counts the
+    // entity and ordered list of candidate keys determine reuse.
+    let mut selected = BTreeSet::new();
+    for ((_, on, keys), query) in requests {
+        let Some(&first) = keys.first() else {
+            return Err(Error::QueryRequiresIndex { query });
+        };
+        if !keys.iter().any(|&key| selected.contains(&(on, key))) {
+            selected.insert((on, first));
+            indexes.push(IndexDecl::unique_probe(query, on, first));
         }
     }
-    Err(Error::QueryRequiresIndex {
-        query: query.name(),
-    })
+    Ok(())
 }
 
 type Rank = (Narrowing, Reverse<(usize, bool, usize)>, usize);
