@@ -1,0 +1,125 @@
+//! Evidence follows a single line. The suffix visited newest first and
+//! an already checked prefix contribute the same absorbing change bit.
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+verus_items! {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum LineOrigin {
+        Asking,
+        Target,
+        Source,
+        Missing,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum LineEpoch {
+        Same,
+        Compare,
+        Retire,
+    }
+
+    /// Applicability of a recorded answer at one committed branch revision.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum StandingVerdict {
+        Current,
+        Retired,
+        Expired,
+        ForeignLine,
+    }
+}
+
+verus_fn! {
+    pub(crate) fn line_write(restamped: bool) -> (written: bool);
+    ensures { written == !restamped, }
+    body { !restamped }
+}
+
+verus_fn! {
+    /// Whole-relation adjacency diffs require one placement epoch. Other
+    /// observations can still be compared directly after a scope move.
+    pub(crate) fn line_epoch(crossed: bool, whole_relation: bool) -> (step: LineEpoch);
+    ensures {
+        (step == LineEpoch::Same) == !crossed,
+        (step == LineEpoch::Retire) == (crossed && whole_relation),
+        (step == LineEpoch::Compare) == (crossed && !whole_relation),
+    }
+    body {
+        if !crossed {
+            LineEpoch::Same
+        } else if whole_relation {
+            LineEpoch::Retire
+        } else {
+            LineEpoch::Compare
+        }
+    }
+}
+
+verus_fn! {
+    /// A replay cannot establish the asking write. Unchanged target
+    /// evidence wins ties. Otherwise only the matching source can carry it.
+    pub(crate) fn line_origin(written: bool, on_basis: bool, original: bool, target_kept: bool, source_kept: bool) -> (origin: LineOrigin);
+    ensures {
+        (origin == LineOrigin::Asking) == (written && on_basis && original),
+        (origin == LineOrigin::Target) == ((!written || target_kept) && !(written && on_basis && original)),
+        (origin == LineOrigin::Source) == (written && !(on_basis && original) && !target_kept && source_kept),
+        (origin == LineOrigin::Missing) == (written && !(on_basis && original) && !target_kept && !source_kept),
+    }
+    body {
+        if written && on_basis && original {
+            LineOrigin::Asking
+        } else if !written || target_kept {
+            LineOrigin::Target
+        } else if source_kept {
+            LineOrigin::Source
+        } else {
+            LineOrigin::Missing
+        }
+    }
+}
+
+verus_fn! {
+    pub(crate) fn line_step(retired: bool, differs: bool) -> (next: bool);
+    ensures {
+        retired ==> next,
+        differs ==> next,
+        !retired && !differs ==> !next,
+    }
+    body { retired || differs }
+}
+
+verus_fn! {
+    /// A stored prefix is usable only at its own commit under its own
+    /// disclosure. Joining it cannot erase a change in the newer suffix.
+    pub(crate) fn checked_prefix(matches_place: bool, prefix: bool, suffix: bool) -> (joined: Option<bool>);
+    ensures {
+        !matches_place ==> joined == None::<bool>,
+        matches_place ==> joined == Some(prefix || suffix),
+    }
+    body {
+        if matches_place { Some(line_step(suffix, prefix)) } else { None }
+    }
+}
+
+verus_fn! {
+    pub(crate) fn line_verdict(found: bool, retired: bool, now: i64, deadline: Option<i64>) -> (result: StandingVerdict);
+    ensures {
+        (result == StandingVerdict::ForeignLine) == !found,
+        (result == StandingVerdict::Retired) == (found && retired),
+        (result == StandingVerdict::Expired) == (found && !retired && (deadline matches Some(end) && end <= now)),
+        (result == StandingVerdict::Current) == (found && !retired && (deadline matches Some(end) ==> now < end)),
+    }
+    body {
+        if !found {
+            StandingVerdict::ForeignLine
+        } else if retired {
+            StandingVerdict::Retired
+        } else {
+            match deadline {
+                Some(end) if now < end => StandingVerdict::Current,
+                Some(_) => StandingVerdict::Expired,
+                None => StandingVerdict::Current,
+            }
+        }
+    }
+}

@@ -21,6 +21,7 @@ use vstd::prelude::*;
 mod verus_macros;
 
 mod admission;
+mod answer_line;
 mod cascade;
 mod components;
 mod deadline;
@@ -40,6 +41,11 @@ mod split_lineage;
 mod verdict;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
+pub use answer_line::StandingVerdict;
+pub(crate) use answer_line::{
+    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
+    LineOrigin,
+};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use components::{
     conducts, edge_phases, partition_change, prefer_member, write_label, EdgePhase, PartitionChange,

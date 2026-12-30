@@ -9,10 +9,58 @@ use worth_signal::{
 
 type ReadingGraph = Graph<RowKey, Held, RowVersion, RowStore, RowRegions>;
 #[derive(Clone, PartialEq)]
-struct Held(
+pub(super) struct Held(
     Arc<BTreeMap<RowKey, Vec<usize>>>,
     Arc<Vec<(usize, crate::regions::RowRegion)>>,
 );
+impl Held {
+    pub(super) fn recording(reads: &RecordedReads) -> Self {
+        let mut regions = Vec::new();
+        for (i, read) in reads.reads().iter().enumerate() {
+            if let RecordedRead::Area {
+                aspect,
+                partition,
+                corners,
+                projected,
+                ..
+            } = read
+            {
+                let mut region = crate::regions::RowRegion::whole(
+                    crate::regions::Lane::Global(*aspect),
+                    crate::regions::Extent::Box(*corners, partition.clone()),
+                );
+                region.projected = projected.clone();
+                regions.push((i, region));
+            }
+        }
+        Self(Arc::new(reads.routes()), Arc::new(regions))
+    }
+
+    /// History and live installation use identical logical postings and
+    /// box crossings, including the projection of an empty probe.
+    pub(super) fn crossed(
+        &self,
+        schema: &crate::Schema,
+        rows: (&RowSpace, &RowSpace),
+        changes: &[RowChange],
+    ) -> Result<bool, Error> {
+        if recorded::changed(changes, rows.1)?
+            .iter()
+            .any(|k| self.0.contains_key(k))
+        {
+            return Ok(true);
+        }
+        if self.1.is_empty() {
+            return Ok(false);
+        }
+        let aspects: BTreeSet<_> = self.1.iter().map(|(_, r)| r.lane.aspect()).collect();
+        let images = crate::indexes::reading_crossings(schema, rows, changes, aspects.into_iter())?;
+        Ok(images
+            .iter()
+            .any(|image| self.1.iter().any(|(_, region)| image.crosses(region))))
+    }
+}
+
 pub(super) struct Branch {
     graph: ReadingGraph,
     owners: BTreeMap<NodeId, NodeId>,
@@ -110,25 +158,7 @@ impl Branch {
         self.positions.get(&at).copied()
     }
     pub fn install(&mut self, reads: &RecordedReads) -> Result<NodeId, Error> {
-        let mut regions = Vec::new();
-        for (i, read) in reads.reads().iter().enumerate() {
-            if let RecordedRead::Area {
-                aspect,
-                partition,
-                corners,
-                projected,
-                ..
-            } = read
-            {
-                let mut region = crate::regions::RowRegion::whole(
-                    crate::regions::Lane::Global(*aspect),
-                    crate::regions::Extent::Box(*corners, partition.clone()),
-                );
-                region.projected = projected.clone();
-                regions.push((i, region));
-            }
-        }
-        self.link(Held(Arc::new(reads.routes()), Arc::new(regions)), true)
+        self.link(Held::recording(reads), true)
     }
     fn link(&mut self, held: Held, active: bool) -> Result<NodeId, Error> {
         let source = self.source;

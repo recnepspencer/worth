@@ -763,6 +763,19 @@ live views at once.
 - `pin.why_changed(id, field, limit)` follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
+- Answer evidence uses the same paged parent cursor. The asking action
+  writes the recorded basis commit ID to a dedicated evidence field in
+  its immediate child. This leaves a distinct write across equal results.
+  The walk checks that stamp, ignores restamps, follows a matching source
+  when the target did not carry that field, and compares the source to the
+  merge result. Otherwise the memo's logical row routes and spatial crossings
+  select steps for disclosed comparison. Crossing a relation epoch retires
+  whole-relation observations because adjacency diffs require a shared
+  epoch. Other reads compare directly across the step. A single difference
+  retires the answer on that line, even after a revert. Undo can select a
+  prefix before retirement. The optional checked prefix names an immutable
+  commit under its disclosure fence.
+  The Home samples its monotone clock again even on a hit.
 - `pin.row(id)` requires a full row and `pin.get(id)` returns an optional
   full row, as on a draft. Both snapshot reads require `E: AllOpen`.
 - `pin.view::<E>(id)` returns the generated `<Entity>View`. Open fields appear

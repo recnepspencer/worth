@@ -28,7 +28,7 @@ pub type DisclosedFields = (RowRef, Vec<DisclosedOptional<Arc<[Value]>>>);
 
 /// Shared only by the reads of one offer, including parallel and nested demands.
 pub(super) struct Deadlines {
-    sample: Timestamp,
+    sample: Option<Timestamp>,
     next: Mutex<Option<i64>>,
 }
 
@@ -42,6 +42,11 @@ pub(super) struct DeadlineRows {
 impl ReadView {
     /// Start a separate reduction at the same pinned root.
     pub fn for_display(&self, sample: Timestamp) -> Self {
+        self.with_deadlines(Some(sample))
+    }
+
+    // Evidence also keeps deadlines that have already passed.
+    pub(crate) fn with_deadlines(&self, sample: Option<Timestamp>) -> Self {
         let mut view = self.share();
         view.deadlines = (!self.schema.deadlines().is_empty()).then(|| {
             Arc::new(Deadlines {
@@ -150,7 +155,7 @@ impl ReadView {
             *next = crate::kernel::deadline_meet(
                 *next,
                 end.unix_micros(),
-                Some(d.sample.unix_micros()),
+                d.sample.map(|time| time.unix_micros()),
             );
         }
         Ok(())

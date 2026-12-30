@@ -1,6 +1,8 @@
 //! Ephemeral, branch-local graphs of released readings. Only publication
 //! advances positions. A lease retires its graph node independently of
 //! callers that still hold the immutable output.
+mod answer_line;
+pub use answer_line::AnswerLine;
 mod branch;
 mod recorded;
 mod stored;

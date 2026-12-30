@@ -1,0 +1,281 @@
+//! The observation belongs to one asking write, not to an endpoint value.
+//! The checked prefix keeps no pages alive and is never branch authority.
+use super::{branch::Held, RecordedRead, RecordedReads};
+use crate::git::{CommitKind, CommitNode};
+use crate::kernel::{
+    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
+    LineOrigin,
+};
+use crate::rows::aspect_key;
+use crate::view::HistoryStep;
+use crate::{AuthorityPosture, Error, ReadView, Reader, StandingVerdict, StoredCell};
+use std::sync::Arc;
+use worth_exec::{ChargedBytes, Work};
+use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeId, SchemaAspectId};
+use worth_value::{encode_column, Timestamp, Value};
+
+type Cell = (EntityId, SchemaAspectId);
+type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
+
+struct Checked {
+    through: CommitId,
+    fence: Fence,
+    retired: bool,
+}
+
+/// The immutable question and at most one expendable checked prefix.
+/// No view, snapshot pin, branch state or clock sample survives in the hint.
+pub struct AnswerLine {
+    home: HomeId,
+    reader: Reader,
+    asked_on: CommitId,
+    branch: BranchId,
+    evidence: Cell,
+    reads: Arc<RecordedReads>,
+    whole_relation: bool,
+    deadline: Option<Timestamp>,
+    checked: Option<Checked>,
+}
+
+impl AnswerLine {
+    /// Write this basis to the dedicated evidence field in the asking
+    /// action, even when the computed value is unchanged.
+    pub fn evidence_stamp(&self) -> [u8; 32] {
+        self.asked_on.to_bytes()
+    }
+
+    fn matches_stamp(&self, cell: &StoredCell) -> Result<bool, Error> {
+        let [Value::Bytes(bytes)] = cell.fields()? else {
+            return Ok(false);
+        };
+        Ok(bytes.as_bytes() == encode_column(&self.evidence_stamp())?.as_bytes())
+    }
+
+    /// Evict the acceleration hint. The next inspection walks the full line.
+    pub fn evict(&mut self) {
+        self.checked = None;
+    }
+}
+
+impl ReadView {
+    /// Bind a complete reading to the branch field that will carry its evidence.
+    pub fn record_answer_line(
+        &self,
+        evidence: Cell,
+        reads: Arc<RecordedReads>,
+        deadline_rows: impl Iterator<Item = EntityId>,
+    ) -> Result<AnswerLine, Error> {
+        if self.is_candidate() {
+            return Err(Error::ForeignView);
+        }
+        let deadlines = self.with_deadlines(None);
+        deadlines.collect_selected(deadline_rows)?;
+        Ok(AnswerLine {
+            home: self.root.home,
+            reader: self.audience().into(),
+            asked_on: self.commit(),
+            branch: self.branch(),
+            evidence,
+            whole_relation: reads
+                .reads()
+                .iter()
+                .any(|read| matches!(read, RecordedRead::Relation { .. })),
+            reads,
+            deadline: deadlines.next_deadline()?,
+            checked: None,
+        })
+    }
+
+    /// Check the exact retained line. Home supplies its authority clock and
+    /// the memo owner compares each selected pair under this pin's fence.
+    pub fn answer_standing<E: From<Error>>(
+        &self,
+        home: HomeId,
+        line: &mut AnswerLine,
+        work: &Work,
+        now: impl FnOnce() -> Result<Timestamp, Error>,
+        mut unchanged: impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
+    ) -> Result<StandingVerdict, E> {
+        work.checkpoint().map_err(Error::from)?;
+        if self.is_candidate()
+            || self.root.home != home
+            || home != line.home
+            || Reader::from(self.audience()) != line.reader
+        {
+            return Err(Error::ForeignView.into());
+        }
+        self.require_on_branch(worth_authz::Ability::Read)?;
+        let fence = (
+            self.branch(),
+            self.posture()?,
+            self.settles_rows().then_some(self.head.id),
+        );
+        let mut retired = None;
+        if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)?
+            && line.matches_stamp(&cell)?
+        {
+            retired = self.walk_answer(line, &cell, fence, work, &mut unchanged)?;
+        }
+        work.checkpoint().map_err(Error::from)?;
+        let sample = now()?.unix_micros();
+        if let Some(retired) = retired {
+            line.checked = Some(Checked {
+                through: self.commit(),
+                fence,
+                retired,
+            });
+        }
+        Ok(line_verdict(
+            retired.is_some(),
+            retired.unwrap_or(false),
+            sample,
+            line.deadline.map(|d| d.unix_micros()),
+        ))
+    }
+
+    fn walk_answer<E: From<Error>>(
+        &self,
+        line: &AnswerLine,
+        cell: &StoredCell,
+        fence: Fence,
+        work: &Work,
+        unchanged: &mut impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
+    ) -> Result<Option<bool>, E> {
+        let mut history = self.history();
+        let mut retired = false;
+        let mut routes = None;
+        while let Some(id) = history.position() {
+            work.charge(1, ChargedBytes::ZERO).map_err(Error::from)?;
+            if let Some(check) = &line.checked
+                && let Some(joined) = checked_prefix(
+                    id == check.through && fence == check.fence,
+                    check.retired,
+                    retired,
+                )
+            {
+                return Ok(Some(joined));
+            }
+            if id == line.asked_on {
+                break;
+            }
+            let Some(step) = history.step()? else { break };
+            let Some(target) = &step.parent else { break };
+            let (origin, source) = self.evidence_origin(&step, target, line, cell)?;
+            let before = match origin {
+                LineOrigin::Missing => break,
+                LineOrigin::Source => {
+                    let Some(source) = source else { break };
+                    history.follow(source.clone());
+                    source
+                }
+                LineOrigin::Asking | LineOrigin::Target => target.clone(),
+            };
+            // Logs describe the target edge. A target-only restamp or
+            // even an empty log may change what the source observed.
+            let epoch = line_epoch(
+                before.relation_epoch != step.commit.relation_epoch,
+                line.whole_relation,
+            );
+            let differs = if retired || epoch == LineEpoch::Retire {
+                true
+            } else if origin == LineOrigin::Source
+                || epoch == LineEpoch::Compare
+                || step.crossed(
+                    self,
+                    &before,
+                    routes.get_or_insert_with(|| Held::recording(&line.reads)),
+                    work,
+                )?
+            {
+                work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)
+                    .map_err(Error::from)?;
+                let old = self.historical_view(before);
+                let new = self.historical_view(step.commit);
+                !unchanged(&line.reads, &old, new)?
+            } else {
+                false
+            };
+            retired = line_step(retired, differs);
+            if origin == LineOrigin::Asking {
+                return Ok(Some(retired));
+            }
+        }
+        Ok(None)
+    }
+
+    fn evidence_origin(
+        &self,
+        step: &HistoryStep,
+        target: &CommitNode,
+        line: &AnswerLine,
+        cell: &StoredCell,
+    ) -> Result<(LineOrigin, Option<Arc<CommitNode>>), Error> {
+        let (entity, aspect) = line.evidence;
+        let Some(at) = step.commit.snapshot.rows.placement(entity)? else {
+            return Ok((LineOrigin::Missing, None));
+        };
+        let written = step
+            .write(aspect_key(at, entity, aspect))
+            .is_some_and(|w| w.present);
+        let original = step.commit.kind == CommitKind::User && step.commit.branch == line.branch;
+        let kept = written && holds(target, line.evidence, cell)?;
+        let source = match step.commit.parents.as_slice() {
+            [_, id] if written && !kept => Some(self.root.commit(*id)?),
+            _ => None,
+        };
+        let imported = match &source {
+            Some(node) => holds(node, line.evidence, cell)?,
+            None => false,
+        };
+        Ok((
+            line_origin(
+                written,
+                target.id == line.asked_on,
+                original,
+                kept,
+                imported,
+            ),
+            source,
+        ))
+    }
+}
+
+impl HistoryStep {
+    /// Bound scratch space independently of history length and check for
+    /// cancellation between pages even for an unusually broad commit.
+    fn crossed(
+        &self,
+        view: &ReadView,
+        before: &CommitNode,
+        routes: &Held,
+        work: &Work,
+    ) -> Result<bool, Error> {
+        let rows = (&before.snapshot.rows, &self.commit.snapshot.rows);
+        for page in self.writes.chunks(64) {
+            work.charge(usize_to_u64(page.len()), ChargedBytes::ZERO)?;
+            let mut changes = Vec::new();
+            for w in page.iter().filter(|w| line_write(w.restamped)) {
+                changes.push(crate::RowChange {
+                    key: w.key,
+                    before: rows.0.get(&w.key)?,
+                    after: rows.1.get(&w.key)?.map(|row| row.cell().clone()),
+                    phase: w.phase,
+                });
+            }
+            if routes.crossed(view.schema(), rows, &changes)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+fn holds(node: &CommitNode, (entity, aspect): Cell, cell: &StoredCell) -> Result<bool, Error> {
+    let rows = &node.snapshot.rows;
+    let Some(at) = rows.placement(entity)? else {
+        return Ok(false);
+    };
+    Ok(rows
+        .get(&aspect_key(at, entity, aspect))?
+        .is_some_and(|atom| atom.cell() == cell))
+}

@@ -187,9 +187,9 @@ pub use worth_query_decl::{ProgramDecl, WorthProgram};
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
-    DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
-    LeaseState, ReadinessReason, StagedBlobId,
+    AnswerLine, ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta,
+    DerivedCauseTree, DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport,
+    LeaseGrant, LeaseState, ReadinessReason, StagedBlobId, StandingVerdict,
 };
 pub use worth_relational::{
     Birth, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
