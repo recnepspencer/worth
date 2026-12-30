@@ -43,7 +43,7 @@ pub use report::DerivedReport;
 pub(crate) use advance::commit_phase;
 pub use checkpoint::{put_heads, take_heads, DerivedHeadWire};
 pub(crate) use delta::DerivedDelta;
-pub(crate) use extend::Demand;
+
 pub(crate) use fault::signal;
 pub use heads::BranchDerived;
 pub use heads::DerivedHeads;

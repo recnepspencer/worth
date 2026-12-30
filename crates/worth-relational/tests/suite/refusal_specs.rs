@@ -114,7 +114,7 @@ every_variant! {
     Error::Corrupt(_) => Error::Corrupt("tag row"),
     Error::Producer(_) => Error::Producer("division by zero".into()),
     Error::MissingRankedFootprint {..} => Error::MissingRankedFootprint {output: worth_id::SchemaAspectId::new(1),root:worth_id::TableId::new(1)},
-    Error::ProducerStageCycle => Error::ProducerStageCycle,
+    Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::DerivedCycle { .. } => Error::DerivedCycle { entity: entity(), output: SchemaAspectId::new(3) },
     Error::CoDisclosedGrant { .. } => Error::CoDisclosedGrant { entity: entity() },
     Error::ExpectationFailed { .. } => Error::ExpectationFailed { entity: entity() },

@@ -5,7 +5,7 @@ use crate::schema::EntityLayout;
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Relation, WorthEntity, WorthOwned, WorthRelation, Writes,
+    Declares, Entity, EntityRef, Relation, UnboundRelation, WorthEntity, WorthOwned, Writes,
 };
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a
@@ -88,7 +88,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// relation, whose edges are written through their rows
     /// ([`super::Draft::relate_identified`]).
     #[inline]
-    pub fn relate<R: WorthRelation>(
+    pub fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -104,7 +104,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// relation, whose edges leave with their rows
     /// ([`super::Draft::unrelate_identified`]).
     #[inline]
-    pub fn unrelate<R: WorthRelation>(
+    pub fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -167,7 +167,7 @@ impl crate::write::EditStageCore<'_> {
         Ok(())
     }
 
-    pub(super) fn relate<R: WorthRelation>(
+    pub(super) fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -176,7 +176,7 @@ impl crate::write::EditStageCore<'_> {
         Ok(self.tx.relate(relation, from.id(), to.id())?)
     }
 
-    pub(super) fn unrelate<R: WorthRelation>(
+    pub(super) fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -187,7 +187,7 @@ impl crate::write::EditStageCore<'_> {
 
     /// The kind of `R`, an edge keyed by its endpoints alone, both of
     /// which the writer must see.
-    fn anonymous_edge<R: WorthRelation>(
+    fn anonymous_edge<R: UnboundRelation>(
         &mut self,
         (from, to): (EntityId, EntityId),
     ) -> Result<u32, Error> {

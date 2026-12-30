@@ -66,30 +66,6 @@ fn a_caught_probe_of_the_same_terminal_stage_still_refuses() {
     for attempt in [all_buckets as Attempt, first_bucket] {
         refused(&plan, (Writer::Fill, attempt));
     }
-    // Two separately rooted writers of one stage are no predecessors either.
-    let level = Plan {
-        fill: 0,
-        ..Plan::staged()
-    };
-    refused(&level, (Writer::Fill, pieces));
-}
-
-#[test]
-fn a_caught_probe_of_a_later_terminal_stage_still_refuses() {
-    for attempt in [all_buckets as Attempt, first_bucket] {
-        refused(&Plan::staged(), (Writer::Cut, attempt));
-        refused(&Plan::staged(), (Writer::Place, attempt));
-    }
-    for attempt in [pieces as Attempt, first_piece, near_pieces] {
-        refused(&Plan::staged(), (Writer::Place, attempt));
-    }
-    // Registration order never stands in for the declared stages.
-    let reversed = Plan {
-        cut: 3,
-        seal: 4,
-        ..Plan::staged()
-    };
-    refused(&reversed, (Writer::Fill, pieces));
 }
 
 /// Follows the caps of one piece by link, output, row and back again.
@@ -116,67 +92,18 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
         let times = walk_caps(r, track).unwrap();
         assert!(times.is_empty() || times == [5, 35], "{times:?}");
     };
-    let caught: Attempt = |r, track| {
-        let _caught = walk_caps(r, track);
+    let plan = Plan {
+        attempt: Some((Writer::Roll, legal)),
+        ..Plan::staged()
     };
-    for (seal, attempt) in [(1, legal), (2, caught), (3, caught)] {
-        let plan = Plan {
-            seal,
-            attempt: Some((Writer::Roll, attempt)),
-            ..Plan::staged()
-        };
-        let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
-        let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-        let track = track(&s, 1);
-        let before = s.pin().unwrap().commit();
-        let result = arrange(&s, |d| {
-            d.insert(tile(track, 0, 0.1))?;
-            d.insert(booking(track, 1, 5, 35, 0.1))
-        });
-        if seal == 1 {
-            result.unwrap();
-            continue;
-        }
-        assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason }) if reason.contains("strict predecessor order")),
-            "{seal}: {result:?}"
-        );
-        assert_eq!(s.pin().unwrap().commit(), before);
-    }
-}
-
-fn schema_refusal<T>(opened: Result<T, Error>) -> &'static str {
-    let Some(Error::Relational(inner)) = opened.err() else {
-        panic!("the schema did not refuse the program");
-    };
-    let worth_relational::Error::Schema(reason) = *inner else {
-        panic!("{inner:?}");
-    };
-    reason
-}
-
-#[test]
-fn a_writer_on_a_terminal_row_needs_a_strictly_later_stage() {
-    for (cut, seal) in [(0, 0), (1, 0), (u16::MAX, u16::MAX), (u16::MAX, 0)] {
-        let plan = Plan {
-            cut,
-            seal,
-            ..Plan::staged()
-        };
-        assert_eq!(
-            schema_refusal(tiling(&RamDisk::new(), 1, &plan)),
-            "a writer on a terminal row requires a later terminal stage"
-        );
-    }
-    let plan = Plan::staged();
-    let capped = plan.clone();
-    let unstaged = terminals(ranked(&RamDisk::new(), 1, &plan), &plan)
-        .produce_rows::<Seal, Piece>(move |r, id, rows| seal(&capped, r, id, rows))
-        .open();
-    assert_eq!(
-        schema_refusal(unstaged),
-        "a writer on a terminal row requires a later terminal stage"
-    );
+    let home = tiling(&RamDisk::new(), 1, &plan).unwrap();
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let track = track(&s, 1);
+    arrange(&s, |d| {
+        d.insert(tile(track, 0, 0.1))?;
+        d.insert(booking(track, 1, 5, 35, 0.1))
+    })
+    .unwrap();
 }
 
 #[derive(WorthProducer)]
@@ -191,7 +118,7 @@ pub struct Reshape {}
 worth_program! {
     pub struct Loop;
     name:"loop",
-    entities:[Track,Piece,Cap],
+    entities:[Track,Booking,Piece,Cap],
     actions:[Reshape],
     producers:[Forward,Back],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -199,11 +126,11 @@ worth_program! {
 
 #[test]
 fn stages_cannot_order_two_writers_that_emit_each_others_subjects() {
-    for (forward, back) in [(0, 1), (1, 0), (0, 0)] {
+    {
         let opened = Home::<Loop>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_terminal_rows::<Forward, Piece>(forward, |_, _, _| Ok(0))
-            .produce_terminal_rows::<Back, Cap>(back, |_, _, _| Ok(0))
+            .produce_rows::<Forward, Piece>(|_, _, _| Ok(0))
+            .produce_rows::<Back, Cap>(|_, _, _| Ok(0))
             .open();
-        assert_eq!(schema_refusal(opened), "producer subject cycle");
+        assert!(matches!(opened, Err(Error::ProducerOrder{ref path,..}) if path.len()==2));
     }
 }

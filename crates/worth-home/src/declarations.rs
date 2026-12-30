@@ -12,7 +12,7 @@ use crate::Error;
 use worth_relational::decl_numbers;
 use worth_relational::text_policy;
 use worth_relational::{DeclarationBinding, Genesis, RelationEnds, RootDelta};
-use worth_relational::{IndexDecl, Order, Schema};
+use worth_relational::{EdgeDirection, IndexDecl, Observed, Order, Reach, Schema};
 
 #[derive(Clone)]
 pub(super) struct Declarations {
@@ -105,16 +105,13 @@ impl Declarations {
         }
         for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| d.keyed()) {
             hash = hash
-                .fixed(b"emits-v5")
-                .fixed(&[
-                    u8::from(decl.discloses_emissions()),
-                    u8::from(decl.terminal_stage().is_some()),
-                ])
-                .fixed(&decl.terminal_stage().unwrap_or_default().to_le_bytes())
+                .fixed(b"emits-v6")
                 .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emission_tables().len()));
-            hash = hash.u64(usize_to_u64(decl.emission_links().len()));
+            hash = decl
+                .bind_emission_keys(hash)
+                .u64(usize_to_u64(decl.emission_links().len()));
             for kind in decl.emission_links() {
                 hash = hash.fixed(&kind.to_le_bytes());
             }
@@ -122,27 +119,51 @@ impl Declarations {
                 hash = hash.fixed(&table.get().to_le_bytes());
             }
         }
-        // A separate sequence of tagged, fixed-width records binds only
-        // ordered slots. Ordinary producer layouts remain unchanged.
-        for (ordinal, decl) in decl_numbers(outputs) {
-            let slot = ordinal.to_le_bytes();
+        hash = hash.fixed(b"producer-plan-v1").u64(count);
+        for decl in outputs {
+            hash = hash
+                .fixed(&decl.output().get().to_le_bytes())
+                .fixed(&[
+                    u8::from(decl.observes_departures()),
+                    u8::from(decl.is_formula()),
+                ])
+                .fixed(b"refusal-text-v1");
             hash = match decl.order() {
-                Order::Unranked => hash,
-                Order::Index(field) => hash
-                    .fixed(&[1])
-                    .fixed(&slot)
-                    .fixed(&field.get().to_le_bytes()),
-                Order::Ranked {
-                    field,
-                    owner,
-                    stage,
-                } => hash
+                Order::Unranked => hash.fixed(&[0]),
+                Order::Index(field) => hash.fixed(&[1]).fixed(&field.get().to_le_bytes()),
+                Order::Ranked { field, owner } => hash
                     .fixed(&[2])
-                    .fixed(&slot)
                     .fixed(&field.get().to_le_bytes())
-                    .fixed(&owner.get().to_le_bytes())
-                    .fixed(&stage.to_le_bytes()),
+                    .fixed(&owner.get().to_le_bytes()),
             };
+            hash = match decl.footprint_binding() {
+                // The input affects value order. Extractor versions belong to
+                // the separately invalidated footprint cache below.
+                Some((source, _)) => hash.fixed(&[1]).fixed(&source.get().to_le_bytes()),
+                None => hash.fixed(&[if decl.is_global_barrier() { 2 } else { 0 }]),
+            };
+            hash = hash.u64(usize_to_u64(decl.observations().len()));
+            for (input, reach) in decl.observations() {
+                hash = hash.fixed(&[u8::from(reach == Reach::EarlierRanks)]);
+                hash = match input {
+                    Observed::Aspect(id) => hash.fixed(&[0]).fixed(&id.get().to_le_bytes()),
+                    Observed::Index(id) => hash.fixed(&[1]).fixed(&id.get().to_le_bytes()),
+                    Observed::Names(id) => hash.fixed(&[2]).fixed(&id.get().to_le_bytes()),
+                    Observed::Edges {
+                        relation,
+                        direction,
+                    } => hash
+                        .fixed(&[
+                            3,
+                            match direction {
+                                EdgeDirection::Out => 0,
+                                EdgeDirection::In => 1,
+                                EdgeDirection::Both => 2,
+                            },
+                        ])
+                        .fixed(&relation.to_le_bytes()),
+                };
+            }
         }
         // Keep the program independently comparable so a layout change
         // retains its own refusal. No second frame means an unnamed schema,

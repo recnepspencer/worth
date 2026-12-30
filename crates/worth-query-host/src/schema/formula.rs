@@ -67,18 +67,40 @@ pub(super) fn lower_formulas(
                 if let Some(layout) = layouts.get_mut(&entity.table()) {
                     layout.derivations.insert(index, formula.clone());
                 }
-                builder = builder.derived(DerivedDecl::tracked(aspect?, move |reads, row| {
-                    let value = settle(reads, row, &formula, &cells)?;
-                    Ok(DerivedOutput::Inline(vec![
-                        value.map_err(Unproduced::refused)?
-                    ]))
-                }));
+                let inputs: Vec<_> = formula
+                    .reads()
+                    .iter()
+                    .filter_map(|read| match *read {
+                        FormulaRead::Own(i) => cells.values.get(i),
+                        FormulaRead::Owner(i) => cells.owner.get(i),
+                    })
+                    .map(|slot| slot.aspect)
+                    .collect();
+                builder = builder.derived(
+                    DerivedDecl::tracked(aspect?, move |reads, row| {
+                        let value = settle(reads, row, &formula, &cells)?;
+                        Ok(DerivedOutput::Inline(vec![
+                            value.map_err(Unproduced::refused)?
+                        ]))
+                    })
+                    .formula(inputs),
+                );
             } else if field.formula().is_some() {
-                builder = builder.derived(DerivedDecl::tracked(aspect?, move |reads, row| {
-                    let formula = written(reads, row, (entities, entity, index), &cells)?;
-                    let value = settle(reads, row, &formula, &cells)?;
-                    Ok(DerivedOutput::Inline(value.into_iter().collect()))
-                }));
+                let inputs: Vec<_> = cells
+                    .values
+                    .iter()
+                    .chain(&cells.owner)
+                    .chain(&cells.via)
+                    .map(|slot| slot.aspect)
+                    .collect();
+                builder = builder.derived(
+                    DerivedDecl::tracked(aspect?, move |reads, row| {
+                        let formula = written(reads, row, (entities, entity, index), &cells)?;
+                        let value = settle(reads, row, &formula, &cells)?;
+                        Ok(DerivedOutput::Inline(value.into_iter().collect()))
+                    })
+                    .formula(inputs),
+                );
             }
         }
     }

@@ -91,9 +91,9 @@ fn labels() -> Schema {
                 .disclosed_emission(ITEM, PARENT)
                 .emits_link(STRONG)
                 .emits_link(WEAK)
-                .ranked_auto(RANK, OWNER, &[], &[]),
+                .ranked(RANK, OWNER),
         )
-        .derived(seen.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(seen.ranked(RANK, OWNER))
         .derived(label)
         .build()
         .unwrap()

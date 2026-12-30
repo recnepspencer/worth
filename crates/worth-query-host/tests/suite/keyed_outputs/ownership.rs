@@ -12,9 +12,11 @@ pub struct Other;
 pub struct Change {}
 
 #[derive(WorthSchema)]
-#[worth(entity = "billing.owned", owned_by = Invoice)]
+#[worth(entity = "billing.owned", owned_by = Invoice, disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Owned {
     pub number: u64,
+
+    pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
 #[derive(WorthProducer)]
@@ -22,17 +24,17 @@ pub struct Owned {
 pub struct OwnedWriter;
 
 #[test]
-fn overlapping_writers_action_writes_and_owned_cascades_are_rejected() {
+fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
     let parts = Billing::PARTS;
     let overlap = parts.producers(&[Itemize::PRODUCER, Other::PRODUCER]);
     let direct = parts.actions(&[Change::ACTION]);
-    let cascade = parts
+    let owned = parts
         .entities(&[Invoice::ENTITY, Line::ENTITY, Charge::ENTITY, Owned::ENTITY])
         .producers(&[OwnedWriter::PRODUCER]);
     for (parts, reason) in [
         (overlap, "one producer"),
         (direct, "cannot write"),
-        (cascade, "cascade deletion"),
+        (owned, "placed under its parent"),
     ] {
         let error = ProgramDecl::assemble("billing.core", 1, &parts)
             .err()
@@ -67,6 +69,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
         assert!(d
             .insert(Line {
+                invoice,
                 number: 7,
                 code: 7,
                 price: 7
@@ -113,7 +116,7 @@ pub struct Annotate {}
 worth_program! {
     pub struct Gated;
     name: "billing.gated",
-    entities: [Private, Line],
+    entities: [Private, Invoice, Line],
     producers: [Publish],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -145,11 +148,55 @@ fn private_inputs_cannot_determine_row_existence() {
 #[test]
 fn an_emitted_row_cannot_own_a_disclosure_class() {
     let error = ProgramDecl::of::<Shared>().err().unwrap();
-    assert!(error.to_string().contains("disclosure"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("an emitted row cannot own a disclosure class"),
+        "{error}"
+    );
 }
 
 #[test]
 fn an_action_cannot_write_an_aspect_record_of_an_emitted_row() {
     let error = ProgramDecl::of::<Annotated>().err().unwrap();
     assert!(error.to_string().contains("cannot write"), "{error}");
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "billing.cascade", from = Line, to = Invoice, on_delete = cascade)]
+pub struct Cascade;
+
+#[derive(WorthSchema)]
+#[worth(entity = "billing.routed", disclosed_with = Invoice, via = invoice, local_key = Ordinal)]
+pub struct Routed {
+    pub invoice: EntityRef<Invoice>,
+    #[worth(link = Route)]
+    pub route: Option<EntityRef<Invoice>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "billing.route", from = Routed, to = Invoice, max_out = 1, on_delete = cascade)]
+pub struct Route;
+
+#[derive(WorthProducer)]
+#[worth(producer = "billing.router", evaluation = fresh, output = u64, reads(Invoice), required, emits(Routed))]
+pub struct Router;
+
+#[test]
+fn a_cascade_cannot_delete_produced_rows_or_own_their_bound_links() {
+    use worth_query_decl::WorthRelation;
+    let cascade = Billing::PARTS.relations(&[Cascade::RELATION]);
+    let bound = Billing::PARTS
+        .entities(&[Invoice::ENTITY, Routed::ENTITY])
+        .relations(&[Route::RELATION])
+        .producers(&[Router::PRODUCER]);
+    for (parts, reason) in [
+        (cascade, "cascade deletion cannot own"),
+        (bound, "blocking bound relation"),
+    ] {
+        let error = ProgramDecl::assemble("billing.core", 1, &parts)
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
 }

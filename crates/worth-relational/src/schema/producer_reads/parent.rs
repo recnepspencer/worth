@@ -1,7 +1,7 @@
 //! Reads of the opening head fence publication but never subscribe a
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
-use super::{rank::Position, DerivedReads, Local, PlannedName, Unproduced};
+use super::{DerivedReads, Local, PlannedName, Unproduced};
 use crate::rows::{ownership, Draft, ReadCheck, ReadSet, RowKey, RowSpace};
 use crate::schema::{DerivedDecl, DerivedOutput};
 use std::cell::{Cell, RefCell};
@@ -205,7 +205,9 @@ impl<'r> DerivedReads<'r, '_> {
         ) -> Result<T, crate::Error>,
     ) -> Result<T, Unproduced> {
         let Some(parent) = self.parent.filter(|_| {
-            matches!(self.position, Some(Position::Terminal(_)))
+            self.schema
+                .producer(self.output)
+                .is_some_and(|(_, d)| d.observes_departures())
                 && self.schema.emitter(table) == Some(self.output)
                 && !self.schema.witnessed(table)
         }) else {

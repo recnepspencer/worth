@@ -325,10 +325,14 @@ fn projected_items(root: SchemaBuilder, probe: Probe, overlap: Arc<Overlap>) -> 
             make = make.emits_link(kind);
         }
     }
+    if matches!(probe, Probe::Child) {
+        make = make.observes(Observed::Aspect(CHILD), Reach::EarlierRanks);
+    }
     indexed_items(builder).derived(
-        make.emits(ITEM)
+        make.observes(Observed::Index(GRID), Reach::EarlierRanks)
+            .emits(ITEM)
             .disclosed_emission(ITEM, PARENT)
-            .ranked_auto(RANK, OWNER, &[], &[])
+            .ranked(RANK, OWNER)
             .reads_indexes(),
     )
 }

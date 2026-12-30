@@ -4,13 +4,14 @@
 //! reads the other projection has nothing to do, on a commit, in a preview
 //! and in a merge.
 use super::fixture::{config, principal, OWNER, SCOPE};
+use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, BranchId, CommitId, Emit, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
+    Acted, BranchId, CommitId, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
     ScopeKey, Session, SnapshotRead, MAIN,
 };
 
@@ -42,7 +43,7 @@ pub struct Feature {
 
 /// The dimension a projection picked, as a row of its own.
 #[derive(WorthSchema)]
-#[worth(entity = "drive.dimension", disclosed_with = Machine)]
+#[worth(entity = "drive.dimension", disclosed_with = Machine, via=machine, local_key=Ordinal)]
 pub struct Dimension {
     pub machine: EntityRef<Machine>,
     pub value: u64,
@@ -55,7 +56,7 @@ pub struct Project;
 
 #[derive(WorthProducer)]
 #[worth(producer = "drive.shape", evaluation = fresh, output = u64, reads(Feature), required,
-    rank = Feature::POSITION, owner = Feature::MACHINE, after(Project))]
+    rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project))]
 pub struct Shape;
 
 #[derive(WorthProducer)]
@@ -115,8 +116,8 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
                 width
             };
             project.note("project", value);
-            let machine = r.field(id, Feature::MACHINE)?;
-            rows.put(b"dimension", Dimension { machine, value })?;
+
+            rows.put(Ordinal(0), NewDimension { value })?;
             Ok(value)
         })
         .produce::<Shape, Feature>(move |r, id| {

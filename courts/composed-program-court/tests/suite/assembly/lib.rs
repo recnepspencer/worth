@@ -15,7 +15,8 @@ pub struct Seat {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64, reads(Seat, Body), required)]
+#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
+        reads(Seat, Body), uses(Diameter), required)]
 pub struct Clearance;
 
 #[derive(WorthProducer)]

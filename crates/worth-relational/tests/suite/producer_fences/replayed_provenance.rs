@@ -87,7 +87,7 @@ fn echoed(ranked: bool, echoes: &Echoes) -> Schema {
         .aspect(AspectDecl::field(LINK, MEMBER, FieldPolicy::Open))
         .derived(label.emits(LABEL).disclosed_emission(LABEL, LABEL_OWNER))
         .derived(echo)
-        .derived(seen)
+        .derived(seen.observes(Observed::Aspect(ECHO), Reach::Settled))
         .build()
         .unwrap()
 }

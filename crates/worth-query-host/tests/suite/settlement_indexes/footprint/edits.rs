@@ -54,11 +54,10 @@ pub(super) fn reserve<W: WorthProducer + Emits<Span>>(
         label += r.field(hit, Span::LABEL)?;
     }
     rows.put(
-        b"span",
-        Span {
+        Ordinal(0),
+        NewSpan {
             area,
             label,
-            track,
             start: 0,
             end: 10,
         },

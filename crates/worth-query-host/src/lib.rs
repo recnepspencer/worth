@@ -34,6 +34,38 @@
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+//!
+//! A pending row may point forward to another row in the same callback.
+//!
+//! ```
+//! use worth_query_decl::{EntityRef, WorthKey, WorthProducer, WorthSchema};
+//! use worth_query_host::{RowSet, Unproduced};
+//! #[derive(WorthSchema)]
+//! #[worth(entity = "ledger.loan")]
+//! pub struct Loan { pub months: u64 }
+//! #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+//! #[worth(key = "ledger.month", version = 1)]
+//! pub struct Month(EntityRef<Loan>, u64);
+//! #[derive(WorthSchema)]
+//! #[worth(entity = "ledger.payment", disclosed_with = Loan, via = loan, emitted_key = Month)]
+//! pub struct Payment {
+//!     pub loan: EntityRef<Loan>,
+//!     #[worth(link = Next)]
+//!     pub next: Option<EntityRef<Payment>>,
+//! }
+//! #[derive(WorthSchema)]
+//! #[worth(relation = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
+//! pub struct Next;
+//! #[derive(WorthProducer)]
+//! #[worth(producer = "ledger.schedule", evaluation = fresh, output = u64, reads(Loan), required, emits(Payment))]
+//! pub struct Schedule;
+//! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), Unproduced> {
+//!     let last = rows.target::<Payment>(Month(loan, 2))?;
+//!     rows.put(Month(loan, 1), NewPayment { next: Some(last.into()) })?;
+//!     rows.put(Month(loan, 2), NewPayment { next: None })?;
+//!     Ok(())
+//! }
+//! ```
 #![forbid(unsafe_code)]
 
 mod builder;
@@ -83,8 +115,8 @@ pub use home::{
 pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
-pub use worth_relational::RelationalLimits;
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
 
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
@@ -94,8 +126,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
-    Below, Departing, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep,
-    ProducerReads, Reached, RowSet, Slot,
+    Below, Departing, DetailReads, Endpoint, NamePlan, PairReads, PathReads, PathStep,
+    ProducerReads, Reached, RowSet, Slot, Target,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

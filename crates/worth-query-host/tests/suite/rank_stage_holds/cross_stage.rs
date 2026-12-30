@@ -62,7 +62,7 @@ pub struct Scout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.scouted_layout", evaluation = fresh, output = u64,
-        reads(Member, Stud, Tag), required, emits(Stud), rank = Member::POSITION,
+        reads(Member, Stud, Tag), uses(Scout), required, emits(Stud), rank = Member::POSITION,
         owner = Member::FRAME)]
 pub struct ScoutedLayout;
 
@@ -168,8 +168,7 @@ fn scout(
     // A direct edit would hold the second scout behind that layout.
     if r.field(id, Member::POSITION)? == 0 {
         let plan = if at == 0 { "a:1=a0" } else { "a:2=a0" };
-        lay::<_, TagNames, _>(rows, plan, |key, length| Tag {
-            frame,
+        lay::<_, TagNames, _>(rows, plan, |key, length| NewTag {
             key: text(key),
             length,
         })?;
@@ -260,8 +259,7 @@ where
             } else {
                 None
             };
-            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| Stud {
-                frame,
+            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length: size.unwrap_or(length),
             })?;
@@ -269,7 +267,6 @@ where
         })
         .produce_rows::<W, Member>(move |r, id, rows| {
             if r.field(id, Member::POSITION)? == 0 {
-                let frame = r.field(id, Member::FRAME)?;
                 let plan = if r.field(id, Member::PEGS)?.as_str().is_empty() {
                     "n:3=n0"
                 } else {
@@ -279,8 +276,7 @@ where
                         _ => "n:3=n0",
                     }
                 };
-                lay::<_, PegNames, _>(rows, plan, |key, length| Peg {
-                    frame,
+                lay::<_, PegNames, _>(rows, plan, |key, length| NewPeg {
                     key: text(key),
                     length,
                 })?;

@@ -4,13 +4,15 @@
 //! contiguous ready prefix in each disclosure partition.
 use super::front::{Front, Moved};
 use super::{preview_sees, Error, NodeId, Observes, Order, Publication, Stages, Work};
-use crate::commit::settle::ready::OrderedReady;
+use crate::commit::settle::ready::Ranked;
 use std::ops::Bound::{Excluded, Unbounded};
 
 #[derive(Default)]
 pub(in super::super) struct Prefix {
     pub(super) discovered: super::Discoveries,
     pub(super) front: Front,
+    pub(super) visits: u64,
+    pub(super) active: Option<super::Active>,
 }
 
 impl Publication<'_> {
@@ -27,11 +29,22 @@ impl Publication<'_> {
         let rows = &stages.materialized.1;
         let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
         let reader = state.item(schema, rows, node)?;
+        let group = schema
+            .numbered(
+                state
+                    .target_of(node)
+                    .ok_or(Error::Corrupt("missing reader"))?
+                    .0,
+            )?
+            .group;
         let cluster = state.partition(node)?;
         let mut pending = false;
         for entry in state.settling(schema, rows, Some(&sees)) {
             let (other, _, decl) = entry?;
-            if !matches!(decl.order, Order::Ranked { .. }) || state.partition(other)? != cluster {
+            if decl.group != group
+                || !matches!(decl.order, Order::Ranked { .. })
+                || state.partition(other)? != cluster
+            {
                 continue;
             }
             let writer = state.item(schema, rows, other)?;
@@ -51,7 +64,7 @@ impl Publication<'_> {
     pub(super) fn select_prefix(
         &mut self,
         stages: &mut Stages<'_>,
-        ready: &mut OrderedReady,
+        ranked: &mut Ranked,
         work: &Work,
         preview: Option<&Observes>,
         prefix: &mut Prefix,
@@ -61,7 +74,7 @@ impl Publication<'_> {
         let Moved {
             mut partitions,
             replan,
-        } = front.follow(schema, &mut ready.ranked)?;
+        } = front.follow(schema, ranked)?;
         if replan {
             // Higher layers may already have plans from the old output.
             for (item, &(partition, stage)) in &front.pending {
@@ -90,8 +103,8 @@ impl Publication<'_> {
         for partition in partitions {
             front.place(partition);
         }
-        let chosen = front.choose(&stages.state, &ready.ranked);
-        ready.visits += std::mem::take(&mut front.visits);
+        let chosen = front.choose(ranked);
+        prefix.visits += std::mem::take(&mut front.visits);
         // The first pending rank waits for nothing, and it is not held.
         chosen.ok_or(Error::Corrupt("no ranked root may run"))
     }

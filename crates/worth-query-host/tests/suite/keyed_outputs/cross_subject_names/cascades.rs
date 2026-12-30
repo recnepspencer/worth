@@ -3,15 +3,19 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.box")]
+#[worth(entity = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Box {
     pub plan: BoundedString<16>,
+
+    pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.seal")]
+#[worth(entity = "storage.seal", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Seal {
     pub number: u64,
+
+    pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
 #[derive(WorthSchema)]
@@ -72,7 +76,7 @@ fn open_boxes() -> Home<Boxes> {
             }
             for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), sealed) {
                 let plan = text(&format!("{key}{origin}"));
-                rows.put(format!("{key}{origin}").as_bytes(), Box { plan })?;
+                rows.put(PlanKey::word(&format!("{key}{origin}")), NewBox { plan })?;
             }
             Ok(0)
         })
@@ -83,13 +87,13 @@ fn open_boxes() -> Home<Boxes> {
             let key = r.field(id, Shelf::CRATES)?;
             if !key.as_str().is_empty() {
                 let key = text(key.as_str());
-                let slot = rows.put(b"crate", Crate { key })?;
+                let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
                 rows.link::<Holds>(id.into(), slot.into())?;
             }
             Ok(0)
         })
         .produce_rows::<Press, Crate>(|_, id, rows| {
-            let slot = rows.put(b"seal", Seal { number: 0 })?;
+            let slot = rows.put(PlanKey::word("seal"), NewSeal { number: 0 })?;
             rows.link::<SealedBy>(id.into(), slot.into())?;
             Ok(0)
         })

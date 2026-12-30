@@ -10,7 +10,7 @@ fn an_inherited_child_stage_preempts_the_next_rank() {
     });
     let schema = items(Probe::Child, calls.clone())
         .aspect(AspectDecl::field(CHILD, ITEM, FieldPolicy::Open))
-        .derived(child.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(child.ranked(RANK, OWNER))
         .build()
         .unwrap();
     let mut twins = Twins::new(schema);
@@ -40,7 +40,7 @@ fn blocked_predecessor_reads_resume_on_the_accepted_prefix() {
     });
     let mut twins = Twins::new(
         ranked()
-            .derived(sum.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+            .derived(sum.ranked(RANK, OWNER).reads_indexes())
             .build()
             .unwrap(),
     );
@@ -74,7 +74,7 @@ fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
     });
     let twins = Twins::new(
         ranked()
-            .derived(refuse.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+            .derived(refuse.ranked(RANK, OWNER).reads_indexes())
             .build()
             .unwrap(),
     );

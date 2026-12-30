@@ -152,7 +152,16 @@ impl DerivedState {
                 continue;
             };
             let reader = (rank, root);
-            let stage_of = |n| Ok::<_, Error>(schema.ranked_stage(schema.numbered(n)?.output()));
+            let reader_output = schema.numbered(target.0)?.output();
+            let relative = |id| {
+                // A fixed index projection publishes on behalf of its inputs.
+                // It has no footprint layer of its own.
+                schema.ranked_stage(id).filter(|_| {
+                    schema.producer(id).is_some_and(|(_, d)| d.fixed.is_none())
+                        && !schema.completed_before(id, reader_output)
+                })
+            };
+            let stage_of = |n| Ok::<_, Error>(relative(schema.numbered(n)?.output()));
             let stage = stage_of(target.0)?.ok_or(Error::Corrupt("missing reader stage"))?;
             let mut check = |rows: &RowSpace, id, writer: Option<u16>| -> Result<(), Error> {
                 let Some(at) = writer else {
@@ -179,7 +188,7 @@ impl DerivedState {
                 Ok(())
             };
             let mut conflicts = BTreeSet::new();
-            let emitter = |table| schema.emitter(table).and_then(|a| schema.ranked_stage(a));
+            let emitter = |table| schema.emitter(table).and_then(relative);
             // Probe both images for arrivals and retractions.
             for region in self.regions(node)? {
                 let index = schema.aspect(region.lane.aspect())?;
@@ -187,7 +196,7 @@ impl DerivedState {
                     .index_sources()
                     .iter()
                     .chain([&region.lane.aspect()])
-                    .filter_map(|&a| schema.ranked_stage(a))
+                    .filter_map(|&a| relative(a))
                     .max()
                     .max(emitter(index.table()));
                 if writer.is_some() {
@@ -225,7 +234,7 @@ impl DerivedState {
                         let id = key.entity();
                         let owner = emitter(id.table());
                         if key.bundled() {
-                            check(after, id, schema.ranked_stage(key.aspect()).max(owner))?;
+                            check(after, id, relative(key.aspect()).max(owner))?;
                         } else if is_lineage_row(&key) {
                             admitting = before
                                 .get(&key)?

@@ -39,7 +39,7 @@ fn chained(ranked: bool, runs: &Runs) -> Schema {
                 let [Value::UInt(rank)] = cell else { panic!() };
                 Ok(worth_value::Footprint::Keys(vec![*rank]).into())
             }));
-        sum = sum.ranked_auto(RANK, OWNER, &[], &[]);
+        sum = sum.ranked(RANK, OWNER);
     }
     schema
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
@@ -170,9 +170,9 @@ pub(super) fn labelled(runs: &Runs) -> Schema {
     labels()
         .derived(
             label
+                .reads_departing()
                 .emits(LABEL)
-                .disclosed_emission(LABEL, LABEL_OWNER)
-                .terminal_rows(0),
+                .disclosed_emission(LABEL, LABEL_OWNER),
         )
         .build()
         .unwrap()

@@ -42,9 +42,8 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
                 label += r.field(hit, Span::LABEL)?;
             }
             rows.put(
-                b"cut",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     area: b,
                     start: 0,
                     end: 1,

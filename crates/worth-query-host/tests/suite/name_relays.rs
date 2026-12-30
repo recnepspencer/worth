@@ -11,13 +11,14 @@
 //! own flag. Every leg then reaches a flag boundary that settles no names
 //! and wakes no reader at all.
 use super::fixture::{config, principal, OWNER};
+use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthNameRole,
     WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Emit, EntityName, Home, NamePlan, NameSelection, ProducerReads, RamDisk, RamMedia,
+    Acted, EntityName, Home, NamePlan, NameSelection, ProducerReads, RamDisk, RamMedia,
     ResolvedName, Run, Unproduced,
 };
 
@@ -35,7 +36,7 @@ pub struct Runner {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "relay.baton", disclosed_with = Line)]
+#[worth(entity = "relay.baton", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Baton {
     pub line: EntityRef<Line>,
     pub leg: u64,
@@ -43,7 +44,7 @@ pub struct Baton {
 
 /// Raised for every runner a stage before any baton is carried.
 #[derive(WorthSchema)]
-#[worth(entity = "relay.flag", disclosed_with = Line)]
+#[worth(entity = "relay.flag", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Flag {
     pub line: EntityRef<Line>,
     pub leg: u64,
@@ -135,7 +136,7 @@ fn open(names: &Names) -> Home<Relay> {
                 (Some(previous), Some(_)) => retired(r, previous)?,
                 _ => r.field(line, Line::DROPPED)?,
             };
-            rows.put(b"flag", Flag { line, leg, raised })?;
+            rows.put(Ordinal(0), NewFlag { leg, raised })?;
             Ok(u64::from(raised))
         })
         .produce_rows::<Carry, Runner>(move |r, runner, rows| {
@@ -154,10 +155,10 @@ fn open(names: &Names) -> Home<Relay> {
                     }
                 }
             };
-            let baton = rows.put(b"baton", Baton { line, leg })?;
+            let baton = rows.put(Ordinal(0), NewBaton { leg })?;
             let plan = match relayed {
                 true => NamePlan::retire(),
-                false => NamePlan::birth::<BatonNames>(&leg.to_le_bytes()),
+                false => NamePlan::birth::<BatonNames>(&Ordinal(i64::try_from(leg).unwrap())),
             };
             rows.name(baton, plan)?;
             Ok(leg)

@@ -1,0 +1,12 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/put_raw_id.rs:6:40
+  |
+6 |     let _=rows.put(number,NewPage{next:id});
+  |                                        ^^ expected `Endpoint<Page>`, found `EntityRef<Page>`
+  |
+  = note: expected struct `Endpoint<addresses::Page>`
+             found struct `EntityRef<addresses::Page>`
+help: call `Into::into` on this expression to convert `EntityRef<addresses::Page>` into `Endpoint<addresses::Page>`
+  |
+6 |     let _=rows.put(number,NewPage{next:id.into()});
+  |                                          +++++++

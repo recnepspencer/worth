@@ -8,40 +8,43 @@ const HOLD: u64 = 80;
 /// Mode 12 keeps the third part and reunites the others.
 fn holding() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
+        .produce_rows::<Pack, Order>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
-            let package = |part| Package { part, price };
+            let package = |part| NewPackage { part, price };
             let prior = r.departing::<Package>()?;
             let whole = mode != 0 && (mode == 1 || price >= HOLD);
-            let held: Vec<_> = prior.iter().map(|p| p.key()).collect();
+            let held: Vec<_> = prior.iter().map(|p| *p.key()).collect();
             match (whole, held.as_slice()) {
                 (true, []) => {
-                    let slot = rows.put(b"whole", package(0))?;
-                    rows.name(slot, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                    let slot = rows.put(PlanKey::word("whole"), package(0))?;
+                    rows.name(
+                        slot,
+                        NamePlan::renewable_birth::<Names>(&PlanKey::word("shipment")),
+                    )?;
                 }
-                (true, [one]) => drop(rows.put(one, package(0))?),
+                (true, [one]) => drop(rows.put(*one, package(0))?),
                 (true, parts) => {
-                    let slot = rows.put(b"joined", package(0))?;
+                    let slot = rows.put(PlanKey::word("joined"), package(0))?;
                     rows.name(slot, NamePlan::merge(parts))?;
                 }
                 (false, [one]) if mode > 1 => {
                     for index in 1..=mode {
-                        let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                        let slot = rows.put(PlanKey::number(index), package(index))?;
                         rows.name(
                             slot,
-                            NamePlan::split::<Names, _>(one, Role::Side, Side { index }),
+                            NamePlan::split::<Names, _>(*one, Role::Side, Side { index }),
                         )?;
                     }
                 }
                 (false, [a, b, c]) if mode == 12 => {
-                    let slot = rows.put(b"pair", package(1))?;
-                    rows.name(slot, NamePlan::merge(&[a, b]))?;
-                    rows.put(c, package(3))?;
+                    let slot = rows.put(PlanKey::word("pair"), package(1))?;
+                    rows.name(slot, NamePlan::merge(&[*a, *b]))?;
+                    rows.put(*c, package(3))?;
                 }
                 (false, _) if mode > 1 => {
                     for p in &prior {
-                        rows.put(p.key(), package(p.field(Package::PART)?))?;
+                        rows.put(*p.key(), package(p.field(Package::PART)?))?;
                     }
                 }
                 _ => {}

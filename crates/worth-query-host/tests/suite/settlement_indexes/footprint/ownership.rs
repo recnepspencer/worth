@@ -22,7 +22,7 @@ pub struct Build;
  rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker))]
+#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Prefix;
 
 #[derive(WorthQuery)]
@@ -63,9 +63,8 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
             let track = r.field(id, Booking::TRACK)?;
             if start > 0 {
                 let span = rows.put(
-                    b"piece",
-                    Span {
-                        track,
+                    Ordinal(0),
+                    NewSpan {
                         start,
                         end: 5,
                         label: position,

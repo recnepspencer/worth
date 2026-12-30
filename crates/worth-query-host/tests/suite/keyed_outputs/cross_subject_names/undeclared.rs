@@ -60,15 +60,34 @@ impl Probe {
     }
 }
 
-fn open(probe: &Arc<Probe>) -> Home<Storage> {
-    let (packer, stower) = (probe.clone(), probe.clone());
-    Home::<Storage>::builder(RamMedia::new(&RamDisk::new()), config())
+// The reader depends on the final parcel names. A writer cannot read its
+// own current population to decide which rows to emit.
+#[derive(WorthProducer)]
+#[worth(producer = "storage.inspector", evaluation = fresh, output = u64,
+        reads(Shelf, Parcel), required)]
+pub struct Inspector;
+
+worth_program! {
+    pub struct Inspected;
+    name: "storage.inspected",
+    entities: [Warehouse, Shelf, Parcel, Crate],
+    relations: [Holds],
+    actions: [Arrange],
+    producers: [Stow, Pack, Inspector],
+    queries: [Parcels],
+    naming: [ParcelNames, SealedNames, CrateNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(probe: &Arc<Probe>) -> Home<Inspected> {
+    let (packer, inspector) = (probe.clone(), probe.clone());
+    Home::<Inspected>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Pack, Shelf>(move |r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
-                let slot = rows.put(key.as_bytes(), Crate { key: text(key) })?;
+                let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
-                rows.name(slot, NamePlan::birth::<CrateNames>(origin.as_bytes()))?;
+                rows.name(slot, NamePlan::birth::<CrateNames>(&PlanKey::word(origin)))?;
             }
             let number = r.field(id, Shelf::NUMBER)?;
             packer.ask(r, "pack", number);
@@ -77,8 +96,13 @@ fn open(probe: &Arc<Probe>) -> Home<Storage> {
         .produce_rows::<Stow, Shelf>(move |r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
             let number = r.field(id, Shelf::NUMBER)?;
-            stower.ask(r, "stow", number);
             stow(rows, number, plan.as_str(), false)
+        })
+        .produce::<Inspector, Shelf>(move |r, id| {
+            let number = r.field(id, Shelf::NUMBER)?;
+            let _ = r.field(id, Shelf::PARCELS)?;
+            inspector.ask(r, "inspector", number);
+            Ok(0)
         })
         .open()
         .unwrap()
@@ -128,11 +152,14 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
         assert!(answers["pack"].contains(pack), "{ask:?} {answers:?}");
         let forged = matches!(ask, Ask::ForgedSide);
         assert_eq!(
-            answers["stow"].contains(unschemed),
+            answers["inspector"].contains(unschemed),
             forged,
             "{ask:?} {answers:?}"
         );
-        assert!(!answers["stow"].contains(unread), "{ask:?} {answers:?}");
+        assert!(
+            !answers["inspector"].contains(unread),
+            "{ask:?} {answers:?}"
+        );
     }
 }
 
@@ -180,14 +207,17 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
     let answers = set(Some("c=box"), "p! q=second");
     let unread = "read the name of a row whose entity its `reads` does not declare";
     assert!(answers["pack"].contains(unread), "{answers:?}");
-    assert!(answers["stow"].starts_with("Ok(Retired"), "{answers:?}");
+    assert!(
+        answers["inspector"].starts_with("Ok(Retired"),
+        "{answers:?}"
+    );
     // The name comes back and retires again: its lineage moves, and only
-    // the stower, which declares parcels, is woken by it.
+    // the inspector, which declares parcels, is woken by it.
     for (plan, live) in [("p=first q=second", true), ("p! q=second", false)] {
         let answers = set(None, plan);
         assert!(!answers.contains_key("pack"), "{plan}: {answers:?}");
         assert_eq!(
-            answers["stow"].starts_with("Ok(Exact"),
+            answers["inspector"].starts_with("Ok(Exact"),
             live,
             "{plan}: {answers:?}"
         );

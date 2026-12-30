@@ -33,6 +33,18 @@
 //! # Ok::<(), worth_query_decl::Error>(())
 //! ```
 
+//!
+//! Typed keys round-trip through the admitted binary codec.
+//!
+//! ```
+//! use worth_query_decl::WorthKey;
+//! #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+//! #[worth(key = "ledger.number", version = 1, life = owner)]
+//! struct Number(u64);
+//! let bytes = Number(9).encode_key()?;
+//! assert_eq!(Number::decode_key(&bytes)?, Number(9));
+//! # Ok::<(), worth_query_decl::Error>(())
+//! ```
 #![forbid(unsafe_code)]
 
 mod decl;
@@ -41,25 +53,28 @@ mod field;
 mod filter;
 mod handles;
 mod invariant;
+mod key;
 mod names;
 mod naming;
 mod observed;
+mod pending;
 mod program;
 mod row;
 
 pub use decl::{
-    admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader, AllOpen,
-    ApprovalRule, ApprovalTrigger, BranchPattern, BranchRead, BranchRuleDecl, ClassChild,
-    CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation,
-    Expiring, ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
-    IdentifiableRelation, IndexDecl, IndexKind, LinkedInput, ManualCondition, MemoFootprint,
-    NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
-    Permanent, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Reads,
-    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility,
-    RowScope, SplitsWith, StageFootprint, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction,
-    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
-    WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthReach,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    __Emission, admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader,
+    AllOpen, ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead, BranchRuleDecl,
+    ClassChild, CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, Emitted,
+    EntityDecl, Evaluation, Expiring, ExtractFn, ExtractorDecl, Formula, FormulaRead,
+    FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
+    LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
+    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
+    QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry,
+    RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitsWith, StageFootprint,
+    TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
+    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
+    WorthProducer, WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthRelation,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -77,9 +92,14 @@ pub use invariant::{
     StoredRow, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy,
     WorthGate, WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
 };
+pub use key::{__KeyRecord, KeyPart, WorthKey};
 pub use names::name_digest;
 pub use naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
+pub use pending::{
+    __LinkField, __LowerRow, __unbound, EmittedEntity, Endpoint, KeyReach, New, OwnerKeyed,
+    PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, Targets, UnboundRelation,
+};
 pub use program::{
     Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
     Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
@@ -104,7 +124,7 @@ pub use worth_authz::{
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
     WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthSchema, WorthSettledRow,
 };

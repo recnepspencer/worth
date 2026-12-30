@@ -1,5 +1,5 @@
 //! Each marker owns just the covered gap up to the next marker.
-use super::sibling_stages::{Segment, Segments, Times};
+use super::sibling_stages::{NewSegment, Segment, Segments, Times};
 use super::*;
 
 #[derive(WorthManagedIndex)]
@@ -15,7 +15,7 @@ pub struct Gap;
 pub struct Source;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.label",evaluation=fresh,output=u64,reads(Marker,Segment),required,
+#[worth(producer="calendar.label",evaluation=fresh,output=u64,reads(Marker),required,
  rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Label;
 
@@ -25,12 +25,12 @@ pub struct Label;
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment),required,
+#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment,Source),uses(Label),required,
  emits(Segment,Gap))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment),required)]
+#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment,Gap),required)]
 pub struct Coverage;
 
 worth_program! {
@@ -52,22 +52,20 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
             worth_query_decl::Footprint::Keys(vec![rank])
         })
         .produce_rows::<Boundaries, Booking>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
             let start = r.field(id, Booking::START)?;
             let end = r.field(id, Booking::END)?;
             let label = r.field(id, Booking::POSITION)?;
             let span = rows.put(
-                b"span",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end,
                     label,
                     area: area(0.1),
                 },
             )?;
-            let first = rows.put(b"start", Marker { track, time: start })?;
-            let last = rows.put(b"end", Marker { track, time: end })?;
+            let first = rows.put(Ordinal(0), NewMarker { time: start })?;
+            let last = rows.put(Ordinal(1), NewMarker { time: end })?;
             rows.link::<Source>(first.into(), span.clone().into())?;
             rows.link::<Source>(last.into(), span.into())?;
             Ok(label)
@@ -85,7 +83,7 @@ fn builder(disk: &RamDisk, workers: usize) -> worth_query_host::HomeBuilder<Cale
 fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
     builder(disk, workers)
         .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_terminal_rows::<Partition, Marker>(0, move |r, id, rows| {
+        .produce_rows::<Partition, Marker>(move |r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
             calls.lock().unwrap().push(start as u64);
@@ -97,7 +95,7 @@ fn calendar(disk: &RamDisk, workers: usize, calls: Calls) -> Home<Calendar> {
             let interior = start + (end - start) / 2;
             let hits = r.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(interior)))?;
             if !hits.is_empty() {
-                let slot = rows.put(b"gap", Segment { track, start, end })?;
+                let slot = rows.put(Ordinal(0), NewSegment { start, end })?;
                 rows.link::<Gap>(id.into(), slot.into())?;
             }
             Ok(hits.len() as u64)
@@ -249,7 +247,7 @@ fn later_insert_splits_only_the_covered_gap_and_isolated_owners_never_wake_it() 
 fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
     let home = builder(&RamDisk::new(), 8)
         .produce::<Label, Marker>(|r, _| Ok(r.rank()?.unwrap()))
-        .produce_terminal_rows::<Partition, Marker>(0, |r, id, rows| {
+        .produce_rows::<Partition, Marker>(|r, id, rows| {
             let track = r.field(id, Marker::TRACK)?;
             let start = r.field(id, Marker::TIME)?;
             let next = r.probe_owned::<Moments>(track, &IndexProbe::succ([Value::Int(start)]))?;
@@ -258,7 +256,7 @@ fn terminal_writers_can_follow_later_ranked_links_and_outputs() {
                 let span = r.neighbors::<Source>(next)?.pop().unwrap();
                 if label > r.rank()?.unwrap() {
                     let end = r.field(span, Span::END)?;
-                    let slot = rows.put(b"linked", Segment { track, start, end })?;
+                    let slot = rows.put(Ordinal(1), NewSegment { start, end })?;
                     rows.link::<Gap>(id.into(), slot.into())?;
                 }
             }

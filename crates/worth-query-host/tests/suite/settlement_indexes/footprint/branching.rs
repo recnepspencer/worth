@@ -26,7 +26,7 @@ pub struct Revise {}
 pub struct Transform;
 #[derive(WorthProducer)]
 #[worth(producer="document.project",evaluation=fresh,output=u64,reads(Revision),emits(Span),
- required,rank=Revision::RANK,owner=Revision::DOCUMENT, after(Transform))]
+ required,rank=Revision::RANK,owner=Revision::DOCUMENT, uses(Transform))]
 pub struct Project;
 #[derive(WorthProducer)]
 #[worth(producer="document.annotate",evaluation=fresh,output=i64,reads(Span),emits(Marker),required)]
@@ -79,9 +79,8 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
                 .ok_or_else(|| Unproduced::refused("missing revision"))?;
             let start = r.field(id, Revision::START)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Revision::DOCUMENT)?,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: start + 1,
                     label,
@@ -90,17 +89,11 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             )?;
             Ok(label)
         })
-        .produce_terminal_rows::<Annotate, Span>(0, move |r, id, rows| {
+        .produce_rows::<Annotate, Span>(move |r, id, rows| {
             let start = r.field(id, Span::START)?;
             annotations.lock().unwrap().push(start);
             let time = r.field(id, Span::LABEL)? as i64;
-            rows.put(
-                b"annotation",
-                Marker {
-                    track: r.field(id, Span::TRACK)?,
-                    time,
-                },
-            )?;
+            rows.put(Ordinal(0), NewMarker { time })?;
             Ok(time)
         })
         .open()

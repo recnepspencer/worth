@@ -37,12 +37,12 @@ worth_program! {
 }
 
 #[derive(Default)]
-struct Gate {
+pub(super) struct Gate {
     reached: Mutex<usize>,
     changed: Condvar,
 }
 impl Gate {
-    fn rendezvous(&self, need: usize) {
+    pub(super) fn rendezvous(&self, need: usize) {
         let mut n = self.reached.lock().unwrap();
         *n += 1;
         self.changed.notify_all();
@@ -105,9 +105,8 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
                 }
             }
             rows.put(
-                b"cells",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     area,
                     start,
                     end,

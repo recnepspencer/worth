@@ -21,6 +21,7 @@ mod scalar_cutoff;
 mod seal_work;
 mod settled_names;
 mod settled_stages;
+mod settlement_plan;
 mod spill_residency;
 mod unseen_rows;
 
@@ -36,8 +37,8 @@ use worth_id::{
 };
 use worth_relational::{
     admit, apply, ActOp, Admission, AspectDecl, CommitOp, ConflictReason, DbRoot, DerivedDecl,
-    DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared,
-    RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
+    DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Observed, Pages,
+    Prepared, Reach, RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{GraphLaw, Value};
@@ -94,6 +95,29 @@ fn members() -> SchemaBuilder {
             field: 0,
         })
         .partition_index(SCORE, OWNER)
+}
+
+/// Each emitted table has its own explicit relation to the same team
+/// as its writer. The fixture uses the table number as the relation kind.
+fn members_with_outputs(outputs: &[(TableId, SchemaAspectId)]) -> SchemaBuilder {
+    let mut policy = RebacPolicy::new().inherit_through(RelationKind::new(VIA));
+    let mut builder = members();
+    for &(table, owner) in outputs {
+        let via = table.get();
+        policy = policy.inherit_through(RelationKind::new(via));
+        builder = builder
+            .table(table)
+            .relation(RelationDecl::new(via, table, TEAM).laws(&[
+                GraphLaw::Cardinality {
+                    max_out: Some(1),
+                    max_in: None,
+                },
+                GraphLaw::SamePartition,
+            ]))
+            .disclosed_with(table, TEAM, via)
+            .aspect(AspectDecl::field(owner, table, FieldPolicy::Open));
+    }
+    builder.policy(policy)
 }
 
 fn schema(predecessor: bool) -> Schema {
@@ -274,11 +298,7 @@ fn ranked_schema() -> Schema {
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(
-            elect
-                .ranked_auto(RANK, OWNER, &[], &[])
-                .reads_authored_indexes(),
-        )
+        .derived(elect.ranked(RANK, OWNER).reads_authored_indexes())
         .build()
         .unwrap()
 }

@@ -42,7 +42,7 @@ impl Lane {
 
 /// What an authorization row adds to a subject's reach.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Reach {
+pub enum GrantReach {
     Nothing,
     /// A membership: its subject belongs to this group.
     Group(EntityId),
@@ -58,7 +58,7 @@ pub struct LaneRow {
     pub(crate) stamp: Stamp,
     /// A grant's `valid_from` and `expires_at`.
     pub(crate) window: [Option<Timestamp>; 2],
-    pub reach: Reach,
+    pub reach: GrantReach,
     /// Whether it is an allow on a branch itself, which opens the branch
     /// and decides nothing of its rows.
     pub(crate) opens_branch: bool,
@@ -246,7 +246,7 @@ fn classify(key: &RowKey, cell: &StoredCell, stamp: Stamp) -> Result<(Lane, Lane
             Some(branch) => Lane::SubjectOn(grant.subject, branch),
             None => Lane::Subject(grant.subject),
         };
-        let reach = grant.parent.map_or(Reach::Nothing, Reach::Parent);
+        let reach = grant.parent.map_or(GrantReach::Nothing, GrantReach::Parent);
         let decided = LaneRow {
             opens_branch: on.is_some() && grant.allow,
             elevated_on: grant.emergency,
@@ -255,8 +255,8 @@ fn classify(key: &RowKey, cell: &StoredCell, stamp: Stamp) -> Result<(Lane, Lane
         return Ok((lane, decided));
     }
     let reach = match key.cluster() == SystemCluster::Memberships.id() {
-        true => Reach::Group(key.item()),
-        false => Reach::Nothing,
+        true => GrantReach::Group(key.item()),
+        false => GrantReach::Nothing,
     };
     Ok((Lane::Subject(key.entity()), row(reach, [None, None])))
 }

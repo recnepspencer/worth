@@ -30,9 +30,8 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             let start = r.field(id, Booking::START)?;
             let label = start as u64;
             let span = rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: r.field(id, Booking::END)?,
                     label,
@@ -81,13 +80,13 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),required,
+#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),uses_earlier(LatestSpan),required,
  rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 
 #[derive(WorthProducer)]
 #[worth(producer="timetable.allocate",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, after(Count))]
+ emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, uses(Count))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
@@ -127,9 +126,8 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             let track = r.field(id, Booking::TRACK)?;
             let label = r.field(id, Booking::POSITION)?;
             let span = rows.put(
-                b"span",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start: r.field(id, Booking::START)?,
                     end: r.field(id, Booking::END)?,
                     label,

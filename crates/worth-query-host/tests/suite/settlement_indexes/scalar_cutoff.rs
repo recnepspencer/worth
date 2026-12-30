@@ -36,9 +36,8 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
                 let label = r.field(id, Booking::POSITION)?;
                 for i in 0..r.field(track, Track::CALENDAR)? {
                     rows.put(
-                        &i.to_le_bytes(),
-                        Span {
-                            track,
+                        Ordinal(i64::try_from(i).unwrap()),
+                        NewSpan {
                             start: 1,
                             end: 3,
                             // The first edit changes 39 spans, the second all 40.

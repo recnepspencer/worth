@@ -77,7 +77,7 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                 )?;
                 Ok(DerivedOutput::Absent)
             })
-            .ranked_auto(STEP_RANK, STEP_OWNER, &[], &[])
+            .ranked(STEP_RANK, STEP_OWNER)
             .emits(EMITTED)
             .disclosed_emission(EMITTED, EMIT_OWNER),
         )
@@ -94,7 +94,11 @@ fn inherited_rank_earlier_fence_conflicts_when_emitted_root_moves_across_gap() {
                     u64::try_from(earlier.len()).unwrap(),
                 )]))
             })
-            .ranked_auto(STEP_RANK, STEP_OWNER, &[], &[STEP_EMIT]),
+            .ranked(STEP_RANK, STEP_OWNER)
+            .observes(
+                worth_relational::Observed::Aspect(STEP_EMIT),
+                worth_relational::Reach::Settled,
+            ),
         )
         .build()
         .unwrap();

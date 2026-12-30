@@ -312,13 +312,22 @@ pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> 
 ```
 
 The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.rs)
-imports `ModelPart` and lists it in `uses`. Its `clearance` callback subtracts
-`reads.produced::<Diameter, _>(body)?` from the seat's bore after checking
-that the diameter is present. The installer binds required producers.
-`Quote` runs on demand through the pin. Installers can also register
-host-bound rules, footprint projections and schedule handlers.
+lists `ModelPart` in `uses` to bring the model's declarations into scope.
+Separately, `uses(Diameter)` tells WORTH that `Clearance` depends on that
+output. WORTH infers settlement order, so the app can bind assembly first.
+The callback reads `reads.produced::<Diameter, _>(body)?` and subtracts
+the diameter from the seat's bore. Both producers return scalars. For
+keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
+with `PartBuilder::produce_rows`. The same builder can register host-bound
+rules, footprint projections and schedule handlers. `Quote` runs on demand
+through the pin.
 
 ```rust
+#[derive(WorthProducer)]
+#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
+        reads(Seat, Body), uses(Diameter), required)]
+pub struct Clearance;
+
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
@@ -364,8 +373,8 @@ worth_program! {
 }
 
 let (home, _) = Home::<ComposedCadApp>::builder(media, config)
-    .part::<ModelPart>(install_model)
     .part::<AssemblyPart>(install_assembly)
+    .part::<ModelPart>(install_model)
     .open()?;
 let session = home.session(actor)?;
 let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
@@ -1451,13 +1460,18 @@ spatial index on the emitted rows, including its own rank.
 pub struct Mesh;
 ```
 
-A second reader of those same cells can run alongside `Mesh`. For scalar
-dependencies on the same item add `after(Mesh, MassProperties)` to the
-consumer's attribute and read those outputs with `reads.produced`.
-Reading a producer's own emitted table means reading earlier ranks.
-Open refuses a cycle with `Error::ProducerStageCycle`. A producer's
-stage is the length of its longest path through emission, read, managed
-index, `after` and footprint dependencies. Registration order has no effect.
+A second reader of those same cells can run alongside `Mesh`. Declare
+`uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
+those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span)` for
+strictly earlier ranks on the same root. A ranked producer that reads
+its own emitted table sees only earlier ranks.
+
+WORTH infers order from the subject, fields, links, indexes, names and
+footprint inputs. Register the producers in any order. A recursive group
+must share a rank root and every cycle must cross a strict rank decrease.
+Editable formula groups check the active expression on each edit. For an
+illegal cycle, `Error::ProducerOrder` gives the problem and a stable path
+from each reader to its supplier.
 
 **Declaring footprints.** Every ranked producer needs a scheduling
 contract. `HomeBuilder::open` returns `Error::Schema { producer, root }`
@@ -1626,35 +1640,72 @@ own frontiers. Two disjoint consumers following one resolution wave
 therefore report two waves in total. Stage batches count separately.
 
 `settlement_waves` counts dispatched batches and
-`max_in_flight` counts the largest batch of rank chains. These counters
+`max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
-To emit rows from the whole rank range, register a keyed writer with
-`produce_terminal_rows::<W, E>(stage, callback)`. Terminal stages run in
-order once every rank has settled. Suppose `Cut` turns each span into
-`Piece` rows at stage 0. `Fill`, whose subject is an authored `Tile`, can
-then probe the pieces of every span at stage 1 and sum them into buckets.
+### Give produced rows stable keys
+
+Declare a `WorthKey` and the exact owner field for each output. For an
+ordinal private to a tile, a bucket lives with its disclosure owner.
+
+```rust,ignore
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(key = "plan.bucket_number", version = 1, life = owner)]
+pub struct BucketNumber(pub u64);
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
+pub struct Bucket {
+    pub track: EntityRef<Track>,
+    pub time: i64,
+    pub pieces: u64,
+}
+```
+
+For a row whose life follows an authored occurrence, include a required
+`EntityRef` to that occurrence, directly or inside a nested key. The
+producer must declare the input. WORTH checks each origin for a live,
+non-recyclable identity under the subject's owner and scope. Key parts
+may also be fixed integers, booleans, fieldless binary enums, options
+or fixed arrays of supported parts. Text and emitted references cannot
+supply a key.
+
+Choose `emitted_key = K` for an owner-wide address. In a callback,
+`rows.target::<Instalment>(key)?` can refer to a later row of the same
+batch, including a cycle. Use `.into()` on a target, a returned slot,
+or a live reference to supply the pending row's bound endpoint.
+`NewInstalment` omits the owner, derived fields and standing fields.
+
+On an authored row a bound field takes an ordinary reference. With
+`#[worth(link = Destination)]` on `bin: Option<EntityRef<Bin>>`,
+`draft.set(item, Movement::BIN, Some(bin))?` replaces the old edge and
+both reverse entries. Clear it with `None`. The writer needs access
+to both targets. Declare the field write and register the relation
+with `max_out = 1`. Producer-written links require `on_delete = block`.
+Keep bound relations out of `emits(...)`. Only unbound relations accept
+`rows.link` or `draft.relate`.
+
+To read the whole population, leave the consumer unranked. For example,
+`Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
+and register both callbacks normally. The index probe waits for every
+piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_terminal_rows::<Cut, Span>(0, cut)
-    .produce_terminal_rows::<Fill, Tile>(1, |reads, tile, rows| {
+    .produce_rows::<Cut, Span>(cut)
+    .produce_rows::<Fill, Tile>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
         let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
-        rows.put(b"bucket", Bucket { track, time, pieces: pieces.len() as u64 })?;
+        rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
 ```
 
-A terminal writer may read ranked rows and strictly earlier terminal
-stages. Reading its own stage or a later one refuses the commit. Its
-subject may be authored, or emitted by a ranked writer or an earlier
-terminal stage. Opening the home refuses any other order. A changed piece
-wakes only the tiles whose probes or row reads it touches. Changing a
-writer's stage changes its declaration, so a checkpoint refuses to reopen
-under another stage.
+A changed piece wakes only the tiles whose probes or row reads it touches.
+Changing the declared dependencies changes the program binding checked at
+reopen. Reordering the producer registrations preserves that binding.
 
 An invariant can return `Scope::changed()` from `prepare_scope` to inspect
 the affected subjects together, including deletions and subjects reached
@@ -1875,8 +1926,8 @@ commit. `NamePlan::merge` gives the joined row a new name, and
 
 ```rust,ignore
 // `west` stays in its slot and takes in `east`.
-let slot = rows.put(b"west", west)?;
-rows.name(slot, NamePlan::merge_keeping(b"west", &[b"east"]))?;
+let slot = rows.put(ParcelKey(0), west)?;
+rows.name(slot, NamePlan::merge_keeping(ParcelKey(0), &[ParcelKey(1)]))?;
 ```
 
 `west` keeps its exact `EntityName`, and the name of `east` retires into
@@ -1885,10 +1936,10 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Inside `produce_terminal_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
-has its exact `key()`, typed `entity`, writer fields such as
+returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
 `field(Parcel::AREA)?` and optional `lineage` with disclosed adjacent
 names. Results follow key order and exclude other subjects, even under
 the same owner. Current-stage reads and reads of derived fields through
@@ -1914,7 +1965,7 @@ as none, the relation's `on_delete` rule applies: the link detaches or
 the merge refuses.
 
 For a root that can return after all its parts have gone, use
-`NamePlan::renewable_birth::<Names>(occurrence)` from the first birth.
+`NamePlan::renewable_birth::<Names>(&occurrence)` from the first birth.
 Give each root a stable nonempty occurrence unique within its scheme
 and disclosure scope. This terminal plan uses a separate namespace from
 `NamePlan::birth`. Ordinary retirement restores the same holder. A
@@ -2832,7 +2883,7 @@ For a bank program with an `Account` owner, put `Allocation` in the program's
 entities and `ByPocket` in its indexes. The owner reference is immutable.
 All three fields must be open, single-valued stored fields. A required
 producer can emit the entire child entity through `produce_rows` with
-the same disclosure owner. Its replacements and retractions update the
+the same disclosure owner by declaring `via = account` and an emission key. Its replacements and retractions update the
 same index. Individual formula or derived fields and raw relation edges
 cannot supply these group inputs. Bucket and
 amount are exactly `i64`. Pick one fixed unit for the amount field.

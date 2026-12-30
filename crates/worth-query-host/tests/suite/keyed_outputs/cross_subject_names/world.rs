@@ -47,25 +47,25 @@ where
     W: WorthProducer + Emits<Parcel>,
 {
     for (key, origin) in entries(plan, crated) {
-        let parcel = Parcel {
+        let parcel = NewParcel {
             shelf,
             key: text(key),
         };
-        let slot = rows.put(key.as_bytes(), parcel)?;
+        let slot = rows.put(PlanKey::word(key), parcel)?;
         let name = if let Some((parent, side)) = split(origin) {
-            NamePlan::split::<ParcelNames, _>(parent.as_bytes(), Role::Side, side)
+            NamePlan::split::<ParcelNames, _>(PlanKey::word(parent), Role::Side, side)
         } else if let Some(parents) = origin.strip_prefix("<<") {
             let (keeper, absorbed) = parents.split_once('+').unwrap_or((parents, ""));
             let absorbed = absorbed.split('+').filter(|key| !key.is_empty());
-            let absorbed: Vec<_> = absorbed.map(str::as_bytes).collect();
-            NamePlan::merge_keeping(keeper.as_bytes(), &absorbed)
+            let absorbed: Vec<_> = absorbed.map(PlanKey::word).collect();
+            NamePlan::merge_keeping(PlanKey::word(keeper), &absorbed)
         } else if let Some(parents) = origin.strip_prefix('<') {
-            let parents: Vec<_> = parents.split('+').map(str::as_bytes).collect();
+            let parents: Vec<_> = parents.split('+').map(PlanKey::word).collect();
             NamePlan::merge(&parents)
         } else if let Some(occurrence) = origin.strip_prefix("=$") {
-            NamePlan::birth::<SealedNames>(occurrence.as_bytes())
+            NamePlan::birth::<SealedNames>(&PlanKey::word(occurrence))
         } else if let Some(occurrence) = origin.strip_prefix('=') {
-            NamePlan::birth::<ParcelNames>(occurrence.as_bytes())
+            NamePlan::birth::<ParcelNames>(&PlanKey::word(occurrence))
         } else if origin == "!" {
             NamePlan::retire()
         } else {
@@ -83,13 +83,13 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
         .produce_rows::<Pack, Shelf>(|r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
-                let slot = rows.put(key.as_bytes(), Crate { key: text(key) })?;
+                let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
                 let name = match split(origin) {
                     Some((parent, side)) => {
-                        NamePlan::split::<CrateNames, _>(parent.as_bytes(), Role::Side, side)
+                        NamePlan::split::<CrateNames, _>(PlanKey::word(parent), Role::Side, side)
                     }
-                    None => NamePlan::birth::<CrateNames>(origin.as_bytes()),
+                    None => NamePlan::birth::<CrateNames>(&PlanKey::word(origin)),
                 };
                 rows.name(slot, name)?;
             }
@@ -127,7 +127,12 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
     w
 }
 
-pub(super) fn warehouse(s: &Session<Storage>) -> EntityRef<Warehouse> {
+pub(super) fn warehouse<
+    P: worth_query_decl::Declares<worth_query_decl::Action, Arrange>
+        + worth_query_decl::Declares<worth_query_decl::Entity, Warehouse>,
+>(
+    s: &Session<P>,
+) -> EntityRef<Warehouse> {
     s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
         d.insert(Warehouse { revision: 0 })
     })
@@ -241,7 +246,12 @@ pub(super) fn parcels(s: &Session<Storage>) -> BTreeMap<EntityId, String> {
 }
 
 /// The name of every live parcel, by `shelf/key`.
-pub(super) fn named(pin: &PinnedSnapshot<Storage>) -> BTreeMap<String, EntityName> {
+pub(super) fn named<
+    P: worth_query_decl::Declares<worth_query_decl::Query, Parcels>
+        + worth_query_decl::Declares<worth_query_decl::Entity, Parcel>,
+>(
+    pin: &PinnedSnapshot<P>,
+) -> BTreeMap<String, EntityName> {
     let page = pin.query(Parcels).unwrap();
     let ids = page.rows().iter().map(|r| r.id().unwrap());
     ids.map(|id| {

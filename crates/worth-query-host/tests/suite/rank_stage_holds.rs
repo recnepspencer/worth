@@ -24,6 +24,7 @@ mod refined;
 mod rig;
 
 use super::fixture::config;
+use crate::suite::fixture::PlanKey;
 use rig::{Edit, Rig};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -34,8 +35,8 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Emit, EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads,
-    RamDisk, RamMedia, ResolvedName, RowSet, Unproduced,
+    EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, RamDisk,
+    RamMedia, ResolvedName, RowSet, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -60,7 +61,7 @@ pub struct Member {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "rigging.stud", disclosed_with = Frame)]
+#[worth(entity = "rigging.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Stud {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -68,7 +69,7 @@ pub struct Stud {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "rigging.peg", disclosed_with = Frame)]
+#[worth(entity = "rigging.peg", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Peg {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -76,7 +77,7 @@ pub struct Peg {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "rigging.tag", disclosed_with = Frame)]
+#[worth(entity = "rigging.tag", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Tag {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -167,29 +168,29 @@ fn text<const N: usize>(value: &str) -> BoundedString<N> {
 fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
-    row: impl Fn(&str, u64) -> E,
+    row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
 ) -> Result<(), Unproduced>
 where
     W: WorthProducer + Emits<E>,
-    E: WorthEntity,
+    E: worth_query_decl::EmittedEntity<Key = PlanKey>,
     S: SplitsWith<Side, Target = E, Role = Role>,
 {
     for entry in plan.split_whitespace() {
         let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
         let (head, origin) = entry.split_at(at);
         let (key, length) = head.split_once(':').unwrap();
-        let slot = rows.put(key.as_bytes(), row(key, length.parse().unwrap()))?;
+        let slot = rows.put(PlanKey::word(key), row(key, length.parse().unwrap()))?;
         let name = if let Some(occurrence) = origin.strip_prefix('=') {
-            NamePlan::birth::<S>(occurrence.as_bytes())
+            NamePlan::birth::<S>(&PlanKey::word(occurrence))
         } else if let Some((parent, side)) =
             origin.strip_prefix('<').and_then(|o| o.split_once('#'))
         {
             let side = Side {
                 index: side.parse().unwrap(),
             };
-            NamePlan::split::<S, _>(parent.as_bytes(), Role::Side, side)
+            NamePlan::split::<S, _>(PlanKey::word(parent), Role::Side, side)
         } else if let Some(keys) = origin.strip_prefix('<') {
-            let parents: Vec<_> = keys.split('+').map(str::as_bytes).collect();
+            let parents: Vec<_> = keys.split('+').map(PlanKey::word).collect();
             NamePlan::merge(&parents)
         } else if origin == "!" {
             NamePlan::retire()
@@ -245,10 +246,9 @@ fn open(shared: &Shared) -> Home<Rigging> {
             Footprint::Keys(Vec::new()).referencing(host.map(|peg| peg.id()))
         })
         .produce_rows::<Layout, Member>(move |r, id, rows| {
-            let (frame, position) = (r.field(id, Member::FRAME)?, r.field(id, Member::POSITION)?);
+            let position = r.field(id, Member::POSITION)?;
             let plan = r.field(id, Member::PLAN)?;
-            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| Stud {
-                frame,
+            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length,
             })?;
@@ -267,7 +267,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
             Ok(total)
         })
         .produce_rows::<Raise, Member>(move |r, id, rows| {
-            let (frame, position) = (r.field(id, Member::FRAME)?, r.field(id, Member::POSITION)?);
+            let position = r.field(id, Member::POSITION)?;
             let stud = raise.watch.lock().unwrap().stud.filter(|_| position == 0);
             if let Some(stud) = stud {
                 r.field(stud, Stud::LENGTH)?;
@@ -288,18 +288,16 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 None => false,
             };
             let laid = relay.filter(|_| seen == Some(true) || divided);
-            lay::<_, PegNames, _>(rows, laid.unwrap_or(pegs.as_str()), |key, length| Peg {
-                frame,
+            lay::<_, PegNames, _>(rows, laid.unwrap_or(pegs.as_str()), |key, length| NewPeg {
                 key: text(key),
                 length,
             })?;
             r.field(id, Member::BIAS)
         })
         .produce_rows::<Mark, Stud>(move |r, id, rows| {
-            let (frame, key) = (r.field(id, Stud::FRAME)?, r.field(id, Stud::KEY)?);
+            let key = r.field(id, Stud::KEY)?;
             let plan = mark.marks.lock().unwrap().get(key.as_str()).cloned();
-            lay::<_, TagNames, _>(rows, &plan.unwrap_or_default(), |key, length| Tag {
-                frame,
+            lay::<_, TagNames, _>(rows, &plan.unwrap_or_default(), |key, length| NewTag {
                 key: text(key),
                 length,
             })?;

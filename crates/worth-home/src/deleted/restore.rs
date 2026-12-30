@@ -1,8 +1,7 @@
-//! Keeping an entity against its delete puts back all the delete took: the
-//! entity's placement and authored rows, its edges, the row of each
-//! identified edge, and the names they held.
+//! Keeping an entity restores its placement, authored rows, edges to kept
+//! endpoints, the row of each identified edge, and the names they held.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use worth_id::EntityId;
 use worth_relational::{
@@ -19,10 +18,18 @@ use crate::Error;
 pub(super) struct Restored {
     pub(super) writes: Vec<(RowKey, Option<StoredCell>)>,
     pub(super) entities: BTreeMap<EntityId, Side>,
+    pub(super) pending: VecDeque<(EntityId, Side)>,
+    pub(super) missing: BTreeMap<RowKey, EntityId>,
+    edges: BTreeSet<Edge>,
 }
 
 impl Restored {
-    fn put(&mut self, rows: &mut Draft, key: RowKey, cell: StoredCell) -> Result<(), Error> {
+    pub(super) fn put(
+        &mut self,
+        rows: &mut Draft,
+        key: RowKey,
+        cell: StoredCell,
+    ) -> Result<(), Error> {
         rows.put(key, cell.clone())?;
         self.writes.push((key, Some(cell)));
         Ok(())
@@ -30,12 +37,8 @@ impl Restored {
 }
 
 impl Deletions<'_> {
-    /// Puts `entity` back as `side` holds it: its placement, every row of
-    /// its entity range but its derived outputs, its name, and each edge
-    /// whose other endpoint the merge keeps, with the row an identified
-    /// edge follows. Outputs stay as the target holds them, never merged:
-    /// the seal settles them from the rows restored, moving their unique
-    /// claims with every other output's.
+    /// Restore one placement and its authored bundle. Enqueue dependencies
+    /// on the same worklist as the restored fields. Seal rebuilds outputs.
     pub(super) fn restore(
         &self,
         rows: &mut Draft,
@@ -43,67 +46,55 @@ impl Deletions<'_> {
         restored: &mut Restored,
     ) -> Result<(), Error> {
         let keeper = self.rows_on(side);
-        let mut owed = vec![entity];
-        while let Some(entity) = owed.pop() {
-            if restored.entities.contains_key(&entity) {
-                continue;
+        let Some(at) = keeper.placement(entity)? else {
+            return Ok(());
+        };
+        restored.entities.insert(entity, side);
+        rows.place(entity, None, at)?;
+        restored
+            .writes
+            .push((directory_key(entity), Some(at.cell())));
+        let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+        keeper.scan_while(&range, |key, atom| {
+            if !self.derived.contains(&key.aspect()) {
+                let mut cell = atom.cell().clone();
+                self.localize(side, &mut cell);
+                restored.put(rows, *key, cell)?;
             }
-            let Some(at) = keeper.placement(entity)? else {
-                continue;
-            };
-            restored.entities.insert(entity, side);
-            rows.place(entity, None, at)?;
-            restored
-                .writes
-                .push((directory_key(entity), Some(at.cell())));
-            let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+            Ok(true)
+        })?;
+        self.restore_name(rows, (NameHolder::Entity(entity), side), restored)?;
+        for range in all_edges(entity) {
             keeper.scan_while(&range, |key, atom| {
-                if !self.derived.contains(&key.aspect()) {
-                    let mut cell = atom.cell().clone();
-                    self.localize(side, &mut cell);
-                    restored.put(rows, *key, cell)?;
+                if let Some(edge) = Edge::from_row(key)
+                    && !self.bound(edge)
+                    && !self.schema.emitted_link(edge.kind)
+                    && !self.remap.is_hidden(key.item())
+                    && !restored.edges.contains(&edge)
+                {
+                    self.restore_edge(rows, (edge, atom.cell(), side), key.item(), restored)?;
                 }
                 Ok(true)
             })?;
-            self.restore_name(rows, (NameHolder::Entity(entity), side), restored)?;
-            for range in all_edges(entity) {
-                keeper.scan_while(&range, |key, atom| {
-                    if let Some(edge) = Edge::from_row(key)
-                        && self.stands_with(rows, edge, key)?
-                    {
-                        owed.extend(self.restore_edge(
-                            rows,
-                            (edge, atom.cell(), side),
-                            restored,
-                        )?);
-                    }
-                    Ok(true)
-                })?;
-            }
         }
         Ok(())
     }
 
-    /// Whether `edge`, whose half `key` names its other endpoint, comes
-    /// back with the endpoint restored: that endpoint is kept too, or is a
-    /// home record, which no branch places.
-    fn stands_with(&self, rows: &mut Draft, edge: Edge, key: &RowKey) -> Result<bool, Error> {
-        let other = key.item();
-        Ok(!self.schema.emitted_link(edge.kind)
-            && !self.remap.is_hidden(other)
-            && (edge.references_record()
-                || self.schema.emitted(other.table())
-                || locate(rows, other)?.is_some()))
-    }
-
-    /// Puts `edge` back with its name. Answers the row it follows when the
-    /// delete took that too. An edge whose row the caller let go stays gone.
+    /// An independent edge cannot keep either endpoint alive. If the
+    /// other end is restored later, its own scan finds this edge again.
     fn restore_edge(
         &self,
         rows: &mut Draft,
         (edge, cell, side): (Edge, &StoredCell, Side),
+        other: EntityId,
         restored: &mut Restored,
-    ) -> Result<Option<EntityId>, Error> {
+    ) -> Result<(), Error> {
+        if !edge.references_record()
+            && !self.schema.emitted(other.table())
+            && locate(rows, other)?.is_none()
+        {
+            return Ok(());
+        }
         let taken = match named(cell) {
             Some(row) if locate(rows, row)?.is_none() => Some(row),
             _ => None,
@@ -111,7 +102,11 @@ impl Deletions<'_> {
         if let Some(row) = taken
             && self.let_go(row, side)?
         {
-            return Ok(None);
+            return Ok(());
+        }
+        restored.edges.insert(edge);
+        if let Some(row) = taken {
+            restored.pending.push_back((row, side));
         }
         let local = match side {
             Side::Target => edge,
@@ -122,12 +117,12 @@ impl Deletions<'_> {
         }
         let holder = NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to));
         self.restore_name(rows, (holder, side), restored)?;
-        Ok(taken)
+        Ok(())
     }
 
     /// Whether the caller chose the delete of `row`, which `side` still
     /// holds, for any of its rows.
-    fn let_go(&self, row: EntityId, side: Side) -> Result<bool, Error> {
+    pub(super) fn let_go(&self, row: EntityId, side: Side) -> Result<bool, Error> {
         let keeper = self.rows_on(side);
         let Some(at) = keeper.placement(row)? else {
             return Ok(false);
@@ -157,7 +152,7 @@ impl Deletions<'_> {
     }
 
     /// Translates the source's identities in `cell` into the target's.
-    fn localize(&self, side: Side, cell: &mut StoredCell) {
+    pub(super) fn localize(&self, side: Side, cell: &mut StoredCell) {
         if side == Side::Source {
             self.remap.fields(cell);
         }

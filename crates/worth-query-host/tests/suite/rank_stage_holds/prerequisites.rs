@@ -24,7 +24,7 @@ pub struct Plank {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "planing.shaving", disclosed_with = Bench)]
+#[worth(entity = "planing.shaving", disclosed_with = Bench, via=bench, local_key=PlanKey)]
 pub struct Shaving {
     pub bench: EntityRef<Bench>,
     pub length: u64,
@@ -43,7 +43,7 @@ pub struct Measure;
 #[derive(WorthProducer)]
 #[worth(producer = "planing.plane", evaluation = fresh, output = u64,
         reads(Plank, Shaving), required, emits(Shaving), rank = Plank::POSITION,
-        owner = Plank::BENCH, after(Measure))]
+        owner = Plank::BENCH, uses(Measure))]
 pub struct Plane;
 
 #[derive(WorthAction)]
@@ -74,16 +74,10 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
         .produce_rows::<Plane, Plank>(|r, id, rows| {
             let measure = r.produced::<Measure, _>(id)?;
             let measure = measure.ok_or_else(|| Unproduced::refused("unmeasured plank"))?;
-            let (bench, position) = (r.field(id, Plank::BENCH)?, r.field(id, Plank::POSITION)?);
-            let curl = format!("curl{position}");
-            let slot = rows.put(
-                curl.as_bytes(),
-                Shaving {
-                    bench,
-                    length: measure,
-                },
-            )?;
-            rows.name(slot, NamePlan::birth::<Shavings>(curl.as_bytes()))?;
+            let position = r.field(id, Plank::POSITION)?;
+            let curl = PlanKey::number(position);
+            let slot = rows.put(curl, NewShaving { length: measure })?;
+            rows.name(slot, NamePlan::birth::<Shavings>(&curl))?;
             Ok(measure)
         })
         .open()

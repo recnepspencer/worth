@@ -16,9 +16,25 @@ pub struct Tile {
     pub area: SpatialBox<2>,
 }
 
+// Preserve the authored occurrence across both stages. Neither the piece's
+// emitted id nor its mutable start time identifies a cap's birth.
 #[derive(WorthSchema)]
-#[worth(entity="tiling.piece",disclosed_with=Track)]
+#[worth(entity = "tiling.span", disclosed_with = Track, via = track, local_key = Ordinal)]
+pub struct Span {
+    pub track: EntityRef<Track>,
+    #[worth(weak_ref = "authored booking that produced this span")]
+    pub booking: EntityRef<Booking>,
+    pub start: i64,
+    pub end: i64,
+    pub label: u64,
+    pub area: SpatialBox<2>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="tiling.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Piece {
+    #[worth(weak_ref = "authored occurrence of this cut")]
+    pub booking: EntityRef<Booking>,
     pub track: EntityRef<Track>,
     pub start: i64,
     pub end: i64,
@@ -26,14 +42,14 @@ pub struct Piece {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="tiling.cap",disclosed_with=Track)]
+#[worth(entity="tiling.cap",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Cap {
     pub track: EntityRef<Track>,
     pub time: i64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="tiling.bucket",disclosed_with=Track)]
+#[worth(entity="tiling.bucket",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Bucket {
     pub track: EntityRef<Track>,
     pub time: i64,
@@ -42,7 +58,7 @@ pub struct Bucket {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="tiling.summary",disclosed_with=Track)]
+#[worth(entity="tiling.summary",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Summary {
     pub track: EntityRef<Track>,
     pub length: i64,
@@ -76,11 +92,11 @@ pub struct PieceAreas;
 pub struct BucketTimes;
 
 #[derive(WorthProducer)]
-#[worth(producer="tiling.place",evaluation=fresh,output=u64,reads(Booking,Piece,Bucket),required,
+#[worth(producer="tiling.place",evaluation=fresh,output=u64,reads(Booking),required,
  emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span,Piece,Bucket),required,
+#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span),required,
  emits(Piece))]
 pub struct Cut;
 #[derive(WorthProducer)]
@@ -93,11 +109,11 @@ pub struct Seal;
  emits(Bucket))]
 pub struct Fill;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.roll",evaluation=fresh,output=i64,reads(Track,Piece,Cap,Bucket),required,
+#[worth(producer="tiling.roll",evaluation=fresh,output=i64,reads(Track,Piece,Cap,Bucket),uses(Seal),required,
  emits(Summary))]
 pub struct Roll;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap),required)]
+#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap,Capped),required)]
 pub struct Caps;
 #[derive(WorthProducer)]
 #[worth(producer="tiling.counted",evaluation=fresh,output=u64,reads(Track,Bucket),required)]
@@ -144,10 +160,6 @@ enum Writer {
 /// The terminal stage of every writer, and the runs each world records.
 #[derive(Clone)]
 struct Plan {
-    cut: u16,
-    seal: u16,
-    fill: u16,
-    roll: u16,
     runs: Runs,
     /// A read whose refusal the named writer swallows.
     attempt: Option<(Writer, Attempt)>,
@@ -160,10 +172,6 @@ struct Plan {
 impl Plan {
     fn staged() -> Self {
         Self {
-            cut: 0,
-            seal: 1,
-            fill: 1,
-            roll: 2,
             runs: Runs::default(),
             attempt: None,
             foreign: Arc::default(),
@@ -200,7 +208,7 @@ fn fill(
 ) -> Result<Vec<u64>, Unproduced> {
     let (start, end) = (r.field(id, Tile::START)?, r.field(id, Tile::END)?);
     let half = (end - start) / 2;
-    for (key, time) in [(b"left", start), (b"next", start + half)] {
+    for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + half)] {
         let middle = IndexProbe::Stab(Value::Int(time + half / 2));
         let hits = r.probe_owned::<PieceWindows>(track, &middle)?;
         let mut length = 0;
@@ -209,8 +217,7 @@ fn fill(
         }
         rows.put(
             key,
-            Bucket {
-                track,
+            NewBucket {
                 time,
                 pieces: hits.len() as u64,
                 length,
@@ -254,14 +261,14 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
             let track = r.field(id, Booking::TRACK)?;
             let start = r.field(id, Booking::START)?;
             plan.run(Writer::Place, r, (track, start));
-            let span = Span {
-                track,
+            let span = NewSpan {
+                booking: id,
                 start,
                 end: r.field(id, Booking::END)?,
                 label: r.field(id, Booking::POSITION)?,
                 area: r.field(id, Booking::AREA)?,
             };
-            rows.put(b"span", span)?;
+            rows.put(Ordinal(0), span)?;
             Ok(0)
         })
         .produce::<Caps, Piece>(|r, id| {
@@ -280,6 +287,12 @@ fn ranked(disk: &RamDisk, workers: usize, plan: &Plan) -> HomeBuilder<Tiling> {
         })
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key = "tiling.cap_birth", version = 1)]
+pub struct CapBirth {
+    booking: EntityRef<Booking>,
+    side: Ordinal,
+}
 fn seal(
     plan: &Plan,
     r: &mut ProducerReads<'_, '_, '_>,
@@ -289,14 +302,16 @@ fn seal(
     let track = r.field(id, Piece::TRACK)?;
     let (start, end) = (r.field(id, Piece::START)?, r.field(id, Piece::END)?);
     plan.run(Writer::Seal, r, (track, start));
-    for (key, time) in [(b"start", start), (b"final", end)] {
-        let cap = rows.put(key, Cap { track, time })?;
+    for (key, time) in [(Ordinal(0), start), (Ordinal(1), end)] {
+        let cap = rows.put(key, NewCap { time })?;
         rows.link::<Capped>(id.into(), cap.clone().into())?;
-        let mut occurrence = id.id().to_le_bytes().to_vec();
-        occurrence.extend_from_slice(key);
+        let occurrence = CapBirth {
+            booking: r.field(id, Piece::BOOKING)?,
+            side: key,
+        };
         rows.name(
             cap,
-            match key == b"start" && plan.retire.load(SeqCst) {
+            match key == Ordinal(0) && plan.retire.load(SeqCst) {
                 true => NamePlan::retire(),
                 false => NamePlan::birth::<Names>(&occurrence),
             },
@@ -308,33 +323,33 @@ fn seal(
 fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
     let (cut, tiles, roll) = (plan.clone(), plan.clone(), plan.clone());
     builder
-        .produce_terminal_rows::<Cut, Span>(plan.cut, move |r, id, rows| {
+        .produce_rows::<Cut, Span>(move |r, id, rows| {
             let track = r.field(id, Span::TRACK)?;
             let (start, end) = (r.field(id, Span::START)?, r.field(id, Span::END)?);
             cut.run(Writer::Cut, r, (track, start));
             let area = r.field(id, Span::AREA)?;
-            let piece = Piece {
-                track,
+            let piece = NewPiece {
+                booking: r.field(id, Span::BOOKING)?,
                 start,
                 end,
                 area,
             };
-            rows.put(b"piece", piece)?;
+            rows.put(Ordinal(0), piece)?;
             Ok(1)
         })
-        .produce_terminal_rows::<Fill, Tile>(plan.fill, move |r, id, rows| {
+        .produce_rows::<Fill, Tile>(move |r, id, rows| {
             let track = r.field(id, Tile::TRACK)?;
             let at = (track, r.field(id, Tile::START)?);
             tiles.run(Writer::Fill, r, at);
             fill(r, (id, track), rows)
         })
-        .produce_terminal_rows::<Roll, Track>(plan.roll, move |r, track, rows| {
+        .produce_rows::<Roll, Track>(move |r, track, rows| {
             roll.run(Writer::Roll, r, (track, 0));
             let mut length = 0;
             for bucket in buckets(r, track)? {
                 length += r.field(bucket, Bucket::LENGTH)?;
             }
-            rows.put(b"sum", Summary { track, length })?;
+            rows.put(Ordinal(0), NewSummary { length })?;
             Ok(length)
         })
 }
@@ -342,9 +357,7 @@ fn terminals(builder: HomeBuilder<Tiling>, plan: &Plan) -> HomeBuilder<Tiling> {
 fn tiling(disk: &RamDisk, workers: usize, plan: &Plan) -> Result<Home<Tiling>, Error> {
     let capped = plan.clone();
     terminals(ranked(disk, workers, plan), plan)
-        .produce_terminal_rows::<Seal, Piece>(plan.seal, move |r, id, rows| {
-            seal(&capped, r, id, rows)
-        })
+        .produce_rows::<Seal, Piece>(move |r, id, rows| seal(&capped, r, id, rows))
         .open()
         .map(|(home, _)| home)
 }

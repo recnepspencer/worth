@@ -65,21 +65,14 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
             }
             Ok(0)
         })
-        .produce_terminal_rows::<Partition, Marker>(0, move |r, id, rows| {
+        .produce_rows::<Partition, Marker>(move |r, id, rows| {
             if terminal {
                 attempt(r, id)?;
             }
-            let track = r.field(id, Marker::TRACK)?;
+
             let start = r.field(id, Marker::TIME)?;
             if start < 20 {
-                let slot = rows.put(
-                    b"gap",
-                    Segment {
-                        track,
-                        start,
-                        end: 20,
-                    },
-                )?;
+                let slot = rows.put(Ordinal(0), NewSegment { start, end: 20 })?;
                 rows.link::<Gap>(id.into(), slot.into())?;
             }
             Ok(0)

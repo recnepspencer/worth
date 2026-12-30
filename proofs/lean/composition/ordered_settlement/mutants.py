@@ -1,11 +1,15 @@
 """A mutation must falsify the executable condition vector."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
 MUTANTS = [
+    ("completion names", "names == 0", "true"),
+    ("completion withdrawal", "withdrawals == 0", "true"),
+    ("completion writer", "writers == 0", "true"),
     ("exact output row stamp", "if saved.selector then observedStamp else exactStamp", "exactStamp"),
     ("keep stale operands on scalar cutoff", "let operand := fresh.operand",
      "let operand := if ran then fresh.operand else old.operand"),
@@ -25,7 +29,9 @@ def main():
         project = Path(tmp) / HERE.name
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake"))
         config = project / "lakefile.toml"
-        config.write_text(config.read_text().replace("../../", HERE.parents[1].as_posix() + "/"))
+        config.write_text(config.read_text()
+                          .replace("../../", HERE.parents[1].as_posix() + "/")
+                          .replace("../relational_signal", (HERE.parent / "relational_signal").as_posix()))
         clean = build(project)
         if clean.returncode:
             raise SystemExit(clean.stdout + clean.stderr)
@@ -37,9 +43,12 @@ def main():
             file.write_text(original.replace(rule, mutant))
             result = build(project)
             output = result.stdout + result.stderr
-            if not result.returncode or "Tactic `decide` proved that the proposition" not in output or "is false" not in output:
+            goal = "completion_vector" if label.startswith("completion") else "condition_vector"
+            start = original[:original.index("theorem " + goal)].count("\n") + 1
+            lines = re.findall(r"error: OrderedSettlement[.]lean:(\d+):\d+: Tactic `decide` proved that the proposition", output)
+            if not result.returncode or not any(start <= int(n) <= start + 4 for n in lines) or "is false" not in output:
                 raise SystemExit(f"{label}: no counterexample\n{output}")
-            print(label, "killed by condition_vector")
+            print(label, "killed by", "completion_vector" if label.startswith("completion") else "condition_vector")
         print(f"{len(MUTANTS)}/{len(MUTANTS)} killed")
 
 

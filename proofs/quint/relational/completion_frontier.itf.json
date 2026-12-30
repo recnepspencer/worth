@@ -1,0 +1,10 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "seen": { "#bigint": "2" }, "runs": { "#bigint": "1" } },
+    { "#meta": { "index": 2 }, "seen": { "#bigint": "1" }, "runs": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "seen": { "#bigint": "0" }, "runs": { "#bigint": "1" } }
+  ]
+}

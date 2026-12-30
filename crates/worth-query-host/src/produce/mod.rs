@@ -21,7 +21,7 @@ pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
+pub use rows::{Endpoint, NamePlan, RowSet, Slot, Target};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -57,7 +57,6 @@ type Run = Arc<
 pub(crate) enum Production {
     Scalar,
     Rows,
-    TerminalRows(u16),
 }
 
 struct Registration {
@@ -123,7 +122,15 @@ impl ProducerRegistry {
         }
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            let mut rows = RowSet::new();
+            let owner = reads.output_owner(id)?;
+            let (tracked, inputs) = (reads.reads, reads.inputs);
+            let admit = move |table: TableId, id: EntityId| {
+                if id.table() != table || !inputs.layouts.contains_key(&table) {
+                    return Err(Unproduced::refused("undeclared key origin"));
+                }
+                tracked.borrow_mut().admit_origin(id)
+            };
+            let mut rows = RowSet::new(owner, &admit);
             let value = produce(reads, id, &mut rows)?;
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(refusal)?.into_vec();
@@ -175,22 +182,7 @@ impl ProducerRegistry {
                     .ok_or(Error::Undeclared { name: rank.row() })?;
                 let owner = order.owner_for(registration, layouts, rank, via)?;
 
-                let inputs = registration
-                    .decl
-                    .upstream()
-                    .iter()
-                    .map(|name| aspect_id(name, "produced", 0))
-                    .collect::<Vec<_>>();
-                let tables = registration
-                    .decl
-                    .read_set()
-                    .iter()
-                    .filter(|name| !registration.decl.earlier_tables().contains(name))
-                    .filter_map(|name| program.entity(name).map(|e| e.table()))
-                    .collect::<Vec<_>>();
-                output.derived = output
-                    .derived
-                    .ranked_auto(order.field, owner, &tables, &inputs);
+                output.derived = output.derived.ranked(order.field, owner);
                 if let Some(reason) = registration.decl.global_reason() {
                     output.derived = output.derived.global_barrier(reason);
                 }
@@ -317,18 +309,87 @@ impl ProducerRegistry {
             .values()
             .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
+        use worth_relational::{EdgeDirection, Observed, Reach};
+        let mut observations = Vec::new();
+        for input in decl.earlier_outputs() {
+            observations.push((
+                Observed::Aspect(aspect_id(input, "produced", 0)),
+                Reach::EarlierRanks,
+            ));
+        }
+        for input in decl.upstream() {
+            observations.push((
+                Observed::Aspect(aspect_id(input, "produced", 0)),
+                Reach::Settled,
+            ));
+        }
+        // Until field declarations are lowered, a row read admits every field
+        // and probe over this layout. Never include identity-only targets.
+        for &input in decl.read_set() {
+            let own = decl.emitted().any(|table| table == input);
+            if own && decl.rank().is_none() {
+                continue;
+            }
+            let reach = if own || decl.earlier_tables().contains(&input) {
+                Reach::EarlierRanks
+            } else {
+                Reach::Settled
+            };
+            if let Some(row) = program.entity(input)
+                && let Some(layout) = read.layouts.get(&row.table())
+            {
+                observations.push((Observed::Names(row.table()), reach));
+                for id in layout
+                    .slots
+                    .iter()
+                    .map(|slot| slot.aspect)
+                    .chain(layout.evaluated.values().copied())
+                {
+                    observations.push((Observed::Aspect(id), reach));
+                }
+                for (_, i) in read
+                    .indexes
+                    .values()
+                    .filter(|(_, i)| i.table == row.table() && probeable(i))
+                {
+                    match i.plan {
+                        IndexPlan::Ordered { aspect, .. }
+                        | IndexPlan::Interval { aspect, .. }
+                        | IndexPlan::Spatial { aspect, .. }
+                        | IndexPlan::Postings { aspect, .. } => {
+                            observations.push((Observed::Index(aspect), reach))
+                        }
+                        IndexPlan::GroupSum { .. } | IndexPlan::Text { .. } => {}
+                    }
+                }
+            } else if let Some(relation) =
+                program.parts().relations.iter().find(|r| r.name() == input)
+            {
+                observations.push((
+                    Observed::Edges {
+                        relation: relation.kind().get(),
+                        direction: EdgeDirection::Both,
+                    },
+                    reach,
+                ));
+            }
+        }
         let run = run.clone();
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
-            let mut reads = ProducerReads::new(reads, &read, (name, entity));
+            let tracked = std::cell::RefCell::new(reads);
+            let mut reads = ProducerReads::new(&tracked, &read, (name, entity));
             settlement.confine(refusal, || run(&mut reads, entity))
         })
         .with_version(decl.version());
         for (_, input) in linked {
             derived = derived.linked_input(input);
         }
-        if let Production::TerminalRows(stage) = *production {
-            derived = derived.terminal_rows(stage);
+        for (input, reach) in observations {
+            derived = derived.observes(input, reach);
+        }
+        if decl.observes_departures() {
+            derived = derived.reads_departing();
         }
         if dynamic_index {
             derived = derived.reads_indexes();
@@ -337,8 +398,26 @@ impl ProducerRegistry {
         }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
-                derived = derived.emits(entity.table());
-                derived = derived.disclose_emissions();
+                let (key, wide) = entity
+                    .emission_key()
+                    .ok_or(Error::unsupported(name, "missing emission key"))?;
+                derived = derived.emits(entity.table()).emission_key(
+                    entity.table(),
+                    key.fingerprint,
+                    wide,
+                    key.life == worth_query_decl::KeyLife::Owner,
+                );
+                for field in entity.field_decls() {
+                    if let Some(bound) = field.linked_relation() {
+                        let link = program
+                            .parts()
+                            .relations
+                            .iter()
+                            .find(|r| r.name() == bound)
+                            .ok_or(Error::Undeclared { name: bound })?;
+                        derived = derived.emits_link(link.kind().get());
+                    }
+                }
                 if let Some(class) = entity.disclosure_owner() {
                     let layout = layouts
                         .get(&entity.table())

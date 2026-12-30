@@ -36,6 +36,6 @@ pub struct DerivedReport {
     /// dispatch decision of this commit. Always zero for a
     /// schema that settles rows across owners, where it would count them.
     pub scheduler_visits: u64,
-    /// Largest number of rank chains dispatched together (one for serial work).
+    /// Largest callback batch dispatched together, capped at the worker count.
     pub max_in_flight: usize,
 }

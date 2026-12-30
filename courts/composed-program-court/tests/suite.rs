@@ -63,9 +63,11 @@ mod suite {
             composed: HomeBuilder<ComposedCadApp>,
             flat: HomeBuilder<FlatCadApp>,
         ) -> Result<Self, Error> {
+            // Bind the consumer first. Settlement must follow the declared
+            // dependency even when the flat program binds in the opposite order.
             let (composed, _) = composed
-                .part::<ModelPart>(install_model)
                 .part::<AssemblyPart>(install_assembly)
+                .part::<ModelPart>(install_model)
                 .open()?;
             let (flat, _) = flat
                 .produce::<Diameter, Body>(diameter)

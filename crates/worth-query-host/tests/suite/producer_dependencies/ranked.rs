@@ -30,12 +30,12 @@ pub struct Entry {
 
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT)]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement))]
 pub struct Posted;
 
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, after(Posted))]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted))]
 pub struct Statement;
 
 #[derive(WorthSchema)]

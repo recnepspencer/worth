@@ -2,7 +2,7 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity="monitor.reading", disclosed_with=Track)]
+#[worth(entity="monitor.reading", disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Reading {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<3>,
@@ -68,7 +68,10 @@ fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
                 }
             }
             for (i, area) in areas.into_iter().enumerate() {
-                rows.put(&[i as u8], Reading { track, area, level })?;
+                rows.put(
+                    Ordinal(i64::try_from(i).unwrap()),
+                    NewReading { area, level },
+                )?;
             }
             Ok(level)
         })

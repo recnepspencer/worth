@@ -16,11 +16,11 @@ pub struct Mesh;
 pub struct MassProperties;
 #[derive(WorthProducer)]
 #[worth(producer="layers.join",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,after(Mesh,MassProperties))]
+ rank=Booking::POSITION,owner=Booking::TRACK,uses(Mesh,MassProperties))]
 pub struct Join;
 #[derive(WorthProducer)]
 #[worth(producer="layers.final",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,after(Join))]
+ rank=Booking::POSITION,owner=Booking::TRACK,uses(Join))]
 pub struct Finish;
 worth_program! {
     pub struct Pipeline;
@@ -71,9 +71,8 @@ fn run_layers(count: u64) -> u64 {
         .produce::<MassProperties, Booking>(sibling(gate, 4))
         .produce_rows::<Cells, Booking>(|r, id, rows| {
             rows.put(
-                b"cell",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     area: r.field(id, Booking::AREA)?,
                     start: 0,
                     end: 2,
@@ -100,18 +99,18 @@ fn run_layers(count: u64) -> u64 {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(receipt.derived().dag_waves, 1);
-    assert_eq!(receipt.derived().dag_nodes_executed as u64, count);
+    assert_eq!(receipt.derived().dag_waves, 4);
+    assert_eq!(receipt.derived().dag_nodes_executed as u64, 4 * count);
     s.pin().unwrap().produced::<Finish, _>(id).unwrap().unwrap()
 }
 
 #[derive(WorthProducer)]
 #[worth(producer="layers.left",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,after(Right))]
+ rank=Booking::POSITION,owner=Booking::TRACK,uses(Right))]
 pub struct Left;
 #[derive(WorthProducer)]
 #[worth(producer="layers.right",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,after(Left))]
+ rank=Booking::POSITION,owner=Booking::TRACK,uses(Left))]
 pub struct Right;
 worth_program! {
     pub struct Cycle;
@@ -131,7 +130,13 @@ fn same_item_cycle_refuses_open_before_evaluation() {
         .produce::<Left, Booking>(|_, _| unreachable!())
         .produce::<Right, Booking>(|_, _| unreachable!())
         .open();
-    assert!(matches!(opened, Err(Error::ProducerStageCycle)));
+    assert!(matches!(
+        opened,
+        Err(Error::ProducerOrder {
+            problem: worth_relational::OrderProblem::Cycle,
+            ..
+        })
+    ));
 }
 
 #[derive(WorthSchema)]
@@ -151,7 +156,7 @@ pub struct Add {}
 pub struct Amount;
 #[derive(WorthProducer)]
 #[worth(producer="layers.copy",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK,after(Amount), footprint = global("a copy may depend on any booking in the partition"))]
+ rank=Reader::POSITION,owner=Reader::TRACK,uses(Amount), footprint = global("a copy may depend on any booking in the partition"))]
 pub struct CopyAmount;
 worth_program! {
     pub struct SharedRank;
@@ -168,7 +173,7 @@ worth_program! {
 pub struct ProjectSpan;
 #[derive(WorthProducer)]
 #[worth(producer="layers.peer",evaluation=fresh,output=u64,reads(Reader,Booking,Span),required,
- rank=Reader::POSITION,owner=Reader::TRACK,after(ProjectSpan),footprint=global("read across all peer spans"))]
+ rank=Reader::POSITION,owner=Reader::TRACK,uses(ProjectSpan),footprint=global("read across all peer spans"))]
 pub struct ReadPeer;
 worth_program! {
     pub struct PeerIndex;
@@ -186,9 +191,8 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
         .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start: 0,
                     end,
                     label: 1,
@@ -231,16 +235,10 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
 }
 
 #[test]
-fn a_stage_does_not_admit_an_equal_rank_on_another_root() {
-    assert_eq!(read_peer(false, 2).unwrap(), 42);
-    assert_eq!(read_peer(true, 2).unwrap(), 1);
-    for indexed in [true, false] {
-        let result = read_peer(indexed, 1);
-        assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason })
-            if reason.as_ref() == "read outside the strict rank prefix"),
-            "{result:?}"
-        );
+fn a_completed_supplier_on_another_root_is_visible_at_every_rank() {
+    for rank in [0, 1, 2] {
+        assert_eq!(read_peer(false, rank).unwrap(), 42);
+        assert_eq!(read_peer(true, rank).unwrap(), 1);
     }
 }
 
@@ -292,7 +290,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
 
 #[derive(WorthProducer)]
 #[worth(producer="layers.hidden",evaluation=fresh,output=u64,reads(Booking),reads_earlier(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK,after(Cells))]
+ required,rank=Booking::POSITION,owner=Booking::TRACK,uses(Cells))]
 pub struct Hidden;
 worth_program! {
     pub struct FalsePrefix;

@@ -7,6 +7,7 @@ mod protection;
 mod reviews;
 use super::super::fixture::{OWNER, VIEWER};
 use super::*;
+use crate::suite::fixture::PlanKey;
 use worth_query_decl::{WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName, Rights};
 
@@ -25,10 +26,12 @@ pub struct Order {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "shipping.package")]
+#[worth(entity = "shipping.package", disclosed_with=Account, via=account, local_key=PlanKey)]
 pub struct Package {
     pub part: u64,
     pub price: u64,
+
+    pub account: worth_query_decl::EntityRef<Account>,
 }
 
 #[derive(WorthSchema)]
@@ -85,7 +88,7 @@ pub struct Names;
 pub struct Packages;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.pack",evaluation=fresh,output=u64,reads(Order),required,emits(Package,Next,Contains,Destination,BillTo))]
+#[worth(producer="shipping.pack",evaluation=fresh,output=u64,reads(Order),departing,required,emits(Package,Next,Contains,Destination,BillTo))]
 pub struct Pack;
 
 #[derive(WorthProducer)]
@@ -113,37 +116,46 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key = "shipping.order_birth", version = 1)]
+struct OrderBirth {
+    order: EntityRef<Order>,
+}
 fn shipping(disk: &RamDisk) -> Home<Shipping> {
     Home::<Shipping>::builder(RamMedia::new(disk), config())
         .produce_rows::<Pack, Order>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
-            let row = |part| Package { part, price };
+            let row = |part| NewPackage { part, price };
             if (mode == 1 && price != 52) || mode == 7 || price == 51 {
-                let slot = rows.put(b"whole", row(0))?;
+                let slot = rows.put(PlanKey::word("whole"), row(0))?;
                 rows.link::<Contains>(id.into(), slot.clone().into())?;
                 rows.link::<Destination>(slot.clone().into(), id.into())?;
                 let plan = if mode == 7 || price == 55 {
                     NamePlan::retire()
                 } else if price == 56 {
-                    NamePlan::birth::<Names>(b"shared")
+                    NamePlan::birth::<Names>(&PlanKey::word("shared"))
                 } else {
-                    NamePlan::birth::<Names>(&id.id().to_le_bytes())
+                    NamePlan::birth::<Names>(&OrderBirth { order: id })
                 };
                 rows.name(slot, plan)?;
             } else if mode == 2 || mode == 4 {
-                let a = rows.put(b"a", row(1))?;
-                let b = rows.put(b"b", row(2))?;
+                let a = rows.put(PlanKey::word("a"), row(1))?;
+                let b = rows.put(PlanKey::word("b"), row(2))?;
                 rows.link::<Next>(a.clone().into(), b.clone().into())?;
                 rows.link::<Contains>(id.into(), a.clone().into())?;
                 rows.name(
                     a,
-                    NamePlan::split::<Names, _>(b"whole", Role::Side, Side { index: 1 }),
+                    NamePlan::split::<Names, _>(
+                        PlanKey::word("whole"),
+                        Role::Side,
+                        Side { index: 1 },
+                    ),
                 )?;
                 rows.name(
                     b,
                     NamePlan::split::<Names, _>(
-                        b"whole",
+                        PlanKey::word("whole"),
                         Role::Side,
                         Side {
                             index: if mode == 4 || price == 54 { 1 } else { 2 },
@@ -152,9 +164,9 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
                 )?;
             } else if mode == 8 {
                 for (key, parent, index) in [
-                    (b"b", b"whole".as_slice(), 2),
-                    (b"c", b"a", 3),
-                    (b"d", b"a", 4),
+                    (PlanKey::word("b"), PlanKey::word("whole"), 2),
+                    (PlanKey::word("c"), PlanKey::word("a"), 3),
+                    (PlanKey::word("d"), PlanKey::word("a"), 4),
                 ] {
                     let slot = rows.put(key, row(index))?;
                     rows.name(
@@ -163,16 +175,19 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
                     )?;
                 }
             } else if mode == 3 {
-                let slot = rows.put(b"merged", row(3))?;
-                rows.name(slot, NamePlan::merge(&[b"a", b"b"]))?;
+                let slot = rows.put(PlanKey::word("merged"), row(3))?;
+                rows.name(
+                    slot,
+                    NamePlan::merge(&[PlanKey::word("a"), PlanKey::word("b")]),
+                )?;
             } else if mode == 5 {
-                for key in [b"a", b"b"] {
+                for key in [PlanKey::word("a"), PlanKey::word("b")] {
                     let slot = rows.put(key, row(4))?;
-                    rows.name(slot, NamePlan::birth::<Names>(b"collision"))?;
+                    rows.name(slot, NamePlan::birth::<Names>(&PlanKey::word("collision")))?;
                 }
             } else if mode == 6 {
                 let account = r.field(id, Order::ACCOUNT)?;
-                let slot = rows.put(b"x", row(1))?;
+                let slot = rows.put(PlanKey::word("x"), row(1))?;
                 // The reference field is declared, reading the account is not.
                 let _ = rows.link::<BillTo>(slot.into(), account.into());
             }

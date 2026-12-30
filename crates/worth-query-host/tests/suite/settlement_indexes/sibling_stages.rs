@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity="schedule.check",disclosed_with=Track)]
+#[worth(entity="schedule.check",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Inspection {
     pub track: EntityRef<Track>,
     pub position: u64,
@@ -11,7 +11,7 @@ pub struct Inspection {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="schedule.segment",disclosed_with=Track)]
+#[worth(entity="schedule.segment",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Segment {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -31,11 +31,11 @@ pub struct Times;
 pub struct Split;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.inspect",evaluation=fresh,output=u64,reads(Inspection,Span,Segment),required,
- emits(Segment))]
+ emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Inspect;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.resolve",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- emits(Marker))]
+ emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Event;
 #[derive(WorthQuery)]
 #[worth(query="schedule.checks",from=Inspection,public,order_by(time))]
@@ -60,25 +60,16 @@ fn split(
     id: EntityRef<Booking>,
     rows: &mut worth_query_host::RowSet<Split>,
 ) -> Result<u64, worth_query_host::Unproduced> {
-    let track = r.field(id, Booking::TRACK)?;
     let position = r.field(id, Booking::POSITION)?;
     let start = r.field(id, Booking::START)?;
     if r.field(id, Booking::MARKER)? {
-        for (key, time) in [(b"a", start), (b"b", start + 20)] {
-            rows.put(
-                key,
-                Inspection {
-                    track,
-                    position,
-                    time,
-                },
-            )?;
+        for (key, time) in [(Ordinal(0), start), (Ordinal(1), start + 20)] {
+            rows.put(key, NewInspection { position, time })?;
         }
     } else {
         rows.put(
-            b"input",
-            Span {
-                track,
+            Ordinal(0),
+            NewSpan {
                 start,
                 end: r.field(id, Booking::END)?,
                 label: position,
@@ -113,16 +104,15 @@ fn schedule(
                 // One long segment each, so siblings would overlap if seen.
                 let hits = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time)))?;
                 let (start, end) = (-100, 0);
-                rows.put(b"segment", Segment { track, start, end })?;
+                rows.put(Ordinal(0), NewSegment { start, end })?;
                 return Ok(hits.len() as u64);
             }
             let count = r
                 .probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?
                 .len() as u64;
             rows.put(
-                b"segment",
-                Segment {
-                    track,
+                Ordinal(0),
+                NewSegment {
                     start: time,
                     end: time + count as i64,
                 },
@@ -149,7 +139,7 @@ fn schedule(
             }
             let hits = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time + 1)))?;
             result.push(hits.len() as u64);
-            rows.put(b"event", Marker { track, time })?;
+            rows.put(Ordinal(0), NewMarker { time })?;
             Ok(result)
         })
         .open()
@@ -338,7 +328,7 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
     assert_eq!(inspect.since(before_inspect).executions, 4);
     assert_eq!(event.since(before_event).executions, 4);
     assert_eq!(report.max_in_flight, 4);
-    assert_eq!(report.dag_waves, 1);
-    assert_eq!(report.dag_nodes_executed, 2);
+    assert_eq!(report.dag_waves, 3);
+    assert_eq!(report.dag_nodes_executed, 6);
 }
 mod authored;
