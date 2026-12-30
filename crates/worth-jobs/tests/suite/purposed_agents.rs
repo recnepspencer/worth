@@ -63,7 +63,10 @@ fn an_agent_reading_only_for_the_jobs_purpose_is_leased_gated_and_admitted() -> 
         .jobs
         .complete_job::<Render>(token, &OUT, |d, output, _| attach(d, output))?;
     assert_eq!(landed.origin, MAIN);
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 1 }
+    );
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -86,10 +89,7 @@ fn a_write_right_bound_to_the_jobs_own_purpose_lands_nothing() -> Test {
     let refused = w
         .jobs
         .complete_job::<Render>(token, &OUT, |d, output, _| attach(d, output));
-    assert!(
-        matches!(refused, Err(Error::RefusedAuthority)),
-        "{refused:?}"
-    );
+    assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }
@@ -112,17 +112,17 @@ fn a_right_lost_mid_draft_refuses_the_job_and_a_withdrawn_dispatch_ends_it() -> 
             attach(d, output)
         });
         assert_eq!(w.renderings()?, 0);
-        Ok((answer.map(drop), w.jobs.status(job)?))
+        Ok((
+            answer.map(drop),
+            w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        ))
     };
     let (revoked, status) = race(&|w, _| {
         let g = w.home.governance();
         let main = GrantTarget::Branch(MAIN);
         Ok(g.revoke(main, g.grant_id(b"robot@main:reads"))?)
     })?;
-    assert!(
-        matches!(revoked, Err(Error::RefusedAuthority)),
-        "{revoked:?}"
-    );
+    assert!(matches!(revoked, Err(Error::JobEnded)), "{revoked:?}");
     assert_eq!(status, JobStatus::RefusedAuthority { attempt: 1 });
     let (withdrawn, status) = race(&|w, _| {
         w.advance(Duration::from_secs(1))

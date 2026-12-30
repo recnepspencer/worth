@@ -1,44 +1,25 @@
-//! Where a job and any staged intake stand, and a job's content-derived identity.
+//! Where a job and any staged intake stand, and the identity of its asking row.
 use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{BranchId, CommitId, Derivation, Domain, Value};
 
 use crate::{Error, WorthJob};
 
-/// A job's identity: the digest of its branch, kind and its encoded input, as an
-/// effect's idempotency key digests its payload.
+/// A job's identity binds the origin, kind and unique asking row.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {
-    /// The id for `input` without attachments. With attachments, use the
-    /// id returned by [`crate::enqueue_with_inputs`].
-    pub fn of<J: WorthJob>(branch: BranchId, input: &J::Input) -> Result<Self, Error> {
-        let encoded = worth_value::encode_column(input)?;
-        Ok(Self::of_encoded::<J>(branch, encoded.as_bytes()))
-    }
-
-    pub(crate) fn of_encoded<J: WorthJob>(branch: BranchId, input: &[u8]) -> Self {
+    pub(crate) fn for_row<J: WorthJob>(branch: BranchId, row: [u8; 32]) -> Self {
+        let (branch, destination, operation, row) =
+            worth_query_host::job_identity(branch.get(), J::DESTINATION, J::OPERATION, row);
         Self(
             Derivation::new(Domain::Effect)
                 .fixed(b"worth.jobs.job\0")
-                .u64(branch.get())
-                .u64(J::DESTINATION)
-                .u64(J::OPERATION)
-                .fixed(input)
-                .finish(),
-        )
-    }
-
-    pub(crate) fn bind(self, inputs: &[worth_query_host::EffectInput]) -> Self {
-        if inputs.is_empty() {
-            return self;
-        }
-        Self(
-            Derivation::new(Domain::Effect)
-                .fixed(b"worth.jobs.inputs\0")
-                .fixed(&self.0)
-                .fixed(&worth_query_host::EffectInput::digest(inputs))
+                .u64(branch)
+                .u64(destination)
+                .u64(operation)
+                .fixed(&row)
                 .finish(),
         )
     }

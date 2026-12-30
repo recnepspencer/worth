@@ -260,15 +260,22 @@ digest. Payloads follow contiguously in directory order. The host
 materializes each as an independent custody ticket and registers the
 group as one attempt handle. The pack itself has no durable copy.
 
-The admission draft sorts the union by key, checks exact promised coverage
-and binds the tickets to ordinary keyed class children. Its owner carries
+A `FamilyJob` derives the expected coordinates, inline metadata and scope
+from the stored dispatch. Local and remote `complete_with` admission binds
+the result and the handle list to one replay digest. The admission draft
+sorts the union by key, checks exact promised coverage, validates typed
+payloads and binds the tickets to `part_of` keyed class children. Its owner carries
 the directory and a commitment over the count and every key, blob digest
 and logical length. The v1 limit of 340 members keeps this directory under
 the inline spill threshold. An incomplete draft cannot finish the job.
 The same WAL transaction and retained branch roots govern the whole
 family, including on an intake. A missing or damaged required attachment
 refuses reliance. Retirement changes owner standing and optional release
-clears payload references without erasing their identities.
+clears payload references without erasing their identities. A pin projects
+the directory and standing, then checks owner-relative membership and
+disclosure before opening one blob. Metadata ranges open none. The same
+live and pinned roots retain attachments across collection and compaction.
+Backup and archive replay use the ordinary attachment references.
 
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least
@@ -596,8 +603,8 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   `reparent`, `move_scope`, `put`, `set`, `clear`, `add`, `delete`, `relate`, `unrelate`) is
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
-- **Staged group reads.** `Draft::group_total::<I>(owner, bucket)` uses the
-  pin's declaration and result type. It requires no write permission on
+- **Staged group reads.** `Draft::reduced::<R>(&at)` uses the
+  pin's group address for open signed reductions and returns the count and sum. It requires no write permission on
   the member type. `Draft::query` still reads the starting head. For a total,
   the spine checks branch entry and owner visibility against committed
   authority, including both placements after a move. A newly placed owner
@@ -771,8 +778,8 @@ live views at once.
 
 ### Managed producer subjects
 
-`WorthSubject` binds ordinary producers to entity references or typed
-`GroupRef<G>` addresses. Each named `WorthGroup` installs one managed
+`WorthSubject` binds ordinary producers to entity references,
+`GroupRef<G>` addresses or `ComponentRef<C>` addresses. Each named `WorthGroup` installs one managed
 writer shared by its producers. Its inputs are the child population, the
 disclosure owner reference and the open key fields. The settlement frontier
 waits for upstream writers and unresolved donors, including withdrawals of
@@ -791,16 +798,36 @@ before binding descendant slots to their local incarnation. Field reads
 inside a producer retain their ordinary dependencies, independently of
 membership maintenance.
 
+A `WorthComponents` writer feeds the same occupancy step with the net
+changes of least mobile label. The member reverse posting stores the
+immediate owner and label. Direct relations use their two native half
+indexes. Each authored link row keeps a final image and endpoint postings
+in the branch's group index. The adapter reads the opening identities and
+settled endpoints of changed links and the incidences of members changing
+mobility. It validates immediate owners before admitting a connection.
+The partition engine requests adjacency only while walking a cut, and
+requests losing member ranges on pure joins. The branch owns these
+postings, so a fork shares them and a merge repairs the target from the
+landed authored edits. Pins check disclosure and read the selected head's
+reverse posting. A same-commit cut and replacement can leave all producer
+addresses intact.
+
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one
   principal, immutable and shareable. `pin_at(commit)` reads history,
   and `pin.diff_from(&earlier)` compares two pins, under the authority that
   holds today.
-- `pin.group_total::<I>(owner, bucket)` reads a whole co-disclosed class
-  bucket from the pin's measured tree. The relational view checks branch
-  entry and the owner under current authority at both placements before
-  probing. Missing and hidden owners both yield `NotFound`. A retained
+- `pin.reduced::<R>(&at)` and `Confined::reduced::<R>(&at)` read one
+  co-disclosed group. Each registered reduction has a typed tree ordered
+  by owner, key, declared order fields and immutable member id. Its fold
+  combines adjacent runs in this order. Opening a home checks the summary
+  laws on the declaration's samples. Before a range lookup, the view checks
+  the owner at both placements and every input field under current rights.
+  Missing authority yields `Reduced::Undisclosed` without observing group
+  membership. A visible empty key yields `Reduced::Complete(S::empty())`.
+  Required producers consume complete summaries in settlement order and
+  their outputs inherit the policies of all declared leaves. A retained
   head can survive repricing and bucket edits on its forward line.
   The branch, original head selection, rewind generation, owner placement,
   grant basis and incoming via range (count and newest write) must still
@@ -1238,7 +1265,7 @@ plan. Home checks the retained prefix against the installed schema and permits
 appended keyed writers only on fresh subjects, emission tables and emission
 relations. A live archive can therefore span such an extension. Inspection
 decodes program data in a private RAM store. It walks cold trees, recomputes
-leaf measures and checks every parent edge, including GroupSum totals and
+leaf measures and checks every parent edge, including reduction summaries and
 child lengths. Graph history remains structurally checkable even when its
 unretained blobs have been collected. Branches, redo tips, tags and attached
 records retain content; upload tickets alone do not. Custody rows are

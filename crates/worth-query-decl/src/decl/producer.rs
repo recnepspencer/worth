@@ -77,6 +77,7 @@ pub struct ProducerDecl {
     pub(crate) structural_output: bool,
     labels: &'static [FieldId],
     reads: &'static [&'static str],
+    reductions: &'static [crate::ReductionDecl],
     pub(super) linked: &'static [LinkedInput],
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
@@ -110,6 +111,7 @@ impl ProducerDecl {
             structural_output: false,
             labels: &[],
             reads: &[],
+            reductions: &[],
             linked: &[],
             emission: None,
             memo: None,
@@ -173,6 +175,12 @@ impl ProducerDecl {
     }
 
     /// The entities, records and relations the producer reads.
+    pub const fn reductions(self, reductions: &'static [crate::ReductionDecl]) -> Self {
+        Self { reductions, ..self }
+    }
+    pub const fn reduction_inputs(&self) -> &'static [crate::ReductionDecl] {
+        self.reductions
+    }
     pub const fn reads(self, reads: &'static [&'static str]) -> Self {
         Self { reads, ..self }
     }
@@ -447,3 +455,27 @@ pub trait StageFootprint: WorthProducer {
 /// A declared target of the producer's complete keyed output.
 // v2-guard: law-trait
 pub trait Emits<E>: WorthProducer {}
+
+/// Canonical inputs to an installed recipe. A question may describe a
+/// subject, but that identity grants no permission to read it.
+// v2-guard: law-trait
+pub trait WorthQuestion: WorthBinaryValue + Send + Sync + 'static {
+    fn about(&self) -> Option<worth_id::EntityId> {
+        None
+    }
+}
+
+/// A domain refusal is a deterministic answer. Platform failures travel
+/// separately through the host's Result.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Answer<T, R> {
+    Answered(T),
+    Declined(R),
+}
+
+/// Types bound to one version of a fresh producer installed on a home.
+// v2-guard: law-trait
+pub trait WorthRecipe: WorthProducer {
+    type Question: WorthQuestion;
+    type Rejection: WorthBinaryValue + 'static;
+}

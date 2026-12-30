@@ -3,7 +3,7 @@
 use super::{Observation, Observes};
 use crate::indexes::{GroupEdit, IndexProbe, IndexSet};
 use crate::rows::{aspect_key, require, Draft, RowSpace, StoredCell};
-use crate::schema::{contribution, IndexDecl, InvariantDecl, Schema};
+use crate::schema::{contribution, InvariantDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -124,9 +124,12 @@ fn existing(
     draft: &mut Draft,
     groups: &mut BTreeSet<(EntityId, i64)>,
 ) -> Result<(), Error> {
-    let Some(IndexDecl::GroupSum { sources, .. }) = schema.indexes().get(slot) else {
-        return Err(Error::Schema("expected measured slot"));
-    };
+    let aspect = schema
+        .indexes()
+        .get(slot)
+        .ok_or(Error::Schema("missing reduction"))?
+        .aspect();
+    let sources = schema.signed_sources(aspect)?;
     let class = schema
         .classes()
         .child(rule.table)

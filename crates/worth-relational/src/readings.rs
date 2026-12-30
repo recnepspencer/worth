@@ -267,6 +267,8 @@ impl Readings {
         let live = Arc::new(AtomicBool::new(true));
         let mut value = Node {
             signal: node,
+            children: BTreeSet::new(),
+            suspect: false,
             key,
             generation: self.tick,
             basis: at,
@@ -279,6 +281,7 @@ impl Readings {
         if let Some(position) = b.position_of(at) {
             value.confirmed(position, (at == b.head).then_some(at));
         }
+        b.subscribe(node, &mut value, reads);
         b.nodes.insert(node, value);
         b.variants.entry(key).or_default().push_back(node);
         Ok(ReadingLease {
@@ -308,12 +311,13 @@ impl Readings {
             if tried.contains(&id) {
                 continue;
             }
-            if n.basis == at
-                || position.is_some_and(|p| {
-                    n.spans
-                        .iter()
-                        .any(|&(start, end)| start <= p && end.is_none_or(|last| p <= last))
-                })
+            if !n.suspect
+                && (n.basis == at
+                    || position.is_some_and(|p| {
+                        n.spans
+                            .iter()
+                            .any(|&(start, end)| start <= p && end.is_none_or(|last| p <= last))
+                    }))
             {
                 return Standing::Current(id);
             }

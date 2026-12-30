@@ -1,43 +1,164 @@
-//! Admission writes ordinary declared entities, so intake isolation, WAL
-//! publication, disclosure and history retention all use the normal owners.
-use crate::family::{content, FamilyManifest, PartIdentity};
-use crate::{kernel, Error, JobBlob, JobBlobs};
-use worth_query_decl::{
-    AllOpen, BlobField, ClassChild, Declares, Entity, EntityRef, FieldRef, FieldType,
-    WorthBinaryValue, WritableField, Writes, WritesField,
+//! One publisher for direct and staged families. Resolve the whole custody
+//! set in the admitting transaction, using only the dispatched layout.
+use crate::{
+    kernel, Error, FamilyManifest, JobAdmission, JobBlob, JobBlobs, JobDispatch, JobHost,
+    JobLeaseToken, JobProgram, JobRun, WorthJob,
 };
-use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
+use std::marker::PhantomData;
+use worth_query_decl::{
+    Action, AllOpen, Declares, Effect, Entity, FamilyPart, FamilyRoot, FieldRef, PartKey, Writes,
+};
+use worth_query_host::{Draft, ScopeKey};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
 
-/// Maps declared class rows to custody. Only the owner supplies standing.
-/// The payload slot must be empty on creation and is attached by admission.
+/// The class root supplies the sole manifest and standing.
 // v2-guard: law-trait
-pub trait FamilyPart<const I: u16>: ClassChild + WritableField<I> {
-    type Payload: WorthBinaryValue + FieldType;
-    const PAYLOAD: FieldRef<Self, Option<BlobField<Self::Payload>>, I>;
-    fn child(owner: EntityRef<Self::Owner>, identity: PartIdentity) -> Self;
-    fn manifest(owner: &Self::Owner) -> &FamilyManifest;
-    fn active(owner: &Self::Owner) -> bool;
+pub trait FamilyAnswer: AllOpen + FamilyRoot<Permit = PackedPart> {
+    type Part: FamilyPart<Owner = Self, Permit = PackedPart>;
+    const MANIFEST_FIELD: FieldRef<Self, FamilyManifest>;
+    fn manifest(&self) -> &FamilyManifest;
+    fn active(&self) -> bool;
+}
+
+type Key<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Key;
+type Metadata<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Metadata;
+type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
+
+/// Bind this job to its answer. Coordinates and inline metadata come
+/// from the dispatch, independently of what the worker sends back.
+// v2-guard: law-trait
+pub trait FamilyJob: WorthJob {
+    type Answer: FamilyAnswer;
+    fn scope(input: &Self::Input) -> ScopeKey;
+    fn layout(
+        input: &Self::Input,
+    ) -> Result<Vec<(Key<Self::Answer>, Metadata<Self::Answer>)>, Error>;
+    fn answer(
+        input: &Self::Input,
+        output: &Self::Output,
+        manifest: FamilyManifest,
+    ) -> Result<Self::Answer, Error>;
+}
+
+/// Constructor private to packed publication and selective release.
+#[doc(hidden)]
+pub struct PackedPart(());
+
+/// Worker-held references to this answer's packed uploads.
+///
+/// ```
+/// use worth_jobs::{FamilyManifest, Parts};
+/// use worth_query_decl::{BlobField, EntityRef, WorthSchema};
+///
+/// #[derive(WorthSchema)]
+/// #[worth(entity = "mesh.run", family = Block)]
+/// pub struct Run {
+///     pub manifest: FamilyManifest,
+///     pub active: bool,
+/// }
+///
+/// #[derive(WorthSchema)]
+/// #[worth(entity = "mesh.block", part_of = Run, key(step, region))]
+/// pub struct Block {
+///     pub run: EntityRef<Run>,
+///     pub step: u32,
+///     pub region: u32,
+///     pub nodes: u64,
+///     #[worth(payload)]
+///     pub field: BlobField<u64>,
+/// }
+///
+/// let pack = Parts::<Run>::pack(&[((0, 2), 49), ((1, 0), 67)])?;
+/// assert!(pack.starts_with(b"WFP\x01"));
+/// # Ok::<(), worth_jobs::Error>(())
+/// ```
+pub struct Parts<A: FamilyAnswer> {
+    handles: Vec<JobBlob>,
+    answer: PhantomData<fn() -> A>,
+}
+
+impl<A: FamilyAnswer> Parts<A> {
+    pub fn new(handles: Vec<JobBlob>) -> Self {
+        Self {
+            handles,
+            answer: PhantomData,
+        }
+    }
+
+    /// Encode one typed v1 pack for `JobHost::upload`.
+    pub fn pack(entries: &[(Key<A>, Payload<A>)]) -> Result<Vec<u8>, Error> {
+        crate::family::encode_pack(
+            entries
+                .iter()
+                .map(|(key, payload)| Ok((key.coordinate(), encode_column(payload)?.into_vec()))),
+        )
+    }
+
+    /// The output bytes of a remote `JobCompletion`. The replay digest
+    /// covers both the typed result and the complete handle list.
+    pub fn encode<J: FamilyJob<Answer = A>>(self, value: &J::Output) -> Result<Vec<u8>, Error> {
+        let value = InlineBytes::try_new(encode_column(value)?.into_vec())?;
+        Ok(encode_column(&(value, self.handles))?.into_vec())
+    }
+}
+
+impl<P: JobProgram> JobHost<P> {
+    /// Publish the answer and every keyed attachment in the job's admission.
+    pub fn complete_with<J: FamilyJob>(
+        &self,
+        token: JobLeaseToken,
+        value: &J::Output,
+        parts: Parts<J::Answer>,
+    ) -> Result<JobAdmission, Error>
+    where
+        P: Declares<Action, J::Admit>
+            + Declares<Effect, JobDispatch<J>>
+            + Declares<Entity, J::Answer>
+            + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+        J::Admit: Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
+    {
+        self.complete_packed::<J>(token, &parts.encode::<J>(value)?)
+    }
+
+    pub(crate) fn complete_packed<J: FamilyJob>(
+        &self,
+        token: JobLeaseToken,
+        encoded: &[u8],
+    ) -> Result<JobAdmission, Error>
+    where
+        P: Declares<Action, J::Admit>
+            + Declares<Effect, JobDispatch<J>>
+            + Declares<Entity, J::Answer>
+            + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+        J::Admit: Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
+    {
+        let job = token.job();
+        self.admit_result::<J>(token, encoded, true, |draft, dispatch, custody| {
+            let (value, handles): (InlineBytes, Vec<JobBlob>) =
+                decode_admitted(encoded, DecodeBudget::STORED)?;
+            let value = decode_admitted(value.as_bytes(), DecodeBudget::STORED)?;
+            if !kernel::bound_uploads(dispatch.job() == job, handles.len(), custody.uploads.len()) {
+                return Err(Error::PartsMismatch);
+            }
+            draft
+                .check_admission(|work| J::admit_answer(dispatch.input(), &value, custody, work))?;
+            custody.publish_family::<J, P>(draft, &handles, dispatch.input(), &value)
+        })
+    }
 }
 
 impl JobBlobs {
-    /// Spend the entire attempt's packed custody in the existing admission
-    /// draft. The promised keys come from the job's trusted input layout.
-    pub fn publish_family<C, const I: u16, P, A>(
+    fn publish_family<J: FamilyJob, P>(
         &self,
-        draft: &mut Draft<'_, P, A>,
+        draft: &mut Draft<'_, P, J::Admit>,
         handles: &[JobBlob],
-        expected: &[u64],
-        owner: impl FnOnce(FamilyManifest) -> C::Owner,
-    ) -> Result<EntityRef<C::Owner>, Error>
+        input: &J::Input,
+        value: &J::Output,
+    ) -> Result<(), Error>
     where
-        C: FamilyPart<I>,
-        P: Declares<Entity, C> + Declares<Entity, C::Owner>,
-        A: Writes<C::Owner> + Writes<C> + WritesField<C, I>,
+        P: Declares<Entity, J::Answer> + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+        J::Admit: Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
     {
-        self.begin_family()?;
-        if handles.len() != self.uploads.len() {
-            return Err(Error::PartsMismatch);
-        }
         let mut unused = handles.to_vec();
         let mut pairs = Vec::new();
         for slot in &self.uploads {
@@ -53,21 +174,27 @@ impl JobBlobs {
             pairs.extend(slot.parts.iter().copied().zip(slot.tickets.iter().copied()));
         }
         pairs.sort_unstable_by_key(|(p, _)| p.key);
-        let manifest = FamilyManifest::seal(expected, pairs.iter().map(|(p, _)| *p).collect())?;
-        let row = owner(manifest.clone());
-        let exact = C::manifest(&row) == &manifest;
-        let active = C::active(&row);
-        let id = draft.insert(row)?;
+        let layout = J::layout(input)?;
+        let expected = layout
+            .iter()
+            .map(|(key, _)| key.coordinate())
+            .collect::<Vec<_>>();
+        let manifest = FamilyManifest::seal(&expected, pairs.iter().map(|(p, _)| *p).collect())?;
+        let row = J::answer(input, value, manifest.clone())?;
+        let exact = row.manifest() == &manifest;
+        let active = row.active();
+        let draft = draft.in_scope(J::scope(input));
+        let id = draft.insert_output_answer(PackedPart(()), row)?;
         let mut attached = 0;
-        for (part, ticket) in pairs {
-            let child =
-                draft.insert_class_child_keyed(id, &part.key.to_le_bytes(), C::child(id, part))?;
-            draft.attach_blob(child, C::PAYLOAD, ticket)?;
-            let blob = draft
-                .field(child, C::PAYLOAD)?
-                .flatten()
-                .ok_or(Error::PartUnavailable)?;
-            if blob.blob().content_digest() != part.digest || blob.blob().length() != part.bytes {
+        for ((part, ticket), (key, metadata)) in pairs.into_iter().zip(layout) {
+            let child = draft.insert_output_part::<<J::Answer as FamilyAnswer>::Part>(
+                PackedPart(()),
+                id,
+                key,
+                metadata,
+                ticket,
+            )?;
+            if !matches_part(&child, id, &part) {
                 return Err(Error::PartsMismatch);
             }
             attached += 1;
@@ -75,128 +202,25 @@ impl JobBlobs {
         if !kernel::visible(expected.len(), attached, exact, active) {
             return Err(Error::PartsMismatch);
         }
-        self.finish_family();
-        Ok(id)
+        Ok(())
     }
 }
 
-fn verified_bytes<C: FamilyPart<I>, const I: u16, P: Declares<Entity, C>>(
-    pin: &PinnedSnapshot<P>,
-    owner: EntityRef<C::Owner>,
-    part: &PartIdentity,
-) -> Result<Vec<u8>, Error> {
-    let child = pin
-        .class_child_keyed::<C>(owner, &part.key.to_le_bytes())?
-        .ok_or(Error::PartUnavailable)?;
-    let reader = pin
-        .open_blob(child, C::PAYLOAD)?
-        .ok_or(Error::PartUnavailable)?;
-    if !(1..=4 << 20).contains(&part.bytes)
-        || reader.len() != part.bytes
-        || reader.content_digest() != part.digest
-    {
-        return Err(Error::PartUnavailable);
-    }
-    let mut bytes = Vec::new();
-    reader
-        .visit_chunks(|chunk| {
-            bytes.extend_from_slice(chunk);
-            Ok(())
-        })
-        .map_err(|_| Error::PartUnavailable)?;
-    if content(&bytes)? != part.digest {
-        return Err(Error::PartUnavailable);
-    }
-    Ok(bytes)
+fn matches_part<C: FamilyPart>(
+    row: &C,
+    owner: worth_query_decl::EntityRef<C::Owner>,
+    part: &crate::PartIdentity,
+) -> bool {
+    row.payload().is_some_and(|field| {
+        kernel::member(
+            row.owner() == owner,
+            row.key().coordinate() == part.key,
+            field.blob().content_digest() == part.digest,
+            field.blob().length(),
+            part.bytes,
+        )
+    })
 }
 
-/// Open only the named child on this pin, returning bytes after verification.
-pub fn open_part<C, const I: u16, P>(
-    pin: &PinnedSnapshot<P>,
-    owner: EntityRef<C::Owner>,
-    key: u64,
-) -> Result<Vec<u8>, Error>
-where
-    C: FamilyPart<I>,
-    C::Owner: AllOpen,
-    P: Declares<Entity, C> + Declares<Entity, C::Owner>,
-{
-    let row = pin.row(owner)?;
-    let manifest = C::manifest(&row);
-    if !C::active(&row) || !manifest.valid()? {
-        return Err(Error::PartUnavailable);
-    }
-    let i = manifest
-        .entries()
-        .binary_search_by_key(&key, |p| p.key)
-        .map_err(|_| Error::PartUnavailable)?;
-    let part = manifest.entries().get(i).ok_or(Error::PartUnavailable)?;
-    let bytes = verified_bytes::<C, I, P>(pin, owner, part)?;
-    // Re-fence after IO before releasing the buffer.
-    pin.row(owner)?;
-    Ok(bytes)
-}
-
-/// Check every required payload on one snapshot. Never return a partial set.
-pub fn require_family<C, const I: u16, P>(
-    pin: &PinnedSnapshot<P>,
-    owner: EntityRef<C::Owner>,
-) -> Result<(), Error>
-where
-    C: FamilyPart<I>,
-    C::Owner: AllOpen,
-    P: Declares<Entity, C> + Declares<Entity, C::Owner>,
-{
-    let row = pin.row(owner)?;
-    let manifest = C::manifest(&row);
-    let entries = manifest.entries();
-    let standing = C::active(&row) && manifest.valid()?;
-    let mut verified = 0;
-    if standing {
-        for part in entries {
-            match verified_bytes::<C, I, P>(pin, owner, part) {
-                Ok(_) => verified += 1,
-                Err(Error::PartUnavailable) => break,
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    if !kernel::rely(standing, entries.len(), verified) {
-        return Err(Error::PartUnavailable);
-    }
-    pin.row(owner)?;
-    Ok(())
-}
-
-/// Retired owners keep every identity. Clear selected payload slots in one
-/// action. Older pins and retained history continue to hold their own bytes.
-pub fn release_parts<C, const I: u16, P, A>(
-    draft: &mut Draft<'_, P, A>,
-    owner: EntityRef<C::Owner>,
-    keys: &[u64],
-) -> Result<(), Error>
-where
-    C: FamilyPart<I>,
-    P: Declares<Entity, C> + Declares<Entity, C::Owner>,
-    A: WritesField<C, I>,
-{
-    let row = draft.row(owner)?;
-    let manifest = C::manifest(&row);
-    if C::active(&row) || !manifest.valid()? || !kernel::merge_coordinates(keys, keys) {
-        return Err(Error::PartsMismatch);
-    }
-    for &key in keys {
-        if manifest
-            .entries()
-            .binary_search_by_key(&key, |p| p.key)
-            .is_err()
-        {
-            return Err(Error::PartsMismatch);
-        }
-        let child = draft
-            .class_child_keyed::<C>(owner, &key.to_le_bytes())?
-            .ok_or(Error::PartUnavailable)?;
-        draft.clear(child, C::PAYLOAD)?;
-    }
-    Ok(())
-}
+mod read;
+pub use read::{release_parts, require_family, HistoricalChunk, ReadPin};

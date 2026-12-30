@@ -140,11 +140,11 @@ fn upgrades_and_recoveries_never_reactivate_old_leases_sessions_or_workloads() -
         assert!(w.token(&erp, 8).is_err());
         assert!(matches!(
             w.jobs.heartbeat(&w.jobs.verify(&lease)?, None),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         assert!(matches!(
             w.complete::<SyncOrder>(&lease, order, 1),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         erp.installed = next;
         w.token(&erp, 9)?;

@@ -10,6 +10,7 @@ mod follows;
 mod formula;
 mod ids;
 mod index;
+pub(crate) mod reduction;
 pub use coverage::UndecidedReason;
 mod work_stats;
 pub(crate) use coverage::{gap_id, status_id, End, Settling};
@@ -23,7 +24,9 @@ mod predicate;
 pub(crate) use predicate::Predicate;
 mod projection;
 pub(crate) use projection::ordered_value;
+pub(crate) mod recipe;
 mod record;
+pub use recipe::RecipeContext;
 mod relation;
 use relation::lower_relation;
 mod rule;
@@ -55,7 +58,7 @@ use crate::Error;
 /// One tier-one output: the aspect it settles into on `table`'s rows and
 /// the derived declaration the spine settles it by.
 pub(crate) struct ProducedOutput {
-    pub(crate) group: Option<worth_relational::GroupInputs>,
+    pub(crate) group: Option<(std::any::TypeId, worth_relational::GroupInputs)>,
     pub(crate) meter: Option<std::sync::Arc<WorkMeter>>,
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
@@ -71,6 +74,7 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
+    pub(crate) recipes: recipe::Recipes,
     pub(crate) meters: BTreeMap<&'static str, std::sync::Arc<WorkMeter>>,
     pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
@@ -80,6 +84,7 @@ pub(crate) struct Lowered {
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
     schemes: Schemes,
+    pub(crate) groups: BTreeMap<std::any::TypeId, TableId>,
     produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
     settling: BTreeMap<TableId, Settling>,
 }
@@ -93,6 +98,8 @@ impl Lowered {
         program: &ProgramDecl,
         policy: RebacPolicy,
         settlement: std::sync::Arc<Settlement>,
+        recipes: recipe::Recipes,
+        reductions: &reduction::Registry,
         (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
@@ -124,6 +131,7 @@ impl Lowered {
             effects: _,  // Sent, never stored in a schema.
             // Field indexes come with the entities and records, so the
             // index list is read through `ProgramDecl::indexes`.
+            reductions: _,
             indexes: _,
             // Checked at open (queries), enforced per commit (actions) or
             // per read (producers); ability sets and branch rules are the
@@ -221,6 +229,7 @@ impl Lowered {
         }
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;
+        builder = reductions.install(program, &layouts, &mut indexes, builder)?;
         // All checks share one immutable map of declared probes and relations.
         let lookups = std::cell::LazyCell::new(|| {
             std::sync::Arc::new(lookups::Lookups {
@@ -240,9 +249,11 @@ impl Lowered {
         let mut produced = BTreeMap::new();
         let mut meters = BTreeMap::new();
         let mut groups = BTreeMap::new();
+        let mut writers = BTreeMap::new();
         for output in outputs(&layouts, &indexes)? {
-            if let Some(group) = output.group {
-                match groups.entry(group.name) {
+            if let Some((subject, group)) = output.group {
+                groups.insert(subject, output.table);
+                match writers.entry(group.name) {
                     std::collections::btree_map::Entry::Vacant(slot) => {
                         builder = builder.managed_group(group.clone())?;
                         slot.insert(group);
@@ -295,13 +306,13 @@ impl Lowered {
             }
         }
         for (&name, index) in &mut indexes {
-            if let IndexPlan::GroupSum { slot, aspect, .. } = &mut index.plan {
+            if let IndexPlan::Reduction { slot, aspect, .. } = &mut index.plan {
                 let mut slots = schema
                     .indexes()
                     .iter()
                     .enumerate()
                     .filter(|(_, decl)| decl.aspect() == *aspect);
-                let (Some((position, worth_relational::IndexDecl::GroupSum { .. })), None) =
+                let (Some((position, worth_relational::IndexDecl::Reduction { .. })), None) =
                     (slots.next(), slots.next())
                 else {
                     return Err(Error::unsupported(name, "a group needs one physical index"));
@@ -312,6 +323,7 @@ impl Lowered {
         Ok(Self {
             schema,
             settlement,
+            recipes,
             layouts,
             aspects: rows.aspects,
             homes,
@@ -319,6 +331,7 @@ impl Lowered {
             indexes,
             schemes,
             produced,
+            groups,
             meters,
             settling,
         })

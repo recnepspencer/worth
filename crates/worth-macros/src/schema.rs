@@ -11,7 +11,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
+const ENTITY_KEYS: &str = "entity, family, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -21,6 +21,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("entity")? {
         let version = attrs.version()?;
         let name = entry.str()?;
+        let packed = attrs.has("part_of") || attrs.has("family");
+        let family = crate::parts::declaration(ident, &mut attrs, &mut fields)?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         pair_names(
             &mut fields,
@@ -31,7 +33,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         } else {
             (
                 new_entity(ident, &input.vis, &fields, &mut attrs)?,
-                quote!(Authored),
+                if packed {
+                    quote!(Packed<::worth_jobs::PackedPart>)
+                } else {
+                    quote!(Authored)
+                },
                 TokenStream::new(),
             )
         };
@@ -45,7 +51,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             indexes,
         )?;
         attrs.finish(ENTITY_KEYS)?;
-        Ok(quote!(#row #entity #new #admission))
+        Ok(quote!(#row #entity #new #admission #family))
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
         let row = emit_row(ident, &entry.str()?, version, &mut fields, false)?;

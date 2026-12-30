@@ -44,6 +44,10 @@ pub(super) struct RawJobRun {
     origin: u64,
     ordinal: u64,
     requester: InlineBytes<16>,
+    requested_for: Option<u32>,
+    answer_row: InlineBytes<32>,
+    basis: InlineBytes<32>,
+    purpose: u32,
     runtime: u64,
     until: Timestamp,
     progress: u64,
@@ -163,7 +167,7 @@ fn unknown_job_status_byte_is_refused_never_decoded_as_dead_lettered_or_closed()
 
     let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), world::config(HOME, &clock))?;
     let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-    let status = jobs.status(job);
+    let status = jobs.status(&home.session(people.ana)?, job);
     assert!(
         matches!(status, Err(worth_jobs::Error::Corrupt)),
         "unknown job state 0xFE must refuse as Corrupt, got {status:?}"
@@ -301,7 +305,7 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         rx.try_recv().is_err(),
         "corrupt job must never be leased to a mismatched plugin lane"
     );
-    let status = jobs.status(job);
+    let status = jobs.status(&home.session(requester)?, job);
     assert!(
         matches!(status, Err(worth_jobs::Error::Corrupt)),
         "corrupt 0xFE job dispatched to mismatched plugin lane must stay Corrupt and never be overwritten as Refused, got {status:?}"
@@ -337,6 +341,7 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
 
     // Disk 2: advance to `target_epoch` and mint a valid signed lease with the same signer.
     let w2 = World::new()?;
+    assert_eq!(w2.request(1, w2.workload())?, job);
     drop(w2.jobs);
     w2.home.close()?;
     drop(w2.home);
@@ -356,7 +361,6 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
         people: w2.people,
     };
     let (mut worker2, leases2) = w2.worker()?;
-    assert_eq!(w2.request(1, w2.workload())?, job);
     worker2.drain_due()?;
     let token = corrupt_jobs.verify(&leases2.try_recv()?.lease)?;
 

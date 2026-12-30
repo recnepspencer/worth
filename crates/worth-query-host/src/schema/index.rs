@@ -21,7 +21,7 @@ use crate::Error;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum IndexPlan {
     /// Logical declaration and final physical position remain distinct.
-    GroupSum {
+    Reduction {
         owner: TableId,
         aspect: SchemaAspectId,
         logical: usize,
@@ -102,33 +102,6 @@ pub(super) fn lower_indexes(
                 false => Err(unsupported("a field feeds one extracting index")),
             };
         let plan = match index.kind() {
-            IndexKind::GroupSum {
-                owner,
-                bucket,
-                amount,
-                unit,
-            } => {
-                let Some(super::ClassSide::Child { owner: class, .. }) = layout.class else {
-                    return Err(unsupported("a group requires a co-disclosed child"));
-                };
-                let sources = [
-                    layout.aspect_of(usize::from(owner))?,
-                    layout.aspect_of(usize::from(bucket))?,
-                    layout.aspect_of(usize::from(amount))?,
-                ];
-                let aspect = aspect_id(index.name(), "group_sum", position);
-                builder = builder.index(IndexDecl::GroupSum {
-                    aspect,
-                    sources,
-                    unit,
-                });
-                IndexPlan::GroupSum {
-                    owner: class,
-                    aspect,
-                    logical: position,
-                    slot: 0,
-                }
-            }
             IndexKind::Ordered { fields } => {
                 let Some(&first) = fields.first() else {
                     return Err(unsupported("an ordered index orders by at least one field"));
@@ -293,10 +266,7 @@ pub(super) fn lower_indexes(
             IndexKind::Spatial { field, partition } => {
                 derived(field) || partition.is_some_and(derived)
             }
-            IndexKind::GroupSum { .. }
-            | IndexKind::Bm25 { .. }
-            | IndexKind::Each { .. }
-            | IndexKind::Postings { .. } => false,
+            IndexKind::Bm25 { .. } | IndexKind::Each { .. } | IndexKind::Postings { .. } => false,
         };
         plans.insert(
             index.name(),
@@ -359,12 +329,6 @@ fn bind_definition(
         IndexKind::Interval { start, end } => bind(hash.fixed(&[3]), &[start, end]),
         IndexKind::Postings { field, .. } => bind(hash.fixed(&[4]), &[field]),
         IndexKind::Each { field, .. } => bind(hash.fixed(&[5]), &[field]),
-        IndexKind::GroupSum {
-            owner,
-            bucket,
-            amount,
-            ..
-        } => bind(hash.fixed(&[6]), &[owner, bucket, amount]),
     }
 }
 

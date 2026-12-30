@@ -6,7 +6,7 @@ use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 19] = [
+const LISTS: [&str; 20] = [
     "settled",
     "path_producers",
     "pair_producers",
@@ -19,6 +19,7 @@ const LISTS: [&str; 19] = [
     "queries",
     "producers",
     "indexes",
+    "reductions",
     "rules",
     "abilities",
     "branches",
@@ -347,6 +348,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     let actions = list("actions");
     let queries = list("queries");
     let producers = list("producers");
+    let reductions = list("reductions");
     let indexes = list("indexes");
     let rules = list("rules");
     let abilities = list("abilities");
@@ -369,6 +371,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         ("Query", queries),
         ("Producer", producers),
         ("Index", indexes),
+        ("Reduction", reductions),
         ("Rule", rules),
         ("Naming", naming),
         ("Observed", observed),
@@ -391,6 +394,9 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             impl ::worth_query_decl::ProgramScope for #ident {
                 type Kind = ::worth_query_decl::ScopeKind<true>;
                 const OWN: ::worth_query_decl::ProgramParts = #whole::PARTS;
+                fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
+                    <#behind as ::worth_query_decl::ProgramScope>::register_reductions(registry);
+                }
                 type Declared = #listed;
                 type Parts = #parts;
             }
@@ -407,19 +413,25 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     let entries = rule_declarations.iter().map(|rule| match rule {
         Rule::Rows(ty) => quote!(::worth_query_decl::RuleDecl::of::<#ty>()),
         Rule::Floor(index, name) => quote!({
-            const fn declared<P: ::worth_query_decl::Declares<::worth_query_decl::Index, #index>>() {}
+            const fn declared<P: ::worth_query_decl::Declares<::worth_query_decl::Reduction, #index>>() {}
             declared::<#ident>();
             ::worth_query_decl::RuleDecl::nonnegative::<#index>(#name)
         }),
     });
     let whole = kind == Kind::Whole;
+    let included = if whole { imports } else { &[] };
     let scope = quote! {
         #places
         #locations
         #vis struct #ident;
         impl ::worth_query_decl::ProgramScope for #ident {
             type Kind = ::worth_query_decl::ScopeKind<#whole>;
+            fn register_reductions<V: ::worth_query_decl::ReductionRegistry>(registry:&mut V) {
+                #(<#included as ::worth_query_decl::ProgramScope>::register_reductions(registry);)*
+                #(registry.register::<#reductions>();)*
+            }
             const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
+                .reductions(&[#(::worth_query_decl::ReductionDecl::of::<#reductions>()),*])
                 .settled(&[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*])
                 .path_producers(&[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*])
                 .pair_producers(&[#(<#pair_producers as ::worth_query_decl::WorthPairProducer>::PAIRS),*])

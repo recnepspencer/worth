@@ -410,7 +410,7 @@ impl AssemblyRead {
     }
 
     pub fn model(&self) -> ModelRead {
-        ModelRead::new(self.at.part::<ModelPart>())
+        ModelRead::new(self.at.program_part::<ModelPart>())
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
@@ -438,7 +438,7 @@ let (home, _) = Home::<ComposedCadApp>::builder(media, config)
     .part::<ModelPart>(install_model)
     .open()?;
 let session = home.session(actor)?;
-let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
+let assembly = AssemblyRead::new(session.pin()?.program_part::<AssemblyPart>());
 let gap = assembly.clearance(seat)?;
 let diameter = assembly.model().diameter(body)?;
 ```
@@ -1821,6 +1821,56 @@ committed empty address creates a fresh group. Use the producer's
 callback executions. The [stockroom journey](../crates/worth-query-host/tests/suite/stockroom/waves.rs)
 also shows how to group an emitted row by a bound link.
 
+### Produce one result per connected component
+
+Use `WorthComponents` when the members of a group are connected by a
+changing set of links. Here each `Bin` is disclosed with a `Depot`.
+The plain `TransferLane` relation declares `from = Bin, to = Bin,
+same_partition`. Each lane connects its ends in both directions for this
+partition, regardless of its authored direction.
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.zone", of = Bin, joined_by(TransferLane))]
+pub struct Zone;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.cover", evaluation = fresh, required, reads(Bin), output = u64)]
+pub struct ZoneCover;
+
+let builder = builder.produce::<ZoneCover, Zone>(|reads, zone| {
+    Ok(reads.members(&zone)?.len() as u64)
+});
+if let Some(zone) = pin.component_of::<Zone>(bin)? {
+    let cover = pin.produced::<ZoneCover>(&zone)?;
+}
+```
+
+A `ComponentRef<Zone>` carries the disclosure `owner()` and the least
+mobile member as its `label()`. The callback gets members in ascending
+entity ID order. An isolated mobile bin forms a singleton. A missing,
+undisclosed or prescribed bin has no component. Use the ordinary
+`produce_rows` registration to emit rows, and key a bin's persistent
+name by that bin if it should survive a change of label.
+
+For two-ended authored rows, list the row and its endpoint fields in
+`joined_by`. A third field can control participation. For example,
+
+```rust,ignore
+#[derive(WorthComponents)]
+#[worth(components = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
+        joined_by(TransferLane, Mount(Mount::A, Mount::B, Mount::ACTIVE)))]
+pub struct Island;
+```
+
+Both ends are `EntityRef<Bin>` or `Option<EntityRef<Bin>>`. An empty end
+denotes world. The row and its live ends must share a disclosure owner.
+Use open fields and required booleans for the flags. A suppressed link,
+a world end or a grounded bin cannot bridge two mobile islands. Making a
+grounded bin mobile reconsiders its unchanged links in that same commit.
+The [stockroom zones](../crates/worth-query-host/tests/suite/stockroom/zones.rs)
+exercise these declarations, branch merging and name handoff.
+
 ### Give produced rows stable keys
 
 Declare a `WorthKey` and the exact owner field for each output. For an
@@ -2813,6 +2863,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   one snapshot. With a new pin, a sort-key edit can move a row across the
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
+- **Installed questions.** Register a reusable fresh producer with
+  `builder.recipe::<W>(...)` and call `pin.ask::<W>(question)?`.
+  Use `home.ask_persisted::<W>(&pin, question)?` for durable reuse.
+  See [installed questions](memoization.md#installed-questions) for
+  ordered child validation and domain refusals.
 - **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
@@ -3159,14 +3214,13 @@ reads belong to the installed-question integration.
 
 ### Read an account's pocket in cents
 
-For a bank program with an `Account` owner, put `Allocation` in the program's
-entities and `ByPocket` in its indexes. The owner reference is immutable.
-All three fields must be open, single-valued stored fields. A required
-producer can emit the entire child entity through `produce_rows` with
-the same disclosure owner by declaring `via = account` and an emission key. Its replacements and retractions update the
-same index. Individual formula or derived fields and raw relation edges
-cannot supply these group inputs. Bucket and
-amount are exactly `i64`. Pick one fixed unit for the amount field.
+Declare the co-disclosed child in `entities` and the reduction in
+`reductions`. Keys and ordering fields must be open. Leaves can include
+protected local scalar fields. When a reader lacks the owner or any
+required field, the reduction withholds the entire answer before checking
+for members. A required producer can emit the child using `produce_rows`
+with the same disclosure owner and an emission key. Replacements and
+retractions update the same tree.
 
 ```rust
 #[derive(WorthSchema)]
@@ -3177,23 +3231,34 @@ pub struct Allocation {
     pub usd_cents: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation,
-        group_sum(account, pocket, usd_cents), unit = "bank.usd_cent")]
+#[derive(WorthGroup)]
+#[worth(group = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "bank.usd_cent")]
+pub struct Cents(pub i64);
+
+#[derive(WorthReduction)]
+#[worth(reduction = "bank.by_pocket", group = Pockets,
+        leaf(Allocation::USD_CENTS), summary = ExactSum<Cents>)]
 pub struct ByPocket;
 
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
-    -> Result<(u64, i128), worth_query_host::Error>
+    -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    let total = session.pin()?.group_total::<ByPocket>(account, 7)?;
-    Ok((total.count(), total.sum()))
+    session.pin()?.reduced::<ByPocket>(&Pockets::of(account, (7,)))
 }
 ```
 
-A zero-cent allocation counts as a member. An empty pocket of a visible
-account returns `(0, 0)`. A missing or hidden account gives `NotFound`.
-The class must disclose every allocation with its account. For a selection
-that can hide individual members, use a disclosed query instead.
+A zero-cent allocation counts as a member. A complete empty pocket has
+`total() == Some((0, 0))`. A missing or hidden owner gives
+`Reduced::Undisclosed`. To fold in posting order, add
+`ordered_by = Allocation::POSTED` for a stored posting field. Ties use the
+immutable member id. A custom summary implements `ReductionLeaf<T>` for
+one field or the corresponding tuple for several fields. Declare
+`reductions(ByPocket)` on a required producer to use
+`reads.reduced::<ByPocket>(&at)?` and inherit the leaf disclosure policy.
 
 A pin acquired at the head retains its original cents across a price or
 pocket edit. Membership changes, a rewind (even undo followed by redo),
@@ -3203,12 +3268,12 @@ Never substitute today's balance for an unavailable historical one.
 
 ### Keep every pocket nonnegative
 
-Add the floor to the program’s existing rules list. The index must be a
-declared `group_sum` over the same co-disclosed class.
+Add the floor to the program’s existing rules list. Use an open signed
+reduction over one i64 bucket and one i64 amount, with no order fields.
 
 ```rust
 // Inside worth_program!
-indexes: [ByPocket],
+reductions: [ByPocket],
 rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
 ```
 
@@ -3263,11 +3328,11 @@ fn withdraw(
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<Teller, _, Withdrawal>(
         Run::Keyed { key, request }, account.id(), None, |w| {
-            if w.group_total::<ByPocket>(account, 7)?.sum() < 60 {
+            if w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1 < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.group_total::<ByPocket>(account, 7)?.sum())
+            Ok(w.reduced::<ByPocket>(&Pockets::of(account, (7,)))?.1)
         },
     )
 }
@@ -4013,8 +4078,11 @@ The Home owner calls `home.fork_feature(&session, "design")?` and
 `session.branches().switch(branch)?` before the normal enqueue action.
 The source must permit the fork and already support dispatch. Give this
 authority only to a branch trusted with external effects and shared keyed
-records. Ordinary forks remain previews. Job identity is per branch,
-kind and input. Use `JobId::of::<J>(branch, &input)?` for lookup.
+records. Ordinary forks remain previews. Job identity binds the branch, kind and asking row.
+Keep the ID returned by enqueue. Asking again creates a fresh ID even for
+equal input. Use `jobs.status(&viewer, job)?` and `jobs.watch(job, &viewer,
+wake)?` as the requester with current read and entry rights on the origin.
+Other viewers receive `UnknownJob` for either operation.
 
 The worker's agent needs `Enter` and `Read` on that branch for the job's
 purpose. The signed lease exposes `origin()`. Direct admission writes
@@ -4041,12 +4109,12 @@ let source = worth_query_host::EffectField::new(document, Document::DATA);
 let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
 ```
 
-Keep the returned job ID. It commits to the ordered fields and their content
-digests. Replacing an attachment changes the ID for a new request. Retries
-of the original job keep the original bytes. Enqueue requires the requester
-and the agent acting for the job's purpose to see the source. Clearing the
-field leaves the original bytes available to the job. Deleting the source
-row or withdrawing access stops subsequent reads.
+The requester and the agent acting for the job's purpose must both see
+the source. Changing or clearing a bound field retires the request even
+if you restore its original bytes. Workers receive `JobEnded` on a
+withdrawn question. Direct admission checks the origin through publication.
+Landing a staged result checks both origin history and the resolved merge
+under current authority, even after the worker lease expires.
 
 The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
 to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and
@@ -4104,24 +4172,58 @@ For a packed output family, set `JobLimits::family` to
 The lease signs these logical ceilings. Allow for framing separately in
 `max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
 `(1 << 30) + 65536` wire bytes fit 256 full 4 MiB parts in groups of 15.
-One pack takes one upload slot. Use `worth_jobs::pack_v1` with strictly
-increasing `u64` keys and send the resulting bytes through the usual
-`upload` call or blob route. Return each pack's `JobBlob` exactly once.
+One pack takes one upload slot. Count the encoded column, including its
+type framing, against the logical limit.
 
-Store a `FamilyManifest` on the owner and implement `FamilyPart` on its
-`disclosed_with` class child with an optional typed blob slot. In the
-admission callback call `tickets.publish_family::<Tile, 2, _, _>(draft,
-&output.packs, &expected_keys, make_owner)?`, where 2 is the payload
-field index. Derive the ordered expected keys from the trusted question.
-The owner supplies the only standing decision. Read its manifest entries
-for metadata, call `worth_jobs::open_part::<Tile, 2, _>(&pin, owner, key)?`
-for a single payload, and use `require_family` before relying on the
-entire result. These checks concern the selected snapshot. The schema
-owns domain decoding and validity. After retirement, `release_parts`
-clears selected slots and preserves their identities. Existing history
-and reader pins continue to retain the corresponding bytes.
+Declare a class root and its typed parts with `WorthSchema`.
 
-Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+```rust,ignore
+#[derive(WorthSchema)]
+#[worth(entity = "solver.field", family = Tile)]
+pub struct Field {
+    pub manifest: FamilyManifest,
+    pub active: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "solver.tile", part_of = Field, key(step, region))]
+pub struct Tile {
+    pub owner: EntityRef<Field>,
+    pub step: u32,
+    pub region: u32,
+    pub nodes: u64,
+    #[worth(payload)]
+    pub data: Option<BlobField<StressField>>,
+}
+```
+
+Implement `worth_jobs::FamilyJob` for the job with `type Answer = Field`.
+The admission action declares writes to `JobRun`, `Field` and `Tile`.
+Derive `scope` and the sorted `layout` of `((step, region), (nodes,))` entries
+from the dispatched input. The `answer` function receives that input,
+the worker's output and the sealed manifest. Return the active owner with
+that manifest. A scalar key can be a `u32` or `u64`. A pair uses two `u32`
+fields in declaration order within `key(...)`.
+
+Workers call `Parts::<Field>::pack(&[((step, region), payload)])?` for
+each sorted group of up to 256 entries. Upload through the ordinary job
+blob route and include every returned handle once. Finish locally with
+`jobs.complete_with::<Solve>(token, &output, Parts::new(handles))?`.
+For remote workers use `Parts::<Field>::new(handles).encode::<Solve>(&output)?`
+as the completion output and mount
+`jobs.completions().family::<Solve>()?.mount(&mut router)?`.
+
+Import `worth_jobs::ReadPin` on a pin or shown review. Use
+`pin.parts::<Tile>(owner, (step, 0)..=(step, u32::MAX))?` for metadata
+and `pin.part::<Tile>(owner, (step, region))?` to decode one payload.
+Call `require_family(&pin, owner)?` before relying on the entire result.
+Use `draft.retire_family(owner)?` to retire the owner and its parts together.
+Keep selected payloads for `historical_part::<Tile>` inspection. Optional
+slots allow `release_parts(draft, owner, &keys)?` in sorted key order.
+The directory retains their identities. Earlier pins and retained history
+continue to hold the corresponding bytes.
+
+For ordinary jobs mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
 Before starting the server, set `HttpLimits::max_body_bytes` to at least
 `router.required_body_bytes()`. Startup rejects smaller budgets. This
 includes 8194 bytes of framing for the largest upload and a separate

@@ -16,8 +16,12 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
         },
         SystemCluster::Groups => match fields.fields()? {
             []
-            | [Value::Entity(_), Value::Bytes(_)]
+            | [Value::Entity(_), Value::Bytes(_) | Value::Entity(_)]
             | [Value::Entity(_), Value::UInt(1..), Value::Bytes(_)] => Ok(()),
+            // A weak endpoint keeps its ID even when absent. Only false denotes world.
+            [Value::Entity(_) | Value::Bool(false), Value::Entity(_) | Value::Bool(false), Value::Bool(_)] => {
+                Ok(())
+            }
             _ => Err(Error::Corrupt("group occupancy posting")),
         },
         SystemCluster::RankValidity => match fields.fields()? {

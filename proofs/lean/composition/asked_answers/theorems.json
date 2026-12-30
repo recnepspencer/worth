@@ -1,0 +1,7 @@
+{
+  "imports": ["AskedAnswers"],
+  "theorems": [
+    {"name":"AskedAnswers.reopened_release_refines","type":"open AskedAnswers ChildCutoff in ∀ row now run xs value, Clean xs → reopen row now run xs = some value → row.layout = 7 ∧ row.childBatch ≤ row.parentBatch ∧ row.direct = true ∧ row.current = true ∧ now < row.deadline ∧ value = run (xs.map Edge.now)"},
+    {"name":"AskedAnswers.reopen_vector","type":"open AskedAnswers in reopenCases.map result = [0,0,1]"}
+  ]
+}

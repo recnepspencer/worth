@@ -1,0 +1,12 @@
+{
+  "vars": ["s"],
+  "states": [
+    {},
+    { "op": "cycle", "runs": 1, "value": -1, "staged": 0, "refused": true },
+    { "op": "stop", "runs": 2, "value": -1, "staged": 0, "refused": true },
+    { "op": "save", "runs": 3, "value": 0, "staged": 0, "refused": false },
+    { "op": "save", "runs": 0, "value": 0, "staged": 0, "refused": false },
+    { "op": "inside", "runs": 1, "value": 0, "staged": 0, "refused": false },
+    { "op": "cross", "runs": 3, "value": 1, "staged": 0, "refused": false }
+  ]
+}

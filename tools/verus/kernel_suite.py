@@ -40,18 +40,19 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 
 # name -> (kernel root file, exact verified count)
 KERNELS: dict[str, tuple[str, int]] = {
-    "exact_sum": ("crates/worth-value/src/summary/exact_sum/mod.rs", 7),
+    "exact_sum": ("crates/worth-value/src/summary/exact_sum/mod.rs", 8),
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
     "merge": ("crates/worth-merge/src/lib.rs", 121),
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 47),
     "store": ("crates/worth-store/src/kernel/mod.rs", 76),
-    "relational": ("crates/worth-relational/src/kernel/mod.rs", 116),
+    "relational": ("crates/worth-relational/src/kernel/mod.rs", 119),
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 24),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 54),
-    "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 6),
-    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 7),
+    "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 9),
+    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 11),
+    "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 5),
 }
 
 # The mutants live beside this suite; it runs as a script and is loaded by

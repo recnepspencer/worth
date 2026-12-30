@@ -30,7 +30,12 @@ mod effects;
 mod error;
 mod git;
 mod indexes;
+#[macro_use]
 mod kernel;
+
+#[path = "kernel/job_admission.rs"]
+mod job_admission;
+pub use job_admission::{job_access, job_admission, job_disclosure, job_identity, JobDecision};
 mod leases;
 mod lifecycle;
 mod memo;
@@ -57,7 +62,7 @@ pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
-pub use components::{ComponentEdge, ComponentEdit, ComponentLink, ComponentRepair, Components};
+
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
@@ -88,15 +93,16 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, CheckReads, DependencyStep, DerivedDecl, DerivedOutput, DerivedReads,
-    EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding,
-    GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField,
-    ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs,
-    PathInputs, PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
-    SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
-    MAX_FOLLOW_NODES,
+    ChangedRow, CheckReads, ComponentInputs, DependencyStep, DerivedDecl, DerivedOutput,
+    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl,
+    GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl,
+    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, LinkInputs, LinkedInput,
+    LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem,
+    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
+    TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
+pub use schema::{ReductionPlan, ReductionSource};
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
@@ -114,9 +120,9 @@ pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, keep_spills, lanes_of,
     moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
     splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
-    Destination, Expectation, GateFence, LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends,
-    Prepared, PreparedLog, RefOp, Rehearsal, Remap, ReplayReview, RootDelta, SnapshotPin,
-    SnapshotPins, Staged, Step, Validity,
+    Destination, EffectFence, EffectQuestion, Expectation, GateFence, LogPosition, LoggedDelta,
+    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Rehearsal, Remap, ReplayReview,
+    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -154,8 +160,8 @@ pub use lifecycle::{
     WriteRecordsOp,
 };
 pub use memo::{
-    memo_metadata, memo_row, memo_standing, MemoCursor, MemoMetadata, MemoRetired, MemoStanding,
-    MemoSweep, MemoSweepLimits, MemoWitness,
+    memo_metadata, memo_row, memo_standing, DirectDisclosure, MemoCursor, MemoMetadata,
+    MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits, MemoWitness,
 };
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};

@@ -179,7 +179,6 @@ pub(super) fn load_base(
         return Err(Error::Corrupt("checkpoint cut mismatch"));
     }
     let (root, floor) = opened.into_root(&pages, home);
-    let entries = pages.finish_inspection(limits.max_entries)?;
     if floor != cut.authority_floor
         || root.incarnation.get() != cut.incarnation
         || durable_main(&root)? != cut.main
@@ -191,6 +190,9 @@ pub(super) fn load_base(
         return Err(Error::Corrupt("checkpoint retained blobs"));
     }
     check_structure(&root, schema, &reach, base.blobs())?;
+    // Reduction roots acquire their concrete summary codec in check_slots.
+    // Keep the audit active through that schema-bound traversal.
+    let entries = pages.finish_inspection(limits.max_entries)?;
     let report = CheckpointReport {
         cut,
         pages: base.page_count(),

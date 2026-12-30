@@ -48,7 +48,7 @@ pub(super) fn lower_rule(
             let Some(super::LoweredIndex {
                 table,
                 plan:
-                    super::IndexPlan::GroupSum {
+                    super::IndexPlan::Reduction {
                         aspect,
                         owner: class,
                         ..

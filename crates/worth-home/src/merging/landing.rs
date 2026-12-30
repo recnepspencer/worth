@@ -36,7 +36,10 @@ impl Home {
             None => options.actor.map(Reader::new),
         };
         let mut edits = edits.filter(|e| {
-            !e.edits.is_empty() || !e.expected.is_empty() || !e.commit_writes.is_empty()
+            !e.effects.is_empty()
+                || !e.edits.is_empty()
+                || !e.expected.is_empty()
+                || !e.commit_writes.is_empty()
         });
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;

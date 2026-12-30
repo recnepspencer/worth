@@ -1,8 +1,8 @@
 //! Handwritten declarations pass through the same shape and class checks,
 //! and a floor's group owner is the program's own declaration of it.
 use worth_query_decl::{
-    Counter, EntityRef, GroupIndex, IndexDecl, IndexKind, ProgramDecl, ProgramParts, RuleDecl,
-    WorthEntity, WorthIndex, WorthSchema,
+    Counter, EntityRef, ProgramDecl, ProgramParts, ReductionDecl, RuleDecl, WorthEntity,
+    WorthGroup, WorthReduction, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -28,101 +28,51 @@ pub struct Entry {
     pub formula: i64,
 }
 
-const fn index(
-    name: &'static str,
-    owner: u16,
-    bucket: u16,
-    amount: u16,
-    unit: &'static str,
-) -> IndexDecl {
-    IndexDecl::new(
-        name,
-        "bank.entry",
-        IndexKind::GroupSum {
-            owner,
-            bucket,
-            amount,
-            unit,
-        },
-    )
-}
+#[derive(WorthGroup)]
+#[worth(group="bank.pockets",groups(Entry by (Entry::POCKET)))]
+pub struct Pockets;
 
-fn assemble(indexes: &'static [IndexDecl]) -> Result<ProgramDecl, worth_query_decl::Error> {
-    floored(indexes, &[])
-}
+#[derive(WorthReduction)]
+#[worth(reduction="bank.total",group=Pockets,leaf(Entry::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+pub struct Total;
 
-fn floored(
-    indexes: &'static [IndexDecl],
+#[derive(WorthReduction)]
+#[worth(reduction="bank.private",group=Pockets,leaf(Entry::PRIVATE),summary=worth_query_decl::ExactSum<i64>)]
+pub struct Private;
+
+fn assemble(
+    reductions: &'static [ReductionDecl],
     rules: &'static [RuleDecl],
 ) -> Result<ProgramDecl, worth_query_decl::Error> {
     let parts = ProgramParts::new()
         .entities(&[Account::ENTITY, Entry::ENTITY])
-        .indexes(indexes)
+        .reductions(reductions)
         .rules(rules);
     ProgramDecl::assemble("bank", 1, &parts)
 }
 
-/// `bank.account` with its number declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account", unique(number))]
-pub struct TwinAccount {
-    pub number: i64,
-}
-
-const POCKETS: IndexDecl = index("bank.pockets", 0, 1, 2, "bank.cent");
-
-/// The pockets of each account, grouped by the declared account.
-pub struct Pockets;
-impl WorthIndex for Pockets {
-    type On = Entry;
-    const INDEX: IndexDecl = POCKETS;
-}
-impl GroupIndex for Pockets {
-    type Owner = Account;
-}
-
-/// The same index, grouped by the twin account.
-pub struct TwinPockets;
-impl WorthIndex for TwinPockets {
-    type On = Entry;
-    const INDEX: IndexDecl = POCKETS;
-}
-impl GroupIndex for TwinPockets {
-    type Owner = TwinAccount;
-}
-
+const TOTAL: ReductionDecl = ReductionDecl::of::<Total>();
 #[test]
-fn a_floor_grouped_by_a_twin_owner_is_refused_at_assembly() {
-    const FLOOR: &[RuleDecl] = &[RuleDecl::nonnegative::<Pockets>("bank.floor")];
-    const TWIN_FLOOR: &[RuleDecl] = &[RuleDecl::nonnegative::<TwinPockets>("bank.floor")];
-    assert_eq!(TwinAccount::ENTITY.table(), Account::ENTITY.table());
-    assert_ne!(TwinAccount::ENTITY, Account::ENTITY);
-    floored(&[POCKETS], FLOOR).unwrap();
-    let refused = floored(&[POCKETS], TWIN_FLOOR).unwrap_err().to_string();
-    assert!(refused.contains("bank.floor"), "{refused}");
-    assert!(refused.contains("foreign group class"), "{refused}");
+fn floor_requires_its_declared_reduction() {
+    const FLOOR: &[RuleDecl] = &[RuleDecl::nonnegative::<Total>("bank.floor")];
+    assemble(&[TOTAL], FLOOR).unwrap();
+    assert!(assemble(&[], FLOOR).is_err());
 }
-
 #[test]
-fn class_link_numeric_width_and_unit_are_checked_even_without_a_derive() {
-    const VALID: IndexDecl = index("bank.sum", 0, 1, 2, "bank.cent");
-    assert!(!VALID.kind().is_multikey());
-    assert_eq!(VALID.open_leading_key(Entry::ENTITY.field_decls()), None);
-    assemble(&[VALID]).unwrap();
-    const INVALID: &[IndexDecl] = &[
-        index("bank.owner", 3, 1, 2, "bank.cent"),
-        index("bank.alias", 0, 1, 1, "bank.cent"),
-        index("bank.narrow", 0, 1, 4, "bank.cent"),
-        index("bank.missing", 0, 5, 2, "bank.cent"),
-        index("bank.private", 0, 1, 6, "bank.cent"),
-        index("bank.counter", 0, 7, 2, "bank.cent"),
-        index("bank.formula", 0, 1, 8, "bank.cent"),
-        index("bank.unit", 0, 1, 2, ""),
-        index("bank.ordinal", 0, 1, 99, "bank.cent"),
-    ];
+fn protected_scalar_is_valid_but_foreign_optional_and_derived_inputs_are_not() {
+    const VALID: &[ReductionDecl] = &[TOTAL, ReductionDecl::of::<Private>()];
+    assemble(VALID, &[]).unwrap();
+    const INVALID: &[ReductionDecl] = &{
+        let mut cases = [TOTAL; 6];
+        cases[0].via = 3;
+        cases[1].keys = &[6];
+        cases[2].leaf = &[5];
+        cases[3].leaf = &[7];
+        cases[4].leaf = &[8];
+        cases[5].leaf = &[99];
+        cases
+    };
     for bad in INVALID {
-        assert!(assemble(std::slice::from_ref(bad)).is_err(), "{bad:?}");
+        assert!(assemble(std::slice::from_ref(bad), &[]).is_err(), "{bad:?}");
     }
-    const OTHER: IndexDecl = index("bank.other", 0, 1, 2, "bank.dollar");
-    assert!(assemble(&[VALID, OTHER]).is_err());
 }

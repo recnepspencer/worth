@@ -194,7 +194,7 @@ impl Joined {
             IndexPlan::Ordered { fields, .. } => {
                 (None, fields.iter().map(|&at| usize::from(at)).collect())
             }
-            IndexPlan::GroupSum { .. }
+            IndexPlan::Reduction { .. }
             | IndexPlan::Interval { .. }
             | IndexPlan::Text { .. }
             | IndexPlan::Postings { .. } => (None, Vec::new()),

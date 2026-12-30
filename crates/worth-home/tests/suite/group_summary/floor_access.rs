@@ -141,7 +141,7 @@ const CLUSTER: u64 = 7;
 fn named_hold() -> (Home, EntityId, EntityId, EntityName) {
     let schema = builder()
         .naming(NamingScheme::new(NAMES))
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .invariant(InvariantDecl::nonnegative("bank.pocket_floor", CELL, SUM))
         .build()
         .unwrap();

@@ -11,9 +11,9 @@ Modeled Rust paths
   Omitting a key breaks injectivity.
 * merge_coordinates, visible and rely (crates/worth-jobs/src/kernel/mod.rs)
   check exact sorted keys, attachment count and verified bytes. The early
-  publication mutant drops the attachment gate. open_part projects standing
+  publication mutant drops the attachment gate. ReadPin::part projects standing
   only from the owner. The independent verdict mutant judges by the child.
-* JobHost::complete_job (crates/worth-jobs/src/admit.rs) and quarantine
+* JobHost::admit_result (crates/worth-jobs/src/admit.rs) and quarantine
   (crates/worth-jobs/src/job_quarantine.rs) commit one draft on the branch
   selected by StagingQuarantine.landing. A governed Intakes::land
   (crates/worth-jobs/src/staging/land.rs) transfers that draft to the origin.
@@ -30,7 +30,7 @@ Assumptions and unmodeled Rust paths
 
 Rust witnesses:
   crates/worth-jobs/tests/suite/output_families/manifest.rs::lean_family_vector_matches_atomic_publication_membership_and_shared_retirement
-  crates/worth-jobs/tests/suite/output_families.rs::every_publication_write_wal_append_and_sync_recovers_zero_or_all
+  courts/dst-court/tests/suite/job_admission_dst/output_families.rs::every_upload_and_publication_cut_recovers_complete_or_empty_and_collects_orphans
   crates/worth-jobs/tests/suite/output_families.rs::staged_limits_apply_after_unpack_and_survive_landing
 -/
 import StagingQuarantine

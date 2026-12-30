@@ -16,7 +16,7 @@ fn rule() -> InvariantDecl {
 
 pub(crate) fn protected() -> Schema {
     builder()
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .program_transitions(Ability::Approve)
         .invariant(rule())
         .build()
@@ -70,30 +70,34 @@ fn floor_requires_one_installed_input_and_binds_its_sources_and_unit() {
         .build()
         .is_err());
     assert!(builder()
-        .index(measure("bank.cent"))
+        .reduction(measure("bank.cent"))
         .invariant(InvariantDecl::nonnegative("foreign", SHEET, SUM))
         .build()
         .is_err());
     let second = SchemaAspectId::new(24);
-    let measured = || builder().index(measure("bank.cent")).invariant(rule());
+    let measured = || builder().reduction(measure("bank.cent")).invariant(rule());
     assert!(measured().invariant(rule()).build().is_err());
     assert!(measured()
-        .index(IndexDecl::GroupSum {
-            aspect: second,
-            sources: [OWNER, BUCKET, PRICE],
-            unit: "bank.cent"
-        })
+        .reduction(worth_relational::ReductionPlan::new::<super::Amount>(
+            second,
+            "bank.cent",
+            vec![OWNER, BUCKET, PRICE],
+            1,
+            0
+        ))
         .invariant(InvariantDecl::nonnegative("again", CELL, second))
         .build()
         .is_err());
     let digest = protected().invariant_digest();
     for (amount, unit) in [(PRICE, "bank.dollar"), (MEMO, "bank.cent")] {
         let schema = builder()
-            .index(IndexDecl::GroupSum {
-                aspect: SUM,
-                sources: [OWNER, BUCKET, amount],
+            .reduction(worth_relational::ReductionPlan::new::<super::Amount>(
+                SUM,
                 unit,
-            })
+                vec![OWNER, BUCKET, amount],
+                1,
+                0,
+            ))
             .invariant(rule())
             .build()
             .unwrap();

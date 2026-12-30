@@ -1,6 +1,7 @@
 //! Metered binary uploads under the current lease.
 use crate::family::Pack;
-use crate::record::uploads::{Charge, Upload};
+use crate::record::uploads::Charge;
+use crate::uploads::Upload;
 use crate::JobLimits;
 use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;

@@ -70,3 +70,65 @@ impl super::ConfinedCore<'_> {
         })
     }
 }
+
+impl<P> Confined<'_, P> {
+    /// Record only the owner until disclosure admits the entire group.
+    pub fn reduced<R: worth_query_decl::WorthReduction>(
+        &self,
+        at: &worth_query_decl::GroupRef<R::Group>,
+    ) -> Result<worth_value::Reduced<R::Summary>, Error>
+    where
+        P: Declares<worth_query_decl::Reduction, R>,
+    {
+        use worth_relational::{FieldSelection, RecordedRead};
+        let inner = &self.inner;
+        inner.call.read(|| {
+            let decl = worth_query_decl::ReductionDecl::of::<R>();
+            let owner = at.owner().id();
+            let explicit = inner.reductions.contains(&decl);
+            let row = if explicit {
+                decl.owner.name()
+            } else {
+                decl.row.name()
+            };
+            inner.admit_source(
+                row,
+                inner.fields.is_none()
+                    && (inner.dynamic
+                        || inner.queries
+                        || inner
+                            .rows
+                            .is_none_or(|ids| ids.binary_search(&owner).is_ok()))
+                    && (explicit || inner.reads.contains(&row)),
+            )?;
+            let pin = inner.snapshot.pinned()?;
+            inner.call.evidence.borrow_mut().observe(
+                pin,
+                RecordedRead::Row {
+                    row: owner,
+                    aspects: FieldSelection::Fields(Default::default()),
+                },
+            );
+            let result = inner.snapshot.reduced::<R>(at)?;
+            if matches!(&result, worth_value::Reduced::Complete(_)) {
+                let table = decl.row.table();
+                let layout = pin.core.lowered.layout(table)?;
+                let columns = std::iter::once(&decl.via)
+                    .chain(decl.keys)
+                    .chain(decl.order)
+                    .chain(decl.leaf)
+                    .map(|&i| layout.aspect_of(usize::from(i)))
+                    .collect::<Result<_, _>>()?;
+                inner.call.evidence.borrow_mut().observe(
+                    pin,
+                    RecordedRead::Table {
+                        table,
+                        aspects: FieldSelection::Fields(columns),
+                        outputs: Default::default(),
+                    },
+                );
+            }
+            Ok(result)
+        })
+    }
+}

@@ -40,6 +40,25 @@ pub(crate) struct Scan {
 }
 
 impl DerivedState {
+    /// Retained selections can have a live graph without a paged head.
+    pub(crate) fn visit_reads(
+        &self,
+        target: Target,
+        mut visit: impl FnMut(&Read) -> Result<(), crate::Error>,
+    ) -> Result<(), crate::Error> {
+        let node = self
+            .node_of(target)
+            .ok_or(crate::Error::Corrupt("missing settled reader"))?;
+        for read in self.graph.recorded_reads(node).map_err(super::signal)? {
+            visit(
+                &self
+                    .recorded(&read)
+                    .ok_or(crate::Error::Corrupt("missing settled input"))?,
+            )?;
+        }
+        Ok(())
+    }
+
     /// `read` for a record, unless it is of an output no target keeps.
     pub(super) fn recorded(&self, read: &SettledRead<RowKey, RowRegions>) -> Option<Read> {
         match read {

@@ -88,7 +88,7 @@ impl Shopfront {
         };
         while !self.leases.is_empty() {
             let stale = self.leases.swap_remove(rng.index(self.leases.len()));
-            assert!(matches!(complete(&stale), Err(Error::RefusedAuthority)));
+            assert!(matches!(complete(&stale), Err(Error::JobEnded)));
         }
         assert!(self.mirrors().expect("no stale landing").is_empty());
         complete(&live).expect("current landing");

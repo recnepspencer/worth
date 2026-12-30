@@ -1,14 +1,15 @@
 //! Collect stage deltas once. Membership follows the same predecessor
 //! masks and unresolved name pools as the ready frontier.
 use super::{OrderedReady, Pending, Stages, Tx};
+use crate::commit::emissions::groups::Delta;
 use crate::Error;
-use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use std::collections::BTreeMap;
+use worth_id::SchemaAspectId;
 
 #[derive(Default)]
 pub(super) struct Groups {
     seen: usize,
-    pending: BTreeMap<SchemaAspectId, BTreeSet<EntityId>>,
+    pending: BTreeMap<SchemaAspectId, Delta>,
 }
 
 impl Groups {
@@ -31,10 +32,7 @@ impl Groups {
                 if g.relevant(change.key)
                     && change.before.as_ref().map(|b| b.cell()) != change.after.as_ref()
                 {
-                    self.pending
-                        .entry(g.output)
-                        .or_default()
-                        .insert(change.key.entity());
+                    self.pending.entry(g.output).or_default().record(change);
                 }
             }
         }

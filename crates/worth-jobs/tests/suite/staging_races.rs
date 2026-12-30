@@ -153,7 +153,7 @@ fn a_delegation_revoked_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let (answer, runs) = racing::<Import>(&s, &lease, 1, || {
         Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?)
     })?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(runs, 1, "the intake commit refused as it sealed");
     assert!(matches!(
         s.status(s.job(&lease)?)?,
@@ -176,7 +176,7 @@ fn a_grantor_suspended_mid_commit_refuses_the_job_and_retires_its_intake() -> Te
             1,
             || Ok(g.deactivate_principal(s.w.people.ana)?),
         )?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(runs, 1);
     assert_eq!(s.open(BULK)?, []);
     Ok(())
@@ -188,7 +188,7 @@ fn an_agent_deactivated_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let lease = s.imported::<Import>(&[1])?.remove(0);
     let g = s.w.home.governance();
     let (answer, _) = racing::<Import>(&s, &lease, 1, || Ok(g.deactivate_principal(s.importer)?))?;
-    assert!(matches!(answer, Err(Error::RefusedAuthority)), "{answer:?}");
+    assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(s.open(BULK)?, []);
     Ok(())
 }
@@ -302,7 +302,7 @@ fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
     ));
     assert!(matches!(
         s.complete::<Import>(&lease, 1),
-        Err(Error::RefusedAuthority)
+        Err(Error::JobEnded)
     ));
     assert_eq!(
         s.status(receipt.job)?,

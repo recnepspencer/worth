@@ -28,10 +28,10 @@ fn a_buyer_deactivated_mid_job_refuses_its_delegated_write_back() -> Test {
         .home()
         .governance()
         .deactivate_principal(w.buyer.principal)?;
-    assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 403);
+    assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);
     assert!(matches!(
-        w.desk.jobs().status(job)?,
-        JobStatus::RefusedAuthority { .. }
+        w.desk.jobs().status(&w.buyer_session()?, job),
+        Err(worth_jobs::Error::UnknownJob)
     ));
     assert_eq!(as_lead(&w)?, (ERP_SUBMITTED, 0));
     Ok(())
@@ -52,9 +52,9 @@ fn a_delegation_lands_while_it_stands_and_is_refused_once_revoked() -> Test {
         return Err("a delegation".into());
     };
     w.desk.home().governance().revoke(target, grant)?;
-    assert_eq!(w.complete(&lease, ORDER + 1, 7002)?.status, 403);
+    assert_eq!(w.complete(&lease, ORDER + 1, 7002)?.status, 409);
     assert!(matches!(
-        w.desk.jobs().status(next)?,
+        w.desk.jobs().status(&w.buyer_session()?, next)?,
         JobStatus::RefusedAuthority { .. }
     ));
     let order = w.order(ORDER + 1)?;

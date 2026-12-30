@@ -1,0 +1,9 @@
+mod draft_group_read;
+use draft_group_read::*;
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_amount",groups(Allocation by (Allocation::AMOUNT)))]
+struct Other;
+fn wrong(pin:&worth_query_host::PinnedSnapshot<Bank>,owner:worth_query_decl::EntityRef<Account>){
+    let _ = pin.reduced::<ByPocket>(&Other::of(owner,(7,)));
+}
+fn main() {}

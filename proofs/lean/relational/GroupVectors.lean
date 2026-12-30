@@ -4,7 +4,7 @@ and admitted_pin. The signed lists below are also read by worth-relational
 crates/worth-home/tests/suite/formal_vectors/groups.rs. Each pair is count then
 sum. Negative counts encode a refusal and cannot alias any successful result.
 Modeled Rust paths: Home::act (birth, delete, reprice and move), Tx::move_scope,
-Home::checkpoint, Home::open and ReadView::group_total. A restored checkpoint
+Home::checkpoint, Home::open and ReadView::reduced. A restored checkpoint
 is followed by the same feed transition as a live write.
 Assumptions: GroupSum and GroupPin premises. Ids and scopes name corresponding
 fixture identities, including both sides of a retained read. The split shape

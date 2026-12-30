@@ -21,6 +21,10 @@ pub trait WorthSummary: WorthBinaryValue + Clone + Eq + Send + Sync + 'static {
     fn combine(&self, later: &Self) -> Self;
     /// Three to sixteen witnesses including extremes and ties.
     fn samples() -> Vec<Self>;
+    /// Cross-check redundant counts in a persisted subtree.
+    fn valid_length(&self, _members: u64) -> bool {
+        true
+    }
 }
 
 /// The largest permitted summary payload, in bytes.
@@ -92,6 +96,9 @@ impl<Unit: WorthBinaryValue> WorthBinaryValue for ExactSum<Unit> {
 
 impl<Unit: WorthBinaryValue + 'static> WorthSummary for ExactSum<Unit> {
     const MAX_WIRE_BYTES: usize = 1 + 8 + 16;
+    fn valid_length(&self, members: u64) -> bool {
+        self.total().is_some_and(|(n, _)| n == members)
+    }
 
     fn empty() -> Self {
         Self(exact_sum::empty(), PhantomData)

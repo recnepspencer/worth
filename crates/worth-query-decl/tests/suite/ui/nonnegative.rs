@@ -12,8 +12,12 @@ pub struct Allocation {
     pub amount: i64,
 }
 
-#[derive(WorthManagedIndex)]
-#[worth(index = "bank.by_pocket", on = Allocation, group_sum(account, pocket, amount), unit = "bank.cent")]
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+pub struct Pockets;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 #[derive(WorthManagedIndex)]
@@ -30,3 +34,13 @@ worth_program! {
 }
 
 fn main() {}
+
+#[derive(worth_query_decl::WorthGroup)]
+#[worth(group="bank.pairs",groups(Allocation by (Allocation::POCKET, Allocation::AMOUNT)))]
+pub struct Pairs;
+
+#[derive(worth_query_decl::WorthReduction)]
+#[worth(reduction="bank.by_pair",group=Pairs,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+pub struct ByPair;
+
+const _: worth_query_decl::RuleDecl = worth_query_decl::RuleDecl::nonnegative::<ByPair>("bank.pair_floor");

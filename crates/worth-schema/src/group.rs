@@ -1,81 +1,49 @@
 //! Rules for measured projections and their authored inputs.
-use crate::{AspectDecl, CoDisclosure, Error, IndexDecl, MergeLaw};
+use crate::{AspectDecl, CoDisclosure, Error, MergeLaw};
 use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-/// The inputs and disclosure owner bound to a measured output.
-// v2-guard: plain-data
-pub struct GroupProjection {
-    pub aspect: SchemaAspectId,
-    pub sources: [SchemaAspectId; 3],
-    pub owner: TableId,
-}
-
-/// Reserve a measured output using the slot and sources of the same declaration.
+/// Reserve a private projection. Every cell inherits the strictest source policy.
 pub fn install_group(
     slot: usize,
-    indexes: &[IndexDecl],
+    aspect: SchemaAspectId,
+    sources: &[SchemaAspectId],
+    open_prefix: usize,
     aspects: &mut BTreeMap<SchemaAspectId, AspectDecl>,
     classes: &mut CoDisclosure,
-    units: &mut BTreeMap<SchemaAspectId, &'static str>,
-    is_derived: &dyn Fn(SchemaAspectId) -> bool,
-) -> Result<Option<GroupProjection>, Error> {
-    let Some(IndexDecl::GroupSum {
-        aspect,
-        sources,
-        unit,
-    }) = indexes.get(slot).copied()
-    else {
-        return Ok(None);
-    };
-    let [reference, bucket, amount] = sources;
-    if reference == bucket
-        || reference == amount
-        || bucket == amount
-        || unit.is_empty()
-        || units
-            .insert(amount, unit)
-            .is_some_and(|other| other != unit)
-    {
-        return Err(Error::Schema(
-            "distinct group sources and a fixed unit required",
-        ));
-    }
+) -> Result<TableId, Error> {
+    let reference = *sources.first().ok_or(Error::Schema("missing owner"))?;
     let table = aspects
         .get(&reference)
         .ok_or(Error::UnknownAspect(reference))?
         .table();
     let owner = classes.bind_reference(table, reference)?;
-    for input in sources {
+    let mut policies = Vec::new();
+    for (i, &input) in sources.iter().enumerate() {
         let field = aspects.get(&input).ok_or(Error::UnknownAspect(input))?;
+        let [policy] = field.policies() else {
+            return Err(Error::Schema("expected scalar input"));
+        };
         if field.table() != table
-            || field.policies() != [FieldPolicy::Open]
+            || (i < open_prefix && *policy != FieldPolicy::Open)
             || matches!(field.merge(), MergeLaw::AdditiveSet | MergeLaw::DeltaSum)
             || !field.index_sources.is_empty()
-            || is_derived(input)
         {
-            return Err(Error::Schema(
-                "group sources are authored open scalar fields of one child",
-            ));
+            return Err(Error::Schema("expected local scalar inputs"));
         }
+        policies.push(*policy);
     }
-    if aspects.contains_key(&aspect)
-        || is_derived(aspect)
-        || indexes.iter().filter(|i| i.aspect() == aspect).count() != 1
-    {
+    let policy =
+        FieldPolicy::fed(policies).ok_or(Error::Schema("incompatible reduction policies"))?;
+    let mut output = AspectDecl::fields(aspect, table, &vec![policy; sources.len()])
+        .projected_from(sources.into(), None);
+    output.group_slot = Some(slot);
+    if aspects.insert(aspect, output).is_some() {
         return Err(Error::Schema("group output is reserved"));
     }
-    let mut output = AspectDecl::fields(aspect, table, &[FieldPolicy::Open; 3])
-        .projected_from(Box::new(sources), None);
-    output.group_slot = Some(slot);
-    aspects.insert(aspect, output);
-    Ok(Some(GroupProjection {
-        aspect,
-        sources,
-        owner,
-    }))
+    Ok(owner)
 }
 
 pub fn contribution(

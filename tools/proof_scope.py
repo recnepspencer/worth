@@ -114,6 +114,24 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-host/src/read/memo/predicates.rs",
     "crates/worth-query-host/tests/suite/answer_line.rs",
 )
+CUTOFF_INPUTS = (
+    "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/compute/mod.rs",
+    "crates/worth-query-host/src/read/memo/evidence.rs",
+    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/memo/cached.rs",
+    "crates/worth-relational/tests/suite/readings.rs",
+    "crates/worth-query-host/src/kernel/child_cutoff.rs",
+    "crates/worth-query-host/src/read/memo/asked",
+    "crates/worth-query-host/src/schema/recipe.rs",
+    "crates/worth-query-host/src/read/memo/persisted.rs",
+    "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/asked",
+    "crates/worth-query-host/tests/suite/witnessed_rows/memos.rs",
+    "crates/worth-relational/src/readings",
+    "crates/worth-relational/src/memo/stored.rs",
+)
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -148,6 +166,8 @@ COMPONENT_INPUTS = (
     "crates/worth-relational/tests/suite/components.rs",
 )
 GROUP_INPUTS = (
+    "crates/worth-query-host/tests/suite/stockroom/zones.rs",
+    "crates/worth-relational/src/commit/emissions/groups/components.rs",
     "crates/worth-macros/src/group.rs",
     "crates/worth-query-decl/src/group.rs",
     "crates/worth-query-host/tests/suite/stockroom/waves/",
@@ -234,7 +254,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
     "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "split-lineage"),
-    "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
+    "host": ("child-cutoff", "verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
     "store": "proofs/quint/store/check_models.py",
@@ -429,6 +449,9 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         "crates/worth-ptree/src/node.rs",
         "crates/worth-ptree/src/rebalance.rs",
         "crates/worth-query-decl/src/summary.rs",
+        "crates/worth-relational/src/schema/reduction.rs",
+        "crates/worth-macros/src/reduction.rs",
+        "crates/worth-query-decl/src/reduction.rs",
         "crates/worth-ptree/src/folded.rs",
         "crates/worth-value/src/summary.rs",
         "crates/worth-value/src/summary/exact_sum/",
@@ -441,7 +464,13 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     )):
         lean.append("relational")
     if ("composition/reduced_disclosure" not in lean
-            and "crates/worth-value/src/summary/reduced.rs" in changed):
+            and touches(changed, (
+                "crates/worth-value/src/summary/reduced.rs",
+                "crates/worth-value/src/summary/exact_sum/",
+                "crates/worth-relational/src/view/group.rs",
+                "crates/worth-query-host/src/disclose/pinned/group.rs",
+                "crates/worth-query-host/src/read/group.rs",
+            ))):
         lean.append("composition/reduced_disclosure")
     if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
         lean.append("HostSoundness")
@@ -482,11 +511,28 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational group-reads")
+    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/view/effect_line.rs",
+                         "crates/worth-relational/src/kernel/job_admission.rs")):
+        if "job_admission" not in verus:
+            verus.append("job_admission")
+        if "AdmissionSoundness" not in lean:
+            lean.append("AdmissionSoundness")
+            lean.sort()
+        if "jobs-external-admission" not in quint:
+            quint.append("jobs-external-admission")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational split-lineage")
+    if touches(changed, CUTOFF_INPUTS):
+        for project in ("HostSoundness", "composition/asked_answers"):
+            if project not in lean:
+                lean.append(project)
+        if "query_host" not in verus:
+            verus.append("query_host")
+        if "host" not in quint:
+            quint.append("host child-cutoff")
     return lean, verus, quint
 
 

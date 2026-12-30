@@ -9,8 +9,7 @@ use syn::{DeriveInput, Error, Ident, Path, Result};
 use crate::attr::{Attrs, Entry};
 use crate::fields::{constant, named_fields};
 
-const MANAGED: &str =
-    "index, on, ordered(..), interval(start, end), group_sum(owner, bucket, amount), unit";
+const MANAGED: &str = "index, on, ordered(..), interval(start, end)";
 const MULTIKEY: &str = "index, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
@@ -53,7 +52,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
     let (accepted, keys): (_, &[&str]) = if multikey {
         (MULTIKEY, &["spatial", "bm25", "each", "postings"])
     } else {
-        (MANAGED, &["ordered", "interval", "group_sum"])
+        (MANAGED, &["ordered", "interval"])
     };
     let extract = match attrs.take("extract")? {
         Some(entry) => {
@@ -91,36 +90,6 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                     return Err(Error::new(entry.span(), "computed postings name their extractor: add `extract = Extractor` (a WorthExtractor)"));
                 };
                 quote!(Postings { field: #field, extractor: #extractor })
-            }
-            ("group_sum", [owner, bucket, amount]) => {
-                let unit = attrs.name("unit", "acme.usd_cent")?;
-                let handles = entry
-                    .names()?
-                    .iter()
-                    .map(|path| {
-                        path.get_ident()
-                            .map(constant)
-                            .ok_or_else(|| Error::new_spanned(path, "name one field"))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let [via, key, value] = handles.as_slice() else {
-                    return Err(Error::new(entry.span(), "expected (owner, bucket, amount)"));
-                };
-                let ident = &input.ident;
-                companion = quote! {
-                    impl ::worth_query_decl::GroupIndex for #ident {
-                        type Owner = <#on as ::worth_query_decl::ClassChild>::Owner;
-                    }
-                    const _: ::worth_query_decl::FieldRef<#on, ::worth_query_decl::EntityRef<
-                        <#ident as ::worth_query_decl::GroupIndex>::Owner>,
-                        { <#on as ::worth_query_decl::ClassChild>::VIA }> = <#on>::#via;
-                    const _: ::worth_query_decl::FieldRef<#on, i64, { #bucket }> = <#on>::#key;
-                    const _: ::worth_query_decl::FieldRef<#on, i64, { #amount }> = <#on>::#value;
-                };
-                quote!(GroupSum { owner: #owner, bucket: #bucket, amount: #amount, unit: #unit })
-            }
-            ("group_sum", _) => {
-                return Err(Error::new(entry.span(), "expected (owner, bucket, amount)"))
             }
             ("interval", [start, end]) => quote!(Interval { start: #start, end: #end }),
             ("each", [field]) => {
@@ -165,7 +134,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             let other = if multikey {
                 "`spatial(field)`, `spatial(partition; field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`"
             } else {
-                "`ordered(field, ...)`, `interval(start, end)` or `group_sum(owner, bucket, amount)`"
+                "`ordered(field, ...)` or `interval(start, end)`"
             };
             let span = kinds
                 .get(1)

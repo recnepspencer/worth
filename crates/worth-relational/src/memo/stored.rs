@@ -20,14 +20,24 @@ impl MemoWitness {
     }
 }
 
+/// Direct obligations retained separately so an equal child can change
+/// the closure without dropping a witness shared with its parent.
+#[derive(Default)]
+// v2-guard: plain-data
+pub struct DirectDisclosure {
+    pub witnesses: BTreeSet<MemoWitness>,
+    pub deadlines: BTreeSet<EntityId>,
+}
+
 pub fn memo_row(
     (binding, branch, at): (&[u8; 32], BranchId, CommitId),
     (generation, name): ([u8; 32], &str),
     value: &Value,
-    (inputs, witnesses, deadline_rows): (
+    (inputs, witnesses, deadline_rows, direct): (
         &BTreeSet<MemoInput>,
         &BTreeSet<MemoWitness>,
         &BTreeSet<EntityId>,
+        Option<&DirectDisclosure>,
     ),
     (reads, demanded): (&RecordedReads, bool),
     subject: Option<([u8; 32], (EntityId, usize))>,
@@ -79,7 +89,14 @@ pub fn memo_row(
     }
     for w in witnesses {
         row.extend([
-            Text("witness".into()),
+            Text(
+                if direct.is_some_and(|d| !d.witnesses.contains(w)) {
+                    "inherited"
+                } else {
+                    "witness"
+                }
+                .into(),
+            ),
             Value::Entity(w.entity),
             UInt(w.scope.get()),
             UInt(w.needed.0),
@@ -88,7 +105,17 @@ pub fn memo_row(
         row.extend(w.needed.1.iter().copied().map(UInt));
     }
     for &id in deadline_rows {
-        row.extend([Text("deadline".into()), Value::Entity(id)]);
+        row.extend([
+            Text(
+                if direct.is_some_and(|d| !d.deadlines.contains(&id)) {
+                    "inherited_deadline"
+                } else {
+                    "deadline"
+                }
+                .into(),
+            ),
+            Value::Entity(id),
+        ]);
     }
     for read in reads.reads() {
         read.encode(&mut row)?;
@@ -102,6 +129,7 @@ fn corrupt() -> Error {
 
 // v2-guard: plain-data
 pub struct MemoMetadata {
+    pub direct: DirectDisclosure,
     pub reads: RecordedReads,
     pub witnesses: BTreeSet<MemoWitness>,
     pub deadline_rows: BTreeSet<EntityId>,
@@ -138,29 +166,50 @@ pub fn memo_metadata(
     };
     let mut fields = Fields::new(fields);
     let mut witnesses = BTreeSet::new();
-    while fields.tagged("witness") {
+    let mut direct = DirectDisclosure::default();
+    loop {
+        let own = fields.tagged("witness");
+        if !own && !fields.tagged("inherited") {
+            break;
+        }
         let witness = witness(&mut fields).ok_or_else(corrupt)?;
         units += witness.units();
         if units > crate::MAX_READING_UNITS {
             return Err(corrupt());
         }
+        if own {
+            direct.witnesses.insert(witness.clone());
+        }
         witnesses.insert(witness);
     }
 
     let mut deadline_rows = BTreeSet::new();
-    while fields.tagged("deadline") {
+    loop {
+        let own = fields.tagged("deadline");
+        if !own && !fields.tagged("inherited_deadline") {
+            break;
+        }
+        let id = fields.entity().ok_or_else(corrupt)?;
+        if own {
+            direct.deadlines.insert(id);
+        }
         units += 1;
-        if units > crate::MAX_READING_UNITS
-            || !deadline_rows.insert(fields.entity().ok_or_else(corrupt)?)
-        {
+        if units > crate::MAX_READING_UNITS || !deadline_rows.insert(id) {
             return Err(corrupt());
         }
     }
     // Charge encoded observations before streaming union can deduplicate or coarsen them.
     while !fields.is_empty() {
-        let DecodedRead::Installed(read) = fields.read(names).ok_or_else(corrupt)? else {
+        let DecodedRead::Installed(read) = fields.read(names, lookup).ok_or_else(corrupt)? else {
             return Ok(None);
         };
+        // A name alone cannot bind the version of a child. Its stamp
+        // must have been admitted through the root or the recipe header.
+        if let crate::RecordedRead::Asked { recipe, .. } = &read
+            && !session.has_recipe(recipe)
+        {
+            return Err(corrupt());
+        }
         units += read.units();
         if units > crate::MAX_READING_UNITS {
             return Err(corrupt());
@@ -168,6 +217,7 @@ pub fn memo_metadata(
         session.observe(read);
     }
     Ok(Some(MemoMetadata {
+        direct,
         inputs,
         demanded,
         witnesses,
