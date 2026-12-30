@@ -181,12 +181,9 @@ impl<P, W> Confined<'_, P, W> {
         inner.call.read(|| {
             let decl = worth_query_decl::ReductionDecl::of::<R>();
             let owner = at.owner().id();
-            let explicit = inner.reads.reductions.contains(&decl);
-            // A declared reduction supplies exactly its own columns. The
-            // field ceiling still applies to all ordinary row reads.
-            if explicit {
-                inner.admit_source(decl.owner.name(), true)?;
-            } else {
+            // A named reduction supplies its own columns without granting
+            // direct reads of the owner or members. The pin checks disclosure.
+            if !inner.reads.reductions.contains(&decl) {
                 inner.admit(decl.row.name())?;
             }
             let pin = inner.snapshot.pinned()?;
