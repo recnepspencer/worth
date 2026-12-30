@@ -1,6 +1,13 @@
 {
-  "imports": ["DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
+  "imports": ["FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
   "theorems": [
+    {"name": "FieldSelection.empty_observes_presence_only", "type": "∀ c, FieldSelection.observes FieldSelection.empty c = true ↔ c = FieldSelection.Column.presence"},
+    {"name": "FieldSelection.union_covers", "type": "∀ a b c, FieldSelection.observes (FieldSelection.union a b) c = (FieldSelection.observes a c || FieldSelection.observes b c)"},
+    {"name": "FieldSelection.coarsen_covers", "type": "∀ xs c, FieldSelection.coarsen xs c = true ↔ ∃ x ∈ xs, FieldSelection.observes x c = true"},
+    {"name": "FieldSelection.coarsen_adds_no_output", "type": "∀ xs i, FieldSelection.coarsen xs (.output i) = true ↔ ∃ x ∈ xs, x.outputs i = true"},
+    {"name": "FieldSelection.coarsen_order_free", "type": "∀ (xs ys : List FieldSelection.Evidence), xs.Perm ys → FieldSelection.coarsen xs = FieldSelection.coarsen ys"},
+    {"name": "DynamicReads.selection_release_refines", "type": "∀ reads before after, (∀ c, DynamicReads.compareOne reads before after c = true) → ∀ x ∈ reads, ∀ c, FieldSelection.observes x c = true → before c = after c"},
+    {"name": "DynamicReads.selection_vector", "type": "DynamicReads.selectionTrace {} DynamicReads.selectionScript = [(0,0),(0,0),(1,100),(1,108),(1,109),(0,109),(1,9)]"},
     {"name": "CacheRefinement.span_sound", "type": "∀ (e : CacheRefinement.Env) (basis : Nat → Nat → Nat) (crossed : Nat → Nat → List Nat), (∀ c r, r ∉ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r) → (∀ c r, r ∈ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r) → CacheRefinement.FootprintSound e"},
     {"name": "ReadingFrontier.confirmed_means_unchanged", "type": "∀ (before after : Nat → Nat) (xs : List Nat), (∀ i, before i ≠ after i → i ∈ xs) → (∀ i, ReadingFrontier.selected xs i → before i = after i) → before = after"},
     {"name": "ReadingDisclosure.adopt_vector", "type": "ReadingDisclosure.adoptVector.map ReadingDisclosure.replayAdopt = [1,0,0,0]"},

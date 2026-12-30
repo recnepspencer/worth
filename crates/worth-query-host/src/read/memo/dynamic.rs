@@ -1,33 +1,19 @@
 //! Discovered reads use the same evidence union and release fence as nested calls.
 use super::{Confined, Error};
-use worth_id::EntityId;
 use worth_query_decl::{
     BlobSlot, ClassChild, Declares, Entity, EntityRef, FieldRef, Relation, WorthEntity,
-    WorthRelation, WorthRow,
+    WorthRelation,
 };
-use worth_relational::EdgeDirection;
 
 impl<P> Confined<'_, P> {
-    fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
-        self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
-        self.call.evidence.borrow_mut().observe(
-            self.snapshot.pinned()?,
-            worth_relational::RecordedRead::Row {
-                row: id.id(),
-                aspects: Default::default(),
-            },
-        );
-        Ok(())
-    }
-
     /// Disclosed row at a discovered identity, absent also when invisible.
     pub fn row_dynamic<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
     where
         P: Declares<Entity, E>,
     {
         self.call.read(|| {
-            self.track_row(id)?;
-            self.record_row(id.id());
+            self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
+            self.observe_whole(id.id());
             self.snapshot
                 .with_row(id, |row| row.map(|r| r.view()).transpose())
         })
@@ -48,7 +34,8 @@ impl<P> Confined<'_, P> {
                 owner.id(),
                 key,
             ))?;
-            self.track_row(id)?;
+            self.admit_source(E::ROW_NAME, self.dynamic)?;
+            self.observe_fields(id.id(), &[])?;
             Ok(self.snapshot.exists(id)?.then_some(id))
         })
     }
@@ -62,7 +49,8 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.dynamic_ids::<R, _>(from.id(), false, rows)
+        self.admit_source(R::ROW_NAME, self.dynamic)?;
+        self.neighbors::<R>(from, rows)
     }
 
     /// Disclosed incoming identities at a discovered endpoint.
@@ -74,36 +62,8 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.dynamic_ids::<R, _>(to.id(), true, rows)
-    }
-
-    fn dynamic_ids<R: WorthRelation, E: WorthEntity>(
-        &self,
-        owner: EntityId,
-        incoming: bool,
-        limit: usize,
-    ) -> Result<Vec<EntityRef<E>>, Error> {
-        self.call.read(|| {
-            for row in [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME] {
-                self.admit_source(row, self.dynamic && self.fields.is_none())?;
-            }
-            let pinned = self.snapshot.pinned()?;
-            self.call.evidence.borrow_mut().observe(
-                pinned,
-                worth_relational::RecordedRead::Neighbours {
-                    relation: pinned.core.lowered.relation(R::ROW_NAME)?,
-                    owner,
-                    incoming,
-                    limit,
-                },
-            );
-            let direction = if incoming {
-                EdgeDirection::In
-            } else {
-                EdgeDirection::Out
-            };
-            self.adjacent_ids::<R, E>(owner, direction, limit)
-        })
+        self.admit_source(R::ROW_NAME, self.dynamic)?;
+        self.neighbors_in::<R>(to, rows)
     }
 
     /// Decode only within this production. No owned reader escapes, and
@@ -120,12 +80,7 @@ impl<P> Confined<'_, P> {
         P: Declares<Entity, E>,
     {
         let opened = self.call.read(|| {
-            if self.dynamic {
-                self.track_row(id)?;
-            } else {
-                self.admit(E::ROW_NAME, Some(id.id()))?;
-            }
-            self.record(id.id(), [field.index()]);
+            self.observe_fields(id.id(), &[field.index()])?;
             let Some(reader) = self.snapshot.open_blob(id, field)? else {
                 return Ok(Ok(None));
             };

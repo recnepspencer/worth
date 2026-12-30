@@ -398,3 +398,19 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
     };
     assert_eq!(world(false), world(true));
 }
+
+#[test]
+fn selected_fields_and_empty_regions_follow_the_proved_vector() {
+    const MODEL: &str = include_str!("../../../../../proofs/lean/HostSoundness/DynamicReads.lean");
+    let ops = numbers(definition(MODEL, "selectionScript"));
+    let expected: Vec<_> = items(vector(MODEL, "selection_vector"))
+        .into_iter()
+        .map(|step| {
+            let [runs, value]: [u64; 2] = numbers(step).try_into().unwrap();
+            (runs, value)
+        })
+        .collect();
+    for reopen in [false, true] {
+        assert_eq!(super::selection::selection_trace(&ops, reopen), expected);
+    }
+}

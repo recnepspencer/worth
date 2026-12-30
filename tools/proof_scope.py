@@ -17,7 +17,8 @@ Prints GitHub step outputs on stdout:
 
 A proof runs when a file it reads changes, and only then:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
-  own directory, composition source directories and `tools/lean/`; Lean never reads Rust;
+  own directory, composition source directories and `tools/lean/`. The memo
+  selection model also runs on changes to its Rust recording and replay paths;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`; Quint never reads Rust;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
@@ -62,6 +63,15 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+MEMO_SELECTION_INPUTS = (
+    "crates/worth-relational/src/selection.rs",
+    "crates/worth-relational/src/readings/",
+    "crates/worth-relational/src/memo/stored.rs",
+    "crates/worth-query-host/src/read/memo/",
+    "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/selection.rs",
+)
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
@@ -292,7 +302,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     stray_lean = [path for path in changed if path.startswith(LEAN_ROOT) and not lean_owners(path, projects)]
     every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
     lean = [project for project in projects
-            if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
+            if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])
+            or (project == "HostSoundness" and touches(changed, MEMO_SELECTION_INPUTS))]
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project.startswith("composition/") and project not in lean:

@@ -49,8 +49,8 @@ impl Demand {
     }
 }
 
-// The input posting chunks precede the optional published coordinate.
-const LAYOUT: u64 = 4;
+// Tagged observations distinguish whole rows from presence-only selections.
+const LAYOUT: u64 = 5;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();

@@ -5,7 +5,7 @@ use worth_authz::DisclosedField;
 use worth_relational::{DisclosedFields, IndexQuery, KeyProbe};
 
 use super::{entity::decode, DisclosedEntity, Pinned};
-use crate::schema::{EntityLayout, Predicate};
+use crate::schema::Predicate;
 use crate::Error;
 
 use worth_query_decl::IndexProbe;
@@ -16,30 +16,28 @@ pub(crate) fn probe<E>(
     pinned: &Pinned,
     index: &'static str,
     probe: &IndexProbe,
+    selection: Option<&[usize]>,
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
     let layout = pinned.core.lowered.layout(lowered.table)?;
-    let fields = layout.field_aspects();
+    let every: Vec<_>;
+    let fields = match selection {
+        Some(indices) => indices,
+        None => {
+            every = (0..layout.slots.len()).collect();
+            &every
+        }
+    };
     let predicate = Predicate::new(index, lowered.plan, probe)?;
-
+    let aspects = super::entity::aspects((layout, fields))?;
     pinned.read(|view| {
-        let rows = candidates(view, &predicate, &fields)?;
-        Ok(entities(layout, rows)?
+        let rows = candidates(view, &predicate, &aspects)?;
+        Ok(decode((layout, fields), rows)?
             .into_iter()
+            .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots))
             .filter(|row| row.matches(&predicate))
             .collect())
     })
-}
-
-fn entities<E>(
-    layout: &EntityLayout,
-    rows: Vec<DisclosedFields>,
-) -> Result<Vec<DisclosedEntity<E>>, Error> {
-    let every: Vec<_> = (0..layout.slots.len()).collect();
-    Ok(decode((layout, &every), rows)?
-        .into_iter()
-        .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots))
-        .collect())
 }
 
 impl<E> DisclosedEntity<E> {
