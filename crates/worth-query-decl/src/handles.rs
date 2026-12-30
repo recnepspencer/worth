@@ -15,13 +15,21 @@ use worth_value::{
 };
 
 use crate::field::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
-use crate::{Error, IdentifiableRelation, WorthEntity, WorthIndex, WorthRelation};
+use crate::{Error, IdentifiableRelation, WorthEntity, WorthIndex, WorthQuestion, WorthRelation};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
 pub struct EntityRef<E> {
     id: EntityId,
     entity: PhantomData<fn() -> E>,
+}
+
+/// One typed row is a whole question. Answer rows, external jobs and
+/// display questions bind their subject this way.
+impl<E: WorthEntity> WorthQuestion for EntityRef<E> {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.id())
+    }
 }
 
 impl<E: WorthEntity> EntityRef<E> {

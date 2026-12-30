@@ -4,10 +4,11 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthBinaryValue, WorthProducer, WorthProjection, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Confined, Draft, Error, GrantTarget, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia,
+    Run, ScopeKey, Session,
 };
 
 use super::super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
@@ -44,12 +45,57 @@ pub struct Bridge {
 #[worth(action = "graph.edit", writes(Node, Tag, Link, Tagged, Bridge))]
 pub struct EditGraph {}
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
+/// What a degree counts around one node.
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "graph.around")]
+#[repr(u8)]
+pub enum Around {
+    /// The labels of what it links to.
+    Out(EntityRef<Node>) = 1,
+    /// The nodes linked with it either way.
+    Both(EntityRef<Node>) = 2,
+    /// The node itself, where it exists.
+    Itself(EntityRef<Node>) = 3,
+    /// What it links to, one at most.
+    First(EntityRef<Node>) = 4,
+    /// One where it links to more than one.
+    Truncated(EntityRef<Node>) = 5,
+    /// One where its only target is labelled `after`.
+    After(EntityRef<Node>) = 6,
+    /// The length of its label.
+    Labelled(EntityRef<Node>) = 7,
+    /// The length of a tag's name, seeing whether another tag exists.
+    Named(EntityRef<Tag>, EntityRef<Tag>) = 8,
+}
+
+impl WorthQuestion for Around {}
+
+#[derive(WorthProducer)]
+#[worth(producer = "graph.degree", evaluation = fresh, question = Around, output = u64, reads(Node::LABEL, Tag::NAME), outgoing(Link))]
 pub struct Degree;
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "graph.label_length", evaluation = fresh, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
+/// The nodes linked with one node either way, published as another's label.
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "graph.publishing")]
+pub struct Publishing {
+    pub around: EntityRef<Node>,
+    pub shown: EntityRef<Node>,
+}
+
+impl WorthQuestion for Publishing {
+    fn about(&self) -> Option<worth_query_host::EntityId> {
+        Some(self.shown.id())
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "graph.neighbours", evaluation = fresh, question = Publishing, publishes = Node::LABEL, output = u64, reads(Node::LABEL), outgoing(Link))]
+pub struct Neighbours;
+
+/// The length of the label a node's first link leads to, and one more where
+/// it has others.
+#[derive(WorthProducer)]
+#[worth(producer = "graph.label_length", evaluation = fresh, question = EntityRef<Node>, output = u64, memo(Node::LABEL, Node::WEIGHT), reads(Node::{LABEL, WEIGHT}), outgoing(Link))]
 pub struct LabelLength;
 
 worth_program! {
@@ -58,18 +104,72 @@ worth_program! {
     entities: [Node, Tag],
     relations: [Link, Tagged, Bridge],
     actions: [EditGraph],
-    producers: [Degree, LabelLength],
+    producers: [Degree, Neighbours, LabelLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 /// The scope the reader holds nothing on.
 pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(1);
 
+/// The labels of nodes, read through an edge.
+#[derive(Debug, Eq, PartialEq, WorthProjection)]
+#[worth(of = Node)]
+pub struct Label {
+    pub label: BoundedString<16>,
+}
+
+fn both<W>(c: &Confined<'_, Graph, W>, node: EntityRef<Node>) -> Result<u64, Error> {
+    let out = c.neighbors_many::<Link, Label>(&[node], 5)?;
+    let incoming = c.neighbors_in_many::<Link, Label>(&[node], 5)?;
+    Ok(count(
+        out.unique_targets().len() + incoming.unique_targets().len(),
+    ))
+}
+
+fn count(n: usize) -> u64 {
+    u64::try_from(n).unwrap()
+}
+
+/// `home` with every recipe the graph declares.
+pub fn walked(home: HomeBuilder<Graph>) -> HomeBuilder<Graph> {
+    home.recipe::<Degree>(|c, around| {
+        Ok(match *around {
+            Around::Out(node) => {
+                let batch = c.neighbors_many::<Link, Label>(&[node], 5)?;
+                count(c.project_many::<Label>(batch.unique_targets())?.len())
+            }
+            Around::Both(node) => both(c, node)?,
+            Around::Itself(node) => u64::from(c.exists(node)?),
+            Around::First(node) => count(c.neighbors::<Link>(node, 1)?.len()),
+            Around::Truncated(node) => {
+                u64::from(c.neighbors_many::<Link, Label>(&[node], 1)?.truncated())
+            }
+            Around::After(node) => {
+                let batch = c.neighbors_many::<Link, Label>(&[node], 1)?;
+                let target = batch.target(batch.unique_targets()[0]).unwrap();
+                u64::from(target.label.as_str() == "after")
+            }
+            Around::Labelled(node) => count(c.view(node)?.label.as_str().len()),
+            Around::Named(tag, other) => {
+                c.exists(other)?;
+                count(c.view(tag)?.name.as_str().len())
+            }
+        })
+    })
+    .recipe::<Neighbours>(|c, asked| Ok(both(c, asked.around)?))
+    .recipe::<LabelLength>(|c, node| {
+        let batch = c.neighbors_many::<Link, Label>(&[*node], 1)?;
+        let target = batch.target(batch.unique_targets()[0]).unwrap();
+        Ok(count(target.label.as_str().len()) + u64::from(batch.truncated()))
+    })
+}
+
 /// A home on which an editor holds every scope and a reader the shared
 /// one alone, with each one's session.
 pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
     let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
-    let (home, _) = Home::<Graph>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let home = Home::<Graph>::builder(RamMedia::new(&RamDisk::new()), config);
+    let home = walked(home).open().unwrap().0;
     let editor = principal(&home, "editor", EDITOR);
     grant(
         &home,

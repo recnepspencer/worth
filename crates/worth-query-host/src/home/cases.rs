@@ -1,6 +1,6 @@
 //! Installed case producers are shared by every session of this Home.
 //! A proposal never supplies code, permissions or a publisher identity.
-use super::Core;
+use super::{Core, Recipes};
 use crate::Error;
 use std::{collections::BTreeMap, sync::Arc};
 use worth_id::EntityId;
@@ -20,18 +20,21 @@ pub(crate) struct Cases {
     pub(crate) invalid: Option<&'static str>,
 }
 
-/// Everything the opened home runs that its program only declares and no
-/// lowered schema carries.
+/// The code this home answers questions and approval cases with.
 #[derive(Default, Clone)]
 pub(crate) struct Installed {
-    pub(crate) cases: Cases,
     pub(crate) answers: super::AnswerChecks,
+    pub(crate) cases: Cases,
+    pub(crate) recipes: Recipes,
 }
 
 impl Installed {
-    pub(crate) fn admit(&self, program: &ProgramDecl) -> Result<(), Error> {
+    /// Refuses `program` unless each question and case it declares has
+    /// exactly one implementation here.
+    pub(crate) fn admit(&mut self, program: &ProgramDecl) -> Result<(), Error> {
         self.cases.admit(program)?;
-        self.answers.admit(program)
+        self.answers.admit(program)?;
+        self.recipes.admit(program)
     }
 }
 

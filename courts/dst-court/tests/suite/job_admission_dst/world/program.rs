@@ -21,19 +21,21 @@ pub struct Quote {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.brief", evaluation = fresh, reads(Quote::NUMBER), memo(Quote::NUMBER),
+#[worth(producer = "desk.brief", question = EntityRef<Quote>, evaluation = fresh, reads(Quote::NUMBER), memo(Quote::NUMBER),
         output = u64)]
 pub struct Brief;
 
-impl AnswerQuestion<Desk> for Brief {
-    type Subject = Quote;
-
+impl Brief {
     fn evaluate(
-        reads: &Confined<'_, Desk>,
-        quote: EntityRef<Quote>,
-    ) -> Result<u64, worth_query_host::Error> {
+        reads: &Confined<'_, Desk, Self>,
+        quote: &EntityRef<Quote>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let quote = *quote;
         let number = reads.field(quote, Quote::NUMBER)?.present();
-        number.ok_or(worth_query_host::Error::NotFound(quote.id()))
+        number
+            .ok_or(worth_query_host::Error::NotFound(quote.id()))
+            .map_err(Into::into)
     }
 }
 
@@ -106,6 +108,8 @@ impl WorthJob for Staged {
 /// The desk's home on `disk`, not yet open, with the checks of its answers.
 pub fn desk(media: RamMedia, config: HomeConfig) -> HomeBuilder<Desk> {
     Home::builder(media, config)
+        .recipe::<Brief>(Brief::evaluate)
+        .recipe::<Grid>(Grid::evaluate)
         .admit_answer::<Rendering>(|_, _, _, _| Ok(()))
         .admit_answer::<Mesh>(|asked, count, _, _| solved(*asked, *count))
 }

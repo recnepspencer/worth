@@ -345,11 +345,14 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
 }
 
 #[test]
-fn scope_epoch_crossing_retires_relation_references_but_keeps_field_references() {
-    for (issue, whole_relation) in [
+fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_references() {
+    let issues = [
         (ask as fn(&User, Row) -> AnswerRef, false),
         (plant::ask_links, true),
-    ] {
+    ];
+    // A fold reads the whole relation. Either moving the disclosure
+    // epoch or changing its answer breaks that reference.
+    for ((issue, retired), joins) in issues.into_iter().flat_map(|of| [(of, false), (of, true)]) {
         let r = Review::with_evidence(Some(issue));
         r.approve();
         assert!(r.progress(&r.plan).met());
@@ -361,11 +364,15 @@ fn scope_epoch_crossing_retires_relation_references_but_keeps_field_references()
             worth_query_host::GrantTarget::Scope(elsewhere),
         );
         let other = edit(&r.owner, |d| d.insert(part()));
-        edit(&r.owner, |d| d.move_scope(other, elsewhere));
+        if joins {
+            edit(&r.owner, plant::found_first);
+        } else {
+            edit(&r.owner, |d| d.move_scope(other, elsewhere));
+        }
         let r = r.reopen();
         assert_eq!(r.preview().digest(), r.plan.digest());
         let progress = r.progress(&r.plan);
-        if whole_relation {
+        if retired {
             assert_eq!(progress.reason, Some(ReadinessReason::AnswerNotCurrent));
             assert_eq!(
                 r.land(Run::Fresh).unwrap_err().kind(),
@@ -377,7 +384,7 @@ fn scope_epoch_crossing_retires_relation_references_but_keeps_field_references()
         }
         assert_eq!(
             r.owner.pin().unwrap().row(r.row).unwrap().released,
-            !whole_relation
+            !retired
         );
     }
 }

@@ -127,16 +127,3 @@ impl<P> PreviewSnapshot<'_, P> {
         })
     }
 }
-
-impl<P> JobContext<'_, P> {
-    /// Charge every recipe entered to this job, including nested questions.
-    pub fn ask<W: worth_query_decl::WorthRecipe>(
-        &self,
-        question: W::Question,
-    ) -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
-    where
-        P: worth_query_decl::Declares<worth_query_decl::Producer, W>,
-    {
-        self.snapshot().ask_under::<W>(question, self.work())
-    }
-}

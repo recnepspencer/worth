@@ -1,78 +1,123 @@
-use super::keys::{footprint, recipe};
-use super::{MemoDisclosure, Pinned, PinnedSnapshot, Reading};
-use crate::memo::{ProducerStats, Selection};
-use crate::{Error, Home};
+//! Counts what recipes ran and what was recalled, for the selections an
+//! operator asked about.
 use std::sync::Arc;
+
 use worth_id::CommitId;
-use worth_query_decl::{Declares, Producer, ProducerDecl, WorthProducer};
+use worth_query_decl::{Declares, Producer, ProducerDecl, WorthRecipe};
+
+use super::{asking, MemoDisclosure, Pinned, PinnedSnapshot};
+use crate::memo::{Completion, ProducerStats, Selection};
+use crate::{Diagnostics, Error};
 
 fn selection(
-    pinned: &Pinned,
     decl: ProducerDecl,
     disclosure: &MemoDisclosure,
-    reading: Option<&Reading<'_>>,
-) -> Result<Selection, Error> {
-    let digest = reading
-        .map(|r| {
-            footprint(pinned, decl, r, recipe(decl, r, disclosure.posture)).map(|key| key.finish())
-        })
-        .transpose()?;
-    Ok((
+    question: Option<[u8; 32]>,
+) -> Selection {
+    (
         decl.name(),
         disclosure.posture.bytes(),
         disclosure.view.relation_epoch(),
-        digest,
-    ))
+        question,
+    )
 }
 
-impl<P> Home<P> {
-    /// Sample one memo reading or, with None, all readings of W for this
+impl Diagnostics {
+    /// Sample one question or, with None, all questions of W for this
     /// disclosure posture and relation epoch. Starts counting on first use.
     #[inline]
-    pub fn reading_stats<W: WorthProducer>(
+    pub fn question_stats<W: WorthRecipe>(
         &self,
-        snapshot: &PinnedSnapshot<P>,
-        reading: Option<Reading<'_>>,
-    ) -> Result<ProducerStats, Error>
-    where
-        P: Declares<Producer, W>,
-    {
-        self.core.reading_stats::<W>(&snapshot.inner, reading)
+        snapshot: &PinnedSnapshot<impl Declares<Producer, W>>,
+        question: Option<&W::Question>,
+    ) -> Result<ProducerStats, Error> {
+        self.home
+            .upgrade()
+            .ok_or(worth_relational::Error::HomeClosed)?
+            .reading_stats::<W>(&snapshot.inner, question)
     }
 }
 
 impl crate::home::Core {
-    fn reading_stats<W: WorthProducer>(
+    fn reading_stats<W: WorthRecipe>(
         self: &std::sync::Arc<Self>,
         snapshot: &crate::read::PinnedCore,
-        reading: Option<Reading<'_>>,
+        question: Option<&W::Question>,
     ) -> Result<ProducerStats, Error> {
         self.lowered.settlement.check()?;
-        let decl = super::keys::fresh_producer(W::PRODUCER)?;
+        let decl = W::PRODUCER;
         let pinned = snapshot.pinned()?;
         if !Arc::ptr_eq(self, &pinned.core) {
             return Err(Error::unsupported(decl.name(), "foreign snapshot"));
         }
         let disclosure = MemoDisclosure::capture(pinned)?;
-        let key = selection(pinned, decl, &disclosure, reading.as_ref())?;
+        let identity = question
+            .map(|question| {
+                let (recipe, bytes) = asking::encoded::<W>(question)?;
+                Ok::<_, Error>(recipe.question_key(&bytes))
+            })
+            .transpose()?;
+        let key = selection(decl, &disclosure, identity);
         Ok(self.memo.lock()?.samples.sample(key))
     }
 }
 
-pub(super) fn record(
+/// Counts a recipe about to run for a published commit.
+pub(super) fn ran(
     pinned: &Pinned,
     decl: ProducerDecl,
     disclosure: &MemoDisclosure,
-    reading: &Reading<'_>,
-    from: Option<CommitId>,
+    question: [u8; 32],
 ) -> Result<(), Error> {
-    let hit = from.is_some();
-    let skipped = from.is_some_and(|commit| commit != pinned.commit());
-    count(pinned, decl, disclosure, reading, |stats| {
-        stats.executions += u64::from(!hit);
-        stats.memo_misses += u64::from(!hit && !decl.requires_fresh_occurrence());
-        stats.memo_hits += u64::from(hit);
+    count(pinned, decl, disclosure, question, |stats| {
+        stats.executions += 1;
+        stats.memo_misses += u64::from(!decl.requires_fresh_occurrence());
+    })
+}
+
+/// Counts an answer computed at `from` and released again.
+pub(super) fn recalled(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    disclosure: &MemoDisclosure,
+    question: [u8; 32],
+    from: CommitId,
+) -> Result<(), Error> {
+    if !pinned.is_attempt() {
+        pinned.core.memo.lock()?.validated_hit();
+    }
+    let skipped = from != pinned.commit();
+    count(pinned, decl, disclosure, question, |stats| {
+        stats.attempts.of(pinned.scope()).replays += 1;
+        if pinned.is_attempt() {
+            return;
+        }
+        stats.memo_hits += 1;
         stats.footprint_skips += u64::from(skipped);
+    })
+}
+
+/// Count the callback independently of whether its request can publish.
+pub(super) fn attempted(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    disclosure: &MemoDisclosure,
+    question: [u8; 32],
+    declined: Option<bool>,
+    pending: &mut Vec<Completion>,
+) -> Result<(), Error> {
+    count(pinned, decl, disclosure, question, |stats| {
+        let attempt = stats.attempts.of(pinned.scope());
+        if let Some(declined) = declined {
+            if let Some(origin) = stats.origin {
+                pending.push(Completion::new(&pinned.core.memo, pinned.scope(), origin));
+            }
+            attempt.executions += 1;
+            attempt.declined += u64::from(declined);
+            stats.preview_executions += u64::from(pinned.is_attempt());
+        } else {
+            attempt.stopped += 1;
+        }
     })
 }
 
@@ -80,31 +125,18 @@ fn count(
     pinned: &Pinned,
     decl: ProducerDecl,
     disclosure: &MemoDisclosure,
-    reading: &Reading<'_>,
-    event: impl Fn(&mut ProducerStats),
+    question: [u8; 32],
+    mut event: impl FnMut(&mut ProducerStats),
 ) -> Result<(), Error> {
     let mut memo = pinned.core.memo.lock()?;
     if memo.samples.is_empty() {
         return Ok(());
     }
-    let key = selection(pinned, decl, disclosure, Some(reading))?;
-    for digest in [None, key.3] {
-        if let Some(stats) = memo.samples.get_mut(&(key.0, key.1, key.2, digest)) {
+    for asked in [None, Some(question)] {
+        let selected = selection(decl, disclosure, asked);
+        if let Some(stats) = memo.samples.get_mut(&selected) {
             event(stats);
         }
     }
     Ok(())
-}
-
-/// Counts a callback a preview completed. It takes up and leaves no counted
-/// answer of the home.
-pub(super) fn previewed(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    disclosure: &MemoDisclosure,
-    reading: &Reading<'_>,
-) -> Result<(), Error> {
-    count(pinned, decl, disclosure, reading, |stats| {
-        stats.preview_executions += 1;
-    })
 }

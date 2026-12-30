@@ -3,7 +3,6 @@
 //! queries both stand on it; neither reaches the other.
 
 mod entity;
-mod pinned;
 mod probe;
 mod revision;
 
@@ -11,7 +10,6 @@ pub use entity::DisclosedEntity;
 pub(crate) use entity::{
     decode, disclose_fields, disclose_rows, disclose_scan, observed, projected, record_slots, Slots,
 };
-pub(crate) use pinned::{again, Pinned};
 pub(crate) use probe::{candidates, probe};
 pub use revision::FieldRevision;
 pub use worth_query_decl::IndexProbe;

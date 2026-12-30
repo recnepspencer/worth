@@ -38,7 +38,7 @@ desk built this way; section 11 walks through it.
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
     Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    NoRefusal, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -451,8 +451,17 @@ pub struct Plan {}
 #[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "pm.task_selection")]
+#[repr(u8)]
+pub enum TaskSelection {
+    AllVisible = 1,
+}
+impl WorthQuestion for TaskSelection {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task::NUMBER))]
+#[worth(producer = "pm.task_count", evaluation = fresh, question = TaskSelection,
+        output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
 #[derive(WorthBranch)]
@@ -472,7 +481,19 @@ worth_program! {
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
+
+fn count_tasks(
+    reads: &worth_query_host::Confined<'_, Planner, TaskCount>,
+    selection: &TaskSelection,
+) -> Result<u64, worth_query_host::Demanded<NoRefusal>> {
+    match selection {
+        TaskSelection::AllVisible => Ok(reads.query_all(Tasks)?.len() as u64),
+    }
+}
 ```
+
+Install `count_tasks` once on each builder that opens `Planner`. A reader
+can then call `pin.ask::<TaskCount>(&TaskSelection::AllVisible)?`.
 
 **Programs across crates.** Give each domain a part, an installer and a
 small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
@@ -691,6 +712,7 @@ impl WorthRule for ProjectCap {
 
 let cap = Arc::new(tenant.task_cap);
 let (home, _) = Home::<Planner>::builder(media, config)
+    .recipe::<TaskCount>(count_tasks)
     .bind_invariant::<ProjectCap>(move |_, tasks| match tasks.iter().count() > *cap {
         true => Err(Violation::new("project over its task cap")),
         false => Ok(()),
@@ -808,7 +830,9 @@ use worth_query_host::{
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
-let (home, _report) = Home::<Planner>::open(RamMedia::new(&RamDisk::new()), config)?;
+let (home, _report) = Home::<Planner>::builder(RamMedia::new(&RamDisk::new()), config)
+    .recipe::<TaskCount>(count_tasks)
+    .open()?;
 
 let governance = home.governance();
 let ada = governance.register_principal(b"ada")?;
@@ -962,8 +986,8 @@ The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It creates and writes no file.
 Use `snapshot.can(principal, branch, ability, target)?` to check a permission
 without opening a session. Branch targets select their own branch.
-Its `produce_persisted` answers from a durable [memo](memoization.md) still
-valid for the reader and keeps a miss in memory.
+Its pins answer from a durable [memo](memoization.md) still
+valid for the reader and keep a miss in memory.
 It selects the last published durable prefix, excluding pending writes and
 incomplete journal tails. Reopen to select a newer commit. A later durable
 revocation can still withhold a read. Checkpoints and collections by a
@@ -1577,7 +1601,7 @@ still filter rows across partitions. Apply deltas on movement inside,
 into and out of the window. Replace the whole page on a reset.
 
 The same probe works with `probe_owned` and `probe_earlier` inside the
-specified owner, and with `Reading::with_queries()` for persisted reads.
+specified owner, and inside an installed recipe for persisted reads.
 A miss tracks that floor and region. Moving a room between floors updates
 both grids. A change confined to a third floor leaves both subscriptions
 alone. Changes to authorization independently fence memo reuse.
@@ -3077,94 +3101,18 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   one snapshot. With a new pin, a sort-key edit can move a row across the
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
-- **Installed questions.** Register a reusable fresh producer with
-  `builder.recipe::<W>(...)` and call `pin.ask::<W>(question)?`.
-  Use `home.ask_persisted::<W>(&pin, question)?` for durable reuse.
+- **Installed questions.** Declare `question = EntityRef<Item>` for a single
+  subject or implement `WorthQuestion` for a binary value containing all
+  operands. Register each implementation once with `builder.recipe::<W>(...)`.
+  Use `pin.ask::<W>(&question)?` or `job.ask::<W>(&question)?`. To persist
+  the answer use `home.memo_writer().ask::<W>(job, &question)?`.
+  Inside the recipe, use `confined.field`, `project`, queries and probes for
+  declared inputs. For a child declared by `uses(Child)`, call
+  `confined.ask::<Child>(&key)?` or `confined.ask_each::<Child>(&keys)?`.
   See [installed questions](memoization.md#installed-questions) for
-  ordered child validation and domain refusals.
-- **More reads.** `search` and
-  `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
-  aspects, stamps and names. In a compute job,
-  `job.produce::<W>(Reading::for_rows(b"..", &rows), |confined, work| ..)` returns a memoized producer output, confined to the producer's declared
-  read set and the rows the reading names. Each seed checks presence and disclosure,
-  as does `confined.exists(id)?`. Without a field list, `Reading::whole_tables`
-  subscribes to the producer's declared tables and relations.
-  On a whole-table reading or with `.with_dynamic_reads()`, use
-  `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
-  to follow disclosed successors. Declare the holder entities in `reads(..)`
-  and bind the name and variable selection in the recipe inputs.
-  `confined.name_of(id)?` also accepts a directly declared row.
-  For discovered IDs add `.with_dynamic_reads()` and use
-  `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
-  Declare the direction with `outgoing(R)` or `incoming(R)`. Resolve an
-  owner-relative key with `class_child_keyed::<Child>(owner, key)?` on
-  `SnapshotRead` or a dynamic confined reader. Both return an optional
-  typed reference. Use `confined.open_blob(id, Doc::BODY, max_bytes, decode)?`
-  to lend a disclosed attachment to a bounded decoder on a cache miss.
-  Add `.with_queries()` to a row or relation-owner reading for
-  `confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)` and
-  `confined.query_after(query, cursor)` after `confined.query(query)`.
-  `confined.query_all(query)?` tracks the same full predicate.
-  A producer that may decline its question declares `refusal = R` and returns
-  `Err(Demanded::Refused(r))`. Match that apart from `Demanded::Stopped`,
-  which no caller can answer past, and `Demanded::Host`.
-  Include variable bounds and parameters in the recipe inputs.
-  A declaration such as `memo(Account::BALANCE, ..)` permits those authored
-  fields. The callback depends on the fields it uses through
-  `confined.field(id, Account::BALANCE)?`, `confined.project::<Balance>(id)?`
-  or `confined.project_many::<Balance>(&ids)?`, including discovered rows.
-  Declare all query filters, ordering and selected columns. For spatial
-  IDs alone use `confined.probe_ids::<Areas>(&IndexProbe::overlapping(bounds)?)?`
-  and permit the index's membership columns. An undeclared field or a full
-  row under a field list returns `Error::OutsideFootprint`.
-  Use `confined.produce::<Child>(reading, callback)` for nested readings
-  and `confined.produced::<Required, _>(id)?` for a settled output on an
-  admitted subject. Both add dependencies to the parent [memo](memoization.md).
-  `confined.produce_ordered::<Child, _>(work, &items,
-  reading, callback)` runs independent nested readings on the job's workers
-  and answers in item order. To schedule only absent children, use
-  `let batch = confined.prepare_ordered::<Child, _>(&items, reading)?;`.
-  `batch.hits()` has one optional answer per item. `batch.missing()` gives
-  the original positions and inputs for work still to do. Finish with
-  `batch.complete_ordered(work, callback)?`. A concurrent reader may
-  have supplied an answer in the meantime. Use hit status only to schedule
-  work. The result must be the same for every mix of hits and misses.
-  For large immutable outputs, keep a `SharedOutputs::default()` per output
-  type. `job.produce_shared::<W>(&outputs, reading, produce)?` returns an
-  `Arc<W::Output>`. Readers sharing the handle decode an encoded resident
-  answer once. Eviction or reopening the home starts a new admission.
-  Concurrent equivalent readings share one successful computation unless
-  the producer requires a fresh occurrence. If the producer fails, panics
-  or reads through a changed disclosure, waiting callers retry with their
-  own closures. A nested call that would close a wait cycle in the same
-  home returns `Error::CyclicProducerDependency`.
-  To reuse a result across reopen, the home owner can call
-  `home.produce_persisted::<W>(job, reading, produce)?` for a reusable
-  fresh producer. Concurrent callers recheck the saved row before writing
-  so an equivalent result is saved once. Bump the program version when
-  changing disclosure rules and the producer version when changing its
-  computation. Read through `Confined` or `ProducerReads` inside callbacks.
-  Rows emitted through a registered row producer already carry their
-  writer. Inspect their fields directly with `impact` and `why_derived`.
-  To associate a memo result with an existing field, pass
-  `reading.publishes(subject, Part::MESH)` to the persisted call. This
-  names the result for inspection without mutating the entity. Use one
-  distinct field per independent result, including nested demands.
-  `pin.impact` and `pin.why_derived` include valid saved readings for
-  this branch and audience. Use
-  `pin.impact_many(&[(part.id(), Part::MESH.id())], budget)?` to inspect
-  multiple seeds on one graph. Each seed gets the full budget and a report
-  in request order, including repeated seeds. The explanation's `commits` pairs authored
-  inputs with their latest disclosed changes when branch accounts are
-  readable. Unnamed results have no field of their own. Reading a stored
-  field does not demand the memo associated with that field. Only a
-  nested producer call does that. Inspection describes current field
-  reads and returned matches. Identity-only reads and potential new
-  matches outside the current query or spatial result have no field edge.
-  Debug builds reject captured pins on the callback thread during persisted
-  computation and required producer settlement for the same installed program.
+  validation, ordered work, stop handling and domain refusals.
 - **Measure producer work.** From the trusted home, sample
-  `home.reading_stats::<W>(&pin, Some(reading))?` or use `None` for all
+  `home.diagnostics().question_stats::<W>(&pin, Some(&question))?` or use `None` for all
   readings of a fresh producer under that disclosure posture and relation epoch. For required
   producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
   or `None` for all subjects. This latter measurement covers this
@@ -3183,8 +3131,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   matching spatial partitions while active. When finished call
   `home.reset_producer_stats()?` to release selections and stop attribution.
 - **Display one face at a time.** Keep one pin for the frame. For each
-  face use `Reading::for_rows(&scale.to_le_bytes(), &[face.id()])` in the
-  call, include every other rendering option in the input bytes, and
+  face include its ID, scale and every other rendering option in the
+  typed question and
   read the declared dimensions through `confined.field`. Both producer
   calls use the supplied pin. A persisted miss can write a Home memo
   row without moving the branch head or consuming redo. The
@@ -3285,9 +3233,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A withheld field refuses the batch. Use `pin.rows_projected()`
   to count disclosed projections across reads. A memoized producer may
   project its declared rows through `Confined`. Batched adjacency needs
-  the relation and both endpoint tables in `reads(..)`. Use a whole-table
-  reading or `Reading::for_relation_owners` for specific owners. A field-scoped
-  owner reading admits only the declared fields in neighbor projections.
+  the relation and both endpoint tables in `reads(..)`. The recipe records each owner
+  it visits and admits only declared fields in neighbor projections.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
@@ -3345,7 +3292,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   ```rust
   #[derive(WorthProducer)]
-  #[worth(producer = "bank.price", evaluation = fresh, output = u64,
+  #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64,
           reads(Property::SIZE), memo(Property::SIZE))]
   pub struct Price;
 
@@ -3357,14 +3304,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer)] pub value: Option<u64>,
   }
 
-  impl AnswerQuestion<Bank> for Price {
-      type Subject = Property;
-
-      fn evaluate(r: &Confined<'_, Bank>, lot: EntityRef<Property>) -> Result<u64, Error> {
-          let size = r.field(lot, Property::SIZE)?.present().ok_or(Error::NotFound(lot.id()))?;
+  let (home, _) = Home::<Bank>::builder(media, config)
+      .recipe::<Price>(|reads, lot| {
+          let size = reads.field(*lot, Property::SIZE)?.present()
+              .ok_or(Error::NotFound(lot.id()))?;
           Ok(2 * size)
-      }
-  }
+      })
+      .open()?;
   ```
 
   Register both entities and the producer in the program. Declare
@@ -3392,14 +3338,16 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   the head can change who may see what older commits held.
   The seal rejects a draft that changes the inputs of an ask or reliance.
   The ordinary row view exposes only the subject.
-  An answer depends on the fields named in `memo(..)`. A question without
-  one depends on every table in its `reads`, so name the fields to keep
-  unrelated edits from closing it.
 - **Answers a person gives.** Mark the value `#[worth(answer = person)]`.
   The question's output is then what the person is told, and the row waits
   as `Standing::Open` until somebody supplies the value:
 
   ```rust
+  #[derive(WorthProducer)]
+  #[worth(producer = "floor.inspect", evaluation = fresh, question = EntityRef<Part>,
+          output = u64, refusal = Refused, reads(Part::SIZE), memo(Part::SIZE))]
+  pub struct Inspect;
+
   #[derive(WorthSchema)]
   #[worth(entity = "floor.inspection", answers = Inspect)]
   pub struct Inspection {
@@ -3408,7 +3356,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer = person)] pub measured: Option<u64>,
   }
 
-  let home = Home::<Floor>::builder(media, config)
+  let (home, _) = Home::<Floor>::builder(media, config)
+      .recipe::<Inspect>(|reads, part| {
+          let size = reads.field(*part, Part::SIZE)?.present()
+              .ok_or(Error::NotFound(part.id()))?;
+          Ok(size)
+      })
       .admit_answer::<Inspection>(|asked, measured, _parts, work| {
           work.charge(1, ChargedBytes::new(0))?;
           if measured > asked {
@@ -3433,9 +3386,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   to reject the value. Charge the `Work` it is lent and use `?`, so a budget
   or cancellation stops the check and leaves the question open. Opening
   a home refuses a supplied answer with no check, or with two.
-- **Answer history.** Use `job.record_answer_line::<Recipe>(reading, compute)?`
+- **Answer history.** Use `job.record_answer_line::<Recipe>(&question)?`
   with a reusable reading that names a dedicated `[u8; 32]` evidence field
-  through `Reading::publishes`. It returns the result and an opaque `AnswerLine`.
+  through the producer’s `publishes` declaration. It returns the result and an opaque `AnswerLine`.
   In the next action on the same branch, write the result to its own field
   and call `draft.set(row, Part::EVIDENCE, line.evidence_stamp())?`.
   The stamp identifies the basis even when a new ask returns the same value.
@@ -4219,9 +4172,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Pin the target before inspection and pass it to `p.diff_from(&base)?`
   and `p.edge_diff_from(&base)?` for the reviewer's disclosed changes.
   Use `p.name_of(account.id())?`, `lineage_of`, `verify_name`, `resolve_name`
-  and `resolve_side` as on a published pin. Pass the same `Reading` and
-  `Confined` callback you use with `MemoWriter::produce_persisted` to
-  `job.produce::<W>(reading, inspect)` inside `p.with_job(|job| ..)`. Nested producers see the same settled
+  and `resolve_side` as on a published pin. Call
+  `p.with_job(|job| job.ask::<W>(&question))`. Nested recipes see the same settled
   rows, edges and required outputs. A reading answers from the reader's
   committed durable memo while the candidate leaves everything that memo
   rests on alone. Entries that are only resident are bypassed. Otherwise it
@@ -4488,7 +4440,8 @@ let job = worth_jobs::dispatch::<Render>(draft, &asked, options)?;
 ```
 
 List `JobRun` among the program's records and `JobDispatch<Render>` among
-its effects, and register `admit_answer::<Rendering>` as above. No admission
+its effects. Declare `question = EntityRef<Quote>` on `Brief` and register
+both `recipe::<Brief>` and `admit_answer::<Rendering>` on the builder. No admission
 action is declared. `Draft::answer` does not compile for a job's answer,
 and no job can answer for a person.
 
@@ -4555,6 +4508,7 @@ in `max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
 One pack takes one upload slot. Count the encoded column, including its
 type framing, against the logical limit.
 
+Declare `question = EntityRef<Model>` on `Grid` and register its recipe.
 Declare the answer and its typed parts with `WorthSchema`.
 
 ```rust,ignore
@@ -4839,7 +4793,8 @@ durable ledger below for provider operations that must survive restart.
   let report = check_provider(
       &bench,
       run, // new for each run if the provider remembers keys
-      |media, config| Ok(Home::<Planner>::open(media, config)?.0),
+      |media, config| Ok(Home::<Planner>::builder(media, config)
+          .recipe::<TaskCount>(count_tasks).open()?.0),
       |home, number| enqueue_notice(home, number),
   )?;
   assert!(report.conforms(), "{:?}", report.findings);
@@ -5316,8 +5271,9 @@ pub struct ErpSync {
 
 `ErpHandoff` reads the order's number alone, so later edits to the order do
 not withdraw its sync. The desk shows an order as synced while its
-acknowledgement stands. `workshop_home` registers the check that the
-acknowledgement names the order it was asked about.
+acknowledgement stands. `workshop_home` installs the `ErpHandoff` recipe
+for `EntityRef<PurchaseOrder>` and checks that the acknowledgement names
+the order it was asked about.
 
 Grants close what declared fields leave open. Orders and their lines are
 keyed in two scopes, `ORDERS` and `LINES`. The sync plugin's manifest

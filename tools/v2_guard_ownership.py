@@ -237,6 +237,18 @@ def relocate_host_handles(counts):
             if counts[key]:
                 counts[key] -= 1
                 counts[file, after, name] += 1
+    # The same election moved from the pin into the installed-question
+    # engine. Transfer at most the original import and acquisition.
+    memo = "crates/worth-query-host/src/read/memo/"
+    for before, after, name in [
+        ("reference", "reference", "FlightKey"),
+        ("read::memo::PinnedCore::resolve", "read::memo::engine::recall::Engine::begin", "FlightKey"),
+        ("read::memo::PinnedCore::resolve", "read::memo::engine::recall::Engine::begin", "acquire"),
+    ]:
+        old = memo + "mod.rs", before, name
+        if counts[old]:
+            counts[old] -= 1
+            counts[memo + "engine/recall.rs", after, name] += 1
     return counts
 
 

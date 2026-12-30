@@ -23,8 +23,9 @@ pub(crate) use search::search;
 pub use search::Ranked;
 
 use self::cursor::Binding;
-use crate::disclose::{again, disclose_rows, DisclosedEntity, Pinned, Slots};
+use crate::disclose::{disclose_rows, DisclosedEntity, Slots};
 use crate::home::Core;
+use crate::home::{again, Pinned};
 use crate::schema::EntityLayout;
 use crate::Error;
 

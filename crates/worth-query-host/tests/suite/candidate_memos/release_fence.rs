@@ -3,14 +3,14 @@
 //! branch the merge never read, moves neither. Everything else refuses,
 //! and the refusal leaves the home as the concurrent change left it.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{AskOnce, SaveOnce};
 use worth_query_host::{
     Ability, BranchId, BranchProtection, CommitId, Error, GrantTarget, Home, PinnedSnapshot,
-    Reading, RefOrigin, ScopeKey, Session, SnapshotRead, MAIN,
+    RefOrigin, ScopeKey, Session, SnapshotRead, MAIN,
 };
 
-use super::super::fixture::{grant, text, Cad, Part, PartCount, Unit, OWNER, VIEWER};
-use super::{edit, workspace, Id};
+use super::super::fixture::{grant, text, Cad, Count, Part, PartCount, Unit, OWNER, VIEWER};
+use super::{edit, workspace, Id, Ran};
 
 struct World {
     home: Home<Cad>,
@@ -19,6 +19,7 @@ struct World {
     /// A branch the merge never reads.
     other: BranchId,
     parts: Vec<Id>,
+    ran: Ran,
 }
 
 /// Every fact a partial publication could have moved.
@@ -33,7 +34,8 @@ type Meanwhile = fn(&World);
 
 impl World {
     fn new() -> Self {
-        let (home, merger, source, parts) = workspace();
+        let (home, merger, source, ran) = workspace();
+        let parts = ran.parts.clone();
         edit(&merger, source, |w| w.set(parts[0], Part::X, 90));
         let other = merger.branches().create("other").unwrap();
         for (label, target) in [("publish", MAIN), ("freeze", source)] {
@@ -47,19 +49,15 @@ impl World {
             source,
             other,
             parts,
+            ran,
         };
         world.persist(&world.merger.pin().unwrap(), 1);
         world
     }
 
     fn persist(&self, pin: &PinnedSnapshot<Cad>, i: usize) -> u64 {
-        let rows = [self.parts[i].id()];
-        let reading = Reading::for_rows(b"position", &rows);
-        self.home
-            .save::<PartCount>(pin, reading, |reads, _| {
-                Ok(reads.view(self.parts[i])?.x as u64)
-            })
-            .unwrap()
+        let x = Count::X(self.parts[i]);
+        self.home.save::<PartCount>(pin, x).unwrap()
     }
 
     fn facts(&self) -> Facts {
@@ -86,9 +84,10 @@ impl World {
         let mut left = None;
         let answer = review.with_candidate(|candidate| {
             let read = if recalls {
-                let rows = [self.parts[1].id()];
-                let reading = Reading::for_rows(b"position", &rows);
-                candidate.ask_once::<PartCount>(reading, |_, _| panic!("its memo stands"))?
+                self.ran.take();
+                let x = candidate.once::<PartCount>(Count::X(self.parts[1]))?;
+                assert!(self.ran.take().is_empty(), "its memo stands");
+                x
             } else {
                 candidate.view(self.parts[0])?.x as u64
             };

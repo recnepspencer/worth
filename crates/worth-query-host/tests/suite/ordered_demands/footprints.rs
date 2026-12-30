@@ -1,20 +1,21 @@
 //! What a parent records and what invalidates it do not depend on how many
 //! workers ran its children, nor on the order they finished in.
-use crate::suite::one_job::PersistOnce;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use worth_query_host::{Demanded, Error, RamDisk, Reading};
+use worth_query_decl::EntityRef;
+use worth_query_host::{Demanded, Error, RamDisk};
 
 use super::program::{
-    assembly, edit, height, open, report, request, workers, Audit, Board, By, Contact, Kind,
-    Measure, Report, KINDS,
+    audited, boarded, brought, built, each, edit, height, measured, observe, report, request,
+    rigged, solid, workers, Audit, Board, Contact, Fan, Gauge, Kind, Report, Runs, Solid, KINDS,
 };
-use crate::suite::fixture::{principal, EDITOR};
+use crate::suite::fixture::{config, principal, EDITOR};
+use crate::suite::one_job::{runs, SaveOnce};
 
 const WAL: &str = "wal/0000000000000001.wal";
 
-/// Releases positions in reverse, so the last demand finishes first.
+/// Releases positions in reverse, so the last question finishes first.
 #[derive(Default)]
 struct Backwards {
     done: Mutex<usize>,
@@ -29,7 +30,10 @@ impl Backwards {
                 *done < count - 1 - at
             })
             .unwrap();
-        assert!(!late.timed_out(), "demand {at} ran without the later ones");
+        assert!(
+            !late.timed_out(),
+            "question {at} ran without the later ones"
+        );
         drop(done);
     }
 
@@ -39,62 +43,67 @@ impl Backwards {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Order {
     Loop,
     Batch,
     /// As a batch whose children finish last to first.
     Reversed,
-    /// As a loop that supplies its last child's answer without demanding it.
+    /// As a loop that supplies its last child's answer without asking.
     Short,
 }
 
-/// Every byte the home logged after one parent persisted its evidence.
+/// Every byte the home logged after one parent and its children were saved.
 fn logged(count: usize, order: Order) -> Vec<u8> {
     let disk = RamDisk::new();
-    let home = open(&disk, workers(count));
-    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let mut board = Board::new(&s);
-    if let Order::Short = order {
-        board.demands.pop();
-    }
-    let backwards = Backwards::default();
-    let before = disk.contents(WAL).unwrap();
-    // A typed parent publishes nothing for its children, so its own row is
-    // the only write, whatever order they ran in.
-    request(&s, |ctx| {
-        let work = ctx.work();
-        let answer = home.produce_persisted::<Audit>(ctx, report(), |c, _| {
-            match order {
-                Order::Loop => Ok(board.fan(c, By::Loop(work))?),
-                // The same answer, so only the evidence can differ.
-                Order::Short => Ok(board.fan(c, By::Loop(work))? * 100 + 67),
-                Order::Batch => Ok(board.fan(c, By::Batch(work))?),
-                Order::Reversed => {
-                    let answers = c.produce_ordered::<Measure, _>(
-                        work,
-                        &board.demands,
-                        |d| d.reading(),
-                        |c, work, d| {
-                            backwards.wait_for_later(d.at, board.demands.len());
-                            let answer = board.child(c, work, d);
-                            backwards.finish();
-                            Ok(answer?)
-                        },
-                    );
-                    let answers = answers.map_err(Demanded::widen)?;
-                    Ok(answers.into_iter().fold(0, |sum, next| sum * 100 + next))
-                }
+    let runs = Runs::default();
+    let (counted, backwards) = (runs.clone(), Arc::new(Backwards::default()));
+    let home = audited(
+        &disk,
+        config().workers(workers(count)),
+        move |c, gauge| {
+            let at = match gauge {
+                Gauge::Child(kind, _) => KINDS.iter().position(|k| k == kind),
+                Gauge::Grandchild(..)
+                | Gauge::Height(_)
+                | Gauge::Exists(_)
+                | Gauge::Touching(_)
+                | Gauge::Key(_) => None,
+            };
+            let at = at.filter(|_| order == Order::Reversed);
+            if let Some(at) = at {
+                backwards.wait_for_later(at, KINDS.len());
             }
-        });
-        answer.map_err(|refusal| match refusal {
-            Demanded::Host(error) => error,
-            Demanded::Refused(_) | Demanded::Stopped(_) => panic!("{refusal:?}"),
-        })
-    })
-    .unwrap();
+            let answer = measured(c, gauge, &counted);
+            if at.is_some() {
+                backwards.finish();
+            }
+            answer
+        },
+        brought,
+        // The same question and the same answer, so only what the parent
+        // rests on can differ.
+        move |c, fan| {
+            let batch = matches!(order, Order::Batch | Order::Reversed);
+            let mut of = fan.of.clone();
+            if order == Order::Short {
+                of.pop();
+                return Ok(brought(c, &Fan { of, batch })? * 100 + 67);
+            }
+            brought(c, &Fan { of, batch })
+        },
+    );
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let board = Board::new(&s, runs);
+    let before = disk.contents(WAL).unwrap();
+    let pin = s.pin().unwrap();
+    let last = board.fan(true).of.pop().unwrap();
+    home.persist::<Audit>(&pin, &board.fan(true)).unwrap();
+    // Either way every child is saved by now.
+    home.persist::<super::program::Measure>(&pin, &last)
+        .unwrap();
     let after = disk.contents(WAL).unwrap();
-    assert!(after.len() > before.len(), "the evidence was persisted");
+    assert!(after.len() > before.len(), "the evidence was saved");
     after
 }
 
@@ -117,27 +126,12 @@ fn the_recorded_footprint_is_byte_identical_to_a_serial_loop_on_any_schedule() {
 
 /// What each edit reran and answered: the parent, its children, the value.
 fn transcript(count: usize, batch: bool) -> Vec<(u64, [u64; 10], u64)> {
-    let (_home, s) = assembly(workers(count));
-    let board = Board::new(&s);
-    let observe = || {
-        let mut parents = 0;
-        let answer = request(&s, |ctx| {
-            let by = match batch {
-                true => By::Batch(ctx.work()),
-                false => By::Loop(ctx.work()),
-            };
-            Ok(ctx.produce::<Report>(report(), |c, _| {
-                parents += 1;
-                Ok(board.fan(c, by)?)
-            })?)
-        })
-        .unwrap();
-        (parents, board.runs(), answer)
-    };
+    let (home, s, board) = boarded(workers(count));
+    let observe = || observe(&home, &s, &board, batch);
     let mut seen = vec![observe(), observe()];
     edit(&s, |d| {
         d.relate::<Contact>(board.ids[10], board.ids[11])?;
-        d.insert(super::program::solid(50., 9))
+        d.insert(solid(50., 9))
     });
     seen.push(observe());
     for kind in KINDS {
@@ -178,88 +172,102 @@ fn an_edit_reruns_exactly_the_children_it_reaches_and_their_parent() {
 }
 
 #[test]
-fn a_handled_refusal_rests_on_the_demands_a_serial_loop_reaches_and_no_later_one() {
+fn a_handled_refusal_is_the_first_a_serial_loop_meets_and_is_never_kept() {
     let observe = |count: usize, batch: bool| {
-        let (_home, s) = assembly(workers(count));
-        let board = Board::new(&s);
-        let ids = [board.ids[0], board.ids[8], board.ids[9]];
-        let rows = ids.map(|id| [id.id()]);
-        let mut trace = Vec::new();
-        let mut run = || {
-            let mut parents = 0;
-            let answer = request(&s, |ctx| {
-                let work = ctx.work();
-                Ok(ctx.produce::<Report>(report(), |c, _| {
-                    parents += 1;
-                    let one = |c: &worth_query_host::Confined<'_, _>, at: &usize| {
-                        // The second demand refuses until its row is edited.
-                        match height(c, ids[*at])? {
-                            6 => Err(Error::NotFound(ids[*at].id())),
-                            tall => Ok(tall),
-                        }
-                    };
-                    let answers = match batch {
-                        true => c.produce_ordered::<Measure, _>(
-                            work,
-                            &[0, 1, 2],
-                            |&at| Reading::for_rows(b"child", &rows[at]),
-                            |c, _, at| Ok(one(c, at)?),
-                        ),
-                        false => [0, 1, 2]
-                            .iter()
-                            .map(|at| {
-                                let reading = Reading::for_rows(b"child", &rows[*at]);
-                                c.produce::<Measure>(reading, |c, _| Ok(one(c, at)?))
-                            })
-                            .collect(),
-                    };
-                    match answers {
-                        Err(Demanded::Host(Error::NotFound(id))) => {
-                            assert_eq!(id, ids[1].id(), "the first refusal in demand order");
-                            Ok(0)
-                        }
-                        other => Ok(other?.into_iter().sum()),
-                    }
-                })?)
-            })
-            .unwrap();
-            trace.push((parents, answer));
+        let (home, s) = rigged(
+            count,
+            |c, gauge| {
+                let Gauge::Height(id) = gauge else {
+                    panic!("{gauge:?}")
+                };
+                // Refuses for the rows of height 6 and 7.
+                match height(c, *id)? {
+                    6 | 7 => Err(Error::NotFound(id.id()).into()),
+                    tall => Ok(tall),
+                }
+            },
+            move |c, fan| match each(c, &fan.of, batch) {
+                Err(Demanded::Host(Error::NotFound(id))) => {
+                    assert_eq!(Gauge::Height(EntityRef::new(id).unwrap()), fan.of[1]);
+                    Ok(0)
+                }
+                answers => Ok(answers?.iter().sum()),
+            },
+        );
+        let board = Board::new(&s, Runs::default());
+        let fan = Fan::batch([0, 8, 9].map(|at| Gauge::Height(board.ids[at])));
+        let run = || {
+            let ask = || request(&s, |ctx| report(ctx, &fan)).unwrap();
+            let (answer, parents) = runs::<_, Report, _>(&home, &s.pin().unwrap(), ask);
+            (parents, answer)
         };
-        run();
-        run();
-        // Past the refusal, so no serial loop would have read it.
-        board.touch(&s, Kind::Grandchildren);
-        run();
-        board.touch(&s, Kind::Row);
-        run();
-        edit(&s, |d| d.set(ids[1], super::program::Solid::HEIGHT, 5));
-        run();
+        let mut trace = vec![run(), run()];
+        edit(&s, |d| {
+            d.set(board.ids[8], Solid::HEIGHT, 5)?;
+            d.set(board.ids[9], Solid::HEIGHT, 8)
+        });
+        trace.extend([run(), run()]);
         trace
     };
     let serial = observe(0, false);
-    assert_eq!(serial, [(1, 0), (0, 0), (0, 0), (1, 0), (1, 21)]);
+    assert_eq!(serial, [(1, 0), (1, 0), (1, 22), (0, 22)]);
     for count in [0, 2, 8] {
         assert_eq!(observe(count, true), serial, "{count} workers");
     }
 }
 
 #[test]
-fn a_parent_is_recorded_alike_however_its_rows_are_listed() {
-    let logged = |order: &[usize]| {
+fn a_parent_is_recorded_alike_in_whatever_order_it_read_its_rows() {
+    let logged = |order: &'static [usize]| {
         let disk = RamDisk::new();
-        let home = open(&disk, workers(0));
-        let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-        let board = Board::new(&s);
-        let rows: Vec<_> = order.iter().map(|&at| board.ids[at].id()).collect();
-        let sum = home
-            .save::<Report>(&s.pin().unwrap(), Reading::for_rows(b"r", &rows), |c, _| {
-                (order.iter()).try_fold(0, |sum, &at| Ok(sum.max(height(c, board.ids[at])?)))
+        let tallest = move |c: &worth_query_host::Confined<'_, _, Report>, fan: &Fan| {
+            (order.iter()).try_fold(0, |sum: u64, &at| match fan.of[at] {
+                Gauge::Height(id) => Ok(sum.max(height(c, id)?)),
+                Gauge::Child(..)
+                | Gauge::Grandchild(..)
+                | Gauge::Exists(_)
+                | Gauge::Touching(_)
+                | Gauge::Key(_) => panic!("{fan:?}"),
             })
-            .unwrap();
-        assert_eq!(sum, 9);
+        };
+        let home = built(
+            &disk,
+            config(),
+            |_, gauge| panic!("asked {gauge:?}"),
+            tallest,
+        );
+        let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+        let board = Board::new(&s, Runs::default());
+        let rows = Fan::batch([0, 8, 9].map(|at| Gauge::Height(board.ids[at])));
+        assert_eq!(home.save::<Report>(&s.pin().unwrap(), rows).unwrap(), 9);
         disk.contents(WAL).unwrap()
     };
-    let sorted = logged(&[0, 8, 9]);
-    assert!(sorted != logged(&[0, 8]), "a missing row would show");
-    assert!(logged(&[9, 0, 8, 0, 9]) == sorted);
+    let sorted = logged(&[0, 1, 2]);
+    assert!(sorted != logged(&[0, 1]), "a missing row would show");
+    assert!(logged(&[2, 0, 1, 0, 2]) == sorted);
+}
+
+#[test]
+fn a_saved_parent_answers_after_a_reopen_without_running_anything() {
+    let disk = RamDisk::new();
+    let runs = Runs::default();
+    let home = super::program::open(&disk, workers(4), &runs);
+    let editor = principal(&home, "editor", EDITOR);
+    let s = home.session(editor).unwrap();
+    let board = Board::new(&s, runs.clone());
+    let answer = home
+        .save::<Report>(&s.pin().unwrap(), board.fan(true))
+        .unwrap();
+    assert_eq!(board.runs(), [1; 10]);
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    let home = super::program::open(&disk, workers(4), &runs);
+    let s = home.session(editor).unwrap();
+    assert_eq!(observe(&home, &s, &board, true), (0, [0; 10], answer));
+    // Its children were saved with it, and only the one touched runs.
+    board.touch(&s, Kind::Probe);
+    let (parents, ran, moved) = observe(&home, &s, &board, true);
+    assert_eq!((parents, ran), (1, [0, 0, 0, 0, 0, 1, 0, 0, 0, 0]));
+    assert_ne!(moved, answer);
 }

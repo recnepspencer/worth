@@ -153,12 +153,12 @@ impl MemoStore {
 /// retries after a flight that landed nothing.
 type Waiter = std::thread::ThreadId;
 
-/// What a flight does. The two never share a key, so a leader that saves
+/// What a flight does. Answering and saving never share a key, so a leader that saves
 /// its own result never waits for itself.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum FlightKey {
-    /// Computing one reading for one posture, at a single disclosure posture.
-    Produce(ReadingKey),
+    /// One audience's question, optionally private to a single request.
+    Produce(ReadingKey, Option<u64>),
     /// Writing one durable slot, whichever commits its writers are on.
     Save(MemoBinding),
 }
@@ -188,18 +188,11 @@ impl MemoStore {
                 drop(memo);
                 Ok(landing.wait().map_or(Lookup::Retry, Lookup::Landed))
             }
-            Joined::Lead(ticket) => {
-                if matches!(key, FlightKey::Produce(_)) {
-                    memo.stats.misses += 1;
-                }
-                Ok(Lookup::Lead(Leader {
-                    store,
-                    ticket: Some(ticket),
-                    outcome: None,
-                    children: BTreeMap::new(),
-                    recording: Default::default(),
-                }))
-            }
+            Joined::Lead(ticket) => Ok(Lookup::Lead(Leader {
+                store,
+                ticket: Some(ticket),
+                outcome: None,
+            })),
         }
     }
 
@@ -258,37 +251,13 @@ pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     ticket: Option<OnceFlightTicket<FlightKey>>,
     outcome: Option<Landed>,
-    children: Staged,
-    recording: super::Recording,
 }
 
-pub(crate) type Staged = BTreeMap<ReadingKey, (Arc<Cached>, super::Reservation)>;
-
 impl Leader<'_> {
-    /// Keeps `output` and the `children` it demanded resident, and hands
-    /// `output` to every waiter.
-    pub(crate) fn publish(
-        mut self,
-        output: Arc<Cached>,
-        children: Staged,
-        recording: super::Recording,
-    ) {
-        self.recording = recording;
-        self.children = children;
-        self.outcome = Some(Landed::Value(output));
-    }
-
-    pub(crate) fn uncount(&self) {
-        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        memo.stats.misses = memo.stats.misses.saturating_sub(1);
-    }
-
-    /// Answers this flight from its durable memo: no producer runs, so the
-    /// election is no miss. Kept resident only when `keep`.
-    pub(crate) fn recalled(mut self, output: Arc<Cached>, keep: bool) -> Arc<Cached> {
-        self.uncount();
-        self.outcome = keep.then(|| Landed::Value(output.clone()));
-        output
+    /// Hands `answer` to every waiter. Keeping it resident is left to the
+    /// request that found it.
+    pub(crate) fn deliver(mut self, answer: Arc<Cached>) {
+        self.outcome = Some(Landed::Value(answer));
     }
 
     /// The slot holds the row computed at `at`, whoever wrote it.
@@ -304,11 +273,6 @@ impl Drop for Leader<'_> {
         };
         let outcome = self.outcome.take();
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        if let (FlightKey::Produce(key), Some(Landed::Value(value))) = (ticket.key(), &outcome) {
-            memo.record_staged(std::mem::take(&mut self.children));
-            self.recording = Default::default();
-            memo.record(*key, value.clone());
-        }
         OnceFlightTable::land(&mut memo.flights, ticket, outcome);
     }
 }

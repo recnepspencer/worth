@@ -6,13 +6,13 @@
 //! action, a memo reading's query and a stream controller's relayed
 //! pages. The query over the sensor itself reads it at each.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::sync::Arc;
 
-use worth_query_host::{Acted, Error, QueryPage, Reading, Run, Session};
+use worth_query_host::{Acted, Error, QueryPage, Run, Session};
 
 use super::shadow_row_types::{
-    station, Forgeries, Reading as SensorReading, Record, Sensor, Sensors, Shadows, Station, Tally,
+    station, Forgeries, Over, Reading, Record, Sensor, Sensors, Shadows, Station, Tally,
 };
 
 /// The rows `door` finds for each query, the sensors' own last.
@@ -22,7 +22,7 @@ fn through(door: impl Fn(&Session<Station>, Over) -> Result<usize, Error>) {
         .act::<Record, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(Sensor {
                 rank: 1,
-                reading: SensorReading {
+                reading: Reading {
                     celsius: 20,
                     humidity: 40,
                 },
@@ -45,14 +45,6 @@ fn through(door: impl Fn(&Session<Station>, Over) -> Result<usize, Error>) {
         );
     }
     assert_eq!(door(&editor, Over::Sensor).unwrap(), 1);
-}
-
-/// The row type of the query a door is asked for.
-#[derive(Clone, Copy, Debug)]
-enum Over {
-    Shadow,
-    Forged,
-    Sensor,
 }
 
 /// Calls `run` with the query `which` names.
@@ -93,13 +85,8 @@ fn a_query_in_an_action_over_a_same_named_row_type_refuses_before_reading() {
 #[test]
 fn a_memo_query_over_a_same_named_row_type_refuses_before_admitting_its_footprint() {
     through(|editor, which| {
-        editor
-            .pin()?
-            .ask_once::<Tally>(Reading::whole_tables(b"tally"), |reads, _| {
-                let found: Result<usize, Error> = with_query!(which, |q| reads.query(q).map(rows));
-                Ok(found? as u64)
-            })
-            .map(|found| found as usize)
+        let found = editor.pin()?.once::<Tally>(which)?;
+        Ok(found as usize)
     });
 }
 

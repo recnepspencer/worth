@@ -60,8 +60,6 @@ mod gate_disclosure;
 mod git;
 mod memo;
 pub use memo::{MemoBudget, ReadingStats};
-mod shared_outputs;
-pub use shared_outputs::{MemoResidency, SharedOutputs};
 mod home_records;
 mod initial_sharing;
 mod keeping;

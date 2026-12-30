@@ -44,7 +44,7 @@ fn unsealed(builder: HomeBuilder<Plant>) {
     let _ = builder.approval_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
 }
 
-fn escape(reads: &Confined<'_, Plant>) -> CaseOutput<'static, Part> {
+fn escape(reads: &Confined<'_, Plant, Inspect>) -> CaseOutput<'static, Part> {
     reads.case(Part { quantity: 1 })
 }
 

@@ -4,7 +4,7 @@ use super::program::Seen;
 use super::{observe, run, run_matrix, Op, Plan, World};
 use crate::suite::one_job;
 use dst_court::{Matrix, Rng};
-use worth_query_host::{Clock, Reading};
+use worth_query_host::Clock;
 
 #[test]
 fn readings_dst() {
@@ -48,16 +48,8 @@ fn readings_dst() {
                             let doc = pair[twin];
                             let (_, direct) = observe::memo(&pin, doc)
                                 .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
-                            let rows = [doc.id()];
-                            let direct_read = Reading::for_rows(b"direct", &rows);
-                            let answer = one_job::ask::<_, Seen>(&pin, direct_read, |r, _| {
-                                if r.exists(doc)? {
-                                    Ok(r.view(doc)?.size)
-                                } else {
-                                    Ok(-1)
-                                }
-                            })
-                            .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
+                            let answer = one_job::ask::<_, Seen>(&pin, &doc)
+                                .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
                             assert_eq!(answer, direct, "seed {seed}, step {step}");
                         }
                     }

@@ -8,7 +8,7 @@ use super::{Draft, DraftCore};
 use crate::home::{read_part, BoundPart, Fenced};
 use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
 use crate::schema::answer_aspect;
-use crate::{AnswerQuestion, Error, PinnedSnapshot, PrincipalId, PurposeId, Standing, Work};
+use crate::{Error, PinnedSnapshot, PrincipalId, PurposeId, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
     encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, PartKey, Person,
@@ -77,6 +77,7 @@ impl<P, W> Draft<'_, P, W> {
             (core, core.rel.blobs().clone()),
             fenced,
             view.audience().into(),
+            worth_relational::AttemptScope::Rehearsal,
         ))
     }
 
@@ -86,7 +87,6 @@ impl<P, W> Draft<'_, P, W> {
     where
         W: Writes<A>,
         P: Declares<Entity, A> + Declares<Entity, A::Subject> + Declares<Producer, A::Question>,
-        A::Question: AnswerQuestion<P, Subject = A::Subject>,
     {
         let view = self.inner.view;
         if !view.exists(subject.id())? {
@@ -122,7 +122,7 @@ impl<P, W> Draft<'_, P, W> {
             observation.reads.clone(),
             observation.deadlines.iter().copied(),
         )?;
-        tx.require_answer_line(line.clone());
+        tx.require_answer_line(line.clone(), observation.below.clone());
         let payload = observation.encode(&line, view)?;
         let mut writes = tx.field_writes();
         writes.put(id, layout.aspect_of(0)?, vec![Value::Entity(subject.id())])?;
@@ -241,7 +241,7 @@ impl<P, W> Draft<'_, P, W> {
         let pin = self.question_basis()?;
         let asking = self
             .inner
-            .open_question(pin.pinned()?, row.id(), right, &work)?;
+            .open_question(&pin.inner, row.id(), right, &work)?;
         Ok(Supplying {
             row,
             asking,
@@ -294,7 +294,10 @@ impl<P, W> Draft<'_, P, W> {
         let Some(Standing::Current(answer)) = pin.standing(row)? else {
             return Err(Error::NotFound(row.id()));
         };
-        self.inner.tx.require_answer_line(*answer.line);
+        let below = pin
+            .inner
+            .rests_on(&answer.reads, &self.inner.core.review_work())?;
+        self.inner.tx.require_answer_line(*answer.line, below);
         Ok(answer.value)
     }
 }
@@ -304,11 +307,12 @@ impl DraftCore<'_> {
     /// untouched by what the attempt goes on to write.
     fn open_question(
         &mut self,
-        pinned: &crate::disclose::Pinned,
+        pin: &PinnedCore,
         row: EntityId,
         right: SupplyRight,
         work: &Work,
     ) -> Result<Asking, Error> {
+        let pinned = pin.pinned()?;
         let found = pinned
             .read(|view| inspect_answer(pinned, view, row, work))?
             .ok_or(Error::NotFound(row))?;
@@ -316,7 +320,8 @@ impl DraftCore<'_> {
             return Err(Error::AnswerClosed(row));
         }
         self.tx.supply_witnessed(row, right)?;
-        self.tx.require_answer_line(found.line);
+        let below = pin.rests_on(&found.reads, work)?;
+        self.tx.require_answer_line(found.line, below);
         Ok(found.asking)
     }
 
@@ -418,18 +423,24 @@ impl crate::home::Core {
                 view,
             };
             let source = (self, self.rel.blobs().clone());
-            let pin = PinnedCore::previewed(source, fenced, reader);
+            let pin = PinnedCore::previewed(
+                source,
+                fenced,
+                reader,
+                worth_relational::AttemptScope::Rehearsal,
+            );
             let pinned = pin.pinned()?;
             let found = pinned.read(|view| inspect_answer(pinned, view, row, &work))?;
-            evidence = found.filter(|found| found.is_open()).map(|found| {
-                worth_relational::EffectEvidence {
-                    line: found.line,
-                    witnesses: found.witnesses,
-                }
-            });
-            if evidence.is_none() {
+            let Some(found) = found.filter(|found| found.is_open()) else {
+                evidence = None;
                 break;
-            }
+            };
+            let held = evidence.get_or_insert_with(|| worth_relational::EffectEvidence {
+                line: found.line,
+                witnesses: found.witnesses,
+                below: Vec::new(),
+            });
+            held.below.extend(pin.rests_on(&found.reads, &work)?);
         }
         work.require_running()?;
         Ok(tx.effect_fence(question, evidence, now)?)

@@ -3,6 +3,7 @@
 
 mod answer;
 mod convert;
+mod demanded;
 mod kind;
 mod refused;
 mod spec;
@@ -17,6 +18,7 @@ pub use answer::AnswerRefusal;
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
 
+pub use demanded::Demanded;
 pub use kind::CursorRefusal;
 pub use refused::RefusedProducer;
 
@@ -163,6 +165,15 @@ pub enum Error {
     CyclicProducerDependency,
     /// The canonical encoding of a question exceeds 4096 bytes.
     QuestionTooLarge,
+    /// A declared question has no implementation, or has two; register it
+    /// once with `HomeBuilder::recipe`.
+    RecipeBinding {
+        recipe: &'static str,
+    },
+    /// The recipe declined a question whose caller can only take an answer.
+    QuestionDeclined {
+        recipe: &'static str,
+    },
     /// A required producer refused the inputs a commit gave it, so the
     /// whole commit was refused. [`RefusedProducer::of`] opens the evidence.
     ProducerRefused(Box<RefusedProducer>),
@@ -283,6 +294,8 @@ impl fmt::Display for Error {
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
+            Self::RecipeBinding { recipe } => write!(f, "question `{recipe}` needs exactly one implementation; register it once with HomeBuilder::recipe"),
+            Self::QuestionDeclined { recipe } => write!(f, "recipe `{recipe}` declined the question"),
             Self::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),

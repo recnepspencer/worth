@@ -4,10 +4,10 @@ use worth_query_decl::{
     WorthEntity, WorthProducer,
 };
 
-impl<P> Confined<'_, P> {
+impl<P, W> Confined<'_, P, W> {
     /// Field `field` of row `id` as the reader is disclosed it: one field
-    /// aspect read. Under a declared field footprint only its fields are
-    /// read, and the memo moves only when they change. A row that does not
+    /// aspect read. Under a declared field ceiling only its fields are read,
+    /// and the answer moves only when they change. A row that does not
     /// exist, or that the reader may not see, reads every field as absent.
     #[inline]
     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
@@ -52,7 +52,7 @@ impl super::ConfinedCore<'_> {
         subject: EntityRef<E>,
     ) -> Result<Option<Pr::Output>, Error> {
         self.call.read(|| {
-            self.admit_row(E::ROW_NAME, subject.id())?;
+            self.admit_fields(E::ROW_NAME, &[])?;
             let pinned = self.snapshot.pinned()?;
             let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {
@@ -71,7 +71,7 @@ impl super::ConfinedCore<'_> {
     }
 }
 
-impl<P> Confined<'_, P> {
+impl<P, W> Confined<'_, P, W> {
     /// Record only the owner until disclosure admits the entire group.
     pub fn reduced<R: worth_query_decl::WorthReduction>(
         &self,
@@ -85,22 +85,16 @@ impl<P> Confined<'_, P> {
         inner.call.read(|| {
             let decl = worth_query_decl::ReductionDecl::of::<R>();
             let owner = at.owner().id();
-            let explicit = inner.reductions.contains(&decl);
+            let explicit = inner.reads.reductions.contains(&decl);
             let row = if explicit {
                 decl.owner.name()
             } else {
                 decl.row.name()
             };
-            inner.admit_source(
-                row,
-                inner.fields.is_none()
-                    && (inner.dynamic
-                        || inner.queries
-                        || inner
-                            .rows
-                            .is_none_or(|ids| ids.binary_search(&owner).is_ok()))
-                    && (explicit || inner.reads.contains(&row)),
-            )?;
+            // A named reduction supplies its own rows.
+            if !explicit || inner.reads.fields.is_some() {
+                inner.admit(row)?;
+            }
             let pin = inner.snapshot.pinned()?;
             inner.call.evidence.borrow_mut().observe(
                 pin,

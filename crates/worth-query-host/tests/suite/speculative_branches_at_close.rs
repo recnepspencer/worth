@@ -4,6 +4,7 @@
 //! reopening. A memory-only branch whose protection forbids deleting it
 //! outlives the close, as a delete of it would be refused.
 
+use crate::suite::fixture::cad;
 use worth_query_host::{
     BranchId, DurabilityPolicy, EntityId, ForkGrantCeiling, HistoryStep, Home, HomeConfig, RamDisk,
     RamMedia, RefusalKind, Session, MAIN,
@@ -20,7 +21,9 @@ fn retaining_one() -> HomeConfig {
 
 /// A fresh home on `disk`, and its owner.
 fn opened(disk: &RamDisk) -> (Home<Cad>, EntityId) {
-    let (home, _) = Home::<Cad>::open(RamMedia::new(disk), retaining_one()).unwrap();
+    let (home, _) = cad(Home::<Cad>::builder(RamMedia::new(disk), retaining_one()))
+        .open()
+        .unwrap();
     let owner = principal(&home, "owner", OWNER);
     (home, owner)
 }
@@ -29,7 +32,8 @@ fn opened(disk: &RamDisk) -> (Home<Cad>, EntityId) {
 fn closed_and_reopened(home: Home<Cad>, disk: &RamDisk) -> Home<Cad> {
     home.close().unwrap();
     drop(home);
-    Home::<Cad>::open(RamMedia::new(disk), retaining_one())
+    cad(Home::<Cad>::builder(RamMedia::new(disk), retaining_one()))
+        .open()
         .unwrap()
         .0
 }

@@ -1,7 +1,7 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
 mod live_windows;
 mod pruning;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use live_windows::RoomsInView;
 mod region_wakes;
 use super::fixture::{config, principal, EDITOR, VIEWER};
@@ -9,11 +9,9 @@ use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
 };
-use worth_query_host::{
-    Acted, Draft, Error, Home, IndexProbe, RamDisk, RamMedia, Reading, Run, Session,
-};
+use worth_query_host::{Acted, Draft, Error, Home, IndexProbe, RamDisk, RamMedia, Run, Session};
 
 #[derive(WorthSchema)]
 #[worth(entity = "map.building")]
@@ -42,8 +40,13 @@ pub struct Rooms;
 #[derive(WorthProducer)]
 #[worth(producer = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
 pub struct Count;
+/// The rooms of one floor that meet the origin.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "map.floor")]
+pub struct Floor(u64);
+impl WorthQuestion for Floor {}
 #[derive(WorthProducer)]
-#[worth(producer = "map.report", evaluation = fresh, output = u64, reads(Room::BUILDING))]
+#[worth(producer = "map.report", evaluation = fresh, question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
 pub struct Report;
 #[derive(WorthSchema)]
 #[worth(entity = "map.zone")]
@@ -60,8 +63,17 @@ pub struct FloorZones;
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "map.wing_zones", on = Zone, spatial(wing; area))]
 pub struct WingZones;
+/// Where to count the zones that meet the origin.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "map.zoned")]
+#[repr(u8)]
+pub enum Zoned {
+    Floor(u64) = 1,
+    Wing(u64) = 2,
+}
+impl WorthQuestion for Zoned {}
 #[derive(WorthProducer)]
-#[worth(producer = "map.zones", evaluation = fresh, output = u64, reads(Zone::FLOOR))]
+#[worth(producer = "map.zones", evaluation = fresh, question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
 pub struct Zones;
 #[derive(WorthAction)]
 #[worth(action = "map.edit", writes(Building, Room, Display, Zone))]
@@ -100,6 +112,21 @@ fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
             let query = IndexProbe::overlapping_in(floor, area).unwrap();
             Ok(r.probe::<Rooms>(building, &query)?.len() as u64)
         })
+        .recipe::<Report>(|c, floor| Ok(c.probe::<Rooms>(&probe(floor.0))?.len() as u64))
+        .recipe::<Zones>(|c, zoned| {
+            Ok(match zoned {
+                Zoned::Floor(floor) => {
+                    let span = zone(1, 5).span;
+                    let query = IndexProbe::overlapping_in(*floor, span).unwrap();
+                    c.probe::<FloorZones>(&query)?.len() as u64
+                }
+                Zoned::Wing(wing) => {
+                    let area = zone(1, 5).area;
+                    let query = IndexProbe::overlapping_in(*wing, area).unwrap();
+                    c.probe::<WingZones>(&query)?.len() as u64
+                }
+            })
+        })
         .open()
         .unwrap()
         .0
@@ -113,16 +140,9 @@ fn edit<T>(s: &Session<Map>, f: impl FnMut(&mut Draft<'_, Map, Edit>) -> Result<
 }
 
 fn memo(home: &Home<Map>, s: &Session<Map>, floor: u64) -> (u64, u64) {
-    let mut runs = 0;
-    let key = floor.to_le_bytes();
-    let reading = Reading::for_rows(&key, &[]).with_queries();
-    let answer = home
-        .save::<Report>(&s.pin().unwrap(), reading, |r, _| {
-            runs += 1;
-            Ok(r.probe::<Rooms>(&probe(floor))?.len() as u64)
-        })
-        .unwrap();
-    (answer, runs)
+    let pin = s.pin().unwrap();
+    let ask = || home.save::<Report>(&pin, Floor(floor)).unwrap();
+    runs::<_, Report, _>(home, &pin, ask)
 }
 
 #[test]
@@ -267,17 +287,9 @@ fn deleting_the_last_posting_preserves_both_hits_and_misses_on_other_floors() {
     });
     let observe = || {
         [1_u64, 2, 3].map(|floor| {
-            let mut runs = 0;
-            let key = floor.to_le_bytes();
-            let reading = Reading::for_rows(&key, &[]).with_queries();
-            let query = IndexProbe::overlapping_in(floor, zone(1, 5).span).unwrap();
-            let answer = home
-                .save::<Zones>(&editor.pin().unwrap(), reading, |r, _| {
-                    runs += 1;
-                    Ok(r.probe::<FloorZones>(&query)?.len() as u64)
-                })
-                .unwrap();
-            (answer, runs)
+            let pin = editor.pin().unwrap();
+            let ask = || home.save::<Zones>(&pin, Zoned::Floor(floor)).unwrap();
+            runs::<_, Zones, _>(&home, &pin, ask)
         })
     };
     assert_eq!(observe(), [(1, 1), (1, 1), (0, 1)]);
@@ -296,14 +308,8 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
         let query = IndexProbe::overlapping_in(5_u64, zone(1, 5).area).unwrap();
         let observe = || {
             let pin = viewer.pin().unwrap();
-            let mut runs = 0;
-            let reading = Reading::for_rows(b"wing", &[]).with_queries();
-            let answer = home
-                .save::<Zones>(&pin, reading, |r, _| {
-                    runs += 1;
-                    Ok(r.probe::<WingZones>(&query)?.len() as u64)
-                })
-                .unwrap();
+            let ask = || home.save::<Zones>(&pin, Zoned::Wing(5)).unwrap();
+            let (answer, runs) = runs::<_, Zones, _>(&home, &pin, ask);
             (pin.probe::<WingZones>(&query).unwrap().len(), answer, runs)
         };
         let empty = observe();

@@ -1,28 +1,30 @@
 //! An isolated home answers from the memos a writer committed. Whatever it
 //! must compute stays in memory: no file of the directory changes.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use std::cell::Cell;
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal, Producer,
-    RebacPolicy, WorthProducer, WorthProgram, WorthRelation,
+    RebacPolicy, WorthProducer, WorthProgram, WorthRecipe, WorthRelation,
 };
 use worth_query_host::{
-    Acted, Confined, EntityId, Error, GrantTarget, Home, IsolatedHome, PinnedSnapshot, PrincipalId,
-    Reading, Run, MAIN,
+    Acted, Error, GrantTarget, Home, HomeBuilder, IsolatedHome, PinnedSnapshot, PrincipalId, Run,
+    MAIN,
 };
 
 use super::super::super::fixture::{
-    grant, principal, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize, HOME, VIEWER,
+    grant, principal, relay_size, seen_size, Doc, Docs, Drive, DriveEdit, FiledIn, Folder,
+    RelayedSize, SeenSize, HOME, VIEWER,
 };
-use super::super::{config, in_directory};
-use super::{create, reader, unchanged};
+use super::super::{config, in_directory, ExistingOnly};
+use super::{create, unchanged};
 
 /// The drive's own producer, revised.
 #[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", version = 2, evaluation = fresh, output = i64, reads(Doc::SIZE))]
+#[worth(producer = "drive.seen_size", version = 2, evaluation = fresh, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
 struct RevisedSize;
 
 worth_program! {
@@ -68,40 +70,51 @@ fn closed(home: Home<Drive>) {
     home.close().unwrap();
 }
 
-/// A doc's size as its reader sees it, by a producer that counts its runs.
-struct Size {
-    doc: EntityRef<Doc>,
-    rows: [EntityId; 1],
-    runs: Cell<u32>,
+/// A doc's size as its reader sees it, and how often its recipe ran for it.
+type Sized = (i64, u64);
+
+/// The size `home` persists.
+fn persisted(home: &Home<Drive>, pin: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> Sized {
+    let save = || home.save::<SeenSize>(pin, doc).unwrap();
+    runs::<Drive, SeenSize, _>(home, pin, save)
 }
 
-impl Size {
-    fn of(doc: EntityRef<Doc>) -> Self {
-        Self {
-            doc,
-            rows: [doc.id()],
-            runs: Cell::new(0),
-        }
+/// A directory open for reading alone, counting how often producer `W` of
+/// program `P` runs. It fails for a doc of size 13.
+struct Reopened<P> {
+    home: IsolatedHome<P>,
+    ran: Arc<AtomicU64>,
+}
+
+impl<P: WorthProgram + Declares<Entity, Doc>> Reopened<P> {
+    /// `others` installs whatever else `P` declares.
+    fn of<W>(path: &Path, others: impl FnOnce(HomeBuilder<P>) -> HomeBuilder<P>) -> Self
+    where
+        P: Declares<Producer, W>,
+        W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
+    {
+        let ran = Arc::new(AtomicU64::new(0));
+        let runs = ran.clone();
+        let home = Home::<P>::directory(path, ExistingOnly, config(HOME)).recipe::<W>(
+            move |reads, doc| {
+                runs.fetch_add(1, Ordering::SeqCst);
+                match seen_size(reads, doc)? {
+                    13 => Err(Error::NotFound(doc.id()).into()),
+                    size => Ok(size),
+                }
+            },
+        );
+        let home = others(home).open_read_only().unwrap();
+        Self { home, ran }
     }
 
-    fn reading(&self) -> Reading<'_> {
-        Reading::for_rows(b"size", &self.rows)
-    }
-
-    fn produce(&self, reads: &Confined<'_, Drive>) -> Result<i64, Error> {
-        self.runs.set(self.runs.get() + 1);
-        Ok(reads.get(self.doc)?.map_or(-1, |doc| doc.size))
-    }
-
-    /// The size `home` persists, and how often its producer ran for it.
-    fn persisted(&self, home: &Home<Drive>, pin: &PinnedSnapshot<Drive>) -> (i64, u32) {
-        let size = home.save::<SeenSize>(pin, self.reading(), |c, _| Ok(self.produce(c)?));
-        (size.unwrap(), self.runs.take())
-    }
-
-    fn isolated(&self, home: &IsolatedHome<Drive>, pin: &PinnedSnapshot<Drive>) -> (i64, u32) {
-        let size = home.save::<SeenSize>(pin, self.reading(), |c, _| Ok(self.produce(c)?));
-        (size.unwrap(), self.runs.take())
+    fn ask<W>(&self, pin: &PinnedSnapshot<P>, doc: EntityRef<Doc>) -> Sized
+    where
+        P: Declares<Producer, W>,
+        W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
+    {
+        let size = pin.once::<W>(doc).unwrap();
+        (size, self.ran.swap(0, Ordering::SeqCst))
     }
 }
 
@@ -109,30 +122,25 @@ impl Size {
 fn a_closed_homes_memos_answer_a_read_only_reopen_without_running_or_writing() {
     in_directory("warm-memos", |path| {
         let (home, owner) = create(path);
-        let sizes = [3, 4].map(|size| Size::of(insert(&home, owner, size)));
+        let docs = [3, 4].map(|size| insert(&home, owner, size));
         let pin = home.session(owner).unwrap().pin().unwrap();
         assert_eq!(
-            sizes.each_ref().map(|s| s.persisted(&home, &pin)),
+            docs.map(|doc| persisted(&home, &pin, doc)),
             [(3, 1), (4, 1)]
         );
         let head = pin.commit();
         drop(pin);
         closed(home);
         unchanged(path, || {
-            let home = reader(path);
-            let pin = home.inspect(owner).unwrap();
+            let reader = Reopened::<Drive>::of::<SeenSize>(path, relayed);
+            let pin = reader.home.inspect(owner).unwrap();
             for _ in 0..2 {
                 assert_eq!(
-                    sizes.each_ref().map(|s| s.isolated(&home, &pin)),
+                    docs.map(|doc| reader.ask::<SeenSize>(&pin, doc)),
                     [(3, 0), (4, 0)]
                 );
             }
-            assert_eq!(home.inspect(owner).unwrap().commit(), head);
-            // A snapshot's own door reads the same memos.
-            let pin = reader(path).inspect(owner).unwrap();
-            let [size, _] = &sizes;
-            let seen = pin.ask_once::<SeenSize>(size.reading(), |c, _| Ok(size.produce(c)?));
-            assert_eq!((seen.unwrap(), size.runs.take()), (3, 0));
+            assert_eq!(reader.home.inspect(owner).unwrap().commit(), head);
         });
     });
 }
@@ -141,26 +149,19 @@ fn a_closed_homes_memos_answer_a_read_only_reopen_without_running_or_writing() {
 fn a_read_only_miss_computes_in_memory_and_writes_nothing() {
     in_directory("memo-miss", |path| {
         let (home, owner) = create(path);
-        let size = Size::of(insert(&home, owner, 5));
+        let [doc, failing] = [5, 13].map(|size| insert(&home, owner, size));
         closed(home);
         unchanged(path, || {
-            let home = reader(path);
-            let pin = home.inspect(owner).unwrap();
-            assert_eq!(size.isolated(&home, &pin), (5, 1));
-            assert_eq!(size.isolated(&home, &pin), (5, 0), "kept in memory");
-            let failing = Reading::for_rows(b"failing", &size.rows);
-            let failed = home.save::<SeenSize>(&pin, failing, |_, _| {
-                Err(Error::NotFound(size.doc.id()).into())
-            });
-            assert!(matches!(failed, Err(Error::NotFound(id)) if id == size.doc.id()));
-            let other = reader(path);
-            let foreign = other.save::<SeenSize>(&pin, size.reading(), |_, _| {
-                panic!("ran on a foreign snapshot")
-            });
-            assert!(matches!(foreign, Err(Error::Unsupported { .. })));
+            let reader = Reopened::<Drive>::of::<SeenSize>(path, relayed);
+            let pin = reader.home.inspect(owner).unwrap();
+            assert_eq!(reader.ask::<SeenSize>(&pin, doc), (5, 1));
+            assert_eq!(reader.ask::<SeenSize>(&pin, doc), (5, 0), "kept in memory");
+            let failed = pin.once::<SeenSize>(failing);
+            assert!(matches!(failed, Err(Error::NotFound(id)) if id == failing.id()));
             // Nor does the next open find anything.
-            let pin = other.inspect(owner).unwrap();
-            assert_eq!(size.isolated(&other, &pin), (5, 1));
+            let other = Reopened::<Drive>::of::<SeenSize>(path, relayed);
+            let pin = other.home.inspect(owner).unwrap();
+            assert_eq!(other.ask::<SeenSize>(&pin, doc), (5, 1));
         });
     });
 }
@@ -169,28 +170,31 @@ fn a_read_only_miss_computes_in_memory_and_writes_nothing() {
 fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_for() {
     in_directory("memo-binding", |path| {
         let (home, owner) = create(path);
-        let size = Size::of(insert(&home, owner, 6));
+        let doc = insert(&home, owner, 6);
         let peer = principal(&home, "peer", VIEWER);
         let guest = home.governance().register_principal(b"guest").unwrap();
         grant(&home, ("guest", guest), &[], GrantTarget::Branch(MAIN));
         let session = home.session(owner).unwrap();
         let pin = session.pin().unwrap();
-        assert_eq!(size.persisted(&home, &pin), (6, 1));
+        assert_eq!(persisted(&home, &pin, doc), (6, 1));
         let at = pin.commit();
         drop(pin);
         session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(size.doc, Doc::SIZE, 8))
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(doc, Doc::SIZE, 8))
             .and_then(Acted::executed)
             .unwrap();
         drop(session);
         closed(home);
         unchanged(path, || {
-            let home = reader(path);
-            let moved = home.inspect(owner).unwrap();
-            assert_eq!(size.isolated(&home, &moved), (8, 1));
+            let reader = Reopened::<Drive>::of::<SeenSize>(path, relayed);
+            let moved = reader.home.inspect(owner).unwrap();
+            assert_eq!(reader.ask::<SeenSize>(&moved, doc), (8, 1));
             // At the memo's own commit it serves its own reader, but
             // neither one who sees the doc alike nor one who does not.
-            let on = |who| size.isolated(&home, &home.inspect_at(who, MAIN, at).unwrap());
+            let on = |who| {
+                let pin = reader.home.inspect_at(who, MAIN, at).unwrap();
+                reader.ask::<SeenSize>(&pin, doc)
+            };
             assert_eq!(on(owner), (6, 0));
             assert_eq!(on(peer), (6, 1));
             assert_eq!(on(guest), (-1, 1));
@@ -198,37 +202,46 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
     });
 }
 
-/// `size` as producer `W` of program `P` answers it over the same files, and
-/// how often it ran.
-fn answered<P, W>(path: &Path, owner: PrincipalId, size: &Size) -> (i64, u32)
+fn relayed(home: HomeBuilder<Drive>) -> HomeBuilder<Drive> {
+    home.recipe::<RelayedSize>(relay_size)
+}
+
+/// The doc's size as producer `W` of program `P` answers it over the same
+/// files, and how often it ran.
+fn answered<P, W>(
+    path: &Path,
+    (owner, doc): (PrincipalId, EntityRef<Doc>),
+    others: impl FnOnce(HomeBuilder<P>) -> HomeBuilder<P>,
+) -> Sized
 where
     P: WorthProgram + Declares<Entity, Doc> + Declares<Producer, W>,
-    W: WorthProducer<Output = i64, Refusal = NoRefusal>,
+    W: WorthRecipe<Question = EntityRef<Doc>, Output = i64, Refusal = NoRefusal>,
 {
-    let home = Home::<P>::open_read_only(path, config(HOME)).unwrap();
-    let runs = Cell::new(0);
-    let pin = home.inspect(owner).unwrap();
-    let seen = home.save::<W>(&pin, size.reading(), |reads, _| {
-        runs.set(runs.get() + 1);
-        Ok(reads.row(size.doc)?.size)
-    });
-    (seen.unwrap(), runs.get())
+    let reader = Reopened::<P>::of::<W>(path, others);
+    let pin = reader.home.inspect(owner).unwrap();
+    reader.ask::<W>(&pin, doc)
 }
 
 #[test]
 fn a_read_only_lookup_under_another_program_or_producer_version_misses() {
     in_directory("memo-versions", |path| {
         let (home, owner) = create(path);
-        let size = Size::of(insert(&home, owner, 6));
+        let doc = insert(&home, owner, 6);
         let pin = home.session(owner).unwrap().pin().unwrap();
-        assert_eq!(size.persisted(&home, &pin), (6, 1));
+        assert_eq!(persisted(&home, &pin, doc), (6, 1));
         drop(pin);
         closed(home);
         unchanged(path, || {
-            assert_eq!(answered::<Drive, SeenSize>(path, owner, &size), (6, 0));
-            assert_eq!(answered::<NextDrive, SeenSize>(path, owner, &size), (6, 1));
             assert_eq!(
-                answered::<RevisedDrive, RevisedSize>(path, owner, &size),
+                answered::<Drive, SeenSize>(path, (owner, doc), relayed),
+                (6, 0)
+            );
+            assert_eq!(
+                answered::<NextDrive, SeenSize>(path, (owner, doc), |home| home),
+                (6, 1)
+            );
+            assert_eq!(
+                answered::<RevisedDrive, RevisedSize>(path, (owner, doc), |home| home),
                 (6, 1)
             );
         });

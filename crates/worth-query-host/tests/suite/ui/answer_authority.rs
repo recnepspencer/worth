@@ -9,7 +9,7 @@ use worth_query_host::{CurrentAnswer, Draft, Error, Standing};
 pub struct Lot { pub size: u64 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot::SIZE))]
+#[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Lot::SIZE))]
 pub struct Price;
 
 #[derive(WorthSchema)]

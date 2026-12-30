@@ -32,16 +32,16 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
     }
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.codes", evaluation = fresh, output = u64, memo(Item::SKU), reads(Item::SKU))]
+    #[worth(producer = "stock.codes", evaluation = fresh, question = EntityRef<Item>, output = u64, memo(Item::SKU), reads(Item::SKU))]
     pub struct Codes;
 
-    fn project<P: Declares<Entity, Item>>(
-        r: &Confined<'_, P>,
+    fn project<P: Declares<Entity, Item>, W>(
+        r: &Confined<'_, P, W>,
         item: EntityRef<Item>,
     ) -> Result<u64, Error> {
         Ok(r.project::<Code>(item)?.sku)
     }
-    let _ = project::<Control>;
+    let _ = project::<Control, Codes>;
     worth_query_decl::worth_program! {
         pub struct Control;
         name: "stock", entities: [Item], producers: [Codes],

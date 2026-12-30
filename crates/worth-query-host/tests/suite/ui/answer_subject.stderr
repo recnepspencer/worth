@@ -62,3 +62,24 @@ error[E0308]: mismatched types
    = note: expected struct `PhantomData<EvidenceRef<Price>>`
               found struct `PhantomData<EvidenceRef<Live>>`
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
+  --> tests/suite/ui/answer_subject.rs:37:12
+   |
+37 | pub struct Swapped {
+   |            ^^^^^^^ type mismatch resolving `<Price as WorthRecipe>::Question == EntityRef<Tax>`
+   |
+note: expected this to be `EntityRef<Tax>`
+  --> tests/suite/ui/answer_subject.rs:12:65
+   |
+12 | #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
+   |                                                                 ^^^^^^^^^^^^^^
+   = note: expected struct `EntityRef<Tax>`
+              found struct `EntityRef<Lot>`
+   = note: required for `Swapped` to implement `WorthAnswer`
+note: required by a bound in `_::{closure#0}::typed`
+  --> tests/suite/ui/answer_subject.rs:35:10
+   |
+35 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ required by this bound in `typed`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

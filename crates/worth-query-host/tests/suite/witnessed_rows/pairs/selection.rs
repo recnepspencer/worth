@@ -1,6 +1,5 @@
 use super::*;
-use crate::suite::one_job::DemandOnce;
-use worth_query_host::{IndexProbe, Reading};
+use crate::suite::one_job::{runs, AskOnce};
 
 #[test]
 fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {
@@ -39,32 +38,23 @@ fn tracked_selection_follows_membership_clearance_and_gaps() {
     let shop = Shop::new();
     let at = |x| cube([x, 0., 0.], 1.);
     let ids = shop.insert(&[at(0.), at(6.), at(20.)].map(|area| (OWNERS[0], area)));
-    let probe = IndexProbe::overlapping(cube([0.; 3], 2.)).unwrap();
-    let calls = std::cell::Cell::new(0);
+    let asked = Finding::within(cube([0.; 3], 2.), 0.25);
     let read = || {
         let pin = shop.author.pin().unwrap();
-        let value = pin
-            .ask_once::<Found>(
-                Reading::for_rows(b"selected", &[]).with_queries(),
-                |c, _| {
-                    calls.set(calls.get() + 1);
-                    let (pairs, gaps) = c.settled_pairs_in::<FindNear>(&probe, 0.25)?.into_parts();
-                    Ok(10 * pairs.len() as u64 + gaps.len() as u64)
-                },
-            )
-            .unwrap();
-        (value, calls.get())
+        runs::<_, Found, _>(&shop.home, &pin, || {
+            pin.once::<Found>(asked.clone()).unwrap()
+        })
     };
     assert_eq!(read(), (0, 1));
     edit(&shop.author, |d| d.set(ids[0], Block::COST, 9));
-    assert_eq!(read(), (0, 1));
+    assert_eq!(read(), (0, 0));
     shop.place(ids[2], at(21.));
-    assert_eq!(read(), (0, 1));
+    assert_eq!(read(), (0, 0));
     shop.place(ids[1], at(1.25));
-    assert_eq!(read(), (10, 2));
+    assert_eq!(read(), (10, 1));
     shop.place(ids[1], at(1.4));
-    assert_eq!(read(), (0, 3));
+    assert_eq!(read(), (0, 1));
     edit(&shop.author, |d| d.set(ids[1], Block::LOAD, -1));
-    assert_eq!(read(), (1, 4));
-    assert_eq!(read(), (1, 4));
+    assert_eq!(read(), (1, 1));
+    assert_eq!(read(), (1, 0));
 }

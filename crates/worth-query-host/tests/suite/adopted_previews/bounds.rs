@@ -1,9 +1,7 @@
 //! A preview nobody lands costs a bounded amount of memory and nothing
 //! durable, and takes nothing from the readings of published commits.
 
-use crate::suite::fixture::TurnedDown;
-use crate::suite::one_job::DemandOnce;
-use worth_query_host::{Demanded, MemoBudget, MemoSweepLimits};
+use worth_query_host::{MemoBudget, MemoSweepLimits};
 
 use super::*;
 
@@ -13,7 +11,7 @@ fn abandon(w: &World, side: i64) {
         who,
         None,
         |d| d.set(w.ids[0], Blank::SIDE, side),
-        |_, head| w.ran.previewed(head, &w.ids),
+        |_, head| previewed(head, &w.ids),
     );
     assert_eq!(shown.unwrap(), side * side + 4 + 9);
 }
@@ -43,10 +41,7 @@ fn abandoned_previews_write_nothing_and_disturb_no_published_reading() {
     let sweep = MemoSweepLimits::new(1024, 1024);
     let swept = w.home.storage().retire_memos_within_budget(sweep).unwrap();
     assert_eq!((swept.rows_examined, swept.rows_retired), (4, 0));
-    let ran = Ran::default();
-    let (home, maker, ids) = w.reopened::<Mill>();
-    let total = ran.persisted::<_, Area>(&home, &maker.pin().unwrap(), &ids);
-    assert_eq!((total, ran.take()), (14, vec![]));
+    assert_eq!(w.reopened::<Mill>().read(), (14, vec![]));
 }
 
 #[test]
@@ -63,13 +58,9 @@ fn kept_previews_share_the_resident_budget_and_leave_it_in_order_of_use() {
     assert_eq!((used(), w.ran.take()), (2, vec![0, TOTAL]));
     assert_eq!(w.read(), (14, vec![]));
     // The three areas were used before the preview, and the total after it.
-    let row = [w.ids[2].id()];
     let pin = w.maker.pin().unwrap();
-    let kept = [b"p", b"q", b"r", b"s"].map(|recipe| {
-        pin.ask_once::<Area>(Reading::for_rows(recipe, &row), |r, _| {
-            Ok(w.ran.area(r, (2, w.ids[2]))?)
-        })
-        .unwrap();
+    let kept = [1, 2, 3, 4].map(|number| {
+        pin.once::<Plain>(Plainly::Area(w.ids[2], number)).unwrap();
         used()
     });
     assert_eq!((kept, w.ran.take()), ([2, 2, 2, 0], vec![2; 4]));
@@ -77,34 +68,26 @@ fn kept_previews_share_the_resident_budget_and_leave_it_in_order_of_use() {
 }
 
 #[test]
-fn a_refused_typed_parent_leaves_none_of_its_children_to_the_landing() {
-    for refuses in [true, false] {
+fn a_declined_answer_is_adopted_with_every_answer_it_was_given() {
+    for declined in [true, false] {
         let w = World::new();
         w.set(w.work, 0, 10);
-        let review = w.maker.branches().review(w.work).unwrap();
-        let shown = review.with_candidate(|head| {
-            let total = head.demand::<Appraise>(of_total(w.ids[0]), |r, _| {
-                let total = w.ran.total::<_, Area>(r, &w.ids).unwrap();
-                match refuses {
-                    true => Err(Demanded::Refused(TurnedDown::Because { code: 1 })),
-                    false => Ok(total),
-                }
-            });
-            Ok(matches!(
-                total,
-                Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
-            ))
-        });
-        assert_eq!(shown.unwrap(), refuses);
-        w.ran.take();
-        w.merge();
-        let ran = if refuses {
-            vec![0, 1, 2, TOTAL]
-        } else {
-            vec![]
+        let asked = Appraising {
+            blanks: w.ids.clone(),
+            declined,
         };
-        let total = appraised(&w.ran, &w.home, &w.maker.pin().unwrap(), &w.ids);
-        assert_eq!((total, w.ran.take()), (113, ran));
+        let expected = match declined {
+            true => Answer::Declined(TurnedDown::Because { code: 1 }),
+            false => Answer::Answered(113),
+        };
+        let review = w.maker.branches().review(w.work).unwrap();
+        let shown = review.with_candidate(|head| head.demand::<Appraise>(&asked));
+        assert_eq!(shown.unwrap(), expected);
+        assert_eq!(w.ran.take(), [0, 1, 2, TOTAL]);
+        w.merge();
+        let landed = w.home.persist::<Appraise>(&w.maker.pin().unwrap(), &asked);
+        assert_eq!((landed.unwrap(), w.ran.take()), (expected, vec![]));
+        assert_eq!(w.read(), (113, vec![TOTAL]));
     }
 }
 

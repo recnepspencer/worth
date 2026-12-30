@@ -1,6 +1,6 @@
 use super::*;
 use crate::suite::fixture::{Region, EDITED_ELSEWHERE, SCOPE, VIEWER};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Write;
 use worth_query_decl::SpatialBox;
 use worth_query_host::{RamDisk, RamMedia};
@@ -12,27 +12,16 @@ fn churn(n: usize) -> ([u64; 2], u64) {
     let who = principal(&home, "editor", EDITOR);
     let editor = home.session(who).unwrap();
     let id = parts(&editor, 1)[0];
-    let rows = [id.id()];
-    let readings = [
-        Reading::for_rows(b"one", &rows),
-        Reading::whole_tables(b"all"),
-    ];
+    let readings = [Count::Exists(id), Count::Page];
     let pin = editor.pin().unwrap();
-    for reading in readings {
-        assert_eq!(
-            pin.ask_once::<PartCount>(reading, |r, _| Ok(u64::from(r.exists(id)?)))
-                .unwrap(),
-            1
-        );
+    for reading in &readings {
+        assert_eq!(pin.once::<PartCount>(reading.clone()).unwrap(), 1);
     }
-    let check = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, reading| {
-        assert_eq!(
-            home.save::<PartCount>(pin, reading, |_, _| panic!("recomputed"))
-                .unwrap(),
-            1
-        );
+    let check = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, reading: &Count| {
+        let save = || home.save::<PartCount>(pin, reading.clone()).unwrap();
+        assert_eq!(runs::<_, PartCount, _>(home, pin, save), (1, 0));
     };
-    for reading in readings {
+    for reading in &readings {
         check(&home, &pin, reading);
     }
     drop(pin);
@@ -50,12 +39,12 @@ fn churn(n: usize) -> ([u64; 2], u64) {
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
-    for reading in readings {
+    for reading in &readings {
         check(&home, &pin, reading);
     }
     let before = home.diagnostics().reading_stats();
     for _ in 0..3 {
-        for reading in readings {
+        for reading in &readings {
             check(&home, &pin, reading);
         }
     }
@@ -69,11 +58,11 @@ fn churn(n: usize) -> ([u64; 2], u64) {
     let home = open();
     let pin = home.session(who).unwrap().pin().unwrap();
     let before = home.diagnostics().reading_stats();
-    let costs = readings
+    let costs = (readings.each_ref())
         .map(|reading| allocation_counter::measure(|| check(&home, &pin, reading)).bytes_total);
     let after = home.diagnostics().reading_stats();
     assert_eq!(after.durable_lookups - before.durable_lookups, 2);
-    for reading in readings {
+    for reading in &readings {
         check(&home, &pin, reading);
     }
     assert_eq!(
@@ -98,47 +87,39 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
     let (home, editor) = editor_home();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let id = parts(&editor, 1)[0];
-    let rows = [id.id()];
-    let check = |expected| {
+    let check = |present: bool, x: u64| {
         let pin = reader.pin().unwrap();
-        for reading in [
-            Reading::for_rows(b"one", &rows),
-            Reading::whole_tables(b"all"),
+        for (reading, expected) in [
+            (Count::Exists(id), u64::from(present)),
+            (Count::All, u64::from(present)),
+            (Count::SumX(vec![id]), x),
+            (Count::First, x),
         ] {
-            let result = home
-                .save::<PartCount>(&pin, reading, |r, _| {
-                    Ok(if r.exists(id)? {
-                        1 + r.view(id)?.x as u64
-                    } else {
-                        0
-                    })
-                })
-                .unwrap();
-            assert_eq!(result, expected);
+            assert_eq!(home.save::<PartCount>(&pin, reading).unwrap(), expected);
         }
     };
-    check(1);
+    check(true, 0);
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Part::X, 8)
         })
         .and_then(Acted::executed)
         .unwrap();
-    check(9);
-    for (scope, expected) in [(EDITED_ELSEWHERE[0], 0), (SCOPE, 9)] {
+    check(true, 8);
+    for (scope, seen) in [(EDITED_ELSEWHERE[0], false), (SCOPE, true)] {
         editor
             .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                 w.move_scope(id, scope)
             })
             .and_then(Acted::executed)
             .unwrap();
-        check(expected);
+        check(seen, if seen { 8 } else { 0 });
     }
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(id))
         .and_then(Acted::executed)
         .unwrap();
-    check(0);
+    check(false, 0);
 }
 
 #[test]
@@ -146,13 +127,7 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
     let (home, editor) = editor_home();
     let count = || {
         let pin = editor.pin().unwrap();
-        home.save::<PartCount>(&pin, Reading::whole_tables(b"count"), |reads, _| {
-            Ok(reads
-                .query(crate::suite::fixture::PartsByName)?
-                .rows()
-                .len() as u64)
-        })
-        .unwrap()
+        home.save::<PartCount>(&pin, Count::Page).unwrap()
     };
     assert_eq!(count(), 0);
     let row = parts(&editor, 1)[0];
@@ -165,38 +140,17 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
 }
 
 #[test]
-fn an_unlowered_home_identity_forces_recomputation_on_reopen() {
-    let disk = RamDisk::new();
-    let home = open_on(RamMedia::new(&disk), config());
-    let who = principal(&home, "editor", EDITOR);
-    let rows = [who];
-    let reading = Reading::for_rows(b"principal", &rows);
-    let pin = home.session(who).unwrap().pin().unwrap();
-    home.save::<PartCount>(&pin, reading, |_, _| Ok(1)).unwrap();
-    drop(pin);
-    home.close().unwrap();
-    drop(home);
-    let home = open_on(RamMedia::new(&disk), config());
-    let pin = home.session(who).unwrap().pin().unwrap();
-    let result = observed(&home, || {
-        pin.ask_once::<PartCount>(reading, |_, _| Ok(1)).unwrap()
-    });
-    assert_eq!(result, (1, Memo::Produced));
-}
-
-#[test]
 fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
     fn comparison_bytes(budget: MemoBudget) -> u64 {
         let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let ids = parts(&editor, 128);
         let read = |pin: &PinnedSnapshot<Cad>| {
-            pin.ask_once::<PartCount>(Reading::whole_tables(b"first"), |reads, _| {
-                Ok(reads.view(ids[0])?.x as u64)
-            })
-            .unwrap()
+            // A scan records a query predicate. Named rows use direct
+            // lookups and never exercise the diff page bound.
+            pin.once::<PartCount>(Count::First).unwrap()
         };
-        assert_eq!(read(&editor.pin().unwrap()), 0);
+        assert!(read(&editor.pin().unwrap()) < 128);
         editor
             .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                 for &id in &ids {
@@ -210,7 +164,7 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
         allocation_counter::measure(|| assert_eq!(read(&pin), 999)).bytes_total
     }
 
-    // Every changed row refutes the whole-table reading. A one-row page
+    // Every changed row refutes the reading. A one-row page
     // stops before disclosing and buffering the rest of the changed rows.
     let budget = MemoBudget::default();
     let full = comparison_bytes(budget);

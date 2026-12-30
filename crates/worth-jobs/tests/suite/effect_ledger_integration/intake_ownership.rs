@@ -14,8 +14,8 @@ use worth_query_decl::{
     RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerQuestion, Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
+    Ability, Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
+    RamDisk, RamMedia, Rights, Run, Timestamp, MAIN,
 };
 
 use super::signing_key;
@@ -35,16 +35,19 @@ struct Entry {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mixed.reading", evaluation = fresh, output = Payload, reads(Entry::TAG),
+#[worth(producer = "mixed.reading", question = EntityRef<Entry>, evaluation = fresh, output = Payload, reads(Entry::TAG),
         memo(Entry::TAG))]
 struct Reading;
 
-impl AnswerQuestion<Mixed> for Reading {
-    type Subject = Entry;
+impl Reading {
     fn evaluate(
-        r: &Confined<'_, Mixed>,
-        entry: EntityRef<Entry>,
-    ) -> Result<Payload, worth_query_host::Error> {
+        r: &Confined<'_, Mixed, Self>,
+        entry: &EntityRef<Entry>,
+    ) -> Result<
+        Payload,
+        worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>,
+    > {
+        let entry = *entry;
         let tag = r.field(entry, Entry::TAG)?.present();
         let tag = tag.ok_or(worth_query_host::Error::NotFound(entry.id()))?;
         let seq = u64::try_from(tag.as_str().len()).unwrap_or(u64::MAX);
@@ -137,6 +140,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             CursorKey::new([91; 32]),
         ),
     )
+    .recipe::<Reading>(Reading::evaluate)
     .admit_answer::<Verdict>(|_, _, _, _| Ok(()))
     .open()?;
     let keys = World::new()?;

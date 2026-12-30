@@ -13,7 +13,7 @@ fn a_step_that_finishes_late_leaves_the_sweep_where_the_other_took_it() {
     let home: Home<Press> = open(&disk, config());
     let presser = session(&home);
     let ids = plates(&presser, 4);
-    Ran::default().persist(&home, &presser.pin().unwrap(), &ids);
+    persist(&home, &presser.pin().unwrap(), &ids);
     drop(presser);
     home.checkpoint().unwrap();
     home.close().unwrap();
@@ -22,7 +22,7 @@ fn a_step_that_finishes_late_leaves_the_sweep_where_the_other_took_it() {
     let next = Arc::new(AtomicBool::new(false));
     let parks = Arc::clone(&next);
     let (media, parked) = ParkedReads::of(&disk, move |_, _| parks.swap(false, Ordering::SeqCst));
-    let home = Home::<Press>::open(media, config()).unwrap().0;
+    let home: Home<Press> = Ran::default().open_on(media, config());
     next.store(true, Ordering::SeqCst);
     let late = std::thread::scope(|scope| {
         let short = scope.spawn(|| retire(&home, MemoSweepLimits::new(1, 64)));

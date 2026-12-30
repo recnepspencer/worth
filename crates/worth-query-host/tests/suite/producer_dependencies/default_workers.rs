@@ -1,7 +1,7 @@
 //! Independent messages can settle together even without a workers override.
 use super::{
-    principal, Acted, Body, Edit, Home, Mail, Mailbox, Message, RamDisk, RamMedia, References, Run,
-    Total, EDITOR,
+    principal, Acted, Body, Edit, Home, Mail, Mailbox, Message, Probe, RamDisk, RamMedia,
+    References, Run, Total, EDITOR,
 };
 use crate::suite::fixture::{budget, clock, HOME};
 use std::io::Write;
@@ -59,6 +59,7 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
         })
         .produce::<Total>(|r, id| Ok(u64::from(r.field(id, Message::SIZE)?)))
         .produce::<References>(|_, _| Ok(0))
+        .recipe::<Probe>(|c, message| Ok(c.view(*message).map(|_| 1)?))
         .open()
         .unwrap()
         .0;

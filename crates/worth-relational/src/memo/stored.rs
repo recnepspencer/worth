@@ -39,7 +39,7 @@ pub fn memo_row(
         &BTreeSet<EntityId>,
         Option<&DirectDisclosure>,
     ),
-    (reads, demanded): (&RecordedReads, bool),
+    reads: &RecordedReads,
     subject: Option<([u8; 32], (EntityId, usize))>,
 ) -> Result<Vec<Value>, Error> {
     let units = reads.units()
@@ -65,11 +65,11 @@ pub fn memo_row(
             UInt(usize_to_u64(index)),
         ]);
     }
-    // A leaf memo already binds the root recipe in its header.
+    // The row binds the root recipe in its header.
     observations(
         &mut row,
         reads,
-        (!demanded).then_some(name),
+        Some(name),
         (witnesses, deadline_rows, direct),
     )?;
     Ok(row)
@@ -103,7 +103,9 @@ fn observations(
     ),
 ) -> Result<(), Error> {
     use Value::{Text, UInt};
-    for r in reads.recipes().iter().filter(|r| Some(r.name) != root) {
+    // Inspection reads no root, so a recipe that asked itself is named too.
+    let named = |r: &&RecipeStamp| Some(r.name) != root || reads.asks(r);
+    for r in reads.recipes().iter().filter(named) {
         row.extend([
             UInt(r.version.into()),
             Text(r.name.into()),
@@ -164,8 +166,6 @@ pub struct MemoMetadata {
     pub witnesses: BTreeSet<MemoWitness>,
     pub deadline_rows: BTreeSet<EntityId>,
     pub inputs: BTreeSet<MemoInput>,
-    /// Whether it demanded others, which were saved with it.
-    pub demanded: bool,
 }
 
 /// Inspection needs the same observations as reuse, without loading the result.
@@ -181,12 +181,7 @@ pub fn memo_metadata(
     if let Some(root) = root {
         session.recipe(root);
     }
-    let mut demanded = false;
-    let keep = |r| {
-        demanded = true;
-        session.recipe(r);
-    };
-    let Some(start) = recipes(lookup, |i| tail.get(i), offset, keep)? else {
+    let Some(start) = recipes(lookup, |i| tail.get(i), offset, |r| session.recipe(r))? else {
         return Ok(None);
     };
     let fields = tail.get(start..).ok_or_else(corrupt)?;
@@ -249,7 +244,6 @@ pub fn memo_metadata(
     Ok(Some(MemoMetadata {
         direct,
         inputs,
-        demanded,
         witnesses,
         deadline_rows,
         reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,

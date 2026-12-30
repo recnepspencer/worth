@@ -58,18 +58,6 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
 }
 
 #[test]
-fn reading_stats_reject_history_dependent_producers() -> Result<(), Error> {
-    let home = open(&RamDisk::new())?;
-    let who = principal(&home, "editor", EDITOR);
-    let s = home.session(who)?;
-    assert!(matches!(
-        home.reading_stats::<History>(&s.pin()?, None),
-        Err(Error::Unsupported { .. })
-    ));
-    Ok(())
-}
-
-#[test]
 fn emitted_totals_follow_replacements_and_hide_other_classes() -> Result<(), Error> {
     let pair = |result: worth_query_decl::Reduced<worth_query_decl::ExactSum<i64>>| {
         let worth_query_decl::Reduced::Complete(s) = result else {

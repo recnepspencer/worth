@@ -13,9 +13,15 @@ mod fenced;
 mod govern;
 mod governance;
 mod isolated;
+mod pinned;
+pub(crate) use pinned::{again, Pinned};
 mod provider_standing;
 pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
+mod recipe;
+pub(crate) use recipe::{
+    ends_request, head_decides, passing, Asks, Call, Evidence, Question, Recipe, Recipes,
+};
 mod records;
 mod replica;
 /// Missing row, absent field, withheld field, or disclosed value.
@@ -226,7 +232,7 @@ impl<P: WorthProgram> Home<P> {
         source: StoreSource,
         config: HomeConfig,
         bound: (&ProducerRegistry, &crate::rules::RuleRegistry),
-        (schedules, installed): (ScheduleRegistry, Installed),
+        (schedules, mut installed): (ScheduleRegistry, Installed),
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
         let program = ProgramDecl::of::<P>()?;

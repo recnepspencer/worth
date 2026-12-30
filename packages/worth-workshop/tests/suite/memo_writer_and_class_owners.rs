@@ -3,7 +3,7 @@
 //! who reads one partition sees each changed ticket's desk exactly as that
 //! side of the change discloses it.
 
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{answered, SaveOnce};
 use std::sync::Arc;
 
 use worth_query_decl::{
@@ -12,8 +12,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
+    Timestamp, MAIN,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -43,7 +43,7 @@ pub struct File {}
 
 /// The hours of the tickets the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "shop.hours", evaluation = fresh, output = i64, reads(Ticket::DESK))]
+#[worth(producer = "shop.hours", evaluation = fresh, question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
 pub struct Hours;
 
 worth_program! {
@@ -60,7 +60,10 @@ fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let key = worth_query_host::CursorKey::new([5; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([5; 16]), clock, key);
-    Ok(Home::<Shop>::open(RamMedia::new(disk), config)?.0)
+    Ok(Home::<Shop>::builder(RamMedia::new(disk), config)
+        .recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
+        .open()?
+        .0)
 }
 
 /// `name`, holding `abilities` on `scopes` and on `main`.
@@ -107,9 +110,7 @@ fn hours(
     pin: &PinnedSnapshot<Shop>,
     ticket: EntityRef<Ticket>,
 ) -> Result<i64, Error> {
-    let rows = [ticket.id()];
-    let reading = Reading::for_rows(b"hours", &rows);
-    writer.save::<Hours>(pin, reading, |reads, _| Ok(reads.row(ticket)?.hours))
+    writer.save::<Hours>(pin, ticket)
 }
 
 #[test]
@@ -145,18 +146,19 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         matches!(stale, Err(Error::Relational(_))),
         "a dropped home's writer refuses"
     );
-    let rows = [ticket.id()];
-    let reading = Reading::for_rows(b"hours", &rows);
-    let mut recomputed = false;
-    let warm = home.memo_writer().save::<Hours>(&pin, reading, |_, _| {
-        recomputed = true;
-        Ok(0)
-    });
+    let sample = || {
+        home.diagnostics()
+            .question_stats::<Hours>(&pin, Some(&ticket))
+    };
+    let before = sample()?;
+    let warm = hours(&home.memo_writer(), &pin, ticket)?;
+    let ran = sample()?.since(before)?.executions;
     assert_eq!(
-        (warm?, recomputed),
-        (3, false),
+        (warm, ran),
+        (3, 0),
         "the reopened home reuses the saved reading"
     );
+    assert_eq!(answered(pin.ask::<Hours>(&ticket)?), 3);
     Ok(())
 }
 

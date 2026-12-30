@@ -78,6 +78,8 @@ every_variant! {
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
     Error::QuestionTooLarge => Error::QuestionTooLarge,
+    Error::RecipeBinding { .. } => Error::RecipeBinding { recipe: "r" },
+    Error::QuestionDeclined { .. } => Error::QuestionDeclined { recipe: "r" },
     Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
     Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:SUBJECT,breach:worth_relational::ReferenceBreach::Missing }),
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },

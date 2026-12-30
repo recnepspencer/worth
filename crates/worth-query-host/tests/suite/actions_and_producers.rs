@@ -6,13 +6,13 @@
 
 mod swallowed_stops;
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Acted, Error, GrantTarget, Reading, Run, Session};
+use worth_query_host::{action_intent, Acted, Error, GrantTarget, Run, Session};
 
 use super::fixture::{
-    editor_home, guarded_home, issuer, part, principal, text, Cad, Edit, Invoice, Part, PartCount,
-    Retag, Stray, Supplier, EDITOR, VIEWER,
+    editor_home, guarded_home, issuer, part, principal, text, Cad, Count, Edit, Invoice, Part,
+    PartCount, Retag, Stray, Supplier, EDITOR, VIEWER,
 };
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
@@ -140,9 +140,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
     let count = |session: &Session<Cad>| {
         let snapshot = session.pin().unwrap();
         super::fixture::observed(&home, || {
-            snapshot
-                .ask_once::<PartCount>(Reading::whole_tables(b"all"), |_, _| Ok(1))
-                .unwrap()
+            snapshot.once::<PartCount>(Count::Constant(1)).unwrap()
         })
     };
     assert_eq!(count(&editor), (1, super::fixture::Memo::Produced));

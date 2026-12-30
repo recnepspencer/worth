@@ -6,7 +6,7 @@
 //! birth or removal of a row the reader may not see wakes nothing.
 //! A record watch keeps a move its refused call drained for the next one.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -259,23 +259,13 @@ fn a_record_watch_refused_at_any_step_answers_the_move_once() {
 
 #[test]
 fn empty_query_and_coverage_producer_gain_the_first_match() {
-    use super::fixture::{editor_home, Cad, PartCount, PartsByName};
+    use super::fixture::{editor_home, Cad, Count, PartCount, PartsByName};
     use super::live_frames::{install, offered, vector};
-    use worth_query_host::{Reading, Shown};
+    use worth_query_host::Shown;
     let (_home, s) = editor_home();
     let mut d = s.live_display().unwrap();
     let count = |v: &Shown<Cad>| {
-        let n = v
-            .pin()
-            .ask_once::<PartCount>(Reading::whole_tables(b"coverage"), |r, _| {
-                let rows = r.query_all(PartsByName)?;
-                Ok(rows
-                    .first()
-                    .map(|row| row.view())
-                    .transpose()?
-                    .map_or(0, |part| part.x as u64))
-            })
-            .unwrap();
+        let n = v.pin().once::<PartCount>(Count::First).unwrap();
         assert_eq!(
             n,
             v.pin()

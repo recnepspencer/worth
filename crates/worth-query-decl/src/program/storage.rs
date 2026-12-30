@@ -368,7 +368,9 @@ fn fed(
                     field(FieldId::new(d.row.name(), position))?;
                 }
             }
-            Read::Includes(_) => return Err(invalid()),
+            // An answer is never stored on a subject, and a settled producer
+            // has no request to ask under.
+            Read::Asks(_) | Read::Folds(_) | Read::Includes(_) => return Err(invalid()),
         }
     }
     for (name, positions) in selected {

@@ -13,7 +13,7 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, DisclosedField, EntityDecl, Error as DeclError, FieldDecl,
     InlineBytes, Openness, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProducer,
-    WorthQuery, WorthRow, WorthSchema,
+    WorthQuery, WorthQuestion, WorthRow, WorthSchema,
 };
 use worth_query_host::{Error, Home, Pace, RamDisk, RamMedia, Session};
 
@@ -91,9 +91,21 @@ impl WorthEntity for Forged {
 #[worth(query(name = "shadow.forgeries", from = Forged, public))]
 pub struct Forgeries;
 
+/// The row type of the query a door is asked for.
+#[derive(Clone, Copy, Debug, WorthBinaryValue)]
+#[worth(namespace = "shadow.over")]
+#[repr(u8)]
+pub enum Over {
+    Shadow = 1,
+    Forged = 2,
+    Sensor = 3,
+}
+
+impl WorthQuestion for Over {}
+
 /// Counts rows of a query over the sensors; it reads no other table.
 #[derive(WorthProducer)]
-#[worth(producer = "shadow.tally", evaluation = fresh, output = u64, reads(Sensor::RANK))]
+#[worth(producer = "shadow.tally", evaluation = fresh, question = Over, output = u64, reads(Sensor::RANK))]
 pub struct Tally;
 
 #[derive(WorthAction)]
@@ -111,9 +123,16 @@ worth_program! {
 }
 
 pub(super) fn station() -> (Home<Station>, Session<Station>) {
-    let home = Home::<Station>::open(RamMedia::new(&RamDisk::new()), config())
-        .unwrap()
-        .0;
+    let home = Home::<Station>::builder(RamMedia::new(&RamDisk::new()), config()).recipe::<Tally>(
+        |reads, over| {
+            Ok(match over {
+                Over::Shadow => reads.query(Shadows)?.rows().len(),
+                Over::Forged => reads.query(Forgeries)?.rows().len(),
+                Over::Sensor => reads.query(Sensors)?.rows().len(),
+            } as u64)
+        },
+    );
+    let home = home.open().unwrap().0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     (home, editor)
 }

@@ -12,7 +12,7 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, WorthBinaryValue, WorthProducer, WorthSchema,
 };
-use worth_query_host::{AnswerQuestion, AnswerRejection, Confined, Draft, PurposeId};
+use worth_query_host::{AnswerRejection, Confined, Draft, PurposeId};
 
 use crate::program::{
     line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
@@ -59,17 +59,17 @@ pub enum SyncRefused {
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
 #[derive(WorthProducer)]
-#[worth(producer = "workshop.erp_handoff", evaluation = fresh, reads(PurchaseOrder::NUMBER),
+#[worth(producer = "workshop.erp_handoff", question = EntityRef<PurchaseOrder>, evaluation = fresh, reads(PurchaseOrder::NUMBER),
         memo(PurchaseOrder::NUMBER), output = PoRef, refusal = SyncRefused)]
 pub struct ErpHandoff;
 
-impl AnswerQuestion<Workshop> for ErpHandoff {
-    type Subject = PurchaseOrder;
-
-    fn evaluate(
-        reads: &Confined<'_, Workshop>,
-        order: EntityRef<PurchaseOrder>,
-    ) -> Result<PoRef, worth_query_host::Error> {
+impl ErpHandoff {
+    pub(crate) fn evaluate(
+        reads: &Confined<'_, Workshop, Self>,
+        order: &EntityRef<PurchaseOrder>,
+    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let order = *order;
         let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
         let number = number.ok_or(worth_query_host::Error::NotFound(order.id()))?;
         Ok(PoRef { number })

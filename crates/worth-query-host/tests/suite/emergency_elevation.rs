@@ -6,20 +6,20 @@
 //! revert takes back the commit that audits it, and it never follows its
 //! holder onto another branch.
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
     Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live,
-    Pace, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
+    Pace, PinnedSnapshot, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Edit, Held, Part, PartCount, PartsByName, EDITOR, SCOPE,
-    VIEWER,
+    grant, open_on, part, principal, Cad, Count, Edit, Held, Part, PartCount, PartsByName, EDITOR,
+    SCOPE, VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -54,11 +54,7 @@ fn count(fold: &mut Live<Cad, PartsByName, Folded>) -> u64 {
 
 /// A memoized count of the parts the snapshot's reader may see.
 fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
-    snapshot
-        .ask_once::<PartCount>(Reading::whole_tables(b"all"), |reads, _| {
-            Ok(reads.query(PartsByName)?.rows().len() as u64)
-        })
-        .unwrap()
+    snapshot.once::<PartCount>(Count::Page).unwrap()
 }
 
 #[test]

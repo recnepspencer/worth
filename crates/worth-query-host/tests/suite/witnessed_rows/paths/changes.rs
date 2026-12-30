@@ -1,9 +1,9 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use worth_query_host::{Ability, Draft, Error, GrantTarget, Session, MAIN};
 
-fn edit<T>(
+pub(super) fn edit<T>(
     s: &Session<Assembly>,
     write: impl FnMut(&mut Draft<'_, Assembly, Edit>) -> Result<T, Error>,
 ) -> T {
@@ -26,7 +26,7 @@ fn poses(s: &Session<Assembly>, root: EntityRef<Root>, pose: i64) -> Vec<(Entity
         .collect()
 }
 
-fn step(container: EntityRef<Container>, offset: i64) -> Step {
+pub(super) fn step(container: EntityRef<Container>, offset: i64) -> Step {
     Step {
         container,
         offset,
@@ -287,7 +287,7 @@ fn every_lean_coverage_case_is_disclosed_even_without_hits() {
 
 #[test]
 fn preview_and_memo_agree_on_coverage_only_after_publication() {
-    use worth_query_host::{PreparedPreview, Reading};
+    use worth_query_host::PreparedPreview;
     let home = open(&RamDisk::new(), Arc::default());
     let s = home.session(principal(&home, "builder", EDITOR)).unwrap();
     let (root, member) = edit(&s, |d| {
@@ -296,24 +296,16 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     });
     let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
     let missing = || {
+        let asked = super::tiles::Unresolved::of(root);
         s.pin()
             .unwrap()
-            .ask_once::<Missing>(
-                Reading::for_rows(b"coverage", &[]).with_queries(),
-                |reads, _| {
-                    Ok(worth_id::usize_to_u64(
-                        reads
-                            .settled::<ProjectedAreas>(&probe)?
-                            .into_parts()
-                            .1
-                            .len(),
-                    ))
-                },
-            )
+            .once::<super::tiles::Missing>(asked)
             .unwrap()
     };
     assert_eq!(missing(), 0);
     let before = home.diagnostics().reading_stats();
+    let sample = || home.diagnostics().path_settlement::<PlacePaths>().unwrap();
+    let initial = sample();
     let (preview, staged) = s
         .prepare_preview::<Edit, _, _>(
             Run::Fresh,
@@ -324,6 +316,9 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
+    let work = sample().since(initial).unwrap();
+    assert_eq!(work.attempts.commit_preview.executions, 1);
+    assert_eq!(work.attempts.canonical.executions, 0);
     assert_eq!(preview, 1);
     assert_eq!(missing(), 0);
     assert_eq!(home.diagnostics().reading_stats().compared, before.compared);
@@ -334,4 +329,3 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         before.compared + 1
     );
 }
-mod tiles;

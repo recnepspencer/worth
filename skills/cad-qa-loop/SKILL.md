@@ -132,12 +132,11 @@ all eight guarantees with zero workarounds. If a required capability is
 missing from the pinned public facades, report the gap and hold the affected
 kernel feature until public WORTH ships it.
 
-1. **Persisted derivations.** Use `Home::produce_persisted` for reusable
-   results. Declare every snapshot row with `Reading::for_rows` and read
-   through `Confined`. Reserve `Reading::self_contained_untracked` for pure
-   geometry fully determined by its inputs with zero snapshot reads.
-   Reject ephemeral `.rows(&[])`, process-local `Mutex`, `RwLock` or
-   `OnceLock` caches and read-path `Author` commits.
+1. **Persisted derivations.** Install a recipe on the home and use
+   `MemoWriter::ask` for reusable geometry. Include every operand in the
+   typed question and read snapshot inputs through `Confined`. Edit one
+   dependency and verify the changed geometry and reuse of independent
+   results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Follow `diff_from`, `edit_delta` and
    `MergeReview::landed()` through to the affected objects. Distinguish an
    unresolved merge from an empty delta. Reject whole-workspace

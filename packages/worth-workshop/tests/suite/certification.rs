@@ -18,8 +18,8 @@ use worth_query_decl::{
     WorthAction, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, AnswerQuestion, Confined, EffectIntent, EffectPayload, Grant, GrantTarget,
-    Home, HomeConfig, InlineBytes, RamMedia, Rights, Run, Session, Standing, MAIN,
+    Ability, Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig,
+    InlineBytes, RamMedia, Rights, Run, Session, Standing, MAIN,
 };
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
@@ -46,16 +46,17 @@ pub struct Handoff {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "relay.handing", evaluation = fresh, reads(Handoff::NUMBER),
+#[worth(producer = "relay.handing", question = EntityRef<Handoff>, evaluation = fresh, reads(Handoff::NUMBER),
         memo(Handoff::NUMBER), output = PoRef)]
 pub struct Handing;
 
-impl AnswerQuestion<Relay> for Handing {
-    type Subject = Handoff;
+impl Handing {
     fn evaluate(
-        reads: &Confined<'_, Relay>,
-        handoff: EntityRef<Handoff>,
-    ) -> Result<PoRef, worth_query_host::Error> {
+        reads: &Confined<'_, Relay, Self>,
+        handoff: &EntityRef<Handoff>,
+    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let handoff = *handoff;
         let number = reads.field(handoff, Handoff::NUMBER)?.present();
         let number = number.ok_or(worth_query_host::Error::NotFound(handoff.id()))?;
         Ok(PoRef { number })
@@ -194,7 +195,9 @@ pub(super) fn relay(
     media: RamMedia,
     config: HomeConfig,
 ) -> Result<Home<Relay>, worth_query_host::Error> {
-    let home = Home::<Relay>::builder(media, config).admit_answer::<Synced>(|_, _, _, _| Ok(()));
+    let home = Home::<Relay>::builder(media, config)
+        .recipe::<Handing>(Handing::evaluate)
+        .admit_answer::<Synced>(|_, _, _, _| Ok(()));
     Ok(home.open()?.0)
 }
 

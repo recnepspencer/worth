@@ -1,16 +1,14 @@
 //! Independent row edges survive imports across several wide tables.
-use crate::suite::one_job::DemandOnce;
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthProducer, WorthQuestion, WorthSchema,
 };
-use worth_query_host::{
-    Acted, Draft, EntityId, Error, Home, RamDisk, RamMedia, Reading, Run, Session,
-};
+use worth_query_host::{Acted, Draft, EntityId, Error, Home, RamDisk, RamMedia, Run, Session};
 
 use crate::suite::fixture::{config, principal, EDITOR};
+use crate::suite::one_job::{runs, AskOnce};
 
 /// A table of rows wide enough to change many cells each.
 macro_rules! panel {
@@ -40,8 +38,20 @@ panel!(Wall, "ledger.wall");
 panel!(Door, "ledger.door");
 panel!(Roof, "ledger.roof");
 
+/// One row, whose first cell is wanted.
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "ledger.cell")]
+#[repr(u8)]
+pub enum First {
+    Wall(EntityRef<Wall>) = 1,
+    Door(EntityRef<Door>) = 2,
+    Roof(EntityRef<Roof>) = 3,
+}
+
+impl WorthQuestion for First {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.sum", evaluation = fresh, output = u64, reads(Wall::A, Door::A, Roof::A))]
+#[worth(producer = "ledger.sum", evaluation = fresh, question = First, output = u64, reads(Wall::A, Door::A, Roof::A))]
 pub struct Sum;
 
 #[derive(WorthAction)]
@@ -83,31 +93,32 @@ struct Rows {
     roofs: [EntityRef<Roof>; 2],
 }
 
-/// The rows whose readings ran again on the head.
-fn reran(s: &Session<Ledger>, rows: &Rows) -> BTreeSet<EntityId> {
-    let mut ran = BTreeSet::new();
+/// The rows whose recipe ran again on the head.
+fn reran(home: &Home<Ledger>, s: &Session<Ledger>, rows: &Rows) -> BTreeSet<EntityId> {
     let pin = s.pin().unwrap();
-    macro_rules! read {
-        ($table:ident) => {
-            for id in rows.$table {
-                let reading = [id.id()];
-                pin.ask_once::<Sum>(Reading::for_rows(b"row", &reading), |c, _| {
-                    ran.insert(id.id());
-                    Ok(u64::try_from(c.view(id)?.a).unwrap())
-                })
-                .unwrap();
-            }
-        };
-    }
-    read!(walls);
-    read!(doors);
-    read!(roofs);
-    ran
+    let walls = rows.walls.map(|id| (id.id(), First::Wall(id)));
+    let doors = rows.doors.map(|id| (id.id(), First::Door(id)));
+    let roofs = rows.roofs.map(|id| (id.id(), First::Roof(id)));
+    let every = [walls, doors, roofs].into_iter().flatten();
+    let ran = every.filter(|(_, first)| {
+        let ask = || pin.once::<Sum>(first.clone()).unwrap();
+        runs::<_, Sum, _>(home, &pin, ask).1 > 0
+    });
+    ran.map(|(id, _)| id).collect()
 }
 
 #[test]
 fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
-    let (home, _) = Home::<Ledger>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
+    let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config());
+    let home = home.recipe::<Sum>(|c, first| {
+        let cell = match first {
+            First::Wall(id) => c.view(*id)?.a,
+            First::Door(id) => c.view(*id)?.a,
+            First::Roof(id) => c.view(*id)?.a,
+        };
+        Ok(u64::try_from(cell).unwrap())
+    });
+    let (home, _) = home.open().unwrap();
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     // One row of each table is older than its import, one part of it.
     let mut rows = edit(&s, |d| {
@@ -117,23 +128,23 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
             roofs: [d.insert(Roof::default())?; 2],
         })
     });
-    assert_eq!(reran(&s, &rows).len(), 3);
+    assert_eq!(reran(&home, &s, &rows).len(), 3);
     // 16 cells a row, so 260,000 cells each: neither is too large for one
     // comparison, and both just fit the 524,288 the histories hold.
     rows.walls[1] = import!(&s, Wall, 16_250);
-    assert_eq!(reran(&s, &rows), [rows.walls[1].id()].into());
+    assert_eq!(reran(&home, &s, &rows), [rows.walls[1].id()].into());
     rows.doors[1] = import!(&s, Door, 16_250);
-    assert_eq!(reran(&s, &rows), [rows.doors[1].id()].into());
+    assert_eq!(reran(&home, &s, &rows), [rows.doors[1].id()].into());
 
     // They leave no room, but a table that changed this little is granted it.
     rows.roofs[1] = import!(&s, Roof, 400);
-    assert_eq!(reran(&s, &rows), [rows.roofs[1].id()].into());
+    assert_eq!(reran(&home, &s, &rows), [rows.roofs[1].id()].into());
 
     // The next 80,000 are too many, and none of them is a wall or a door.
     import!(&s, Roof, 5_000);
     let roofs = rows.roofs.map(|id| id.id());
     assert!(
-        reran(&s, &rows).is_empty(),
+        reran(&home, &s, &rows).is_empty(),
         "all six row edges survive the import"
     );
     edit(&s, |d| {
@@ -143,15 +154,15 @@ fn an_import_that_fills_the_history_leaves_the_tables_it_never_wrote_warm() {
         Ok(())
     });
     assert_eq!(
-        reran(&s, &rows),
+        reran(&home, &s, &rows),
         roofs.into(),
         "only the two changed roofs rerun"
     );
-    assert!(reran(&s, &rows).is_empty());
+    assert!(reran(&home, &s, &rows).is_empty());
 
     // Every table is still followed row by row.
     edit(&s, |d| d.set(rows.roofs[0], Roof::A, 1));
-    assert_eq!(reran(&s, &rows), [roofs[0]].into());
+    assert_eq!(reran(&home, &s, &rows), [roofs[0]].into());
     edit(&s, |d| d.set(rows.walls[1], Wall::A, 1));
-    assert_eq!(reran(&s, &rows), [rows.walls[1].id()].into());
+    assert_eq!(reran(&home, &s, &rows), [rows.walls[1].id()].into());
 }

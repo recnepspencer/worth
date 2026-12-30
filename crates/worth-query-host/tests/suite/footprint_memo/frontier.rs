@@ -1,4 +1,4 @@
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 #[test]
 fn unrelated_commits_do_not_run_the_producer() {
     let (home, editor) = super::editor_home();
@@ -24,13 +24,9 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     use super::*;
     let (home, editor) = editor_home();
     let ids = parts(&editor, 2);
-    let rows = [ids[0].id(), ids[1].id()];
     let read = |pin: &PinnedSnapshot<Cad>| {
         observed(&home, || {
-            pin.ask_once::<PartCount>(Reading::for_rows(b"sum", &rows), |c, _| {
-                Ok((c.view(ids[0])?.x + c.view(ids[1])?.x) as u64)
-            })
-            .unwrap()
+            pin.once::<PartCount>(Count::SumX(ids.clone())).unwrap()
         })
     };
     let set = |i: usize, x| {
@@ -151,28 +147,23 @@ fn an_expired_position_still_hits_the_exact_basis() {
 }
 
 #[test]
-fn the_next_read_unit_evicts_a_resident_before_the_callback_runs() {
+fn the_next_read_unit_evicts_a_resident() {
     use super::*;
     let (home, editor) = editor_home();
-    let table = parts(&editor, 1)[0].id().table();
-    let rows: Vec<_> = (10..65546)
-        .map(|slot| worth_query_host::EntityId::new(table, slot, 0))
-        .collect();
+    parts(&editor, 1);
     let diag = home.diagnostics();
     let pin = editor.pin().unwrap();
-    let run = |key: u8, rows: &[_]| {
-        pin.ask_once::<PartCount>(Reading::for_rows(&[key], rows), |_, _| {
-            assert!(diag.reading_stats().read_units <= 524288);
-            Ok(u64::from(key))
-        })
-        .unwrap()
+    let ask = |tag, rows: u64| {
+        let slots = Count::Slots(10, 10 + rows).tagged(tag);
+        assert_eq!(pin.once::<PartCount>(slots).unwrap(), 0);
+        assert!(diag.reading_stats().read_units <= 524288);
     };
-    for key in 0..8 {
-        assert_eq!(run(key, &rows), u64::from(key));
+    for tag in 0..8 {
+        ask(tag, 65536);
     }
     assert_eq!(diag.reading_stats().read_units, 524288);
     assert_eq!(home.memo_stats().unwrap().evictions, 0);
-    assert_eq!(run(8, &rows[..1]), 8);
+    ask(8, 1);
     assert_eq!(home.memo_stats().unwrap().evictions, 1);
     assert_eq!(diag.reading_stats().read_units, 524288 - 65536 + 1);
 }
@@ -187,9 +178,7 @@ fn the_next_branch_retires_the_least_recently_used_graph() {
         let branch = editor.branches().create(&format!("trial-{n}")).unwrap();
         editor.branches().switch(branch).unwrap();
         let pin = editor.pin().unwrap();
-        let value =
-            pin.ask_once::<PartCount>(Reading::self_contained_untracked(b"empty"), |_, _| Ok(1));
-        assert_eq!(value.unwrap(), 1);
+        assert_eq!(pin.once::<PartCount>(Count::Constant(1)).unwrap(), 1);
         if n >= 256 {
             assert_eq!(diag.reading_stats().nodes, 256);
             assert_eq!(home.memo_stats().unwrap().resident, 256);
@@ -218,24 +207,20 @@ fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
         let remove = || editor.branches().delete("scratch").unwrap();
         let replace = || {
             let pin = other.pin().unwrap();
-            pin.ask_once::<PartCount>(
-                Reading::for_rows(b"replacement", &[rows[0].id()]),
-                |_, _| Ok(9),
-            )
-            .unwrap()
+            pin.once::<PartCount>(Count::Exists(rows[0])).unwrap()
         };
         match order {
             "drop first" => {
                 remove();
-                assert_eq!(replace(), 9);
+                assert_eq!(replace(), 1);
             }
             "evict first" => {
-                assert_eq!(replace(), 9);
+                assert_eq!(replace(), 1);
                 remove();
             }
             _ => std::thread::scope(|scope| {
                 let dropped = scope.spawn(remove);
-                assert_eq!(replace(), 9);
+                assert_eq!(replace(), 1);
                 dropped.join().unwrap();
             }),
         }
@@ -355,12 +340,7 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         let session = home.session(reader).unwrap();
         let read = |branch| {
             let pin = session.pin_branch(branch).unwrap();
-            observed(&home, || {
-                pin.ask_once::<PartCount>(Reading::for_rows(b"visible", &[id.id()]), |r, _| {
-                    Ok(u64::from(r.exists(id)?))
-                })
-                .unwrap()
-            })
+            observed(&home, || pin.once::<PartCount>(Count::Exists(id)).unwrap())
         };
         assert_eq!(read(MAIN), (parent, Memo::Produced));
         let expected = if parent == forked {
@@ -381,7 +361,7 @@ fn fork_vector_compares_each_branches_own_disclosure() {
 }
 
 #[test]
-fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
+fn nine_full_answers_fit_a_larger_budget_and_the_last_survives_reopen() {
     use super::*;
     use worth_query_host::{RamDisk, RamMedia};
     let disk = RamDisk::new();
@@ -394,17 +374,14 @@ fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
     let home = open_on(RamMedia::new(&disk), config().memo_budget(budget));
     let actor = principal(&home, "editor", EDITOR);
     let editor = home.session(actor).unwrap();
-    let table = parts(&editor, 1)[0].id().table();
-    let rows: Vec<_> = (10..65546)
-        .map(|slot| worth_query_host::EntityId::new(table, slot, 0))
-        .collect();
+    parts(&editor, 1);
+    let units = u64::try_from(max).unwrap();
+    let slots = |tag| Count::Slots(10, 10 + units).tagged(tag);
     let pin = editor.pin().unwrap();
-    for key in 0..8 {
-        pin.ask_once::<PartCount>(Reading::for_rows(&[key], &rows), |_, _| Ok(u64::from(key)))
-            .unwrap();
+    for tag in 0..8 {
+        assert_eq!(pin.once::<PartCount>(slots(tag)).unwrap(), 0);
     }
-    let last = Reading::for_rows(b"last", &rows);
-    home.save::<PartCount>(&pin, last, |_, _| Ok(8)).unwrap();
+    assert_eq!(home.save::<PartCount>(&pin, slots(8)).unwrap(), 0);
     assert_eq!(home.diagnostics().reading_stats().read_units, 9 * max);
     assert_eq!(home.memo_stats().unwrap().evictions, 0);
     drop((pin, editor));
@@ -415,20 +392,13 @@ fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
     let narrow = budget.reading_units(max - 1).unwrap();
     let home = open_on(RamMedia::new(&disk), config().memo_budget(narrow));
     let pin = home.session(actor).unwrap().pin().unwrap();
-    assert_eq!(
-        home.save::<PartCount>(&pin, last, |_, _| panic!("lost durable answer"))
-            .unwrap(),
-        8
-    );
+    let ran = |tag| {
+        let ask = || home.save::<PartCount>(&pin, slots(tag)).unwrap();
+        runs::<_, PartCount, _>(&home, &pin, ask).1
+    };
+    assert_eq!(ran(8), 0, "lost durable answer");
     assert_eq!(home.memo_stats().unwrap().resident, 0);
-    let other = Reading::for_rows(b"other", &rows);
-    for value in [9, 10] {
-        assert_eq!(
-            home.save::<PartCount>(&pin, other, |_, _| Ok(value))
-                .unwrap(),
-            value
-        );
-    }
+    assert_eq!([ran(9), ran(9)], [1, 1], "nothing wider is admitted");
     assert_eq!(home.diagnostics().reading_stats().read_units, 0);
 }
 
@@ -466,7 +436,6 @@ fn one_graph_and_one_position_force_comparison_then_branch_eviction() {
 #[test]
 fn reopening_with_a_different_implicit_page_size_recomputes_a_persisted_query() {
     use super::*;
-    use crate::suite::fixture::Costly;
     use worth_query_host::{QueryPolicy, RamDisk, RamMedia};
     let disk = RamDisk::new();
     let home = open_on(RamMedia::new(&disk), config());
@@ -474,12 +443,7 @@ fn reopening_with_a_different_implicit_page_size_recomputes_a_persisted_query() 
     parts(&home.session(actor).unwrap(), 3);
     let read = |home: &Home<Cad>| {
         let pin = home.session(actor).unwrap().pin().unwrap();
-        home.save::<PartCount>(
-            &pin,
-            Reading::for_rows(b"page", &[]).with_queries(),
-            |reader, _| Ok(reader.query(Costly { at_least: 0 })?.rows().len() as u64),
-        )
-        .unwrap()
+        home.save::<PartCount>(&pin, Count::Costly).unwrap()
     };
     assert_eq!(read(&home), 3);
     home.close().unwrap();

@@ -1,4 +1,5 @@
 //! Structural storage through the consumer facades, including an imported child.
+mod costing;
 mod kits;
 mod linked_picks;
 pub(crate) mod on_hand;

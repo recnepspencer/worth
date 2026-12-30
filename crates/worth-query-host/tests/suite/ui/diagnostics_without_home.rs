@@ -12,7 +12,7 @@ fn counts(
     pin: &PinnedSnapshot<Jobs>,
     preview: &PreviewSnapshot<'_, Jobs>,
     job: &JobContext<'_, Jobs>,
-    memo: &Confined<'_, Jobs>,
+    memo: &Confined<'_, Jobs, Bill>,
     reads: &ProducerReads<'_, Cost>,
 ) {
     let _ = session.diagnostics();

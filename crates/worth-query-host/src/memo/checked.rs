@@ -21,6 +21,11 @@ pub(super) struct Checked {
 }
 
 impl Checked {
+    /// The entries' places it holds.
+    pub(super) fn held(&self) -> usize {
+        self.lines.len()
+    }
+
     /// When the one used least recently was used.
     pub(super) fn oldest(&self) -> Option<u64> {
         self.by_use.first_key_value().map(|(&used, _)| used)
@@ -53,7 +58,8 @@ impl MemoStore {
             (kept.prefix, kept.used) = (prefix, used);
         } else {
             let bytes = size_of::<(LineKey, Kept)>();
-            let Some(charge) = self.reserve(0, bytes, &mut Recording::default()) else {
+            let Some(charge) = self.reserve((0, bytes), true, &mut Recording::default()) else {
+                self.not_admitted();
                 return;
             };
             let kept = Kept {

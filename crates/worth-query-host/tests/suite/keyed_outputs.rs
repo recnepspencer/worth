@@ -16,9 +16,10 @@ mod withdrawn_targets;
 
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
+use worth_query_decl::ProducerRefusal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, MAIN,
@@ -77,8 +78,23 @@ pub enum Untaxed {
 #[derive(WorthProducer)]
 #[worth(producer = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
+
+/// The tax of a charge, shown on its invoice.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "billing.taxed")]
+pub struct Taxed {
+    charge: EntityRef<Charge>,
+    shown_on: EntityRef<Invoice>,
+}
+
+impl WorthQuestion for Taxed {
+    fn about(&self) -> Option<worth_query_host::EntityId> {
+        Some(self.shown_on.id())
+    }
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge::TOTAL))]
+#[worth(producer = "billing.summary", evaluation = fresh, question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
 #[derive(WorthAction)]
@@ -146,6 +162,7 @@ fn open(disk: &RamDisk) -> Home<Billing> {
             }
             Ok(total / 10)
         })
+        .recipe::<Summary>(|r, taxed| Ok(r.produced::<Tax, _>(taxed.charge)?.unwrap()))
         .open()
         .unwrap()
         .0

@@ -42,7 +42,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 158] = [
+const CHECK_ONLY_UI_FILES: [&str; 161] = [
     "check_of_another_subject.rs",
     "forged_producer_stop.rs",
     "refusal_of_another_producer.rs",
@@ -65,6 +65,11 @@ const CHECK_ONLY_UI_FILES: [&str; 158] = [
     "producer_work_escape.rs",
     "producer_charge_unscoped.rs",
     "memo_without_job.rs",
+    "ask_required_producer.rs",
+    "ask_undeclared_child.rs",
+    "question_of_another_recipe.rs",
+    "confined_crosses_worker.rs",
+    "undeclared_fold.rs",
     "diagnostics_without_home.rs",
     "producer_undeclared_history.rs",
     "producer_undeclared_name.rs",
@@ -174,7 +179,6 @@ const CHECK_ONLY_UI_FILES: [&str; 158] = [
     "merge_writes.rs",
     "move_scope_undeclared_write_entity.rs",
     "no_direct_spill_access.rs",
-    "ordered_demand_parent_reads.rs",
     "pair_missing_witness.rs",
     "plain_probe_on_projection.rs",
     "probe_inside_pair.rs",
@@ -193,7 +197,6 @@ const CHECK_ONLY_UI_FILES: [&str; 158] = [
     "expiring_record_requires_expiry.rs",
     "undeclared_rows.rs",
     "whole_read_of_a_gated_row.rs",
-    "whole_table_rows.rs",
     "whole_program_operations.rs",
     "preview_part_clone.rs",
     "preview_part_escape.rs",

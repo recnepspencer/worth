@@ -7,7 +7,7 @@ import ReadingFrontier
 Composes `PostureSoundness.posture_completeness` with footprint soundness
 and the incremental reduction of a live aggregate. The host caches two
 derived answers by the disclosure posture: the tier-two memo
-(`crates/worth-query-host/src/read/memo/mod.rs`,
+(`crates/worth-query-host/src/read/memo/engine.rs`,
 `crates/worth-query-host/src/memo/store.rs`), keyed by the recipe, the posture
 (naming the head's relation epoch under a relation-reading policy), and the
 footprint span identities (`crates/worth-relational/src/readings.rs`); and the
@@ -36,15 +36,15 @@ Assumptions:
   Branch::advance and disclosed comparisons by dependencies::compare.
   A3 The memo key binds the recipe, the principal's live posture on the
      branch, which names the head's relation epoch (`MemoDisclosure::capture`
-     in crates/worth-query-host/src/read/memo/mod.rs through `Pinned::disclosed`
-     in crates/worth-query-host/src/disclose/pinned.rs), and the footprint's
+     in crates/worth-query-host/src/read/memo/engine.rs through `Pinned::disclosed`
+     in crates/worth-query-host/src/home/pinned.rs), and the footprint's
      versions at the pinned commit (`ReadingKey::new`,
-     crates/worth-query-host/src/read/memo/mod.rs). Mutants: the key drops the
+     crates/worth-query-host/src/read/memo/engine.rs). Mutants: the key drops the
      posture, or binds the posture without its relation epoch.
   A4 A lookup answers or records an output only while the posture and view it
      was keyed under stand (`MemoDisclosure::current`,
-     crates/worth-query-host/src/read/memo/mod.rs, re-checked before a hit
-     returns and before `produce_memo` publishes a result); the model's lookup
+     crates/worth-query-host/src/read/memo/disclosure.rs, re-checked before a hit
+     returns and before `Engine::publish` publishes a result); the model's lookup
      is that atomic step. The interleaving is HostSessionLifecycle.qnt's.
   A5 `ReadView::changed_rows_within`
      (crates/worth-relational/src/view/diff.rs) reports every row whose value
@@ -70,8 +70,9 @@ Assumptions:
   rebuild path.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/read/memo/mod.rs: JobContext::produce,
-    PinnedCore::resolve, MemoDisclosure::current, footprint
+  crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask
+  crates/worth-query-host/src/read/memo/engine.rs: Engine::settle
+  crates/worth-query-host/src/read/memo/disclosure.rs: MemoDisclosure::current
   crates/worth-relational/src/readings.rs: ReadingKey::new
   crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,
@@ -86,8 +87,8 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   of an older commit may move versions on: it only reruns a producer),
   observational and `require_fresh_occurrence` producers (never reused),
   concurrent lookups sharing one production (`MemoStore::acquire`), nested
-  demands on other workers (`Confined::produce_ordered`,
-  crates/worth-query-host/src/read/memo/ordered.rs, whose merged evidence
+  demands on other workers (`Confined::ask_each`,
+  crates/worth-query-host/src/read/memo/asking.rs, whose ordered child evidence
   crates/worth-query-host/tests/suite/ordered_demands/footprints.rs compares
   with a serial loop's), memo
   entries persisted across a reopen
@@ -100,7 +101,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
 
 Conformance: crates/worth-query-host/tests/suite/cache_refinement_vectors.rs
 loads this file, builds the sheet its rows describe on a real home, runs the
-script's lookups through `JobContext::produce`, its refreshes through a live
+script's lookups through `JobContext::ask`, its refreshes through a live
 fold and its authority writes through the governance door, and compares each
 answer, each memo hit and each refresh's touched rows with `cache_vector`, which
 `sheet_admitted` puts inside `cache_refinement`'s hypotheses. The vector's policy
@@ -194,7 +195,7 @@ noncomputable def find (k : Key) : List (Key × Int) → Option Int
   | [] => none
   | (k', v) :: rest => if k' = k then some v else find k rest
 
-/-- `JobContext::produce` over commit `c`. -/
+/-- `JobContext::ask` over commit `c`. -/
 noncomputable def lookup (e : Env) (recipe c : Nat) (rows : List Nat) (h : Host) : Host × Int :=
   match find (key e h.st recipe c rows) h.memo with
   | some out => (h, out)

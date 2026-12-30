@@ -42,7 +42,7 @@ note: tuple variant defined here
 error: lifetime may not live long enough
   --> tests/suite/ui/approval_case_output.rs:48:5
    |
-47 | fn escape(reads: &Confined<'_, Plant>) -> CaseOutput<'static, Part> {
-   |           ----- has type `&Confined<'1, Plant>`
+47 | fn escape(reads: &Confined<'_, Plant, Inspect>) -> CaseOutput<'static, Part> {
+   |           ----- has type `&Confined<'1, Plant, Inspect>`
 48 |     reads.case(Part { quantity: 1 })
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'static`

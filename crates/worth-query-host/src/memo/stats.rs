@@ -2,9 +2,10 @@
 //! never escapes and retains neither inputs nor field values.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::CommitId;
-use worth_relational::{Attempts, SettlementCounts, SettlementStats};
+use worth_relational::{AttemptScope, Attempts, SettlementCounts, SettlementStats};
 
 use crate::Error;
 
@@ -184,6 +185,49 @@ fn incomparable(why: &'static str) -> Error {
 }
 
 pub(crate) type Selection = (&'static str, [u8; 32], CommitId, Option<[u8; 32]>);
+
+/// A sampled callback can finish before its enclosing question or preview
+/// is released. Until then a stop, unwind or failed fence discards its work.
+pub(crate) struct Completion {
+    store: Weak<Mutex<super::MemoStore>>,
+    scope: AttemptScope,
+    origin: SampleOrigin,
+}
+
+impl Completion {
+    pub(crate) fn new(
+        store: &Arc<Mutex<super::MemoStore>>,
+        scope: AttemptScope,
+        origin: SampleOrigin,
+    ) -> Self {
+        Self {
+            store: Arc::downgrade(store),
+            scope,
+            origin,
+        }
+    }
+
+    pub(crate) fn release(mut self) {
+        self.store = Weak::new();
+    }
+}
+
+impl Drop for Completion {
+    fn drop(&mut self) {
+        let Some(store) = self.store.upgrade() else {
+            return;
+        };
+        let SampleOrigin(Origin::Memo(origin)) = self.origin else {
+            return;
+        };
+        if let Ok(mut memo) = store.lock()
+            && let Some(stats) = memo.samples.get_mut(&origin.selection)
+            && stats.origin == Some(self.origin)
+        {
+            stats.attempts.of(self.scope).discarded += 1;
+        }
+    }
+}
 
 /// The counters of one open home's memo since they were last reset.
 pub(crate) struct Samples {

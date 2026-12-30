@@ -2,7 +2,9 @@
 //! door that lands one, and leaves the same answers and causes on disk as
 //! computing them on the landed commit.
 
+use super::super::fixture::grant;
 use super::*;
+use worth_query_host::GrantTarget;
 
 /// A way to show an unpublished head, then to land what it showed. Answers
 /// the total the preview showed, and what ran for it.
@@ -28,7 +30,7 @@ fn picked(w: &World) -> (i64, Vec<usize>) {
         .unwrap()
         .inspect(|head| {
             assert_eq!(head.query_all(Sided { side: 10 })?.len(), 1);
-            w.ran.previewed(head, &w.ids)
+            previewed(head, &w.ids)
         })
         .unwrap();
     assert_eq!(total, 100 + 400 + 9);
@@ -45,9 +47,7 @@ fn reverted(w: &World) -> (i64, Vec<usize>) {
     let selected = w.maker.pin().unwrap().commit();
     let branches = w.maker.branches();
     let review = branches.review_revert(selected).unwrap();
-    let (shown, total) = review
-        .inspect(|head| w.ran.previewed(head, &w.ids))
-        .unwrap();
+    let (shown, total) = review.inspect(|head| previewed(head, &w.ids)).unwrap();
     let ran = w.ran.take();
     assert!(branches.land_revert(shown).unwrap().changed());
     (total, ran)
@@ -64,7 +64,7 @@ fn published(w: &World) -> (i64, Vec<usize>) {
                 d.set(w.ids[0], Blank::SIDE, 10)?;
                 d.set(w.ids[1], Blank::SIDE, 20)
             },
-            |_, head| w.ran.previewed(head, &w.ids),
+            |_, head| previewed(head, &w.ids),
         )
         .and_then(PreparedPreview::settled)
         .unwrap();
@@ -81,7 +81,7 @@ fn acted_again(w: &World) -> (i64, Vec<usize>) {
     let who = w.maker.principal();
     let shown = w
         .maker
-        .preview_act::<Cut, _, _>(who, None, write, |_, head| w.ran.previewed(head, &w.ids));
+        .preview_act::<Cut, _, _>(who, None, write, |_, head| previewed(head, &w.ids));
     let ran = w.ran.take();
     cut(&w.maker, MAIN, write);
     (shown.unwrap(), ran)
@@ -135,14 +135,12 @@ fn landing_a_previewed_state_runs_no_producer_then_or_after_a_cold_reopen() {
         assert_eq!(causes(&pin, &w.ids), expected_causes, "{door}");
         drop(pin);
 
-        let ran = Ran::default();
-        let (home, maker, ids) = w.reopened::<Mill>();
-        let pin = maker.pin().unwrap();
-        let writes = home.media_counters().writes;
-        let total = ran.persisted::<_, Area>(&home, &pin, &ids);
-        assert_eq!((total, ran.take()), (expected.0, vec![]), "{door}: cold");
-        assert_eq!(home.media_counters().writes, writes, "{door}");
-        assert_eq!(causes(&pin, &ids), expected_causes, "{door}: cold");
+        let w = w.reopened::<Mill>();
+        let writes = w.home.media_counters().writes;
+        assert_eq!(w.read(), (expected.0, vec![]), "{door}: cold");
+        assert_eq!(w.home.media_counters().writes, writes, "{door}");
+        let pin = w.maker.pin().unwrap();
+        assert_eq!(causes(&pin, &w.ids), expected_causes, "{door}: cold");
     }
 }
 
@@ -166,28 +164,29 @@ fn adopting_an_answer_saves_what_it_demanded_too() {
     let w = World::new();
     merged(&w);
     assert_eq!(w.read(), (100 + 400 + 9, vec![]));
-    let ran = Ran::default();
-    let (home, maker, ids) = w.reopened::<Mill>();
-    cut(&maker, MAIN, |d| d.set(ids[2], Blank::SIDE, 5));
-    let total = ran.persisted::<_, Area>(&home, &maker.pin().unwrap(), &ids);
+    let w = w.reopened::<Mill>();
+    w.set(MAIN, 2, 5);
+    let (total, ran) = w.read();
     assert_eq!(total, 100 + 400 + 25);
-    assert_eq!(ran.take(), [2, TOTAL], "the other areas were saved");
+    assert_eq!(ran, [2, TOTAL], "the other areas were saved");
 }
 
 #[test]
 fn an_approved_merge_reuses_its_first_inspection_at_every_later_step() {
-    let disk = RamDisk::new();
-    let home = open::<ReviewedMill>(&disk, config());
-    let (maker, reviewer) = (session(&home, "maker"), session(&home, "reviewer"));
-    let ids = seeded(&home, || blanks(&maker));
-    let branches = maker.branches();
-    let work = branches.create("work").unwrap();
-    cut(&maker, work, |d| d.set(ids[0], Blank::SIDE, 10));
-    let ran = Ran::default();
+    let w = World::<ReviewedMill>::with(config());
+    let reviewer = session(&w.home, "reviewer");
+    let (branches, work) = (w.maker.branches(), w.work);
+    grant(
+        &w.home,
+        ("work", reviewer.principal()),
+        &[OWNER, &[Ability::Approve]].concat(),
+        GrantTarget::Branch(work),
+    );
+    w.set(work, 0, 10);
     let inspect = || {
         let review = branches.review(work).unwrap();
-        let total = review.with_candidate(|head| ran.previewed(head, &ids));
-        (total.unwrap(), ran.take(), review)
+        let total = review.with_candidate(|head| previewed(head, &w.ids));
+        (total.unwrap(), w.ran.take(), review)
     };
     let (total, first, review) = inspect();
     assert_eq!((total, first), (113, vec![0, 1, 2, TOTAL]));
@@ -202,8 +201,7 @@ fn an_approved_merge_reuses_its_first_inspection_at_every_later_step() {
     branches
         .merge_branch(work, Some(approved.digest()), None)
         .unwrap();
-    let total = ran.persisted::<_, Area>(&home, &maker.pin().unwrap(), &ids);
-    assert_eq!((total, ran.take()), (113, vec![]));
+    assert_eq!(w.read(), (113, vec![]));
 }
 
 #[test]
@@ -219,11 +217,40 @@ fn a_crash_keeps_an_adopted_answer_or_recomputes_it_and_the_store_scrubs_clean()
         let who = w.maker.principal();
         w.disk.crash();
         drop((w.maker, w.home));
-        let home = open::<Mill>(&w.disk, config());
-        let pin = home.session(who).unwrap().pin().unwrap();
-        let adopted = w.ran.persisted::<_, Area>(&home, &pin, &w.ids);
-        assert_eq!((adopted, w.ran.take()), (total, ran), "synced: {synced}");
-        let scrub = home.storage().scrub_step(usize::MAX).unwrap();
+        let w = World::<Mill>::found(w.disk, who, w.ids, w.work);
+        assert_eq!(w.read(), (total, ran), "synced: {synced}");
+        let scrub = w.home.storage().scrub_step(usize::MAX).unwrap();
         assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
+    }
+}
+
+#[test]
+fn the_operator_can_separate_question_previews_from_released_hits() {
+    for (land, merge) in [(merged as Land, true), (published as Land, false)] {
+        let w = World::new();
+        let pin = w.maker.pin().unwrap();
+        let question = Totalled::Areas(w.ids.clone());
+        let sample = || {
+            w.home
+                .diagnostics()
+                .question_stats::<Total>(&pin, Some(&question))
+                .unwrap()
+        };
+        let before = sample();
+        let (value, ran) = land(&w);
+        assert_eq!(ran, [0, 1, 2, TOTAL]);
+        let shown = sample().since(before).unwrap();
+        assert_eq!(
+            (shown.executions, shown.preview_executions, shown.memo_hits),
+            (0, 1, 0)
+        );
+        assert_eq!(shown.attempts.merge_preview.executions, u64::from(merge));
+        assert_eq!(shown.attempts.commit_preview.executions, u64::from(!merge));
+        assert_eq!(w.read(), (value, vec![]));
+        let landed = sample().since(before).unwrap();
+        assert_eq!(
+            (landed.memo_hits, landed.attempts.canonical.replays),
+            (1, 1)
+        );
     }
 }

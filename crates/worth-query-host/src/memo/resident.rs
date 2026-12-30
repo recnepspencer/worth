@@ -55,6 +55,23 @@ impl MemoStore {
         self.by_use.insert(now, id);
         Some(entry.output.clone())
     }
+    /// Counts the answers under `keys` as used now, so that room for one is
+    /// not made by giving up the next. Give them in the order they matter
+    /// least. A home that never gave one up yet owes them nothing.
+    pub(crate) fn hold_on(
+        &mut self,
+        keys: impl Iterator<Item = ReadingKey>,
+        at: CommitId,
+    ) -> Result<(), Error> {
+        let taken = self.entries.len() + lock(&self.meter).staged;
+        if self.stats.evictions == 0 && taken < self.budget.max_entries().get() {
+            return Ok(());
+        }
+        for key in keys {
+            self.lookup(key, at, &[])?;
+        }
+        Ok(())
+    }
     pub(crate) fn lookup(
         &mut self,
         key: ReadingKey,
@@ -78,6 +95,10 @@ impl MemoStore {
         {
             return false;
         }
+        // Evicting what is kept makes no room among what is still to be.
+        if slot && self.is_full() {
+            return false;
+        }
         loop {
             let meter = lock(&self.meter);
             if (!slot || self.entries.len() + meter.staged < self.budget.max_entries().get())
@@ -98,20 +119,16 @@ impl MemoStore {
             self.remove(id);
         }
     }
-    /// Records released results, giving back each reservation as its value
-    /// takes the room.
-    pub(crate) fn record_staged(&mut self, staged: super::Staged) {
-        for (key, (value, slot)) in staged {
-            drop(slot);
-            self.record(key, value);
-        }
-    }
     pub(crate) fn record(&mut self, key: ReadingKey, output: Arc<Cached>) {
         // Repeated fresh occurrences at the same pin replace the current
         // version. Older, disjoint spans still belong to their own pins.
         self.prune();
         let current = lock(&self.graph).standing(&key, output.from, &[]);
         if let Standing::Current(id) = current {
+            // Another request may have recorded the very answer it was handed.
+            if (self.entries.get(&id)).is_some_and(|held| Arc::ptr_eq(&held.output, &output)) {
+                return;
+            }
             self.remove(id);
         }
         let units = output.units();
@@ -149,31 +166,40 @@ pub(crate) struct Reservation {
     meter: Arc<std::sync::Mutex<crate::ReadingStats>>,
     units: usize,
     bytes: usize,
+    /// Whether it holds an entry's place too.
+    slot: bool,
+}
+impl Reservation {
+    /// Gives back the entry's place of an answer that is only to be saved.
+    pub(crate) fn give_up_entry(&mut self) {
+        if std::mem::take(&mut self.slot) {
+            lock(&self.meter).staged -= 1;
+        }
+    }
 }
 impl Drop for Reservation {
     fn drop(&mut self) {
+        self.give_up_entry();
         let mut stats = lock(&self.meter);
-        stats.staged -= 1;
         stats.read_units -= self.units;
         stats.answer_bytes -= self.bytes;
     }
 }
 impl MemoStore {
-    /// Reserve the recorded cost before staging an answer, including one
-    /// whose payload has not yet been fetched from durable storage.
+    /// Reserves the recorded cost of an answer before staging it, and with
+    /// `slot` the place of an entry.
     pub(crate) fn reserve(
         &mut self,
-        units: usize,
-        bytes: usize,
+        (units, bytes): (usize, usize),
+        slot: bool,
         recording: &mut Recording,
     ) -> Option<Reservation> {
         let added = units - recording.units;
-        if !self.room(units, recording.units, bytes, true) {
-            lock(&self.meter).not_admitted += 1;
+        if !self.room(units, recording.units, bytes, slot) {
             return None;
         }
         let mut stats = lock(&self.meter);
-        stats.staged += 1;
+        stats.staged += usize::from(slot);
         stats.read_units += added;
         stats.answer_bytes += bytes;
         recording.units = 0;
@@ -181,7 +207,19 @@ impl MemoStore {
             meter: self.meter.clone(),
             units,
             bytes,
+            slot,
         })
+    }
+
+    /// Whether answers still to be kept hold every entry's place.
+    pub(crate) fn is_full(&self) -> bool {
+        let given_up_first = self.checked.held() + self.previews.held();
+        let staged = lock(&self.meter).staged.saturating_sub(given_up_first);
+        staged >= self.budget.max_entries().get()
+    }
+
+    pub(crate) fn not_admitted(&self) {
+        lock(&self.meter).not_admitted += 1;
     }
 }
 

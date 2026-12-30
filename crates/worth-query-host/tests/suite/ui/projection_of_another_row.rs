@@ -13,7 +13,7 @@ pub struct Order { pub sku: u64 }
 #[worth(of = Item)]
 pub struct Code { pub sku: u64 }
 
-fn project<P: Declares<Entity, Item>>(r: &Confined<'_, P>, order: EntityRef<Order>) -> Result<Code, Error> {
+fn project<P: Declares<Entity, Item>, W>(r: &Confined<'_, P, W>, order: EntityRef<Order>) -> Result<Code, Error> {
     r.project::<Code>(order)
 }
 

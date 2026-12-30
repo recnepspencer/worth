@@ -2,10 +2,9 @@
 //! the home is within it.
 
 use super::*;
-use crate::suite::one_job::PersistOnce;
 
-fn budgeted(disk: &RamDisk, rows: u64) -> Home<Press> {
-    open(
+fn budgeted(disk: &RamDisk, ran: &Ran, rows: u64) -> Home<Press> {
+    ran.open(
         disk,
         config().memo_budget(MemoBudget::default().durable_rows(rows)),
     )
@@ -15,7 +14,7 @@ fn budgeted(disk: &RamDisk, rows: u64) -> Home<Press> {
 fn persisted(home: &Home<Press>, ran: &Ran, count: i64) -> Vec<Id> {
     let presser = session(home);
     let ids = plates(&presser, count);
-    ran.persist(home, &presser.pin().unwrap(), &ids);
+    persist(home, &presser.pin().unwrap(), &ids);
     ran.take();
     ids
 }
@@ -24,7 +23,7 @@ fn persisted(home: &Home<Press>, ran: &Ran, count: i64) -> Vec<Id> {
 fn rows_past_the_durable_budget_retire_oldest_saved_first() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    let home = budgeted(&disk, 3);
+    let home = budgeted(&disk, &ran, 3);
     let ids = persisted(&home, &ran, 8);
     assert_eq!(retire(&home, WHOLE), step(8, 5));
     assert_eq!(
@@ -33,10 +32,10 @@ fn rows_past_the_durable_budget_retire_oldest_saved_first() {
         "within budget nothing ages"
     );
 
-    let home: Home<Press> = cold(&disk, home);
+    let home: Home<Press> = ran.cold(&disk, home);
     let presser = session(&home);
     assert_eq!(
-        ran.weights(&presser.pin().unwrap(), &ids),
+        weights(&presser.pin().unwrap(), &ids),
         (0..8).collect::<Vec<_>>()
     );
     assert_eq!(ran.take(), [0, 1, 2, 3, 4]);
@@ -47,12 +46,12 @@ fn rows_past_the_durable_budget_retire_oldest_saved_first() {
 fn a_superseded_row_retires_before_any_usable_one_ages() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    persisted(&budgeted(&disk, 4), &ran, 4);
+    persisted(&budgeted(&disk, &ran, 4), &ran, 4);
     let budget = MemoBudget::default().durable_rows(4);
-    let home: Home<NextPress> = open(&disk, config().memo_budget(budget));
+    let home: Home<NextPress> = ran.open(&disk, config().memo_budget(budget));
     let presser = session(&home);
     let ids = plates(&presser, 4);
-    ran.persist(&home, &presser.pin().unwrap(), &ids);
+    persist(&home, &presser.pin().unwrap(), &ids);
     assert_eq!(retire(&home, WHOLE), step(8, 4));
     assert_eq!(retire(&home, WHOLE), step(4, 0));
 }
@@ -61,7 +60,7 @@ fn a_superseded_row_retires_before_any_usable_one_ages() {
 fn bounded_steps_alone_bring_the_home_to_its_budget_and_no_further() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    let home = budgeted(&disk, 10);
+    let home = budgeted(&disk, &ran, 10);
     persisted(&home, &ran, 60);
     let limits = MemoSweepLimits::new(7, 64);
     let mut steps = Vec::new();
@@ -85,8 +84,9 @@ fn bounded_steps_alone_bring_the_home_to_its_budget_and_no_further() {
 fn a_step_costs_the_same_over_ten_times_the_rows() {
     let reads = |rows: i64| {
         let disk = RamDisk::new();
-        let home = budgeted(&disk, 1 << 16);
-        persisted(&home, &Ran::default(), rows);
+        let ran = Ran::default();
+        let home = budgeted(&disk, &ran, 1 << 16);
+        persisted(&home, &ran, rows);
         home.checkpoint().unwrap();
         let home: Home<Press> = cold(&disk, home);
         let before = home.media_counters();
@@ -108,13 +108,13 @@ fn a_step_costs_the_same_over_ten_times_the_rows() {
 fn a_resident_hit_replaces_a_retired_durable_row() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    let home = budgeted(&disk, 0);
+    let home = budgeted(&disk, &ran, 0);
     let ids = persisted(&home, &ran, 1);
     assert_eq!(retire(&home, WHOLE).rows_retired, 1);
-    ran.persist(&home, &session(&home).pin().unwrap(), &ids);
+    persist(&home, &session(&home).pin().unwrap(), &ids);
     assert!(ran.take().is_empty());
-    let home: Home<Press> = cold(&disk, home);
-    assert_eq!(ran.weights(&session(&home).pin().unwrap(), &ids), [0]);
+    let home: Home<Press> = ran.cold(&disk, home);
+    assert_eq!(weights(&session(&home).pin().unwrap(), &ids), [0]);
     assert!(ran.take().is_empty());
 }
 
@@ -122,28 +122,25 @@ fn a_resident_hit_replaces_a_retired_durable_row() {
 fn retiring_a_wide_memo_removes_every_input_posting_and_its_output() {
     use worth_query_host::CausalBudget;
     let disk = RamDisk::new();
-    let home = budgeted(&disk, 0);
+    let ran = Ran::default();
+    let home = budgeted(&disk, &ran, 0);
     let s = session(&home);
     let ids = plates(&s, 761);
     let (output, sources) = ids.split_first().unwrap();
     let rows: Vec<_> = sources.iter().map(|id| id.id()).collect();
     let pin = s.pin().unwrap();
-    home.save::<Weigh>(
-        &pin,
-        Reading::for_rows(b"all", &rows).publishes(*output, Plate::SIZE),
-        |c, _| {
-            let mut sum = 0;
-            for id in sources {
-                sum += c.field(*id, Plate::SIZE)?.present().unwrap();
-            }
-            Ok(sum)
-        },
-    )
-    .unwrap();
+    let asked = Totalling {
+        shown_on: *output,
+        of: Plates::Sizes(1, 761),
+    };
+    assert_eq!(
+        home.save::<Total>(&pin, asked).unwrap(),
+        (1..761).sum::<i64>()
+    );
     drop((pin, s));
     home.close().unwrap();
     drop(home);
-    let home = budgeted(&disk, 0);
+    let home = budgeted(&disk, &ran, 0);
     let pin = session(&home).pin().unwrap();
     let budget = CausalBudget {
         max_depth: 1,

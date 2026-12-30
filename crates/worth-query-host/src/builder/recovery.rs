@@ -22,10 +22,10 @@ struct RecoveryProgram {
 impl<P: WorthProgram> HomeBuilder<P> {
     /// Open the published standalone snapshot alongside its writer.
     /// The reader owns no writer lease and cannot publish or run handlers.
-    pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
-        let path = self.snapshot_path()?;
+    pub fn open_read_only(mut self) -> Result<IsolatedHome<P>, Error> {
         self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
+        let path = self.snapshot_path()?;
         let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
         let core = Core::attach(
             rel,
@@ -38,7 +38,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// The program as a home that runs none of its handlers installs it.
-    fn archived(&self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
+    fn archived(&mut self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
         self.bindings.installed.admit(&program)?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
@@ -86,7 +86,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
 
     /// Seed through the selected inclusive record, without running handlers.
     pub fn restore_through(
-        self,
+        mut self,
         source: VerifiedPrefix<'_>,
     ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
         let program = self.isolated_program()?;
@@ -101,7 +101,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Reopen an immutable child without its parent or archive.
-    pub fn open_isolated(self) -> Result<IsolatedHome<P>, Error> {
+    pub fn open_isolated(mut self) -> Result<IsolatedHome<P>, Error> {
         let RecoveryProgram {
             program,
             lowered,
@@ -120,7 +120,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         Ok(IsolatedHome::new(core))
     }
 
-    fn isolated_program(&self) -> Result<RecoveryProgram, Error> {
+    fn isolated_program(&mut self) -> Result<RecoveryProgram, Error> {
         if !matches!(self.owner, Ok(None)) {
             return Err(Error::unsupported(
                 "initial_owner",

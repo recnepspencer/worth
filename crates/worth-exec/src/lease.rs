@@ -168,6 +168,13 @@ impl WorkerLease {
         self.reported = Some(threads.clone());
     }
 
+    pub(crate) fn continuation(&self) -> Continuation<'_> {
+        Continuation {
+            team: self.team.as_deref(),
+            handoff: Handoff::new(self.reported.clone()),
+        }
+    }
+
     /// Takes up to `wanted` spare helpers, as many as are free now, held
     /// until the returned guard drops.
     pub(crate) fn take(&self, wanted: usize) -> Option<Helpers<'_>> {
@@ -182,10 +189,35 @@ impl WorkerLease {
     }
 }
 
+/// The caller's place in the team, for a thread that carries on its work
+/// while it waits.
+pub(crate) struct Continuation<'l> {
+    team: Option<&'l Team>,
+    handoff: Handoff,
+}
+
+impl Continuation<'_> {
+    pub(crate) fn carry<R>(&self, run: impl FnOnce() -> R) -> R {
+        let _active = self.team.map(Caller::borrowed);
+        self.handoff.help(run)
+    }
+}
+
 pub(crate) struct Caller<'a> {
     team: &'a Team,
     // Helper slots belong to their enclosing Helpers guard.
     owns_slot: bool,
+}
+
+impl<'a> Caller<'a> {
+    /// This thread runs in a slot another guard holds.
+    fn borrowed(team: &'a Team) -> Self {
+        team.lock().active.push(thread::current().id());
+        Self {
+            team,
+            owns_slot: false,
+        }
+    }
 }
 
 impl Drop for Caller<'_> {
@@ -215,12 +247,7 @@ impl Helpers<'_> {
     }
 
     pub(crate) fn help<R>(&self, run: impl FnOnce() -> R) -> R {
-        let id = thread::current().id();
-        self.team.lock().active.push(id);
-        let _active = Caller {
-            team: self.team,
-            owns_slot: false,
-        };
+        let _active = Caller::borrowed(self.team);
         self.handoff.help(run)
     }
 

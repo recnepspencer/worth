@@ -81,6 +81,7 @@ impl EffectQuestion {
 #[derive(Clone)]
 pub struct EffectEvidence {
     pub line: AnswerLine,
+    pub below: Vec<Arc<crate::RecordedReads>>,
     pub witnesses: Vec<(EntityId, ScopeKey, Rights)>,
 }
 
@@ -165,7 +166,7 @@ impl HeldQuestion {
         for view in &views {
             candidate = candidate
                 && view.rely_on_witnesses(self.evidence.witnesses.iter().cloned())?
-                && view.holds_onward(line, self.head)?;
+                && view.holds_onward(line, self.head, &self.evidence.below)?;
         }
         q.require(origin, candidate, authorized, at)
     }

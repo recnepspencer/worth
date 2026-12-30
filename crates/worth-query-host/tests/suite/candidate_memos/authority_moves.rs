@@ -2,20 +2,22 @@
 //! never writes. A memo answers no preview whose edges moved, and what a
 //! preview answered from one is withheld once the home's edges move.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, Confined, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk,
-    RamMedia, Reading, Run, Session, Work, MAIN,
+    Ability, Acted, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
-use super::super::fixture::{clock, grant, Doc, Drive, DriveEdit, SeenSize, EDITOR, HOME, SCOPE};
-use super::super::posture_isolation::{drive, refile};
+use super::super::fixture::{clock, grant, Doc, DriveEdit, SeenSize, EDITOR, HOME, SCOPE};
+use super::super::one_job::{AskOnce, SaveOnce};
+use super::super::posture_isolation::{drive_in, refile};
+use super::counted_drive;
 
 #[derive(WorthSchema)]
 #[worth(entity = "paper.shelf")]
@@ -40,7 +42,7 @@ pub struct Shelved;
 pub struct Cites;
 
 #[derive(WorthProducer)]
-#[worth(producer = "paper.citations", evaluation = fresh, output = u64, reads(Paper::PAGES), outgoing(Cites))]
+#[worth(producer = "paper.citations", evaluation = fresh, question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
 pub struct Citations;
 
 #[derive(WorthAction)]
@@ -70,12 +72,19 @@ struct Library {
     shelves: Shelving,
     citing: EntityRef<Paper>,
     cited: EntityRef<Paper>,
+    counts: Arc<AtomicU64>,
 }
 
 fn library() -> Library {
     let media = RamMedia::new(&RamDisk::new());
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-    let home = Home::<Papers>::open(media, config).unwrap().0;
+    let counts = Arc::new(AtomicU64::new(0));
+    let ran = counts.clone();
+    let home = Home::<Papers>::builder(media, config).recipe::<Citations>(move |reads, paper| {
+        ran.fetch_add(1, Ordering::Relaxed);
+        Ok(reads.neighbors::<Cites>(*paper, 8)?.len() as u64)
+    });
+    let home = home.open().unwrap().0;
     let editor = home.governance().register_principal(b"editor").unwrap();
     grant(&home, ("rows", editor), EDITOR, GrantTarget::Scope(SCOPE));
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
@@ -106,6 +115,7 @@ fn library() -> Library {
         shelves,
         citing,
         cited,
+        counts,
     }
 }
 
@@ -143,22 +153,15 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
         library.source("reworded", false),
         library.source("reshelved", true),
     ];
-    let owners = [library.citing.id()];
-    let reading = Reading::for_relation_owners(Cites::RELATION, &owners);
-    let runs = Cell::new(0);
-    let citations = |reads: &Confined<'_, Papers>, _: &Work| {
-        runs.set(runs.get() + 1);
-        Ok(reads.neighbors::<Cites>(library.citing, 8)?.len() as u64)
-    };
+    let ran = || library.counts.swap(0, Ordering::Relaxed);
     let pin = library.reader.pin().unwrap();
-    let saved = library.home.save::<Citations>(&pin, reading, citations);
-    assert_eq!((saved.unwrap(), runs.take()), (1, 1));
+    let saved = library.home.save::<Citations>(&pin, library.citing);
+    assert_eq!((saved.unwrap(), ran()), (1, 1));
     let seen = sources.map(|source| {
         let branches = library.reader.branches();
         let review = branches.review(source).unwrap();
-        let count =
-            review.with_candidate(|candidate| candidate.ask_once::<Citations>(reading, citations));
-        (count.unwrap(), runs.take())
+        let count = review.with_candidate(|c| c.once::<Citations>(library.citing));
+        (count.unwrap(), ran())
     });
     // The citation itself never moved: only what discloses its end did.
     assert_eq!(seen, [(1, 0), (0, 1)]);
@@ -166,7 +169,8 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
 
 #[test]
 fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
-    let (home, editor, _, (first, second, doc)) = drive();
+    let (runs, home) = counted_drive();
+    let (home, editor, _, (first, second, doc)) = drive_in(home);
     let who = home.governance().register_principal(b"filer").unwrap();
     let rows = GrantTarget::Scope(SCOPE);
     grant(&home, ("filer rows", who), &[Ability::Write], rows);
@@ -175,11 +179,8 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     let folder = GrantTarget::Entity(first.id());
     grant(&home, ("filer first", who), &[Ability::Read], folder);
     let filer = home.session(who).unwrap();
-    let ids = [doc.id()];
-    let reading = Reading::for_rows(b"size", &ids);
-    let size = |reads: &Confined<'_, Drive>, _: &Work| Ok(reads.row(doc)?.size);
     let pin = filer.pin().unwrap();
-    let saved = home.save::<SeenSize>(&pin, reading, size);
+    let saved = home.save::<SeenSize>(&pin, doc);
     assert_eq!(saved.unwrap(), 7);
     let inspect = |meanwhile: &dyn Fn()| {
         filer.preview_act::<DriveEdit, _, _>(
@@ -187,8 +188,7 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
             None,
             |w| w.insert(Doc { size: 1 }),
             |_, settled| {
-                let size =
-                    settled.ask_once::<SeenSize>(reading, |_, _| panic!("its memo stands"))?;
+                let size = settled.once::<SeenSize>(doc)?;
                 meanwhile();
                 Ok(size)
             },
@@ -196,6 +196,7 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     };
     assert_eq!(inspect(&|| {}).unwrap(), 7);
     let refiled = inspect(&|| refile(&editor, doc, (first, second)));
+    assert_eq!(runs.load(Ordering::Relaxed), 1, "its memo stands");
     assert!(
         matches!(refiled, Err(Error::ReleaseUnavailable)),
         "{refiled:?}"

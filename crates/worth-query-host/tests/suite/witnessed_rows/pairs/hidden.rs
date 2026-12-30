@@ -134,6 +134,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
             },
             |_, _, _, _| Ok(0),
         )
+        .recipe::<Found>(|c, asked| Ok(found(c, asked)?))
         .open()
         .unwrap()
         .0;

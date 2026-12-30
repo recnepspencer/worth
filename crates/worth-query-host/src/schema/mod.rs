@@ -26,9 +26,7 @@ mod projection;
 pub(crate) use projection::ordered_value;
 mod fold;
 pub(crate) use fold::{fold_fields, installed_fold};
-pub(crate) mod recipe;
 mod record;
-pub use recipe::RecipeContext;
 mod relation;
 use relation::lower_relation;
 mod rule;
@@ -76,7 +74,6 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
-    pub(crate) recipes: recipe::Recipes,
     pub(crate) meters: BTreeMap<&'static str, std::sync::Arc<WorkMeter>>,
     pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
@@ -100,7 +97,6 @@ impl Lowered {
         program: &ProgramDecl,
         policy: RebacPolicy,
         settlement: std::sync::Arc<Settlement>,
-        recipes: recipe::Recipes,
         reductions: &reduction::Registry,
         (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
@@ -326,7 +322,6 @@ impl Lowered {
         Ok(Self {
             schema,
             settlement,
-            recipes,
             layouts,
             aspects: rows.aspects,
             homes,

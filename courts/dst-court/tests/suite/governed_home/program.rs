@@ -84,9 +84,18 @@ pub struct Items;
 #[worth(query = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
 pub struct ItemPages;
 
+#[derive(Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "gov.tally")]
+#[repr(u8)]
+pub enum Tally {
+    Costs(Vec<worth_query_decl::EntityRef<Item>>) = 1,
+    Amounts(Vec<worth_query_decl::EntityRef<Item>>) = 2,
+}
+impl worth_query_decl::WorthQuestion for Tally {}
+
 /// What a reader memoizes over items.
 #[derive(WorthProducer)]
-#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item::AMOUNT))]
+#[worth(producer = "gov.seen", question = Tally, evaluation = fresh, output = i64, reads(Item::{AMOUNT,COST}))]
 pub struct Seen;
 
 /// The most one account may be debited in total.

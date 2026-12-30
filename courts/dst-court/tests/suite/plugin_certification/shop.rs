@@ -13,8 +13,8 @@ use worth_query_decl::{
     WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerQuestion, Confined, CursorKey, EntityId, GrantTarget, HomeConfig, HomeId,
-    KmsScope, LocalKmsProvider, ManualClock, PurposeId, Rights, ScopeKey, MAIN,
+    Ability, Confined, CursorKey, EntityId, GrantTarget, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, PurposeId, Rights, ScopeKey, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
@@ -47,18 +47,20 @@ pub struct Item {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.due", evaluation = fresh, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
+#[worth(producer = "shop.due", question = EntityRef<Item>, evaluation = fresh, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
 pub struct Due;
 
-impl AnswerQuestion<Shop> for Due {
-    type Subject = Item;
-
-    fn evaluate(
-        reads: &Confined<'_, Shop>,
-        item: EntityRef<Item>,
-    ) -> Result<Row, worth_query_host::Error> {
+impl Due {
+    pub(crate) fn evaluate(
+        reads: &Confined<'_, Shop, Self>,
+        item: &EntityRef<Item>,
+    ) -> Result<Row, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let item = *item;
         let known = reads.field(item, Item::KNOWN)?.present();
-        known.ok_or(worth_query_host::Error::NotFound(item.id()))
+        known
+            .ok_or(worth_query_host::Error::NotFound(item.id()))
+            .map_err(Into::into)
     }
 }
 

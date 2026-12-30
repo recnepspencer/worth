@@ -1,70 +1,100 @@
 //! A stopped batch refuses with its stop, and nothing it interrupted is
 //! kept or served as an answer: not a child that carried on, not a parent
 //! that handled the refusal.
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use worth_query_host::Stop;
 
-use worth_query_host::{Confined, Error, ExecutionStop, JobContext, Reading, Session, Stop, Work};
+use worth_query_host::{ChargedBytes, Confined, Error, ExecutionStop, Home, Session, Work};
 
-use super::program::{assembly, report, request, workers, Assembly, Measure, Report};
+use super::program::{each, job, report, request, rigged, Assembly, Fan, Gauge};
 use crate::suite::fixture::budget;
 
-const KEYS: [[u8; 1]; 4] = [[1], [2], [3], [4]];
+/// What a child does before it answers its key.
+type Doing = dyn Fn(&Work, u64) -> Result<(), Error> + Send + Sync;
 
-/// A parent that answers 0 however its batch refused.
-fn tolerant(
-    ctx: &JobContext<'_, Assembly>,
-    seen: &mut Option<Error>,
-    child: impl Fn(&Confined<'_, Assembly>, &Work, u64) -> Result<u64, Error> + Sync,
-) -> Result<u64, Error> {
-    Ok(ctx.produce::<Report>(report(), |c, _| {
-        let answers = c.produce_ordered::<Measure, _>(
-            ctx.work(),
-            &KEYS,
-            |key| Reading::for_rows(key, &[]),
-            |c, work, key| Ok(child(c, work, u64::from(key[0]))?),
-        );
-        match answers {
-            Ok(answers) => Ok(answers.iter().sum()),
-            Err(error) => {
-                *seen = Some(error.into());
-                Ok(0)
-            }
-        }
-    })?)
+/// A parent that answers 0 however its batch refused, over the children 1 to
+/// 4.
+struct Tolerant {
+    home: Home<Assembly>,
+    s: Session<Assembly>,
+    doing: Arc<Mutex<Arc<Doing>>>,
+    ran: Arc<Mutex<Vec<u64>>>,
+    seen: Arc<Mutex<Option<Error>>>,
 }
 
-/// The same parent on an unhurried request, with the children it ran.
-fn afterwards(s: &Session<Assembly>) -> (u64, Vec<u64>) {
-    let runs = AtomicU64::new(0);
-    let answer = request(s, |ctx| {
-        tolerant(ctx, &mut None, |_, _, key| {
-            runs.fetch_or(1 << key, Ordering::SeqCst);
-            Ok(key)
-        })
-    })
-    .unwrap();
-    let runs = runs.into_inner();
-    (
-        answer,
-        (1..=4).filter(|key| runs & (1 << key) != 0).collect(),
-    )
+impl Tolerant {
+    fn new(count: usize) -> Self {
+        let calm: Arc<Doing> = Arc::new(|_, _| Ok(()));
+        let doing = Arc::new(Mutex::new(calm));
+        let (ran, seen) = <(Arc<Mutex<Vec<u64>>>, Arc<Mutex<Option<Error>>>)>::default();
+        let (child, runs, saw) = (doing.clone(), ran.clone(), seen.clone());
+        let (home, s) = rigged(
+            count,
+            move |c: &Confined<'_, Assembly, _>, gauge| {
+                let Gauge::Key(key) = gauge else {
+                    panic!("{gauge:?}")
+                };
+                let key = u64::from(*key);
+                runs.lock().unwrap().push(key);
+                let act = child.lock().unwrap().clone();
+                c.with_work(|_, work| Ok(act(work, key)?))?;
+                Ok(key)
+            },
+            move |c, fan| match each(c, &fan.of, true) {
+                Ok(answers) => Ok(answers.iter().sum()),
+                Err(error) => {
+                    *saw.lock().unwrap() = Some(error.into());
+                    Ok(0)
+                }
+            },
+        );
+        Self {
+            home,
+            s,
+            doing,
+            ran,
+            seen,
+        }
+    }
+
+    fn with(self, act: impl Fn(&Work, u64) -> Result<(), Error> + Send + Sync + 'static) -> Self {
+        *self.doing.lock().unwrap() = Arc::new(act);
+        self
+    }
+
+    fn fan() -> Fan {
+        Fan::keys(1..=4)
+    }
+
+    /// How the batch refused its parent.
+    fn seen(&self) -> Error {
+        self.seen.lock().unwrap().take().unwrap()
+    }
+
+    /// The answer to an unhurried request, with the children it ran.
+    fn afterwards(&self) -> (u64, Vec<u64>) {
+        *self.doing.lock().unwrap() = Arc::new(|_, _| Ok(()));
+        self.ran.lock().unwrap().clear();
+        let answer = request(&self.s, |ctx| report(ctx, &Self::fan())).unwrap();
+        let mut ran = std::mem::take(&mut *self.ran.lock().unwrap());
+        ran.sort_unstable();
+        (answer, ran)
+    }
 }
 
 #[test]
 fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
     for count in [0, 4] {
-        let (home, s) = assembly(workers(count));
         let cancel = worth_query_host::CancellationSource::new();
-        let job = s
-            .compute_job(budget(1_000, 1 << 20), cancel.token())
-            .unwrap();
-        let mut seen = None;
+        let stop = cancel.token();
+        // Every child is interrupted, and none of them looks.
+        let t = Tolerant::new(count).with(move |_, _| {
+            cancel.cancel();
+            Ok(())
+        });
+        let job = t.s.compute_job(budget(1_000, 1 << 20), stop).unwrap();
         let stopped = job.run(|ctx| {
-            let answer = tolerant(ctx, &mut seen, |_, _, _| {
-                // Every child is interrupted, and none of them looks.
-                cancel.cancel();
-                Ok(99)
-            });
+            let answer = report(ctx, &Tolerant::fan());
             // The parent answered 0, which the stop overrides.
             assert_eq!(
                 answer.unwrap_err().interruption(),
@@ -77,48 +107,40 @@ fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
             Some(Stop::Execution(ExecutionStop::Cancelled))
         );
         assert_eq!(
-            seen.unwrap().interruption(),
+            t.seen().interruption(),
             Some(Stop::Execution(ExecutionStop::Cancelled))
         );
-        assert_eq!(home.memo_stats().unwrap().resident, 0);
-        assert_eq!(afterwards(&s), (10, vec![1, 2, 3, 4]), "{count} workers");
+        assert_eq!(t.home.memo_stats().unwrap().resident, 0);
+        assert_eq!(t.afterwards(), (10, vec![1, 2, 3, 4]), "{count} workers");
     }
 }
 
 #[test]
 fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
     let observe = |count| {
-        let (_home, s) = assembly(workers(count));
-        // The first two children fit, the third passes the ceiling.
-        let job = s
-            .compute_job(
-                budget(5, 1 << 20),
-                worth_query_host::CancellationSource::new().token(),
-            )
-            .unwrap();
-        let mut seen = None;
+        let t = Tolerant::new(count).with(|work, _| {
+            let _ignored = work.charge(2, ChargedBytes::ZERO);
+            Ok(())
+        });
+        // The parent and the first two children fit, the third passes the
+        // ceiling. It is ample for each child alone, so a worker may finish
+        // the third one early. It still counts in asking order.
         let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
-        let stopped = job.run(|ctx| {
-            let answer = tolerant(ctx, &mut seen, |_, work, key| {
-                let _ignored = work.charge(2, worth_query_host::ChargedBytes::ZERO);
-                Ok(key)
-            });
+        let stopped = job(&t.s, 9).run(|ctx| {
+            let answer = report(ctx, &Tolerant::fan());
             assert_eq!(answer.unwrap_err().interruption(), stop);
             Ok(())
         });
         assert_eq!(stopped.unwrap_err().interruption(), stop);
-        assert_eq!(seen.unwrap().interruption(), stop);
-        assert_eq!(afterwards(&s).0, 10, "the handled refusal was not kept");
-        // Ample for each child alone, so a worker may finish the third one
-        // early. It still counts in demand order.
-        let job = s
-            .compute_job(
-                budget(5, 1 << 20),
-                worth_query_host::CancellationSource::new().token(),
-            )
-            .unwrap();
-        let spent = job.run(|ctx| tolerant(ctx, &mut None, |_, _, _| panic!("kept")));
-        assert_eq!(spent.unwrap().1.work_units(), 0, "warm answers are free");
+        assert_eq!(t.seen().interruption(), stop);
+        assert_eq!(t.afterwards().0, 10, "the handled refusal was not kept");
+        let spent = job(&t.s, 5).run(|ctx| report(ctx, &Tolerant::fan()));
+        let (answer, ledger) = spent.unwrap();
+        assert_eq!(
+            (answer, ledger.work_units()),
+            (10, 0),
+            "warm answers are free"
+        );
     };
     for count in [0, 1, 4] {
         observe(count);
@@ -128,50 +150,35 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
 #[test]
 fn a_batch_charges_the_request_the_same_on_any_number_of_workers() {
     let spent = |count| {
-        let (_home, s) = assembly(workers(count));
-        let job = s
-            .compute_job(
-                budget(1_000, 1 << 20),
-                worth_query_host::CancellationSource::new().token(),
-            )
-            .unwrap();
-        let (sum, ledger) = job
-            .run(|ctx| {
-                tolerant(ctx, &mut None, |_, work, key| {
-                    work.charge(key, worth_query_host::ChargedBytes::new(key))?;
-                    Ok(key)
-                })
-            })
-            .unwrap();
+        let t =
+            Tolerant::new(count).with(|work, key| Ok(work.charge(key, ChargedBytes::new(key))?));
+        let ran = job(&t.s, 1_000).run(|ctx| report(ctx, &Tolerant::fan()));
+        let (sum, ledger) = ran.unwrap();
         (sum, ledger.work_units(), ledger.charged_bytes().get())
     };
-    assert_eq!(spent(0), (10, 10, 10));
+    // Five recipes ran, and charged ten units more.
+    assert_eq!(spent(0), (10, 15, 10));
     assert_eq!(spent(4), spent(0));
 }
 
 #[test]
 fn a_panicking_child_refuses_the_batch_and_releases_everyone_waiting_on_it() {
     for count in [0, 4] {
-        let (home, s) = assembly(workers(count));
-        let mut seen = None;
-        let handled = request(&s, |ctx| {
-            tolerant(ctx, &mut seen, |_, _, key| {
-                assert!(key != 2, "the second child gives up");
-                Ok(key)
-            })
+        let t = Tolerant::new(count).with(|_, key| {
+            assert!(key != 2, "the second child gives up");
+            Ok(())
         });
+        let handled = request(&t.s, |ctx| report(ctx, &Tolerant::fan()));
         assert_eq!(handled.unwrap(), 0);
-        let stats = home.diagnostics().reading_stats();
+        let stats = t.home.diagnostics().reading_stats();
         assert_eq!((stats.staged, stats.read_units), (0, 0));
+        let seen = t.seen();
         assert!(
-            matches!(
-                seen,
-                Some(Error::DemandStopped(ExecutionStop::WorkerPanicked))
-            ),
+            matches!(seen, Error::DemandStopped(ExecutionStop::WorkerPanicked)),
             "{seen:?}"
         );
-        let (answer, runs) = afterwards(&s);
+        let (answer, ran) = t.afterwards();
         assert_eq!(answer, 10, "the fallback was not kept");
-        assert!(runs.contains(&2), "the panicked child runs again");
+        assert!(ran.contains(&2), "the panicked child runs again");
     }
 }
