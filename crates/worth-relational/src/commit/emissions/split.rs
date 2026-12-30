@@ -1,10 +1,10 @@
-//! Filter retired sides by the evidence of their opening pool. Every writer in
-//! a pool sees the same opening slots and lives, even after an earlier
-//! writer has vacated a parent or reclaimed a child.
+//! A subject restores a split from one parent life or none. Other
+//! subjects can hold a replacement parent, but their children provide
+//! no evidence about which history this subject meant.
+use super::names::Set;
 use super::{Error, Local, Owned, Pending, Tx};
 use crate::naming::{
-    held_record, suppressed_sides, Discriminator, NameHolder, NameSpec, NameState, Record,
-    SplitOrigin,
+    held_record, suppressed_sides, Discriminator, NameHolder, NameState, Record, SplitOrigin,
 };
 use crate::rows::{ownership, sources, Draft, OwnershipRow, RowKey};
 use crate::schema::PlannedName;
@@ -13,168 +13,148 @@ use worth_id::EntityId;
 use worth_schema::SplitKey;
 use worth_value::PersistentNameId;
 
-type Siblings = BTreeMap<EntityId, Vec<(SplitKey, PersistentNameId)>>;
+type Returns = BTreeMap<Local, (EntityId, Record)>;
 
-/// Built once, only for splits with a possible retired match.
-#[derive(Clone, Default)]
-pub(super) struct Opening {
-    slots: BTreeSet<Local>,
-    /// Parent slot and scheme -> subject -> exact parent lives.
-    siblings: BTreeMap<(Local, u32), Siblings>,
+/// The same opening slots for every writer, even after a parent departs.
+fn opening_slots(tx: &mut Tx, writer: RowKey, owner: EntityId) -> Result<BTreeSet<Local>, Error> {
+    let mut rows = Draft::new(tx.rows.base().clone());
+    let subjects = match tx.schema.classes().child(writer.entity().table()) {
+        Some(class) => sources(&mut rows, owner, class.via)?,
+        None => vec![owner],
+    };
+    let mut slots = BTreeSet::new();
+    for subject in subjects {
+        let range = ownership(subject, writer.aspect()).items_range();
+        rows.scan_while(&range, false, |key, cell| {
+            slots.insert((key.item().table().get(), OwnershipRow::decode(cell)?.key));
+            Ok(true)
+        })?;
+    }
+    tx.rows.adopt(rows.into_reads());
+    Ok(slots)
 }
 
-impl Opening {
-    fn read(tx: &mut Tx, writer: RowKey, owner: EntityId) -> Result<Self, Error> {
-        let mut rows = Draft::new(tx.rows.base().clone());
-        let subjects = match tx.schema.classes().child(writer.entity().table()) {
-            Some(class) => sources(&mut rows, owner, class.via)?,
-            None => vec![owner],
-        };
-        let mut opening = Self::default();
-        let output = writer.aspect();
-        for subject in subjects {
-            let mut children = Vec::new();
-            let range = ownership(subject, output).items_range();
-            rows.scan_while(&range, false, |key, cell| {
-                let id = key.item();
-                opening
-                    .slots
-                    .insert((id.table().get(), OwnershipRow::decode(cell)?.key));
-                children.push(id);
-                Ok(true)
-            })?;
-            for id in children {
-                if let Some(record) = held_record(&mut rows, NameHolder::Entity(id))?
-                    && let Some(origin) = record.split_origin
-                    && origin.output == output
-                    && record.owner == Some(owner)
-                    && let Discriminator::Typed(side) = record.discriminator
-                    && let [root] = record.parents.as_slice()
-                {
-                    let slot = (id.table().get(), origin.parent);
-                    opening
-                        .siblings
-                        .entry((slot, record.scheme))
-                        .or_default()
-                        .entry(subject)
-                        .or_default()
-                        .push((side, *root));
-                }
-            }
-        }
-        tx.rows.adopt(rows.into_reads());
-        Ok(opening)
-    }
+/// A parent is in the intersection exactly when it supplies a recorded
+/// life for every missing slot of this split.
+#[derive(Default)]
+struct Split {
+    requested: usize,
+    parents: BTreeMap<PersistentNameId, Returns>,
+}
 
-    /// Local siblings constrain the requested history. Remote siblings
-    /// can distinguish tied matches, but cannot veto a unique match.
-    fn select(
-        &self,
-        subject: EntityId,
-        slot: Local,
-        wanted: &SplitKey,
-        mut candidates: Vec<(EntityId, Record)>,
-    ) -> Result<Option<(EntityId, Record)>, Error> {
-        if let Some(siblings) = self.siblings.get(&(slot, wanted.scheme)) {
-            // The same side of another split is never its own sibling.
-            let evidence =
-                |(side, root): &(SplitKey, PersistentNameId)| (side != wanted).then_some(*root);
-            let mut roots: BTreeSet<_> = siblings
-                .get(&subject)
-                .into_iter()
-                .flatten()
-                .filter_map(evidence)
-                .collect();
-            let tie = roots.is_empty() && candidates.len() > 1;
-            if tie {
-                roots.extend(siblings.values().flatten().filter_map(evidence));
-            }
-            if !roots.is_empty() {
-                candidates
-                    .retain(|(_, record)| record.parents.iter().any(|root| roots.contains(root)));
-            }
-            if tie && candidates.is_empty() {
-                return Err(Error::Naming("ambiguous split parent"));
-            }
+impl Split {
+    fn candidate(
+        &mut self,
+        tx: &mut Tx,
+        owner: EntityId,
+        origin: &SplitOrigin,
+        local: &Local,
+        side: &SplitKey,
+        name: PersistentNameId,
+    ) -> Result<(), Error> {
+        let mut record = tx.with_naming(|n| n.disclosed(name))?;
+        let [root] = record.parents.as_slice() else {
+            return Err(Error::Corrupt("split side without a unique parent"));
+        };
+        let ancestor = tx.with_naming(|n| n.disclosed(*root))?;
+        if record.owner == Some(owner)
+            && record.split_origin.as_ref() == Some(origin)
+            && record.discriminator == Discriminator::Typed(side.clone())
+            && record.successors.is_empty()
+            && ancestor.owner == Some(owner)
+            && ancestor.scheme == side.scheme
+            && ancestor.successors.contains(&name)
+            && ancestor.split_grammar(record.discriminator.clone()).mint() == name
+            && let Some(id) = tx.retired_entity(name)?
+        {
+            record.state = NameState::Live {
+                holder: NameHolder::Entity(id),
+            };
+            self.parents
+                .entry(*root)
+                .or_default()
+                .insert(local.clone(), (id, record));
         }
-        if candidates.len() > 1 {
-            return Err(Error::Naming("ambiguous split parent"));
-        }
-        Ok(candidates.pop())
+        Ok(())
     }
 }
 
 impl Pending {
-    pub(super) fn returning_side(
+    /// Resolve the entire plan before any claim can revive a side.
+    pub(super) fn returning_sides(
         &mut self,
         tx: &mut Tx,
         (writer, owner): (RowKey, EntityId),
-        slots: &Owned,
-        plan: Option<&PlannedName<NameSpec>>,
-        table: u32,
-    ) -> Result<Option<(EntityId, Record)>, Error> {
-        let Some(PlannedName::Split(parent, wanted)) = plan else {
-            return Ok(None);
-        };
-        let origin = SplitOrigin {
-            output: writer.aspect(),
-            parent: parent.clone(),
-        };
-        let retired = suppressed_sides(&mut tx.rows, owner, &origin, wanted)?;
-        if retired.is_empty() {
-            return Ok(None);
-        }
-
-        // Even an exact old match must yield to a new split of a held or
-        // departing parent, including one whose writer has yet to run.
-        let slot = (table, parent.clone());
+        held: &Owned,
+        set: &Set,
+    ) -> Result<Returns, Error> {
         let pool = (writer.aspect(), owner);
-        if slots.contains_key(&slot)
-            || self
-                .pools
-                .get(&pool)
-                .is_some_and(|p| p.departing.contains_key(&slot))
-        {
-            return Ok(None);
-        }
-        let opening = match self.split_openings.entry(pool) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert(Opening::read(tx, writer, owner)?),
-        };
-        if opening.slots.contains(&slot) {
-            return Ok(None);
-        }
-
-        let discriminator = Discriminator::Typed(wanted.clone());
-        let mut candidates = Vec::new();
-        for name in retired {
-            let record = tx.with_naming(|n| n.disclosed(name))?;
-            let [root] = record.parents.as_slice() else {
-                return Err(Error::Corrupt("split side without a unique parent"));
+        let mut splits = BTreeMap::new();
+        for (local, plan) in &set.plans {
+            let PlannedName::Split(parent, side) = plan else {
+                continue;
             };
-            let ancestor = tx.with_naming(|n| n.disclosed(*root))?;
-            if record.owner != Some(owner)
-                || record.split_origin.as_ref() != Some(&origin)
-                || record.discriminator != discriminator
-                || !record.successors.is_empty()
-                || ancestor.owner != Some(owner)
-                || ancestor.scheme != wanted.scheme
-                || !ancestor.successors.contains(&name)
-                || ancestor.split_grammar(discriminator.clone()).mint() != name
+            if held.contains_key(local) || tx.imported.slot(writer, local).is_some() {
+                continue;
+            }
+            let slot = (local.0, parent.clone());
+            let split = splits
+                .entry((slot.clone(), side.scheme))
+                .or_insert_with(Split::default);
+            split.requested += 1;
+            let origin = SplitOrigin {
+                output: writer.aspect(),
+                parent: parent.clone(),
+            };
+            let retired = suppressed_sides(&mut tx.rows, owner, &origin, side)?;
+            if retired.is_empty()
+                || held.contains_key(&slot)
+                || self
+                    .pools
+                    .get(&pool)
+                    .is_some_and(|p| p.departing.contains_key(&slot))
             {
                 continue;
             }
-            if let Some(id) = tx.retired_entity(name)? {
-                candidates.push((id, record));
+            let opening = match self.split_openings.entry(pool) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(opening_slots(tx, writer, owner)?),
+            };
+            if !opening.contains(&slot) {
+                for name in retired {
+                    split.candidate(tx, owner, &origin, local, side, name)?;
+                }
             }
         }
-        let Some((id, mut record)) = opening.select(writer.entity(), slot, wanted, candidates)?
-        else {
-            return Ok(None);
-        };
-        record.state = NameState::Live {
-            holder: NameHolder::Entity(id),
-        };
-        Ok(Some((id, record)))
+
+        splits.retain(|_, split| {
+            split
+                .parents
+                .retain(|_, sides| sides.len() == split.requested);
+            !split.parents.is_empty()
+        });
+        if splits.is_empty() {
+            return Ok(Returns::new());
+        }
+        // Intersect with each local sibling's singleton parent set.
+        for &id in held.values() {
+            if let Some(record) = held_record(&mut tx.rows, NameHolder::Entity(id))?
+                && let Some(origin) = record.split_origin
+                && origin.output == writer.aspect()
+                && record.owner == Some(owner)
+                && let Some(split) =
+                    splits.get_mut(&((id.table().get(), origin.parent), record.scheme))
+            {
+                split.parents.retain(|root, _| record.parents == [*root]);
+            }
+        }
+        let mut returning = Returns::new();
+        for split in splits.into_values() {
+            if split.parents.len() > 1 {
+                return Err(Error::Naming("ambiguous split parent"));
+            }
+            returning.extend(split.parents.into_values().flatten());
+        }
+        Ok(returning)
     }
 }

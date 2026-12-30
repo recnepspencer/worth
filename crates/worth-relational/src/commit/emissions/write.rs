@@ -220,6 +220,7 @@ impl Context {
             writer, owner, at, ..
         } = self;
         let held = previous(tx, writer)?;
+        let mut sides = names.returning_sides(tx, (writer, owner), &held, set)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
@@ -232,11 +233,7 @@ impl Context {
                 names.depart(tx, writer, local.clone(), child)?;
             }
             let plan = set.plans.get(local);
-            let returning = if imported.is_none() {
-                names.returning_side(tx, (writer, owner), &held, plan, local.0)?
-            } else {
-                None
-            };
+            let returning = sides.remove(local);
             let keeper = match plan {
                 Some(PlannedName::MergeKeeping(key, absorbed)) if absorbed.is_empty() => {
                     let prior = (local.0, key.clone());
