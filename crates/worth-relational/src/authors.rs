@@ -9,6 +9,10 @@ use worth_id::{CommitId, EntityId};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadinessReason {
     SubjectUnavailable,
+    CaseChanged(&'static str),
+    CaseUnavailable,
+    CaseExpired,
+    AnswerNotCurrent,
     AccountIdentitiesHidden,
     HistoryBoundExceeded,
     AuthorsUnknown,

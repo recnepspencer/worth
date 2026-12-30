@@ -27,6 +27,14 @@ pub(crate) struct ActionQuorum {
     pub(crate) rule: ApprovalDecl,
     pub(crate) candidates: Vec<EntityId>,
     pub(crate) authors: AuthorSet,
+    pub(crate) case: Option<CaseSeal>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CaseSeal {
+    pub(crate) equal: bool,
+    pub(crate) answers: Vec<crate::StandingVerdict>,
+    pub(crate) deadline: Option<worth_value::Timestamp>,
 }
 
 /// The governance a commit carries beyond its rows.
@@ -228,6 +236,33 @@ impl Tx {
                 Ok(auth.require_quorum(facts, &request)?)
             })
         })??;
+        if let Some(case) = &quorum.case {
+            // Authz has already allocated distinct, eligible signers for
+            // compound clauses. A waived rule requires no signatures.
+            let needed = match quorum.rule.quorum() {
+                QuorumExpr::AtLeast { count, .. } | QuorumExpr::Group { count, .. }
+                    if bypassed.is_empty() =>
+                {
+                    usize::from(count.get())
+                }
+                QuorumExpr::AtLeast { .. }
+                | QuorumExpr::Group { .. }
+                | QuorumExpr::Any(_)
+                | QuorumExpr::All(_)
+                | QuorumExpr::AllDistinct(_)
+                | QuorumExpr::BranchGroups { .. } => 0,
+            };
+            if !crate::kernel::admit_case(
+                case.equal,
+                approvers.len(),
+                needed,
+                &case.answers,
+                actor.at().unix_micros(),
+                case.deadline.map(|d| d.unix_micros()),
+            ) {
+                return Err(Error::StalePlan);
+            }
+        }
         for &approver in &approvers {
             let voter = Audience::new(approver, actor.branch(), actor.at());
             self.observations.validity.grant(&self.base, voter)?;

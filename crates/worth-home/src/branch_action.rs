@@ -49,10 +49,15 @@ impl Home {
             tx.spend_fresh_auth(who, plan.intent(), admission)?;
         }
         let ApprovalSubject::BranchSource { target, source, .. } = plan.subject() else {
-            let super::proposal::Operation::Action(action) = &plan.operation else {
+            let super::proposal::Operation::Action(action, case) = &plan.operation else {
                 return Err(Error::StalePlan);
             };
-            return tx.spend_action_approval(action, plan.digest().to_bytes());
+            return tx.spend_action_approval(
+                action,
+                plan.digest().to_bytes(),
+                case.as_deref(),
+                proof,
+            );
         };
         let publication = plan.publication()?;
         if !matches!(publication.route, crate::proposal::Route::Direct(_)) {

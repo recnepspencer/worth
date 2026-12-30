@@ -35,6 +35,10 @@ impl<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow> ActionPlan<A> 
     pub fn input(&self) -> Result<A, Error> {
         Ok(A::from_slots(&self.slots)?)
     }
+    /// Earliest deadline of the case and all embedded references.
+    pub fn deadline(&self) -> Option<crate::Timestamp> {
+        self.proposal.case_deadline()
+    }
     pub fn digest(&self) -> ApprovalDigest {
         self.proposal.digest()
     }
@@ -76,7 +80,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         subject: EntityId,
         payload: &[u8],
     ) -> Result<BoundAction, Error> {
-        self.inner.bind_action(decl, subject, payload)
+        self.inner.core.bind_action(decl, subject, payload)
     }
     /// Disclose every required clause on the same revision as the proposal.
     #[inline]
@@ -123,20 +127,39 @@ impl crate::session::SessionCore {
     ) -> Result<ActionPlan<A>, Error> {
         self.core.require_open()?;
         let slots = input.into_slots()?;
-        let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let bound = self
+            .core
+            .bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
         let view = self
             .core
             .open_view(self.branch()?, self.reader(), None)?
             .view;
-        let digest = self
-            .core
-            .release_through(&view, || view.preview_action(&bound))?;
-        let digest = ApprovalDigest::from_bytes(digest);
+        let proposal =
+            self.core
+                .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
+                    let case = A::ACTION
+                        .approval_case()
+                        .map(|_| self.core.evaluate_case(&view, bound, &slots, true))
+                        .transpose()?;
+                    let digest = match &case {
+                        Some(case) => case.digest(),
+                        None => view.preview_action(&bound)?,
+                    };
+                    let proposal = ApprovalProposal::action(
+                        view.branch(),
+                        bound,
+                        ApprovalDigest::from_bytes(digest),
+                    );
+                    Ok::<_, Error>(match case {
+                        Some(case) => proposal.with_case(case),
+                        None => proposal,
+                    })
+                })?;
         Ok(ActionPlan {
             subject,
             slots,
             bound,
-            proposal: ApprovalProposal::action(view.branch(), bound, digest),
+            proposal,
             action: PhantomData,
         })
     }
@@ -148,10 +171,18 @@ impl crate::session::SessionCore {
         input: A,
         intent: &crate::BranchIntent,
     ) -> Result<ActionPlan<A>, Error> {
+        if A::ACTION.approval_case().is_some() {
+            return Err(Error::unsupported(
+                A::ACTION.name(),
+                "a case quorum cannot authorize a branch publication",
+            ));
+        }
         let target = self.branch()?;
         super::merges::require_review(&self.core, self.reader(), target, source)?;
         let slots = input.into_slots()?;
-        let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let bound = self
+            .core
+            .bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
         let (proposal, _) = self.core.rel.review_branch_action(
             BranchMergePair { target, source },
             self.reader(),
@@ -168,26 +199,6 @@ impl crate::session::SessionCore {
         })
     }
 
-    pub(super) fn bind_action(
-        &self,
-        decl: ActionDecl,
-        subject: EntityId,
-        payload: &[u8],
-    ) -> Result<BoundAction, Error> {
-        let rule = decl.approval_rule().ok_or(Error::unsupported(
-            decl.name(),
-            "the action declares no quorum",
-        ))?;
-        Ok(BoundAction::new(
-            decl.name(),
-            decl.version(),
-            subject,
-            payload,
-            (self.core.lowered).approval(&rule, self.core.program.parts().entities)?,
-        )
-        .requiring_fresh_auth(decl.fresh_auth_policy().is_some()))
-    }
-
     pub(super) fn approval_readiness(
         &self,
         proposal: &ApprovalProposal,
@@ -202,7 +213,37 @@ impl crate::session::SessionCore {
             ApprovalSubject::Entity { branch, .. } => {
                 let view = self.core.open_view(branch, self.reader(), None)?.view;
                 self.core
-                    .release_through(&view, || proposal.entity_readiness(&view))
+                    .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
+                        if let Some(case) = self.core.rel.reviewed_case(proposal)? {
+                            let current = match self.core.refresh_case(&view, case, true) {
+                                Ok(current) => current,
+                                Err(
+                                    Error::NotFound(_)
+                                    | Error::Withheld { .. }
+                                    | Error::ForeignView
+                                    | Error::SnapshotStale { .. },
+                                ) => {
+                                    let progress = crate::ApprovalProgress {
+                                        verdict: crate::GateReadiness::Unknown,
+                                        reason: Some(crate::ReadinessReason::CaseUnavailable),
+                                        approvers: Vec::new(),
+                                        discarded: Vec::new(),
+                                    };
+                                    return Ok(crate::ApprovalReadiness {
+                                        approvals: vec![(case.action().rule().id(), progress)],
+                                        require_fresh_auth: case.action().requires_fresh_auth(),
+                                        ..Default::default()
+                                    });
+                                }
+                                Err(error) => return Err(error),
+                            };
+                            return Ok(proposal
+                                .clone()
+                                .with_case(current)
+                                .entity_readiness(&view)?);
+                        }
+                        Ok(proposal.entity_readiness(&view)?)
+                    })
             }
         }
     }
@@ -248,6 +289,22 @@ impl super::SessionCore {
             }
         }
         let approver = self.principal();
+        let refreshed;
+        let proposal = if let Some(case) = self.core.rel.reviewed_case(proposal)? {
+            let view = self
+                .core
+                .open_view(subject.target(), self.reader(), None)?
+                .view;
+            let current =
+                self.core
+                    .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
+                        self.core.refresh_case(&view, case, false)
+                    })?;
+            refreshed = proposal.clone().with_case(current);
+            &refreshed
+        } else {
+            proposal
+        };
         let outcome = self.core.rel.record_approval(self.reader(), proposal)?;
         Ok(Approval {
             subject,

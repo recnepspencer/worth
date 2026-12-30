@@ -1187,8 +1187,8 @@ cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
-A different input needs its own preview and approvals. A stored field
-change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+A different input needs its own preview and approvals. By default a stored
+field change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
 of a committed request returns its original receipt. A fresh attempt
 cannot spend the plan twice, even after undo.
 
@@ -1203,6 +1203,25 @@ When accounts are visible, an unmet author-separation rule can report
 the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `act_approved`.
+
+**Approving a typed case.** On a hand-written `WorthAction`, follow
+`.quorum(...)` with `.approves::<Basis>(&[Part::ROW_NAME])`. Define `Basis`
+as a versioned `WorthSchema` row and register
+`HomeBuilder::approval_case::<Release, Basis>(|reads, subject, input| ...)`
+at every open. Use the confined reader to build `CaseOutput::new(basis)`.
+Only changes in the canonical output, case identity, action, subject or
+input change this digest. A field read can change while its projection
+stays equal. `CaseChanged(field)` names a disclosed difference. Hidden or
+unavailable differences give `Unknown`.
+
+For each published analysis the case relies on, issue a reference with
+`snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
+Keep these references with the producer across opens. The executing
+reader must be able to verify each original answer line on the current
+branch. A retired answer blocks execution even when its value returns.
+`plan.deadline()` includes the earliest case or answer validity limit.
+Use a separate branch publication review for a merge. A case quorum
+alone cannot authorize publication of a branch.
 
 **`Draft` methods.**
 

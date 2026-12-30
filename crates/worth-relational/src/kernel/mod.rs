@@ -22,6 +22,7 @@ mod verus_macros;
 
 mod admission;
 mod answer_line;
+mod approved_case;
 mod cascade;
 mod components;
 mod deadline;
@@ -46,6 +47,7 @@ pub(crate) use answer_line::{
     checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
     LineOrigin,
 };
+pub(crate) use approved_case::{admit_case, case_frames, case_principal};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use components::{
     conducts, edge_phases, partition_change, prefer_member, write_label, EdgePhase, PartitionChange,

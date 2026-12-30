@@ -1,6 +1,6 @@
 name = "durable_answers"
 version = "0.1.0"
-defaultTargets = ["FrozenClass", "AnswerLine"]
+defaultTargets = ["FrozenClass", "AnswerLine", "ApprovedCase"]
 
 [[lean_lib]]
 name = "FrozenClass"
@@ -11,3 +11,6 @@ srcDir = "../../HostSoundness"
 
 [[lean_lib]]
 name = "AnswerLine"
+
+[[lean_lib]]
+name = "ApprovedCase"

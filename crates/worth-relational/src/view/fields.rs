@@ -46,7 +46,7 @@ impl ReadView {
     }
 
     // Evidence also keeps deadlines that have already passed.
-    pub(crate) fn with_deadlines(&self, sample: Option<Timestamp>) -> Self {
+    pub fn with_deadlines(&self, sample: Option<Timestamp>) -> Self {
         let mut view = self.share();
         view.deadlines = (!self.schema.deadlines().is_empty()).then(|| {
             Arc::new(Deadlines {
