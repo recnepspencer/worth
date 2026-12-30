@@ -9,13 +9,29 @@ use worth_value::Value;
 /// WAL replay has no transaction to check the directory and edge halves.
 pub(crate) fn check_replayed_links(
     schema: &Schema,
+    prior: &crate::rows::RowSpace,
     rows: &crate::rows::RowSpace,
     changes: &[RowChange],
+    requests: impl FnMut(u32, EntityId) -> Result<Option<crate::schema::Emissions>, Error>,
 ) -> Result<(), Error> {
-    if !schema.has_links() {
+    if !schema.has_links() && !schema.derived().iter().any(|d| !d.links.is_empty()) {
         return Ok(());
     }
     let mut draft = Draft::new(rows.clone());
+    let mut opening = Draft::new(prior.clone());
+    if let Some(failure) = super::withdrawn(
+        schema,
+        &mut opening,
+        &mut draft,
+        super::affected_holders(schema, changes),
+        None,
+        requests,
+    )?
+    .into_iter()
+    .next()
+    {
+        return Err(Error::BrokenReference(failure.broken));
+    }
     super::check_referential_integrity(&mut draft, changes, None)?;
     for change in changes {
         if let Some(edge) = Edge::from_row(&change.key)
@@ -60,9 +76,14 @@ pub(super) fn check_source(schema: &Schema, draft: &mut Draft, id: EntityId) -> 
             let field = draft.get(&aspect_key(at, id, aspect))?;
             match field.as_ref().map(|cell| cell.inline()) {
                 Some(Some([Value::Entity(to)])) => {
-                    edges == [*to]
-                        && to.table() == schema.relation(kind)?.to()
-                        && locate(draft, *to)?.is_some()
+                    let reverse = crate::rows::in_key(id, kind, *to);
+                    crate::kernel::role_admitted(
+                        to.table() == schema.relation(kind)?.to(),
+                        edges == [*to],
+                        draft.contains(&reverse)?,
+                        locate(draft, *to)?.is_some(),
+                        valid_claim(schema, draft, *to)?,
+                    )
                 }
                 None | Some(Some([])) => optional && edges.is_empty(),
                 Some(Some(_) | None) => false,
@@ -73,9 +94,25 @@ pub(super) fn check_source(schema: &Schema, draft: &mut Draft, id: EntityId) -> 
         if !valid {
             return Err(Error::DanglingReference {
                 entity: id,
-                what: "linked field and relation disagree",
+                what: "invalid stored reference role",
             });
         }
     }
     Ok(())
+}
+
+fn valid_claim(schema: &Schema, draft: &mut Draft, id: EntityId) -> Result<bool, Error> {
+    if schema.address(id.table()).is_none() {
+        return Ok(true);
+    }
+    let Some(holder) = super::occupant(schema, draft, id)? else {
+        return Ok(false);
+    };
+    let Some(key) = holder.key else {
+        return Ok(false);
+    };
+    Ok(
+        super::address_holder(schema, draft, holder.at, holder.owner, id.table(), &key)?
+            == Some(id),
+    )
 }

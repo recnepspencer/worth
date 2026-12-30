@@ -165,6 +165,15 @@ fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
+    let dispute = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(first, Payment::ACTIVE, false)
+    });
+    assert!(
+        matches!(dispute.as_ref().err(), Some(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Withdrawn && b.row=="ledger.entry" && b.field=="payment" && b.subject==invoice.id()),
+        "{:?}",
+        dispute.err()
+    );
+    assert_eq!(s.pin().unwrap().commit(), head);
     let duplicate = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(Payment {
             book,
@@ -538,4 +547,124 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
             "seed {seed}"
         );
     }
+}
+
+#[test]
+fn a_branch_dispute_cannot_silently_detach_a_posted_invoice() {
+    let home = open(&RamDisk::new());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((book, invoice, payment), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            Ok((
+                book,
+                d.insert(Invoice {
+                    book,
+                    number: 2,
+                    cents: 54,
+                })?,
+                d.insert(Payment {
+                    book,
+                    number: 2,
+                    active: true,
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let dispute = branches.create("dispute").unwrap();
+    branches.switch(dispute).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.delete(invoice)?;
+        d.set(payment, Payment::ACTIVE, false)
+    })
+    .unwrap();
+    branches.switch(worth_query_host::MAIN).unwrap();
+    let (posted, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.insert(Payment {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            d.insert(Invoice {
+                book,
+                number: 1,
+                cents: 0,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let head = s.pin().unwrap().commit();
+    for result in [
+        branches.review(dispute).map(drop),
+        branches.merge_branch(dispute, None, None).map(drop),
+    ] {
+        assert!(
+            matches!(&result,Err(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Withdrawn && b.subject==posted.id() && b.field=="verification.posted"),
+            "{result:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+    }
+}
+
+#[test]
+fn cyclic_settlement_survives_history_moves_and_cold_replay() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let (book, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(Book { year: 2026 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let draft = branches.create("post").unwrap();
+    let pick = branches.create("pick").unwrap();
+    branches.switch(draft).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.insert(Invoice {
+            book,
+            number: 7,
+            cents: 54,
+        })?;
+        d.insert(Payment {
+            book,
+            number: 7,
+            active: true,
+        })
+    })
+    .unwrap();
+    let pin = s.pin().unwrap();
+    let entry = pin.query(Entries).unwrap().rows()[0].id().unwrap();
+    let payment = pin.row(entry).unwrap().payment;
+    let commit = pin.commit();
+    drop(pin);
+    let check = |s: &worth_query_host::Session<Ledger>| {
+        let p = s.pin().unwrap();
+        assert_eq!(p.row(entry).unwrap().payment, payment);
+        assert_eq!(p.row(payment).unwrap().entry, entry);
+        assert!(p.edge::<Settles>(payment, entry).unwrap());
+        assert!(p.edge::<SettledBy>(entry, payment).unwrap());
+        assert!(p.edge::<Posted>(entry, payment).unwrap());
+    };
+    branches.switch(pick).unwrap();
+    branches.cherry_pick(commit).unwrap();
+    check(&s);
+    let landed = s.pin().unwrap().commit();
+    branches.revert_commit(landed).unwrap();
+    assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
+    branches.switch(worth_query_host::MAIN).unwrap();
+    assert!(branches.review(draft).unwrap().fast_forward());
+    branches.merge_branch(draft, None, None).unwrap();
+    check(&s);
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    check(&s);
+    drop((s, home));
+    let home = open(&disk);
+    check(&home.session(who).unwrap());
 }

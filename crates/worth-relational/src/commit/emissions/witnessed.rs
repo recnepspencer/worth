@@ -197,7 +197,11 @@ pub(in crate::commit) fn materialize_child(
             };
             tx.rows.put(source_record(row), source.cell())?;
             let (key, settled) = (local.1.clone(), None);
-            let slot = OwnershipRow { key, settled };
+            let slot = OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            };
             tx.rows.put(writer.with_item(row), slot.cell())?;
             for (key, record) in witness_records(row, &witnesses, None) {
                 tx.rows.put(key, record)?;
@@ -240,7 +244,11 @@ pub(super) fn materialize(
             };
             tx.rows.put(source_record(row), source.cell())?;
             let (key, settled) = (local.1.clone(), None);
-            let slot = OwnershipRow { key, settled };
+            let slot = OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            };
             tx.rows.put(writer.with_item(row), slot.cell())?;
             for (key, record) in witness_records(row, &witnesses, None) {
                 tx.rows.put(key, record)?;

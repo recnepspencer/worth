@@ -110,6 +110,12 @@ impl Pending {
                 writers.extend(subjects.map(|&subject| ((key, subject), false)));
             }
         }
+        // A loan already released its old claim. The lender can still
+        // wake on an earlier rank and omit the slot in its replacement.
+        for (writer, _) in &self.lent {
+            let pool = (writer.aspect(), owner_of(tx, writer.entity())?);
+            writers.insert((pool, writer.entity()), true);
+        }
         self.cohort
             .ranked_contenders(tx, work, &boundary, &earliest, &mut writers)?;
         for ((key, subject), claim) in writers {

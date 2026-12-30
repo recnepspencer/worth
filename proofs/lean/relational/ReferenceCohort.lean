@@ -9,8 +9,15 @@ owner, table, version and framed key, even on a digest collision.
 crates/worth-relational/src/commit/emissions/cohort.rs::Pending::close retains
 the opening holder and admits all requests before release. Assumptions:
 fresh ids are injective, full addresses compare exactly. No merge transport,
-WAL or withdrawal. Mutants drop identity, version, retention or the barrier.
+WAL bytes or scheduling modeled. Mutants drop retention or the barrier.
+Withdrawal and reachability: crates/worth-relational/src/constraints/withdrawal.rs::withdrawn
+projects opening incidence and final claims onto Role. Naturals encode full
+addresses and generational lives. Atomic head selection is an environment
+assumption. Mutants ignore changed keys, stopped attempts and missing edges.
+  crates/worth-query-host/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
 Rust witnesses:
+  crates/worth-query-host/tests/suite/merge_review_drafts/references.rs::independent_births_keep_the_target_lot
+  crates/worth-query-host/tests/suite/keyed_outputs/withdrawn_targets.rs::renewal_preserves_the_holder_but_requires_an_explicit_new_request
   crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::identity_cycle_accepts_only_identity_edges
   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition
 -/
@@ -180,4 +187,80 @@ def claimsVector : List Bool := [true,false,false]
 theorem bindings : publish [(a,0),(b,1)] [b,a] = some bindVector ∧
     [resolve [(a,0)] a, resolve [(a,0),(a,1)] a, resolve [(a,0)] {a with owner := 2}].map Option.isSome = claimsVector ∧
     publish [(a,0)] [b,a] = none := by decide
+
+-- One opening reverse incidence. A new request is checked at binding.
+structure Role where
+  target : Nat
+  requested : Nat
+  occupant : Option (Nat × Nat)
+  survives : Bool
+  replaced : Bool
+  deriving DecidableEq
+
+def changed (r : Role) := decide (r.occupant ≠ some (r.target, r.requested))
+def clean (r : Role) := r.survives && !r.replaced
+def judged (rs : List Role) := (rs.filter changed).filter clean
+def oracle (rs : List Role) := rs.filter fun r =>
+  r.survives && !r.replaced && decide (r.occupant ≠ some (r.target, r.requested))
+
+theorem clean_survivor_covered (rs : List Role) (r : Role) (member : r ∈ rs)
+    (live : r.survives) (held : r.replaced = false)
+    (lost : r.occupant ≠ some (r.target, r.requested)) : r ∈ judged rs := by
+  simp [judged, clean, changed, live, held, lost, member]
+
+theorem withdrawal_exact (rs : List Role) : judged rs = oracle rs := by
+  simp [judged, oracle, List.filter_filter, clean, changed]
+
+def posted : Role := ⟨1, 7, some (1,7), true, false⟩
+def withdrawn := { posted with occupant := none }
+def withdrawVector : List Nat := [1,1,1,0,0,0]
+theorem withdrawal_cases :
+    [withdrawn, {posted with occupant := some (1,8)}, {posted with occupant := some (2,7)},
+     posted, {withdrawn with survives := false}, {withdrawn with replaced := true}].map
+      (fun r => (judged [r]).length) = withdrawVector := by decide
+
+inductive Action where
+  | edit | fork | reserve | consume | bind | deny | stop | preview | land
+  | revoke | undo | crash | restore | replay
+  deriving DecidableEq
+structure Image where
+  roles : List Role
+  fields : List Nat
+  forward : List Nat
+  reverse : List Nat
+  requests : List Address
+  holders : List (Address × Nat)
+  stopped : Bool
+  deriving DecidableEq
+
+def initial : Image := ⟨[],[],[],[],[],[],false⟩
+def safe (h : Image) : Prop :=
+  publish h.holders h.requests = some h.fields ∧ h.fields = h.forward ∧
+  h.forward = h.reverse ∧ oracle h.roles = [] ∧ h.stopped = false
+
+def install (op : Action) (old next : Image) : Image :=
+  if op ∈ [.bind,.land,.undo,.restore,.replay] ∧ !next.stopped ∧
+      publish next.holders next.requests = some next.fields ∧ next.fields = next.forward ∧
+      next.forward = next.reverse ∧ judged next.roles = []
+  then next else old
+
+inductive Reachable : Image → Prop where
+  | start : Reachable initial
+  | step {h} (seen : Reachable h) (op : Action) (next : Image) : Reachable (install op h next)
+
+theorem reachable_safe (h : Image) (seen : Reachable h) : safe h := by
+  induction seen with
+  | start => simp [safe, initial, oracle, publish]
+  | step _ _ _ ih =>
+    unfold install
+    split
+    · rename_i ok
+      simp only [withdrawal_exact, Bool.not_eq_true'] at ok
+      exact ⟨ok.2.2.1, ok.2.2.2.1, ok.2.2.2.2.1, ok.2.2.2.2.2, by simpa using ok.2.1⟩
+    · exact ih
+
+def pair : Image := ⟨[posted],[1,0],[1,0],[1,0],[b,a],[(a,0),(b,1)],false⟩
+theorem pair_reachable : Reachable pair := by
+  have h : install .land initial pair = pair := by decide
+  exact h ▸ Reachable.step Reachable.start .land pair
 end ReferenceCohort

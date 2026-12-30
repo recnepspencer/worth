@@ -28,6 +28,11 @@ mod posture;
 mod reference;
 pub(crate) use reference::{admit_references, ReferenceAdmission};
 mod spill;
+mod withdrawal;
+pub(crate) use withdrawal::{
+    carry_reference, fresh_at_base, merge_changed, opening_match, ranked_loan, renews_holder,
+    request_survives, role_admitted, same_life, sweep_permits_unlink, Life, Transport,
+};
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};

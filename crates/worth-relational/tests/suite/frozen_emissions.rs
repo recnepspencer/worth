@@ -105,3 +105,37 @@ fn keyed_requests_distinguish_local_keys_and_reject_malformed_wire_tags() {
         Err(Error::NonCanonical { .. })
     ));
 }
+
+#[test]
+fn keyed_edge_suffix_is_versioned_complete_and_strictly_ordered() {
+    use worth_id::{EntityId, SchemaAspectId, TableId};
+    use worth_relational::{cell, validate_emission, RowKey, SystemCluster};
+    use worth_value::{InlineBytes, Value};
+    let id = EntityId::new(TableId::new(8), 1, 1);
+    let key = RowKey::system(SystemCluster::Emissions, id, SchemaAspectId::new(20)).with_item(id);
+    let bytes = |n| Value::Bytes(InlineBytes::from_array(&[n]));
+    let row = |v, a, b| {
+        vec![
+            bytes(7),
+            bytes(v),
+            Value::UInt(a),
+            Value::Entity(id),
+            bytes(9),
+            Value::UInt(b),
+            Value::Entity(id),
+            bytes(11),
+        ]
+    };
+    validate_emission(&key, &cell(row(1, 1, 2))).unwrap();
+    for bad in [
+        row(2, 1, 2),
+        row(1, 1, 1),
+        row(1, 2, 1),
+        row(1, 1, u64::MAX),
+    ] {
+        assert!(validate_emission(&key, &cell(bad)).is_err());
+    }
+    for n in [2, 3, 4, 6, 7] {
+        assert!(validate_emission(&key, &cell(row(1, 1, 2)[..n].to_vec())).is_err());
+    }
+}

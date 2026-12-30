@@ -32,7 +32,9 @@ mod row_denies;
 mod rules;
 mod scoped;
 mod unique;
+mod withdrawal;
 mod witnessed;
+pub(crate) use withdrawal::{affected_holders, anchor_slot, occupant, withdrawn};
 
 use std::collections::BTreeSet;
 

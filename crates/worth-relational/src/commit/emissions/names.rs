@@ -259,12 +259,14 @@ impl Pool {
                     _ => None,
                 };
                 if stands.as_ref() != stood {
-                    let (key, at) = (local.1.clone(), ownership(subject, output));
-                    let slot = OwnershipRow {
-                        key,
-                        settled: stands,
-                    };
-                    tx.rows.put(at.with_item(id), slot.cell())?;
+                    let at = ownership(subject, output).with_item(id);
+                    let cell = tx
+                        .rows
+                        .get(&at)?
+                        .ok_or(Error::Corrupt("missing named slot"))?;
+                    let mut slot = OwnershipRow::decode(&cell)?;
+                    slot.settled = stands;
+                    tx.rows.put(at, slot.cell())?;
                 }
                 let Some(plan) = plans.get(local) else {
                     continue;

@@ -22,6 +22,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("withdrawal: skip departures", "ReferenceCohort.lean", "(rs.filter changed).filter clean", "([] : List Role)"),
+    ("withdrawal: only deletions", "ReferenceCohort.lean", "def changed (r : Role) := decide (r.occupant ≠ some (r.target, r.requested))", "def changed (r : Role) := r.occupant.isNone"),
+    ("withdrawal: lose reverse", "ReferenceCohort.lean", "next.forward = next.reverse", "True"),
+    ("withdrawal: stopped seal", "ReferenceCohort.lean", "!next.stopped", "true"),
     ("cohort: leave peers separate", "ReferenceCohort.lean", "if back then 0 else x", "x"),
     ("cohort: forbid cycles", "ReferenceCohort.lean","!(back && value)", "!back"),
     ("cohort: permit a value cycle", "ReferenceCohort.lean","!(back && value)", "true"),

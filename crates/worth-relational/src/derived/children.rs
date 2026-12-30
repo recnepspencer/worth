@@ -138,7 +138,10 @@ impl DerivedState {
         }))
     }
 
-    fn current_or_backing_emissions(&self, target: Target) -> Result<Option<Emissions>, Error> {
+    pub(crate) fn current_or_backing_emissions(
+        &self,
+        target: Target,
+    ) -> Result<Option<Emissions>, Error> {
         if let Some(node) = self.node_of(target)
             && let Some(Ok((_, emitted))) = self.graph.peek(node).map_err(signal)?
         {

@@ -256,6 +256,54 @@ impl Context {
                 None => names.left(tx, (writer, owner), local, plan, departures)?,
                 child => child,
             };
+            // A renewable birth can retain a departing identity under a
+            // different key. The clean-source check still owns the old key.
+            let table = TableId::new(local.0);
+            let child = if child.is_none()
+                && departures.is_some()
+                && tx.schema.address(table).is_some()
+                && let Some(PlannedName::Birth(spec)) = plan
+            {
+                tx.with_naming(|n| {
+                    let Some(record) = n.read(super::names::birth_name(spec))? else {
+                        return Ok(None);
+                    };
+                    let crate::naming::NameState::Live {
+                        holder: crate::naming::NameHolder::Entity(id),
+                    } = record.state
+                    else {
+                        return Ok(None);
+                    };
+                    Ok(crate::kernel::renews_holder(
+                        names.unclaimed.contains_key(&id),
+                        record.owner == Some(owner),
+                        record.scopes == [at.scope],
+                        id.table() == table,
+                    )
+                    .then_some(id))
+                })?
+            } else {
+                child
+            };
+            // An earlier rank can arrive before its lender releases. Use
+            // the live claim as a loan, still owed until the lender omits
+            // the key. No second ID may be minted in the intervening wave.
+            let child = if crate::kernel::ranked_loan(
+                child.is_none(),
+                self.rank.is_some(),
+                tx.schema.address(table).is_some(),
+            ) {
+                crate::constraints::address_holder(
+                    &tx.schema,
+                    &mut tx.rows,
+                    at,
+                    owner,
+                    table,
+                    &local.1,
+                )?
+            } else {
+                child
+            };
             if let Some(child) = child {
                 if child.table().get() != local.0 {
                     return Err(Error::Naming("restored name changed table"));

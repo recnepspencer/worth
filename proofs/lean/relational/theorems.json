@@ -1,6 +1,11 @@
 {
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "ReferenceAdmission", "ReferenceCohort"],
   "theorems": [
+    {"name": "ReferenceCohort.clean_survivor_covered", "type": "open ReferenceCohort in ∀ (rs : List Role) (r : Role), r ∈ rs → r.survives = true → r.replaced = false → r.occupant ≠ some (r.target,r.requested) → r ∈ judged rs"},
+    {"name": "ReferenceCohort.withdrawal_exact", "type": "open ReferenceCohort in ∀ rs, judged rs = oracle rs"},
+    {"name": "ReferenceCohort.withdrawal_cases", "type": "open ReferenceCohort in [withdrawn, {posted with occupant := some (1,8)}, {posted with occupant := some (2,7)}, posted, {withdrawn with survives := false}, {withdrawn with replaced := true}].map (fun r => (judged [r]).length) = withdrawVector"},
+    {"name": "ReferenceCohort.reachable_safe", "type": "open ReferenceCohort in ∀ h, Reachable h → safe h"},
+    {"name": "ReferenceCohort.pair_reachable", "type": "open ReferenceCohort in Reachable pair"},
     {"name": "ReferenceCohort.quotient_acyclic_iff_schedule", "type": "open ReferenceCohort in ∀ (vertices : List Nat) (rep : Nat → Nat) (strict : Edge), (∀ x y, strict x y → x ∈ vertices) → (Acyclic (contracted rep strict) ↔ ∃ rank : Nat → Nat, ∀ x y, strict x y → rank (rep x) < rank (rep y))"},
     {"name": "ReferenceCohort.pair_schedule", "type": "open ReferenceCohort in ∀ (back value : Bool), acceptsPair back value = true ↔ Acyclic (contracted (fun x => if back then 0 else x) (fun x y => value = true ∧ x = 0 ∧ y = 1))"},
     {"name": "ReferenceCohort.cycle_is_reachable", "type": "open ReferenceCohort in [acceptsPair true false, acceptsPair true true, acceptsPair false true] = scheduleVector"},

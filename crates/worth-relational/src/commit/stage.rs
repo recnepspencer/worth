@@ -291,7 +291,6 @@ fn stage_commit(
         None => {
             let mut rows = head.snapshot.rows.clone();
             rows.apply_phased(&changes, clock)?;
-            crate::constraints::check_replayed_links(schema, &rows, &changes)?;
             let indexes = feed_indexes(
                 schema,
                 head.snapshot.indexes.clone(),
@@ -364,11 +363,35 @@ fn stage_commit(
                 Some(derived)
             }
         };
+        if !on_original_head {
+            crate::constraints::check_replayed_links(
+                schema,
+                before,
+                &snapshot.rows,
+                &changes,
+                |n, id| {
+                    entry.as_ref().map_or(Ok(None), |h| {
+                        h.emissions(crate::derived::Target::root(n, id))
+                    })
+                },
+            )?;
+        }
         if let Some(head) = &mut entry {
+            if !on_original_head {
+                super::emissions::check_replayed_requests(schema, &snapshot.rows, &changes, head)?;
+            }
             head.gesture = snapshot.gesture.take();
         }
         derived_delta = delta.retain(before, &commit.writes)?;
         staged.steps.push(Step::Derived(commit.branch, entry));
+    } else if !on_original_head {
+        crate::constraints::check_replayed_links(
+            schema,
+            &head.snapshot.rows,
+            &snapshot.rows,
+            &changes,
+            |_, _| Ok(None),
+        )?;
     }
     if publish_spills {
         snapshot.rows = snapshot.rows.release_spills(&changes)?;

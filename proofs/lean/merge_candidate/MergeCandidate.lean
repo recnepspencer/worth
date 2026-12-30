@@ -1,4 +1,12 @@
 /- Assumptions & Code-Path Map
+Reference guarantees: reference_carry, preview_equals_landing, import_preserves_binding,
+reference_landing. Full addresses and generational lives are atomic naturals.
+crates/worth-relational/src/commit/emissions/import.rs::Tx::import_slots checks
+the inverse and common bases. crates/worth-relational/src/view/merge_question.rs::ReadView::same_merge_row
+checks incarnations. Mutants skip inverse, key, disclosure or life. No WAL bytes.
+Rust witnesses:
+  crates/worth-query-host/tests/suite/merge_review_drafts/references.rs::independent_births_keep_the_target_lot
+  crates/worth-query-host/tests/suite/merge_review_drafts/references.rs::competing_destinations_reopen_on_replacement
 SignedPlan::prepare compares the complete settlement to the reviewed
   candidate after admission. Forced and divergent paths apply the same
   deterministic action to the semantic rows. Dropping the action breaks
@@ -702,4 +710,71 @@ theorem carry_vectors : refreshCases.all replayRefresh = true ∧
     derivedCases.all replayDerived = true ∧ endpointCases.all replayEndpoint = true := by
   decide
 
+
+structure ReferenceInput where
+  origin : Nat
+  life : Nat
+  prerequisites : List Nat
+  deriving DecidableEq
+
+def carryReference (a b : ReferenceInput) (left right : Bool) :=
+  left && right && decide (a.origin = b.origin ∧ a.life = b.life ∧ a.prerequisites = b.prerequisites)
+
+theorem reference_carry (a b : ReferenceInput) (left right : Bool) :
+    carryReference a b left right = true ↔ left = true ∧ right = true ∧ a = b := by
+  cases a; cases b; simp [carryReference, and_assoc]
+
+structure Import where
+  requested : Nat
+  address : Nat
+  source : Nat
+  target : Nat
+  inverse : Option Nat
+  fresh : Bool
+  deriving DecidableEq
+
+def transport (i : Import) : Option Nat :=
+  if i.requested = i.address ∧ (i.source = i.target ∨
+     (i.fresh = true ∧ i.inverse = some i.source)) then some i.target else none
+
+theorem import_preserves_binding (i : Import) (v : Nat) (h : transport i = some v) :
+    i.requested = i.address ∧ v = i.target ∧
+      (i.source = v ∨ (i.fresh = true ∧ i.inverse = some i.source)) := by
+  unfold transport at h
+  split at h <;> grind
+
+def previewReferences (rows : List Import) := rows.mapM transport
+def landReferences (rows : List Import) :=
+  if rows.all (fun i => (transport i).isSome) then some (rows.map Import.target) else none
+
+theorem preview_equals_landing (rows : List Import) :
+    previewReferences rows = landReferences rows := by
+  induction rows with
+  | nil => rfl
+  | cons i tail ih =>
+    unfold previewReferences at *
+    rw [List.mapM_cons, ih]
+    cases h : transport i with
+    | none => simp [landReferences,h]
+    | some v =>
+      have hv := (import_preserves_binding i v h).2.1
+      simp [landReferences,h,hv]
+      split <;> rfl
+
+theorem reference_landing (rows : List Import) (ids : List Nat)
+    (ok : landReferences rows = some ids) :
+    ids = rows.map Import.target ∧ ∀ i ∈ rows, i.requested = i.address := by
+  unfold landReferences at ok
+  split at ok
+  · rename_i admitted
+    refine ⟨(Option.some.inj ok).symm, ?_⟩
+    intro i mem
+    obtain ⟨v,h⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp admitted i mem)
+    exact (import_preserves_binding i v h).1
+  · contradiction
+
+def referenceVector : List Nat := [1,0,0]
+def imported : Import := ⟨7,7,2,1,some 2,true⟩
+theorem reference_cases : [imported,{imported with address := 8},{imported with fresh := false}].map
+    (fun i => (transport i).getD 0) = referenceVector := by decide
 end MergeCandidate

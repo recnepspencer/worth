@@ -29,6 +29,9 @@ pub struct Remap {
     origins: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
     hidden: BTreeSet<EntityId>,
+    /// Incoming addresses which have a different, uncertified target life.
+    /// Keep the original ids for the normal disclosure-aware withdrawal pass.
+    pub(super) divergent: BTreeSet<EntityId>,
 }
 
 impl Tx {
@@ -78,6 +81,7 @@ impl Tx {
         self.imported.bases = bases.to_vec();
         self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
+        let mut incoming = crate::rows::Draft::new(source.clone());
         for mut id in references(keys, source)? {
             let mut chain = Vec::new();
             while !self.imported.ids.contains_key(&id) {
@@ -110,14 +114,70 @@ impl Tx {
                     e.insert(previous(self, writer)?);
                 }
                 let local = (child.table().get(), slot);
-                let held = writers
+                let mut held = writers
                     .get(&writer)
                     .and_then(|set| set.get(&local))
                     .copied();
+                if held.is_none() && self.schema.address(child.table()).is_some() {
+                    let from = crate::constraints::occupant(&self.schema, &mut incoming, child)?
+                        .ok_or(Error::Corrupt("missing source holder"))?;
+                    held = crate::constraints::address_holder(
+                        &self.schema,
+                        &mut self.rows,
+                        from.at,
+                        from.owner,
+                        child.table(),
+                        &local.1,
+                    )?;
+                }
                 self.import_slot((bases, source), writer, local, child, held)?;
             }
         }
-        self.imported.ids.retain(|id, target| id != target);
+        let mut inverse = BTreeSet::new();
+        for (&child, &target) in &self.imported.ids {
+            let unique = inverse.insert(target);
+            if !unique {
+                return Err(Error::Corrupt("non-injective emitted import"));
+            }
+            if child == target || self.schema.address(child.table()).is_none() {
+                continue;
+            }
+            let original = crate::constraints::occupant(&self.schema, &mut incoming, child)?
+                .ok_or(Error::Corrupt("missing imported holder"))?;
+            let local = crate::constraints::occupant(&self.schema, &mut self.rows, target)?;
+            let mut fresh = !bases.is_empty();
+            for base in bases {
+                let key = original
+                    .key
+                    .as_ref()
+                    .ok_or(Error::Corrupt("missing source key"))?;
+                let mut prior = crate::rows::Draft::new(base.clone());
+                fresh = crate::kernel::fresh_at_base(
+                    fresh,
+                    base.placement(child)?.is_some(),
+                    base.placement(target)?.is_some(),
+                    crate::constraints::address_holder(
+                        &self.schema,
+                        &mut prior,
+                        original.at,
+                        original.owner,
+                        child.table(),
+                        key,
+                    )?
+                    .is_some(),
+                );
+            }
+            let transport = crate::kernel::Transport {
+                fresh,
+                inverse: unique,
+            };
+            if !crate::kernel::same_life(original.compare(local.as_ref()), Some(transport)) {
+                self.imported.divergent.insert(child);
+            }
+        }
+        self.imported
+            .ids
+            .retain(|id, target| id != target && !self.imported.divergent.contains(id));
         let ids = self.imported.ids.iter();
         self.imported.origins = ids.map(|(&id, &target)| (target, id)).collect();
         Ok(())
@@ -170,6 +230,9 @@ impl Tx {
     /// Refuses a commit that leaves a superseded row in its slot. Only a
     /// writer that runs hands a slot over, and unchanged inputs wake none.
     pub(in crate::commit) fn require_handovers(&mut self) -> Result<(), Error> {
+        if !self.imported.divergent.is_empty() {
+            return Err(Error::Naming("divergent emitted reference life"));
+        }
         for slot in &self.imported.superseded {
             if self.rows.contains(slot)? {
                 return Err(Error::Naming("divergent emitted names"));
@@ -237,7 +300,10 @@ fn superseded(
 fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<EntityId>, Error> {
     let mut refs = BTreeSet::new();
     for key in keys {
-        if key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE {
+        if key.cluster() == SystemCluster::Emissions.id()
+            && key.aspect() != PRESENCE
+            && key.item() != crate::rows::NO_ITEM
+        {
             refs.insert(key.item());
         } else if let Some(edge) = Edge::from_row_or_name(key) {
             refs.extend([edge.from, edge.to]);

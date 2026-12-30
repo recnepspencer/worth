@@ -28,6 +28,38 @@ impl ReadView {
         if conflict.edited_side().is_some() || conflict.kind() == ConflictKind::PlacementConflict {
             return same_bundle(before, now, entity);
         }
+        // An unchanged field can still refer to a rekeyed or renewed
+        // holder. Compare that side's own opening incarnation as well.
+        if key.bundled()
+            && self
+                .schema
+                .links(entity.table())
+                .iter()
+                .any(|(_, aspect, _)| *aspect == key.aspect())
+            && let Some(cell) = now.get(&key)?
+            && let Some(id) = crate::rows::named(cell.cell())
+        {
+            let old = crate::constraints::occupant(
+                &self.schema,
+                &mut crate::rows::Draft::new(before.clone()),
+                id,
+            )?;
+            let next = crate::constraints::occupant(
+                &self.schema,
+                &mut crate::rows::Draft::new(now.clone()),
+                id,
+            )?;
+            let origin = crate::rows::source_record(id);
+            if !crate::kernel::carry_reference(
+                old.is_some_and(|prior| {
+                    crate::kernel::same_life(prior.compare(next.as_ref()), None)
+                }),
+                before.get(&directory_key(id))? == now.get(&directory_key(id))?,
+                before.get(&origin)? == now.get(&origin)?,
+            ) {
+                return Ok(false);
+            }
+        }
         for endpoint in ClusterSpec::of(&key)?
             .endpoints
             .of(&key)
