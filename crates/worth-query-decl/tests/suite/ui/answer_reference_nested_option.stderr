@@ -1,0 +1,26 @@
+error[E0080]: evaluation panicked: a citation field must be AnswerRef<A> or Option<AnswerRef<A>>
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `<std::option::Option<std::option::Option<worth_query_decl::AnswerRef<shop::Price>>> as worth_query_decl::FieldType>::ANSWER_REF` failed here
+  |
+ ::: src/field/mod.rs
+  |
+  | /         assert!(
+  | |             !T::ANSWER_REF || !T::SHAPE.is_optional(),
+  | |             "a citation field must be AnswerRef<A> or Option<AnswerRef<A>>"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/row/mod.rs
+  |
+  |             answer_ref: T::ANSWER_REF,
+  |                         ^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> tests/suite/ui/answer_reference_nested_option.rs:6:10
+  |
+6 | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

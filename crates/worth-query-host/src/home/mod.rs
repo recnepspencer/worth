@@ -327,7 +327,9 @@ impl Core {
         // The main branch is born with the protection the program's rules
         // declare for "main"; an administrator's later change stands.
         core.initialize_main()?;
-        Ok(Arc::new(core))
+        let core = Arc::new(core);
+        core.install_families()?;
+        Ok(core)
     }
 
     fn initialize_main(&self) -> Result<(), Error> {

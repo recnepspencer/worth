@@ -55,8 +55,8 @@ mod verus_macros;
 
 mod answer;
 pub use answer::{
-    AnswerOrigin, ByJob, Computed, EvidenceRef, JobAnswered, Person, QuestionOf, RefusalOf,
-    WorthAnswer,
+    AnswerOrigin, AnswerRef, ByJob, Computed, EvidenceRef, JobAnswered, Person, QuestionOf,
+    RefusalOf, WorthAnswer,
 };
 mod decl;
 mod error;

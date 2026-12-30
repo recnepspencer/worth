@@ -361,14 +361,14 @@ registrations! {
             cases.invalid = Some(name);
             return self;
         };
-        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, check| {
+        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, seal| {
             let input = A::from_slots(slots)?;
             let fenced = crate::home::Fenced {
                 posture: view.posture()?.into(),
                 view: view.with_deadlines(None),
             };
             crate::PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
-                .evaluate_case(decl, action, slots, check, |reads, id| produce(reads, id, &input))
+                .evaluate_case(decl, action, slots, seal, |reads, id| produce(reads, id, &input))
         });
         if cases.producers.insert(name, (A::ACTION, run)).is_some() {
             cases.invalid = Some(name);

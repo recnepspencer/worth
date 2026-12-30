@@ -123,7 +123,7 @@ impl<'a> ActionRun<'a> {
                                     run.required(),
                                 )?,
                             };
-                            case.check_challenge(answered, || core.refresh_case(&view, case, false))
+                            case.check_challenge(answered, || core.refresh_case(&view, case, None))
                         })?;
                     }
                     return Err(Error::StepUpRequired(subject));
@@ -200,7 +200,7 @@ impl<'a> ActionRun<'a> {
         if let Some(proposal) = self.approved {
             let refreshed;
             let proposal = if let Some(case) = core.rel.reviewed_case(proposal)? {
-                let current = core.refresh_case(view, case, true)?;
+                let current = core.refresh_case(view, case, Some(tx))?;
                 refreshed = proposal.clone().with_case(current);
                 &refreshed
             } else {

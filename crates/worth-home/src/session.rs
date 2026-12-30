@@ -353,6 +353,9 @@ impl Home {
             return Err(Error::ForeignView);
         }
         self.rollout_admits(tx)?;
+        if let Some(families) = self.shared.families.get() {
+            families.guard(tx)?;
+        }
         if tx.requires_clock() {
             tx.refresh_authority(at.map_or_else(|| self.now(), Ok)?)?;
         }

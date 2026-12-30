@@ -1408,11 +1408,15 @@ digest. Unrelated edits and reads that project to the same output keep
 the votes. `CaseChanged(field)` names an open difference. A hidden or
 unavailable difference gives `Unknown`.
 
-For each published analysis the case relies on, issue a reference with
-`snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
-Keep these references with the producer across opens. The executing
-reader must be able to verify each original answer line on the current
-branch. A retired answer blocks execution even when its value returns.
+For a human, computed or job answer, put an `AnswerRef<Finding>` or
+`Option<AnswerRef<Finding>>` field in the case row. Declare the subject
+field in the producer's `reads(Finding::PART, ...)`. Pass the answer's
+`EntityRef<Finding>` in the action input or read it from the subject.
+Set the field with `reads.answer_ref(input.finding)?`. Each evaluation
+resolves the citation on its own pin, including after a cold reopen.
+The host binds the answer identity and supplied value into the digest
+and checks standing again at seal. A retired or undisclosed answer
+cannot authorize the action, even when the input returns to its old value.
 `plan.deadline()` includes the earliest case or answer validity limit.
 Use `branch_quorum = TEAM` for an action reviewed against a branch
 contribution through `preview_branch_action` or a signed merge. A case
@@ -3396,23 +3400,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   to reject the value. Charge the `Work` it is lent and use `?`, so a budget
   or cancellation stops the check and leaves the question open. Opening
   a home refuses a supplied answer with no check, or with two.
-- **Answer history.** Use `job.record_answer_line::<Recipe>(&question)?`
-  with a reusable reading that names a dedicated `[u8; 32]` evidence field
-  through the producer’s `publishes` declaration. It returns the result and an opaque `AnswerLine`.
-  In the next action on the same branch, write the result to its own field
-  and call `draft.set(row, Part::EVIDENCE, line.evidence_stamp())?`.
-  The stamp identifies the basis even when a new ask returns the same value.
-  The line retains the observations independently of the memo, without
-  holding a snapshot.
-  On a committed pin for the same reader, call
-  `pin.answer_standing(&mut line, work)?` with a compute job's work.
-  `Current` requires an unbroken history before the earliest observed deadline.
-  A changed observation yields `Retired`, reaching the deadline yields
-  `Expired`, and missing evidence or a cherry-picked copy yields `ForeignLine`.
+- **Answer history.** Run `draft.ask::<Finding>(part)?` in an action
+  on that same part. The asker needs write authority there. Undo and
+  redo restore the original history. A fresh ask after undo creates a
+  distinct row, even when all inputs match. Keep its typed row reference
+  and call `pin.standing(row)?` to read the answer after reopening.
   A scope move retires a whole-relation reading when the relation epoch
   changes. A field-only reading still compares the selected observations.
-  Calling `line.evict()` discards only the checked prefix. Inspection requires
-  branch read access and grants no publication authority.
+  Use `draft.rely_on` for a dependency outside an approval case.
 - **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
   The branch that wrote the source parent is shown only while readable.

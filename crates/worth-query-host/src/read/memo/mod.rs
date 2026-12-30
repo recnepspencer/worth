@@ -6,7 +6,7 @@ pub(crate) use answer::{column_of, inspect as inspect_answer, Asking};
 pub use answer::{CurrentAnswer, RetiredAnswer, Standing};
 mod answer_line;
 mod approved_case;
-pub use approved_case::{AnswerRef, CaseOutput};
+pub use approved_case::CaseOutput;
 mod asking;
 pub(crate) use asking::installed;
 mod blobs;

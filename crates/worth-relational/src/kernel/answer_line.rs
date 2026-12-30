@@ -163,3 +163,44 @@ verus_fn! {
     }
     body { (prior.0 || page.0, prior.1 || page.1) }
 }
+
+verus_fn! {
+    /// An answer's stored subject must be its write-authority subject.
+    pub(crate) fn same_subject(typed: u128, witness: u128) -> (aligned: bool);
+    ensures { aligned == (typed == witness), }
+    body { typed == witness }
+}
+
+verus_fn! {
+    /// Imported rows still need subject authority. A dispatched supplier
+    /// acts on the asker's right, but only for its bound question.
+    pub(crate) fn admit_witnessed(landed: bool, acts_on: bool, dispatched: bool, writable: bool) -> (ok: bool);
+    ensures { ok == ((landed || acts_on) && (dispatched || writable)), }
+    body { (landed || acts_on) && (dispatched || writable) }
+}
+
+verus_fn! {
+    /// Only an owned line may release tiles. A supplied answer must be
+    /// retired or expired. A withdrawal must also remove its directory.
+    pub(crate) fn release_family(standing: StandingVerdict, supplied: bool, directory_empty: bool) -> (ok: bool);
+    ensures {
+        ok == (standing != StandingVerdict::ForeignLine
+            && ((supplied && (standing == StandingVerdict::Retired || standing == StandingVerdict::Expired))
+                || (!supplied && directory_empty))),
+    }
+    body {
+        !matches!(standing, StandingVerdict::ForeignLine)
+            && if supplied {
+                matches!(standing, StandingVerdict::Retired | StandingVerdict::Expired)
+            } else {
+                directory_empty
+            }
+    }
+}
+
+verus_fn! {
+    /// An unanswered question may still stand. A case needs the value too.
+    pub(crate) fn citable(standing: StandingVerdict, supplied: bool) -> (ok: bool);
+    ensures { ok == (standing == StandingVerdict::Current && supplied), }
+    body { supplied && matches!(standing, StandingVerdict::Current) }
+}

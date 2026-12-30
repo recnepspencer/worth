@@ -16,12 +16,24 @@ use crate::rows::{
 };
 use crate::Error;
 
+fn aligned(typed: EntityId, witness: EntityId) -> Result<(), Error> {
+    if crate::kernel::same_subject(
+        u128::from_le_bytes(typed.to_le_bytes()),
+        u128::from_le_bytes(witness.to_le_bytes()),
+    ) {
+        Ok(())
+    } else {
+        Err(Error::UnknownEntity(typed))
+    }
+}
+
 impl FieldWrites<'_> {
     pub fn insert_witnessed(
         &mut self,
         table: TableId,
         key: &[u8],
         named: &[EntityId],
+        question: Option<EntityId>,
     ) -> Result<EntityId, Error> {
         let tx = &mut *self.tx;
         if !tx.schema.authored_witnesses(table) {
@@ -29,10 +41,15 @@ impl FieldWrites<'_> {
                 "insert_witnessed requires an authored witnessed table",
             ));
         }
-        let subject = tx
+        let action = tx
             .governed
             .subject
             .ok_or(Error::Schema("witnessed rows require an action subject"))?;
+        if tx.schema.answer_subject(table).is_some() != question.is_some() {
+            return Err(Error::Schema("an answer requires its typed subject"));
+        }
+        let subject = question.unwrap_or(action);
+        aligned(subject, action)?;
         let mut witnesses = named.to_vec();
         witnesses.push(subject);
         witnesses.sort_unstable();
@@ -44,6 +61,11 @@ impl FieldWrites<'_> {
             .fixed(b"authored-witnessed")
             .fixed(&subject.to_le_bytes())
             .framed(key);
+        if question.is_some() {
+            // Undo restores the parent commit, but advances this durable
+            // generation. Redo restores the original rows without minting.
+            id = id.u64(tx.reference.movement_generation());
+        }
         for &witness in &witnesses {
             if !tx.permits(Ability::Read, witness)?
                 || tx.schema.witnessed(witness.table())
@@ -126,18 +148,34 @@ pub fn part_row(table: TableId, owner: EntityId, key: &[u8]) -> EntityId {
 }
 
 impl Tx {
-    /// Marks `row`, an asked witnessed row, as receiving its value from this
-    /// attempt on `right`. Answers the subject it was asked about.
-    pub fn supply_witnessed(
+    fn check_subject(
         &mut self,
         row: EntityId,
-        right: SupplyRight,
-    ) -> Result<EntityId, Error> {
+        subject: EntityId,
+        aspect: worth_id::SchemaAspectId,
+    ) -> Result<(), Error> {
+        let key = crate::rows::aspect_key(PLACE, row, aspect);
+        let typed = self
+            .rows
+            .get(&key)?
+            .as_ref()
+            .and_then(crate::rows::named)
+            .ok_or(Error::UnknownEntity(row))?;
+        aligned(typed, subject)
+    }
+
+    /// Bind the supply right to the subject stored on this answer.
+    pub fn supply_witnessed(&mut self, row: EntityId, right: SupplyRight) -> Result<(), Error> {
         let list = (self.rows.get(&witness_list(row))?).ok_or(Error::UnknownEntity(row))?;
         let subject = (witness_basis(&list)?.0).ok_or(Error::Corrupt("missing witness subject"))?;
+        let aspect = self
+            .schema
+            .answer_subject(row.table())
+            .ok_or(Error::UnknownEntity(row))?;
+        self.check_subject(row, subject, aspect)?;
         let supplied = Supplied { answer: row, right };
         self.governed.supplies.insert(row, supplied);
-        Ok(subject)
+        Ok(())
     }
 
     /// Whether the outer action may write `row`, asked about `subject`: it
@@ -192,6 +230,11 @@ impl Tx {
         };
         let (subject, witnesses) = witness_basis(&list)?;
         let subject = subject.ok_or(Error::Corrupt("missing witness subject"))?;
+        if let Some(aspect) = self.schema.answer_subject(row.table())
+            && self.exists(row)?
+        {
+            self.check_subject(row, subject, aspect)?;
+        }
         let landed = self.governed.replayed_from.is_some()
             || matches!(
                 self.transition(),
@@ -199,9 +242,13 @@ impl Tx {
             );
         let right = self.governed.supplies.get(&row).map(|s| s.right);
         let asked = right == Some(SupplyRight::Asked);
-        if (!landed && !self.acts_on(row, Some(subject)))
-            || (!asked && !self.permits(Ability::Write, subject)?)
-        {
+        let writable = !asked && self.permits(Ability::Write, subject)?;
+        if !crate::kernel::admit_witnessed(
+            landed,
+            self.acts_on(row, Some(subject)),
+            asked,
+            writable,
+        ) {
             return Err(Error::UnknownEntity(row));
         }
         for witness in witnesses {

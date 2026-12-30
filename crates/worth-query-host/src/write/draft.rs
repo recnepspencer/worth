@@ -227,7 +227,8 @@ impl crate::write::EditStageCore<'_> {
                 id
             }
             Placement::Witnessed(key, witnesses) => {
-                self.tx.insert_witnessed(layout.table, key, witnesses)?
+                self.tx
+                    .insert_witnessed(layout.table, key, witnesses, None)?
             }
             Placement::Part(owner, key) => self.tx.insert_part(layout.table, owner, key)?,
             Placement::ByKey(key) => self.tx.insert_keyed(layout.table, self.scope, key)?,

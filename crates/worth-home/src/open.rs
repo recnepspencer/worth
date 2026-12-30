@@ -360,6 +360,7 @@ impl Home {
             transactions: worth_signal::SharedWindow::new(delivery.transactions),
             revisions: worth_signal::SharedWindow::new(delivery.revisions),
             begun: AtomicU64::new(0),
+            families: Default::default(),
             actions: RwLock::new(BTreeMap::new()),
             readings: Arc::new(Mutex::new(worth_relational::Readings::new(
                 memo.graph_branches,
