@@ -78,9 +78,11 @@ pub use decl::{
 };
 pub use error::Error;
 pub use field::{
-    __DerivedFieldMarker, decode_atomic, encode_atomic, BlobField, BlobSlot, BoundedString,
-    Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField, InlineBytes,
-    MultikeyField, NameStanding, SetField, SetMembers, SpatialBox, Summand,
+    __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
+    __DerivedSlot, __DerivedValue, decode_atomic, encode_atomic, AdmittedIn, BlobField, BlobSlot,
+    BoundedString, BoundedVec, Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField,
+    InlineBytes, Label, MultikeyField, NameStanding, Ordinary, Profile, SetField, SetMembers,
+    SpatialBox, StoredField, Structural, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};

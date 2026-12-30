@@ -63,6 +63,7 @@ struct Catalog {
     stats: stats::Counters,
     sensitive: bool,
     program_name: Option<&'static str>,
+    profile_binding: Option<[u8; 32]>,
     tables: BTreeSet<TableId>,
     authored_witnesses: BTreeSet<TableId>,
     deadlines: BTreeMap<TableId, SchemaAspectId>,
@@ -125,6 +126,11 @@ impl Schema {
 
     pub(crate) fn has_sensitive_fields(&self) -> bool {
         self.0.sensitive
+    }
+
+    /// The host's structural layouts and label read declarations.
+    pub fn profile_binding(&self) -> Option<[u8; 32]> {
+        self.0.profile_binding
     }
 
     pub fn program_name(&self) -> Option<&'static str> {
@@ -261,6 +267,12 @@ impl SchemaBuilder {
     /// Register the single-field timestamp aspect whose disclosure carries validity.
     pub fn valid_until(mut self, table: TableId, aspect: SchemaAspectId) -> Self {
         self.0.deadlines.insert(table, aspect);
+        self
+    }
+
+    /// Bind the checked storage profiles to durable declarations.
+    pub fn profile_binding(mut self, binding: [u8; 32]) -> Self {
+        self.0.profile_binding = Some(binding);
         self
     }
 

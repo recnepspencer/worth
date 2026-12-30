@@ -7,15 +7,18 @@ use worth_query_host::Pace;
 
 #[test]
 fn sibling_patch_decoders_always_borrow_distinct_values() {
-    use super::{with_entry_patches, Amount, Entry, Intervening::*};
+    use super::{with_entry_patches, Entry, Intervening::*};
 
     for edit in [None, WithheldField, HiddenRow] {
         with_entry_patches(edit, |patches| {
             let [a, b] = patches.each_ref().map(|patch| {
                 let amount = patch.get(Entry::AMOUNT).unwrap().unwrap();
-                let Amount(value, address) = amount.present().unwrap();
-                assert_eq!(value, 42);
-                address
+                assert_eq!(amount.present(), Some(42));
+                let (_, cell) = patch
+                    .iter()
+                    .find(|(at, _)| *at == Entry::AMOUNT.index())
+                    .unwrap();
+                cell.unwrap().value().unwrap()
             });
             assert!(!std::ptr::eq(a, b), "{edit:?}");
         });

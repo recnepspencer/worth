@@ -396,3 +396,34 @@ fn positive_controls_compile_for_pair_producers() {
         let _ = installs::<P, W>(builder);
     }
 }
+
+#[test]
+fn structural_labels_and_nested_typed_values_compile() {
+    use worth_query_decl::{AdmittedIn, BoundedVec, Label, Structural, WorthEntity, WorthProducer};
+    #[derive(WorthBinaryValue)]
+    #[worth(namespace = "stock.point", structural)]
+    struct Point {
+        coordinates: [i32; 3],
+    }
+    #[derive(WorthBinaryValue)]
+    #[repr(u8)]
+    #[worth(namespace = "stock.status")]
+    enum Status {
+        Open = 1,
+        Closed = 2,
+    }
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.pick", structural)]
+    struct Pick {
+        title: Label<80>,
+        status: Status,
+        points: BoundedVec<Option<Point>, 8>,
+    }
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.show",evaluation=fresh,output=bool,reads(Pick),labels(Pick::TITLE))]
+    struct Show;
+    fn admitted<T: AdmittedIn<Structural>>() {}
+    admitted::<BoundedVec<Option<Point>, 8>>();
+    assert!(Pick::ENTITY.is_structural());
+    assert_eq!(Show::PRODUCER.label_fields(), &[Pick::TITLE.id()]);
+}

@@ -70,7 +70,6 @@ impl<K: Ord, V> Frozen<K, V> {
 impl<K: Ord + WorthBinaryValue, V: WorthBinaryValue> WorthBinaryValue for Frozen<K, V> {
     const FINGERPRINT: TypeFingerprint = BTreeMap::<K, V>::FINGERPRINT;
     const MIN_WIRE_BYTES: usize = BTreeMap::<K, V>::MIN_WIRE_BYTES;
-    const REFERENCES: worth_value::References = BTreeMap::<K, V>::REFERENCES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         self.0.as_deref().unwrap_or(&Vec::new()).encode(out)

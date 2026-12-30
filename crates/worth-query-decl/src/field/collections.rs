@@ -6,7 +6,7 @@ use std::fmt;
 
 use worth_value::{OrderedKey, TypeFingerprint, Value, ValueKind, WorthBinaryValue};
 
-use super::{__DerivedFieldMarker, decode_atomic, encode_atomic, FieldShape, FieldType};
+use super::{decode_atomic, encode_atomic, FieldShape, FieldType};
 use crate::Error;
 
 /// A collection field whose elements a multikey (`each`) index posts one
@@ -160,9 +160,7 @@ impl fmt::Debug for ElementKeys {
     }
 }
 
-impl<T> __DerivedFieldMarker for BTreeSet<T> {}
 impl<T: FieldType + WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
-    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -175,14 +173,12 @@ impl<T: FieldType + WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
     }
 }
 
-impl<K, V> __DerivedFieldMarker for BTreeMap<K, V> {}
 /// The map's keys are its index keys; its values ride along.
 impl<K, V> FieldType for BTreeMap<K, V>
 where
     K: FieldType + WorthBinaryValue + OrderedKey,
     V: FieldType + WorthBinaryValue,
 {
-    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

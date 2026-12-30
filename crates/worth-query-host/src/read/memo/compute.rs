@@ -12,6 +12,27 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<(worth_value::Value, W::Output), F> {
         let decl = W::PRODUCER;
         let pinned = &self.pinned;
+        // A required producer normally authorizes individual tracked
+        // fields. A memo invocation instead grants its whole row footprint.
+        if decl.is_required() && decl.memo_footprint().is_none() {
+            for &row in decl.read_set() {
+                if let Some(entity) = pinned.core.program.entity(row)
+                    && entity.field_decls().iter().enumerate().any(|(i, f)| {
+                        f.contains_label()
+                            && !decl
+                                .label_fields()
+                                .iter()
+                                .any(|id| id.row() == row && id.index() == i)
+                    })
+                {
+                    return Err(Error::OutsideFootprint {
+                        reading: decl.name(),
+                        row,
+                    }
+                    .into());
+                }
+            }
+        }
         let snapshot = Self {
             pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
             refusals: self.refusals.clone(),

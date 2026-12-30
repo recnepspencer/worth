@@ -8,14 +8,11 @@
 //! is written, read and reopened like any other.
 
 use worth_query_decl::{
-    decode_atomic, encode_atomic, worth_program, BigInt, BranchAuthorization, ChangedKey,
-    ColumnReader, ColumnWriter, EntityRef, FieldShape, FieldType, RebacPolicy, Scope, ScopeRows,
-    TypeFingerprint, ValueError, Violation, WorthAction, WorthBinaryValue, WorthInvariant,
-    WorthSchema,
+    worth_program, BigInt, BranchAuthorization, ChangedKey, ColumnReader, ColumnWriter, EntityRef,
+    RebacPolicy, Scope, ScopeRows, TypeFingerprint, ValueError, Violation, WorthAction,
+    WorthBinaryValue, WorthInvariant, WorthSchema,
 };
-use worth_query_host::{
-    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, Value, MAIN,
-};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::fixture::{config, grant, EDITOR, SCOPE};
 
@@ -70,58 +67,31 @@ impl WorthBinaryValue for Scrawl {
     }
 }
 
-/// The digests of a release's files.
-#[derive(Clone, Debug, PartialEq)]
+/// Derived containers expose the manual foreign encodings as Unknown.
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "sketch.drawing")]
+pub struct Drawing(Outline);
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "sketch.import")]
+pub struct Import(Scrawl);
+
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "sketch.digests")]
 pub struct Digests(Vec<[u8; 32]>);
-
-impl WorthBinaryValue for Digests {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("sketch.digests", 1);
-    const MIN_WIRE_BYTES: usize = 4;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        out.write(&self.0)
-    }
-
-    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
-        input.read().map(Digests)
-    }
-}
-
-/// Stores each atomic payload as its column bytes.
-macro_rules! atomic_field {
-    ($($payload:ty),*) => {$(
-        impl worth_query_decl::__DerivedFieldMarker for $payload {}
-        impl FieldType for $payload {
-            const SHAPE: FieldShape = FieldShape::atomic();
-            const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;
-
-            fn to_value(self) -> Result<Value, worth_query_decl::Error> {
-                encode_atomic(&self)
-            }
-
-            fn from_value(value: &Value) -> Result<Self, worth_query_decl::Error> {
-                decode_atomic(value)
-            }
-        }
-    )*};
-}
-
-atomic_field!(Outline, Scrawl, Digests);
 
 #[derive(WorthSchema)]
 #[worth(entity = "sketch.sketch")]
 pub struct Sketch {
-    #[worth(no_refs)]
-    pub outline: Outline,
-    #[worth(no_refs)]
-    pub scrawl: Scrawl,
+    #[worth(weak_ref = "archival drawing, targets may disappear")]
+    pub outline: Drawing,
+    #[worth(weak_ref = "foreign drawing, targets may disappear")]
+    pub scrawl: Import,
 }
 
 /// A release: its files' digests and their total size in bytes.
 #[derive(WorthSchema)]
 #[worth(entity = "sketch.release")]
 pub struct Release {
-    #[worth(no_refs)]
     pub digests: Digests,
     pub total: BigInt,
 }
@@ -139,7 +109,7 @@ impl WorthInvariant for OutlineDepth {
 
     fn check(_: &Scope<Sketch>, sketches: ScopeRows<'_, Sketch>) -> Result<(), Violation> {
         for sketch in sketches.iter() {
-            if sketch.get(Sketch::SCRAWL)?.0 > 1000 {
+            if sketch.get(Sketch::SCRAWL)?.0 .0 > 1000 {
                 return Err(Violation::new("a scrawl nests past 1000 levels"));
             }
         }
@@ -189,8 +159,8 @@ fn draw(
     session
         .act::<Draw, _>(Run::Fresh, session.principal(), None, |w| {
             w.insert(Sketch {
-                outline: Outline(outline),
-                scrawl: Scrawl(scrawl),
+                outline: Drawing(Outline(outline)),
+                scrawl: Import(Scrawl(scrawl)),
             })
         })
         .and_then(Acted::executed)
@@ -200,9 +170,9 @@ fn draw(
 #[test]
 fn a_typed_write_past_the_stored_depth_is_refused_as_it_is_written() {
     let session = drawer();
-    let held = draw(&session, (63, 0)).expect("64 levels fit the stored budget");
+    let held = draw(&session, (62, 0)).expect("64 levels fit the stored budget");
     let head = session.pin().unwrap().commit();
-    for depth in [64, 1_000_000] {
+    for depth in [63, 1_000_000] {
         match draw(&session, (depth, 0)) {
             Err(Error::Invariant { .. }) => panic!("refused as written, before any rule runs"),
             Err(refused) => assert!(
@@ -214,13 +184,13 @@ fn a_typed_write_past_the_stored_depth_is_refused_as_it_is_written() {
     }
     let pinned = session.pin().unwrap();
     assert_eq!(pinned.commit(), head, "the refused writes left the head");
-    assert_eq!(pinned.row(held).unwrap().outline, Outline(63));
+    assert_eq!(pinned.row(held).unwrap().outline, Drawing(Outline(62)));
 }
 
 #[test]
 fn an_invariant_reading_a_payload_past_the_decode_budget_refuses_the_commit() {
     let session = drawer();
-    let held = draw(&session, (0, 63)).expect("64 levels decode within the stored budget");
+    let held = draw(&session, (0, 62)).expect("64 levels decode within the stored budget");
     let head = session.pin().unwrap().commit();
     match draw(&session, (0, 100)) {
         Err(Error::Invariant { rule, message }) => {
@@ -231,7 +201,7 @@ fn an_invariant_reading_a_payload_past_the_decode_budget_refuses_the_commit() {
     }
     let pinned = session.pin().unwrap();
     assert_eq!(pinned.commit(), head, "the refused commit left the head");
-    assert_eq!(pinned.row(held).unwrap().scrawl, Scrawl(63));
+    assert_eq!(pinned.row(held).unwrap().scrawl, Import(Scrawl(62)));
 }
 
 #[test]
