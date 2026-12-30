@@ -1,10 +1,10 @@
 error[E0080]: evaluation panicked: within requires a mandatory EntityRef to the naming target's disclosure owner
- --> tests/suite/ui/wrong_within_owner.rs:6:10
+ --> tests/suite/ui/wrong_within_owner.rs:9:13
   |
-6 | #[derive(WorthSchema)]
-  |          ^^^^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+9 |     #[worth(within = part, on_broken = ask, standing = state)]
+  |             ^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
   |
-note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_decl::NamedRef<names::Names>, worth_query_decl::EntityRef<names::Face>>`
+note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_decl::NamedRef<pick_parts::Names>, worth_query_decl::EntityRef<pick_parts::Face>>`
  --> $RUST/core/src/panic.rs
   |
   = note: the failure occurred here
@@ -19,17 +19,17 @@ note: inside `worth_query_decl::handles::<impl FieldDecl>::within::<worth_query_
   | |_________- in this macro invocation
 
 note: erroneous constant encountered
- --> tests/suite/ui/wrong_within_owner.rs:6:10
+ --> tests/suite/ui/wrong_within_owner.rs:4:10
   |
-6 | #[derive(WorthSchema)]
+4 | #[derive(WorthSchema)]
   |          ^^^^^^^^^^^
   |
   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
-  --> tests/suite/ui/wrong_within_owner.rs:15:10
+  --> tests/suite/ui/wrong_within_owner.rs:13:10
    |
-15 | #[derive(WorthSchema)]
+13 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

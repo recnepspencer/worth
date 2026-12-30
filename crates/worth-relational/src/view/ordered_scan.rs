@@ -70,7 +70,7 @@ impl ReadView {
         scan: &OrderedScan<'_>,
         work: &Work,
     ) -> Result<Option<OrderedRows>, Error> {
-        if !Self::narrows(&self.shape(scan.index)?, &(0..1)) {
+        if !self.narrows(scan.index, &self.shape(scan.index)?, &(0..1)) {
             return Ok(None);
         }
         let selection = self.selection(scan.aspects)?;

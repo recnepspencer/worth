@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/name_in_key.rs:7:40
+ --> tests/suite/ui/name_in_key.rs:5:45
   |
-7 | pub struct Bad(EntityRef<names::Part>, PersistentNameId);
-  |                                        ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
+5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
+  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
   |
   = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
             Bad
@@ -24,10 +24,10 @@ note: required by a bound in `HAS_LIFE`
   |           -------- required by a bound in this associated constant
 
 error[E0277]: the trait bound `PersistentNameId: worth_query_decl::key::sealed::Part` is not satisfied
- --> tests/suite/ui/name_in_key.rs:7:40
+ --> tests/suite/ui/name_in_key.rs:5:45
   |
-7 | pub struct Bad(EntityRef<names::Part>, PersistentNameId);
-  |                                        ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
+5 | pub struct Bad(EntityRef<pick_parts::Part>, PersistentNameId);
+  |                                             ^^^^^^^^^^^^^^^^ the trait `worth_query_decl::__KeyRecord` is not implemented for `PersistentNameId`
   |
   = help: the following other types implement trait `worth_query_decl::__KeyRecord`:
             Bad

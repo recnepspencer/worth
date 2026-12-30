@@ -120,3 +120,65 @@ fn a_reversed_page_walks_its_ranges_from_the_greatest_and_keeps_ties_in_entity_o
         assert_eq!(listed, expected, "pages of {limit}");
     }
 }
+
+#[test]
+fn an_open_pick_with_a_hidden_supplier_cannot_order_a_page_or_spend_work() {
+    use super::fixture::{unbounded_work, OTHER};
+    const LINK: SchemaAspectId = SchemaAspectId::new(2);
+    const PICK: SchemaAspectId = SchemaAspectId::new(3);
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .aspect(AspectDecl::field(RANK, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(LINK, NODE, FieldPolicy::Open))
+        .aspect(AspectDecl::field(PICK, NODE, FieldPolicy::Open))
+        .pick_within(PICK, RANK, LINK)
+        .index(IndexDecl::Ordered {
+            aspect: RANK,
+            field: 0,
+        })
+        .index(IndexDecl::Ordered {
+            aspect: PICK,
+            field: 0,
+        })
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, READER, SCOPE, &[Ability::Read]);
+    home.act(MAIN, |tx| {
+        let supplier = tx.create(OTHER, 0, HIDDEN)?;
+        let usage = tx.create(NODE, 0, SCOPE)?;
+        tx.put(usage, LINK, vec![Value::Entity(supplier)])?;
+        tx.put(usage, RANK, vec![Value::UInt(2)])?;
+        tx.put(
+            usage,
+            PICK,
+            vec![Value::name(worth_value::PersistentNameId::from_bytes(
+                [7; 32],
+            ))],
+        )
+    })
+    .unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
+    for (index, low) in [
+        (RANK, Value::UInt(0)),
+        (
+            PICK,
+            Value::name(worth_value::PersistentNameId::from_bytes([0; 32])),
+        ),
+    ] {
+        let work = unbounded_work();
+        let scan = OrderedScan {
+            index,
+            ranges: &[KeyRange::of(&(low..)).unwrap()],
+            reverse: false,
+            after: None,
+            limit: Some(1),
+            aspects: &[index],
+            bytes: ChargedBytes::new(8),
+        };
+        assert!(view.scan_ordered(&scan, &work).unwrap().is_none());
+        assert_eq!(work.ledger().work_units(), 0);
+        assert_eq!(view.rows_disclosed(), 0);
+    }
+}

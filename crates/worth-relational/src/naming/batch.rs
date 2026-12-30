@@ -76,6 +76,7 @@ enum Step {
     Split {
         name: Input,
         posture: SplitPosture,
+        origin: Option<super::SplitOrigin>,
         parts: Vec<(Discriminator, NameHolder)>,
     },
     Merge {
@@ -154,6 +155,7 @@ impl<K: NameKind> NamingBatch<K> {
         self.push(Step::Split {
             name: name.into(),
             posture,
+            origin: None,
             parts: parts.collect(),
         })
     }
@@ -161,12 +163,14 @@ impl<K: NameKind> NamingBatch<K> {
     pub(crate) fn split_emitted(
         &mut self,
         name: NameInput<K>,
+        origin: super::SplitOrigin,
         parts: Vec<(worth_schema::SplitKey, K::Target)>,
     ) {
         let parts = (parts.into_iter()).map(|(d, h)| (Discriminator::Typed(d), K::holder(h)));
         self.push(Step::Split {
             name: name.into(),
             posture: SplitPosture::MintNew,
+            origin: Some(origin),
             parts: parts.collect(),
         });
     }
@@ -289,6 +293,7 @@ fn run(
         Step::Split {
             name,
             posture,
+            origin,
             parts,
         } => {
             let name = check_kind(naming, resolve(name)?)?;
@@ -301,7 +306,7 @@ fn run(
                     Discriminator::Typed(_) => return Err(Error::Naming("wrong split scheme")),
                 }
             }
-            naming.split(parent, *posture, parts)?
+            naming.split(parent, *posture, parts, origin.as_ref())?
         }
         Step::Merge {
             names,

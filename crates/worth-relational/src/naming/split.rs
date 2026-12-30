@@ -39,7 +39,7 @@ impl Naming<'_> {
             }
             inputs.push((Discriminator::Typed(side), holder));
         }
-        self.split(parent, SplitPosture::MintNew, &inputs)
+        self.split(parent, SplitPosture::MintNew, &inputs, None)
     }
 
     /// Splits a live name into `parts` (discriminator and holder each).
@@ -50,6 +50,7 @@ impl Naming<'_> {
         mut parent: Record,
         posture: SplitPosture,
         parts: &[(Discriminator, NameHolder)],
+        origin: Option<&super::SplitOrigin>,
     ) -> Result<Vec<PersistentNameId>, Error> {
         let name = parent.name;
         let prior = parent.state.holder();
@@ -82,6 +83,7 @@ impl Naming<'_> {
                 discriminator: discriminator.clone(),
             };
             let mut child = Self::born(&grammar, *holder);
+            child.split_origin = origin.cloned();
             names.push(child.name);
             minted.push(child.name);
             if typed {

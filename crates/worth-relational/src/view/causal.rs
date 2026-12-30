@@ -196,7 +196,9 @@ impl ReadView {
         }
         let decl = self.schema.aspect(aspect)?;
         if decl.table() != entity.table()
-            || !self.pick_disclosed(self.rows(), disclosure, entity, aspect)?
+            || !self
+                .schema()
+                .pick_disclosed(self.rows(), disclosure, entity, aspect)?
         {
             return Ok(None);
         }

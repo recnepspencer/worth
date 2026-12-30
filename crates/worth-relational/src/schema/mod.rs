@@ -207,9 +207,6 @@ impl Schema {
             .ok_or(Error::Naming("the naming scheme is not declared"))
     }
 
-    /// The policy `named` names, when it names one; a protection naming a
-    /// policy this schema does not declare refuses every movement, so an
-    /// unknown policy never reads as none.
     pub(crate) fn pick_link(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
         self.0.pick_links.get(&aspect).copied()
     }
@@ -226,6 +223,9 @@ impl Schema {
             .ok_or(Error::Schema("undeclared reference gate"))
     }
 
+    /// The policy `named` names, when it names one; a protection naming a
+    /// policy this schema does not declare refuses every movement, so an
+    /// unknown policy never reads as none.
     pub fn branch_policy(
         &self,
         named: Option<BranchPolicyId>,

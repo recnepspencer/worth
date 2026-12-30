@@ -399,7 +399,7 @@ fn positive_controls_compile_for_pair_producers() {
 
 #[test]
 fn strict_name_controls() {
-    use super::names::*;
+    use pick_parts::*;
     use worth_query_decl::*;
     #[derive(WorthSchema)]
     #[worth(entity = "pick.assembly")]
@@ -424,4 +424,28 @@ fn strict_name_controls() {
         .naming(&[Names::SCHEME])
         .relations(&[Uses::RELATION]);
     ProgramDecl::assemble("pick", 1, &parts).unwrap();
+}
+
+#[test]
+fn imported_ask_is_discovered_without_a_field_list() {
+    use pick_parts::{Face, Imported, Names, Part};
+    use worth_query_decl::*;
+    #[derive(WorthReferenceGate)]
+    #[worth(gate = "release.references")]
+    struct ReleaseReferences;
+
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "release.policy",
+        &[BranchGateDecl::reference::<ReleaseReferences>()],
+        &[],
+    );
+    let parts = ProgramParts::new()
+        .entities(&[Part::ENTITY, Face::ENTITY, Imported::ENTITY])
+        .naming(&[Names::SCHEME])
+        .policies(&[POLICY]);
+    let program = ProgramDecl::assemble("pick", 1, &parts).unwrap();
+    assert_eq!(
+        program.reference_fields(ReleaseReferences::NAME),
+        Some([(Imported::ENTITY.table(), Imported::FACE.index())].as_slice())
+    );
 }

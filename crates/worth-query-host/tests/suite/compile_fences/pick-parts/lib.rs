@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+//! Imported declarations for host compile fences and program assembly.
+
 use worth_query_decl::{EntityRef, WorthNameRole, WorthNamingScheme, WorthSchema};
 
 #[derive(WorthSchema)]

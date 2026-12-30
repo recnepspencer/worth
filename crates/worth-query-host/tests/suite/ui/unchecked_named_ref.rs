@@ -1,6 +1,4 @@
-#[path = "../compile_fences/names.rs"]
-mod names;
-use names::*;
+use pick_parts::*;
 use worth_query_decl::*;
 
 fn main() {

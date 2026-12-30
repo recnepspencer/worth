@@ -78,6 +78,10 @@ pub struct Usage {
 #[worth(relation = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Uses;
 
+#[derive(worth_query_decl::WorthQuery)]
+#[worth(query = "pick.usages", from = Usage, public, select(state))]
+pub struct Usages;
+
 #[derive(WorthSchema)]
 #[worth(relation = "pick.studies_part", from = Study, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct StudiesPart;
@@ -137,7 +141,7 @@ pub struct Main;
 worth_program! {
     pub struct Picks;
     name: "pick", entities: [Model, Face, Datum, Anchor, Usage, Study], relations: [Uses, StudiesPart], producers: [Inspect], actions: [Edit],
-    naming: [Faces, Edges], branches: [Main], policies: [Release, StudyRelease],
+    queries: [Usages], naming: [Faces, Edges], branches: [Main], policies: [Release, StudyRelease],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

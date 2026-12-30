@@ -81,10 +81,17 @@ impl ReadView {
     /// indexed field is [`FieldPolicy::Open`], so which rows are candidates
     /// cannot depend on a field any audience may have withheld. Decided from
     /// the schema alone, never from the candidates themselves.
-    pub(super) fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
-        fields
-            .clone()
-            .all(|field| shape.policy(field) == Some(FieldPolicy::Open))
+    pub(super) fn narrows(
+        &self,
+        aspect: SchemaAspectId,
+        shape: &RowShape,
+        fields: &Range<usize>,
+    ) -> bool {
+        // A linked owner's current authority is never a static open policy.
+        self.schema.pick_link(aspect).is_none()
+            && fields
+                .clone()
+                .all(|field| shape.policy(field) == Some(FieldPolicy::Open))
     }
 
     /// Project the probed aspect once per candidate and read the requested
@@ -99,7 +106,7 @@ impl ReadView {
     ) -> Result<Vec<DisclosedFields>, Error> {
         let shape = self.shape(aspect)?;
         let selection = self.selection(aspects)?;
-        let candidates = match Self::narrows(&shape, &fields) {
+        let candidates = match self.narrows(aspect, &shape, &fields) {
             true => candidates()?,
             false => None,
         };

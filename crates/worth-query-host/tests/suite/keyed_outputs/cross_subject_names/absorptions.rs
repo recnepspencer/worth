@@ -294,3 +294,55 @@ fn suppressed_typed_side_returns_on_its_recorded_life() {
     assert_eq!(w.parcel(0, "l"), id);
     assert_eq!(w.name(0, "l"), name);
 }
+
+#[test]
+fn a_suppressed_split_child_returns_when_its_sibling_is_on_another_subject() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    w.plan(&[(0, "l<w#1"), (1, "r<w#2")]).unwrap();
+    let left = w.parcel(0, "l");
+    let names = w.names();
+    w.plan(&[(0, "")]).unwrap();
+    assert!(w.now(names["0/l"]).is_empty());
+    assert!(w.plan(&[(0, "l<wrong#1")]).is_err());
+    w.plan(&[(0, "l<w#1")]).unwrap();
+    assert_eq!(w.names(), names);
+    assert_eq!(w.parcel(0, "l"), left);
+}
+
+#[test]
+fn all_suppressed_split_sides_return_on_their_recorded_lives_after_reopen() {
+    let disk = RamDisk::new();
+    let w = setup(&disk, &["w=first", ""]);
+    let split = &[(0, "l<w#1"), (1, "r<w#2")];
+    w.plan(split).unwrap();
+    let before = parcels(&w.s);
+    let names = w.names();
+    w.plan(&[(0, ""), (1, "")]).unwrap();
+    assert!(w.names().is_empty());
+    let who = w.s.principal();
+    let shelves = w.shelves.clone();
+    let warehouse = w.warehouse;
+    w.home.checkpoint().unwrap();
+    drop(w);
+    let (home, runs) = open_storage(&disk);
+    let s = home.session(who).unwrap();
+    let w = World {
+        home,
+        s,
+        warehouse,
+        shelves,
+        runs,
+    };
+    w.plan(split).unwrap();
+    assert_eq!(parcels(&w.s), before);
+    assert_eq!(w.names(), names);
+}
+
+#[test]
+fn ambiguous_suppressed_split_histories_cannot_choose_an_arbitrary_life() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second"]);
+    w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#2")]).unwrap();
+    w.plan(&[(0, ""), (1, "")]).unwrap();
+    w.refuse(&[(0, "a<w#1")], "ambiguous split parent");
+    assert!(w.names().is_empty());
+}

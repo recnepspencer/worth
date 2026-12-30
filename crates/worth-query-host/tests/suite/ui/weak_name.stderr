@@ -1,28 +1,28 @@
 error[E0080]: evaluation panicked: persistent names require a top-level NamedRef<S> with on_broken and standing
-  --> tests/suite/ui/weak_name.rs:10:15
-   |
-10 |     pub pick: NamedRef<Names>,
-   |               ^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
-   |
+ --> tests/suite/ui/weak_name.rs:8:15
+  |
+8 |     pub pick: NamedRef<Names>,
+  |               ^^^^^^^^ evaluation of `<Datum as worth_query_decl::WorthRow>::FIELDS` failed inside this call
+  |
 note: inside `FieldDecl::check_name`
-  --> $RUST/core/src/panic.rs
-   |
-   = note: the failure occurred here
-   |
-  ::: $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
-   |
-   | /         assert!(
-   | |             (!matches!(self.shape.kind(), ValueKind::Name)
-   | |                 && !matches!(self.references, crate::References::Names))
-   | |                 || matches!(self.posture, Posture::Named(..)),
-   | |             "persistent names require a top-level NamedRef<S> with on_broken and standing"
-   | |         );
-   | |_________- in this macro invocation
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/row/mod.rs
+  |
+  | /         assert!(
+  | |             (!matches!(self.shape.kind(), ValueKind::Name)
+  | |                 && !matches!(self.references, crate::References::Names))
+  | |                 || matches!(self.posture, Posture::Named(..)),
+  | |             "persistent names require a top-level NamedRef<S> with on_broken and standing"
+  | |         );
+  | |_________- in this macro invocation
 
 note: erroneous constant encountered
- --> tests/suite/ui/weak_name.rs:6:10
+ --> tests/suite/ui/weak_name.rs:4:10
   |
-6 | #[derive(WorthSchema)]
+4 | #[derive(WorthSchema)]
   |          ^^^^^^^^^^^
   |
   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

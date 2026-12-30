@@ -467,3 +467,128 @@ fn a_private_break_before_a_public_one_does_not_change_the_scoped_witness() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
+    use crate::suite::fixture::{grant, principal, VIEWER};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    use worth_query_host::{Frame, Pace};
+    for split in [true, false] {
+        let home = open(&RamDisk::new());
+        let (s, w) = drawing(&home);
+        let usage = edit(&s, |d| {
+            let assembly = d.insert(Model { revision: 7 })?;
+            let target = d.named::<Faces>(w.root)?;
+            d.insert(
+                NewUsage {
+                    assembly,
+                    part: w.model,
+                    target,
+                }
+                .build()?,
+            )
+        })
+        .unwrap();
+        let who = principal(&home, "subscriber", VIEWER);
+        grant(
+            &home,
+            ("subscribe", who),
+            VIEWER,
+            GrantTarget::Branch(w.branch),
+        );
+        let viewer = home.session(who).unwrap();
+        viewer.branches().switch(w.branch).unwrap();
+        let gov = home.governance();
+        gov.grant(&Grant::deny(
+            gov.grant_id(b"hidden"),
+            who,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(w.model.id()),
+        ))
+        .unwrap();
+        let before = viewer.pin().unwrap();
+        assert!(before.exists(usage).unwrap());
+        assert_eq!(
+            before.picked(usage, Usage::TARGET).unwrap(),
+            Picked::Withheld
+        );
+        let mut hidden = viewer.live(Usages, Pace::immediate()).unwrap();
+        let mut visible = s.live(Usages, Pace::immediate()).unwrap();
+        let counters = [&mut hidden, &mut visible].map(|page| {
+            let counter = Arc::new(AtomicUsize::new(0));
+            let wakes = counter.clone();
+            page.on_dirty(move || {
+                wakes.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+            let _ = page.poll().unwrap();
+            counter.store(0, Ordering::SeqCst);
+            counter
+        });
+        if split {
+            w.split(&s);
+        } else {
+            edit(&s, |d| d.delete(w.root)).unwrap();
+        }
+        assert_eq!(counters[0].load(Ordering::SeqCst), 0);
+        assert!(counters[1].load(Ordering::SeqCst) > 0);
+        assert!(matches!(hidden.poll().unwrap(), Frame::Quiet));
+        assert!(!matches!(visible.poll().unwrap(), Frame::Quiet));
+        let after = viewer.pin().unwrap();
+        assert!(after.diff_from(&before).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_saved_pick_choice_disappears_with_supplier_authority() {
+    use worth_query_host::Side;
+    let home = open(&RamDisk::new());
+    let (s, w) = drawing(&home);
+    let usage = edit(&s, |d| {
+        let assembly = d.insert(Model { revision: 7 })?;
+        let target = d.named::<Faces>(w.root)?;
+        d.insert(
+            NewUsage {
+                assembly,
+                part: w.model,
+                target,
+            }
+            .build()?,
+        )
+    })
+    .unwrap();
+    w.split(&s);
+    let fork = s.branches().create("other").unwrap();
+    for (branch, face) in [(fork, w.left), (w.branch, w.right)] {
+        s.branches().switch(branch).unwrap();
+        edit(&s, |d| {
+            let pick = d.named::<Faces>(face)?;
+            d.set(usage, Usage::TARGET, pick)
+        })
+        .unwrap();
+    }
+    let branches = s.branches();
+    let review = branches.review(fork).unwrap();
+    let conflict = review
+        .field_conflicts()
+        .iter()
+        .find(|c| c.is(Usage::TARGET) == Some(usage))
+        .unwrap();
+    let mut choices = review.clone();
+    choices.choose(conflict, Side::Source).unwrap();
+    branches.save_merge_review_choices(&choices).unwrap();
+    assert!(branches.resume_merge_review(fork).unwrap().is_some());
+    let gov = home.governance();
+    gov.grant(&Grant::deny(
+        gov.grant_id(b"hidden"),
+        s.principal(),
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Entity(w.model.id()),
+    ))
+    .unwrap();
+    assert!(branches.resume_merge_review(fork).unwrap().is_none());
+    assert!(branches.save_merge_review_choices(&choices).is_err());
+}

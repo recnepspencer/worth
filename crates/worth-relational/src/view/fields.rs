@@ -191,7 +191,9 @@ impl ReadView {
             let mut newest = None;
             for (aspect, atom) in bundle.atoms() {
                 if aspect == PRESENCE
-                    || (self.pick_disclosed(self.rows(), disclosure, entity, aspect)?
+                    || (self
+                        .schema()
+                        .pick_disclosed(self.rows(), disclosure, entity, aspect)?
                         && self
                             .schema
                             .aspect(aspect)?
@@ -294,7 +296,10 @@ impl Selection {
         let pages = view.rows().pages();
         let mut fields = Vec::with_capacity(self.0.len());
         for &(aspect, ref shape) in &self.0 {
-            if !view.pick_disclosed(view.rows(), disclosure, row.entity(), aspect)? {
+            if !view
+                .schema()
+                .pick_disclosed(view.rows(), disclosure, row.entity(), aspect)?
+            {
                 fields.push(DisclosedOptional::Withheld);
                 continue;
             }

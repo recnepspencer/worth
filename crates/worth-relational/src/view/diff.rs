@@ -323,7 +323,11 @@ impl ReadView {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<DisclosedRow>, Error> {
-        if self.schema.measured(aspect) || !self.pick_disclosed(rows, disclosure, entity, aspect)? {
+        if self.schema.measured(aspect)
+            || !self
+                .schema()
+                .pick_disclosed(rows, disclosure, entity, aspect)?
+        {
             return Ok(None);
         }
         let Some(at) = rows.placement(entity)? else {

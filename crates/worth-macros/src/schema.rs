@@ -2,7 +2,7 @@
 //! entities with its graph laws.
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
 use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
 use crate::ability_expr::{ability, rights};
@@ -136,7 +136,7 @@ fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
                     )
                 })?;
             let owner = &link.ty;
-            quote!(Some(::worth_query_decl::FieldDecl::within::<#ty, #owner>(#pos)))
+            quote_spanned!(via.span()=> Some(::worth_query_decl::FieldDecl::within::<#ty, #owner>(#pos)))
         } else {
             quote!(None)
         };
@@ -157,7 +157,9 @@ fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
         let output = slot.ty.clone();
         slot.standing_for = Some(index);
         if let Some(field) = fields.get_mut(index) {
-            field.named = Some(quote!(.named::<#ty, #output>(#target, #policy, #within)));
+            field.named = Some(
+                quote_spanned!(field.ident.span()=> .named::<#ty, #output>(#target, #policy, #within)),
+            );
         }
     }
     Ok(())

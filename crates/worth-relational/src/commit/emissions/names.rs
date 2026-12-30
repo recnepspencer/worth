@@ -260,7 +260,8 @@ impl Pool {
     ) -> Result<(), Error> {
         let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
-        let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
+        let mut splits: BTreeMap<(EntityId, InlineBytes), Vec<(SplitKey, EntityId)>> =
+            BTreeMap::new();
         let mut used = BTreeSet::new();
         for (&subject, set) in &self.plans {
             let (rows, plans) = (&set.rows, &set.plans);
@@ -311,7 +312,9 @@ impl Pool {
                     }
                     (PlannedName::Split(_, side), None) => {
                         for key in &parents {
-                            let parts = splits.entry(self.prior(subject, key)?).or_default();
+                            let parts = splits
+                                .entry((self.prior(subject, key)?, key.1.clone()))
+                                .or_default();
                             parts.push((side.clone(), id));
                         }
                     }
@@ -333,11 +336,15 @@ impl Pool {
                 }
             }
         }
-        for (prior, parts) in splits {
+        for ((prior, parent), parts) in splits {
             if !complete_split(parts.iter().map(|(side, _)| side)) {
                 return Err(Error::Naming("split requires distinct sides"));
             }
-            batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);
+            batch.split_emitted(
+                input(consume(tx, &mut used, prior)?),
+                crate::naming::SplitOrigin { output, parent },
+                parts,
+            );
         }
         self.part(|id| !used.contains(id));
         // An explicit handoff needs its old holder released before the

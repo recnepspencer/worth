@@ -159,7 +159,6 @@ fn history_journey_compiles() {
 }
 
 mod addresses;
-mod names;
 
 #[test]
 fn authored_keys_pending_targets_and_free_relations_compile() {

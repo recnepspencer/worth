@@ -118,68 +118,54 @@ pub(super) fn restored(
     }
 }
 
-/// A retained typed sibling witnesses the exact split parent. Restore only
-/// its unconsumed side on its recorded life, inside this writer and owner.
-/// Never search by label across unrelated histories.
+/// A suppressed side is identified by the writer pool and exact parent
+/// slot, then checked against both ends of the recorded split. No sibling
+/// needs to be live or to belong to the returning subject.
 pub(super) fn returning_side(
     tx: &mut Tx,
-    owner: EntityId,
+    pool: (worth_id::SchemaAspectId, EntityId),
     slots: &super::Owned,
-    set: &super::names::Set,
-    local: &Local,
+    plan: Option<&PlannedName<NameSpec>>,
+    table: u32,
 ) -> Result<Option<(EntityId, crate::Record)>, Error> {
-    use crate::naming::{Discriminator, NameHolder, NameState};
-    let Some(PlannedName::Split(parent, wanted)) = set.plans.get(local) else {
+    use crate::naming::{suppressed_sides, Discriminator, NameHolder, NameState, SplitOrigin};
+    let Some(PlannedName::Split(parent, wanted)) = plan else {
         return Ok(None);
     };
-    if slots.contains_key(&(local.0, parent.clone())) {
+    if slots.contains_key(&(table, parent.clone())) {
         return Ok(None);
     }
-    let mut witness = None;
-    for (slot, plan) in &set.plans {
-        let PlannedName::Split(key, side) = plan else {
-            continue;
-        };
-        if slot.0 != local.0 || key != parent || side == wanted {
-            continue;
-        }
-        let Some(&id) = slots.get(slot) else { continue };
-        let Some(name) = super::names::held(tx, id)? else {
-            continue;
-        };
-        let sibling = tx.with_naming(|n| n.disclosed(name))?;
-        if sibling.owner != Some(owner)
-            || sibling.discriminator != Discriminator::Typed(side.clone())
-        {
-            continue;
-        }
-        let [root] = sibling.parents.as_slice() else {
-            continue;
-        };
-        if witness.replace(*root).is_some_and(|prior| prior != *root) {
-            return Err(Error::Naming("ambiguous split parent"));
-        }
-    }
-    let Some(root) = witness else { return Ok(None) };
-    let parent = tx.with_naming(|n| n.disclosed(root))?;
-    if parent.owner != Some(owner) || parent.scheme != wanted.scheme {
-        return Ok(None);
-    }
-    for name in parent.successors {
+    let (output, owner) = pool;
+    let origin = SplitOrigin {
+        output,
+        parent: parent.clone(),
+    };
+    let mut returning = None;
+    for name in suppressed_sides(&mut tx.rows, owner, &origin, wanted)? {
         let mut record = tx.with_naming(|n| n.disclosed(name))?;
-        if record.parents != [root]
-            || record.owner != Some(owner)
+        let [root] = record.parents.as_slice() else {
+            return Err(Error::Corrupt("split side without a unique parent"));
+        };
+        let ancestor = tx.with_naming(|n| n.disclosed(*root))?;
+        if record.owner != Some(owner)
+            || record.split_origin.as_ref() != Some(&origin)
             || record.discriminator != Discriminator::Typed(wanted.clone())
             || !record.successors.is_empty()
+            || ancestor.owner != Some(owner)
+            || ancestor.scheme != wanted.scheme
+            || !ancestor.successors.contains(&name)
         {
             continue;
         }
         if let Some(id) = tx.retired_entity(name)? {
+            if returning.is_some() {
+                return Err(Error::Naming("ambiguous split parent"));
+            }
             record.state = NameState::Live {
                 holder: NameHolder::Entity(id),
             };
-            return Ok(Some((id, record)));
+            returning = Some((id, record));
         }
     }
-    Ok(None)
+    Ok(returning)
 }
