@@ -60,13 +60,12 @@ pub use worth_schema::{
     StandingField, UniqueDecl, MAX_FOLLOW_NODES,
 };
 
-/// A validated, shareable schema.
+/// A validated, shareable schema, beside the counters of the home it is open in.
 #[derive(Clone)]
-pub struct Schema(Arc<Catalog>);
+pub struct Schema(Arc<Catalog>, Arc<stats::Counters>);
 
 #[derive(Default)]
 struct Catalog {
-    stats: stats::Counters,
     sensitive: bool,
     program_name: Option<&'static str>,
     profile_binding: Option<[u8; 32]>,
@@ -410,7 +409,7 @@ impl SchemaBuilder {
             .map(AspectDecl::id)
             .collect();
         catalog.isolated = isolated.iter().copied().collect();
-        let mut schema = Schema(Arc::new(catalog));
+        let mut schema = Schema(Arc::new(catalog), Arc::default());
         let digest = rollout::digest(&schema, &isolated)?;
         Arc::get_mut(&mut schema.0)
             .ok_or(Error::Schema("shared unfinished schema"))?

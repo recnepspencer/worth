@@ -11,12 +11,12 @@ use worth_query_decl::{
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, AttemptStats, Attempts, BranchId, CancellationSource, ChargedBytes, Diagnostics, Error,
-    Home, PreparedPreview, ProducerStats, RamDisk, RamMedia, Run, Session, SnapshotRead,
-    Unproduced, MAIN,
+    Acted, AttemptStats, Attempts, BranchId, CancellationSource, ChargedBytes, CursorKey,
+    Diagnostics, Error, Home, HomeConfig, HomeId, PreparedPreview, ProducerStats, RamDisk,
+    RamMedia, Run, Session, SnapshotRead, Unproduced, MAIN,
 };
 
-use super::fixture::{budget, config, principal, OWNER, VIEWER};
+use super::fixture::{budget, clock, config, principal, OWNER, VIEWER};
 
 #[derive(WorthSchema)]
 #[worth(entity = "depot.bay")]
@@ -358,6 +358,78 @@ fn samples_of_different_counters_never_subtract() {
     assert_eq!((first, first), (again, elsewhere));
     assert!(again.since(first).is_err(), "another open of one directory");
     assert!(elsewhere.since(again).is_err(), "another home");
+}
+
+/// A trial copy of the world's home, and its own session as the same writer.
+fn forked(world: &World) -> (Home<Depot>, Session<Depot>) {
+    let elsewhere = HomeConfig::new(
+        HomeId::from_bytes([81; 16]),
+        clock(),
+        CursorKey::new([7; 32]),
+    );
+    let (fork, _) = (world.home)
+        .environment_fork(RamMedia::new(&RamDisk::new()), elsewhere)
+        .unwrap();
+    let session = fork.session(world.session.principal()).unwrap();
+    (fork, session)
+}
+
+fn sampled(home: &Home<Depot>, bay: EntityRef<Bay>) -> ProducerStats {
+    let diagnostics = home.diagnostics();
+    diagnostics
+        .settlement_stats::<Busy>(Some(bay.id()))
+        .unwrap()
+}
+
+#[test]
+fn a_home_and_its_environment_fork_count_only_their_own_commits() {
+    let world = world();
+    let home = world.sample();
+    let (fork, session) = forked(&world);
+    let trial = sampled(&fork, world.bay);
+
+    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
+    let ran_in_fork = sampled(&fork, world.bay).since(trial).unwrap();
+    assert_eq!(told(ran_in_fork).0, (1, 0));
+    let unmoved = world.sample().since(home).unwrap();
+    assert_eq!(unmoved, ProducerStats::default(), "the trial's commit");
+
+    let trial = sampled(&fork, world.bay);
+    world.put(world.bay, 70).unwrap();
+    assert_eq!(told(world.sample().since(home).unwrap()).0, (1, 0));
+    let unmoved = sampled(&fork, world.bay).since(trial).unwrap();
+    assert_eq!(unmoved, ProducerStats::default(), "the home's commit");
+}
+
+#[test]
+fn resetting_a_home_or_its_environment_fork_leaves_the_other_counting() {
+    let world = world();
+    let home = world.sample();
+    let (fork, session) = forked(&world);
+    let trial = sampled(&fork, world.bay);
+
+    fork.reset_producer_stats().unwrap();
+    world.put(world.bay, 60).unwrap();
+    assert_eq!(world.sample().since(home).unwrap().executions, 1);
+    assert!(sampled(&fork, world.bay).since(trial).is_err());
+
+    let trial = sampled(&fork, world.bay);
+    world.home.reset_producer_stats().unwrap();
+    act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
+    let counted = sampled(&fork, world.bay).since(trial).unwrap();
+    assert_eq!(counted.executions, 1);
+    assert!(world.sample().since(home).is_err());
+}
+
+#[test]
+fn samples_of_a_home_and_its_environment_fork_never_subtract() {
+    let world = world();
+    let home = world.sample();
+    let (fork, _) = forked(&world);
+    let trial = sampled(&fork, world.bay);
+    assert_eq!(trial, home, "nothing counted yet in either");
+    assert!(trial.since(home).is_err());
+    assert!(home.since(trial).is_err());
 }
 
 /// A callback that got hold of the operator's counters is refused them, and

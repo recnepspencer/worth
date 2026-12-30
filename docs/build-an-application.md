@@ -2986,8 +2986,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `home.reading_stats::<W>(&pin, Some(reading))?` or use `None` for all
   readings of a fresh producer under that disclosure posture and relation epoch. For required
   producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
-  or `None` for all subjects. This latter measurement covers the installed
-  schema, including environment forks. Keep it private to operators.
+  or `None` for all subjects. This latter measurement covers this
+  open home alone: an environment fork counts apart, from zero. Keep it
+  private to operators.
   Sample before and after an edit and call `after.since(before)?`, which
   refuses samples of different homes, subjects or resets.
   Memo hits include persisted reuse. A reuse across commits counts as a

@@ -14,12 +14,11 @@ impl Home {
         let (store, recovered) =
             Store::open_snapshot(dir, config.storage.clone(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, &declarations, config.id())
+                rebuild(reader, roots, records, &declarations, config.id())
             })?;
         let incarnation = recovered.root.incarnation.get();
         Self::assemble(
             store,
-            schema,
             config,
             declarations,
             (recovered.root, incarnation),

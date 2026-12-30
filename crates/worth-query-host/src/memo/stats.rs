@@ -127,8 +127,9 @@ impl ProducerStats {
     }
 
     /// What happened between `before` and this sample, or between two such
-    /// differences. Refused for samples of two homes, two selections or two
-    /// sides of a reset, and for a `before` that is the later one.
+    /// differences. Refused for samples of two homes, one an environment fork
+    /// of the other or not, of two selections or of two sides of a reset,
+    /// and for a `before` that is the later one.
     pub fn since(self, before: Self) -> Result<Self, Error> {
         if self.origin != before.origin {
             return Err(incomparable("they count different things"));
