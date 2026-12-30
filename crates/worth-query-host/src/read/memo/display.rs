@@ -134,7 +134,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         }
         let deadlines = evidence.deadline_rows;
         let until = deadline(shown, &deadlines)?;
-        bind(pinned, &evidence.witnesses, &deadlines, until)?;
+        bind(pinned, &evidence.witnesses, &deadlines)?;
         let (claim, ticket, stop) = self
             .pool
             .ask(UNTIMED)
@@ -229,7 +229,7 @@ impl Question {
         if !crate::kernel::can_carry(unchanged, until == self.until) {
             return Ok(false);
         }
-        bind(pinned, &self.witnesses, &self.deadlines, until)?;
+        bind(pinned, &self.witnesses, &self.deadlines)?;
         self.view = Arc::downgrade(&shown.pin().inner.pinned);
         self.from = pinned.commit();
         Ok(true)
@@ -246,11 +246,12 @@ fn deadline<P>(shown: &Shown<P>, rows: &BTreeSet<EntityId>) -> Result<Option<Tim
 
 // Install the producer's witness obligations on the offer itself so
 // acceptance and later releases observe changes in witness visibility.
+// Arm its deadlines without judging them. Refusing an expired offer here
+// would keep the caller from `accept`, which alone renews the display.
 fn bind(
     pinned: &Pinned,
     witnesses: &BTreeSet<Witness>,
     rows: &BTreeSet<EntityId>,
-    until: Option<Timestamp>,
 ) -> Result<(), Error> {
     let origin = pinned.origin();
     let read = super::evidence::witnesses(
@@ -263,7 +264,7 @@ fn bind(
         return Err(Error::ReleaseUnavailable);
     }
     origin.collect_selected(rows.iter().copied())?;
-    release(pinned, until)
+    release(pinned, None)
 }
 
 fn release(pinned: &Pinned, until: Option<Timestamp>) -> Result<(), Error> {

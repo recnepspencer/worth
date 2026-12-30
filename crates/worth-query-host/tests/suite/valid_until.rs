@@ -827,3 +827,51 @@ fn display_question_rearms_a_carried_deadline_and_expires_once() {
     assert_eq!(d.accept(expired).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
+
+#[test]
+fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
+    use worth_query_host::{DisplayQuestion, JobStanding};
+    let (time, _home, s) = world();
+    let row = quote(&s, 8, Some(at(2)));
+    let mut d = s.live_display().unwrap();
+    let mut held = DisplayQuestion::<Price>::new();
+    let mut late = DisplayQuestion::<Price>::new();
+    let first = offered(&mut d);
+    let mut launched = None;
+    held.want(first.shown(), row, |ticket, _, stop| {
+        launched = Some((ticket, stop));
+        Ok(())
+    })
+    .unwrap();
+    let (_ticket, stop) = launched.unwrap();
+    drop(first);
+    time.advance(Duration::from_micros(2)).unwrap();
+    // Nothing was accepted, so the retry keeps the sample taken before expiry.
+    let retry = offered(&mut d);
+    assert!(retry.shown().as_of() < at(2));
+    held.want(retry.shown(), row, |_, _, _| panic!("restarted"))
+        .unwrap();
+    late.want(retry.shown(), row, |_, _, _| Ok(())).unwrap();
+    assert!(!stop.is_cancelled());
+    for q in [&held, &late] {
+        assert_eq!(q.standing(retry.shown()).unwrap(), None);
+    }
+    assert_eq!(d.accept(retry).unwrap(), Accepted::Superseded);
+    let renewed = offered(&mut d);
+    assert_eq!(renewed.shown().as_of(), at(2));
+    let mut fresh = 0;
+    held.want(renewed.shown(), row, |_, price, _| {
+        fresh += 1;
+        assert_eq!(price, 8);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fresh, 1);
+    assert!(stop.is_cancelled());
+    assert_eq!(d.accept(renewed).unwrap(), Accepted::Shown);
+    assert_eq!(
+        held.standing(d.shown().unwrap()).unwrap(),
+        Some(JobStanding::Running)
+    );
+    assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+}
