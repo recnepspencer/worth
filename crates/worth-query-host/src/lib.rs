@@ -195,8 +195,8 @@ pub use worth_relational::{
     Birth, ConflictKind, DerivedChoice, DurabilityPolicy, EdgeDirection, EntityName,
     ExpectedHeadToken, ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HeadWire,
     HolderCensus, MergeDecision, MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch,
-    OfEntity, ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION,
-    HEAD_WIRE_BYTES, MAIN,
+    OfEntity, ResolvedName, Sharing, Side, SplitPosture, TraversalLimit, Unproduced, WalkLimit,
+    AUDIT_DESTINATION, HEAD_WIRE_BYTES, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,

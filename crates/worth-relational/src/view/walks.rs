@@ -348,14 +348,135 @@ impl ReadView {
         })
     }
 
-    /// Whether `to` is reachable from `from` along `relation`'s edges,
-    /// through visible entities and edges only.
-    pub fn reaches(&self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
-        let walked = self.over_relation(relation, |reader| {
-            let stop = (WalkLimit::UNBOUNDED, Some(to));
-            breadth_first(reader, (relation, EdgeDirection::Out), &[from], stop)
-        })?;
-        Ok(walked.steps().iter().any(|(_, entity)| *entity == to))
+    /// One disclosure covers endpoints, owner membership, edge rows and
+    /// the whole walk. Memo readers record the very same probes.
+    pub fn reaches(
+        &self,
+        plan: &crate::ReachPlan,
+        from: EntityId,
+        to: EntityId,
+        observe: &mut dyn FnMut(crate::ReachProbe),
+    ) -> Result<bool, Error> {
+        let rule = plan.rule(&self.schema, from, to)?;
+        self.disclose(|disclosure| {
+            let mut reader = Disclosed::over(self.rows(), disclosure);
+            for row in [from, to] {
+                observe(crate::ReachProbe::Rank(row, rule.field));
+                if !reader.admits(row)? {
+                    return Ok(false);
+                }
+            }
+            if from == to {
+                return Ok(true);
+            }
+            observe(crate::ReachProbe::Outgoing(from, rule.owner, 1));
+            let Some((_, owner)) =
+                adjacent(&mut reader, (rule.owner, EdgeDirection::Out), from, 1)?
+                    .into_steps()
+                    .into_iter()
+                    .next()
+            else {
+                return Ok(false);
+            };
+            let valid = self
+                .rows()
+                .get(&rule.marker(owner))?
+                .as_ref()
+                .map(|a| a.cell())
+                == Some(&rule.fingerprint()?);
+            let mut source = VisibleReach {
+                view: self,
+                rank_shape: self.shape(rule.field)?,
+                reader,
+                rule,
+                owner,
+                observe,
+                valid,
+            };
+            if !source.member(to)? {
+                return Ok(false);
+            }
+            let cut = source.rank(to)?;
+            if crate::walks::excluded(source.rank(from)?, cut) {
+                return Ok(false);
+            }
+            plan.answer(plan.search(&self.schema, source, from, to, cut)?)
+        })
+    }
+}
+
+struct VisibleReach<'a, 'd, 'o> {
+    view: &'a ReadView,
+    rank_shape: worth_authz::RowShape,
+    reader: Disclosed<'a, 'd>,
+    rule: &'a crate::schema::TopologicalRank,
+    owner: EntityId,
+    observe: &'o mut dyn FnMut(crate::ReachProbe),
+    valid: bool,
+}
+
+impl VisibleReach<'_, '_, '_> {
+    fn member(&mut self, id: EntityId) -> Result<bool, Error> {
+        (self.observe)(crate::ReachProbe::Outgoing(id, self.rule.owner, 1));
+        match self
+            .reader
+            .rows
+            .get(&out_key(id, self.rule.owner, self.owner))?
+        {
+            Some(half) => self.reader.follows(half.cell()),
+            None => Ok(false),
+        }
+    }
+
+    fn rank(&mut self, id: EntityId) -> Result<Option<u64>, Error> {
+        if !self.valid {
+            return Ok(None);
+        }
+        // Pruning affects budget refusal, so a withheld position must
+        // never influence it. Keep walking when the rank is unavailable.
+        let DisclosedLookup::Visible(row) = self.view.projected(
+            (id, self.rule.field),
+            &self.rank_shape,
+            self.reader.disclosure,
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(
+            match row.field(0).and_then(worth_authz::DisclosedField::value) {
+                Some(worth_value::Value::UInt(rank)) => Some(*rank),
+                _ => None,
+            },
+        )
+    }
+}
+
+impl crate::walks::ReachSource for VisibleReach<'_, '_, '_> {
+    type Fault = Error;
+    fn scan_visible(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        frontier: &mut crate::walks::Frontier,
+        each: &mut dyn FnMut(EntityId),
+    ) -> Result<(), Error> {
+        let start = range.start();
+        (self.observe)(crate::ReachProbe::Outgoing(
+            start.entity(),
+            start.aspect().get(),
+            usize::MAX,
+        ));
+        let rows = self.reader.rows;
+        rows.scan_while(range, |key, half| {
+            let row = key.item();
+            if !self.reader.follows(half.cell())?
+                || !self.reader.admits(row)?
+                || !self.member(row)?
+            {
+                return Ok(true);
+            }
+            (self.observe)(crate::ReachProbe::Rank(row, self.rule.field));
+            Ok(frontier.visit(row, self.rank(row)?, each))
+        })
     }
 }
 

@@ -51,6 +51,8 @@ pub use record::{
     AdmitsReader, BranchRead, Expiring, Owned, Permanent, RecordAccess, RecordDecl, RecordExpiry,
     RecordPlacement, WorthAspect, WorthRecord,
 };
-pub use relation::{IdentifiableRelation, RelationDecl, TopologicalRank, WorthRelation};
+pub use relation::{
+    IdentifiableRelation, ReachDecl, RelationDecl, TopologicalRank, WorthReach, WorthRelation,
+};
 pub use scheme::{NameField, NamedRef, SplitsWith, WorthNamingScheme};
 pub use written::{admit_written, reads_itself};
