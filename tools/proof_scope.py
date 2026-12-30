@@ -523,7 +523,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational group-reads")
-    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/view/effect_line.rs",
+    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/readings/effect_line.rs",
                          "crates/worth-relational/src/kernel/job_admission.rs")):
         if "job_admission" not in verus:
             verus.append("job_admission")

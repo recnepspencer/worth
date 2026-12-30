@@ -69,11 +69,12 @@ verus_loop_fn! {
 }
 
 verus_fn! {
-    /// Only the entire manifest can become visible. All members share its standing.
-    pub(crate) fn visible(promised: usize, attached: usize, exact: bool, active: bool) -> (ok: bool);
-    ensures { ok <==> active && exact && promised > 0 && attached == promised, }
+    /// Only the entire manifest can become visible, and only once every
+    /// member matches its entry.
+    pub(crate) fn visible(promised: usize, attached: usize, exact: bool) -> (ok: bool);
+    ensures { ok <==> exact && promised > 0 && attached == promised, }
     body {
-        active && exact && promised != 0 && attached == promised
+        exact && promised != 0 && attached == promised
     }
 }
 
@@ -122,8 +123,8 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// Only the dispatched job may spend its complete, nonempty upload set.
-    pub(crate) fn bound_uploads(same_job: bool, supplied: usize, held: usize) -> (ok: bool);
-    ensures { ok <==> same_job && 0 < held && supplied == held, }
-    body { same_job && held != 0 && supplied == held }
+    /// An attempt spends its complete, nonempty upload set or nothing.
+    pub(crate) fn bound_uploads(supplied: usize, held: usize) -> (ok: bool);
+    ensures { ok <==> 0 < held && supplied == held, }
+    body { held != 0 && supplied == held }
 }

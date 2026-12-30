@@ -6,6 +6,7 @@ use worth_exec::{
     ExecutionRequestPolicy, Work, WorkLedger,
 };
 
+use crate::error::check_stop;
 use crate::home::Core;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
@@ -69,15 +70,6 @@ pub fn detached_compute<R>(
     let answer = run(&work);
     check_stop(&work)?;
     Ok((answer?, work.ledger()))
-}
-
-fn check_stop(work: &Work) -> Result<(), Error> {
-    // Every charge checkpoints first. A ceiling already reached
-    // therefore precedes any cancellation observed here.
-    if let Some(stop) = work.exceeded() {
-        return Err(stop.into());
-    }
-    Ok(work.checkpoint()?)
 }
 
 impl Core {

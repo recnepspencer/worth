@@ -222,7 +222,7 @@ impl WorthBinaryValue for BlobRef {
     const MIN_WIRE_BYTES: usize = BlobRef::WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.put(&self.to_bytes());
+        out.put_blob(self);
         Ok(())
     }
 

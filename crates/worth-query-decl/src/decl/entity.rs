@@ -162,6 +162,7 @@ pub struct EntityDecl {
     structural: bool,
     witnessed: bool,
     answers: Option<&'static str>,
+    awaited: bool,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
     freeze: Option<FrozenWhen>,
@@ -214,6 +215,7 @@ impl EntityDecl {
             structural: false,
             witnessed: false,
             answers: None,
+            awaited: false,
             isolated: false,
             disclosed: None,
             freeze: None,
@@ -270,6 +272,18 @@ impl EntityDecl {
     /// The producer whose evidence this witnessed entity stores.
     pub const fn answers(&self) -> Option<&'static str> {
         self.answers
+    }
+
+    #[doc(hidden)]
+    pub const fn __awaited(mut self) -> Self {
+        self.awaited = true;
+        self
+    }
+
+    /// Whether a person or a job supplies this answer's value after the
+    /// ask, so the home must hold a check for it.
+    pub const fn awaits_answer(&self) -> bool {
+        self.awaited
     }
 
     /// Each authored row is disclosed through all of its witnesses.

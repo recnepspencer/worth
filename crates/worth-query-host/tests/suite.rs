@@ -196,6 +196,7 @@ mod suite {
     mod steward_governance;
     mod stock_movement;
     mod stockroom;
+    mod supplied_answers;
     mod tier_one_producers;
     mod topological_ranks;
     mod transition_gates;

@@ -6,12 +6,12 @@
 //! sealed is sealed as the ledger finds its job ended.
 use std::time::Duration;
 
-use worth_jobs::{Error, JobAuthority, JobStatus};
-use worth_query_host::{Ability, BranchId, Grant, GrantTarget, Rights, Run, MAIN};
+use worth_jobs::{JobAuthority, JobStatus};
+use worth_query_host::{Ability, BranchId, Grant, GrantTarget, Rights, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::staging_world::{Import, Single, Staging, BULK, SINGLE};
-use super::world::{attach, Attach, RenderOutput, Test, LEASE};
+use super::world::{quoted, Quote, Test, LEASE};
 
 /// Crashes at every sync a staged completion makes, reopens, and lets the
 /// job's next attempt finish: whatever the crash cut, the job ends
@@ -91,7 +91,7 @@ fn crash_sweep(attempts: u32) -> Test<Swept> {
             continue;
         };
         let authority = JobAuthority::Workload(s.importer);
-        let leased = s.attempted::<Single>(&[1], authority, attempts);
+        let leased = s.attempted::<Single>([Quote::of(1)], authority, attempts);
         let Ok(lease) = leased.map(|mut l| l.remove(0)) else {
             continue;
         };
@@ -174,13 +174,9 @@ fn a_grant_back_on_a_sealed_intake_goes_with_the_next_retirement() -> Test {
     let replayed = s.complete::<Import>(&lease, 4)?;
     assert_eq!((replayed.stamp, replayed.intake), (None, Some(intake)));
     assert_eq!(commits(&s, intake)?, 0);
-    let (session, importer) = (s.session(s.importer)?, s.importer);
+    let session = s.session(s.importer)?;
     let entered = session.branches().switch(intake).is_ok();
-    let edit = entered.then(|| {
-        session.try_act::<Attach, _, Error>(Run::Fresh, importer, None, |d| {
-            attach(d, &RenderOutput { pages: 9 })
-        })
-    });
+    let edit = entered.then(|| quoted(&session, Quote::of(9)));
     assert!(
         !matches!(edit, Some(Ok(_))),
         "the agent committed to its sealed intake"

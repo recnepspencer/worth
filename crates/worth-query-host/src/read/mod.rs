@@ -30,6 +30,7 @@ use worth_exec::{Refusals, Work};
 use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
+pub(crate) use memo::{column_of, inspect_answer, Asking};
 pub use memo::{
     AnswerQuestion, AnswerRef, CaseOutput, Confined, CurrentAnswer, MemoWriter, PreparedOrdered,
     ProduceError, Reading, RetiredAnswer, Standing,

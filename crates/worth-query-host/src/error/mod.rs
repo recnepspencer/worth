@@ -1,6 +1,7 @@
 //! The one refusal type of the front door. Every dependency's refusal is
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
+mod answer;
 mod convert;
 mod kind;
 mod spec;
@@ -10,6 +11,8 @@ use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
+pub use answer::AnswerRefusal;
+pub(crate) use convert::check_stop;
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
 
@@ -194,6 +197,12 @@ pub enum Error {
     EffectHandler {
         reason: Box<str>,
     },
+    /// The question behind this answer row no longer stands, or its value
+    /// was already supplied. A reader who may not see the row is told
+    /// [`Self::NotFound`] instead.
+    AnswerClosed(EntityId),
+    /// The answer's installed check refused the supplied value.
+    AnswerRefused(Box<AnswerRefusal>),
     /// The live handle was closed; open a new one.
     LiveClosed,
 }
@@ -228,6 +237,8 @@ impl fmt::Display for Error {
             Self::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
             Self::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
+            Self::AnswerClosed(row) => write!(f, "{row} no longer waits for this answer; ask the question again"),
+            Self::AnswerRefused(refusal) => refusal.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::ReleaseUnavailable => f.write_str("release unavailable"),

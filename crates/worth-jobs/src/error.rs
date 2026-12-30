@@ -1,4 +1,4 @@
-//! Why a job was not enqueued, leased or admitted, or a webhook not
+//! Why a job was not dispatched, leased or admitted, or a webhook not
 //! received, admitted or sent.
 use std::fmt;
 
@@ -12,18 +12,23 @@ pub enum Error {
     Home(worth_query_host::Error),
     /// Signing or verifying a lease failed.
     Signing(worth_sso::Error),
-    /// A lease, input or output does not encode or decode.
+    /// A lease, question or value does not encode or decode.
     Codec(worth_value::Error),
     /// The lease is malformed, not signed by this host's key, or names
-    /// another home, recovery epoch or job.
+    /// another home, recovery epoch or job; or the agent a question was
+    /// dispatched to may not read a file it hands over.
     LeaseRefused,
     /// The home's clock reached the lease's expiry.
     LeaseExpired,
     /// The lease names an attempt that is not the job's live one: it was
     /// reclaimed, fenced or reissued.
     StaleAttempt,
-    /// The job already ended: completed, refused or dead-lettered.
+    /// The job already ended: completed, refused or dead-lettered, or its
+    /// question no longer stands.
     JobEnded,
+    /// The answer's check refused the value, and the job ended with it. The
+    /// requester reads why from [`JobHost::refusal`](crate::JobHost::refusal).
+    AnswerRefused,
     /// As many intake branches as the staging policy allows stand open;
     /// nothing was admitted. Land or reject one, then retry: a webhook
     /// stays accepted and its admission is retried by the effect ledger.
@@ -37,7 +42,7 @@ pub enum Error {
     QuorumRequired,
     /// No open intake of the policy has this branch.
     UnknownIntake,
-    /// The same asking row has already been dispatched.
+    /// The same asked question has already been dispatched.
     JobExists,
     /// No job with this id, or no handler for its kind.
     UnknownJob,
@@ -122,11 +127,12 @@ impl Error {
             Self::LeaseExpired => ErrorSpec::new("the lease expired; the job will be reissued", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::StaleAttempt => ErrorSpec::new("the lease's attempt was reclaimed; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::JobEnded => ErrorSpec::new("the job already ended; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
+            Self::AnswerRefused => ErrorSpec::new("the answer's check refused this value; the job ended", S::SERVICE_UNAVAILABLE, S::UNPROCESSABLE_ENTITY),
             Self::StagingFull => ErrorSpec::new("every intake branch the policy allows is open; land or reject one", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::StagingOverPrivileged => ErrorSpec::new("the staged principal holds a right on the target that escapes its quarantine", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::QuorumRequired => ErrorSpec::new("landing the intake needs an approval by another principal", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UnknownIntake => ErrorSpec::new("no open intake of the policy has that branch", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
-            Self::JobExists => ErrorSpec::new("this asking row already has a job", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::JobExists => ErrorSpec::new("this question already has a job", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::UnknownJob => ErrorSpec::new("no job by this id or kind is served here", S::SERVICE_UNAVAILABLE, S::NOT_FOUND),
             Self::WebhookRefused => ErrorSpec::new("the webhook delivery does not verify", S::UNAUTHORIZED, S::SERVICE_UNAVAILABLE),
             Self::DeliveryOutsideWindow => ErrorSpec::new("the webhook delivery was sent outside the replay window", S::BAD_REQUEST, S::SERVICE_UNAVAILABLE),
@@ -150,21 +156,43 @@ impl Error {
 }
 
 impl Error {
+    /// Whether a home refusal says the question or an authority behind the
+    /// job no longer stands, rather than that the home could not decide.
     pub(crate) fn withdrawn(&self) -> bool {
-        matches!(self, Self::Home(error) if error.closed_effect().is_some()
-            || error.kind() == worth_query_host::RefusalKind::Authz)
+        use worth_query_host::Error as Host;
+        let Self::Home(error) = self else {
+            return false;
+        };
+        error.closed_effect().is_some()
+            || error.kind() == worth_query_host::RefusalKind::Authz
+            || matches!(error, Host::AnswerClosed(_) | Host::NotFound(_))
+    }
+
+    /// Why a question could not be handed to the agent it was sent to. The
+    /// asker is told only that it could not be: neither which of the agent's
+    /// rights is missing, nor which file it may not read.
+    pub(crate) fn undelivered(error: worth_query_host::Error) -> Self {
+        use worth_query_host::RefusalKind as Kind;
+        if matches!(error.kind(), Kind::Authz | Kind::NotFound) {
+            return Self::LeaseRefused;
+        }
+        Self::Home(error)
     }
 
     /// Neither loss of authority nor retirement identifies the cause to
     /// the worker. Preserve execution stops and unrelated storage failures.
     pub(crate) fn worker_refusal(self) -> Self {
+        use worth_query_host::Error as Host;
         if self.withdrawn() {
-            Self::JobEnded
-        } else if matches!(self, Self::Home(worth_query_host::Error::LeaseChanged)) {
-            Self::LeaseExpired
-        } else {
-            self
+            return Self::JobEnded;
         }
+        if matches!(self, Self::Home(Host::LeaseChanged)) {
+            return Self::LeaseExpired;
+        }
+        if matches!(self, Self::Home(Host::AnswerRefused(_))) {
+            return Self::AnswerRefused;
+        }
+        self
     }
 }
 

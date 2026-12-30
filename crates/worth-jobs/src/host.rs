@@ -2,10 +2,10 @@
 use crate::record::{Attempt, Issued};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
-use worth_query_decl::{Declares, Record, WorthProgram};
+use worth_query_decl::{Declares, EntityRef, Record, RefusalOf, WorthProgram};
 use worth_query_host::{
-    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RecordWatch, RefusalKind,
-    Session, Timestamp,
+    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RecordWatch, Session,
+    Timestamp,
 };
 use worth_sso::HybridSigningKey;
 
@@ -98,6 +98,43 @@ impl<P: JobProgram> JobHost<P> {
                 }
             }
         })
+    }
+
+    /// The job asked through answer row `row`, for a caller that kept the
+    /// row and lost the reply: it stands on `viewer`'s current branch. Only
+    /// the requester is told, as for [`Self::status`]; a row nobody
+    /// dispatched and a job another asked for are the same
+    /// [`Error::UnknownJob`].
+    pub fn issued<J: WorthJob>(
+        &self,
+        viewer: &Session<P>,
+        row: EntityRef<J::Answer>,
+    ) -> Result<JobId, Error> {
+        let job = JobId::for_row::<J>(viewer.branch()?, row.id());
+        let key = job.key()?;
+        self.0
+            .home
+            .govern_read(|g| visible(g, viewer, &key).map(drop))?;
+        Ok(job)
+    }
+
+    /// Why the answer's check refused the value of job `job`, once
+    /// [`Self::status`] tells [`AnswerRefused`](JobStatus::AnswerRefused);
+    /// `None` before. Told to the requester alone.
+    pub fn refusal<J: WorthJob>(
+        &self,
+        viewer: &Session<P>,
+        job: JobId,
+    ) -> Result<Option<RefusalOf<J::Answer>>, Error> {
+        let key = job.key()?;
+        let run = self.0.home.govern_read(|g| visible(g, viewer, &key))?;
+        if run.kind() != (J::DESTINATION, J::OPERATION) {
+            return Err(Error::UnknownJob);
+        }
+        let reason = run
+            .refusal()
+            .map(|reason| worth_value::decode_admitted(reason, worth_value::DecodeBudget::STORED));
+        Ok(reason.transpose()?)
     }
 
     /// The requester must still be able to enter and read the origin.
@@ -213,21 +250,18 @@ impl<P: JobProgram> Inner<P> {
             }
             let issued = run.issue(generation, effect, now)?;
             if let Issued::Lease(_) = issued {
-                d.require_effect_question(run.question(effect, false)?)?;
+                let (question, row) = run.asked(effect, false)?;
+                d.require_effect_question(question, row)?;
             }
             Ok(issued)
         });
         match issued {
-            Err(Error::Home(error))
-                if error.kind() == RefusalKind::Authz || error.closed_effect().is_some() =>
-            {
-                self.settle(job, |run, _| {
-                    if !run.is_ended() {
-                        run.refuse();
-                    }
-                    Ok(Issued::Ended)
-                })
-            }
+            Err(error) if error.withdrawn() => self.settle(job, |run, _| {
+                if !run.is_ended() {
+                    run.refuse();
+                }
+                Ok(Issued::Ended)
+            }),
             issued => issued,
         }
     }
@@ -262,8 +296,15 @@ impl<P: JobProgram> Inner<P> {
         })
     }
 
-    /// Ends job `job` refused, if `attempt` still holds its live lease.
-    pub fn refuse(&self, job: JobId, attempt: &Attempt) -> Result<(), Error> {
+    /// Ends job `job` refused, if `attempt` still holds its live lease:
+    /// for the typed `reason` its value was wrong, or without one because
+    /// its question or its authority no longer stands.
+    pub fn refuse(
+        &self,
+        job: JobId,
+        attempt: &Attempt,
+        reason: Option<&[u8]>,
+    ) -> Result<(), Error> {
         self.settle_in(job, |g, run, _| {
             run.require_live(attempt)?;
             // An independent ledger settlement owns its disposition. Never
@@ -272,7 +313,10 @@ impl<P: JobProgram> Inner<P> {
                 g.origin_effect(run.effect(), run.origin())?,
                 EffectStanding::Live
             ) {
-                run.refuse();
+                match reason {
+                    Some(reason) => run.refuse_value(reason)?,
+                    None => run.refuse(),
+                }
             }
             Ok(())
         })

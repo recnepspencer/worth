@@ -1,5 +1,6 @@
 //! Attempt custody, resolved in the admitting transaction.
-use crate::{kernel, Error, JobBlobs, JobRun};
+use crate::uploads::JobBlobs;
+use crate::{kernel, Error, JobRun};
 use worth_query_decl::InlineBytes;
 use worth_query_host::GovernanceTx;
 use worth_value::{decode_admitted, DecodeBudget};

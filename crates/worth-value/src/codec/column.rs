@@ -2,7 +2,7 @@
 
 use super::kernel;
 use super::{DecodeBudget, TypeFingerprint};
-use crate::Error;
+use crate::{BlobRef, Error};
 
 mod admission;
 mod frame;
@@ -97,6 +97,7 @@ pub struct ColumnWriter {
     depth: u16,
     max_depth: u16,
     items: u64,
+    blobs: Vec<BlobRef>,
 }
 
 impl ColumnWriter {
@@ -152,6 +153,13 @@ impl ColumnWriter {
 
     pub(crate) fn put(&mut self, bytes: &[u8]) {
         self.bytes.extend_from_slice(bytes);
+    }
+
+    /// A blob reference, also recorded so the finished column can name
+    /// every blob its value holds.
+    pub(super) fn put_blob(&mut self, blob: &BlobRef) {
+        self.put(&blob.to_bytes());
+        self.blobs.push(*blob);
     }
 
     pub(super) fn put_u32(&mut self, value: u32) {

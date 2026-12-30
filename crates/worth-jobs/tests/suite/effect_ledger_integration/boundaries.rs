@@ -17,7 +17,7 @@ use crate::suite::staging_world::{Import, Staging, BULK};
 use crate::suite::webhook_world::{
     Partner, PartnerAck, ShipmentNotice, Test as WebhookTest, World as WebhookWorld,
 };
-use crate::suite::world::{RenderInput, Test, World, LEASE};
+use crate::suite::world::{Test, World, LEASE};
 
 #[test]
 fn crash_at_every_sync_of_intake_rejection_settles_disposition_atomically() -> Test {
@@ -143,13 +143,7 @@ fn cancelling_a_send_exhausted_dead_lettered_job_refuses_and_preserves_dead_lett
         timeout: LEASE,
         max_attempts: 2,
     };
-    let job = w.request_with(
-        &RenderInput {
-            quote: 99,
-            template: 1,
-        },
-        opts,
-    )?;
+    let job = w.request_with(99, opts)?;
     for _ in 0..16 {
         worker.drain_due()?;
         while leases.try_recv().is_ok() {}

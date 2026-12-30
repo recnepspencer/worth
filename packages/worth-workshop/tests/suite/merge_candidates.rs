@@ -9,8 +9,8 @@ use worth_query_host::{
     SnapshotRead, Timestamp, MAIN,
 };
 use worth_workshop::{
-    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PoLines, PurchaseOrder, Workshop,
+    line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
+    DraftOrder, PoLine, PoLines, PurchaseOrder, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -27,7 +27,7 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([7; 32]))
         .action_issuer::<AcceptPrice, _>(&FreshAuthIssuer::new(NoStepUp));
-    Ok(Home::open(RamMedia::new(disk), config)?)
+    Ok(workshop_home(RamMedia::new(disk), config).open()?)
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
@@ -72,7 +72,6 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                     buyer: Principal::new(who),
                     supplier: BoundedString::new("Acme")?,
                     erp_status: 0,
-                    erp_order: 0,
                     shipment: 0,
                     shipment_seq: 0,
                     budget_cents: 500,
@@ -182,10 +181,10 @@ fn vectors() -> Test<Vec<i64>> {
 #[test]
 fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
     let mut observed = Vec::new();
-    for (fast, current, target, expected) in [
-        (true, false, 1, 7),
-        (false, true, 4, 4),
-        (false, false, 4, 7),
+    for (moved, current, target, expected) in [
+        (false, false, 1, 7),
+        (true, true, 4, 4),
+        (true, false, 4, 7),
     ] {
         let (home, _) = open(&RamDisk::new())?;
         let actor = buyer(&home, "buyer")?;
@@ -195,13 +194,15 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         if !current {
             quantity(&actor, source, 1, 7)?;
         }
-        if !fast {
+        if moved {
             quantity(&actor, MAIN, 1, target)?;
         }
         let review = branches.review(source)?;
+        // The Workshop settles answers, whose witnesses are judged by the
+        // commit that lands them: even an unmoved target gets a merge commit.
         assert_eq!(
             (review.fast_forward(), review.up_to_date()),
-            (fast, current)
+            (false, current)
         );
         let mut res = review.clone();
         for c in review.field_conflicts() {
@@ -215,7 +216,6 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
                     o.buyer,
                     o.supplier,
                     o.erp_status,
-                    o.erp_order,
                     o.shipment,
                     o.shipment_seq,
                     o.budget_cents,

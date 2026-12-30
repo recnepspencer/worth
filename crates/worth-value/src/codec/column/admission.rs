@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use super::{ColumnReader, ColumnWriter, DecodeBudget, WorthBinaryValue};
-use crate::{Error, InlineBytes};
+use crate::{BlobRef, Error, InlineBytes};
 
 /// Column bytes known to hold a `T`. There is no conversion to or from
 /// [`super::KeyBytes`]: column and ordered-key encodings never mix.
@@ -13,6 +13,7 @@ pub struct ColumnBytes<T> {
     bytes: Vec<u8>,
     items: u64,
     max_depth: u16,
+    blobs: Vec<BlobRef>,
     ty: PhantomData<fn() -> T>,
 }
 
@@ -23,6 +24,11 @@ impl<T: WorthBinaryValue> ColumnBytes<T> {
 
     pub fn into_vec(self) -> Vec<u8> {
         self.bytes
+    }
+
+    /// Every blob the value holds, in encoding order and once per mention.
+    pub fn blobs(&self) -> &[BlobRef] {
+        &self.blobs
     }
 
     pub(super) fn items(&self) -> u64 {
@@ -51,7 +57,9 @@ impl ColumnWriter {
             encoded.items(),
             encoded.max_depth(),
             T::FINGERPRINT.is_framed(),
-        )
+        )?;
+        self.blobs.extend_from_slice(encoded.blobs());
+        Ok(())
     }
 
     fn write_raw_column_bytes(
@@ -104,6 +112,7 @@ pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, E
         bytes: out.bytes,
         items: out.items,
         max_depth: out.max_depth,
+        blobs: out.blobs,
         ty: PhantomData,
     })
 }

@@ -260,17 +260,17 @@ digest. Payloads follow contiguously in directory order. The host
 materializes each as an independent custody ticket and registers the
 group as one attempt handle. The pack itself has no durable copy.
 
-A `FamilyJob` derives the expected coordinates, inline metadata and scope
-from the stored dispatch. Local and remote `complete_with` admission binds
+`FamilyAnswer::layout` derives the expected coordinates and inline metadata
+from the question the answer row asked. Local and remote `complete_with` admission binds
 the result and the handle list to one replay digest. The admission draft
 sorts the union by key, checks exact promised coverage, validates typed
-payloads and binds the tickets to `part_of` keyed class children. Its owner carries
+payloads and binds the tickets to `part_of` keyed rows beneath the answer. The answer row carries
 the directory and a commitment over the count and every key, blob digest
 and logical length. The v1 limit of 340 members keeps this directory under
 the inline spill threshold. An incomplete draft cannot finish the job.
 The same WAL transaction and retained branch roots govern the whole
 family, including on an intake. A missing or damaged required attachment
-refuses reliance. Retirement changes owner standing and optional release
+refuses reliance. The parts stand with their answer. Release after it retires
 clears payload references without erasing their identities. A pin projects
 the directory and standing, then checks owner-relative membership and
 disclosure before opening one blob. Metadata ranges open none. The same
@@ -326,7 +326,7 @@ digest. Either transition provisions a new principal and workload, so
 the job's signed agent continues to fence old attempts after recovery.
 Governance appends the signed declaration and standing to the plugin's
 history whenever it changes the current record. `PluginHost::serve_jobs` leases a lane's
-jobs only to the plugin's own principal: a job of that lane enqueued for
+jobs only to the plugin's own principal: a job of that lane dispatched for
 another agent ends refused. A `PluginSession` reads and acts as the
 plugin for its purpose and hands out no governance, home storage or raw
 home. `worth-devtools::check_admission_plugin` certifies a plugin: the

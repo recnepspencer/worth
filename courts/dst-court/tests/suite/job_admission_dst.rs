@@ -2,22 +2,23 @@
 //! leases expire and are reissued, zombie and pre-crash workers come back
 //! late, results are replayed or changed, leases are tampered with, the
 //! workload, the delegate or its grantor is deactivated, the delegation is
-//! revoked or lapses, the home crashes and reopens, and an environment
-//! fork serves the same jobs.
+//! revoked or lapses, what a job was asked about is edited, for good or
+//! back again, the home crashes and reopens, and an environment fork serves
+//! the same jobs.
 //!
 //! The oracle reads each lease off its dispatch and records every job's
 //! attempt, expiry and landing. It holds each dispatch to the fence: the
 //! next generation of an open job, at the present epoch, within its
-//! attempts, for an agent still active: one no longer active ends the job
-//! refused instead of being sent a lease. It predicts every completion's answer in the order a worker
-//! is told why it was refused (foreign or pre-crash lease, expiry, the
-//! same landing replayed only for an active agent, an ended job, a
-//! superseded attempt, authority
-//! that no longer stands on the home clock), and after every step requires
+//! attempts, for an agent still active and a question nobody touched: any
+//! other ends the job refused instead of being sent a lease. It predicts
+//! every completion's answer in the order a worker is told why it was
+//! refused (foreign or pre-crash lease, expiry, the same landing replayed
+//! only for an active agent, an ended job, a superseded attempt, authority
+//! or a question that no longer stands), and after every step requires
 //! every job's status and the renderings on `MAIN` to be the oracle's: at
-//! most one result per job, only through a live attempt whose authority
-//! stood. An expired attempt is reclaimed within a minute of the ledger
-//! asking, and a job is dead-lettered only past its last attempt.
+//! most one result per job, only through a live attempt whose question and
+//! authority stood. An expired attempt is reclaimed within a minute of the
+//! ledger asking, and a job is dead-lettered only past its last attempt.
 //!
 //! Staged renderings land on intake branches instead, two open at most:
 //! one past the cap waits, its job still running, and `MAIN` holds a
@@ -36,8 +37,8 @@ use worth_query_host::{BranchId, EffectPosture, GrantTarget, RamDisk, RamMedia, 
 
 use super::matrix_run::run_matrix;
 use world::{
-    attach, config, serve, Kind, Leased, Render, RenderOutput, Staged, State, Who, World, FORK,
-    INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
+    config, serve, Kind, Leased, Render, Staged, State, Who, World, FORK, INTAKE, LEASE,
+    MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
 };
 
 pub const MATRIX: Matrix = Matrix::new("job_admission_dst", 128, 60);
@@ -69,6 +70,10 @@ fn job_admission_dst() {
         "staged result replayed after its intake closed",
         "refused: staged workload deactivated",
         "refused at dispatch: agent deactivated",
+        "refused at dispatch: question edited",
+        "refused: question edited",
+        "receipt replayed after its question was edited",
+        "withdrawn intake refused",
         "unapproved landing refused",
         "intake landed under approval",
         "intake rejected",
@@ -85,6 +90,8 @@ enum Op {
     Complete(usize, u32),
     Heartbeat(usize, bool),
     Tamper(usize, usize),
+    /// What a job was asked about changes, and perhaps changes back.
+    Edit(usize, bool),
     Deactivate(Who),
     Revoke,
     Lapse(i64),
@@ -106,7 +113,7 @@ fn draw(rng: &mut Rng, w: &World) -> Op {
     let open = w.intakes().len() as u64;
     let kinds = [Kind::Workload, Kind::Delegated, Kind::Staged];
     loop {
-        return match rng.below(30) {
+        return match rng.below(32) {
             0..=2 if w.jobs.len() < MOST_JOBS => Op::Enqueue(kinds[rng.below(3) as usize]),
             3..=6 => Op::Pump(rng.below(150_000_001) as i64),
             7 if !w.stalled => Op::Stall(1 + rng.below(70_000_000) as i64),
@@ -125,17 +132,54 @@ fn draw(rng: &mut Rng, w: &World) -> Op {
             23 if open > 0 && rng.below(3) == 0 => Op::Reject(rng.below(open) as usize),
             24..=26 if w.jobs.len() < MOST_JOBS => Op::Enqueue(Kind::Staged),
             28..=29 if leases > 0 => Op::Heartbeat(rng.below(leases) as usize, rng.below(3) == 0),
+            30..=31 if !w.jobs.is_empty() && rng.below(2) == 0 => {
+                Op::Edit(rng.index(w.jobs.len()), rng.below(2) == 0)
+            }
             27 if w.importer && rng.below(6) == 0 => Op::Deactivate(Who::Importer),
             _ => continue,
         };
     }
 }
 
+/// The worker whose live lease `op` pulls the ground from comes back right
+/// after it: once the delegation lapsed, if that is what `op` arranged.
+fn late(w: &World, op: Op) -> Vec<Op> {
+    let touches = |job: usize| match (op, w.jobs[job].kind) {
+        (Op::Edit(edited, _), _) => edited == job,
+        (Op::Deactivate(Who::Robot), kind) => kind == Kind::Workload,
+        (Op::Deactivate(Who::Importer), kind) => kind == Kind::Staged,
+        (Op::Deactivate(Who::Bot | Who::Ana) | Op::Revoke | Op::Lapse(_), kind) => {
+            kind == Kind::Delegated
+        }
+        _ => false,
+    };
+    let live = |l: &Leased| {
+        l.epoch == w.epoch && w.now() < l.expires && w.jobs[l.job].state == State::Running
+    };
+    let Some(lease) = w.leases.iter().rposition(|l| touches(l.job) && live(l)) else {
+        return Vec::new();
+    };
+    match op {
+        Op::Lapse(by) if !w.stalled => vec![Op::Stall(by), Op::Complete(lease, 1)],
+        _ => vec![Op::Complete(lease, 1)],
+    }
+}
+
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) -> super::coverage::Coverage {
     let mut rng = Rng::new(seed);
     let mut w = World::create();
+    let mut next = std::collections::VecDeque::new();
     for step in 0..steps {
-        let op = draw(&mut rng, &w);
+        let op = match next.pop_front() {
+            Some(op) => op,
+            None => {
+                let op = draw(&mut rng, &w);
+                if rng.below(4) > 0 {
+                    next.extend(late(&w, op));
+                }
+                op
+            }
+        };
         trace.op(step, op);
         apply(&mut w, op);
         trace.note(format!(
@@ -172,6 +216,7 @@ fn apply(w: &mut World, op: Op) {
             );
             w.coverage.note("tampered lease refused");
         }
+        Op::Edit(i, back) => w.edit(i, back),
         Op::Deactivate(who) => w.deactivate(who),
         Op::Revoke => {
             let g = w.live().home.governance();
@@ -344,11 +389,9 @@ fn check(w: &mut World) {
         assert_eq!(holds, w.jobs[i].holds, "intake of job {i}");
     }
     let live = w.live.as_ref().expect("a live home");
+    let clerk = live.home.session(w.people.clerk).expect("clerk");
     for (i, j) in w.jobs.iter().enumerate() {
-        let status = live
-            .jobs
-            .status(&live.home.session(w.people.clerk).expect("clerk"), j.id)
-            .expect("a status");
+        let status = live.jobs.status(&clerk, j.id).expect("a status");
         let expected = match j.state {
             State::Pending => JobStatus::Pending,
             State::Running => JobStatus::Running {

@@ -1,12 +1,11 @@
 //! A stored intake disposition no build writes is refused as corrupt, and
 //! its intake is kept: it is never read as still waiting, nor deleted
 //! without settling its job.
-use worth_jobs::{Error, JobHost, JobStatus};
-use worth_query_host::{Home, RamMedia};
+use worth_jobs::{Error, JobStatus};
 
-use super::corrupt_records::{tamper_job, TamperDesk};
+use super::corrupt_records::tamper_desk;
 use super::staging_world::{Import, Staging, BULK};
-use super::world::{config, Desk, Test, World, HOME};
+use super::world::Test;
 
 /// An unknown code, and a landing that names no merge commit.
 const CORRUPT: [u64; 2] = [0xFE, 1];
@@ -22,34 +21,10 @@ fn a_corrupt_intake_disposition_is_refused_and_keeps_its_intake() -> Test {
             return Err("expected a quarantined job".into());
         };
 
-        let World {
-            clock,
-            disk,
-            custody,
-            home,
-            jobs,
-            people,
-        } = s.w;
-        drop(jobs);
-        home.close()?;
-        drop(home);
-        let cfg = config(HOME, &clock);
-        tamper_job::<TamperDesk>(&disk, cfg.clone(), job, |raw| {
-            raw.intake_disposition = code;
+        let w = s.w.changed(|disk, cfg| {
+            tamper_desk(disk, cfg, job, |raw| raw.intake_disposition = code)
         })?;
-        let (home, _) = Home::<Desk>::open(RamMedia::new(&disk), cfg)?;
-        let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-        let s = Staging {
-            w: World {
-                clock,
-                disk,
-                custody,
-                home,
-                jobs,
-                people,
-            },
-            ..s
-        };
+        let s = Staging { w, ..s };
 
         let status = s.w.jobs.status(&s.w.home.session(s.w.people.ana)?, job);
         assert!(matches!(status, Err(Error::Corrupt)), "{code}: {status:?}");

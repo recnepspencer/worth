@@ -2,8 +2,8 @@
 //! install provisions its workload, principal and least grants once, and
 //! one suspension severs governance, identity and work for it alone.
 use worth_jobs::{
-    Error, GrantSpec, InboxStatus, JobStatus, PluginAdmission, PluginHost, PluginId,
-    PluginManifest, PluginState, RejectReason,
+    Error, GrantSpec, InboxStatus, PluginAdmission, PluginHost, PluginId, PluginManifest,
+    PluginState, RejectReason,
 };
 use worth_query_host::{
     plugin_forbidden_rights, Ability, GrantTarget, PrincipalStatus, Rights, Run, MAIN,
@@ -269,17 +269,17 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
     // Identity: no token is issued to it any more.
     assert!(w.token(&erp, 2).is_err());
     // Work: its leased result, a new job and its webhooks all land nothing.
-    let refused = w.complete::<SyncOrder>(&in_flight, 1, 1);
+    let refused = w.complete::<SyncOrder>(&in_flight, 1);
     assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
-    let job = w.enqueue::<SyncOrder>(&erp, 3)?;
+    let unserved = w.enqueue::<SyncOrder>(&erp, 3)?;
     worker.drain_due()?;
     assert!(
         erp_leases.try_recv().is_err(),
         "no lease for a suspended plugin"
     );
     assert!(matches!(
-        w.jobs.status(&w.home.session(w.owner)?, job)?,
-        JobStatus::RefusedAuthority { .. }
+        w.jobs.status(&w.home.session(w.owner)?, unserved)?,
+        worth_jobs::JobStatus::RefusedAuthority { .. }
     ));
     let (headers, body) = w.event(&erp, "evt-1", 4, 1)?;
     let receipt = mount.receive(&headers, &body)?;
@@ -299,7 +299,7 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
     PluginHost::suspend(&w.home, &w.idp, erp.installed.plugin_id())?;
     // The shipping plugin goes on.
     w.token(&ship, 3)?;
-    w.complete::<ShipOrder>(&shipping, 2, 1)?;
+    w.complete::<ShipOrder>(&shipping, 1)?;
     PluginHost::open_session(&w.home, ship.installed.plugin_id())?;
     assert_eq!(w.orders()?, [(2, 1)]);
     Ok(())

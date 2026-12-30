@@ -1,4 +1,4 @@
-use super::super::output_families::{Block, Blocks, Mesh, Meshes, Solve};
+use super::super::output_families::{solved, Block, Blocks, Grid, Mesh, Meshes, Model, Solve};
 use super::*;
 
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
@@ -13,36 +13,63 @@ pub const MOST_JOBS: usize = 6;
 /// the next pump's first drain.
 pub const RETRY_CAP: i64 = 60_000_000;
 
+/// What a rendering is asked about. Its worker is told the number alone.
 #[derive(WorthSchema)]
-#[worth(entity = "desk.rendering")]
+#[worth(entity = "desk.quote")]
+pub struct Quote {
+    pub number: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.brief", evaluation = fresh, reads(Quote), memo(Quote::NUMBER),
+        output = u64)]
+pub struct Brief;
+
+impl AnswerQuestion<Desk> for Brief {
+    type Subject = Quote;
+
+    fn evaluate(
+        reads: &Confined<'_, Desk>,
+        quote: EntityRef<Quote>,
+    ) -> Result<u64, worth_query_host::Error> {
+        let number = reads.field(quote, Quote::NUMBER)?.present();
+        number.ok_or(worth_query_host::Error::NotFound(quote.id()))
+    }
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "desk.rendering", answers = Brief)]
 pub struct Rendering {
-    pub pages: u32,
+    pub quote: EntityRef<Quote>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Brief>,
+    #[worth(answer = job)]
+    pub pages: Option<u32>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(pages))]
+#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
+/// Asks for a job's answer and dispatches it in the same commit.
 #[derive(WorthAction)]
-#[worth(action = "desk.request", writes(JobRun), effect = external)]
+#[worth(action = "desk.request", writes(Rendering, Mesh, JobRun), effect = external)]
 pub struct Request {}
 
+/// Edits what the desk asks about.
 #[derive(WorthAction)]
-#[worth(action = "desk.attach", writes(Rendering, Mesh, Block, JobRun))]
-pub struct Attach {}
-
-#[derive(WorthAction)]
-#[worth(action = "desk.attach_staged", basis = reviewed, writes(Rendering, JobRun))]
-pub struct StageAttach {}
+#[worth(action = "desk.edit", writes(Quote, Model))]
+pub struct Edit {}
 
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering, Mesh, Block],
+    entities: [Quote, Rendering, Model, Mesh, Block],
     records: [JobRun],
     queries: [Renderings, Meshes, Blocks],
-    actions: [Request, Attach, StageAttach],
+    actions: [Request, Edit],
+    producers: [Brief, Grid],
     effects: [JobDispatch<Render>, JobDispatch<Staged>, JobDispatch<Solve>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -55,29 +82,14 @@ pub const INTAKE: StagingPolicy = StagingPolicy {
     require_quorum: true,
 };
 
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.render_input")]
-pub struct RenderInput {
-    pub quote: u64,
-}
-
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.render_output")]
-pub struct RenderOutput {
-    pub pages: u32,
-}
-
 pub struct Render;
 
 impl WorthJob for Render {
-    const MAX_BLOB_CHUNK_BYTES: usize = 1024;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = PurposeId::new(7);
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = RenderInput;
-    type Output = RenderOutput;
-    type Admit = Attach;
+    type Answer = Rendering;
 }
 
 /// A rendering whose result is quarantined.
@@ -88,19 +100,14 @@ impl WorthJob for Staged {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = PurposeId::new(7);
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
-    type Input = RenderInput;
-    type Output = RenderOutput;
-    type Admit = StageAttach;
+    type Answer = Rendering;
 }
 
-pub fn attach<A: worth_query_decl::Writes<Rendering>>(
-    d: &mut Draft<'_, Desk, A>,
-    output: &RenderOutput,
-) -> Result<(), Error> {
-    d.in_scope(SCOPE).insert(Rendering {
-        pages: output.pages,
-    })?;
-    Ok(())
+/// The desk's home on `disk`, not yet open, with the checks of its answers.
+pub fn desk(media: RamMedia, config: HomeConfig) -> HomeBuilder<Desk> {
+    Home::builder(media, config)
+        .admit_answer::<Rendering>(|_, _, _, _| Ok(()))
+        .admit_answer::<Mesh>(|asked, count, _, _| solved(*asked, *count))
 }
 
 /// Where a job stands, as the oracle saw it go.
@@ -125,6 +132,11 @@ pub enum Kind {
 pub struct Job {
     pub id: JobId,
     pub kind: Kind,
+    /// The quote it was asked about, the branch it was asked on, and
+    /// whether that quote was edited there since, even back again.
+    pub quote: EntityRef<Quote>,
+    pub origin: BranchId,
+    pub edited: bool,
     /// A staged job's intake once its result was quarantined, and whether
     /// that intake has since landed or been rejected.
     pub intake: Option<BranchId>,

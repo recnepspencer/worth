@@ -6,7 +6,7 @@
 
 mod account;
 mod answer;
-pub use answer::Asked;
+pub use answer::{Asked, Supplying};
 mod act;
 mod action;
 mod draft;

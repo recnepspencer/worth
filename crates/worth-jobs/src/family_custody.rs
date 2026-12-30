@@ -1,60 +1,49 @@
 //! One publisher for direct and staged families. Resolve the whole custody
-//! set in the admitting transaction, using only the dispatched layout.
+//! set in the admitting transaction, using only the question's layout.
+use crate::job::PERMIT;
+use crate::supply::SupplyFamily;
+use crate::uploads::{JobBlob, JobBlobs};
 use crate::{
-    kernel, Error, FamilyManifest, JobAdmission, JobBlob, JobBlobs, JobDispatch, JobHost,
-    JobLeaseToken, JobProgram, JobRun, WorthJob,
+    kernel, Error, FamilyManifest, JobAdmission, JobDispatch, JobHost, JobLeaseToken, JobProgram,
+    ValueOf, WorthJob,
 };
 use std::marker::PhantomData;
-use worth_query_decl::{
-    Action, AllOpen, Declares, Effect, Entity, FamilyPart, FamilyRoot, FieldRef, PartKey, Writes,
-};
-use worth_query_host::{Draft, ScopeKey};
+use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, FamilyPart, PartKey};
+use worth_query_host::{Draft, Supplying};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
 
-/// The class root supplies the sole manifest and standing.
-// v2-guard: law-trait
-pub trait FamilyAnswer: AllOpen + FamilyRoot<Permit = PackedPart> {
-    type Part: FamilyPart<Owner = Self, Permit = PackedPart>;
-    const MANIFEST_FIELD: FieldRef<Self, FamilyManifest>;
-    fn manifest(&self) -> &FamilyManifest;
-    fn active(&self) -> bool;
-}
-
 type Key<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Key;
-type Metadata<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Metadata;
 type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
-
-/// Bind this job to its answer. Coordinates and inline metadata come
-/// from the dispatch, independently of what the worker sends back.
-// v2-guard: law-trait
-pub trait FamilyJob: WorthJob {
-    type Answer: FamilyAnswer;
-    fn scope(input: &Self::Input) -> ScopeKey;
-    fn layout(
-        input: &Self::Input,
-    ) -> Result<Vec<(Key<Self::Answer>, Metadata<Self::Answer>)>, Error>;
-    fn answer(
-        input: &Self::Input,
-        output: &Self::Output,
-        manifest: FamilyManifest,
-    ) -> Result<Self::Answer, Error>;
-}
-
-/// Constructor private to packed publication and selective release.
-#[doc(hidden)]
-pub struct PackedPart(());
 
 /// Worker-held references to this answer's packed uploads.
 ///
 /// ```
-/// use worth_jobs::{FamilyManifest, Parts};
-/// use worth_query_decl::{BlobField, EntityRef, WorthSchema};
+/// use worth_jobs::Parts;
+/// use worth_query_decl::{
+///     BlobField, EntityRef, Error, EvidenceRef, FamilyAnswer, PartLayout, WorthProducer,
+///     WorthSchema,
+/// };
 ///
 /// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.run", family = Block)]
+/// #[worth(entity = "mesh.model")]
+/// pub struct Model {
+///     pub steps: u64,
+/// }
+///
+/// /// What the solver is told, and so all its blocks can depend on.
+/// #[derive(WorthProducer)]
+/// #[worth(producer = "mesh.solve", evaluation = fresh, reads(Model),
+///         memo(Model::STEPS), output = u64)]
+/// pub struct Solve;
+///
+/// #[derive(WorthSchema)]
+/// #[worth(entity = "mesh.run", answers = Solve)]
 /// pub struct Run {
-///     pub manifest: FamilyManifest,
-///     pub active: bool,
+///     pub model: EntityRef<Model>,
+///     #[worth(evidence)]
+///     pub asked: EvidenceRef<Solve>,
+///     #[worth(answer = job)]
+///     pub residual: Option<u64>,
 /// }
 ///
 /// #[derive(WorthSchema)]
@@ -68,7 +57,14 @@ pub struct PackedPart(());
 ///     pub field: BlobField<u64>,
 /// }
 ///
-/// let pack = Parts::<Run>::pack(&[((0, 2), 49), ((1, 0), 67)])?;
+/// impl FamilyAnswer for Run {
+///     type Part = Block;
+///     fn layout(steps: &u64) -> Result<Vec<PartLayout<Block>>, Error> {
+///         Ok((0..*steps as u32).map(|step| ((step, 0), (8,))).collect())
+///     }
+/// }
+///
+/// let pack = Parts::<Run>::pack(&[((0, 0), 49), ((1, 0), 67)])?;
 /// assert!(pack.starts_with(b"WFP\x01"));
 /// # Ok::<(), worth_jobs::Error>(())
 /// ```
@@ -95,70 +91,59 @@ impl<A: FamilyAnswer> Parts<A> {
     }
 
     /// The output bytes of a remote `JobCompletion`. The replay digest
-    /// covers both the typed result and the complete handle list.
-    pub fn encode<J: FamilyJob<Answer = A>>(self, value: &J::Output) -> Result<Vec<u8>, Error> {
+    /// covers both the typed value and the complete handle list.
+    pub fn encode(self, value: &A::Value) -> Result<Vec<u8>, Error> {
         let value = InlineBytes::try_new(encode_column(value)?.into_vec())?;
         Ok(encode_column(&(value, self.handles))?.into_vec())
     }
 }
 
 impl<P: JobProgram> JobHost<P> {
-    /// Publish the answer and every keyed attachment in the job's admission.
-    pub fn complete_with<J: FamilyJob>(
+    /// Supplies `value` with every part it came in, as [`Self::complete`]
+    /// supplies a value alone: one commit lands them all, or none.
+    pub fn complete_with<J: WorthJob<Answer: FamilyAnswer>>(
         &self,
         token: JobLeaseToken,
-        value: &J::Output,
+        value: &ValueOf<J>,
         parts: Parts<J::Answer>,
     ) -> Result<JobAdmission, Error>
     where
-        P: Declares<Action, J::Admit>
-            + Declares<Effect, JobDispatch<J>>
+        P: Declares<Effect, JobDispatch<J>>
             + Declares<Entity, J::Answer>
             + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
-        J::Admit: Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
     {
-        self.complete_packed::<J>(token, &parts.encode::<J>(value)?)
+        self.complete_packed::<J>(token, &parts.encode(value)?)
     }
 
-    pub(crate) fn complete_packed<J: FamilyJob>(
+    pub(crate) fn complete_packed<J: WorthJob<Answer: FamilyAnswer>>(
         &self,
         token: JobLeaseToken,
         encoded: &[u8],
     ) -> Result<JobAdmission, Error>
     where
-        P: Declares<Action, J::Admit>
-            + Declares<Effect, JobDispatch<J>>
+        P: Declares<Effect, JobDispatch<J>>
             + Declares<Entity, J::Answer>
             + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
-        J::Admit: Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
     {
-        let job = token.job();
-        self.admit_result::<J>(token, encoded, true, |draft, dispatch, custody| {
-            let (value, handles): (InlineBytes, Vec<JobBlob>) =
-                decode_admitted(encoded, DecodeBudget::STORED)?;
-            let value = decode_admitted(value.as_bytes(), DecodeBudget::STORED)?;
-            if !kernel::bound_uploads(dispatch.job() == job, handles.len(), custody.uploads.len()) {
-                return Err(Error::PartsMismatch);
-            }
-            draft
-                .check_admission(|work| J::admit_answer(dispatch.input(), &value, custody, work))?;
-            custody.publish_family::<J, P>(draft, &handles, dispatch.input(), &value)
+        let (value, handles): (InlineBytes, Vec<JobBlob>) =
+            decode_admitted(encoded, DecodeBudget::STORED)?;
+        let value = decode_admitted(value.as_bytes(), DecodeBudget::STORED)?;
+        self.admit_result::<J, SupplyFamily<J>>(token, encoded, true, |draft, open, custody| {
+            custody.publish_family::<J, P>(draft, open, &handles, &value)
         })
     }
 }
 
 impl JobBlobs {
-    fn publish_family<J: FamilyJob, P>(
+    /// The uploads `handles` name, in key order. They must be the attempt's
+    /// whole custody, each once.
+    fn spend(
         &self,
-        draft: &mut Draft<'_, P, J::Admit>,
         handles: &[JobBlob],
-        input: &J::Input,
-        value: &J::Output,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, J::Answer> + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
-        J::Admit: Writes<J::Answer> + Writes<<J::Answer as FamilyAnswer>::Part>,
-    {
+    ) -> Result<Vec<(crate::PartIdentity, worth_query_host::StagedBlobId)>, Error> {
+        if !kernel::bound_uploads(handles.len(), self.uploads.len()) {
+            return Err(Error::PartsMismatch);
+        }
         let mut unused = handles.to_vec();
         let mut pairs = Vec::new();
         for slot in &self.uploads {
@@ -174,35 +159,39 @@ impl JobBlobs {
             pairs.extend(slot.parts.iter().copied().zip(slot.tickets.iter().copied()));
         }
         pairs.sort_unstable_by_key(|(p, _)| p.key);
-        let layout = J::layout(input)?;
+        Ok(pairs)
+    }
+
+    fn publish_family<J: WorthJob<Answer: FamilyAnswer>, P>(
+        &self,
+        draft: &mut Draft<'_, P, SupplyFamily<J>>,
+        mut open: Supplying<J::Answer>,
+        handles: &[JobBlob],
+        value: &ValueOf<J>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, J::Answer> + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+    {
+        let pairs = self.spend(handles)?;
+        let layout = <J::Answer as FamilyAnswer>::layout(&open.decode_question()?)?;
         let expected = layout
             .iter()
             .map(|(key, _)| key.coordinate())
             .collect::<Vec<_>>();
         let manifest = FamilyManifest::seal(&expected, pairs.iter().map(|(p, _)| *p).collect())?;
-        let row = J::answer(input, value, manifest.clone())?;
-        let exact = row.manifest() == &manifest;
-        let active = row.active();
-        let draft = draft.in_scope(J::scope(input));
-        let id = draft.insert_output_answer(PackedPart(()), row)?;
-        let mut attached = 0;
-        for ((part, ticket), (key, metadata)) in pairs.into_iter().zip(layout) {
-            let child = draft.insert_output_part::<<J::Answer as FamilyAnswer>::Part>(
-                PackedPart(()),
-                id,
-                key,
-                metadata,
-                ticket,
-            )?;
-            if !matches_part(&child, id, &part) {
-                return Err(Error::PartsMismatch);
-            }
+        let owner = open.row();
+        let (mut attached, mut exact) = (0, true);
+        for ((part, ticket), at) in pairs.into_iter().zip(layout) {
+            let row = draft
+                .supply_part::<<J::Answer as FamilyAnswer>::Part>(&PERMIT, &mut open, at, ticket)?;
+            exact &= matches_part(&row, owner, &part);
             attached += 1;
         }
-        if !kernel::visible(expected.len(), attached, exact, active) {
+        if !kernel::visible(expected.len(), attached, exact) {
             return Err(Error::PartsMismatch);
         }
-        Ok(())
+        let directory = InlineBytes::try_new(encode_column(&manifest)?.into_vec())?;
+        Ok(draft.supply_answer(&PERMIT, open, value, directory)?)
     }
 }
 

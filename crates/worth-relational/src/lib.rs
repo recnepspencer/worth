@@ -118,11 +118,12 @@ pub use worth_value::RankedFootprint;
 
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, keep_spills, lanes_of,
-    moves_relation, record_id, record_key, resplice, settle_unsealed, sharing_fields, sharing_of,
-    splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding,
-    Destination, EffectFence, EffectQuestion, Expectation, GateFence, LogPosition, LoggedDelta,
-    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Rehearsal, Remap, ReplayReview,
-    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    moves_relation, part_row, record_id, record_key, resplice, settle_unsealed, sharing_fields,
+    sharing_of, splice, stage, unavailable, with_bypass, Advance, Advancing, DbRoot,
+    DeclarationBinding, Destination, EffectFence, EffectQuestion, Expectation, GateFence,
+    LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp,
+    Rehearsal, Remap, ReplayReview, RootDelta, SnapshotPin, SnapshotPins, Staged, Step,
+    SupplyRight, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -143,9 +144,9 @@ pub use indexes::text_policy;
 pub use kernel::StandingVerdict;
 pub use reader::Reader;
 pub use readings::{
-    AnswerLine, Candidate, CheckedPrefix, LineKey, PageRoutes, ReadSession, ReadSource, ReadingId,
-    ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads,
-    Standing,
+    AnswerLine, Candidate, CheckedPrefix, EffectEvidence, LineKey, PageRoutes, ReadSession,
+    ReadSource, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare, RecipeStamp,
+    RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

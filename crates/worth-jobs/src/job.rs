@@ -1,9 +1,8 @@
-//! The typed contract of one kind of external work: what the worker is
-//! given, what it returns, which declared action admits the result, for
-//! which purpose and on whose authority.
+//! The typed contract of one kind of external work: the answer it supplies,
+//! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{WorthAction, WorthBinaryValue};
+use worth_query_decl::{WorthAnswer, WorthBinaryValue};
 use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
 
 use crate::Error;
@@ -26,11 +25,12 @@ pub const MAX_JOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// One kind of work done outside the home and admitted back into it.
 ///
-/// Its dispatch is an ordinary effect sent to `(DESTINATION, OPERATION)`,
-/// so the program lists `JobDispatch<Self>` in its `effects`. Its
-/// result lands only through `Admit`, run as the job's agent for
-/// `PURPOSE`. `Admit` declares `writes(worth_jobs::JobRun)`: the same commit
-/// marks the job completed.
+/// It is asked a question of `Answer` and returns that answer's value: the
+/// worker is given the question's output and writes nothing else. Its
+/// dispatch is an ordinary effect sent to `(DESTINATION, OPERATION)`, so
+/// the program lists `JobDispatch<Self>` in its `effects`, and
+/// [`HomeBuilder::admit_answer`](worth_query_host::HomeBuilder::admit_answer)
+/// registers the check its value passes before it lands.
 // v2-guard: law-trait
 pub trait WorthJob: 'static {
     const DESTINATION: u64;
@@ -39,33 +39,19 @@ pub trait WorthJob: 'static {
     const ADMISSION: AdmissionMode;
     /// Limits for this kind's attempts, shared by local and remote workers.
     const LIMITS: JobLimits = JobLimits::DEFAULT;
-    /// Input attachments are opt-in. The ledger accepts at most 64.
-    const MAX_INPUT_BLOBS: usize = 0;
-    const MAX_INPUT_BLOB_BYTES: u64 = 64 << 20;
-    const MAX_INPUT_BYTES: u64 = 64 << 20;
-    const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
-    /// Per-upload limit. Zero disables uploads.
-    const MAX_BLOB_CHUNK_BYTES: usize = 0;
-    /// What the worker is given. Equal questions may be asked independently.
-    type Input: WorthBinaryValue + Clone + Send + 'static;
-    /// What the worker returns.
-    type Output: WorthBinaryValue + Send + 'static;
-    /// The declared action that admits a result.
-    /// Direct admission uses the default basis. Staged admission declares
-    /// `basis = reviewed` to publish only on the intake's fork head.
-    type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
-
-    /// Pure structural validation under the attempt's budget. Inspect only
-    /// the dispatched question, proposed value and this attempt's custody.
-    fn admit_answer(
-        _question: &Self::Input,
-        _value: &Self::Output,
-        _parts: &crate::JobBlobs,
-        _work: &worth_query_host::Work,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
+    /// The answer row whose value a worker supplies, declared
+    /// `#[worth(answer = job)]`.
+    type Answer: WorthAnswer<Supplier = JobAnswered>;
 }
+
+/// The permit to supply an answer declared `#[worth(answer = job)]`. Only a
+/// fenced admission holds one.
+pub struct JobAnswered(());
+
+pub(crate) const PERMIT: JobAnswered = JobAnswered(());
+
+/// What a worker of kind `J` returns.
+pub type ValueOf<J> = <<J as WorthJob>::Answer as WorthAnswer>::Value;
 
 /// Logical limits signed into each lease. Transport slots and wire bytes
 /// (including the directory) are separately bounded by JobLimits.
@@ -91,7 +77,6 @@ impl FamilyLimits {
 }
 
 /// Attempt budgets including in-flight uploads and lease renewals.
-/// Uploads still require the kind to opt in with `MAX_BLOB_CHUNK_BYTES`.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug)]
 pub struct JobLimits {
@@ -100,7 +85,10 @@ pub struct JobLimits {
     pub max_completion_bytes: usize,
     pub max_staged_blobs: u64,
     pub max_staged_bytes: u64,
-    /// When set, every upload is a packed v1 directory plus payloads.
+    /// The largest single upload.
+    pub max_upload_bytes: usize,
+    /// Set for an answer that comes in parts: every upload is then a packed
+    /// v1 directory plus payloads. Without it nothing may be uploaded.
     pub family: Option<FamilyLimits>,
 }
 
@@ -111,19 +99,17 @@ impl JobLimits {
         max_completion_bytes: MAX_COMPLETION_BYTES,
         max_staged_blobs: 16,
         max_staged_bytes: 64 << 20,
+        max_upload_bytes: MAX_UPLOAD_BYTES,
         family: None,
     };
 
     pub fn of<J: WorthJob>() -> Result<Self, Error> {
         let limits = J::LIMITS;
-        if J::MAX_INPUT_BLOBS > worth_query_host::EffectInput::LIMIT
-            || J::MAX_DOWNLOAD_CHUNK_BYTES > MAX_UPLOAD_BYTES
-            || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
-            || limits.family.is_some_and(|f| {
-                !f.valid() || J::MAX_BLOB_CHUNK_BYTES == 0 || limits.max_staged_blobs == 0
-            })
+        if limits
+            .family
+            .is_some_and(|f| !f.valid() || limits.max_staged_blobs == 0)
+            || !(1..=MAX_UPLOAD_BYTES).contains(&limits.max_upload_bytes)
             || limits.max_staged_blobs > 256
-            || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES
             || !(1..=MAX_COMPLETION_BYTES).contains(&limits.max_completion_bytes)
             || limits.max_timeout > MAX_JOB_TIMEOUT
             || limits.max_runtime > Duration::from_secs(24 * 3600)
@@ -134,6 +120,11 @@ impl JobLimits {
             return Err(Error::InvalidConfig);
         }
         Ok(limits)
+    }
+
+    /// The largest upload this kind accepts; none for a value without parts.
+    pub(crate) fn upload_bytes(self) -> usize {
+        self.family.map_or(0, |_| self.max_upload_bytes)
     }
 
     pub(crate) fn attempt(self, options: JobOptions) -> Result<(u64, u64), Error> {
@@ -188,7 +179,7 @@ pub struct StagingPolicy {
 }
 
 /// On whose authority a job's result is admitted. It is decided again at
-/// admission, against the home's clock, never frozen at enqueue.
+/// admission, against the home's clock, never frozen at dispatch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JobAuthority {
     /// A workload principal acting on its own grants.

@@ -48,7 +48,9 @@
 #![forbid(unsafe_code)]
 
 mod answer;
-pub use answer::{AnswerOrigin, EvidenceRef, WorthAnswer};
+pub use answer::{
+    AnswerOrigin, ByJob, Computed, EvidenceRef, Person, QuestionOf, RefusalOf, WorthAnswer,
+};
 mod decl;
 mod error;
 mod field;
@@ -65,7 +67,7 @@ mod names;
 mod naming;
 mod observed;
 mod parts;
-pub use parts::{FamilyPart, FamilyRoot, Packed, PartKey, Unpacked};
+pub use parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout, Unpacked};
 mod pending;
 mod program;
 mod refusal;
@@ -90,13 +92,13 @@ pub use decl::{
     Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn, ExtractorDecl, Formula,
     FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
     Latest, LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
-    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
-    QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl, RecordExpiry,
-    RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith, StageFootprint,
-    TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthRecipe,
-    WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl,
+    QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Reads, RecordAccess, RecordDecl,
+    RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith,
+    StageFootprint, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
+    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
+    WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{

@@ -247,7 +247,7 @@ def adjudicated : List (String × Ruling) := [
   ("REL_UNKNOWN_NAME", .shown), ("REL_NAMING", .shown), ("REL_EFFECT_CANNOT_REWIND", .shown),
   ("REL_EFFECT_ALREADY_SENT", .shown), ("REL_LEASE_CHANGED", .shown),
   ("REL_OBSERVATION_UNAVAILABLE", .shown), ("HOST_OBSERVATION_UNAVAILABLE", .shown),
-  ("HOST_NOT_FOUND", .shown), ("HOST_WITHHELD", .shown),
+  ("HOST_NOT_FOUND", .shown), ("HOST_WITHHELD", .shown), ("HOST_ANSWER_REFUSED", .shown),
   -- The operating process.
   ("REL_UNKNOWN_EFFECT", .operator), ("REL_STALE_CLAIM", .operator),
   ("REL_EFFECT_STATE", .operator), ("REL_EFFECT_PIN_MISMATCH", .operator),

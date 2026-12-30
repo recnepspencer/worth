@@ -87,13 +87,13 @@ pub(crate) fn standing(
     ))
 }
 
-/// Read immutable source bindings even after transport custody is released.
-pub(crate) fn question_inputs(
+/// Refuses unless the ledger still sends this very question from `origin`.
+pub(crate) fn require_question(
     rows: &RowSpace,
     effect: u64,
     origin: BranchId,
     kind: (u64, u64),
-) -> Result<Vec<crate::EffectInput>, Error> {
+) -> Result<(), Error> {
     let row = rows
         .get(&effect_key(effect))?
         .ok_or(Error::EffectClosed { effect })?;
@@ -105,7 +105,7 @@ pub(crate) fn question_inputs(
     {
         return Err(Error::EffectClosed { effect });
     }
-    Ok(intent.payload.inputs().to_vec())
+    Ok(())
 }
 
 pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {

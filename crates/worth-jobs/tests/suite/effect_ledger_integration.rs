@@ -24,7 +24,7 @@ use super::webhook_world::{
     binding, Notify, Partner, PartnerAck, ShipmentNotice, Test as WebhookTest,
     World as WebhookWorld,
 };
-use super::world::{Render, RenderInput, Test, World, LEASE};
+use super::world::{Render, Test, World, LEASE};
 
 fn emit_notice(w: &WebhookWorld, order: u64) -> WebhookTest {
     let session = w.home.session(w.people.partner)?;
@@ -136,13 +136,7 @@ fn job_with_custom_max_attempts_sends_ten_times_and_parks_in_dead_letters() -> T
         timeout: LEASE,
         max_attempts: 10,
     };
-    let job = w.request_with(
-        &RenderInput {
-            quote: 77,
-            template: 1,
-        },
-        opts,
-    )?;
+    let job = w.request_with(77, opts)?;
 
     let mut sends = 0u32;
     for _ in 0..40 {

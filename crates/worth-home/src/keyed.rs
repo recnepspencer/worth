@@ -250,12 +250,12 @@ impl Home {
                 let staged = Landed::Staged(Box::new(preview));
                 return Ok(KeyedOutcome::Executed(answer, staged));
             }
-            let fenced = tx.head_fenced();
+            let named = tx.names_head();
             match self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed(answer, Landed::Published(receipt)))
                 }
-                CommitOutcome::ProvenNoEffect(error) if !fenced && error.is_lost_race() => {}
+                CommitOutcome::ProvenNoEffect(error) if !named && error.is_lost_race() => {}
                 CommitOutcome::ProvenNoEffect(refused) => return Err(refused.into()),
                 CommitOutcome::Indeterminate(error) => {
                     return Ok(KeyedOutcome::Indeterminate(error))

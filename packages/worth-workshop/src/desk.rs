@@ -5,19 +5,19 @@
 use std::sync::Arc;
 
 use worth_jobs::{
-    enqueue, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost,
+    dispatch, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost,
     VerifiedPluginManifest, WorthWebhookIngress,
 };
 use worth_query_decl::{BoundedString, Principal};
 use worth_query_host::{
-    Ability, EntityId, FreshAuthIssuer, FreshAuthProof, Grant, GrantTarget, Home, HomeConfig,
-    Media, RefusalKind, Rights, Run, Session, MAIN,
+    Ability, EntityId, FreshAuthIssuer, FreshAuthProof, Grant, GrantTarget, Home, HomeBuilder,
+    HomeConfig, Media, RefusalKind, Rights, Run, Session, MAIN,
 };
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
 
-use crate::erp::{PoRef, SyncPurchaseOrderToErp, SYNC_LEASE};
+use crate::erp::{admit_ack, ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
     PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
@@ -76,7 +76,7 @@ impl PurchaseDesk {
         let step_up = sso.step_up_authenticator();
         let issuer = Arc::new(FreshAuthIssuer::new(step_up.clone()));
         let config = config.action_issuer::<AcceptPrice, _>(&issuer);
-        let (home, _) = Home::<Workshop>::open(media, config)?;
+        let (home, _) = workshop_home(media, config).open()?;
         step_up.bind(&home)?;
         Ok(Self {
             jobs: JobHost::open(home.clone(), lease_key)?,
@@ -249,7 +249,6 @@ impl PurchaseDesk {
                     buyer: Principal::new(who),
                     supplier: BoundedString::new(&order.supplier)?,
                     erp_status: ERP_DRAFT,
-                    erp_order: 0,
                     shipment: SHIPMENT_NONE,
                     shipment_seq: 0,
                     budget_cents: order.budget_cents,
@@ -279,7 +278,7 @@ impl PurchaseDesk {
     }
 
     /// `buyer` submits order `number`: in one commit its status moves to
-    /// submitted and its sync is enqueued on `authority`. An order already
+    /// submitted and its sync is asked for on `authority`. An order already
     /// submitted refuses with `JobExists`, and one never drafted with
     /// [`Error::UnknownOrder`], each decided in that very commit.
     pub fn submit(
@@ -305,11 +304,8 @@ impl PurchaseDesk {
                 Err(e) => return Err(e.into()),
             }
             d.set(order, PurchaseOrder::ERP_STATUS, ERP_SUBMITTED)?;
-            Ok(enqueue::<SyncPurchaseOrderToErp>(
-                d,
-                &PoRef { number },
-                options,
-            )?)
+            let sync = d.ask::<ErpSync>(order)?;
+            Ok(dispatch::<SyncPurchaseOrderToErp>(d, &sync, options)?)
         })?;
         Ok(acted.executed()?.0)
     }
@@ -347,6 +343,12 @@ impl PurchaseDesk {
         acted.executed()?;
         Ok(())
     }
+}
+
+/// The desk's home on `media` under `config`, not yet open, with the check
+/// every acknowledgement of a sync must pass.
+pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
+    Home::builder(media, config).admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
 }
 
 /// The label of `who`'s grant on the orders' rows.

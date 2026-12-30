@@ -1,7 +1,7 @@
 //! Volatile transaction dependencies. Only the revision lock crosses
 //! into the spine. No payload or dependency enters a commit record.
 use super::Tx;
-use crate::{ConflictReason, Error};
+use crate::{ConflictReason, DbRoot, Error, Schema};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
@@ -104,7 +104,6 @@ impl Tx {
 #[derive(Clone)]
 pub struct EffectQuestion {
     pub effect: u64,
-    pub basis: worth_id::CommitId,
     pub origin: worth_id::BranchId,
     pub kind: (u64, u64),
     pub agent: EntityId,
@@ -116,11 +115,27 @@ pub struct EffectQuestion {
     pub transport_until: Option<Timestamp>,
 }
 
+/// Judges a private candidate: its schema, the root it was spliced onto,
+/// the root it would publish and the publication instant.
+pub(crate) type EffectCheck =
+    Arc<dyn Fn(&Schema, &DbRoot, &DbRoot, Timestamp) -> Result<(), Error> + Send + Sync>;
+
+/// A bound question whose line was walked off the writer, still to be
+/// judged against the one commit that publishes with it.
 #[derive(Clone)]
-pub struct EffectFence {
-    pub(crate) question: EffectQuestion,
-    pub(crate) head: worth_id::CommitId,
-    pub(crate) inputs: Vec<crate::EffectInput>,
+pub struct EffectFence(pub(crate) EffectCheck);
+
+impl EffectFence {
+    /// Called after the private splice, before WAL assignment.
+    pub fn check(
+        &self,
+        schema: &Schema,
+        base: &DbRoot,
+        next: &DbRoot,
+        at: Timestamp,
+    ) -> Result<(), Error> {
+        (self.0)(schema, base, next, at)
+    }
 }
 
 /// A gate decision remains valid only for the clock sample it saw.

@@ -4,6 +4,8 @@
 mod answer_line;
 pub use answer_line::{AnswerLine, CheckedPrefix, LineKey};
 mod branch;
+mod effect_line;
+pub use effect_line::EffectEvidence;
 mod recorded;
 mod stored;
 use crate::{commit::Step, DbRoot, Error, ReadView, RowChange, Staged};

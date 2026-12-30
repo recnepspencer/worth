@@ -1,4 +1,5 @@
-//! A family uses the same disclosure link as any other keyed class child.
+//! A part is a witnessed row of its answer: the same witnesses disclose
+//! both, and the answer row alone has standing.
 use crate::attr::Attrs;
 use crate::fields::{constant, position, Field};
 use proc_macro2::TokenStream;
@@ -22,42 +23,6 @@ pub(crate) fn declaration(
     attrs: &mut Attrs,
     fields: &mut [Field],
 ) -> Result<TokenStream> {
-    if let Some(family) = attrs.take("family")? {
-        let part = family.path()?;
-        if [
-            "part_of",
-            "disclosed_with",
-            "owned_by",
-            "principal",
-            "scope",
-            "local_key",
-            "emitted_key",
-            "witnessed",
-        ]
-        .iter()
-        .any(|a| attrs.has(a))
-        {
-            return Err(Error::new(
-                family.span(),
-                "a family answer must be a class root",
-            ));
-        }
-        for field in fields {
-            field.packed = true;
-        }
-        return Ok(quote! {
-            impl ::worth_query_decl::FamilyRoot for #ident {
-                type Permit = ::worth_jobs::PackedPart;
-                const ACTIVE_FIELD: ::worth_query_decl::FieldRef<Self, bool> = Self::ACTIVE.unplaced();
-            }
-            impl ::worth_jobs::FamilyAnswer for #ident {
-                type Part = #part;
-                const MANIFEST_FIELD: ::worth_query_decl::FieldRef<Self, ::worth_jobs::FamilyManifest> = Self::MANIFEST.unplaced();
-                fn manifest(&self) -> &::worth_jobs::FamilyManifest { &self.manifest }
-                fn active(&self) -> bool { self.active }
-            }
-        });
-    }
     let Some(part) = attrs.take("part_of")? else {
         return Ok(TokenStream::new());
     };
@@ -74,7 +39,7 @@ pub(crate) fn declaration(
         if let Some(entry) = attrs.take(incompatible)? {
             return Err(Error::new(
                 entry.span(),
-                "part_of supplies the sole owner and disclosure link",
+                "part_of supplies the sole owner and its disclosure",
             ));
         }
     }
@@ -138,6 +103,7 @@ pub(crate) fn declaration(
             if via.replace(name.clone()).is_some() {
                 return Err(Error::new(name.span(), "a part has exactly one owner"));
             }
+            field.attrs = Attrs::reason("weak_ref", "the answer this part belongs to", name.span());
             quote!(owner)
         } else if let Some(i) = key_fields.iter().position(|k| k == name) {
             if keys.len() == 1 {
@@ -166,11 +132,12 @@ pub(crate) fn declaration(
         .ok_or_else(|| Error::new(part.span(), "a part requires one #[worth(payload)] field"))?;
     let output = quote! {
         const _: fn() = || {
-            fn answer<A: ::worth_jobs::FamilyAnswer<Part = #ident>>() {}
+            fn answer<A: ::worth_query_decl::FamilyAnswer<Part = #ident>>() {}
             answer::<#owner>();
         };
         impl ::worth_query_decl::FamilyPart for #ident {
-            type Permit = ::worth_jobs::PackedPart;
+            type Owner = #owner;
+            type Permit = ::worth_jobs::JobAnswered;
             type Key = (#(#key_types),*);
             type Metadata = (#(#metadata,)*);
             type Payload = #body;
@@ -185,6 +152,6 @@ pub(crate) fn declaration(
             }
         }
     };
-    attrs.disclose_with(part);
+    attrs.witness(part.span());
     Ok(output)
 }

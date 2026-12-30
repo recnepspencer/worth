@@ -176,3 +176,13 @@ impl<T> From<std::sync::PoisonError<T>> for Error {
         worth_relational::Error::Poisoned.into()
     }
 }
+
+/// Why `work` may not go on, if it may not.
+pub(crate) fn check_stop(work: &worth_exec::Work) -> Result<(), Error> {
+    // Every charge checkpoints first. A ceiling already reached
+    // therefore precedes any cancellation observed here.
+    if let Some(stop) = work.exceeded() {
+        return Err(stop.into());
+    }
+    Ok(work.checkpoint()?)
+}

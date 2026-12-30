@@ -1,16 +1,25 @@
 //! Real dispatch, recovery and reviewed publication away from production.
+use super::output_families::{solved, Field, ImportField, Tile};
 use super::staging_world::{feature, request, Import, Staging, BULK};
-use super::world::{attach, Attach, Desk, Render, RenderOutput, Test, LEASE};
+use super::worker_control::Export;
+use super::world::{quoted, Asks, Desk, Quote, Render, Test, LEASE};
 use std::time::Duration;
-use worth_jobs::{Error, JobAuthority, JobDispatch, JobStatus, SignedJobLease, WorthJob};
-use worth_query_decl::{Declares, Effect};
-use worth_query_host::{
-    Ability, BranchId, BranchProtection, Grant, GrantTarget, Rights, Run, MAIN,
+use worth_jobs::{
+    pack_v1, Error, JobAuthority, JobDispatch, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob,
 };
+use worth_query_decl::{Declares, Effect, InlineBytes};
+use worth_query_host::{Ability, BranchId, BranchProtection, Grant, GrantTarget, Rights, MAIN};
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {
-    request::<Render>(s, branch, s.w.workload())?;
-    let (mut worker, rx) = s.worker::<Render>()?;
+    lease_of::<Render>(s, branch)
+}
+
+fn lease_of<J: Asks>(s: &Staging, branch: BranchId) -> Test<SignedJobLease>
+where
+    Desk: Declares<Effect, JobDispatch<J>>,
+{
+    request::<J>(s, branch, s.w.workload())?;
+    let (mut worker, rx) = s.worker::<J>()?;
     worker.drain_due()?;
     Ok(rx.try_recv()?)
 }
@@ -30,8 +39,7 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     let s = s.reopen()?;
     assert!(matches!(s.w.jobs.verify(&first), Err(Error::LeaseRefused)));
     assert!(matches!(
-        s.w.jobs
-            .complete_job::<Render>(token, &RenderOutput { pages: 3 }, |d, o, _| attach(d, o)),
+        s.w.jobs.complete::<Render>(token, &3),
         Err(Error::LeaseRefused)
     ));
     assert_eq!(
@@ -123,7 +131,7 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
     for deleted in [false, true] {
         let s = Staging::new()?;
         let branch = feature(&s)?;
-        let signed = lease(&s, branch)?;
+        let signed = lease_of::<Export>(&s, branch)?;
         let current = if deleted {
             s.session(s.w.people.ana)?.branches().delete("feature")?;
             let replacement = feature(&s)?;
@@ -139,13 +147,17 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
             Err(Error::JobEnded)
         ));
         assert!(matches!(
-            s.w.jobs.upload::<Render>(&token, b"lost"),
+            s.w.jobs
+                .upload::<Export>(&token, &pack_v1(&[(1, b"lost")])?),
             Err(Error::JobEnded)
         ));
-        let result = s.complete::<Render>(&signed, 8);
+        let result = (s.w.jobs).complete_with::<Export>(token, &true, Parts::new(Vec::new()));
         assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
-        assert!(s.pages_on(current)?.is_empty());
-        assert!(s.pages_on(MAIN)?.is_empty());
+        let reader = s.session(s.w.people.reader)?;
+        for branch in [current, MAIN] {
+            reader.branches().switch(branch)?;
+            assert!(solved(&reader)?.is_empty());
+        }
     }
     Ok(())
 }
@@ -157,12 +169,9 @@ fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
     let signed = lease(&s, branch)?;
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
-    ana.try_act::<Attach, _, Error>(Run::Fresh, ana.principal(), None, |d| {
-        attach(d, &RenderOutput { pages: 5 })
-    })?
-    .executed()?;
+    let unrelated = quoted(&ana, Quote::of(5))?;
     ana.history().undo(&ana.branch_head()?)?;
-    assert!(s.pages_on(branch)?.is_empty());
+    assert!(!ana.pin()?.exists(unrelated)?);
     s.complete::<Render>(&signed, 6)?;
     assert_eq!(s.pages_on(branch)?, [6]);
     Ok(())
@@ -227,8 +236,8 @@ fn an_intake_can_land_only_on_its_recorded_feature_under_current_protection() ->
 fn deleted_job(issued: bool) -> Test {
     let s = Staging::new()?;
     let branch = feature(&s)?;
-    let job = request::<Render>(&s, branch, s.w.workload())?;
-    let (mut worker, rx) = s.worker::<Render>()?;
+    let job = request::<Export>(&s, branch, s.w.workload())?;
+    let (mut worker, rx) = s.worker::<Export>()?;
     let id =
         s.w.home
             .effects()
@@ -249,7 +258,8 @@ fn deleted_job(issued: bool) -> Test {
             Err(Error::JobEnded)
         ));
         assert!(matches!(
-            s.w.jobs.upload::<Render>(&token, b"withdrawn"),
+            s.w.jobs
+                .upload::<Export>(&token, &pack_v1(&[(1, b"withdrawn")])?),
             Err(Error::JobEnded)
         ));
     }
@@ -332,68 +342,56 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
 }
 
 #[test]
-fn feature_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+fn a_feature_completion_keeps_its_parts_but_no_upload_of_an_attempt_before_it() -> Test {
     let s = Staging::new()?;
     let branch = feature(&s)?;
-    let signed = lease(&s, branch)?;
-    check_ticket_retirement::<Render>(&s, signed, Some(branch))
+    let signed = lease_of::<Export>(&s, branch)?;
+    check_ticket_retirement::<Export>(&s, signed, Some(branch))
 }
 
 #[test]
-fn intake_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+fn an_intake_completion_keeps_its_parts_but_no_upload_of_an_attempt_before_it() -> Test {
     let s = Staging::new()?;
-    let signed = s.imported::<Import>(&[1])?.remove(0);
-    check_ticket_retirement::<Import>(&s, signed, None)
+    let signed = s.imported::<ImportField>(&[1])?.remove(0);
+    check_ticket_retirement::<ImportField>(&s, signed, None)
 }
 
-fn check_ticket_retirement<J: WorthJob<Output = RenderOutput>>(
+fn check_ticket_retirement<J: WorthJob<Answer = Field>>(
     s: &Staging,
     signed: SignedJobLease,
     feature: Option<BranchId>,
 ) -> Test
 where
-    Desk: Declares<Effect, JobDispatch<J>> + Declares<worth_query_decl::Action, J::Admit>,
-    J::Admit: worth_query_decl::Writes<worth_jobs::JobRun>
-        + worth_query_decl::Writes<super::worker_control::Artifact>
-        + worth_query_decl::WritesField<
-            super::worker_control::Artifact,
-            { super::worker_control::Artifact::DATA.position() },
-        >,
+    Desk: Declares<Effect, JobDispatch<J>>,
 {
-    use super::worker_control::Artifact;
-    use super::world::SCOPE;
-    use std::io::Read;
-    use worth_query_host::ReclaimLimits;
-
     let jobs = &s.w.jobs;
     let token = jobs.verify(&signed)?;
-    jobs.upload::<J>(&token, b"lost reply")?;
-    let (blob, _) = jobs.upload::<J>(&token, b"chosen result")?;
-    let mut row = None;
-    let receipt = jobs.complete_job::<J>(token, &RenderOutput { pages: 1 }, |d, _, tickets| {
-        let id = d.in_scope(SCOPE).insert(Artifact { data: None })?;
-        d.attach_blob(id, Artifact::DATA, tickets.resolve(blob)?)?;
-        row = Some(id);
-        Ok(())
-    })?;
+    let job = token.job();
+    jobs.upload::<J>(&token, &pack_v1(&[(9, b"lost reply")])?)?;
+    let (mut worker, reissued) = s.worker::<J>()?;
+    s.w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
+    let token = jobs.verify(&reissued.try_recv()?)?;
+    let chosen = Parts::<Field>::pack(&[
+        (1, InlineBytes::new(b"chosen")?),
+        (2, InlineBytes::new(b"result")?),
+    ])?;
+    let (blob, _) = jobs.upload::<J>(&token, &chosen)?;
+    let receipt = jobs.complete_with::<J>(token, &true, Parts::new(vec![blob]))?;
     let branch = match (feature, receipt.intake) {
         (Some(origin), None) if receipt.origin == origin => origin,
         (None, Some(intake)) if intake != MAIN => intake,
         _ => return Err("unexpected result branch".into()),
     };
-    let reclaimed =
-        s.w.home
-            .storage()
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-    assert_eq!(reclaimed.chunks_removed, 1);
+    let storage = s.w.home.storage();
+    storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(storage.scrub_step(8)?.chunks_checked, 2);
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(branch)?;
-    let mut data = Vec::new();
-    reader
-        .blobs()
-        .open(row.ok_or("missing row")?, Artifact::DATA)?
-        .ok_or("missing attachment")?
-        .read_to_end(&mut data)?;
-    assert_eq!(data, b"chosen result");
+    let [field] = solved(&reader)?[..] else {
+        return Err("one solved field".into());
+    };
+    let pin = reader.pin()?;
+    assert_eq!(pin.part::<Tile>(field, 1)?.as_bytes(), b"chosen");
+    assert_eq!(pin.part::<Tile>(field, 2)?.as_bytes(), b"result");
     Ok(())
 }

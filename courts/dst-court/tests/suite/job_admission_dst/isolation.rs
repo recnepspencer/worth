@@ -1,61 +1,7 @@
-//! Short seeded schedules isolate custody and branch observations from
-//! unrelated writes and background collection in the larger matrix.
+//! Short seeded schedules isolate branch observations from unrelated
+//! writes and background collection in the larger matrix.
 use super::*;
-use worth_query_host::{Ability, Grant, ReclaimLimits, Rights};
-
-#[test]
-fn abandoned_uploads_are_collectable_after_refusal_expiry_or_cancellation() {
-    for seed in 1..=18 {
-        let mut rng = Rng::new(seed);
-        let mut w = World::create();
-        w.request(Kind::Workload);
-        pump(&mut w, 1);
-        let jobs = w.live().jobs.clone();
-        let lease = jobs.verify(&w.leases[0].lease).expect("issued");
-        let count = 1 + rng.below(6);
-        for i in 0..count {
-            jobs.upload::<Render>(&lease, &i.to_le_bytes())
-                .expect("upload");
-            pump(&mut w, rng.below(1_000_000) as i64);
-        }
-        let storage = jobs.home().storage();
-        storage
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
-            .expect("collect");
-        assert_eq!(storage.scrub_step(10).expect("scrub").chunks_checked, count);
-        match seed % 3 {
-            0 => {
-                w.deactivate(Who::Robot);
-                complete(&mut w, 0, 1);
-                assert_eq!(w.jobs[0].state, State::Refused);
-            }
-            1 => {
-                pump(&mut w, LEASE + RETRY_CAP + rng.below(10_000_000) as i64);
-                assert!(w.jobs[0].attempt > 1);
-                complete(&mut w, 0, 1);
-            }
-            _ => {
-                jobs.cancel(w.people.clerk, lease.job()).expect("cancel");
-                complete_cancelled(&jobs, lease);
-            }
-        }
-        storage
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
-            .expect("release");
-        assert_eq!(
-            storage.scrub_step(10).expect("scrub").chunks_checked,
-            0,
-            "seed {seed}"
-        );
-        assert_eq!(w.renderings(), 0);
-    }
-}
-
-fn complete_cancelled(jobs: &worth_jobs::JobHost<world::Desk>, lease: worth_jobs::JobLeaseToken) {
-    let result =
-        jobs.complete_job::<Render>(lease, &RenderOutput { pages: 1 }, |d, o, _| attach(d, o));
-    assert!(matches!(result, Err(Error::JobEnded)));
-}
+use worth_query_host::{Ability, Grant, Rights};
 
 #[test]
 fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
@@ -93,8 +39,7 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
             feature
         );
         let pages = 1 + rng.below(50) as u32;
-        jobs.complete_job::<Render>(token, &RenderOutput { pages }, |d, o, _| attach(d, o))
-            .expect("admit");
+        jobs.complete::<Render>(token, &pages).expect("admit");
         assert_eq!(w.renderings_on(feature), [pages]);
         assert_eq!(w.renderings(), 0);
         assert_eq!(clerk.durable_branch_head().expect("unchanged"), before);
