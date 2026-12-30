@@ -3,8 +3,8 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, FormulaField, Relation, WorthEntity,
-    WorthOwned, WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
+    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, FormulaField, Relation,
+    UnboundRelation, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -276,7 +276,7 @@ impl<P, A> Draft<'_, P, A> {
     /// relation, whose edges are written through their rows
     /// ([`Draft::relate_identified`]).
     #[inline]
-    pub fn relate<R: WorthRelation>(
+    pub fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -293,7 +293,7 @@ impl<P, A> Draft<'_, P, A> {
     /// relation, whose edges leave with their rows
     /// ([`Draft::unrelate_identified`]).
     #[inline]
-    pub fn unrelate<R: WorthRelation>(
+    pub fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -542,7 +542,7 @@ impl crate::write::DraftCore<'_> {
         self.field_stage().delete(id)
     }
 
-    pub(super) fn relate<R: WorthRelation>(
+    pub(super) fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -550,7 +550,7 @@ impl crate::write::DraftCore<'_> {
         self.field_stage().relate::<R>(from, to)
     }
 
-    pub(super) fn unrelate<R: WorthRelation>(
+    pub(super) fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,

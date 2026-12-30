@@ -42,13 +42,7 @@ fn open_tasks(disk: &RamDisk, runs: Runs) -> Home<Tasks> {
     .produce_rows::<Price, Task>(move |r, id, rows| {
         runs.lock().unwrap().push(id);
         let value = r.field(id, Task::VALUE)?;
-        rows.put(
-            b"slot",
-            Marker {
-                track: r.field(id, Task::TRACK)?,
-                time: value as i64,
-            },
-        )?;
+        rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
         let mut result = vec![r.rank()?.unwrap(), value];
         if value == 1 {
             let parent = r.field(id, Task::BOOKING)?;

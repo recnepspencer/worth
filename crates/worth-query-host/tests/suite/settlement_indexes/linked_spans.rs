@@ -30,9 +30,8 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             let start = r.field(id, Booking::START)?;
             let label = start as u64;
             let span = rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: r.field(id, Booking::END)?,
                     label,
@@ -127,9 +126,8 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             let track = r.field(id, Booking::TRACK)?;
             let label = r.field(id, Booking::POSITION)?;
             let span = rows.put(
-                b"span",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start: r.field(id, Booking::START)?,
                     end: r.field(id, Booking::END)?,
                     label,

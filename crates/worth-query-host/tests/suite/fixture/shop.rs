@@ -4,7 +4,7 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy, Relation,
-    WorthAbilities, WorthAction, WorthRelation, WorthSchema, Writes,
+    UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
@@ -167,7 +167,7 @@ pub fn relate<R>(
     part: EntityRef<CatalogPart>,
 ) -> Result<(), Error>
 where
-    R: WorthRelation<From = WorkOrder, To = CatalogPart>,
+    R: UnboundRelation<From = WorkOrder, To = CatalogPart>,
     Shop: Declares<Relation, R>,
     Plan: Writes<R>,
 {

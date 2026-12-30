@@ -55,10 +55,8 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
             Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty()))
         })
         .produce_rows::<Layout, Member>(|r, id, rows| {
-            let frame = r.field(id, Member::FRAME)?;
             let plan = r.field(id, Member::PLAN)?;
-            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| Stud {
-                frame,
+            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
                 length,
             })?;

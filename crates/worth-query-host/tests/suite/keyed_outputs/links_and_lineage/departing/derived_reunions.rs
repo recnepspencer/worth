@@ -10,9 +10,11 @@ pub struct Input {
     pub right: u64,
 }
 #[derive(WorthSchema)]
-#[worth(entity = "demo.piece")]
+#[worth(entity = "demo.piece", disclosed_with=Input, via=input, local_key=PlanKey)]
 pub struct Piece {
     pub number: u64,
+
+    pub input: worth_query_decl::EntityRef<Input>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -41,10 +43,12 @@ pub struct Required;
 pub struct Pieces;
 
 #[derive(WorthSchema)]
-#[worth(entity = "demo.posting")]
+#[worth(entity = "demo.posting", disclosed_with=Input, via=input, local_key=PlanKey)]
 pub struct Posting {
     pub split: bool,
     pub value: u64,
+
+    pub input: worth_query_decl::EntityRef<Input>,
 }
 #[derive(WorthProducer)]
 #[worth(producer="demo.post", evaluation=fresh, output=bool, reads(Input), required, emits(Posting))]
@@ -74,7 +78,7 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
             } else {
                 30
             };
-            rows.put(b"post", Posting { split, value })?;
+            rows.put(PlanKey::word("post"), NewPosting { split, value })?;
             Ok(split)
         })
         .produce_terminal_rows::<Partition, Posting>(1, move |r, id, rows| {
@@ -84,32 +88,41 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
             let old = r.departing::<Piece>()?;
             match (split, old.as_slice()) {
                 (false, []) => {
-                    let whole = rows.put(b"whole", Piece { number: value })?;
-                    rows.name(whole, NamePlan::renewable_birth::<Names>(b"root"))?;
+                    let whole = rows.put(PlanKey::word("whole"), NewPiece { number: value })?;
+                    rows.name(
+                        whole,
+                        NamePlan::renewable_birth::<Names>(&PlanKey::word("root")),
+                    )?;
                 }
                 (false, [a, b]) => {
-                    let joined = rows.put(b"joined", Piece { number: value })?;
-                    rows.name(joined, NamePlan::merge(&[a.key(), b.key()]))?;
+                    let joined = rows.put(PlanKey::word("joined"), NewPiece { number: value })?;
+                    rows.name(joined, NamePlan::merge(&[*a.key(), *b.key()]))?;
                 }
                 (true, [parent]) => {
                     for index in 1u64..=2 {
-                        let mut key = index.to_be_bytes().to_vec();
-                        key.extend(parent.key());
+                        let key = PlanKey {
+                            group: parent.key().index,
+                            index,
+                        };
                         let piece = rows.put(
-                            &key,
-                            Piece {
+                            key,
+                            NewPiece {
                                 number: index + value,
                             },
                         )?;
                         rows.name(
                             piece,
-                            NamePlan::split::<Names, _>(parent.key(), Role::Member, Side { index }),
+                            NamePlan::split::<Names, _>(
+                                *parent.key(),
+                                Role::Member,
+                                Side { index },
+                            ),
                         )?;
                     }
                 }
                 _ => {
                     for p in old {
-                        rows.put(p.key(), Piece { number: value })?;
+                        rows.put(*p.key(), NewPiece { number: value })?;
                     }
                 }
             }

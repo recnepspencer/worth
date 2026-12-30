@@ -396,3 +396,35 @@ pub fn guarded_home() -> Home<Cad> {
         .single_use();
     open_on(RamMedia::new(&RamDisk::new()), config().fresh_auth(policy))
 }
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key="fixture.ordinal",version=1,life=owner)]
+pub struct Ordinal(pub i64);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key="fixture.plankey",version=1,life=owner)]
+pub struct PlanKey {
+    pub group: u64,
+    pub index: u64,
+}
+
+impl PlanKey {
+    pub fn number(index: u64) -> Self {
+        Self { group: 0, index }
+    }
+    /// Test plans use short, case-sensitive identifiers. Assign an ordinal
+    /// to each word of the grammar, including its length.
+    pub fn word(word: &str) -> Self {
+        let ordinal = word.chars().fold(1u128, |prefix, c| {
+            assert!(c.is_ascii_graphic());
+            prefix
+                .checked_mul(96)
+                .unwrap()
+                .checked_add(u128::from(u32::from(c) - 32))
+                .unwrap()
+        });
+        Self {
+            group: u64::try_from(ordinal >> 64).unwrap() + 1,
+            index: u64::try_from(ordinal & u128::from(u64::MAX)).unwrap(),
+        }
+    }
+}

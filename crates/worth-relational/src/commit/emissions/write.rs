@@ -152,6 +152,11 @@ impl Context {
                             if aspect != PRESENCE
                                 && !fields.contains_key(&aspect.get())
                                 && !tx.schema.produces(aspect)
+                                && !tx
+                                    .schema
+                                    .links(child.table())
+                                    .iter()
+                                    .any(|(_, field, _)| *field == aspect)
                             {
                                 tx.note_endpoints(aspect);
                                 let pair = (Some(&before), None);

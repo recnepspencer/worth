@@ -68,6 +68,7 @@ impl WorthRow for MisplacedTask {
 }
 
 impl WorthEntity for MisplacedTask {
+    type Origin = worth_query_decl::Authored;
     const ENTITY: EntityDecl =
         EntityDecl::new("plan.task", TableId::new(9_999), 1, RowScope::Branch);
     type View = ();

@@ -5,6 +5,7 @@
 //! an unranked scalar derives from the board alone, which settles for the
 //! writer waiting on it although the writer's names are still to settle.
 use super::fixture::{config, principal, OWNER};
+use crate::suite::fixture::Ordinal;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
@@ -12,8 +13,8 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Emit, EntityName, Error, Home, NamePlan, NameSelection, ProducerReads, RamDisk,
-    RamMedia, ResolvedName, Run, Session, Unproduced,
+    Acted, EntityName, Error, Home, NamePlan, NameSelection, ProducerReads, RamDisk, RamMedia,
+    ResolvedName, Run, Session, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -23,14 +24,14 @@ pub struct Board {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "seesaw.left_peg", disclosed_with = Board)]
+#[worth(entity = "seesaw.left_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct LeftPeg {
     pub board: EntityRef<Board>,
     pub height: u64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "seesaw.right_peg", disclosed_with = Board)]
+#[worth(entity = "seesaw.right_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct RightPeg {
     pub board: EntityRef<Board>,
 }
@@ -130,15 +131,15 @@ fn open(watch: &Arc<Watch>) -> Home<Seesaw> {
         .produce_rows::<Lift, Board>(move |r, board, rows| {
             let height = r.produced::<Height, _>(board)?.unwrap_or_default();
             if left.tilted_on(r, board, 1)? != Some(true) {
-                let peg = rows.put(b"peg", LeftPeg { board, height })?;
-                rows.name(peg, NamePlan::birth::<LeftNames>(b"left"))?;
+                let peg = rows.put(Ordinal(0), NewLeftPeg { height })?;
+                rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             }
             Ok(0)
         })
         .produce_rows::<Follow, Board>(move |r, board, rows| {
             if right.tilted_on(r, board, 0)? != Some(false) {
-                let peg = rows.put(b"peg", RightPeg { board })?;
-                rows.name(peg, NamePlan::birth::<RightNames>(b"right"))?;
+                let peg = rows.put(Ordinal(0), NewRightPeg {})?;
+                rows.name(peg, NamePlan::birth::<RightNames>(&Ordinal(1)))?;
             }
             Ok(0)
         })

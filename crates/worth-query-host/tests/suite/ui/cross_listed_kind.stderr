@@ -1,7 +1,7 @@
 error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
-  --> tests/suite/ui/cross_listed_kind.rs:44:35
+  --> tests/suite/ui/cross_listed_kind.rs:45:35
    |
-44 |     let _ = snapshot.view::<Note>(id);
+45 |     let _ = snapshot.view::<Note>(id);
    |                      ----         ^^ not declared as `worth_query_decl::Entity` by this scope
    |                      |
    |                      required by a bound introduced by this call
@@ -9,13 +9,13 @@ error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
    = note: list `Note` as `worth_query_decl::Entity` directly or include its part
 help: the trait `ListedIn<Board, worth_query_decl::Entity>` is not implemented for `Note`
       but trait `ListedIn<Board, worth_query_decl::Action>` is implemented for it
-  --> tests/suite/ui/cross_listed_kind.rs:31:1
+  --> tests/suite/ui/cross_listed_kind.rs:32:1
    |
-31 | / worth_program! {
-32 | |     pub struct Board;
-33 | |     name: "fence.board",
-34 | |     entities: [Posted],
-35 | |     actions: [Note],
+32 | / worth_program! {
+33 | |     pub struct Board;
+34 | |     name: "fence.board",
+35 | |     entities: [Posted],
+36 | |     actions: [Note],
    | |__________________^
    = help: for that trait implementation, expected `worth_query_decl::Action`, found `worth_query_decl::Entity`
    = note: required for `Board` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Note>`
