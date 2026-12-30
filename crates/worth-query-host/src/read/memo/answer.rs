@@ -82,6 +82,28 @@ impl Observation {
     }
 }
 
+/// Inspect a rehydrated line from where this reader's last finished walk
+/// of it ended. A refused walk keeps nothing new.
+fn inspect_onward(
+    pinned: &super::Pinned,
+    view: &ReadView,
+    line: &mut AnswerLine,
+    work: &Work,
+) -> Result<StandingVerdict, Error> {
+    let memo = &pinned.core.memo;
+    let key = view.line_key(line)?;
+    if let Some(prefix) = memo.lock()?.checked(&key) {
+        line.resume(prefix);
+    }
+    let verdict = super::answer_line::inspect(pinned, view, line, work)?;
+    if verdict != StandingVerdict::ForeignLine
+        && let Some(prefix) = line.checked()
+    {
+        memo.lock()?.keep_checked(prefix);
+    }
+    Ok(verdict)
+}
+
 impl<P> PinnedSnapshot<P> {
     pub(crate) fn observe_question<A: WorthAnswer>(
         &self,
@@ -225,28 +247,24 @@ impl<P> PinnedSnapshot<P> {
                 decode_atomic(until)?,
             );
             let pin = std::marker::PhantomData;
-            Ok(
-                match super::answer_line::inspect(pinned, view, &mut line, work)? {
-                    StandingVerdict::ForeignLine => None,
-                    StandingVerdict::Expired => Some(Standing::Expired {
-                        at: line.deadline().ok_or_else(corrupt)?,
-                    }),
-                    StandingVerdict::Retired => Some(Standing::Retired(RetiredAnswer {
-                        value: decode_atomic(value)?,
+            Ok(match inspect_onward(pinned, view, &mut line, work)? {
+                StandingVerdict::ForeignLine => None,
+                StandingVerdict::Expired => Some(Standing::Expired {
+                    at: line.deadline().ok_or_else(corrupt)?,
+                }),
+                StandingVerdict::Retired => Some(Standing::Retired(RetiredAnswer {
+                    value: decode_atomic(value)?,
+                    pin,
+                })),
+                StandingVerdict::Current => Some(match decode_atomic::<Option<A::Value>>(value)? {
+                    Some(value) => Standing::Current(CurrentAnswer {
+                        value,
+                        line: Box::new(line),
                         pin,
-                    })),
-                    StandingVerdict::Current => {
-                        Some(match decode_atomic::<Option<A::Value>>(value)? {
-                            Some(value) => Standing::Current(CurrentAnswer {
-                                value,
-                                line: Box::new(line),
-                                pin,
-                            }),
-                            None => Standing::Open,
-                        })
-                    }
-                },
-            )
+                    }),
+                    None => Standing::Open,
+                }),
+            })
         })
     }
 }

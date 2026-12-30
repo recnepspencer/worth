@@ -3110,6 +3110,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `Open` by returning `None`. A changed input yields `Retired` with explicit
   `historical()` access, and a reached deadline yields `Expired { at }`.
   Use `draft.rely_on(row)?` to take a current value into another action.
+  Reading a row again, or relying on it, walks only the commits since the same
+  reader last read it. Each row read holds one entry of the memo budget. An
+  evicted entry, a changed grant, a pin behind the last one read or a
+  restart costs one full walk from the ask. A question that reads witnessed
+  rows, names or settled pages is walked in full after every commit, since
+  the head can change who may see what older commits held.
   The seal rejects a draft that changes the inputs of an ask or reliance.
   The ordinary row view exposes only the subject.
 - **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`

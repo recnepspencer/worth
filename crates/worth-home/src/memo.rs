@@ -278,8 +278,9 @@ pub struct ReadingStats {
     pub admitted: u64,
     pub not_admitted: u64,
     pub nodes: usize,
-    /// Readings charged to the budget but not resident: those awaiting their
-    /// release, and those a released preview keeps for its landing.
+    /// Charged to the budget but not resident: readings awaiting their
+    /// release, those a released preview keeps for its landing, and how far
+    /// each stored answer was checked.
     pub staged: usize,
     pub read_units: usize,
     /// Encoded payload bytes charged to staged and resident answers.

@@ -17,12 +17,30 @@ use worth_value::{encode_column, Timestamp, Value};
 type Cell = (EntityId, SchemaAspectId);
 type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
 
-#[derive(Clone)]
-struct Checked {
+/// One line as one reader is shown it under one authority. A prefix
+/// checked under another key says nothing about this one.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LineKey {
+    evidence: Cell,
+    asked_on: CommitId,
+    reader: Reader,
+    fence: Fence,
+}
+
+/// What a finished walk found from the asking write through one commit.
+/// It opens only the line it names, so its keeper decides nothing.
+#[derive(Clone, Copy)]
+pub struct CheckedPrefix {
+    line: LineKey,
     asking: Stamp,
     through: CommitId,
-    fence: Fence,
     retired: bool,
+}
+
+impl CheckedPrefix {
+    pub fn line(&self) -> LineKey {
+        self.line
+    }
 }
 
 /// The immutable question and at most one expendable checked prefix.
@@ -36,8 +54,9 @@ pub struct AnswerLine {
     evidence: Cell,
     reads: Arc<RecordedReads>,
     whole_relation: bool,
+    follows_head: bool,
     deadline: Option<Timestamp>,
-    checked: Option<Checked>,
+    checked: Option<CheckedPrefix>,
 }
 
 impl AnswerLine {
@@ -96,6 +115,18 @@ impl AnswerLine {
     pub fn evict(&mut self) {
         self.checked = None;
     }
+
+    /// What the last finished inspection checked, for another handle on
+    /// the same line to [`Self::resume`].
+    pub fn checked(&self) -> Option<CheckedPrefix> {
+        self.checked
+    }
+
+    /// Start the next inspection where `prefix` ends. One of another line,
+    /// reader or authority is passed over, and the line walked in full.
+    pub fn resume(&mut self, prefix: CheckedPrefix) {
+        self.checked = Some(prefix);
+    }
 }
 
 impl ReadView {
@@ -138,10 +169,26 @@ impl ReadView {
                 .reads()
                 .iter()
                 .any(|read| matches!(read, RecordedRead::Relation { .. })),
+            follows_head: reads.follow_head(&self.schema),
             reads,
             deadline,
             checked: None,
         }
+    }
+
+    /// Names `line` as this view discloses it. The head itself belongs to
+    /// the name only where it can change how an older commit reads.
+    pub fn line_key(&self, line: &AnswerLine) -> Result<LineKey, Error> {
+        Ok(LineKey {
+            evidence: line.evidence,
+            asked_on: line.asked_on,
+            reader: self.audience().into(),
+            fence: (
+                self.branch(),
+                self.posture()?,
+                line.follows_head.then_some(self.head.id),
+            ),
+        })
     }
 
     /// Check the exact retained line. Home supplies its authority clock and
@@ -163,24 +210,20 @@ impl ReadView {
             return Err(Error::ForeignView.into());
         }
         self.require_on_branch(worth_authz::Ability::Read)?;
-        let fence = (
-            self.branch(),
-            self.posture()?,
-            self.settles_rows().then_some(self.head.id),
-        );
+        let key = self.line_key(line)?;
         let mut retired = None;
         if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)?
             && line.matches_stamp(&cell)?
         {
-            retired = self.walk_answer(line, &cell, fence, work, &mut unchanged)?;
+            retired = self.walk_answer(line, &cell, key, work, &mut unchanged)?;
         }
         work.checkpoint().map_err(Error::from)?;
         let sample = now()?.unix_micros();
         if let Some((retired, asking)) = retired {
-            line.checked = Some(Checked {
+            line.checked = Some(CheckedPrefix {
+                line: key,
                 through: self.commit(),
                 asking,
-                fence,
                 retired,
             });
         }
@@ -196,7 +239,7 @@ impl ReadView {
         &self,
         line: &AnswerLine,
         cell: &StoredCell,
-        fence: Fence,
+        key: LineKey,
         work: &Work,
         unchanged: &mut impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
     ) -> Result<Option<(bool, Stamp)>, E> {
@@ -207,7 +250,7 @@ impl ReadView {
             work.charge(1, ChargedBytes::ZERO).map_err(Error::from)?;
             if let Some(check) = &line.checked
                 && let Some(joined) = checked_prefix(
-                    id == check.through && fence == check.fence,
+                    id == check.through && key == check.line,
                     check.retired,
                     retired,
                 )

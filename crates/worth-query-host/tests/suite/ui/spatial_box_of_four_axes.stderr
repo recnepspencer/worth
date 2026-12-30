@@ -15,7 +15,7 @@ note: erroneous constant encountered
   |                                                            ^^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/answer_area.rs:3:10
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:3:10
   |
 3 | #[derive(WorthSchema)]
   |          ^^^^^^^^^^^
@@ -47,13 +47,13 @@ note: erroneous constant encountered
   |                                                                                  ^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/answer_area.rs:8:85
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:8:85
   |
 8 | #[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Lot), memo(Lot::AREA))]
   |                                                                                     ^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/answer_area.rs:7:10
+ --> tests/suite/ui/spatial_box_of_four_axes.rs:7:10
   |
 7 | #[derive(WorthProducer)]
   |          ^^^^^^^^^^^^^

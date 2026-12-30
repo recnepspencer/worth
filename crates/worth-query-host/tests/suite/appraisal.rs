@@ -1,16 +1,18 @@
 //! An appraisal is read back by row id alone. Nothing keeps the producer,
 //! its cached output, the asking pin or a line handle alive.
+mod reuse;
+
 use super::fixture::{
     clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, SpatialBox,
-    WorthAction, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthAction, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, AnswerQuestion, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft,
     Error, GrantTarget, Home, HomeConfig, HomeId, IndexProbe, PinnedSnapshot, RamDisk, RamMedia,
-    RecoveryLimits, Run, Session, Standing, Timestamp, MAIN,
+    Reading, RecoveryLimits, Run, Session, Standing, Timestamp, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -81,17 +83,58 @@ pub struct Survey {
     pub value: Option<u64>,
 }
 
+/// Disclosed by the offices it names, so a move of one can hide it.
+#[derive(WorthSchema)]
+#[worth(entity = "bank.filing", witnessed)]
+pub struct Filing {
+    number: u64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "bank.filings", from = Filing, public, order_by(number))]
+pub struct Filings;
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.filed", evaluation = fresh, output = u64, reads(Property, Filing), memo(Filing::NUMBER))]
+pub struct Filed;
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.search", answers = Filed)]
+pub struct Search {
+    pub property: EntityRef<Property>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Filed>,
+    #[worth(answer)]
+    pub value: Option<u64>,
+}
+
+/// Asks [`Price`] and reads nothing itself.
+#[derive(WorthProducer)]
+#[worth(producer = "bank.quote", evaluation = fresh, output = u64, reads(Property), memo(Property::SIZE))]
+pub struct Quote;
+
+#[derive(WorthSchema)]
+#[worth(entity = "bank.offer", answers = Quote)]
+pub struct Offer {
+    pub property: EntityRef<Property>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Quote>,
+    #[worth(answer)]
+    pub value: Option<u64>,
+}
+
 #[derive(WorthAction)]
 #[worth(
     action = "bank.edit",
-    writes(Property, Appraisal, Nearby, Survey, Office)
+    writes(Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer)
 )]
 pub struct Edit {}
 
 worth_program! {
     pub struct Bank;
-    name: "bank", entities: [Property, Appraisal, Nearby, Survey, Office], relations: [Neighbor],
-    indexes: [Areas], actions: [Edit], producers: [Price, Count, District],
+    name: "bank", entities: [Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer],
+    relations: [Neighbor], indexes: [Areas], actions: [Edit], queries: [Filings],
+    producers: [Price, Count, District, Filed, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -125,6 +168,22 @@ impl AnswerQuestion<Bank> for District {
     }
 }
 
+impl AnswerQuestion<Bank> for Filed {
+    type Subject = Property;
+    fn evaluate(r: &Confined<'_, Bank>, _: Lot) -> Result<u64, Error> {
+        Ok(r.query_all(Filings)?.len() as u64)
+    }
+}
+
+impl AnswerQuestion<Bank> for Quote {
+    type Subject = Property;
+    fn evaluate(r: &Confined<'_, Bank>, lot: Lot) -> Result<u64, Error> {
+        r.produce::<Price, _, _>(Reading::for_rows(b"price", &[lot.id()]), |r| {
+            Price::evaluate(r, lot)
+        })
+    }
+}
+
 fn area(x: f64) -> SpatialBox<2> {
     SpatialBox::new([x; 2], [x + 1.; 2]).unwrap()
 }
@@ -146,7 +205,11 @@ fn world_at(
     disk: &RamDisk,
     time: std::sync::Arc<worth_query_host::ManualClock>,
 ) -> (Home<Bank>, Session<Bank>, Lot) {
-    let home = Home::open(RamMedia::new(disk), config_at(time)).unwrap().0;
+    world_with(disk, config_at(time))
+}
+
+fn world_with(disk: &RamDisk, config: HomeConfig) -> (Home<Bank>, Session<Bank>, Lot) {
+    let home = Home::open(RamMedia::new(disk), config).unwrap().0;
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
     let lot = s
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.insert(property()))
