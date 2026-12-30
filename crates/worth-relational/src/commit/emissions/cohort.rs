@@ -28,6 +28,8 @@ pub(in crate::commit) struct Cohort {
     ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
     pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
+    /// A sibling may refill a released key, but the keeper moves with its writer.
+    pub(super) keepers: BTreeSet<EntityId>,
     refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Error>,
 }
 
@@ -336,6 +338,19 @@ impl Cohort {
                     names.depart(tx, writer, local, child)?;
                 }
             }
+            // Writers can refill one another's vacated keys. Reserve all
+            // departing keepers before any writer starts claiming rows.
+            for (local, plan) in batch.rows.names.iter() {
+                if index.is_multiple_of(1024) {
+                    work.checkpoint()?;
+                }
+                index += 1;
+                if let Some(prior) = super::names::keeper_slot(local, plan)
+                    && let Some(child) = names.departing_keeper(writer, batch.owner, &prior)
+                {
+                    self.keepers.insert(child);
+                }
+            }
         }
         Ok(true)
     }
@@ -450,6 +465,7 @@ impl Pending {
             materialize(tx, decl, writer.entity(), batch.at, &batch.rows, self)?;
             outputs.push((writer.entity(), batch.at, writer.aspect(), batch.output));
         }
+        self.cohort.keepers.clear();
         erase_unclaimed(tx, self)?;
         self.settle(tx, boundary)?;
         self.cohort.take_claims(tx)?;

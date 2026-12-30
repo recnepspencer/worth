@@ -328,6 +328,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "else if unclaimed {", "else if unclaimed && provisional {"),
     ("cohort close: admit a standing holder", "relational", "cohort_close.rs",
      "duplicate || matches!(prior_replacing, Some(false))", "duplicate"),
+    ("cohort close: sibling steals a reserved keeper", "relational", "cohort_close.rs",
+     "body { withdrawn && !keeper_reserved }", "body { withdrawn }"),
     ("cohort close: forget earlier work", "relational", "cohort_close.rs",
      "if precedes(a, b) { a } else { b }", "if precedes(a, b) { b } else { a }"),
     ("relational: permit two holders", "relational", "reference.rs",

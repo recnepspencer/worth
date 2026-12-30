@@ -56,6 +56,16 @@ verus_fn! {
     body { duplicate || matches!(prior_replacing, Some(false)) }
 }
 
+verus_fn! {
+    /// Siblings can inherit a vacant slot's row only if its writer released the identity too.
+    pub(crate) fn sibling_handoff(withdrawn: bool, keeper_reserved: bool) -> (take: bool);
+    ensures {
+        take <==> withdrawn && !keeper_reserved,
+        keeper_reserved ==> !take,
+    }
+    body { withdrawn && !keeper_reserved }
+}
+
 verus_items! {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub(crate) enum CloseStep { Resume, Sweep, Done }

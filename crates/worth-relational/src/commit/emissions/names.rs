@@ -29,6 +29,14 @@ pub(super) fn birth_name(spec: &NameSpec) -> PersistentNameId {
     grammar_of(OfEntity::TAG, spec).mint()
 }
 
+/// A keeper-only rename moves the holder itself to the new key.
+pub(super) fn keeper_slot<B>(local: &Local, plan: &PlannedName<B>) -> Option<Local> {
+    let PlannedName::MergeKeeping(key, absorbed) = plan else {
+        return None;
+    };
+    absorbed.is_empty().then(|| (local.0, key.clone()))
+}
+
 /// A split needs at least two sides with pairwise distinct labels.
 pub(super) fn complete_split<'a>(mut sides: impl ExactSizeIterator<Item = &'a SplitKey>) -> bool {
     let mut labels = BTreeSet::new();

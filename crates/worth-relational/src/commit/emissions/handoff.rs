@@ -112,6 +112,16 @@ impl Pending {
         rows.get(&subject).filter(|id| self.withdrawn(id)).copied()
     }
 
+    pub(super) fn departing_keeper(
+        &self,
+        writer: RowKey,
+        owner: EntityId,
+        prior: &Local,
+    ) -> Option<EntityId> {
+        let pool = self.pools.get(&(writer.aspect(), owner))?;
+        self.unclaimed_slot(pool.departing.get(prior)?, writer.entity())
+    }
+
     /// The unclaimed row that last left the slot `local` of `writer`, if it
     /// may settle under `plan`: the slot was empty for some waves only.
     pub(super) fn left(
@@ -134,7 +144,12 @@ impl Pending {
             if !prior.contains_key(&writer.entity())
                 && tx.schema.address(worth_id::TableId::new(local.0)).is_some()
             {
-                prior.values().find(|id| self.withdrawn(id)).copied()
+                prior.values().copied().find(|id| {
+                    crate::kernel::sibling_handoff(
+                        self.withdrawn(id),
+                        self.cohort.keepers.contains(id),
+                    )
+                })
             } else {
                 self.unclaimed_slot(prior, writer.entity())
             }

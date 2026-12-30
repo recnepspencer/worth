@@ -272,21 +272,16 @@ impl Context {
             }
             let plan = set.plans.get(local);
             let returning = sides.remove(local);
-            let keeper = match plan {
-                Some(PlannedName::MergeKeeping(key, absorbed)) if absorbed.is_empty() => {
-                    let prior = (local.0, key.clone());
-                    if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
-                        return Err(Error::Naming("a merged row is still in the set"));
-                    }
-                    // Cohort partition releases the old address before this
-                    // writer claims its set. A move can reclaim only this
-                    // subject's own departing keeper, never a sibling's.
-                    held.get(&prior).copied().or_else(|| {
-                        let pool = names.pools.get(&(writer.aspect(), owner))?;
-                        names.unclaimed_slot(pool.departing.get(&prior)?, writer.entity())
-                    })
+            let keeper = if let Some(prior) = plan.and_then(|p| super::names::keeper_slot(local, p))
+            {
+                if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
+                    return Err(Error::Naming("a merged row is still in the set"));
                 }
-                _ => None,
+                held.get(&prior)
+                    .copied()
+                    .or_else(|| names.departing_keeper(writer, owner, &prior))
+            } else {
+                None
             };
             let birth = birth::restored(tx, plan)?;
             let child = match birth
