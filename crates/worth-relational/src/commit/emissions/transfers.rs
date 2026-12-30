@@ -2,7 +2,7 @@
 //! wave, so readers never see it leave. Its lineage rests on no declared
 //! parent leaving the pool, which a later writer can still disprove.
 use super::boundary::{Boundary, PoolKey};
-use super::names::{held, Departing, Pool};
+use super::names::{held, Pool};
 use super::write::{Context, Renewals};
 use super::{erase_unclaimed, previous, Emissions, Error, Local, Owned, Pending, Tx};
 use crate::kernel::{transfer_step, TransferStep};
@@ -30,6 +30,14 @@ pub(super) struct Transfers {
     parents: BTreeMap<(PoolKey, Local), BTreeSet<(EntityId, Local)>>,
     /// The writers whose pool has not closed since, and their partitions.
     open: BTreeMap<PoolKey, BTreeMap<EntityId, u64>>,
+}
+
+type Returning = BTreeMap<Local, (EntityId, EntityId)>;
+
+enum Pass<'a> {
+    Reclaim(&'a mut Returning),
+    Running(&'a mut BTreeSet<(PoolKey, EntityId)>),
+    Closing,
 }
 
 impl Transfer {
@@ -128,33 +136,49 @@ impl Transfers {
     /// Compute the least closed set before writing. Each replacement returns
     /// its old holder to departing, so its local key is itself a parent to
     /// visit. A slot enters the frontier at most once, even on a merge cycle.
-    fn judge(
+    /// Before early binding, also withhold every renewable co-parent the
+    /// replacement will consume. Losing that co-parent can force more work.
+    fn cascade(
         &self,
         key: PoolKey,
-        departing: &Departing,
-        running: bool,
-        waiting: &mut BTreeSet<(PoolKey, EntityId)>,
+        mut frontier: Vec<Local>,
+        mut pass: Pass<'_>,
     ) -> Result<BTreeMap<EntityId, Owned>, Error> {
         let open = self.open.get(&key);
         let mut replaced = BTreeMap::<EntityId, Owned>::new();
-        let mut frontier: Vec<_> = departing.keys().cloned().collect();
+        let running = matches!(pass, Pass::Running(_));
+        let reclaiming = matches!(pass, Pass::Reclaim(_));
         while let Some(parent) = frontier.pop() {
-            for (subject, local, child, _) in self.children(key, &parent) {
+            for (subject, local, child, parents) in self.children(key, &parent) {
                 let settled = !open.is_some_and(|open| open.contains_key(&subject));
                 let unseen = !replaced
                     .get(&subject)
                     .is_some_and(|gone| gone.contains_key(local));
-                match transfer_step(running, settled, unseen, local.clone(), &mut frontier) {
-                    TransferStep::Keep => {}
+                let step = transfer_step(
+                    running,
+                    settled,
+                    unseen,
+                    reclaiming,
+                    local.clone(),
+                    &mut frontier,
+                );
+                match step {
+                    TransferStep::Keep => continue,
                     TransferStep::Wait => {
-                        waiting.insert((key, subject));
+                        if let Pass::Running(waiting) = &mut pass {
+                            waiting.insert((key, subject));
+                        }
+                        continue;
                     }
-                    TransferStep::Replace => {
-                        replaced
-                            .entry(subject)
-                            .or_default()
-                            .insert(local.clone(), child);
+                    TransferStep::Reserve => {
+                        if let Pass::Reclaim(returning) = &mut pass {
+                            let newly_gone = parents
+                                .into_iter()
+                                .filter(|p| returning.remove(p).is_some());
+                            frontier.extend(newly_gone);
+                        }
                     }
+                    TransferStep::Replace => {}
                     TransferStep::Refuse => {
                         let transfer = self
                             .writers
@@ -163,6 +187,10 @@ impl Transfers {
                         return Err(transfer.refusal());
                     }
                 }
+                replaced
+                    .entry(subject)
+                    .or_default()
+                    .insert(local.clone(), child);
             }
         }
         Ok(replaced)
@@ -217,11 +245,7 @@ impl Pending {
 
     /// The departed rows of `key` that pending renewable births take back
     /// under the same key, and the subjects that list them.
-    fn returning_renewals(
-        &self,
-        tx: &mut Tx,
-        key: PoolKey,
-    ) -> Result<BTreeMap<Local, (EntityId, EntityId)>, Error> {
+    fn returning_renewals(&self, tx: &mut Tx, key: PoolKey) -> Result<Returning, Error> {
         let mut returning = BTreeMap::new();
         let Some(pool) = self.pools.get(&key) else {
             return Ok(returning);
@@ -274,17 +298,10 @@ impl Pending {
             let left = rows.values().any(|&id| Some(id) != back);
             left.then(|| local.clone())
         };
-        let mut gone: Vec<_> = pool.departing.iter().filter_map(gone).collect();
-        while let Some(parent) = gone.pop() {
-            for other in self
-                .transfers
-                .children(key, &parent)
-                .flat_map(|(_, _, _, parents)| parents)
-            {
-                if returning.remove(&other).is_some() {
-                    gone.push(other);
-                }
-            }
+        if !returning.is_empty() {
+            let frontier = pool.departing.iter().filter_map(gone).collect();
+            self.transfers
+                .cascade(key, frontier, Pass::Reclaim(&mut returning))?;
         }
         Ok(returning)
     }
@@ -335,10 +352,13 @@ impl Pending {
             if !boundary.includes(key.0) {
                 continue;
             }
-            for (subject, gone) in
-                self.transfers
-                    .judge(key, &pool.departing, boundary.runs(key), &mut waiting)?
-            {
+            let pass = if boundary.runs(key) {
+                Pass::Running(&mut waiting)
+            } else {
+                Pass::Closing
+            };
+            let frontier = pool.departing.keys().cloned().collect();
+            for (subject, gone) in self.transfers.cascade(key, frontier, pass)? {
                 let transfer = self
                     .transfers
                     .writers

@@ -62,7 +62,7 @@ LOCAL = {
 }
 
 
-def entrances(item):
+def entrances(item, application):
     """Narrow common method names by the call shapes at their owners."""
     for c in getattr(item, "calls", ()):
         if c.name == "subscribe" and (len(c.args) == 2 or c.receiver == "rel" or "Home" in c.path):
@@ -70,6 +70,13 @@ def entrances(item):
         if c.name == "landed" and c.kind == "fn" and len(c.args) == 4:
             yield "landed"
         if c.name == "report" and c.args:
+            # Session::report(sequence, value) is a public facade. Keep
+            # the internal call shapes and all frozen identifiers covered.
+            if application and (
+                (c.kind == "method" and len(c.args) == 2)
+                or (c.path[-2:] == ("Session", "report") and len(c.args) == 3)
+            ):
+                continue
             yield "report"
         if c.name == "observed" and c.kind == "method" and len(c.args) == 1:
             yield "observed"
@@ -106,7 +113,7 @@ def each_entry(u):
         qual = "::".join((*item.module, getattr(item, "qual", item.name)))
         for line in range(item.line, item.end_line + 1):
             items[line] = qual
-        for name in entrances(item):
+        for name in entrances(item, u.rel.startswith("packages/")):
             if name not in watched:
                 yield (u.rel, qual, name), u.where(item.line)
 
@@ -289,7 +296,7 @@ def previous_counts(root, rev):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         return relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
     # First landing: count only what was already in the target branch.
-    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs")
+    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
                          for m in tree if m.isfile()})
@@ -303,6 +310,9 @@ def check(guard, root, rev=None):
             guard.error(BASE, "ownership inventory may only shrink: " + " ".join(key))
 
     ws = load(root, read=guard.tree.read)
+    packages = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
+                for p in (root / "packages").glob("*/src/**/*.rs")}
+    ws.units.extend(load(root, packages).units)
     for key, where in entries(ws):
         if allowed[key]:
             allowed[key] -= 1

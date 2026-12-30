@@ -774,6 +774,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "ranked && addressed && vacant", "ranked && addressed"),
     ("relational: stop after one pass over departing transfer parents", "relational", "withdrawal.rs",
      "frontier.push(local);", ""),
+    ("relational: stop renewal reclaim after one transfer hop", "relational", "withdrawal.rs",
+     "frontier.push(local);", "if !reclaiming { frontier.push(local); }"),
     ("relational: keep a transferred row after its parent left", "relational", "withdrawal.rs",
      "if !parent_departing {", "if !parent_departing || settled {"),
     ("relational: replace a transferred row before the last rank", "relational", "withdrawal.rs",

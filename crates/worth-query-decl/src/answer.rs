@@ -43,8 +43,10 @@ impl<P> JobAnswered<P> {
     }
 }
 
-/// An external job supplies the value: `#[worth(answer = job)]`. Only the
-/// crate that runs jobs can construct the permit `K`.
+/// An external job supplies the value for `#[worth(answer = job)]`.
+/// Assembly rejects duplicate `worth.jobs.run` records. In a program `P`
+/// installing `worth_jobs::JobRun`, constructing `JobAnswered<P>` therefore
+/// requires the job ledger's private write permit.
 pub struct ByJob<K>(PhantomData<K>, std::convert::Infallible);
 
 /// What the question of answer `A` tells whoever answers it.
