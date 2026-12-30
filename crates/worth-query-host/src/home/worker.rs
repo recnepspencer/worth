@@ -65,12 +65,12 @@ impl<'a, P: worth_query_decl::WorthProgram> HomeWorker<'a, P> {
         driver: Option<Arc<dyn EffectDriver + 'a>>,
         on_error: Arc<dyn Fn(&Error) + Send + Sync>,
     ) -> Result<Self, Error> {
+        schedules.admit()?;
         let interrupt = Arc::new(Interrupt::default());
         let wake = interrupt.clone();
         let work = home.home_work(move || wake.signal(false))?;
         let schedules = Arc::new(schedules);
         if !schedules.handlers.is_empty() {
-            schedules.admit()?;
             let mut owner = home.core.worker_schedules.lock()?;
             if owner.upgrade().is_some()
                 || schedules

@@ -287,9 +287,7 @@ impl<'a, P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'a, P> {
     where
         P: Declares<Action, A>,
     {
-        let prior = self.schedules.handlers.len();
         self.schedules.register::<P, A>(handler);
-        self.collision |= self.schedules.handlers.len() == prior;
         self
     }
 

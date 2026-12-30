@@ -6,6 +6,7 @@
 //! manual clock drives every firing deterministically; nothing sleeps.
 
 use std::cell::RefCell;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use worth_home::{Fired, Firing, Occurrence, Receipt, ScheduleTick};
@@ -27,6 +28,10 @@ impl ScheduleRegistry {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) {
         let decl = A::ACTION;
+        let Entry::Vacant(slot) = self.handlers.entry(action_id(&decl)) else {
+            self.twice.get_or_insert(decl.name());
+            return;
+        };
         let run: Handler = Arc::new(move |core, tx, occurrence| {
             // The spine binds the principal that defined this schedule on
             // this branch before the handler runs; the write door's view
@@ -34,12 +39,17 @@ impl ScheduleRegistry {
             let view = tx.view()?;
             write_in(core, (tx, &view), Some(&decl), |d| handler(d, occurrence)).map(|_| ())
         });
-        self.handlers.insert(action_id(&decl), (decl, run));
+        slot.insert((decl, run));
     }
 
-    /// Refuses a handler for an action no schedule may fire
-    /// ([`schedulable`]), before the home opens.
+    /// Refuses duplicate handlers and actions no schedule may fire.
     pub(crate) fn admit(&self) -> Result<(), Error> {
+        if let Some(action) = self.twice {
+            return Err(Error::unsupported(
+                action,
+                "schedule handler already registered",
+            ));
+        }
         (self.handlers.values()).try_for_each(|(decl, _)| schedulable(decl))
     }
 

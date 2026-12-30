@@ -78,6 +78,41 @@ fn open(disk: &RamDisk) -> Home<App> {
         .0
 }
 
+#[test]
+fn duplicate_schedule_handlers_across_parts_refuse_open_in_either_order() {
+    fn bind_model(part: PartBuilder<Model>) -> PartBuilder<Model> {
+        model(part).on_schedule::<Edit>(|_, _| Ok(()))
+    }
+
+    fn bind_assembly(part: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
+        assembly(part).on_schedule::<Edit>(|_, _| Ok(()))
+    }
+
+    for model_first in [true, false] {
+        let builder = Home::<App>::builder(RamMedia::new(&RamDisk::new()), config());
+        let builder = if model_first {
+            builder
+                .part::<Model>(bind_model)
+                .part::<Assembly>(bind_assembly)
+        } else {
+            builder
+                .part::<Assembly>(bind_assembly)
+                .part::<Model>(bind_model)
+        };
+        let error = builder
+            .open()
+            .err()
+            .expect("duplicate schedule handlers opened");
+        assert!(matches!(
+            error,
+            Error::Unsupported {
+                item: "model.edit",
+                why: "schedule handler already registered",
+            }
+        ));
+    }
+}
+
 fn insert(editor: &Session<App>, cost: i64) -> EntityRef<Body> {
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |draft| {

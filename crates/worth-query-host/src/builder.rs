@@ -354,7 +354,8 @@ registrations! {
     /// Registers `handler` as what declared action `A` does each time a
     /// schedule defined with [`Draft::schedule`] fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`
-    /// declares.
+    /// declares. Opening refuses a second handler for the same action,
+    /// including one registered through another part.
     #[must_use]
     pub fn on_schedule<A>(
         mut self,

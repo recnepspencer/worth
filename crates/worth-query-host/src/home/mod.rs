@@ -152,6 +152,7 @@ pub(crate) type Handler =
 #[derive(Default)]
 pub(crate) struct ScheduleRegistry {
     pub(crate) handlers: BTreeMap<u64, (ActionDecl, Handler)>,
+    pub(crate) twice: Option<&'static str>,
 }
 
 /// One open home of program `P`. Cheap to clone; every clone shares the
