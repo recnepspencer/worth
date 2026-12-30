@@ -249,22 +249,22 @@ mod two_thousand_seeded_edit_sequences_match_fresh_homes {
     }
 
     #[test]
-    fn seeds_0_to_499() -> Result<(), Error> {
+    fn first_batch_of_seeded_edits_matches_fresh_homes() -> Result<(), Error> {
         compare(0..500)
     }
 
     #[test]
-    fn seeds_500_to_999() -> Result<(), Error> {
+    fn second_batch_of_seeded_edits_matches_fresh_homes() -> Result<(), Error> {
         compare(500..1000)
     }
 
     #[test]
-    fn seeds_1000_to_1499() -> Result<(), Error> {
+    fn third_batch_of_seeded_edits_matches_fresh_homes() -> Result<(), Error> {
         compare(1000..1500)
     }
 
     #[test]
-    fn seeds_1500_to_1999() -> Result<(), Error> {
+    fn fourth_batch_of_seeded_edits_matches_fresh_homes() -> Result<(), Error> {
         compare(1500..2000)
     }
 }
