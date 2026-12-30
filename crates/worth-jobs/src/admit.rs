@@ -132,7 +132,7 @@ impl<P: JobProgram> JobHost<P> {
         S: WorthAction + Writes<J::Answer>,
     {
         let staging = J::ADMISSION.staging()?;
-        let limits = crate::JobLimits::of::<J>()?;
+        let limits = crate::JobLimits::of::<P, J>()?;
         let signed = token.family_limits() == limits.family;
         if !crate::kernel::completion_mode(signed, limits.family.is_some(), packed) {
             return Err(if signed {

@@ -32,8 +32,8 @@ pub struct LeasedJob<J: WorthJob> {
 impl<P: JobProgram> JobHost<P> {
     /// Serves jobs of kind `J` on `worker`: each claimed dispatch issues
     /// an attempt and hands its lease and question to `deliver`, which must
-    /// not block on the work itself. Refused for a staged kind whose
-    /// policy is invalid. Each origin decides quorum at admission.
+    /// not block on the work itself. Refused for a kind whose limits or
+    /// staging policy are invalid. Each origin decides quorum at admission.
     pub fn serve<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,

@@ -186,12 +186,9 @@ impl Attrs {
         }
     }
 
-    /// Declares the row disclosed through its witnesses.
-    pub(crate) fn witness(&mut self, span: Span) {
-        self.entries.push(Entry {
-            path: syn::Ident::new("witnessed", span).into(),
-            value: Value::Flag,
-        });
+    /// Puts back an entry one step of a derive took for the next to read.
+    pub(crate) fn restore(&mut self, entry: Entry) {
+        self.entries.push(entry);
     }
 
     pub(crate) fn span(&self) -> Span {

@@ -4,10 +4,10 @@ mod manifest;
 use super::input_blobs::Restricted;
 use super::staging_world::{Staging, BULK};
 use super::worker_control::Artifact;
-use super::world::{files, Desk, Edit, Quote, Sheet, Test, RENDER_PURPOSE, SCOPE};
+use super::world::{files, Desk, Edit, Quote, Sheet, Test, LEASE, RENDER_PURPOSE, SCOPE};
 use worth_jobs::{
     pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits, JobBlob,
-    JobLeaseToken, JobLimits, Parts, ReadPin, SignedJobLease, WorthJob,
+    JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
 };
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
@@ -147,6 +147,16 @@ impl WorthJob for ImportField {
         }),
         ..JobLimits::DEFAULT
     };
+    type Answer = Field;
+}
+
+/// Asks for a field, whose tiles come with it, and sets no limits for them.
+pub struct Unlimited;
+impl WorthJob for Unlimited {
+    const DESTINATION: u64 = Solve::DESTINATION;
+    const OPERATION: u64 = 3;
+    const PURPOSE: PurposeId = RENDER_PURPOSE;
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
     type Answer = Field;
 }
 
@@ -298,6 +308,39 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
         }
         assert!(s.open(BULK)?.is_empty());
     }
+    Ok(())
+}
+
+#[test]
+fn family_answer_job_without_family_limits_is_refused() -> Test {
+    let s = Staging::new()?;
+    let jobs = &s.w.jobs;
+    let options = JobOptions {
+        authority: s.w.workload(),
+        timeout: LEASE,
+        max_attempts: 3,
+    };
+    let asked = s.w.ask::<Unlimited>(grid(&[1]), options);
+    let refused = asked
+        .is_err_and(|error| matches!(error.downcast_ref::<Error>(), Some(Error::InvalidConfig)));
+    assert!(refused, "dispatched");
+    let reader = s.session(s.w.people.reader)?;
+    assert!(reader.pin()?.query_all(Fields)?.is_empty());
+
+    let mounted = jobs.completions().kind::<Unlimited>();
+    assert!(matches!(mounted, Err(Error::InvalidConfig)));
+    let served = jobs.serve::<Unlimited>(s.w.home.worker(), |_| Ok(()));
+    assert!(matches!(served, Err(Error::InvalidConfig)));
+
+    // A live lease does not open the door, and the refusal costs it nothing.
+    let lease = lease(&s, &[1])?;
+    let token = || jobs.verify(&lease);
+    let pack = jobs.upload::<Solve>(&token()?, &wire(&[1])?)?.0;
+    let landed = jobs.complete::<Unlimited>(token()?, &true);
+    assert!(matches!(landed, Err(Error::InvalidConfig)), "{landed:?}");
+    assert!(solved(&reader)?.is_empty());
+    let id = publish(&s, token()?, vec![pack])?;
+    require_family(&reader.pin()?, id)?;
     Ok(())
 }
 

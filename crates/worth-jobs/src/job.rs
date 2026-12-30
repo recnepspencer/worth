@@ -2,7 +2,7 @@
 //! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{WorthAnswer, WorthBinaryValue};
+use worth_query_decl::{WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow};
 use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
 
 use crate::Error;
@@ -87,7 +87,7 @@ pub struct JobLimits {
     pub max_staged_bytes: u64,
     /// The largest single upload.
     pub max_upload_bytes: usize,
-    /// Set for an answer that comes in parts: every upload is then a packed
+    /// Required for an answer that comes in parts: every upload is then a packed
     /// v1 directory plus payloads. Without it nothing may be uploaded.
     pub family: Option<FamilyLimits>,
 }
@@ -103,8 +103,20 @@ impl JobLimits {
         family: None,
     };
 
-    pub fn of<J: WorthJob>() -> Result<Self, Error> {
+    /// The limits of kind `J` in program `P`. Every door a job passes reads
+    /// them here: its dispatch, its worker, its uploads and its completion.
+    /// Refused when malformed, or when `P` declares parts of `J`'s answer
+    /// and the kind sets no [`Self::family`] to receive them under.
+    pub fn of<P: WorthProgram, J: WorthJob>() -> Result<Self, Error> {
         let limits = J::LIMITS;
+        let answer = <J::Answer as WorthRow>::ROW_NAME;
+        let parts = P::PARTS
+            .entities
+            .iter()
+            .any(|entity| entity.part_of() == Some(answer));
+        if !crate::kernel::parts_limited(parts, limits.family.is_some()) {
+            return Err(Error::InvalidConfig);
+        }
         if limits
             .family
             .is_some_and(|f| !f.valid() || limits.max_staged_blobs == 0)

@@ -4280,7 +4280,8 @@ Give a result too large for one value an answer that comes in parts. Set
 `JobLimits::family` to
 `Some(FamilyLimits { max_parts: 256, max_part_bytes: 4 << 20, max_bytes: 1 << 30 })`
 in `WorthJob::LIMITS`, based on `JobLimits::DEFAULT`. Only such a kind may
-upload. An attempt defaults to 16 uploads, 64 MiB in total and 64 MiB each.
+upload, and a kind whose answer has parts is refused with
+`Error::InvalidConfig` without it, from dispatch to completion. An attempt defaults to 16 uploads, 64 MiB in total and 64 MiB each.
 Override `max_staged_blobs` (up to 256), `max_staged_bytes` and
 `max_upload_bytes` there. Concurrent uploads reserve these limits before
 writing. The lease signs the logical ceilings. Allow for framing separately

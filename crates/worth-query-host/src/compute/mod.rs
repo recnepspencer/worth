@@ -159,17 +159,3 @@ impl<P> JobContext<'_, P> {
         self.snapshot().ask_under::<W>(question, self.work())
     }
 }
-
-impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
-    /// Run structural admission under the home's managed job ceiling.
-    /// A swallowed stop still outranks the checker result.
-    pub fn check_admission<E: From<Error>>(
-        &self,
-        check: impl FnOnce(&crate::Work) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let work = self.admission_work();
-        let answer = check(&work);
-        check_stop(&work)?;
-        answer
-    }
-}

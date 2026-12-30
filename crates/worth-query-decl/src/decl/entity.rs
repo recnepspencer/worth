@@ -163,6 +163,7 @@ pub struct EntityDecl {
     witnessed: bool,
     answers: Option<&'static str>,
     awaited: bool,
+    part_of: Option<&'static str>,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
     freeze: Option<FrozenWhen>,
@@ -216,6 +217,7 @@ impl EntityDecl {
             witnessed: false,
             answers: None,
             awaited: false,
+            part_of: None,
             isolated: false,
             disclosed: None,
             freeze: None,
@@ -284,6 +286,20 @@ impl EntityDecl {
     /// ask, so the home must hold a check for it.
     pub const fn awaits_answer(&self) -> bool {
         self.awaited
+    }
+
+    /// Each row is one part of a row of answer `A`, and carries the same
+    /// witnesses.
+    #[doc(hidden)]
+    pub const fn __part_of<A: WorthEntity>(mut self) -> Self {
+        self.part_of = Some(A::ROW_NAME);
+        self.witnessed()
+    }
+
+    /// The answer whose value comes with rows of this entity, if it is one
+    /// of an answer's parts.
+    pub const fn part_of(&self) -> Option<&'static str> {
+        self.part_of
     }
 
     /// Each authored row is disclosed through all of its witnesses.

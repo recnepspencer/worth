@@ -377,6 +377,13 @@ fn entity(
     let (disclosed, class_check) = crate::class::disclosed_with(ident, attrs, fields)?;
     let frozen = crate::class::frozen_when(attrs, fields, !disclosed.is_empty())?;
     let witnessed = attrs.flag("witnessed")?.then(|| quote!(.witnessed()));
+    let part_of = match attrs.take("part_of")? {
+        Some(entry) => {
+            let answer = entry.path()?;
+            quote!(.__part_of::<#answer>())
+        }
+        None => TokenStream::new(),
+    };
     let isolated = match attrs.flag("partition_isolated")? {
         true => quote!(.partition_isolated()),
         false => TokenStream::new(),
@@ -407,6 +414,7 @@ fn entity(
             #field_indexes
             #owned_by
             #witnessed
+            #part_of
             #isolated
             #principal
             #key_decl

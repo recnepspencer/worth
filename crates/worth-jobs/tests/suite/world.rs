@@ -27,7 +27,9 @@ use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 use super::attempt_custody::Worker;
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
-use super::output_families::{tiled, Field, Fields, Grid, ImportField, Solve, Tile, Tiles};
+use super::output_families::{
+    tiled, Field, Fields, Grid, ImportField, Solve, Tile, Tiles, Unlimited,
+};
 use super::staging_world::{Extract, Import, Single};
 use super::worker_control::{Archive, Artifact, Export, Scan};
 
@@ -174,7 +176,7 @@ worth_program! {
     producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
-        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -618,6 +620,7 @@ macro_rules! asks {
 
 asks!(
     Render,
+    Unlimited,
     Proof,
     Extract,
     Import,

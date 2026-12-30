@@ -51,10 +51,6 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
         self.inner.settle_uploads(tickets)
     }
 
-    pub(crate) fn admission_work(&self) -> crate::Work {
-        self.inner.core.admission_work()
-    }
-
     /// The purpose this attempt acts for, if any.
     pub fn purpose(&self) -> Option<PurposeId> {
         self.inner.view.audience().purpose()

@@ -24,7 +24,7 @@ impl<P: JobProgram> JobHost<P> {
         if token.kind() != (J::DESTINATION, J::OPERATION) || token.purpose() != J::PURPOSE {
             return Err(Error::LeaseRefused);
         }
-        self.stage_bytes(token, bytes, JobLimits::of::<J>()?, None)
+        self.stage_bytes(token, bytes, JobLimits::of::<P, J>()?, None)
     }
 
     pub(crate) fn stage_bytes(

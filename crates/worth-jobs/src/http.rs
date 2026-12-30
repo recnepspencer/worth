@@ -114,7 +114,8 @@ impl<P: JobProgram> JobHost<P> {
 
 impl<P: JobProgram> JobCompletions<P> {
     /// Admits the values of kind `J`. Refused for a kind mounted twice,
-    /// whose staging policy is invalid, or whose answer comes in parts. The
+    /// whose limits or staging policy are invalid, or whose answer comes in
+    /// parts. The
     /// signed origin determines which protection applies when the result
     /// arrives.
     pub fn kind<J: WorthJob>(self) -> Result<Self, Error>
@@ -145,8 +146,7 @@ impl<P: JobProgram> JobCompletions<P> {
         packed: bool,
         completer: Box<Completer<P>>,
     ) -> Result<Self, Error> {
-        self.host.require_admissible::<J>()?;
-        let limits = crate::JobLimits::of::<J>()?;
+        let limits = self.host.require_admissible::<J>()?;
         if !crate::kernel::completion_mode(true, limits.family.is_some(), packed) {
             return Err(Error::InvalidConfig);
         }

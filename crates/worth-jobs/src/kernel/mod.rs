@@ -101,6 +101,14 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// An answer that comes in parts is asked for only under family limits,
+    /// without which its value could land alone.
+    pub(crate) fn parts_limited(parts: bool, limited: bool) -> (ok: bool);
+    ensures { ok <==> (parts ==> limited), }
+    body { !parts || limited }
+}
+
+verus_fn! {
     /// An ordinary completion cannot stand in for packed publication.
     pub(crate) fn completion_mode(signed: bool, packed: bool, supplied: bool) -> (ok: bool);
     ensures { ok <==> signed && (packed <==> supplied), }

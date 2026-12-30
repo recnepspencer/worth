@@ -152,6 +152,6 @@ pub(crate) fn declaration(
             }
         }
     };
-    attrs.witness(part.span());
+    attrs.restore(part);
     Ok(output)
 }

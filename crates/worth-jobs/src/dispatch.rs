@@ -86,7 +86,7 @@ where
 {
     fn dispatch(&mut self, asked: &Asked<J::Answer>, options: JobOptions) -> Result<JobId, Error> {
         J::ADMISSION.staging()?;
-        let attempt = crate::JobLimits::of::<J>()?.attempt(options)?;
+        let attempt = crate::JobLimits::of::<P, J>()?.attempt(options)?;
         let agent = options.authority.agent();
         let inputs = (self.asked_inputs(asked, agent, J::PURPOSE)).map_err(Error::undelivered)?;
         let (branch, ordinal) = self.effect_origin();

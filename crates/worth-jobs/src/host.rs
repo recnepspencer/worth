@@ -55,9 +55,11 @@ impl<P: JobProgram> JobHost<P> {
         &self.0.intakes
     }
 
-    /// Target protection is checked once the dispatch names its origin.
-    pub(crate) fn require_admissible<J: WorthJob>(&self) -> Result<(), Error> {
-        J::ADMISSION.staging().map(drop)
+    /// The limits of a kind this host may serve. Target protection is
+    /// checked once the dispatch names its origin.
+    pub(crate) fn require_admissible<J: WorthJob>(&self) -> Result<crate::JobLimits, Error> {
+        J::ADMISSION.staging()?;
+        crate::JobLimits::of::<P, J>()
     }
 
     /// The token `lease` carries, once its signature verifies under this
