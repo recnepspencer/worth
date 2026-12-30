@@ -92,8 +92,11 @@ fn same_stage() -> Schema {
             field: 0,
         })
         .partition_index(PLACED, OWNER)
-        .derived(elect.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
-        .derived(place.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(elect.ranked(RANK, OWNER).observes(
+            worth_relational::Observed::Index(PLACED),
+            worth_relational::Reach::EarlierRanks,
+        ))
+        .derived(place.ranked(RANK, OWNER))
         .build()
         .unwrap()
 }
@@ -216,14 +219,13 @@ fn terminal_stages() -> Schema {
             tally
                 .emits(TALLY)
                 .disclosed_emission(TALLY, TALLY_OWNER)
-                .terminal_rows(1)
+                .observes(
+                    worth_relational::Observed::Index(ITEM_AT),
+                    worth_relational::Reach::Settled,
+                )
                 .reads_indexes(),
         )
-        .derived(
-            make.emits(ITEM)
-                .disclosed_emission(ITEM, ITEM_OWNER)
-                .terminal_rows(0),
-        )
+        .derived(make.emits(ITEM).disclosed_emission(ITEM, ITEM_OWNER))
         .build()
         .unwrap()
 }

@@ -172,11 +172,17 @@ pub(super) fn check_uses(
         (index.declared_name(), index.on(), keys)
     });
     for producer in parts.producers {
-        if producer.rank().is_none() && !producer.upstream().is_empty() {
-            return Err(Error::invalid(
-                producer.name(),
-                "after requires an automatic ranked producer",
-            ));
+        for name in producer.upstream().iter().chain(producer.earlier_outputs()) {
+            if !parts
+                .producers
+                .iter()
+                .any(|p| p.is_required() && p.name() == *name)
+            {
+                return Err(Error::invalid(
+                    producer.name(),
+                    "uses requires a settled producer",
+                ));
+            }
         }
         check_producer(catalog, producer)?;
     }

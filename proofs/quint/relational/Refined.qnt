@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // Safe compares wave count and published result with a fresh two-root run.
 // crates/worth-relational/src/schema/stages.rs bind orders the source
-// (LooseStage). crates/worth-relational/src/commit/settle/dag.rs Publication::dag waits for all lower
+// (LooseStage). crates/worth-relational/src/commit/settle/dag.rs Publication::ranked_wave waits for all lower
 // ranks of the prerequisite stage (Premature), then crates/worth-relational/src/derived/wave/dag.rs
 // FootprintIndex::plan checks both closed images (MissedEdge, DropRetired).
 // Op 8 edits only labels. Op 9 runs the independent cold emitted-index
@@ -9,13 +9,13 @@
 // vacated. Its old writer would contaminate the later probe until publication.
 // Ops 10..12 run crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs.
 // crates/worth-relational/src/commit/settle/dag/prefix.rs Publication::select_prefix
-// holds back dependent ranks (SkipStock). Publication::dag projects the siblings
+// holds back dependent ranks (SkipStock). Publication::ranked_wave projects the siblings
 // from its later-stage scalar and emitted posting. The first two kernels
 // exercise a cross-image dependency (LostStockRetraction). The other six
 // are disjoint, except for the optional fourth-rank barrier (SkipBarrier).
 // DerivedReads::check_rank in crates/worth-relational/src/schema/producer_reads/rank/point.rs and
 // settled_ranks in crates/worth-relational/src/schema/producer_reads/rank.rs admit strict lower ranks.
-// Frontier::enqueue and Publication::drain retry blocked reads (Swallow).
+// Publication::ranked_wave and Publication::wave retry blocked reads (Swallow).
 // crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::sync_keys and crates/worth-relational/src/derived/wave/dag/index/wire.rs
 // FootprintIndex::take restore the selected image (UndoOld, SkipLog,
 // StaleOpen). Witnesses exercise each edit, recovery and refusal.

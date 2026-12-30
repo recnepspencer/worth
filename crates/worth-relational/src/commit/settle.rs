@@ -18,9 +18,9 @@ use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
-use self::publish::{next_phase, phase_rows, settle_passes, Publication};
+use self::publish::{next_phase, phase_rows, Publication};
 use self::reads::fence_reads;
-use self::ready::{NextStage, OrderedReady};
+use self::ready::OrderedReady;
 use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::constraints::Observation;
@@ -110,12 +110,9 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     };
     let mut targets = BTreeSet::new();
     let mut report = DerivedReport::default();
-    let mut indexes = schema.staged_indexes().then(|| tx.indexes.clone());
-    if let Some(roots) = &mut indexes {
-        roots.advance_stage(&schema, &authored, changes.iter())?;
-    }
+    let mut indexes = tx.indexes.clone();
+    indexes.advance_stage(&schema, &authored, changes.iter())?;
     let mut stages = Stages {
-        entered: None,
         ready_entered: Vec::new(),
         moved: Vec::new(),
         reseeded: false,
@@ -142,13 +139,11 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         })?;
     }
     let mut wakes = wakes::Wakes::new(levels);
-    let mut prefix = dag::Prefix::default();
+    let mut prefixes = std::collections::BTreeMap::new();
     let mut ready = OrderedReady::new();
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
     let preview: Option<&crate::derived::wave::Visible<'_>> = previewer.is_some().then_some(&sees);
-    if stages.indexes.is_some() {
-        stages.reseed(&mut ready, &schema, preview)?;
-    }
+    stages.reseed(&mut ready, &schema, preview)?;
 
     loop {
         let mut publication = Publication {
@@ -158,80 +153,33 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             report: &mut report,
             clock,
         };
-        let mut woke = false;
-        if let Some(roots) = &stages.indexes {
-            use crate::derived::wave::Dispatch;
-            let unnamed = publication.names.unnamed();
-            let held = ready.hold_after(&mut stages.state, &schema, unnamed)?;
-            let dispatch = Dispatch::of(canonical, preview);
+        if !ready.is_empty() {
             let parents = crate::schema::Parents::new(&base, incoming.as_ref());
-            let stage = ready.next_stage(
-                &mut stages.state,
-                &schema,
-                (&stages.materialized.1, roots, &parents),
-                work,
-                publication.report,
-                dispatch,
-            )?;
+            let published =
+                publication.wave(&mut stages, &mut ready, work, &mut prefixes, &parents)?;
             opening.record(&stages.state, parents, &mut publication.tx.rows);
-            match stage {
-                NextStage::Idle if held => {
-                    stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
-                    stages.ingest_ready(&mut ready, &schema, preview)?;
-                    woke = true;
-                }
-                NextStage::Idle | NextStage::Withheld => {}
-                NextStage::Settled(nodes) => {
-                    let advanced =
-                        publication.publish(&mut stages, nodes.clone(), Vec::new(), None)?;
-                    if !advanced {
-                        stages.reseed(&mut ready, &schema, preview)?;
-                        continue;
-                    }
-                    ready.leave(&stages.state, &nodes);
-                    stages.ingest_ready(&mut ready, &schema, preview)?;
-                }
-                NextStage::Dag(nodes) => {
-                    publication.dag(&mut stages, (nodes, &mut ready), work, &mut prefix)?;
-                    stages.ingest_ready(&mut ready, &schema, preview)?;
-                }
-            }
-        } else {
-            let (nodes, changed) = settle_passes(
-                &mut stages.state,
-                &schema,
-                (&stages.materialized.1, &stages.materialized.0, clock),
-                work,
-                &observes,
-                (publication.report, canonical),
-            )?;
-            let advanced = publication.publish(&mut stages, nodes, changed, None)?;
-            if !advanced && stages.state.has_unsettled() {
+            stages.ingest_ready(&mut ready, &schema, preview)?;
+            if !ready.is_empty() {
+                stages.settle_boundary(
+                    tx,
+                    (&schema, preview),
+                    &mut names,
+                    &mut wakes,
+                    &mut ready,
+                    published,
+                )?;
                 continue;
             }
         }
-        let has_pending = if stages.indexes.is_some() {
-            !ready.is_empty()
-        } else {
-            stages.pending(tx)?
+        let Some(settled) = stages.settle_last(tx, &mut names, &mut wakes)? else {
+            break;
         };
-        if !has_pending {
-            match stages.settle_last(tx, &mut names, &mut wakes)? {
-                None => break,
-                Some(settled) => {
-                    woke |= settled;
-                    if stages.indexes.is_some() {
-                        stages.ingest_ready(&mut ready, &schema, preview)?;
-                    }
-                }
-            }
+        if settled {
+            wakes.observe(&stages);
+            wakes.pass(false)?;
         }
-        // Settled names may wake the same readers only boundedly often.
-        if woke || stages.indexes.is_none() {
-            wakes.pass(&stages.state)?;
-        }
+        stages.ingest_ready(&mut ready, &schema, preview)?;
     }
-    stages.state.release_hold();
     tx.require_handovers()?;
     stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
@@ -247,7 +195,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     report.rank_lookups = ready.rank_lookups;
     // The one scheduler also looks at rows the writer may not see.
     if !schema.has_witnessed_rows() {
-        report.scheduler_visits = ready.visits;
+        report.scheduler_visits = ready.visits + names.visits + wakes.visits;
         report.seed_visits = stages.state.seed_visits();
     }
     report.loaded_targets = stages.state.loaded_targets();
@@ -255,14 +203,17 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         state: stages.state,
         report,
         targets,
-        materialized: (stages.materialized.0, stages.materialized.1, stages.indexes),
+        materialized: (
+            stages.materialized.0,
+            stages.materialized.1,
+            Some(stages.indexes),
+        ),
         opening,
     }))
 }
 
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
-    entered: Option<Vec<NodeId>>,
     ready_entered: Vec<NodeId>,
     /// Emitted rows whose rank may have changed with their provenance.
     moved: Vec<EntityId>,
@@ -270,7 +221,7 @@ struct Stages<'a> {
     projected: crate::derived::wave::Projections,
     canonical: bool,
     state: DerivedState,
-    indexes: Option<crate::indexes::IndexSet>,
+    indexes: IndexSet,
     materialized: (Arc<Vec<RowChange>>, RowSpace),
     phase: u16,
     observes: &'a (dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error> + Sync),
@@ -338,13 +289,9 @@ impl Stages<'_> {
         let clock = tx.commit_clock()?;
         let rows = phase_rows(&self.materialized.1, &outputs, clock)?;
         let named: Vec<_> = outputs.iter().collect();
-        self.reseeded |= self.state.admit_outputs(
-            &tx.schema,
-            (&self.materialized.1, &rows),
-            (&self.materialized.0, &named),
-            clock,
-            self.observes,
-        )?;
+        self.reseeded |=
+            self.state
+                .admit_outputs(&tx.schema, (&self.materialized.1, &rows), &named)?;
         let (entered, refreshed) = commit_phase(
             &mut self.state,
             &tx.schema,
@@ -354,15 +301,11 @@ impl Stages<'_> {
             self.observes,
             self.canonical,
         )?;
-        if let Some(delta) = &mut self.entered {
-            delta.extend_from_slice(&entered);
-        }
         self.ready_entered.extend(entered);
         self.note_moved(&outputs);
         fence_reads(tx, &self.state, &refreshed)?;
-        if let Some(roots) = &mut self.indexes {
-            roots.advance_stage(&tx.schema, &rows, outputs.iter())?;
-        }
+        self.indexes
+            .advance_stage(&tx.schema, &rows, outputs.iter())?;
         Arc::make_mut(&mut self.materialized.0).extend(outputs);
         self.materialized.1 = rows;
         self.phase = next_phase(self.phase)?;

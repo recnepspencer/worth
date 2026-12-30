@@ -12,3 +12,15 @@ srcDir = "../../signal_equiv"
 [[lean_lib]]
 name = "PostCheckpointEquivalence"
 srcDir = "../../RelationalSignal"
+
+[[lean_lib]]
+name = "SettlementPlan"
+srcDir = "../../relational"
+
+[[lean_lib]]
+name = "Predecessor"
+srcDir = "../../predecessor"
+
+[[lean_lib]]
+name = "RouteWriteSets"
+srcDir = "../relational_signal"

@@ -2,11 +2,11 @@ use super::*;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Inspection::POSITION,owner=Inspection::TRACK)]
+ rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Prefix;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.read_prefix",evaluation=fresh,output=u64,reads(Inspection),required,
- rank=Booking::POSITION,owner=Booking::TRACK, after(Prefix))]
+ rank=Booking::POSITION,owner=Booking::TRACK, uses(Prefix))]
 pub struct ReadPrefix;
 
 worth_program! {

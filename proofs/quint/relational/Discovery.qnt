@@ -4,7 +4,7 @@
 // Bound 4. One visible partition, ranks and labels equal. The first wave
 // reads before insertion. The second predicate still misses on the rerun.
 // crates/worth-relational/src/derived/wave/dag/honesty.rs Discoveries::record
-// checks strict rank (NoGuard). crates/worth-relational/src/commit/settle/dag.rs Publication::drain
+// checks strict rank (NoGuard). crates/worth-relational/src/commit/settle/dag.rs Publication::wave
 // reissues the reader after the writer. crates/worth-relational/src/schema/producer_reads/rank.rs
 // DerivedReads::read_partition retains misses (LostEmpty). crates/worth-relational/src/commit/settle/reads.rs
 // fence_reads and the host Session::publish_preview prevent stale release

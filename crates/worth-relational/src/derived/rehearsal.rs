@@ -26,7 +26,6 @@ use crate::rows::{ownership, Atom, Draft, ReadSet, RowChange, RowKey, RowSpace, 
 use crate::schema::{Opened, Parents, Produced};
 use crate::Error;
 
-mod frontier;
 mod moved;
 
 use moved::Moved;
@@ -46,7 +45,7 @@ impl Opening {
             let Some(target) = state.target_of(node) else {
                 continue;
             };
-            if opened.whole && state.terminal(target).is_some() {
+            if opened.whole && state.departing_slot(target).is_some() {
                 self.0.insert(target, opened.reads);
             } else {
                 self.0.remove(&target);
@@ -207,14 +206,20 @@ impl DerivedState {
     }
 
     /// The earlier answer of each of `nodes` that still stands.
-    pub(crate) fn rehearsed(&mut self, nodes: &[NodeId], now: &RowSpace) -> Result<Parts, Error> {
+    pub(crate) fn rehearsed(
+        &mut self,
+        nodes: &[NodeId],
+        now: &RowSpace,
+        waiting: &mut BTreeMap<NodeId, (NodeId, usize)>,
+    ) -> Result<Parts, Error> {
         let mut parts = Parts::new();
         let mut examined = 0;
         for offer in self.backing.iter().flat_map(|backing| &backing.offers) {
             for &node in nodes {
                 if let Entry::Vacant(open) = parts.entry(node) {
                     examined += 1;
-                    if let Some(part) = self.answered(offer, node, now)? {
+                    if let Some(part) = self.answered(offer, node, now, waiting)? {
+                        waiting.remove(&node);
                         open.insert(part);
                     }
                 }
@@ -225,9 +230,10 @@ impl DerivedState {
     }
 
     /// The rows `target` writes, if its producer is a terminal one.
-    fn terminal(&self, target: Target) -> Option<RowKey> {
+    fn departing_slot(&self, target: Target) -> Option<RowKey> {
         let decl = self.schema.numbered(target.0).ok()?;
-        (decl.terminal_stage()).map(|_| ownership(target.1, decl.output()))
+        decl.observes_departures()
+            .then(|| ownership(target.1, decl.output()))
     }
 
     fn count_examined(&mut self, examined: u64) {
@@ -253,7 +259,13 @@ impl DerivedState {
 
     /// What `offer` answered for the target of `node`, where every row it
     /// read holds the same and every output is settled here and equal.
-    fn answered(&self, offer: &Offer, node: NodeId, now: &RowSpace) -> Result<Option<Part>, Error> {
+    fn answered(
+        &self,
+        offer: &Offer,
+        node: NodeId,
+        now: &RowSpace,
+        waiting: &mut BTreeMap<NodeId, (NodeId, usize)>,
+    ) -> Result<Option<Part>, Error> {
         let prior = &offer.prior.state;
         let Some((target, from)) = self.earlier(prior, node) else {
             return Ok(None);
@@ -265,7 +277,7 @@ impl DerivedState {
         let Some(value @ Ok(_)) = prior.graph.peek(from).map_err(signal)? else {
             return Ok(None);
         };
-        let opening = match self.terminal(target) {
+        let opening = match self.departing_slot(target) {
             Some(writer) => match offer.prior.opening.0.get(&target) {
                 Some(reads) => Some((writer, reads.clone())),
                 None => return Ok(None),
@@ -273,7 +285,22 @@ impl DerivedState {
             None => None,
         };
         let mut reads = Vec::new();
+        let mut pending = None;
+        let decl = self.schema.numbered(target.0)?;
         for read in prior.graph.recorded_reads(from).map_err(signal)? {
+            // A reusable unranked answer can have a dynamic operand in
+            // its own group. Check the rest of the offer before waiting,
+            // since a changed selector can remove this dependency.
+            if let SettledRead::Node { node: input, .. } = &read
+                && matches!(decl.order, crate::Order::Unranked)
+                && let Some(t) = prior.target_of(*input)
+                && self.schema.numbered(t.0)?.group == decl.group
+                && let Some(input) = self.node_of(t)
+                && !self.graph.is_current(input).map_err(signal)?
+            {
+                pending = Some(input);
+                continue;
+            }
             let read = match read {
                 SettledRead::Node { node, observed, .. } => self
                     .same_output(prior, node, observed)?
@@ -291,6 +318,10 @@ impl DerivedState {
                 return Ok(None);
             };
             reads.push(read);
+        }
+        if let Some(input) = pending {
+            waiting.entry(node).or_insert((input, decl.group));
+            return Ok(None);
         }
         // An output held for its readers alone comes without what it read.
         if reads.is_empty() {

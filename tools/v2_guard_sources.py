@@ -185,6 +185,8 @@ def check_fns(guard: Findings, rel: str, code: str) -> None:
         where = f"{rel}:{line_of(code, m.start('name'))}"
         if not m.group("vis"):
             continue
+        if any(re.fullmatch(r"(?:mut\s+)?stage\s*:\s*u16", arg.strip()) for arg in fn.args):
+            guard.error(where, f"pub fn `{fn.name}` declares a numeric producer stage")
         if len(fn.generics) > MAX_PUB_GENERICS:
             guard.error(where, f"pub fn `{fn.name}` has {len(fn.generics)} generic params (cap {MAX_PUB_GENERICS})")
         if len(fn.args) > MAX_PUB_ARGS:
@@ -218,7 +220,7 @@ def check_ranked_footprints(guard: Findings, rel: str, raw: str) -> None:
     for attr in RANKED_ATTRIBUTE.finditer(code):
         end = matching(code, attr.end() - 1, "(", ")")
         if any(re.match(r"\s*stage\s*=", arg) for arg in split_top(code[attr.end():end])):
-            if rel != "crates/worth-macros/tests/suite/ui/manual_ranked_stage.rs":
+            if rel != "crates/worth-macros/tests/suite/ui/ordered_by_number.rs":
                 guard.error(f"{rel}:{line_of(code, attr.start())}", "manual ranked stage is banned")
     if "Footprint" not in code or "All" not in code:
         return

@@ -11,7 +11,7 @@ pub struct Count;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.allocate",evaluation=fresh,output=u64,reads(Inspection,Track),required,
- emits(AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, after(Count))]
+ emits(AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, uses(Count))]
 pub struct Allocate;
 
 worth_program! {

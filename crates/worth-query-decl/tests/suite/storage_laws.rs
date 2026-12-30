@@ -369,9 +369,9 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
     const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1, Evaluation::Fresh)
         .reads(&["store.label"])
         .required()
-        .after(&["store.first"]);
+        .uses(&["store.missing"]);
     const STAGES: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[FIRST, LATER]);
-    refused_as(&STAGES, "store.later", "automatic");
+    refused_as(&STAGES, "store.later", "settled producer");
 }

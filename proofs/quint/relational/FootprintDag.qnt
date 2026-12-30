@@ -4,7 +4,7 @@
 // Modeled Rust paths under crates/worth-relational/src
 // crates/worth-value/src/footprint/overlap.rs footprint_edges, intersections and crates/worth-relational/src/derived/wave/dag.rs
 // Dag::edge order a dirty pair by overlap or named input (MissingOverlap).
-// crates/worth-relational/src/commit/settle/dag.rs Publication::drain and Frontier::enqueue retry a
+// crates/worth-relational/src/commit/settle/dag.rs Publication::wave and Publication::ranked_wave retry a
 // pending producer read or a re-mark from crates/worth-relational/src/derived/advance.rs commit_phase
 // (UncheckedReader). Dag::release enables the second wave.
 // Assumptions from the environment: one partition, six independent

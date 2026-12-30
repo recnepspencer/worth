@@ -27,7 +27,7 @@ fn sealed(
         Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
     });
     let reader = if ranked {
-        reader.ranked_auto(RANK, OWNER, &[], &[])
+        reader.ranked(RANK, OWNER)
     } else {
         reader
     };
@@ -64,7 +64,14 @@ fn sealed(
         }))
         .derived(places)
         .derived(reader.reads_indexes())
-        .derived(later.ranked_auto(RANK, OWNER, &[], if ranked { &[WINNER] } else { &[] }))
+        .derived(if ranked {
+            later.ranked(RANK, OWNER).observes(
+                worth_relational::Observed::Aspect(WINNER),
+                worth_relational::Reach::Settled,
+            )
+        } else {
+            later.ranked(RANK, OWNER)
+        })
         .build()
         .unwrap();
     let db = Race::new(schema);
@@ -206,12 +213,11 @@ fn the_end_of_an_earlier_rows_link_is_not_itself_a_later_read() {
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(count.ranked_auto(RANK, OWNER, &[], &[]))
-        .derived(
-            choose
-                .emits_link(CHOSEN)
-                .ranked_auto(RANK, OWNER, &[], &[WINNER]),
-        )
+        .derived(count.ranked(RANK, OWNER))
+        .derived(choose.emits_link(CHOSEN).ranked(RANK, OWNER).observes(
+            worth_relational::Observed::Aspect(WINNER),
+            worth_relational::Reach::Settled,
+        ))
         .build()
         .unwrap();
     let db = Race::new(schema);

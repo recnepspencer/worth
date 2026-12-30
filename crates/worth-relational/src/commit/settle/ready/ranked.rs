@@ -71,6 +71,12 @@ impl Ranked {
             .map(|(_, node)| *node)
     }
 
+    pub(in crate::commit::settle) fn items(&self) -> impl Iterator<Item = (Item, u64)> + '_ {
+        self.roots.iter().map(|(&item, r)| (item, r.partition))
+    }
+    pub(in crate::commit::settle) fn changed(&self) -> impl Iterator<Item = Item> + '_ {
+        self.touched.iter().copied()
+    }
     /// The roots whose pending nodes changed since the last call.
     pub(in crate::commit::settle) fn take_touched(&mut self) -> BTreeSet<Item> {
         std::mem::take(&mut self.touched)

@@ -16,25 +16,10 @@ use crate::Error;
 
 mod dag;
 pub(crate) use dag::{Dag, Discoveries, FootprintIndex, FootprintWire, Item, Projections};
-mod hold;
-pub(crate) use hold::{is_scalar, order_in_target, order_of, Hold};
+mod order;
+pub(crate) use order::order_in_target;
 
 pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> + 'a;
-
-pub(crate) enum Dispatch<'a> {
-    Commit,
-    Preview(Option<&'a Visible<'a>>),
-}
-
-impl<'a> Dispatch<'a> {
-    pub(crate) fn of(canonical: bool, preview: Option<&'a Visible<'a>>) -> Self {
-        if canonical {
-            Self::Commit
-        } else {
-            Self::Preview(preview)
-        }
-    }
-}
 
 /// Only a completed callback contributes work. A replay still settles its
 /// node, including equality decisions and child notifications.
@@ -43,7 +28,7 @@ pub(crate) enum WaveWork {
     Executed(Probes),
 }
 
-pub(crate) type OrderKey = (u8, u64, u16);
+pub(crate) type OrderKey = (usize, u64, u16, u16);
 impl DerivedState {
     pub(crate) fn settle_bucket(
         &mut self,
@@ -52,19 +37,26 @@ impl DerivedState {
         work: &Work,
         report: &mut DerivedReport,
         canonical: bool,
-        parents: Option<&Parents<'_>>,
-    ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
+        (parents, parts): (&Parents<'_>, &Parts),
+    ) -> Result<(Vec<NodeId>, worth_signal::SettleReport<Produced>), Error> {
         report.settlement_waves += 1;
-        report.max_in_flight = report.max_in_flight.max(1);
-        let parts = self.rehearsed(nodes, roots.0)?;
-        let compute = self.computations(nodes, Some(roots), parents, &parts)?;
+        // Internal rank postings and managed index projections have no user callback.
+        let callbacks = nodes
+            .iter()
+            .filter_map(|&n| self.target_of(n))
+            .filter_map(|t| self.schema.numbered(t.0).ok())
+            .filter(|d| d.fixed.is_none() && d.rank_input().is_none())
+            .count();
+        report.max_in_flight = report
+            .max_in_flight
+            .max(callbacks.min(work.policy().max_workers().get()));
+        let compute = self.computations(nodes, Some(roots), Some(parents), parts)?;
         let (settled, records) = self
             .graph
             .settle_wave(nodes, work, compute)
             .map_err(signal)?;
-        let waits = settled.waits().to_vec();
-        let accepted = self.finish_bucket(nodes, settled, records, report, canonical)?;
-        Ok((accepted, waits))
+        let accepted = self.finish_bucket(nodes, &settled, records, report, canonical)?;
+        Ok((accepted, settled))
     }
 
     pub(crate) fn computations<'a>(
@@ -103,13 +95,13 @@ impl DerivedState {
     pub(crate) fn finish_bucket(
         &mut self,
         nodes: &[NodeId],
-        settled: worth_signal::SettleReport<Produced>,
+        settled: &worth_signal::SettleReport<Produced>,
         records: Vec<(NodeId, WaveWork)>,
         report: &mut DerivedReport,
         canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
-        report.phases += 1;
-        self.record_settlement(&settled, report, canonical, Some(&records));
+        report.phases = report.phases.max(1);
+        self.record_settlement(settled, report, canonical, Some(&records));
         let mut accepted = Vec::new();
         for &node in nodes {
             if self.graph.is_current(node).map_err(signal)? {

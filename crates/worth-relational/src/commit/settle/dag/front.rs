@@ -4,7 +4,7 @@
 use super::waits::Waits;
 use super::{Dag, Error, Item, NodeId, Schema};
 use crate::commit::settle::ready::Ranked;
-use crate::derived::DerivedState;
+
 use crate::rows::NO_ITEM;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,12 +43,6 @@ pub(super) struct Front {
 }
 
 impl Front {
-    /// Whether `item` was pending in the prefix when it was last chosen.
-    pub(super) fn admits(&self, item: Item) -> bool {
-        let root = self.pending.get(&item);
-        root.is_some_and(|&(partition, _)| self.below(partition, item))
-    }
-
     fn below(&self, partition: u64, item: Item) -> bool {
         self.limits
             .get(&partition)
@@ -152,34 +146,19 @@ impl Front {
     }
 
     /// The earliest stage some root of a prefix may run, and its nodes.
-    pub(super) fn choose(
-        &mut self,
-        state: &DerivedState,
-        ranked: &Ranked,
-    ) -> Option<(u16, Vec<NodeId>)> {
-        let mut visits = 0;
-        let mut from = Some(0);
-        let stage = loop {
-            visits += 1;
-            let &(stage, rank, _) = self.firsts.range((from?, 0, 0)..).next()?;
-            if !state.holds((1, rank, stage)) {
-                break stage;
-            }
-            from = stage.checked_add(1);
-        };
-        // A hold closes every later rank of its stage.
-        let runs = |rank| !state.holds((1, rank, stage));
+    pub(super) fn choose(&mut self, ranked: &Ranked) -> Option<(u16, Vec<NodeId>)> {
+        let &(stage, _, _) = self.firsts.first()?;
         let mut nodes = Vec::new();
         let firsts = self.firsts.range((stage, 0, 0)..);
-        for &(_, _, partition) in firsts.take_while(|first| first.0 == stage && runs(first.1)) {
+        for &(_, _, partition) in firsts.take_while(|first| first.0 == stage) {
             let layer = self.layers.range((partition, stage, LEAST)..);
             for &(_, _, item) in layer.take_while(|&&(home, at, item)| {
-                (home, at) == (partition, stage) && self.below(partition, item) && runs(item.0)
+                (home, at) == (partition, stage) && self.below(partition, item)
             }) {
                 nodes.extend(ranked.at(item, stage));
             }
         }
-        self.visits += visits + worth_id::usize_to_u64(nodes.len());
+        self.visits += worth_id::usize_to_u64(nodes.len());
         Some((stage, nodes))
     }
 }

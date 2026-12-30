@@ -48,14 +48,3 @@ impl Queue {
         });
     }
 }
-
-/// The order right after `order`, if any.
-pub(in crate::commit) fn after((tier, rank, stage): OrderKey) -> Option<OrderKey> {
-    if let Some(stage) = stage.checked_add(1) {
-        return Some((tier, rank, stage));
-    }
-    match rank.checked_add(1) {
-        Some(rank) => Some((tier, rank, 0)),
-        None => tier.checked_add(1).map(|tier| (tier, 0, 0)),
-    }
-}

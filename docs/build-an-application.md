@@ -1360,13 +1360,18 @@ spatial index on the emitted rows, including its own rank.
 pub struct Mesh;
 ```
 
-A second reader of those same cells can run alongside `Mesh`. For scalar
-dependencies on the same item add `after(Mesh, MassProperties)` to the
-consumer's attribute and read those outputs with `reads.produced`.
-Reading a producer's own emitted table means reading earlier ranks.
-Open refuses a cycle with `Error::ProducerStageCycle`. A producer's
-stage is the length of its longest path through emission, read, managed
-index, `after` and footprint dependencies. Registration order has no effect.
+A second reader of those same cells can run alongside `Mesh`. Declare
+`uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
+those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span)` for
+strictly earlier ranks on the same root. A ranked producer that reads
+its own emitted table sees only earlier ranks.
+
+WORTH infers order from the subject, fields, links, indexes, names and
+footprint inputs. Register the producers in any order. A recursive group
+must share a rank root and every cycle must cross a strict rank decrease.
+Editable formula groups check the active expression on each edit. For an
+illegal cycle, `Error::ProducerOrder` gives the problem and a stable path
+from each reader to its supplier.
 
 **Declaring footprints.** Every ranked producer needs a scheduling
 contract. `HomeBuilder::open` returns `Error::Schema { producer, root }`
@@ -1535,7 +1540,7 @@ own frontiers. Two disjoint consumers following one resolution wave
 therefore report two waves in total. Stage batches count separately.
 
 `settlement_waves` counts dispatched batches and
-`max_in_flight` counts the largest batch of rank chains. These counters
+`max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
 ### Give produced rows stable keys
@@ -1580,16 +1585,15 @@ with `max_out = 1`. Producer-written links require `on_delete = block`.
 Keep bound relations out of `emits(...)`. Only unbound relations accept
 `rows.link` or `draft.relate`.
 
-To emit rows from the whole rank range, register a keyed writer with
-`produce_terminal_rows::<W, E>(stage, callback)`. Terminal stages run in
-order once every rank has settled. Suppose `Cut` turns each span into
-`Piece` rows at stage 0. `Fill`, whose subject is an authored `Tile`, can
-then probe the pieces of every span at stage 1 and sum them into buckets.
+To read the whole population, leave the consumer unranked. For example,
+`Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
+and register both callbacks normally. The index probe waits for every
+piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_terminal_rows::<Cut, Span>(0, cut)
-    .produce_terminal_rows::<Fill, Tile>(1, |reads, tile, rows| {
+    .produce_rows::<Cut, Span>(cut)
+    .produce_rows::<Fill, Tile>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
@@ -1599,13 +1603,9 @@ builder
     })
 ```
 
-A terminal writer may read ranked rows and strictly earlier terminal
-stages. Reading its own stage or a later one refuses the commit. Its
-subject may be authored, or emitted by a ranked writer or an earlier
-terminal stage. Opening the home refuses any other order. A changed piece
-wakes only the tiles whose probes or row reads it touches. Changing a
-writer's stage changes its declaration, so a checkpoint refuses to reopen
-under another stage.
+A changed piece wakes only the tiles whose probes or row reads it touches.
+Changing the declared dependencies changes the program binding checked at
+reopen. Reordering the producer registrations preserves that binding.
 
 An invariant can return `Scope::changed()` from `prepare_scope` to inspect
 the affected subjects together, including deletions and subjects reached
@@ -1836,7 +1836,7 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Inside `produce_terminal_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as

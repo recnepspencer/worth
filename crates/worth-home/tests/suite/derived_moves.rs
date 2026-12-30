@@ -51,15 +51,21 @@ fn items() -> Schema {
             };
             Ok(DerivedOutput::Inline(int(value * 2)))
         }))
-        .derived(DerivedDecl::tracked(COPIED, |reads, entity| {
-            let Some(source) = reads.follow(entity, SOURCE, 0)? else {
-                return Ok(DerivedOutput::Absent);
-            };
-            Ok(match reads.get(source, DOUBLED)? {
-                Some(fields) => DerivedOutput::Inline(fields.to_vec()),
-                None => DerivedOutput::Absent,
+        .derived(
+            DerivedDecl::tracked(COPIED, |reads, entity| {
+                let Some(source) = reads.follow(entity, SOURCE, 0)? else {
+                    return Ok(DerivedOutput::Absent);
+                };
+                Ok(match reads.get(source, DOUBLED)? {
+                    Some(fields) => DerivedOutput::Inline(fields.to_vec()),
+                    None => DerivedOutput::Absent,
+                })
             })
-        }))
+            .observes(
+                worth_relational::Observed::Aspect(DOUBLED),
+                worth_relational::Reach::Settled,
+            ),
+        )
         .build()
         .expect("the item schema is valid")
 }

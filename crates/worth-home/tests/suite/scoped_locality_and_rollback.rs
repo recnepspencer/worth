@@ -241,7 +241,7 @@ fn ranked_producer_earlier_fence_does_not_conflict_with_sibling_table() {
                 }
                 Ok(DerivedOutput::Inline(vec![Value::Int(sum)]))
             })
-            .ranked_auto(STEP_RANK, ITEM_OWNER, &[], &[]),
+            .ranked(STEP_RANK, ITEM_OWNER),
         )
         .build()
         .unwrap();
