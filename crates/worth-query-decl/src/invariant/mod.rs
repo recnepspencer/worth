@@ -15,7 +15,7 @@ mod scope;
 pub use bound::{RuleBinding, RuleCheck, WorthBoundChangeRule, WorthBoundInvariant};
 pub use changes::{Delta, LinkChange, LinkDelta, RuleChanges, Watch, WorthRule};
 pub use follow::{EdgeDirection, Follow, FollowDecl, FollowHop, FollowPath, MAX_FOLLOW_HOPS};
-pub use gate::{BranchGateDecl, Landing, LoweredGate, RefMove, WorthGate};
+pub use gate::{BranchGateDecl, Landing, LoweredGate, RefMove, WorthGate, WorthReferenceGate};
 pub use policy::{BranchPolicyDecl, WorthBranchPolicy};
 pub use projected::{Projected, ProjectedRow};
 pub use reads::{CheckReads, GateReads, IndexProbe};

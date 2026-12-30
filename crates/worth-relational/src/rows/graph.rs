@@ -321,3 +321,23 @@ pub(crate) fn scope_updates(
     }
     Ok(extra)
 }
+
+impl RowSpace {
+    /// Read just the bound owner slot, never the foreign payload.
+    pub(crate) fn pick_owner(
+        &self,
+        id: worth_id::EntityId,
+        link: worth_id::SchemaAspectId,
+    ) -> Result<Option<worth_id::EntityId>, crate::Error> {
+        let Some(at) = self.placement(id)? else {
+            return Ok(None);
+        };
+        let Some(cell) = self.get(&super::aspect_key(at, id, link))? else {
+            return Ok(None);
+        };
+        Ok(match cell.cell().fields()? {
+            [worth_value::Value::Entity(owner)] => Some(*owner),
+            _ => None,
+        })
+    }
+}

@@ -8,7 +8,7 @@ use worth_value::Value;
 
 use super::super::record::Record;
 use super::super::NameHolder;
-use crate::rows::{cell, out_range, Draft, StoredCell, NO_ITEM};
+use crate::rows::{cell, out_range, Draft, RowKey, StoredCell, NO_ITEM};
 use crate::Error;
 
 /// The disclosure scope of `entity` as a producer's discloser reads it:
@@ -35,6 +35,7 @@ fn scope_of(classes: &CoDisclosure, rows: &mut Draft, entity: EntityId) -> Resul
 pub(super) struct Placed {
     pub(super) scope: Option<EntityId>,
     pub(super) children: Vec<EntityId>,
+    pub(super) side: Option<RowKey>,
 }
 
 impl Placed {
@@ -58,8 +59,17 @@ impl Placed {
             Ok([scope]) => Some(scope),
             Err(_) => None,
         };
+        let side = match (&record.split_origin, &record.discriminator, record.owner) {
+            (Some(origin), crate::naming::Discriminator::Typed(side), Some(owner))
+                if !record.state.is_live() && record.successors.is_empty() =>
+            {
+                Some(super::side_key(owner, origin, side))
+            }
+            _ => None,
+        };
         Ok(Self {
             scope,
+            side,
             children: children.into_iter().collect(),
         })
     }
@@ -69,6 +79,13 @@ impl Placed {
         cell(
             [scope]
                 .into_iter()
+                .chain(self.side.into_iter().flat_map(|key| {
+                    [
+                        Value::Bool(true),
+                        Value::Entity(key.entity()),
+                        Value::Entity(key.item()),
+                    ]
+                }))
                 .chain(self.children.iter().copied().map(Value::Entity))
                 .collect(),
         )
@@ -78,6 +95,20 @@ impl Placed {
         let corrupt = Error::Corrupt("name scope row");
         let Some((Value::Entity(scope), children)) = cell.fields()?.split_first() else {
             return Err(corrupt);
+        };
+        let (side, children) = match children {
+            [Value::Bool(true), Value::Entity(high), Value::Entity(low), rest @ ..] => (
+                Some(
+                    RowKey::system(
+                        crate::rows::SystemCluster::NameScopes,
+                        *high,
+                        worth_id::SchemaAspectId::new(super::SUPPRESSED),
+                    )
+                    .with_item(*low),
+                ),
+                rest,
+            ),
+            _ => (None, children),
         };
         let children = (children.iter())
             .map(|value| {
@@ -89,6 +120,7 @@ impl Placed {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             scope: (*scope != NO_ITEM).then_some(*scope),
+            side,
             children,
         })
     }

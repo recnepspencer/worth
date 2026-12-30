@@ -8,8 +8,8 @@ use worth_query_decl::{
     WorthBinaryValue, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, Home, NameInput, NamingBatch, RamDisk, RamMedia, Run, Session,
-    MAIN,
+    Acted, Draft, EntityId, Error, Home, MergePosture, NameInput, NamingBatch, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
@@ -210,6 +210,44 @@ fn persistent_names_cannot_change_while_a_class_is_frozen() {
     })
     .unwrap();
     edit(&s, |w| w.name_entity(unnamed, "catalog.notes", b"second")).unwrap();
+}
+
+#[test]
+fn declared_names_stay_on_their_table_and_keep_their_identity_across_branch_absorption() {
+    let home = open(&RamDisk::new());
+    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let a = edit(&s, create).unwrap();
+    let b = edit(&s, create).unwrap();
+    let (first, second) = edit(&s, |w| {
+        Ok((
+            w.name_entity(a.note, "catalog.notes", b"first")?.0,
+            w.name_entity(b.note, "catalog.notes", b"second")?.0,
+        ))
+    })
+    .unwrap();
+    let pick = s.pin().unwrap().named::<Notes>(a.note).unwrap();
+    let mut wrong = NamingBatch::new();
+    wrong.preserve(NameInput::Existing(first), a.section.id());
+    let refusal = edit(&s, |w| w.rename(&wrong)).unwrap_err();
+    assert!(matches!(refusal, Error::Relational(inner)
+        if matches!(*inner, worth_relational::Error::UnknownName(id) if id == first.id())));
+
+    let branches = s.branches();
+    let feature = branches.create("absorb").unwrap();
+    branches.switch(feature).unwrap();
+    let mut absorb = NamingBatch::new();
+    absorb.merge(
+        &[NameInput::Existing(first), NameInput::Existing(second)],
+        MergePosture::KeepParent(NameInput::Existing(first)),
+        a.note.id(),
+    );
+    edit(&s, |w| w.rename(&absorb)).unwrap();
+    branches.switch(MAIN).unwrap();
+    edit(&s, |w| w.set(a.item, Item::REVISION, 2)).unwrap();
+    branches.merge_branch(feature, None, None).unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!(pin.named::<Notes>(a.note).unwrap(), pick);
+    assert_eq!(pin.name_of(b.note.id()).unwrap(), None);
 }
 
 #[test]

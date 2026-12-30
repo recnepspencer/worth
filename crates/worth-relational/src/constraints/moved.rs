@@ -37,6 +37,11 @@ impl Moved {
         Ok(Self::of(before, diffed.iter().map(sides)))
     }
 
+    /// A destination-only policy needs no changed-row enumeration.
+    pub(crate) fn unchanged(before: &RowSpace) -> Self {
+        Self::of(before, std::iter::empty())
+    }
+
     /// Each changed key with whether it held a row before and after.
     fn of(before: &RowSpace, keys: impl Iterator<Item = (RowKey, bool, bool)>) -> Self {
         let directory = SystemCluster::Directory.id();

@@ -93,17 +93,21 @@ fn a_kept_name_absorbs_only_names_of_its_own_scheme() {
 }
 
 #[test]
-fn a_merge_that_absorbs_nothing_itself_or_one_parcel_twice_is_malformed() {
+fn a_no_op_transfer_self_absorption_or_duplicate_input_is_malformed() {
     let w = setup(&RamDisk::new(), &["right=r l=l"]);
     let before = w.s.pin().unwrap().commit();
-    for plan in ["right<<right", "right<<right+right", "right<<right+l+l"] {
-        for plan in [plan.to_owned(), plan.replacen("right", "m", 1)] {
-            let refused = format!("{:?}", w.plan(&[(0, &plan)]).unwrap_err());
-            assert!(
-                refused.contains("a merge needs distinct prior keys"),
-                "{refused}"
-            );
-        }
+    for plan in [
+        "right<<right",
+        "right<<right+right",
+        "m<<right+right",
+        "right<<right+l+l",
+        "m<<right+l+l",
+    ] {
+        let refused = format!("{:?}", w.plan(&[(0, plan)]).unwrap_err());
+        assert!(
+            refused.contains("a merge needs distinct prior keys"),
+            "{refused}"
+        );
     }
     assert_eq!(w.s.pin().unwrap().commit(), before);
 }

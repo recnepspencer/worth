@@ -1,19 +1,19 @@
 error[E0277]: field 2 of `Datum` is derived: the commit computes it, and no write sets it
-  --> tests/suite/ui/standing_directly_written.rs:33:11
+  --> tests/suite/ui/standing_directly_written.rs:40:11
    |
-33 |     draft.set(id, Datum::STATE, NameStanding::Live)
+40 |     draft.set(id, Datum::STATE, NameStanding::Live)
    |           ^^^ this field is derived
    |
 help: the trait `WritableField<2>` is not implemented for `Datum`
-  --> tests/suite/ui/standing_directly_written.rs:15:1
+  --> tests/suite/ui/standing_directly_written.rs:22:1
    |
-15 | pub struct Datum {
+22 | pub struct Datum {
    | ^^^^^^^^^^^^^^^^
    = note: write the fields its `#[worth(derived = "...")]` expression reads instead
 help: `Datum` implements trait `WritableField<F>`
-  --> tests/suite/ui/standing_directly_written.rs:13:10
+  --> tests/suite/ui/standing_directly_written.rs:20:10
    |
-13 | #[derive(WorthSchema)]
+20 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    |          |
    |          `WritableField<0>`

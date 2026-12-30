@@ -140,6 +140,10 @@ impl GateFence {
             .ok_or(Error::HeadMoved { branch })?;
         let indexes = &next.head(branch)?.snapshot.indexes;
         for gate in policy.gates() {
+            // Reference gates inspect settled standings without reading the clock.
+            let crate::PolicyGate::Rows(gate) = gate else {
+                continue;
+            };
             if !gate.is_current() || indexes.has_deadlines(schema, gate.table())? {
                 return Ok(true);
             }

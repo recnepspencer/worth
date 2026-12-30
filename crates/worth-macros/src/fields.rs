@@ -22,7 +22,7 @@ pub(crate) struct Field {
     /// refused it.
     pub(crate) gated: bool,
     pub(crate) standing_for: Option<usize>,
-    pub(crate) named: Option<usize>,
+    pub(crate) named: Option<TokenStream>,
 }
 
 /// The named fields of a struct (none for a unit struct), refusing enums,
@@ -252,8 +252,8 @@ pub(crate) fn emit_row(
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
         let mut merging = manual(&mut field.attrs, &field.ty)?;
-        if let Some(standing) = field.named {
-            merging.extend(quote!(.named::<#field_ty>(#standing)));
+        if let Some(binding) = &field.named {
+            merging.extend(binding.clone());
         }
         if let Some(source) = field.standing_for {
             merging.extend(quote!(.standing_for(#source)));

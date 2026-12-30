@@ -60,7 +60,7 @@ impl OwnershipRow {
                     }
                     absorbed.insert(key.clone(), **name);
                 }
-                if absorbed.is_empty() {
+                if absorbed.is_empty() && keeper == key {
                     return Err(corrupt());
                 }
                 let keeper = keeper.clone();

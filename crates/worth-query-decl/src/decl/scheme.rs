@@ -43,18 +43,13 @@ pub trait SplitsWith<D>: WorthNamingScheme {}
 /// #[worth(entity = "drawing.datum", disclosed_with = Model)]
 /// pub struct Datum {
 ///     pub model: EntityRef<Model>,
-///     #[worth(named(standing = state))]
+///     #[worth(on_broken = ask, standing = state)]
 ///     pub target: NamedRef<Faces>,
 ///     pub state: NameStanding,
 /// }
-/// fn pick(model: EntityRef<Model>, id: PersistentNameId) -> NewDatum {
-///     NewDatum { model, target: NamedRef::new(id) }
+/// fn pick(model: EntityRef<Model>, target: NamedRef<Faces>) -> NewDatum {
+///     NewDatum { model, target }
 /// }
-/// # use worth_query_decl::{ProgramDecl, ProgramParts, WorthEntity};
-/// # let parts = ProgramParts::new()
-/// #     .entities(&[Model::ENTITY, Face::ENTITY, Datum::ENTITY])
-/// #     .naming(&[Faces::SCHEME]);
-/// # ProgramDecl::assemble("drawing", 1, &parts).unwrap();
 /// ```
 pub struct NamedRef<S: WorthNamingScheme> {
     id: PersistentNameId,
@@ -62,7 +57,7 @@ pub struct NamedRef<S: WorthNamingScheme> {
 }
 
 impl<S: WorthNamingScheme> NamedRef<S> {
-    pub const fn new(id: PersistentNameId) -> Self {
+    const fn decoded(id: PersistentNameId) -> Self {
         Self {
             id,
             scheme: std::marker::PhantomData,
@@ -108,38 +103,51 @@ impl<S: WorthNamingScheme> FieldType for NamedRef<S> {
         self.id.to_value()
     }
     fn from_value(value: &Value) -> Result<Self, Error> {
-        PersistentNameId::from_value(value).map(Self::new)
+        PersistentNameId::from_value(value).map(Self::decoded)
     }
 }
 
 mod sealed {
     // v2-guard: law-trait
     pub trait Name {}
-    impl Name for worth_value::PersistentNameId {}
     impl<S: super::WorthNamingScheme> Name for super::NamedRef<S> {}
+    impl<S: super::WorthNamingScheme> Name for Option<super::NamedRef<S>> {}
 }
 
-/// Only persistent ids and scheme-typed names can supply a standing.
-#[diagnostic::on_unimplemented(message = "a named field requires PersistentNameId or NamedRef<S>")]
+/// A pick and its derived standing have identical optionality.
+#[diagnostic::on_unimplemented(
+    message = "a named field requires NamedRef<S> or Option<NamedRef<S>>"
+)]
 // v2-guard: law-trait
 pub trait NameField: sealed::Name + FieldType {
-    const SCHEME: Option<&'static NamingSchemeDecl>;
-}
-
-impl NameField for PersistentNameId {
-    const SCHEME: Option<&'static NamingSchemeDecl> = None;
+    type Scheme: WorthNamingScheme;
+    type Standing: FieldType;
 }
 impl<S: WorthNamingScheme> NameField for NamedRef<S> {
-    const SCHEME: Option<&'static NamingSchemeDecl> = Some(&S::SCHEME);
+    type Scheme = S;
+    type Standing = crate::NameStanding;
+}
+impl<S: WorthNamingScheme> NameField for Option<NamedRef<S>> {
+    type Scheme = S;
+    type Standing = Option<crate::NameStanding>;
 }
 
 impl FieldDecl {
     #[doc(hidden)]
-    pub const fn named<T: NameField>(self, standing: usize) -> Self {
+    pub const fn named<T: NameField<Standing = U>, U: FieldType>(
+        self,
+        standing: usize,
+        policy: crate::OnBroken,
+        within: Option<usize>,
+    ) -> Self {
         assert!(
             self.identity().identity_tag() == T::IDENTITY.identity_tag(),
             "a name must bind its own declared scheme"
         );
-        self.classified(Posture::Named(standing, T::SCHEME))
+        assert!(
+            !matches!(policy, crate::OnBroken::Clear) || T::SHAPE.is_optional(),
+            "on_broken = clear requires an optional authored NamedRef"
+        );
+        self.classified(Posture::Named(standing, &T::Scheme::SCHEME, policy, within))
     }
 }

@@ -66,6 +66,14 @@ impl ReadView {
                         return Ok(false);
                     };
                     if key.bundled() && key.aspect() != PRESENCE {
+                        if !view.schema().pick_disclosed(
+                            view.rows(),
+                            disclosure,
+                            entity,
+                            key.aspect(),
+                        )? {
+                            return Ok(false);
+                        }
                         view.schema()
                             .aspect(key.aspect())?
                             .observed_by(disclosure, at.row())
@@ -73,8 +81,11 @@ impl ReadView {
                     } else {
                         Ok(view
                             .schema()
-                            .observes_subject(disclosure, at.row())?
-                            .is_some())
+                            .all_picks_disclosed(view.rows(), disclosure, entity)?
+                            && view
+                                .schema()
+                                .observes_subject(disclosure, at.row())?
+                                .is_some())
                     }
                 })?;
                 if !observed {

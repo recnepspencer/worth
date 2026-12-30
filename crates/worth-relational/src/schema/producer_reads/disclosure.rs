@@ -77,6 +77,65 @@ impl DerivedReads<'_, '_> {
         }
     }
 
+    /// A stored standing can follow just the bound owner link of this
+    /// subject. The target must release its presence for linked reads.
+    pub(crate) fn name_scope(
+        &mut self,
+        link: Option<SchemaAspectId>,
+        scheme: u32,
+    ) -> Result<Option<EntityId>, Unproduced> {
+        let Some(aspect) = link else {
+            return self.subject_scope().map(Some);
+        };
+        let schema = self.schema;
+        let Some(table) = schema.scheme(scheme).ok().and_then(|s| s.entity_table()) else {
+            return Err(self.undisclosed_link());
+        };
+        let Some(class) = schema.classes().child(table) else {
+            return Err(self.undisclosed_link());
+        };
+        let relation = schema.relations().find(|r| {
+            r.from() == self.subject.table()
+                && r.to() == class.owner
+                && r.linked_field() == Some((aspect, false))
+        });
+        let Some(relation) = relation else {
+            return Err(self.undisclosed_link());
+        };
+        let cell = self.get(self.subject, aspect)?;
+        let Some([worth_value::Value::Entity(owner)]) = cell.as_deref() else {
+            return Ok(None);
+        };
+        let owner = *owner;
+        if !self.has_edge(self.subject, relation.kind(), owner)? || self.placement(owner)?.is_none()
+        {
+            return Ok(None);
+        }
+        Ok(Some(owner))
+    }
+
+    /// Check the native owner edge before reading a foreign projection.
+    pub(crate) fn projected_holder(
+        &mut self,
+        id: EntityId,
+        owner: EntityId,
+        field: SchemaAspectId,
+    ) -> Result<bool, Unproduced> {
+        self.admit_table_order(id.table())?;
+        let Some(class) = self.schema.classes().child(id.table()) else {
+            return Ok(false);
+        };
+        if !self.has_edge(id, class.via, owner)? {
+            return Ok(false);
+        }
+        let Some(at) = self.placement(id)? else {
+            return Ok(false);
+        };
+        Ok(self
+            .tracked(&crate::rows::aspect_key(at, id, field))?
+            .is_some())
+    }
+
     /// The name gate and index scope, falling back to self outside a class.
     pub(crate) fn subject_scope(&mut self) -> Result<EntityId, Unproduced> {
         Ok(self.subject_discloser()?.unwrap_or(self.subject))

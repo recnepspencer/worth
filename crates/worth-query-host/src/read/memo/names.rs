@@ -3,8 +3,8 @@
 use super::{Confined, Error};
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, Naming, SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole,
-    WorthRow,
+    Declares, Entity, EntityRef, FieldRef, NameField, Naming, SplitsWith, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRow,
 };
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
@@ -15,6 +15,21 @@ impl<P> Confined<'_, P> {
     #[inline]
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.inner.name_of(entity)
+    }
+
+    /// Track both the authored field and the complete disclosed answer.
+    /// A replacement can change the holder while leaving the standing live.
+    #[inline]
+    pub fn picked<E: WorthEntity, F: NameField, const I: u16>(
+        &self,
+        row: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Result<crate::Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
+    where
+        P: Declares<Entity, E>,
+        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
+    {
+        self.inner.picked(row, field)
     }
 
     /// Follow a held name through its disclosed lineage. Requires dynamic
@@ -74,6 +89,46 @@ impl super::ConfinedCore<'_> {
                 self.record_row(entity);
             }
             Ok(name)
+        })
+    }
+
+    fn picked<E: WorthEntity, F: NameField, const I: u16>(
+        &self,
+        row: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Result<crate::Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
+    where
+        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
+    {
+        self.call.read(|| {
+            self.admit_resolution()?;
+            let pinned = self.snapshot.pinned()?;
+            let layout = pinned.core.lowered.layout(row.id().table())?;
+            let (standing, _, _) = layout
+                .fields
+                .get(field.index())
+                .and_then(|f| f.pick())
+                .ok_or(Error::Undeclared { name: field.name() })?;
+            self.observe_fields(row.id(), &[field.index(), standing])?;
+            let cell = self.snapshot.disclosed_field(row, field.index())?;
+            let disclosed = cell.as_ref().and_then(worth_authz::DisclosedField::value);
+            if let Some(worth_value::Value::Name(name)) = disclosed {
+                let target = <F::Scheme as WorthNamingScheme>::Target::ROW_NAME;
+                self.admit_source(target, true)?;
+                let read = RecordedRead::Resolution(**name, NameSelection::Exact.into());
+                self.call.evidence.borrow_mut().observe(pinned, read);
+            }
+            let result = self.snapshot.picked(row, field)?;
+            match &result {
+                crate::Picked::Holder(id) => self.record_row(id.id()),
+                crate::Picked::Choose(rows) => {
+                    for id in rows {
+                        self.record_row(id.id());
+                    }
+                }
+                crate::Picked::Cleared | crate::Picked::Gone | crate::Picked::Withheld => {}
+            }
+            Ok(result)
         })
     }
 

@@ -70,7 +70,7 @@ impl ReadView {
         scan: &OrderedScan<'_>,
         work: &Work,
     ) -> Result<Option<OrderedRows>, Error> {
-        if !Self::narrows(&self.shape(scan.index)?, &(0..1)) {
+        if !self.narrows(scan.index, &self.shape(scan.index)?, &(0..1)) {
             return Ok(None);
         }
         let selection = self.selection(scan.aspects)?;
@@ -196,8 +196,8 @@ impl Page<'_, '_> {
         self.work.charge(1, self.scan.bytes)?;
         let row: RowRef = at.row();
         let bundle = self.bundles.bundle(at.key(PRESENCE))?;
-        let pages = self.view.rows().pages();
-        let fields = (self.selection).read(pages, self.disclosure, row, bundle.as_deref(), None)?;
+        let fields =
+            (self.selection).read(self.view, self.disclosure, row, bundle.as_deref(), None)?;
         self.rows.push(fields);
         if self.scan.limit == Some(self.rows.len()) {
             self.next = Some(entry.clone());

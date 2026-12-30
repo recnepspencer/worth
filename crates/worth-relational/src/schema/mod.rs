@@ -50,8 +50,8 @@ pub use worth_schema::{
     CheckReads, DerivedOutput, EdgeDirection, FollowHop, GateDecl, GateLanding, GateReads,
     GateRefusal, IndexDecl, IndexQuery, InvariantFollow, InvariantRefusal, InvariantScope,
     InvariantSetDigest, ManualField, ManualSides, MergeLaw, NamingScheme, Order, OwnerEdge,
-    RefMove, RelationDecl, RolloutPosture, RowBefore, ScopedRow, SplitLabel, UniqueDecl,
-    MAX_FOLLOW_NODES,
+    PolicyGate, RefMove, RelationDecl, RolloutPosture, RowBefore, ScopedRow, SplitLabel,
+    StandingField, UniqueDecl, MAX_FOLLOW_NODES,
 };
 
 /// A validated, shareable schema.
@@ -93,6 +93,7 @@ struct Catalog {
     indexes: Vec<IndexDecl>,
     named_index_binding: Option<[u8; 32]>,
     index_owners: BTreeMap<SchemaAspectId, SchemaAspectId>,
+    pick_links: BTreeMap<SchemaAspectId, SchemaAspectId>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
@@ -223,6 +224,22 @@ impl Schema {
             .ok_or(Error::Naming("the naming scheme is not declared"))
     }
 
+    pub(crate) fn pick_link(&self, aspect: SchemaAspectId) -> Option<SchemaAspectId> {
+        self.0.pick_links.get(&aspect).copied()
+    }
+
+    pub(crate) fn references(&self, gate: worth_authz::GateId) -> Result<&[StandingField], Error> {
+        self.0
+            .policies
+            .values()
+            .flat_map(|p| p.gates())
+            .find_map(|rule| match rule {
+                PolicyGate::References(id, fields) if *id == gate => Some(fields.as_slice()),
+                PolicyGate::Rows(_) | PolicyGate::References(..) => None,
+            })
+            .ok_or(Error::Schema("undeclared reference gate"))
+    }
+
     /// The policy `named` names, when it names one; a protection naming a
     /// policy this schema does not declare refuses every movement, so an
     /// unknown policy never reads as none.
@@ -320,6 +337,19 @@ impl SchemaBuilder {
     /// Discloses each `child` row with the `owner` row it points at via `via`.
     pub fn disclosed_with(mut self, child: TableId, owner: TableId, via: u32) -> Self {
         Arc::make_mut(&mut self.0.classes).declare(child, owner, via);
+        self
+    }
+
+    /// Fence an authored pick and its standing through the same mandatory link.
+    pub fn pick_within(
+        mut self,
+        source: SchemaAspectId,
+        standing: SchemaAspectId,
+        owner: SchemaAspectId,
+    ) -> Self {
+        self.0
+            .pick_links
+            .extend([(source, owner), (standing, owner)]);
         self
     }
 

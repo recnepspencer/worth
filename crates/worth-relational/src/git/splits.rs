@@ -14,8 +14,7 @@ use super::merge::{ConflictKind, MergeConflict, MergeOutcome, MergeSides, Resolu
 pub(super) fn typed(schema: &Schema, cell: &StoredCell) -> Result<bool, Error> {
     Ok(schema
         .scheme(Record::decode(cell)?.scheme)?
-        .entity_table()
-        .is_some())
+        .has_typed_splits())
 }
 
 fn record(rows: &RowSpace, key: &RowKey) -> Result<Option<Record>, Error> {
@@ -85,7 +84,7 @@ pub(super) fn settle_splits(
             let Some(row) = target.as_ref().or(source.as_ref()) else {
                 break;
             };
-            if schema.scheme(row.scheme)?.entity_table().is_none() {
+            if !schema.scheme(row.scheme)?.has_typed_splits() {
                 break;
             }
             // A rejected child can change again on the other branch.
@@ -204,7 +203,7 @@ fn check_links(
             .flatten()
         {
             let record = Record::decode(cell)?;
-            if schema.scheme(record.scheme)?.entity_table().is_none() {
+            if !schema.scheme(record.scheme)?.has_typed_splits() {
                 continue;
             }
             let incoming = record.parents.iter().map(|p| (*p, record.name));

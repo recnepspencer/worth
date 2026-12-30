@@ -135,23 +135,20 @@ fn recreating_the_same_shape_does_not_reanimate_a_retired_name() {
         d.name_entity(replacement, "pick.faces", b"replacement")
     })
     .unwrap();
-    // The deleted child lost its disclosure edge. Its former class
-    // cannot distinguish the old name from one never born here.
-    assert_eq!(
-        drawing.state(&s),
-        worth_query_decl::NameStanding::Unresolved
-    );
+    // Retirement retains the exact owner, even after the native edge is gone.
+    assert_eq!(drawing.state(&s), worth_query_decl::NameStanding::Retired);
 }
 
 #[test]
 fn a_verified_name_of_another_scheme_cannot_satisfy_a_typed_pick() {
     use super::fixture::datums::*;
-    use worth_query_decl::{NameStanding, NamedRef};
+    use worth_query_decl::NameStanding;
     let home = open(&worth_query_host::RamDisk::new());
     let (s, drawing) = drawing(&home);
     let name = edit(&s, |d| {
         let name = d.name_entity(drawing.left, "pick.edges", b"root")?.0;
-        d.set(drawing.datum, Datum::TARGET, NamedRef::new(name.id()))?;
+        assert!(d.named::<Faces>(drawing.left).is_err());
+        d.named::<Edges>(drawing.left)?;
         Ok(name)
     })
     .unwrap();
@@ -162,5 +159,5 @@ fn a_verified_name_of_another_scheme_cannot_satisfy_a_typed_pick() {
             .unwrap(),
         ResolvedName::Exact(drawing.left.id())
     );
-    assert_eq!(drawing.state(&s), NameStanding::Unresolved);
+    assert_eq!(drawing.state(&s), NameStanding::Live);
 }

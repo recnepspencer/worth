@@ -1,0 +1,5 @@
+error: unknown key `scope`; this derive accepts: gate
+ --> tests/suite/ui/reference_gate_changed_scope.rs:2:38
+  |
+2 | #[worth(gate = "release.references", scope = changed)]
+  |                                      ^^^^^

@@ -84,6 +84,16 @@ impl Home {
                 }
                 continue;
             }
+            if let Some(range) = range
+                && !self.pick_visible_at_heads(
+                    (&old.snapshot.rows, &new.snapshot.rows),
+                    (before, after),
+                    entity,
+                    range.key.0,
+                )?
+            {
+                continue;
+            }
             for (rows, leaving) in [(&old.snapshot.rows, true), (&new.snapshot.rows, false)] {
                 if self.moved_row(rows, entity, (before, after), range, leaving)? {
                     return Ok(true);
@@ -111,6 +121,14 @@ impl Home {
                 true => RowShape::new([]),
                 false => self.shared.schema.aspect(change.key.aspect())?.shape(),
             };
+            if !self.pick_visible_at_heads(
+                (&old.snapshot.rows, &new.snapshot.rows),
+                (before, after),
+                entity,
+                change.key.aspect(),
+            )? {
+                continue;
+            }
             let reference = RowRef::new(entity, scope);
             let cells = (
                 change.before.as_ref().map(|row| row.cell()),
@@ -122,6 +140,28 @@ impl Home {
             }
         }
         Ok(false)
+    }
+
+    /// An update cannot grant itself visibility by crossing a disclosure
+    /// boundary. Birth and removal only have one placement to check.
+    fn pick_visible_at_heads(
+        &self,
+        (old, new): (&RowSpace, &RowSpace),
+        (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+        entity: EntityId,
+        aspect: worth_id::SchemaAspectId,
+    ) -> Result<bool, Error> {
+        for (rows, access) in [(old, before), (new, after)] {
+            if !self
+                .shared
+                .schema
+                .pick_disclosed(rows, access, entity, aspect)?
+                && rows.placement(entity)?.is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// A settled row stands where it stood, so only what its witnesses let
@@ -153,6 +193,9 @@ impl Home {
                 true => RowShape::new([]),
                 false => self.shared.schema.aspect(aspect)?.shape(),
             };
+            if !self.pick_visible_at_heads((old, new), disclosures, entity, aspect)? {
+                continue;
+            }
             let (was, now) = (old.get(&key)?, new.get(&key)?);
             let cells = (
                 was.as_ref().map(|r| r.cell()),

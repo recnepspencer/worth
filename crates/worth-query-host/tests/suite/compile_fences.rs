@@ -31,7 +31,19 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 113] = [
+const CHECK_ONLY_UI_FILES: [&str; 125] = [
+    "reference_gate_changed_scope.rs",
+    "name_in_key.rs",
+    "bare_name_field.rs",
+    "named_without_on_broken.rs",
+    "clear_required_name.rs",
+    "name_in_blob.rs",
+    "weak_name.rs",
+    "unchecked_named_ref.rs",
+    "wrong_within_owner.rs",
+    "unbound_within.rs",
+    "optional_within.rs",
+    "name_in_aggregate.rs",
     "manual_display_deadline.rs",
     "structural_text_field.rs",
     "structural_text_alias.rs",

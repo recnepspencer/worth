@@ -54,7 +54,7 @@ pub(super) fn check_formulas(
             if !field.is_derived() {
                 continue;
             };
-            if field.shape().is_optional()
+            if (field.shape().is_optional() && field.standing_source().is_none())
                 || field.members().is_some()
                 || field.formula().is_some()
                 || field.shape().merge() == MergeLaw::DeltaSum

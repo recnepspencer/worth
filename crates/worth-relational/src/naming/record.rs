@@ -87,6 +87,14 @@ impl NameState {
     }
 }
 
+/// The exact prior pool slot a producer named when it split this child.
+/// Subject identity is deliberately absent. Sides may live on other subjects.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SplitOrigin {
+    pub(crate) output: SchemaAspectId,
+    pub(crate) parent: InlineBytes,
+}
+
 /// One name's lineage record.
 #[derive(Clone, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
@@ -114,8 +122,9 @@ pub struct Record {
     /// source, then its target), by which an audience's sight of a name
     /// is decided once its holder is gone.
     pub(crate) scopes: Vec<ScopeKey>,
-    /// An emitted holder loses its inheritance edge at retirement.
+    /// A class child can lose its inheritance edge at retirement.
     pub(crate) owner: Option<EntityId>,
+    pub(crate) split_origin: Option<SplitOrigin>,
 }
 
 impl Record {
@@ -197,6 +206,12 @@ impl Record {
         out.push(Value::UInt(usize_to_u64(self.scopes.len())));
         out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
         out.extend(self.owner.map(Value::Entity));
+        if let Some(origin) = &self.split_origin {
+            out.extend([
+                Value::UInt(u64::from(origin.output.get())),
+                Value::Bytes(origin.parent.clone()),
+            ]);
+        }
         cell(out)
     }
 
@@ -255,7 +270,17 @@ impl Record {
                 None
             },
             scopes: at.list(|at| at.uint().map(ScopeKey::__from_raw_storage))?,
-            owner: (at.at < cell.len()).then(|| at.entity()).transpose()?,
+            owner: matches!(at.fields.get(at.at), Some(Value::Entity(_)))
+                .then(|| at.entity())
+                .transpose()?,
+            split_origin: match at.fields.get(at.at..) {
+                Some([]) => None,
+                Some([Value::UInt(output), Value::Bytes(parent)]) => Some(SplitOrigin {
+                    output: SchemaAspectId::new(u32::try_from(*output).map_err(|_| corrupt())?),
+                    parent: parent.clone(),
+                }),
+                _ => return Err(corrupt()),
+            },
         })
     }
 }

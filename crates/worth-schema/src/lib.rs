@@ -46,7 +46,9 @@ pub use invariant::{
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::{validate_schemes, NamingScheme, SplitKey, SplitLabel};
-pub use policy::{validate_policies, ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
+pub use policy::{
+    validate_policies, ApprovalDecl, ApprovalTouch, BranchPolicyDecl, PolicyGate, StandingField,
+};
 pub use predicate::{IndexQuery, KeyProbe};
 pub use relation::{EdgeDirection, RelationDecl};
 pub use rollout::{InvariantSetDigest, RolloutPosture};

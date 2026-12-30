@@ -18,8 +18,8 @@ use worth_query_decl::{
     WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, EntityName, Home, NamePlan, NameSelection, ProducerReads, RamDisk, RamMedia,
-    ResolvedName, Run, Unproduced,
+    Acted, EntityName, Error, Home, NameInput, NamePlan, NameSelection, NamingBatch, ProducerReads,
+    RamDisk, RamMedia, ResolvedName, Run, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -238,4 +238,28 @@ fn runners_waiting_behind_an_earlier_stage_are_not_woken_by_its_names() {
 #[test]
 fn a_boundary_that_settles_no_names_wakes_no_reader_and_costs_nothing() {
     assert!(relay(10, true) >= 10);
+}
+
+/// Retirement has no destination holder. Admission must still check the
+/// producer of the input, even when its scheme declares no split roles.
+#[test]
+fn an_authored_batch_cannot_retire_a_producers_baton() {
+    let home = open(&Names::default());
+    let who = principal(&home, "coach", OWNER);
+    let s = home.session(who).unwrap();
+    s.act::<Drop, _>(Run::Fresh, who, None, |d| {
+        let line = d.insert(Line { dropped: false })?;
+        d.insert(Runner { line, leg: 0 })
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let pin = s.pin().unwrap();
+    let baton = pin.query(Batons).unwrap().rows()[0].id().unwrap();
+    let name = pin.name_of(baton.id()).unwrap().unwrap();
+    let mut batch = NamingBatch::new();
+    batch.retire(NameInput::Existing(name));
+    let result = s.act::<Drop, _>(Run::Fresh, who, None, |d| d.rename(&batch));
+    assert!(matches!(result, Err(Error::Relational(inner))
+        if matches!(*inner, worth_relational::Error::UnknownName(id) if id == name.id())));
+    assert_eq!(s.pin().unwrap().commit(), pin.commit());
 }

@@ -121,6 +121,25 @@ worth_program! {
 struct OrderBirth {
     order: EntityRef<Order>,
 }
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key = "shipping.pattern", version = 1)]
+struct Pattern {
+    source: OrderBirth,
+    slot: u64,
+}
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key = "shipping.mirror", version = 1)]
+struct Mirror {
+    source: Pattern,
+    slot: u64,
+}
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key = "shipping.blend", version = 1)]
+struct Blend {
+    source: Mirror,
+    slot: u64,
+}
 fn shipping(disk: &RamDisk) -> Home<Shipping> {
     Home::<Shipping>::builder(RamMedia::new(disk), config())
         .produce_rows::<Pack, Order>(|r, id, rows| {
@@ -136,7 +155,16 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
                 } else if price == 56 {
                     NamePlan::birth::<Names>(&PlanKey::word("shared"))
                 } else {
-                    NamePlan::birth::<Names>(&OrderBirth { order: id })
+                    NamePlan::birth::<Names>(&Blend {
+                        source: Mirror {
+                            source: Pattern {
+                                source: OrderBirth { order: id },
+                                slot: 3,
+                            },
+                            slot: 2,
+                        },
+                        slot: 1,
+                    })
                 };
                 rows.name(slot, plan)?;
             } else if mode == 2 || mode == 4 {
@@ -373,4 +401,29 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     assert!(now.diff_from(&hidden).unwrap().is_empty());
     assert!(now.resolve_name(name, NameSelection::Exact).is_err());
     assert!(packages(&viewer).is_empty());
+}
+
+#[test]
+fn recursive_origin_survives_suppression_but_a_replaced_order_has_a_new_life() {
+    let w = setup(&RamDisk::new());
+    let first = packages(&w.s)[0];
+    let name = w.s.pin().unwrap().name_of(first.id()).unwrap().unwrap();
+    w.mode(0).unwrap();
+    assert!(packages(&w.s).is_empty());
+    w.mode(1).unwrap();
+    assert_eq!(packages(&w.s), [first]);
+    assert_eq!(w.s.pin().unwrap().name_of(first.id()).unwrap(), Some(name));
+    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
+        d.delete(w.order)?;
+        d.insert(Order {
+            account: w.owner,
+            mode: 1,
+            price: 50,
+        })
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let next = packages(&w.s)[0];
+    assert_ne!(next, first);
+    assert_ne!(w.s.pin().unwrap().name_of(next.id()).unwrap(), Some(name));
 }

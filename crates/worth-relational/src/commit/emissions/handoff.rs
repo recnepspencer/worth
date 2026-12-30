@@ -20,6 +20,7 @@ pub(in crate::commit) struct Pending {
     pub(super) outputs: BTreeSet<SchemaAspectId>,
     pub(in crate::commit) visits: u64,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
+    pub(super) split_openings: BTreeMap<(SchemaAspectId, EntityId), BTreeSet<Local>>,
     /// Rows not named yet. One that departs again was never a prior.
     pub(super) fresh: BTreeSet<EntityId>,
     /// Rows withdrawn by this wave, before the next index advance.
@@ -32,7 +33,8 @@ pub(in crate::commit) struct Pending {
     /// A reclaimed endpoint can release its neighbors without being swept.
     reclaimed: BTreeSet<EntityId>,
     /// Slots whose row moved on before their own set omitted them.
-    pub(super) lent: BTreeSet<(RowKey, Local)>,
+    /// Only a tentative lender has a pending identity to take back.
+    pub(super) lent: BTreeMap<(RowKey, Local), Option<EntityId>>,
     pub(super) settled: Settled,
 }
 
@@ -101,6 +103,14 @@ impl Pending {
         tx.rows.put(at, OwnershipRow { key, settled }.cell())
     }
 
+    pub(super) fn unclaimed_slot(
+        &self,
+        rows: &BTreeMap<EntityId, EntityId>,
+        subject: EntityId,
+    ) -> Option<EntityId> {
+        rows.get(&subject).filter(|id| self.withdrawn(id)).copied()
+    }
+
     /// The unclaimed row that last left the slot `local` of `writer`, if it
     /// may settle under `plan`: the slot was empty for some waves only.
     pub(super) fn left(
@@ -116,8 +126,9 @@ impl Pending {
                 .get(&(writer.aspect(), owner))
                 .map(|p| &p.departing)
         });
-        let left = departures.and_then(|rows| rows.get(local)?.get(&writer.entity()));
-        let Some(&child) = left.filter(|id| self.withdrawn(id)) else {
+        let Some(child) =
+            departures.and_then(|rows| self.unclaimed_slot(rows.get(local)?, writer.entity()))
+        else {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
@@ -129,11 +140,50 @@ impl Pending {
         })
     }
 
+    /// A superseded writer withdraws its own claims, including any
+    /// currently lent to other writers. Re-resolve the whole new plan.
+    pub(super) fn withdraw_restored(
+        &mut self,
+        tx: &mut Tx,
+        (writer, owner): (RowKey, EntityId),
+        held: &mut super::Owned,
+    ) -> Result<(), Error> {
+        let Some(pool) = self.pools.get_mut(&(writer.aspect(), owner)) else {
+            return Ok(());
+        };
+        let claims = &mut pool.reservations;
+        for (_, loan) in self
+            .lent
+            .extract_if(.., |(from, _), loan| *from == writer && loan.is_some())
+        {
+            if let Some(child) = loan {
+                claims.release(child, writer.entity())?;
+            }
+        }
+        let slots: Vec<_> = held
+            .extract_if(.., |_, child| claims.contains(*child))
+            .collect();
+        for (local, id) in slots {
+            self.depart(tx, writer, local, id)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn cancel_loans(&mut self, writer: RowKey) -> Result<(), Error> {
+        for (_, loan) in self.lent.extract_if(.., |(from, _), _| *from == writer) {
+            let Some(id) = loan else { continue };
+            for pool in self.pools.values_mut() {
+                pool.reservations.release(id, writer.entity())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Makes `child` a row of `writer` again, wherever it was.
     pub(super) fn claim(
         &mut self,
         tx: &mut Tx,
-        writer: RowKey,
+        (writer, owner): (RowKey, EntityId),
         child: EntityId,
         place: DirectoryRow,
     ) -> Result<(), Error> {
@@ -149,7 +199,7 @@ impl Pending {
         } else if unclaimed.is_some() {
             Ok(())
         } else {
-            self.borrow(tx, writer.aspect(), child)
+            self.borrow(tx, (writer.aspect(), owner), child)
         }
     }
 
@@ -157,7 +207,7 @@ impl Pending {
     fn borrow(
         &mut self,
         tx: &mut Tx,
-        output: SchemaAspectId,
+        (output, owner): (SchemaAspectId, EntityId),
         child: EntityId,
     ) -> Result<(), Error> {
         let source = source(tx, child)?.ok_or(Error::Corrupt("missing emitted row source"))?;
@@ -166,7 +216,17 @@ impl Pending {
         let slot = tx.rows.get(&at)?;
         let slot = slot.ok_or(Error::Corrupt("missing emitted owner"))?;
         let local = slot_key(at, &slot, &mut self.settled)?;
-        self.lent.insert((writer, local.clone()));
+        let pending = self
+            .pools
+            .get(&(output, owner))
+            .is_some_and(|pool| pool.reservations.contains(child));
+        self.lent
+            .insert((writer, local.clone()), pending.then_some(child));
+        if pending {
+            // Only the placement moves. The lender and its other slots
+            // still participate in settlement until its next complete set.
+            return tx.rows.delete(at);
+        }
         self.depart(tx, writer, local, child)?;
         self.unclaimed.remove(&child);
         Ok(())
@@ -211,7 +271,17 @@ impl Pending {
             .map_or(0, |r| r.rank);
         self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
-        pool.plans.remove(&subject);
+        pool.reservations.release(child, subject)?;
+        // An unrelated loan must not erase a lender's remaining images.
+        // A complete rewrite replaces this set, and retraction cancels it.
+        if self.lent.contains_key(&(writer, local.clone())) {
+            if let Some(set) = pool.plans.get_mut(&subject) {
+                set.rows.remove(&local);
+                set.plans.remove(&local);
+            }
+        } else {
+            pool.plans.remove(&subject);
+        }
         pool.ranks.insert(subject, rank);
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
